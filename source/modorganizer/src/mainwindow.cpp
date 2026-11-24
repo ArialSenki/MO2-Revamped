@@ -3293,6 +3293,27 @@ void MainWindow::createHelpMenu()
   });
   menu->addAction(reportAction);
 
+  // MO2 Revamped: Tester mode, made by the Tester mode plugin
+  // (plugins/mo2_revamped_tester)
+  QAction* testerAction = new QAction(tr("Help test MO2 Revamped…"), menu);
+  testerAction->setObjectName(QStringLiteral("revampedTesterModeAction"));
+  testerAction->setIcon(FluentIcons::glyph(0xE9D9));
+  testerAction->setToolTip(
+      tr("Record a test session, see what to try in each game and create a test "
+         "report."));
+  const auto testerPluginAction = [this] {
+    return findChild<QAction*>(QStringLiteral("mo2RevampedTesterAction"));
+  };
+  connect(testerAction, &QAction::triggered, this, [testerPluginAction] {
+    if (QAction* action = testerPluginAction()) {
+      action->trigger();
+    }
+  });
+  connect(menu, &QMenu::aboutToShow, testerAction, [testerAction, testerPluginAction] {
+    testerAction->setVisible(testerPluginAction() != nullptr);
+  });
+  menu->addAction(testerAction);
+
   menu->addSeparator();
   menu->addAction(ui->actionUpdate);
   menu->addAction(ui->actionEndorseMO);

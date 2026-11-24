@@ -6577,6 +6577,14 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Help test MO2 Revamped…</source>
+      <translation>Ayuda a probar MO2 Revamped…</translation>
+    </message>
+    <message>
+      <source>Record a test session, see what to try in each game and create a test report.</source>
+      <translation>Graba una sesión de prueba, mira qué probar en cada juego y crea un informe de prueba.</translation>
+    </message>
+    <message>
       <source>Nexus request limit reached: downloads continue by themselves at %1.</source>
       <translation>Se alcanzó el límite de peticiones de Nexus: las descargas siguen solas a las %1.</translation>
     </message>

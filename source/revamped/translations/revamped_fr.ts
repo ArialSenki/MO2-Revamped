@@ -6706,6 +6706,14 @@ Elles continueront à chercher dans l'ancien dossier sans rien trouver tant que 
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Help test MO2 Revamped…</source>
+      <translation>Aider à tester MO2 Revamped…</translation>
+    </message>
+    <message>
+      <source>Record a test session, see what to try in each game and create a test report.</source>
+      <translation>Enregistrez une session de test, voyez quoi essayer dans chaque jeu et créez un rapport de test.</translation>
+    </message>
+    <message>
       <source>Nexus request limit reached: downloads continue by themselves at %1.</source>
       <translation>Limite de requêtes Nexus atteinte : les téléchargements reprennent d’eux-mêmes à %1.</translation>
     </message>

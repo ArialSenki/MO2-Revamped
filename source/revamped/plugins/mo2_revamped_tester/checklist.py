@@ -394,7 +394,7 @@ def paste_text(events: list[dict], facts: dict) -> str:
     if not tried:
         lines.append("No game tried yet.")
     for s in tried:
-        status = "no problems" if s.failed == 0 else f"{s.failed} with problems"
+        status = "no failed checks" if s.failed == 0 else f"{s.failed} checks with problems"
         lines.append(f"- {s.game.name}: {s.done}/{s.total} checks done, {status}")
     found = problems(events, 8)
     if found:
@@ -403,7 +403,8 @@ def paste_text(events: list[dict], facts: dict) -> str:
         for e in found:
             game = find_game(e.get("game", ""))
             where = game.name if game else (e.get("game") or "general")
-            lines.append(f"- {where}, {e.get('feature')}: {e.get('detail', '')}"[:240])
+            lines.append(f"- {where}, {feature_name(e.get('feature', ''))} ({e.get('feature')}): "
+                         f"{e.get('detail', '')}"[:240])
     lines.append("")
     lines.append("The full report (anonymized) is in the attached ZIP.")
     return "\n".join(lines) + "\n"

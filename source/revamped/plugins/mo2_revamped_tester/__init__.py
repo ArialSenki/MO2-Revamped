@@ -105,6 +105,7 @@ class Mo2RevampedTester(mobase.IPluginTool):
         app.setProperty("revampedTesterMode", on)
         if on:
             log.reset_counts()
+            self.recorder._last_caps = None
             from . import report
 
             facts = report.environment(self.info())
@@ -128,14 +129,18 @@ class Mo2RevampedTester(mobase.IPluginTool):
         self._parent = main_window
         if self.log.active():
             self.recorder.note_capabilities()
-        help_menu = main_window.findChild(QMenu, "menuHelp")
-        if help_menu is None or any(a.objectName() == "mo2RevampedTesterAction"
-                                    for a in help_menu.actions()):
+        if main_window.findChild(QAction, "mo2RevampedTesterAction") is not None:
             return
+        # the main window's More menu shows it through this action
+        # (MainWindow, revampedTesterModeAction): it is there with or without
+        # the old menu bar's Help menu
         self._action = QAction(_tr("Help test MO2 Revamped…"), main_window)
         self._action.setObjectName("mo2RevampedTesterAction")
         self._action.setToolTip(self.tooltip())
         self._action.triggered.connect(lambda _checked=False: self.show_window(main_window))
+        help_menu = main_window.findChild(QMenu, "menuHelp")
+        if help_menu is None:
+            return
         # after "Create MO2 Revamped bug report…" when it's there
         diagnostics = next((a for a in help_menu.actions()
                             if a.objectName() == "mo2RevampedDiagnosticsAction"), None)

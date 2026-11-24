@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSet>
 
 #include <atomic>
@@ -29,6 +30,14 @@ int g_total = 0;
 QHash<QByteArray, qint64> g_timers;
 QSet<uint> g_loggedErrors;
 bool g_inTraceback = false;
+bool g_inFrames    = false;
+
+// "D:/x/plugin.py(11): <module>", a frame of pybind11's "At:" list
+bool isFrameLine(const QString& text)
+{
+  static const QRegularExpression frame(QStringLiteral(R"(\(\d+\):\s*\S)"));
+  return frame.match(text).hasMatch() && !text.contains(QLatin1String("Error"));
+}
 
 // per run: a feature that works is shown once in the checklist, so its tenth
 // refresh adds nothing; problems are what the report is for
@@ -245,6 +254,7 @@ void resetCountsForTest()
   g_total = 0;
   g_loggedErrors.clear();
   g_inTraceback = false;
+  g_inFrames    = false;
 }
 
 void record(const QString& feature, Result result, const QString& detail, qint64 ms,
@@ -330,6 +340,15 @@ void recordLogError(const std::string& message)
       }
       detail = last;
       feature = QStringLiteral("python.exception");
+    } else if (text.trimmed().isEmpty()) {
+      return;
+    } else if (text.trimmed() == QLatin1String("At:")) {
+      // pybind11's exception text: "At:" and then a line per frame
+      // ("plugin.py(11): <module>"), after the error it already logged
+      g_inFrames = true;
+      return;
+    } else if (g_inFrames && isFrameLine(text)) {
+      return;
     } else if (g_inTraceback) {
       if (text.startsWith(QLatin1Char(' ')) || text.trimmed().isEmpty()) {
         return;
@@ -338,7 +357,8 @@ void recordLogError(const std::string& message)
       feature       = QStringLiteral("python.exception");
       detail        = text;
     } else {
-      detail = text;
+      g_inFrames = false;
+      detail     = text;
     }
     const uint key = qHash(feature + detail.left(200));
     if (g_loggedErrors.contains(key) || g_loggedErrors.size() >= MaxLoggedErrors) {

@@ -6866,6 +6866,14 @@ Continueranno a cercare nella vecchia cartella senza trovare nulla finché non n
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Help test MO2 Revamped…</source>
+      <translation>Aiuta a testare MO2 Revamped…</translation>
+    </message>
+    <message>
+      <source>Record a test session, see what to try in each game and create a test report.</source>
+      <translation>Registra una sessione di test, guarda cosa provare in ogni gioco e crea un rapporto di test.</translation>
+    </message>
+    <message>
       <source>Nexus request limit reached: downloads continue by themselves at %1.</source>
       <translation>Limite di richieste Nexus raggiunto: i download riprendono da soli alle %1.</translation>
     </message>

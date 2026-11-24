@@ -6541,6 +6541,14 @@ Sie suchen weiter im alten Ordner und finden nichts, bis ihre Pfade geändert we
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Help test MO2 Revamped…</source>
+      <translation>Hilf beim Testen von MO2 Revamped…</translation>
+    </message>
+    <message>
+      <source>Record a test session, see what to try in each game and create a test report.</source>
+      <translation>Zeichne eine Testsitzung auf, sieh nach, was du in jedem Spiel testen kannst, und erstelle einen Testbericht.</translation>
+    </message>
+    <message>
       <source>Nexus request limit reached: downloads continue by themselves at %1.</source>
       <translation>Nexus-Anfragelimit erreicht: Die Downloads gehen um %1 von selbst weiter.</translation>
     </message>

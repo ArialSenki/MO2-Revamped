@@ -91,6 +91,11 @@ class SessionRecorder:
                     caps.append(name)
         except Exception:
             return
+        # once per game and run unless they change (a profile switch asks again)
+        key = (self.game().casefold(), ",".join(caps))
+        if key == getattr(self, "_last_caps", None):
+            return
+        self._last_caps = key
         self.record("instance.capabilities", "info", ",".join(caps))
 
     # --- the lists ----------------------------------------------------------

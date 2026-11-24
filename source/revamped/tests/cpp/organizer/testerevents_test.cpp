@@ -167,6 +167,21 @@ int main(int argc, char** argv)
       CHECK(events[2].value("detail").toString() == "ValueError: bad");
     }
   }
+  // pybind11's "At:" frames and empty pieces are no events of their own
+  QFile::remove(eventsFile());
+  resetCountsForTest();
+  recordLogError("failed to initialize plugin x.py: ModuleNotFoundError: No module named 'y'");
+  recordLogError("");
+  recordLogError("At:");
+  recordLogError("  D:/plugins/x.py(11): <module>");
+  recordLogError("another error after the frames");
+  {
+    const auto events = readEvents(eventsFile());
+    CHECK(events.size() == 2);
+    if (events.size() == 2) {
+      CHECK(events[1].value("detail").toString() == "another error after the frames");
+    }
+  }
   setActive(false);
 
   std::printf("testerevents_test: %d passed, %d failed\n", g_passed, g_failed);

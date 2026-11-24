@@ -6533,6 +6533,14 @@ Elas continuarão procurando na pasta antiga e não encontrarão nada até que o
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Help test MO2 Revamped…</source>
+      <translation>Ajude a testar o MO2 Revamped…</translation>
+    </message>
+    <message>
+      <source>Record a test session, see what to try in each game and create a test report.</source>
+      <translation>Grave uma sessão de teste, veja o que testar em cada jogo e crie um relatório de teste.</translation>
+    </message>
+    <message>
       <source>Nexus request limit reached: downloads continue by themselves at %1.</source>
       <translation>Limite de requisições do Nexus atingido: os downloads continuam sozinhos às %1.</translation>
     </message>

@@ -181,6 +181,8 @@ class TesterDialog(QDialog):
                "every file before it is saved, and nothing is sent: you choose where to "
                "share it."))
         self._nav.currentRowChanged.connect(self._show_page)
+        # screen readers select a page without moving the current row
+        self._nav.itemSelectionChanged.connect(self._selection_changed)
         self._nav.setCurrentRow(0)
         self.refresh()
 
@@ -204,6 +206,13 @@ class TesterDialog(QDialog):
         item.setData(Qt.ItemDataRole.UserRole, chr(glyph))
         self._page_texts.append((heading, subtitle))
         return content_layout
+
+    def _selection_changed(self) -> None:
+        selected = self._nav.selectedItems()
+        if selected:
+            row = self._nav.row(selected[0])
+            if row != self._nav.currentRow():
+                self._nav.setCurrentRow(row)
 
     def _show_page(self, row: int) -> None:
         if 0 <= row < len(self._page_texts):
@@ -233,7 +242,7 @@ class TesterDialog(QDialog):
     def _row(card: QFrame, glyph: int, title: str, description: str = "",
              widgets: tuple = (), color: QColor | None = None):
         row = fluent.SettingRow(card, glyph, title, description, widgets)
-        if color is not None:
+        if color is not None and hasattr(fluent, "set_glyph"):
             glyph_label = row.findChild(QLabel, "instanceRowGlyph")
             if glyph_label is not None:
                 fluent.set_glyph(glyph_label, glyph, color)
