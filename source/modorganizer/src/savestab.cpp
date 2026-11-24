@@ -1,4 +1,5 @@
 #include "savestab.h"
+#include "testerevents.h"
 #include "fluenticons.h"
 #include "menuutils.h"
 #include "fluentpanels.h"
@@ -438,8 +439,18 @@ void SavesTab::refreshSaveListNow()
 
     m_empty->setText(tr("No saves in this folder yet."));
     m_empty->setVisible(m_SaveGames.empty());
+    if (TesterEvents::active()) {
+      const bool local = m_core.currentProfile() != nullptr &&
+                         m_core.currentProfile()->localSavesEnabled();
+      TesterEvents::record(QStringLiteral("saves.list"), TesterEvents::Result::Ok,
+                           QStringLiteral("%1 saves, %2")
+                               .arg(m_SaveGames.size())
+                               .arg(local ? "profile's own saves" : "the game's saves"));
+    }
   } catch (std::exception& e) {
     // listSaves() can throw
+    TesterEvents::record(QStringLiteral("saves.list"), TesterEvents::Result::Failed,
+                         QString::fromUtf8(e.what()));
     log::error("{}", e.what());
     m_empty->setText(tr("The saves in this folder couldn't be read."));
     m_empty->setVisible(ui.list->topLevelItemCount() == 0);

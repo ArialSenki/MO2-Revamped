@@ -72,6 +72,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "texteditor.h"
 #include "winrarfallback.h"
 #include "scriptextendersetup.h"
+#include "testerevents.h"
+#include <QElapsedTimer>
 #include <scriptextender.h>
 #include <iplugingame.h>
 #include <QUuid>
@@ -1131,6 +1133,10 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     const MergeStaging::Result merged =
         MergeStaging::apply(extractDirectory, targetDirectory, mergeSlot + "/old");
     if (!merged.ok) {
+      TesterEvents::record(QStringLiteral("install.merge"), TesterEvents::Result::Failed,
+                           QStringLiteral("stopped at %1 (undone: %2)")
+                               .arg(QFileInfo(merged.failed).fileName())
+                               .arg(merged.undone ? "yes" : "no"));
       log::error("merging into {} stopped at {} (undone: {})", targetDirectory,
                  merged.failed, merged.undone);
       if (merged.undone) {
@@ -1152,6 +1158,10 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     }
     log::debug("merged {} files into {} ({} replaced)", merged.moved, targetDirectoryNative,
                merged.replaced);
+    TesterEvents::record(QStringLiteral("install.merge"), TesterEvents::Result::Ok,
+                         QStringLiteral("%1 files merged, %2 replaced")
+                             .arg(merged.moved)
+                             .arg(merged.replaced));
     m_MergeUntouched = false;
   }
 
@@ -1413,6 +1423,59 @@ InstallationResult InstallationManager::install(const QString& fileName,
                                                 GuessedValue<QString>& modName,
                                                 int modID)
 {
+  if (!TesterEvents::active()) {
+    return installNow(fileName, modName, modID);
+  }
+
+  // MO2 Revamped: Tester mode notes which installer handled the archive and
+  // how it went; the time includes the installer's own window
+  m_TesterInstaller.clear();
+  m_TesterInstallerName.clear();
+  QElapsedTimer timer;
+  timer.start();
+  const QString archive = QFileInfo(fileName).fileName();
+  try {
+    InstallationResult r = installNow(fileName, modName, modID);
+    auto outcome         = TesterEvents::Result::Ok;
+    QString detail       = archive;
+    switch (r.result()) {
+    case IPluginInstaller::RESULT_SUCCESS:
+    case IPluginInstaller::RESULT_SUCCESSCANCEL:
+      detail += " -> " + QString(modName);
+      break;
+    case IPluginInstaller::RESULT_CANCELED:
+      outcome = TesterEvents::Result::Info;
+      detail += ": cancelled";
+      break;
+    case IPluginInstaller::RESULT_NOTATTEMPTED:
+      outcome = TesterEvents::Result::Failed;
+      detail += ": no installer could handle it";
+      break;
+    default:
+      outcome = TesterEvents::Result::Failed;
+      detail += ": failed";
+      break;
+    }
+    if (!m_TesterInstallerName.isEmpty()) {
+      detail += " (" + m_TesterInstallerName + ")";
+    }
+    TesterEvents::record(m_TesterInstaller.isEmpty() ? QStringLiteral("install.other")
+                                                     : m_TesterInstaller,
+                         outcome, detail, timer.elapsed());
+    return r;
+  } catch (const std::exception& e) {
+    TesterEvents::record(m_TesterInstaller.isEmpty() ? QStringLiteral("install.other")
+                                                     : m_TesterInstaller,
+                         TesterEvents::Result::Failed,
+                         archive + ": " + QString::fromUtf8(e.what()), timer.elapsed());
+    throw;
+  }
+}
+
+InstallationResult InstallationManager::installNow(const QString& fileName,
+                                                   GuessedValue<QString>& modName,
+                                                   int modID)
+{
   m_IsRunning = true;
   ON_BLOCK_EXIT([this]() {
     m_IsRunning = false;
@@ -1595,6 +1658,7 @@ InstallationResult InstallationManager::install(const QString& fileName,
     if (auto result = installScriptExtender(filesTree, modName, gameName, modID, version,
                                             newestVersion, categoryID, fileCategoryID,
                                             repository)) {
+      m_TesterInstaller = QStringLiteral("install.script_extender");
       return *result;
     }
   }
@@ -1638,6 +1702,7 @@ InstallationResult InstallationManager::install(const QString& fileName,
                    QString(modName));
         p->detach();
         p->mapToArchive(*m_ArchiveHandler);
+        m_TesterInstaller = QStringLiteral("install.collection_layout");
         installResult = doInstall(modName, gameName, modID, version, newestVersion,
                                   categoryID, fileCategoryID, repository);
         if (installResult.result() == IPluginInstaller::RESULT_SUCCESS ||
@@ -1711,6 +1776,12 @@ InstallationResult InstallationManager::install(const QString& fileName,
       }
     } catch (const IncompatibilityException& e) {
       log::error("plugin \"{}\" incompatible: {}", installer->name(), e.what());
+    }
+
+    if (installResult.result() != IPluginInstaller::RESULT_NOTATTEMPTED &&
+        installResult.result() != IPluginInstaller::RESULT_MANUALREQUESTED) {
+      m_TesterInstaller     = TesterEvents::installerFeature(installer->name());
+      m_TesterInstallerName = installer->name();
     }
 
     // act upon the installation result. at this point the files have already been

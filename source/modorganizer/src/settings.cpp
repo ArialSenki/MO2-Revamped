@@ -2684,6 +2684,20 @@ void GlobalSettings::setDeveloperMode(bool on)
   }
 }
 
+bool GlobalSettings::testerMode()
+{
+  return value(QStringLiteral("tester_mode"), false).toBool();
+}
+
+void GlobalSettings::setTesterMode(bool on)
+{
+  if (on) {
+    setValue(QStringLiteral("tester_mode"), true);
+  } else {
+    remove(QStringLiteral("tester_mode"));
+  }
+}
+
 namespace
 {
 QString instanceKey(const QString& section, const QString& identifier)

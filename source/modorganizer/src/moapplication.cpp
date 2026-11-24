@@ -54,6 +54,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/appconfig.h"
 #include "shared/util.h"
 #include "startupdiagnostics.h"
+#include "testerevents.h"
 #include "thread_utils.h"
 #include "tutorialmanager.h"
 #include "usertheme.h"
@@ -90,6 +91,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QCheckBox>
 #include <QDockWidget>
 #include <QRegularExpression>
+#include <QDir>
+#include <QTextDocument>
 #include <QSSLSocket>
 #include <QStringList>
 #include <QStyleFactory>
@@ -772,6 +775,12 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   log::debug("using ini at '{}'", m_settings->filename());
   // read by plugins before they add executables or hook a launch
   setProperty("revampedDeveloperMode", GlobalSettings::developerMode());
+  // MO2 Revamped: Tester mode (testerevents.h); the plugin turns it on and off
+  // through revampedTesterMode and reads the events from revampedTesterDir
+  TesterEvents::setDirectory(QDir(GlobalSettings::directory()).filePath("Tester"));
+  TesterEvents::setActive(GlobalSettings::testerMode());
+  setProperty("revampedTesterDir", TesterEvents::directory());
+  setProperty("revampedTesterMode", GlobalSettings::testerMode());
 
   OrganizerCore::setGlobalCoreDumpType(m_settings->diagnostics().coreDumpType());
   writeStartupDiagnosticEvent("application.setup.settings.ready");
@@ -852,6 +861,19 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   m_core->setManagedGame(m_instance->gamePlugin());
   m_core->createDefaultProfile();
   writeStartupDiagnosticEvent("application.setup.game_plugin.ready");
+
+  if (TesterEvents::active()) {
+    const auto* game = m_instance->gamePlugin();
+    TesterEvents::setGame(game->gameShortName());
+    const QString variant = m_settings->game().edition().value_or("");
+    TesterEvents::record(QStringLiteral("instance.open"), TesterEvents::Result::Ok,
+                         QStringLiteral("%1 %2%3, %4 instance")
+                             .arg(game->gameName(), game->gameVersion(),
+                                  variant.isEmpty() ? QString() : ", " + variant,
+                                  m_instance->isPortable() ? "portable" : "global"));
+  } else {
+    TesterEvents::setGame(m_instance->gamePlugin()->gameShortName());
+  }
 
   log::info("using game plugin '{}' ('{}', variant {}, steam id '{}') at {}",
             m_instance->gamePlugin()->gameName(),
@@ -1583,6 +1605,14 @@ bool MOApplication::setStyleFile(const QString& styleName)
     UserTheme::notifyApplied();
   }
   applyNativeTitleBarThemeToVisibleMainWindows(styleName);
+  // a change, not the theme of the start
+  if (TesterEvents::active() && !m_appliedStyleFile.isEmpty()) {
+    TesterEvents::record(QStringLiteral("theme.change"),
+                         styleSheet().isEmpty() && !styleName.isEmpty()
+                             ? TesterEvents::Result::Failed
+                             : TesterEvents::Result::Ok,
+                         styleName + (oled ? " (OLED black)" : ""));
+  }
   m_appliedStyleFile = styleName;
   m_appliedOled      = oled;
   FluentMotion::uncoverWindows();
@@ -1598,6 +1628,15 @@ bool MOApplication::event(QEvent* event)
     if (on != GlobalSettings::developerMode()) {
       GlobalSettings::setDeveloperMode(on);
       log::info("developer mode {}", on ? "on" : "off");
+    }
+  } else if (event->type() == QEvent::DynamicPropertyChange &&
+             static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() ==
+                 "revampedTesterMode") {
+    const bool on = property("revampedTesterMode").toBool();
+    if (on != TesterEvents::active()) {
+      GlobalSettings::setTesterMode(on);
+      TesterEvents::setActive(on);
+      log::info("tester mode {}", on ? "on" : "off");
     }
   }
   return QApplication::event(event);
@@ -1948,6 +1987,26 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
                           qobject_cast<QMessageBox*>(dialog) == nullptr;
       FluentDialogs::polish(dialog);
       if (auto* box = qobject_cast<QMessageBox*>(dialog)) {
+        // MO2 Revamped: Tester mode notes the warnings and errors shown,
+        // before the Fluent icon replaces the box's own
+        if (TesterEvents::active() && !box->property("fluentPolished").toBool() &&
+            (box->icon() == QMessageBox::Warning ||
+             box->icon() == QMessageBox::Critical)) {
+          QString text = box->text();
+          if (!box->informativeText().isEmpty()) {
+            text += " " + box->informativeText();
+          }
+          if (Qt::mightBeRichText(text)) {
+            text.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
+          }
+          TesterEvents::record(box->icon() == QMessageBox::Critical
+                                   ? QStringLiteral("ui.error_dialog")
+                                   : QStringLiteral("ui.warning_dialog"),
+                               box->icon() == QMessageBox::Critical
+                                   ? TesterEvents::Result::Failed
+                                   : TesterEvents::Result::Warning,
+                               box->windowTitle() + ": " + text);
+        }
         FluentDialogs::polishMessageBox(box);
       }
     }

@@ -1,4 +1,6 @@
 #include "loot.h"
+#include "testerevents.h"
+#include <QElapsedTimer>
 #include "json.h"
 #include "lootdialog.h"
 #include "organizercore.h"
@@ -939,7 +941,22 @@ std::vector<QString> Loot::reportStringArray(const QJsonArray& array) const
   return v;
 }
 
+static bool runLootNow(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList);
+
 bool runLoot(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList)
+{
+  // MO2 Revamped: Tester mode notes the sort and how it ended
+  QElapsedTimer timer;
+  timer.start();
+  const bool ok = runLootNow(parent, core, didUpdateMasterList);
+  TesterEvents::record(QStringLiteral("plugins.loot_sort"),
+                       ok ? TesterEvents::Result::Ok : TesterEvents::Result::Failed,
+                       ok ? QStringLiteral("sorted") : QStringLiteral("not sorted (failed or closed)"),
+                       timer.elapsed());
+  return ok;
+}
+
+static bool runLootNow(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList)
 {
   core.savePluginList();
 

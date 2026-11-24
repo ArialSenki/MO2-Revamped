@@ -1,4 +1,5 @@
 #include "collectionsession.h"
+#include "testerevents.h"
 #include "collectionnames.h"
 
 #include "createinstancedialog.h"
@@ -727,6 +728,20 @@ void CollectionSession::setStage(Stage s)
     qApp->setProperty("mo2r.collectionQuietHidden", QVariant());
     log::info("collection {}: {} notices weren't shown while it ran", m_link.slug,
               hidden);
+    // MO2 Revamped: Tester mode: how the collection's install ended
+    if (s == Stage::Done || s == Stage::Error) {
+      TesterEvents::record(
+          QStringLiteral("collection.install"),
+          s == Stage::Error ? TesterEvents::Result::Failed
+          : failed > 0      ? TesterEvents::Result::Warning
+                            : TesterEvents::Result::Ok,
+          QStringLiteral("%1 mods: %2 installed, %3 failed, %4 skipped%5")
+              .arg(mods)
+              .arg(installed)
+              .arg(failed)
+              .arg(skipped)
+              .arg(s == Stage::Error ? ": " + m_error : QString()));
+    }
     if (s == Stage::Done) {
       MessageDialog::showStatus(
           tr("The collection \"%1\" is finished: %2 installed, %3 failed, %4 "

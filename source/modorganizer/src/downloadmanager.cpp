@@ -35,6 +35,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "selectiondialog.h"
 #include "shared/util.h"
 #include "texteditor.h"
+#include "testerevents.h"
 #include "utility.h"
 #include <nxmurl.h>
 #include <report.h>
@@ -1037,6 +1038,13 @@ bool DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
 
 void DownloadManager::addNXMDownload(const QString& url, bool announce)
 {
+  // MO2 Revamped: Tester mode: a Mod Manager Download link arrived (the link
+  // itself holds the key: only its kind is noted)
+  TesterEvents::record(Collections::isCollectionNxmLink(url)
+                           ? QStringLiteral("collection.open")
+                           : QStringLiteral("download.nxm_link"),
+                       TesterEvents::Result::Ok, QStringLiteral("link received"));
+
   // MO2 Revamped: a collection link opens the collection window
   if (Collections::isCollectionNxmLink(url)) {
     m_OrganizerCore->requestCollection(url);
@@ -2235,6 +2243,27 @@ void DownloadManager::setState(DownloadManager::DownloadInfo* info,
     }
   }
   info->m_State = state;
+  // MO2 Revamped: Tester mode notes each download that finished or failed in
+  // this run (once), not the files listed from the downloads folder
+  if (TesterEvents::active() && info->m_StartTime.isValid() &&
+      (state == STATE_READY || state == STATE_ERROR)) {
+    static QSet<unsigned int> noted;
+    if (!noted.contains(info->m_DownloadID)) {
+      noted.insert(info->m_DownloadID);
+      const QString feature =
+          !info->m_SourceList.isEmpty() ? QStringLiteral("download.wabbajack")
+          : (info->m_FileInfo != nullptr && info->m_FileInfo->modID > 0)
+              ? QStringLiteral("download.nexus")
+              : QStringLiteral("download.url");
+      TesterEvents::record(
+          feature,
+          state == STATE_READY ? TesterEvents::Result::Ok : TesterEvents::Result::Failed,
+          state == STATE_READY
+              ? QStringLiteral("%1, %2 KiB").arg(info->m_FileName).arg(info->m_TotalSize / 1024)
+              : info->m_FileName + ": " + info->m_LastError,
+          info->m_StartTime.elapsed());
+    }
+  }
   // MO2 Revamped: the reason of the last failure stays until it downloads again
   if (state == STATE_DOWNLOADING || state == STATE_READY) {
     info->m_LastError.clear();

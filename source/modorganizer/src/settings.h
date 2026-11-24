@@ -1089,6 +1089,11 @@ public:
   static bool developerMode();
   static void setDeveloperMode(bool on);
 
+  // MO2 Revamped: Tester mode (testerevents.h), for every instance of this
+  // installation; off unless a tester turns it on
+  static bool testerMode();
+  static void setTesterMode(bool on);
+
 private:
   static QSettings settings();
 };
