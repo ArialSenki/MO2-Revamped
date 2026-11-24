@@ -822,7 +822,8 @@ function Copy-EldenRingPlugins {
     $sourcePlugins = Join-Path $SourceRoot 'plugins'
     $targetPlugins = Join-Path $DestinationRoot 'plugins'
     # installer_fomod_csharp\: the C# FOMOD installer its stand-in loads (installer_dotnet_shim)
-    $allowedDirectories = @('basic_games', 'data', 'eldenring_mo2_archive_installer', 'installer_fomod_csharp', 'eldenring_mo2_tools', 'installer_wizard', 'plugin_python')
+    # mo2_revamped_tester\: Tester mode (Help > Help test MO2 Revamped)
+    $allowedDirectories = @('basic_games', 'data', 'eldenring_mo2_archive_installer', 'installer_fomod_csharp', 'eldenring_mo2_tools', 'installer_wizard', 'mo2_revamped_tester', 'plugin_python')
     $allowedRootFiles = @(
         'DDSPreview.py', 'diagnose_basic.dll', 'eldenring_mo2_native_profile_tool.py',
         'eldenring_mo2_reforged_ui.py', 'eldenring_mo2_save_isolation.py',
@@ -876,6 +877,7 @@ function Copy-EldenRingPlugins {
         'basic_games\games\game_eldenring_mo2.py', 'basic_games\games\eldenring\common.py',
         'basic_games\games\eldenring\recovery_probe.py',
         'data\revamped_fluent.py', 'installer_wizard\dialog.py',
+        'mo2_revamped_tester\__init__.py',
         'basic_games\games\eldenring_mo2_bridge.dll', 'basic_games\games\eldenring_mo2_me3_compat.dll',
         'plugin_python\plugin_python.dll', 'installer_fomod_csharp.dll', 'installer_fomod_csharp\dotnet\installer_fomod_csharp.dll',
         'plugin_python\dlls\python312.dll', 'plugin_python\libs\pythoncore.zip',

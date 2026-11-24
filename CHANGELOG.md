@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased (1.1.0-beta.19)
+
+### Tester mode
+
+- **Help > Help test MO2 Revamped…** is for people who want to help test
+  games and features nobody has tried by hand yet. A **test session** is off
+  by default and turned on in the window; while it is on, MO2 notes each
+  feature used and how it went: new instances and the game found, mod
+  installs (FOMOD, BAIN, BAIN wizard, simple, manual, the Elden Ring
+  organizer, the script extender, merges; the result and how long it took),
+  enabling and moving mods and plugins, the file and conflict refresh, LOOT,
+  archive invalidation, Root folders and their clean-up, programs and the game
+  started (script extender or not, exit code, run time, crashes, a crash dump
+  written, crashes the Elden Ring bridge handled), the saves list, downloads,
+  Mod Manager Download links, collections, Wabbajack lists, theme changes, the
+  warnings and errors shown, errors in the log and Python plugin errors. Off,
+  nothing is noted (one check per place).
+- The window shows a **checklist per game** (passed, failed, with problems,
+  not tried), what to **try next**, **every supported game** at a glance with
+  the ones that need testers marked (Witcher 3, Stardew Valley, Valheim,
+  Oblivion, Skyrim LE, Morrowind, Starfield, TTW, Enderal, the VR versions),
+  and the **problems** seen.
+- **Create test report…** saves a ZIP where you choose, after showing every
+  file: a short summary to paste into Nexus Mods or GitHub (also **Copy
+  text**), the checklist, the events, the bug report's summary and logs, the
+  system (Windows, or Wine and Proton on Linux), the game's version and store,
+  the instance's settings and the profile's mod and plugin lists. Nothing is
+  uploaded.
+- **Privacy**: the events stay in a `Tester` folder beside MO2's global
+  settings. The report replaces, as the bug report does, the user name, the PC
+  name, e-mail addresses and Nexus keys and tokens, and now also any account's
+  folder (other Windows accounts, Wine's `drive_c/users`, Linux's `/home` and
+  `/run/media`) and user name settings (Steam, Nexus). The bug report gets
+  these too.
+
 ## 1.1.0-beta.18 (pre-release) — November 24, 2026
 
 ### Wabbajack lists
