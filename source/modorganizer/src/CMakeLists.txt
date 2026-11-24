@@ -209,6 +209,7 @@ mo2_add_filter(NAME src/dialogs GROUPS
 )
 
 mo2_add_filter(NAME src/downloads GROUPS
+	downloaddrop
 	downloadgroups
 	downloadlist
 	downloadlistview

@@ -23,7 +23,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "menuutils.h"
 #include "downloadlist.h"
 #include "downloadgroups.h"
+#include "revampedtheme.h"
 #include "startupdiagnostics.h"
+#include "usertheme.h"
+#include <QScrollBar>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDrag>
@@ -287,6 +290,30 @@ DownloadListView::DownloadListView(QWidget* parent) : QTreeView(parent)
   setExpandsOnDoubleClick(false);
   setItemsExpandable(true);
   sortByColumn(1, Qt::DescendingOrder);
+  // a drop goes into a whole group, drawn by paintEvent(): Qt's line between
+  // two rows promised an order the list doesn't have
+  setDropIndicatorShown(false);
+
+  // the list scrolls while an in-list drag waits near its top or bottom
+  m_MoveScroll = new QTimer(this);
+  m_MoveScroll->setInterval(40);
+  connect(m_MoveScroll, &QTimer::timeout, this, [this] {
+    if (!m_Gesture.active()) {
+      m_MoveScroll->stop();
+      return;
+    }
+    const int margin = autoScrollMargin();
+    const int step   = qMax(8, verticalScrollBar()->singleStep());
+    QScrollBar* bar  = verticalScrollBar();
+    if (m_MovePos.y() < margin) {
+      bar->setValue(bar->value() - step);
+    } else if (m_MovePos.y() > viewport()->height() - margin) {
+      bar->setValue(bar->value() + step);
+    } else {
+      return;
+    }
+    updateMove(m_MovePos);
+  });
 
   connect(header(), SIGNAL(customContextMenuRequested(QPoint)), this,
           SLOT(onHeaderCustomContextMenu(QPoint)));
@@ -567,8 +594,30 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
   menu.exec(viewport()->mapToGlobal(point));
 }
 
+bool DownloadListView::event(QEvent* event)
+{
+  // the list's Escape shortcut (it resets the search) would take the key
+  // before keyPressEvent() sees it
+  if (event->type() == QEvent::ShortcutOverride && m_Gesture.active()) {
+    event->accept();
+    return true;
+  }
+  return QTreeView::event(event);
+}
+
 void DownloadListView::keyPressEvent(QKeyEvent* event)
 {
+  // Escape drops nothing, as in any drag
+  // and no other key does anything while dragging (Delete would delete)
+  if (m_Gesture.active()) {
+    if (event->key() == Qt::Key_Escape) {
+      endMove();
+      // the button is still held: no other drag starts until it's let go
+      m_MoveCancelled = true;
+    }
+    event->accept();
+    return;
+  }
   if (selectionModel()->hasSelection()) {
     const int row = downloadRow(currentIndex());
     // a pending row (an nxm link still resolving) has no state yet; Delete
@@ -874,15 +923,22 @@ void DownloadListView::paintEvent(QPaintEvent* event)
   QTreeView::paintEvent(event);
 
   // where downloads dragged here would go
+  // the whole group, header and open rows, in the accent colour (not the
+  // palette's highlight: the selection filter makes it clear while the list
+  // isn't the one in use)
   if (m_DropGroup.isValid()) {
-    QPainter p(viewport());
-    p.setRenderHint(QPainter::Antialiasing);
-    QRect target = visualRect(m_DropGroup);
-    target.setLeft(0);
-    target.setRight(viewport()->width() - 1);
-    p.setPen(QPen(palette().color(QPalette::Highlight), 2));
-    p.setBrush(Qt::NoBrush);
-    p.drawRoundedRect(QRectF(target).adjusted(1, 1, -1, -1), 4, 4);
+    const QRect target = dropGroupRect(m_DropGroup);
+    if (!target.isEmpty()) {
+      QPainter p(viewport());
+      p.setRenderHint(QPainter::Antialiasing);
+      const QColor accent = UserTheme::recolor(
+          RevampedTheme::isDark() ? QColor("#4CC2FF") : QColor("#005FB8"));
+      QColor fill = accent;
+      fill.setAlpha(36);
+      p.setPen(QPen(accent, 2));
+      p.setBrush(fill);
+      p.drawRoundedRect(QRectF(target).adjusted(1, 1, -1, -1), 4, 4);
+    }
   }
 
   // a filter that hides every row is not an empty list, nor are categories
@@ -1205,12 +1261,159 @@ void DownloadListView::addGroupActions(QMenu& menu, const QModelIndex& index)
 
 void DownloadListView::mouseMoveEvent(QMouseEvent* event)
 {
+  const QPoint pos = event->position().toPoint();
+  if (m_MoveCancelled) {
+    if (event->buttons() & Qt::LeftButton) {
+      event->accept();
+      return;
+    }
+    m_MoveCancelled = false;
+  }
+  if (m_Gesture.armed()) {
+    using Step = DownloadDrop::Gesture::Step;
+    const bool held = (event->buttons() & Qt::LeftButton) != 0;
+    switch (m_Gesture.move(pos, held, viewport()->rect(),
+                           QApplication::startDragDistance())) {
+    case Step::Started:
+      m_MoveFiles = selectedFileNames();
+      if (m_MoveFiles.isEmpty()) {
+        m_Gesture.reset();
+        break;
+      }
+      log::debug("downloads: moving {} download(s) inside the list", m_MoveFiles.size());
+      updateMove(pos);
+      m_MoveScroll->start();
+      // Escape reaches the drag wherever the keyboard focus was
+      setFocus(Qt::MouseFocusReason);
+      grabKeyboard();
+      event->accept();
+      return;
+    case Step::Moving:
+      updateMove(pos);
+      event->accept();
+      return;
+    case Step::LeftList:
+      // towards the mod list (it installs them): a system drag from here on,
+      // which still drops into a group if it comes back
+      endMove();
+      log::debug("downloads: the drag left the list");
+      startDrag(model() != nullptr ? model()->supportedDragActions() : Qt::CopyAction);
+      event->accept();
+      return;
+    case Step::None:
+      if (m_Gesture.armed()) {
+        // not far enough yet: Qt would start its own drag here
+        event->accept();
+        return;
+      }
+      break;
+    }
+  }
+
   QTreeView::mouseMoveEvent(event);
   if (!m_MoveLogged && (event->buttons() & Qt::LeftButton)) {
     m_MoveLogged = true;
     log::debug("downloads: first move with the button held, state {}, drag {}",
               static_cast<int>(state()), dragEnabled());
   }
+}
+
+void DownloadListView::mouseReleaseEvent(QMouseEvent* event)
+{
+  if (event->button() == Qt::LeftButton && m_Gesture.active()) {
+    const QModelIndex target = dropGroupAt(event->position().toPoint(), m_MoveFiles);
+    const QStringList files  = m_MoveFiles;
+    endMove();
+    log::debug("downloads: in-list drop of {} download(s), {}", files.size(),
+               target.isValid() ? "into a group" : "refused");
+    if (target.isValid()) {
+      moveToGroup(target, files);
+    }
+    // the selection stays as it was: no click on the row it ended over
+    event->accept();
+    return;
+  }
+  if (event->button() == Qt::LeftButton) {
+    m_Gesture.reset();
+    if (std::exchange(m_MoveCancelled, false)) {
+      event->accept();  // the end of a cancelled drag: no click
+      return;
+    }
+  }
+  QTreeView::mouseReleaseEvent(event);
+}
+
+void DownloadListView::focusOutEvent(QFocusEvent* event)
+{
+  if (m_Gesture.active()) {
+    endMove();
+    m_MoveCancelled = true;
+  } else {
+    m_Gesture.reset();
+  }
+  QTreeView::focusOutEvent(event);
+}
+
+void DownloadListView::updateMove(const QPoint& pos)
+{
+  m_MovePos                = pos;
+  const QModelIndex target = dropGroupAt(pos, m_MoveFiles);
+  if (QPersistentModelIndex(target) != m_DropGroup) {
+    m_DropGroup = target;
+    viewport()->update();
+  }
+  viewport()->setCursor(target.isValid() ? Qt::DragMoveCursor : Qt::ForbiddenCursor);
+}
+
+void DownloadListView::endMove()
+{
+  const bool wasActive = m_Gesture.active() || m_DropGroup.isValid();
+  m_Gesture.reset();
+  m_MoveFiles.clear();
+  if (m_MoveScroll != nullptr) {
+    m_MoveScroll->stop();
+  }
+  if (wasActive) {
+    releaseKeyboard();
+    m_DropGroup = QPersistentModelIndex();
+    viewport()->unsetCursor();
+    viewport()->update();
+  }
+}
+
+void DownloadListView::moveToGroup(const QModelIndex& group, const QStringList& files)
+{
+  DownloadDrop::Group target;
+  target.category =
+      group.data(DownloadList::GroupKindRole).toInt() == DownloadList::GROUP_CATEGORY;
+  target.name     = group.data(DownloadList::GroupNameRole).toString();
+  const QString to = DownloadDrop::destination(target);
+  // afterwards: moving regroups the list, under the event that asked for it
+  QTimer::singleShot(0, this, [this, files, to] {
+    if (m_Groups != nullptr) {
+      m_Groups->groups().setCategory(files, to);
+    }
+  });
+}
+
+QRect DownloadListView::dropGroupRect(const QModelIndex& group) const
+{
+  QRect rect = visualRect(group);
+  if (rect.isEmpty() || model() == nullptr) {
+    return rect;
+  }
+  const int rows = model()->rowCount(group);
+  if (isExpanded(group) && rows > 0) {
+    const QRect last = visualRect(model()->index(rows - 1, 0, group));
+    if (last.isValid()) {
+      rect.setBottom(last.bottom());
+    } else {
+      rect.setBottom(viewport()->height() - 1);  // the rest is below the view
+    }
+  }
+  rect.setLeft(0);
+  rect.setRight(viewport()->width() - 1);
+  return rect.intersected(viewport()->rect().adjusted(0, -2, 0, 2));
 }
 
 void DownloadListView::mousePressEvent(QMouseEvent* event)
@@ -1239,6 +1442,18 @@ void DownloadListView::mousePressEvent(QMouseEvent* event)
       event->accept();
       return;
     }
+  }
+  // a press on a download may become a drag into another group (with groups
+  // shown; without them there is nowhere inside the list to drop)
+  if (event->button() == Qt::LeftButton) {
+    const QModelIndex at = indexAt(event->position().toPoint());
+    const bool onDownload =
+        at.isValid() && !at.data(DownloadList::GroupKeyRole).isValid() &&
+        model() != nullptr && (model()->flags(at) & Qt::ItemIsDragEnabled) &&
+        m_Groups != nullptr && m_Groups->groups().grouped();
+    endMove();
+    m_MoveCancelled = false;
+    m_Gesture.press(event->position().toPoint(), onDownload);
   }
   QTreeView::mousePressEvent(event);
 }
@@ -1284,29 +1499,20 @@ QModelIndex DownloadListView::dropGroupAt(const QPoint& pos,
 
   // into a category; or, onto where they came from, out of their category
   const DownloadGroups& groups = m_Groups->groups();
-  if (index.data(DownloadList::GroupKindRole).toInt() == DownloadList::GROUP_CATEGORY) {
-    const QString name = index.data(DownloadList::GroupNameRole).toString();
-    for (const QString& file : files) {
-      if (groups.categoryOf(file) != name) {
-        return index;
-      }
-    }
-    return {};
-  }
-  // only back to the group each of them comes from: dropped on another, they
-  // would land somewhere else than where they were dropped
-  const QString key = index.data(DownloadList::GroupKeyRole).toString();
-  bool any          = false;
-  for (const QString& file : files) {
-    if (groups.categoryOf(file).isEmpty()) {
-      continue;
-    }
-    if (m_Groups->originKey(m_Manager->indexByName(file)) != key) {
-      return {};
-    }
-    any = true;
-  }
-  return any ? index : QModelIndex();
+  DownloadDrop::Group group;
+  group.category =
+      index.data(DownloadList::GroupKindRole).toInt() == DownloadList::GROUP_CATEGORY;
+  group.name = index.data(DownloadList::GroupNameRole).toString();
+  group.key  = index.data(DownloadList::GroupKeyRole).toString();
+  const bool ok = DownloadDrop::accepts(
+      group, files,
+      [&groups](const QString& file) {
+        return groups.categoryOf(file);
+      },
+      [this](const QString& file) {
+        return m_Groups->originKey(m_Manager->indexByName(file));
+      });
+  return ok ? index : QModelIndex();
 }
 
 void DownloadListView::startDrag(Qt::DropActions supportedActions)
@@ -1412,17 +1618,9 @@ void DownloadListView::dropEvent(QDropEvent* event)
     event->ignore();
     return;
   }
-  const bool category =
-      target.data(DownloadList::GroupKindRole).toInt() == DownloadList::GROUP_CATEGORY;
   // copy: the view must not take the rows out of the model after the drop
   event->setDropAction(Qt::CopyAction);
   event->accept();
-  const QString to = category ? target.data(DownloadList::GroupNameRole).toString()
-                              : QString();
   // after the drag has ended: moving regroups the list
-  QTimer::singleShot(0, this, [this, files, to] {
-    if (m_Groups != nullptr) {
-      m_Groups->groups().setCategory(files, to);
-    }
-  });
+  moveToGroup(target, files);
 }
