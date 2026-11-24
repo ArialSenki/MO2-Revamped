@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (1.1.0-beta.19)
+
+### Fixes
+
+- **Dragging downloads into another group with the mouse** works: drop one or
+  several on a group's header or on any of its rows and they move there, the
+  same as **Move to category** (or **Back to where it came from**, dropped on
+  the group they came from). A drag that stays inside the list no longer goes
+  through Windows' drag and drop, where the drop could be lost; it only does
+  once it leaves the list, towards the mod list. The whole group it would go
+  to is outlined in the accent colour, the cursor says when a drop isn't
+  possible, the list scrolls near its edges, and Escape cancels.
+
 ## 1.1.0-beta.18 (pre-release) — November 24, 2026
 
 ### Wabbajack lists

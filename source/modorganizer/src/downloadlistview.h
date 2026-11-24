@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef DOWNLOADLISTWIDGET_H
 #define DOWNLOADLISTWIDGET_H
 
+#include "downloaddrop.h"
 #include "downloadlist.h"
 #include "downloadmanager.h"
 #include <QHeaderView>
@@ -30,6 +31,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStyledItemDelegate>
 #include <QTreeView>
 #include <QWidget>
+
+class QTimer;
 
 namespace Ui
 {
@@ -118,9 +121,13 @@ protected:
   void paintEvent(QPaintEvent* event) override;
 
   void keyPressEvent(QKeyEvent* event) override;
+  // while dragging, keys are the drag's (Escape isn't the search's reset)
+  bool event(QEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
   void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void focusOutEvent(QFocusEvent* event) override;
 
   // downloads dragged onto a category move into it
   void dragEnterEvent(QDragEnterEvent* event) override;
@@ -173,6 +180,22 @@ private:
   bool m_MoveLogged = true;
   // the group a drag is over
   QPersistentModelIndex m_DropGroup;
+  // a drag of downloads that stays inside the list (see DownloadDrop::Gesture)
+  DownloadDrop::Gesture m_Gesture;
+  QStringList m_MoveFiles;
+  QPoint m_MovePos;
+  QTimer* m_MoveScroll = nullptr;
+  // cancelled with Escape: the moves and the release of that press are spent
+  bool m_MoveCancelled = false;
+
+  // the in-list drag: the group under the point, and its end (applied or not)
+  void updateMove(const QPoint& pos);
+  void endMove();
+  // moves those downloads into the drop group, as "Move to category" does
+  void moveToGroup(const QModelIndex& group, const QStringList& files);
+  // the rows a drop on that group lands in: its header and, when open, its
+  // downloads
+  QRect dropGroupRect(const QModelIndex& group) const;
 
   void resizeEvent(QResizeEvent* event);
 
