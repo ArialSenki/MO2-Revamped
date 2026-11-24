@@ -171,6 +171,9 @@ private:
 
   // runs the command in m_shellOpen; returns empty if it can be waited for
   //
+  // run() without the Tester mode event (testerevents.h)
+  Results runNow();
+
   std::optional<Results> runShell();
 
   // runs the binary; returns empty if it can be waited for

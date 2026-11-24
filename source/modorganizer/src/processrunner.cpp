@@ -9,6 +9,7 @@
 #include "organizercore.h"
 #include "profile.h"
 #include "scriptextendersetup.h"
+#include "testerevents.h"
 #include "borderlesswindow.h"
 #include "wabbajackinstance.h"
 #include <iplugingame.h>
@@ -800,6 +801,64 @@ bool ProcessRunner::shouldRunShell() const
 
 ProcessRunner::Results ProcessRunner::run()
 {
+  if (!TesterEvents::active()) {
+    return runNow();
+  }
+
+  // MO2 Revamped: Tester mode notes what ran (the game, its script
+  // extender's loader, another program), how long and how it ended. Told
+  // apart by the binary asked for: the Root folders may start another one
+  const QFileInfo binary = m_sp.binary.filePath().isEmpty() ? m_shellOpen : m_sp.binary;
+  QString feature        = QStringLiteral("launch.program");
+  const auto* game       = m_core.managedGame();
+  if (const auto extender = m_core.gameFeatures().gameFeature<ScriptExtender>();
+      extender && !binary.filePath().isEmpty() &&
+      ScriptExtenderSetup::isLoader(binary.absoluteFilePath(), *extender)) {
+    feature = QStringLiteral("launch.script_extender");
+  } else if (game != nullptr &&
+             binary.fileName().compare(game->binaryName(), Qt::CaseInsensitive) == 0) {
+    feature = QStringLiteral("launch.game");
+  }
+
+  QElapsedTimer timer;
+  timer.start();
+  const Results r = runNow();
+
+  auto outcome = TesterEvents::Result::Ok;
+  QString detail;
+  switch (r) {
+  case Completed:
+    outcome = TesterEvents::exitCodeResult(static_cast<std::uint32_t>(m_exitCode), &detail);
+    break;
+  case Running:
+    detail = QStringLiteral("started, not waited for");
+    break;
+  case ForceUnlocked:
+    detail = QStringLiteral("started, MO2 unlocked before it ended");
+    break;
+  case Cancelled:
+    outcome = TesterEvents::Result::Info;
+    detail  = QStringLiteral("the wait was cancelled");
+    break;
+  case Error:
+  default:
+    outcome = TesterEvents::Result::Warning;
+    detail  = QStringLiteral("not started (an error, or a question answered no)");
+    break;
+  }
+  TesterEvents::record(feature, outcome, binary.fileName() + ": " + detail,
+                       r == Completed ? timer.elapsed() : -1);
+  // a crash of the game itself (with a script extender too)
+  if (r == Completed && outcome == TesterEvents::Result::Failed &&
+      feature != QLatin1String("launch.program")) {
+    TesterEvents::record(QStringLiteral("game.crash"), TesterEvents::Result::Failed,
+                         binary.fileName() + ": " + detail, timer.elapsed());
+  }
+  return r;
+}
+
+ProcessRunner::Results ProcessRunner::runNow()
+{
   // check if setHooked() was called after setFromFile(); this needs to
   // modify the settings to run the associated executable instead of using
   // shell::Open()
@@ -896,6 +955,26 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
     m_sp.currentDirectory = rootPlan.runDirectory.isEmpty()
                                 ? m_sp.binary.absoluteDir()
                                 : QDir(rootPlan.runDirectory);
+  }
+  if (TesterEvents::active() &&
+      (!rootPlan.runBinary.isEmpty() || !rootPlan.copies.empty() || rootPlan.patches() ||
+       !rootPlan.forcedLoadLibrary.isEmpty())) {
+    QStringList parts;
+    if (!rootPlan.runBinary.isEmpty()) {
+      parts << QStringLiteral("starts %1").arg(QFileInfo(rootPlan.runBinary).fileName());
+    }
+    if (!rootPlan.forcedLoadLibrary.isEmpty()) {
+      parts << QStringLiteral("loads %1").arg(QFileInfo(rootPlan.forcedLoadLibrary).fileName());
+    }
+    if (!rootPlan.copies.empty()) {
+      parts << QStringLiteral("%1 files copied").arg(rootPlan.copies.size());
+    }
+    if (rootPlan.patches()) {
+      parts << QStringLiteral("%1 DLLs redirected")
+                   .arg(rootPlan.redirects.size() + rootPlan.preloads.size());
+    }
+    TesterEvents::record(QStringLiteral("root.launch"), TesterEvents::Result::Ok,
+                         parts.join(QStringLiteral(", ")));
   }
   if (!rootPlan.forcedLoadLibrary.isEmpty()) {
     m_forcedLibraries.append(

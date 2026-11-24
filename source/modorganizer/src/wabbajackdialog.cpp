@@ -1,4 +1,5 @@
 #include "wabbajackdialog.h"
+#include "testerevents.h"
 
 #include "screenfitter.h"
 
@@ -2024,6 +2025,18 @@ bool WabbajackDialog::makeInstance(const Wabbajack::InstallResult& result, QStri
 void WabbajackDialog::onInstalled()
 {
   const Wabbajack::InstallResult r = m_installer->result();
+  // MO2 Revamped: Tester mode: how the list's install ended
+  TesterEvents::record(QStringLiteral("wabbajack.install"),
+                       r.cancelled                ? TesterEvents::Result::Info
+                       : !r.ok                    ? TesterEvents::Result::Failed
+                       : r.failed > 0             ? TesterEvents::Result::Warning
+                                                  : TesterEvents::Result::Ok,
+                       r.cancelled ? QStringLiteral("cancelled")
+                                   : QStringLiteral("%1 files written, %2 failed%3")
+                                         .arg(r.written)
+                                         .arg(r.failed)
+                                         .arg(r.error.isEmpty() ? QString()
+                                                                : ": " + r.error));
   m_installer->deleteLater();
   m_installer = nullptr;
   updateState();

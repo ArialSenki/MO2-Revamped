@@ -1,4 +1,5 @@
 #include "createinstancedialog.h"
+#include "testerevents.h"
 #include "fluenticons.h"
 #include "createinstancedialogpages.h"
 #include "eldenringsavesettings.h"
@@ -725,6 +726,15 @@ void CreateInstanceDialog::finish()
     }
 
     logCreation(tr("Done."));
+    // MO2 Revamped: Tester mode: the game found and the instance made
+    TesterEvents::record(
+        QStringLiteral("instance.create"), TesterEvents::Result::Ok,
+        QStringLiteral("%1 %2 instance%3")
+            .arg(ci.game != nullptr ? ci.game->gameName() : QString())
+            .arg(ci.type == Isolated ? "isolated" : ci.type == Portable ? "portable"
+                                                                         : "global")
+            .arg(ci.gameVariant.isEmpty() ? QString() : ", " + ci.gameVariant),
+        -1, ci.game != nullptr ? ci.game->gameShortName() : QString());
 
     // what the user wrote on the name page, and the shortcut; an isolated
     // copy keeps its own settings, so they don't apply to it
@@ -785,6 +795,9 @@ void CreateInstanceDialog::finish()
     accept();
   } catch (Failed&) {
     // if Failed was thrown, all the directories have been deleted
+    TesterEvents::record(QStringLiteral("instance.create"), TesterEvents::Result::Failed,
+                         QStringLiteral("the instance could not be created"), -1,
+                         ci.game != nullptr ? ci.game->gameShortName() : QString());
   }
 }
 

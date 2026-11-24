@@ -58,6 +58,7 @@ Build-Test 'wabbajack_merge_test' @("$src\wabbajackfiles.cpp", "$src\wabbajackha
 Build-Test 'rootlaunch_test' @("$src\rootlaunch.cpp", "$src\rootcopy.cpp", "$src\importpatch.cpp") @($qtCore, 'advapi32.lib', 'user32.lib')
 Build-Test 'merge_staging_test' @("$src\mergestaging.cpp") @($qtCore)
 Build-Test 'download_drop_test' @("$src\downloaddrop.cpp") @($qtCore)
+Build-Test 'testerevents_test' @("$src\testerevents.cpp") @($qtCore)
 
 # Qt and uibase from their own folders
 $env:PATH = "$Qt\bin;$UibaseBuild;$env:PATH"
@@ -69,7 +70,8 @@ $runs = @(
   @{ Name = 'wabbajack_merge_test'; Args = @((Join-Path $Out 'work-wabbajack-merge')) },
   @{ Name = 'rootlaunch_test'; Args = @($fixtures, (Join-Path $Out 'work-rootlaunch')) },
   @{ Name = 'merge_staging_test'; Args = @((Join-Path $Out 'work-merge')) },
-  @{ Name = 'download_drop_test'; Args = @() }
+  @{ Name = 'download_drop_test'; Args = @() },
+  @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) }
 )
 foreach ($t in $runs) {
   & (Join-Path $Out "$($t.Name).exe") @($t.Args) | Out-Host

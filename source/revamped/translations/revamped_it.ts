@@ -6866,6 +6866,14 @@ Continueranno a cercare nella vecchia cartella senza trovare nulla finché non n
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Help test MO2 Revamped…</source>
+      <translation>Aiuta a testare MO2 Revamped…</translation>
+    </message>
+    <message>
+      <source>Record a test session, see what to try in each game and create a test report.</source>
+      <translation>Registra una sessione di test, guarda cosa provare in ogni gioco e crea un rapporto di test.</translation>
+    </message>
+    <message>
       <source>Nexus request limit reached: downloads continue by themselves at %1.</source>
       <translation>Limite di richieste Nexus raggiunto: i download riprendono da soli alle %1.</translation>
     </message>
@@ -22923,6 +22931,653 @@ Per aprirli in un altro programma, attiva Usa un editor esterno in Impostazioni 
     <message>
       <source>Sign in with Nexus Mods in your browser, or connect with the personal API key from your Nexus account page. Connection messages appear beside these actions.</source>
       <translation>Accedi con Nexus Mods nel tuo browser, oppure collegati con la chiave API personale dalla pagina del tuo account Nexus. I messaggi di connessione appaiono accanto a queste azioni.</translation>
+    </message>
+  </context>
+  <context>
+    <name>Mo2RevampedTester</name>
+    <message>
+      <source>Notes which features you use and whether they work, shows a checklist per game and makes an anonymized test report.</source>
+      <translation>Annota quali funzioni usi e se funzionano, mostra una lista di controllo per gioco e crea un rapporto di test anonimizzato.</translation>
+    </message>
+    <message>
+      <source>Help test MO2 Revamped</source>
+      <translation>Aiuta a testare MO2 Revamped</translation>
+    </message>
+    <message>
+      <source>Record a test session, see what to try in each game and create a test report.</source>
+      <translation>Registra una sessione di test, guarda cosa provare in ogni gioco e crea un rapporto di test.</translation>
+    </message>
+    <message>
+      <source>Help test MO2 Revamped…</source>
+      <translation>Aiuta a testare MO2 Revamped…</translation>
+    </message>
+    <message>
+      <source>Not tried</source>
+      <translation>Non provato</translation>
+    </message>
+    <message>
+      <source>Passed {ok}, problems {bad}</source>
+      <translation>Superato {ok}, problemi {bad}</translation>
+    </message>
+    <message>
+      <source>Test session</source>
+      <translation>Sessione di test</translation>
+    </message>
+    <message>
+      <source>Pages</source>
+      <translation>Pagine</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Chiudi</translation>
+    </message>
+    <message>
+      <source>Many games and features have not been tried by hand yet. With a test session on, MO2 notes what you use and whether it worked, so you can send a report that shows what to fix.</source>
+      <translation>Molti giochi e funzioni non sono ancora stati provati a mano. Con una sessione di test attiva, MO2 annota cosa usi e se ha funzionato, così puoi inviare un rapporto che mostra cosa correggere.</translation>
+    </message>
+    <message>
+      <source>Checklist</source>
+      <translation>Lista di controllo</translation>
+    </message>
+    <message>
+      <source>What has been tried in each game, and what to try next. It fills in as you use MO2 with a test session on.</source>
+      <translation>Cosa è stato provato in ogni gioco e cosa provare dopo. Si riempie mentre usi MO2 con una sessione di test attiva.</translation>
+    </message>
+    <message>
+      <source>All games</source>
+      <translation>Tutti i giochi</translation>
+    </message>
+    <message>
+      <source>The games MO2 Revamped supports. The ones nobody has tried by hand yet are marked: a test of any of them helps most.</source>
+      <translation>I giochi supportati da MO2 Revamped. Sono segnati quelli che nessuno ha ancora provato a mano: un test di uno di questi aiuta di più.</translation>
+    </message>
+    <message>
+      <source>Problems</source>
+      <translation>Problemi</translation>
+    </message>
+    <message>
+      <source>The failures, warnings and errors MO2 noted, the newest first.</source>
+      <translation>Gli errori, gli avvisi e i problemi annotati da MO2, prima i più recenti.</translation>
+    </message>
+    <message>
+      <source>Report</source>
+      <translation>Rapporto</translation>
+    </message>
+    <message>
+      <source>Test report</source>
+      <translation>Rapporto di test</translation>
+    </message>
+    <message>
+      <source>A ZIP with the events, the checklist and MO2&apos;s logs, anonymized. You see every file before it is saved, and nothing is sent: you choose where to share it.</source>
+      <translation>Uno ZIP con gli eventi, la lista di controllo e i log di MO2, anonimizzato. Vedi ogni file prima che venga salvato e non viene inviato nulla: scegli tu dove condividerlo.</translation>
+    </message>
+    <message>
+      <source>Record a test session</source>
+      <translation>Registra una sessione di test</translation>
+    </message>
+    <message>
+      <source>For every instance of this MO2. It stays on after a restart until you turn it off; turn it off when you are done testing.</source>
+      <translation>Per tutte le istanze di questo MO2. Resta attiva dopo un riavvio finché non la disattivi; disattivala quando hai finito di testare.</translation>
+    </message>
+    <message>
+      <source>What MO2 notes</source>
+      <translation>Cosa annota MO2</translation>
+    </message>
+    <message>
+      <source>The features you use and how they went</source>
+      <translation>Le funzioni che usi e come sono andate</translation>
+    </message>
+    <message>
+      <source>New instances and the game found, mod installs (the installer, the result, how long), enabling and moving mods and plugins, the file refresh, LOOT, archive invalidation, script extenders, Root folders, programs and the game started (exit code, run time, crashes), saves, downloads, collections, Wabbajack lists, merges and theme changes.</source>
+      <translation>Nuove istanze e il gioco trovato, installazioni di mod (l’installer, il risultato, la durata), attivazione e spostamento di mod e plugin, l’aggiornamento dei file, LOOT, l’invalidazione degli archivi, gli script extender, le cartelle Root, i programmi e il gioco avviati (codice di uscita, durata, crash), salvataggi, download, collezioni, liste di Wabbajack, unioni e cambi di tema.</translation>
+    </message>
+    <message>
+      <source>The problems</source>
+      <translation>I problemi</translation>
+    </message>
+    <message>
+      <source>Warnings and errors MO2 showed you, errors in its log and errors of Python plugins.</source>
+      <translation>Avvisi ed errori che MO2 ti ha mostrato, errori nel suo log ed errori dei plugin Python.</translation>
+    </message>
+    <message>
+      <source>Privacy</source>
+      <translation>Privacy</translation>
+    </message>
+    <message>
+      <source>Nothing is sent</source>
+      <translation>Non viene inviato nulla</translation>
+    </message>
+    <message>
+      <source>The events stay on this PC. MO2 never uploads them: the report is a ZIP you save and share yourself, if you want.</source>
+      <translation>Gli eventi restano su questo PC. MO2 non li carica mai: il rapporto è uno ZIP che salvi e condividi tu, se vuoi.</translation>
+    </message>
+    <message>
+      <source>What the events hold</source>
+      <translation>Cosa contengono gli eventi</translation>
+    </message>
+    <message>
+      <source>Feature names, results, times, and short details such as a mod&apos;s or an archive&apos;s name. No files of your mods, no saves, no passwords or keys. The report also takes out your user name, PC name, e-mail addresses and Nexus keys.</source>
+      <translation>Nomi di funzioni, risultati, tempi e brevi dettagli come il nome di una mod o di un archivio. Nessun file delle tue mod, nessun salvataggio, nessuna password o chiave. Il rapporto toglie anche il tuo nome utente, il nome del PC, gli indirizzi e-mail e le chiavi di Nexus.</translation>
+    </message>
+    <message>
+      <source>Open folder</source>
+      <translation>Apri cartella</translation>
+    </message>
+    <message>
+      <source>Clear…</source>
+      <translation>Cancella…</translation>
+    </message>
+    <message>
+      <source>Where they are kept</source>
+      <translation>Dove vengono conservati</translation>
+    </message>
+    <message>
+      <source>Game</source>
+      <translation>Gioco</translation>
+    </message>
+    <message>
+      <source>The checklist of the instance that is open fills in as you use it.</source>
+      <translation>La lista dell’istanza aperta si riempie mentre la usi.</translation>
+    </message>
+    <message>
+      <source>Open an instance of this game to test it.</source>
+      <translation>Apri un’istanza di questo gioco per testarlo.</translation>
+    </message>
+    <message>
+      <source>For every game</source>
+      <translation>Per tutti i giochi</translation>
+    </message>
+    <message>
+      <source>Running MO2 on Linux with Wine or Proton? A report from there helps too: the report notes it.</source>
+      <translation>Usi MO2 su Linux con Wine o Proton? Anche un rapporto da lì aiuta: il rapporto lo indica.</translation>
+    </message>
+    <message>
+      <source>What the report holds</source>
+      <translation>Cosa contiene il rapporto</translation>
+    </message>
+    <message>
+      <source>Your test</source>
+      <translation>Il tuo test</translation>
+    </message>
+    <message>
+      <source>A short summary to paste, the checklist of each game tried, and every event recorded.</source>
+      <translation>Un breve riepilogo da incollare, la lista di controllo di ogni gioco provato e tutti gli eventi registrati.</translation>
+    </message>
+    <message>
+      <source>MO2 and this PC</source>
+      <translation>MO2 e questo PC</translation>
+    </message>
+    <message>
+      <source>The bug report&apos;s summary and logs (MO2, USVFS, the Elden Ring bridge), the versions of MO2 and its plugins, Windows or Wine and Proton, the game&apos;s version and store, the instance&apos;s settings and the profile&apos;s mod and plugin lists.</source>
+      <translation>Il riepilogo e i log della segnalazione di errore (MO2, USVFS, il bridge di Elden Ring), le versioni di MO2 e dei suoi plugin, Windows o Wine e Proton, la versione e lo store del gioco, le impostazioni dell’istanza e le liste di mod e plugin del profilo.</translation>
+    </message>
+    <message>
+      <source>Anonymized</source>
+      <translation>Anonimizzato</translation>
+    </message>
+    <message>
+      <source>Your user names (Windows, Linux, Steam), the PC name, e-mail addresses, Nexus keys and tokens are replaced. Mods&apos; files, saves and crash dumps are not included.</source>
+      <translation>I tuoi nomi utente (Windows, Linux, Steam), il nome del PC, gli indirizzi e-mail, le chiavi e i token di Nexus vengono sostituiti. File delle mod, salvataggi e dump dei crash non sono inclusi.</translation>
+    </message>
+    <message>
+      <source>Create test report…</source>
+      <translation>Crea rapporto di test…</translation>
+    </message>
+    <message>
+      <source>Create test report</source>
+      <translation>Crea rapporto di test</translation>
+    </message>
+    <message>
+      <source>Shows every file first; then saves the ZIP where you choose.</source>
+      <translation>Mostra prima ogni file, poi salva lo ZIP dove scegli.</translation>
+    </message>
+    <message>
+      <source>Copy text</source>
+      <translation>Copia testo</translation>
+    </message>
+    <message>
+      <source>Text for Nexus Mods or GitHub</source>
+      <translation>Testo per Nexus Mods o GitHub</translation>
+    </message>
+    <message>
+      <source>A few lines with what you tested and the problems, to paste in a post or an issue and attach the ZIP to.</source>
+      <translation>Poche righe con ciò che hai testato e i problemi, da incollare in un post o in una segnalazione a cui allegare lo ZIP.</translation>
+    </message>
+    <message>
+      <source>Clear test data</source>
+      <translation>Cancella dati di test</translation>
+    </message>
+    <message>
+      <source>Copied</source>
+      <translation>Copiato</translation>
+    </message>
+    <message>
+      <source>Passed ({n})</source>
+      <translation>Superato ({n})</translation>
+    </message>
+    <message>
+      <source>Failed ({n})</source>
+      <translation>Fallito ({n})</translation>
+    </message>
+    <message>
+      <source>Warning ({n})</source>
+      <translation>Avviso ({n})</translation>
+    </message>
+    <message>
+      <source>Not available</source>
+      <translation>Non disponibile</translation>
+    </message>
+    <message>
+      <source>Try next</source>
+      <translation>Prova dopo</translation>
+    </message>
+    <message>
+      <source>Not tried yet</source>
+      <translation>Non ancora provato</translation>
+    </message>
+    <message>
+      <source>No problems recorded.</source>
+      <translation>Nessun problema annotato.</translation>
+    </message>
+    <message>
+      <source>Copy the summary, to paste it in a post or an issue.</source>
+      <translation>Copia il riepilogo per incollarlo in un post o in una segnalazione.</translation>
+    </message>
+    <message>
+      <source>{done} of {total} checks done</source>
+      <translation>{done} di {total} controlli fatti</translation>
+    </message>
+    <message>
+      <source>needs testers</source>
+      <translation>servono tester</translation>
+    </message>
+    <message>
+      <source>General</source>
+      <translation>Generale</translation>
+    </message>
+    <message>
+      <source>Delete the {n} events recorded? The checklist starts again from nothing. This can&apos;t be undone.</source>
+      <translation>Cancellare i {n} eventi registrati? La lista di controllo ricomincia da zero. L’operazione non si può annullare.</translation>
+    </message>
+    <message>
+      <source>On: MO2 is noting what you use.</source>
+      <translation>Attiva: MO2 annota cosa usi.</translation>
+    </message>
+    <message>
+      <source>Off. Turn it on in Test session.</source>
+      <translation>Disattivata. Attivala in Sessione di test.</translation>
+    </message>
+    <message>
+      <source>{n} events recorded</source>
+      <translation>{n} eventi registrati</translation>
+    </message>
+    <message>
+      <source>(optional)</source>
+      <translation>(facoltativo)</translation>
+    </message>
+    <message>
+      <source>Checklist of {game}</source>
+      <translation>Lista di controllo di {game}</translation>
+    </message>
+    <message>
+      <source>Last problem: {text}</source>
+      <translation>Ultimo problema: {text}</translation>
+    </message>
+    <message>
+      <source>{n} with problems</source>
+      <translation>{n} con problemi</translation>
+    </message>
+    <message>
+      <source>Create or open an instance of the game</source>
+      <translation>Creare o aprire un’istanza del gioco</translation>
+    </message>
+    <message>
+      <source>Create an instance of the game (New instance in the instances window), or open one you have.</source>
+      <translation>Crea un’istanza del gioco (Nuova istanza nella finestra delle istanze) o aprine una che hai.</translation>
+    </message>
+    <message>
+      <source>Install a mod with a FOMOD installer</source>
+      <translation>Installare una mod con un installer FOMOD</translation>
+    </message>
+    <message>
+      <source>Download a mod with installer options (most big mods have one) and install it.</source>
+      <translation>Scarica una mod con opzioni di installazione (la maggior parte delle mod grandi ne ha una) e installala.</translation>
+    </message>
+    <message>
+      <source>Install a BAIN package</source>
+      <translation>Installare un pacchetto BAIN</translation>
+    </message>
+    <message>
+      <source>Install a mod packaged for Wrye Bash (numbered folders such as 00 Core).</source>
+      <translation>Installa una mod impacchettata per Wrye Bash (cartelle numerate come 00 Core).</translation>
+    </message>
+    <message>
+      <source>Install a simple mod</source>
+      <translation>Installare una mod semplice</translation>
+    </message>
+    <message>
+      <source>Install a mod with no installer options, by dragging its archive onto MO2.</source>
+      <translation>Installa una mod senza opzioni di installazione trascinando il suo archivio su MO2.</translation>
+    </message>
+    <message>
+      <source>Install a mod with the Elden Ring organizer</source>
+      <translation>Installare una mod con l’organizzatore di Elden Ring</translation>
+    </message>
+    <message>
+      <source>Install an Elden Ring mod archive: MO2 lays out its files for the game.</source>
+      <translation>Installa l’archivio di una mod di Elden Ring: MO2 dispone i suoi file per il gioco.</translation>
+    </message>
+    <message>
+      <source>Add files to a mod that is installed (Merge)</source>
+      <translation>Aggiungere file a una mod installata (Unisci)</translation>
+    </message>
+    <message>
+      <source>Install an archive again into the same mod name and choose Merge.</source>
+      <translation>Installa di nuovo un archivio con lo stesso nome di mod e scegli Unisci.</translation>
+    </message>
+    <message>
+      <source>Install the script extender</source>
+      <translation>Installare lo script extender</translation>
+    </message>
+    <message>
+      <source>Install the script extender&apos;s archive from its site and let MO2 place it.</source>
+      <translation>Installa l’archivio dello script extender dal suo sito e lascia che MO2 lo collochi.</translation>
+    </message>
+    <message>
+      <source>Enable and disable mods</source>
+      <translation>Attivare e disattivare mod</translation>
+    </message>
+    <message>
+      <source>Tick and untick a few mods in the mod list.</source>
+      <translation>Spunta e togli la spunta ad alcune mod nella lista delle mod.</translation>
+    </message>
+    <message>
+      <source>Change the mods&apos; order</source>
+      <translation>Cambiare l’ordine delle mod</translation>
+    </message>
+    <message>
+      <source>Drag a mod to another place in the mod list.</source>
+      <translation>Trascina una mod in un altro punto della lista delle mod.</translation>
+    </message>
+    <message>
+      <source>Work out the files and conflicts</source>
+      <translation>Calcolare i file e i conflitti</translation>
+    </message>
+    <message>
+      <source>Refresh (F5) and open a mod&apos;s Conflicts tab.</source>
+      <translation>Aggiorna (F5) e apri la scheda Conflitti di una mod.</translation>
+    </message>
+    <message>
+      <source>Enable and disable plugins</source>
+      <translation>Attivare e disattivare plugin</translation>
+    </message>
+    <message>
+      <source>Tick and untick plugins in the Plugins tab.</source>
+      <translation>Spunta e togli la spunta ai plugin nella scheda Plugin.</translation>
+    </message>
+    <message>
+      <source>Change the load order</source>
+      <translation>Cambiare l’ordine di caricamento</translation>
+    </message>
+    <message>
+      <source>Drag a plugin to another place in the Plugins tab.</source>
+      <translation>Trascina un plugin in un altro punto della scheda Plugin.</translation>
+    </message>
+    <message>
+      <source>Sort the plugins with LOOT</source>
+      <translation>Ordinare i plugin con LOOT</translation>
+    </message>
+    <message>
+      <source>Click Sort in the Plugins tab.</source>
+      <translation>Fai clic su Ordina nella scheda Plugin.</translation>
+    </message>
+    <message>
+      <source>Archive invalidation</source>
+      <translation>Invalidazione degli archivi</translation>
+    </message>
+    <message>
+      <source>Turn on Automatic archive invalidation in the Profiles window.</source>
+      <translation>Attiva Invalidazione automatica degli archivi nella finestra Profili.</translation>
+    </message>
+    <message>
+      <source>Start the game from MO2 and play a few minutes</source>
+      <translation>Avviare il gioco da MO2 e giocare qualche minuto</translation>
+    </message>
+    <message>
+      <source>Start the game with Run and load a save or start a new game; then quit it normally.</source>
+      <translation>Avvia il gioco con Avvia e carica un salvataggio o inizia una nuova partita; poi esci dal gioco normalmente.</translation>
+    </message>
+    <message>
+      <source>Start the game through its script extender</source>
+      <translation>Avviare il gioco tramite il suo script extender</translation>
+    </message>
+    <message>
+      <source>Choose the script extender&apos;s loader in the Run list and start it.</source>
+      <translation>Scegli il loader dello script extender nella lista Avvia e avvialo.</translation>
+    </message>
+    <message>
+      <source>Use a mod with a Root folder</source>
+      <translation>Usare una mod con una cartella Root</translation>
+    </message>
+    <message>
+      <source>Install a mod with files for the game&apos;s own folder (an ENB, a DLL loader) and start the game.</source>
+      <translation>Installa una mod con file per la cartella del gioco stesso (un ENB, un loader di DLL) e avvia il gioco.</translation>
+    </message>
+    <message>
+      <source>Start a tool from MO2</source>
+      <translation>Avviare uno strumento da MO2</translation>
+    </message>
+    <message>
+      <source>Add a tool (xEdit, BodySlide, a map editor) to the Run list and start it.</source>
+      <translation>Aggiungi uno strumento (xEdit, BodySlide, un editor di mappe) alla lista Avvia e avvialo.</translation>
+    </message>
+    <message>
+      <source>Look at the saves</source>
+      <translation>Guardare i salvataggi</translation>
+    </message>
+    <message>
+      <source>Open the Saves tab and check that your saves are listed.</source>
+      <translation>Apri la scheda Salvataggi e controlla che i tuoi salvataggi siano elencati.</translation>
+    </message>
+    <message>
+      <source>Download a mod from Nexus Mods</source>
+      <translation>Scaricare una mod da Nexus Mods</translation>
+    </message>
+    <message>
+      <source>Click Mod Manager Download on a Nexus Mods page and install the download.</source>
+      <translation>Fai clic su Mod Manager Download in una pagina di Nexus Mods e installa il download.</translation>
+    </message>
+    <message>
+      <source>Install a Nexus collection</source>
+      <translation>Installare una collezione di Nexus</translation>
+    </message>
+    <message>
+      <source>Open a collection with Tools &gt; Nexus collections and let it install.</source>
+      <translation>Apri una collezione con Strumenti &gt; Collezioni di Nexus e lasciala installare.</translation>
+    </message>
+    <message>
+      <source>Install a Wabbajack list</source>
+      <translation>Installare una lista di Wabbajack</translation>
+    </message>
+    <message>
+      <source>Open a list with Tools &gt; Wabbajack lists and install it.</source>
+      <translation>Apri una lista con Strumenti &gt; Liste di Wabbajack e installala.</translation>
+    </message>
+    <message>
+      <source>Change the theme</source>
+      <translation>Cambiare il tema</translation>
+    </message>
+    <message>
+      <source>Pick another theme in Settings &gt; Theme; the window should change at once.</source>
+      <translation>Scegli un altro tema in Impostazioni &gt; Tema; la finestra dovrebbe cambiare subito.</translation>
+    </message>
+    <message>
+      <source>Needs a VR headset.</source>
+      <translation>Richiede un visore VR.</translation>
+    </message>
+    <message>
+      <source>Needs Fallout 3 and New Vegas installed, and TTW made with its installer.</source>
+      <translation>Richiede Fallout 3 e New Vegas installati e TTW creato con il suo installer.</translation>
+    </message>
+    <message>
+      <source>New instance</source>
+      <translation>Nuova istanza</translation>
+    </message>
+    <message>
+      <source>Opening the instance</source>
+      <translation>Apertura dell’istanza</translation>
+    </message>
+    <message>
+      <source>FOMOD install</source>
+      <translation>Installazione FOMOD</translation>
+    </message>
+    <message>
+      <source>BAIN install</source>
+      <translation>Installazione BAIN</translation>
+    </message>
+    <message>
+      <source>BAIN wizard install</source>
+      <translation>Installazione con la procedura guidata BAIN</translation>
+    </message>
+    <message>
+      <source>Simple install</source>
+      <translation>Installazione semplice</translation>
+    </message>
+    <message>
+      <source>Manual install</source>
+      <translation>Installazione manuale</translation>
+    </message>
+    <message>
+      <source>Bundle install</source>
+      <translation>Installazione di pacchetto</translation>
+    </message>
+    <message>
+      <source>OMOD install</source>
+      <translation>Installazione OMOD</translation>
+    </message>
+    <message>
+      <source>Elden Ring organizer install</source>
+      <translation>Installazione con l’organizzatore di Elden Ring</translation>
+    </message>
+    <message>
+      <source>Script extender install</source>
+      <translation>Installazione dello script extender</translation>
+    </message>
+    <message>
+      <source>Collection file install</source>
+      <translation>Installazione di un file di collezione</translation>
+    </message>
+    <message>
+      <source>Merge into a mod</source>
+      <translation>Unione in una mod</translation>
+    </message>
+    <message>
+      <source>Install</source>
+      <translation>Installazione</translation>
+    </message>
+    <message>
+      <source>Enabling mods</source>
+      <translation>Attivazione delle mod</translation>
+    </message>
+    <message>
+      <source>Mod order</source>
+      <translation>Ordine delle mod</translation>
+    </message>
+    <message>
+      <source>Files and conflicts</source>
+      <translation>File e conflitti</translation>
+    </message>
+    <message>
+      <source>Enabling plugins</source>
+      <translation>Attivazione dei plugin</translation>
+    </message>
+    <message>
+      <source>Load order</source>
+      <translation>Ordine di caricamento</translation>
+    </message>
+    <message>
+      <source>LOOT sort</source>
+      <translation>Ordinamento con LOOT</translation>
+    </message>
+    <message>
+      <source>Game start</source>
+      <translation>Avvio del gioco</translation>
+    </message>
+    <message>
+      <source>Script extender start</source>
+      <translation>Avvio dello script extender</translation>
+    </message>
+    <message>
+      <source>Tool start</source>
+      <translation>Avvio di uno strumento</translation>
+    </message>
+    <message>
+      <source>Game crash</source>
+      <translation>Crash del gioco</translation>
+    </message>
+    <message>
+      <source>Crash handled by the bridge</source>
+      <translation>Crash gestito dal bridge</translation>
+    </message>
+    <message>
+      <source>Root folder</source>
+      <translation>Cartella Root</translation>
+    </message>
+    <message>
+      <source>Root folder clean-up</source>
+      <translation>Pulizia della cartella Root</translation>
+    </message>
+    <message>
+      <source>Saves</source>
+      <translation>Salvataggi</translation>
+    </message>
+    <message>
+      <source>Nexus download</source>
+      <translation>Download da Nexus</translation>
+    </message>
+    <message>
+      <source>Download</source>
+      <translation>Download</translation>
+    </message>
+    <message>
+      <source>Wabbajack download</source>
+      <translation>Download di Wabbajack</translation>
+    </message>
+    <message>
+      <source>Mod Manager Download link</source>
+      <translation>Link Mod Manager Download</translation>
+    </message>
+    <message>
+      <source>Collection link</source>
+      <translation>Link di collezione</translation>
+    </message>
+    <message>
+      <source>Collection install</source>
+      <translation>Installazione di collezione</translation>
+    </message>
+    <message>
+      <source>Wabbajack install</source>
+      <translation>Installazione di Wabbajack</translation>
+    </message>
+    <message>
+      <source>Theme change</source>
+      <translation>Cambio di tema</translation>
+    </message>
+    <message>
+      <source>Error shown</source>
+      <translation>Errore mostrato</translation>
+    </message>
+    <message>
+      <source>Warning shown</source>
+      <translation>Avviso mostrato</translation>
+    </message>
+    <message>
+      <source>Error in the log</source>
+      <translation>Errore nel log</translation>
+    </message>
+    <message>
+      <source>Python plugin error</source>
+      <translation>Errore di un plugin Python</translation>
     </message>
   </context>
 </TS>

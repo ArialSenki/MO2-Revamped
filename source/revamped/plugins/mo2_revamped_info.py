@@ -1350,8 +1350,9 @@ class Mo2RevampedInfo(mobase.IPluginTool):
         QApplication.restoreOverrideCursor()
         _ReportPreview(parent, files, lambda dialog: self._save_report(dialog, files)).exec()
 
-    def _save_report(self, parent, files: list[tuple[str, str]]) -> bool:
-        filename = "MO2-Revamped-Report-" + datetime.now().strftime(
+    def _save_report(self, parent, files: list[tuple[str, str]],
+                     prefix: str = "MO2-Revamped-Report-") -> bool:
+        filename = prefix + datetime.now().strftime(
             "%Y%m%d-%H%M%S"
         ) + ".zip"
         initial_path = Path.home() / "Desktop" / filename
@@ -1494,7 +1495,8 @@ class _Redactor:
             (re.compile(r"(?i)(\b(?:key|apikey|api_key|api-key|access_token|"
                         r"refresh_token|id_token|token|password|cooppassword|secret|session|"
                         r"code_verifier|client_secret|"
-                        r"user_id|userid)\b[\"']?\s*[=:]\s*[\"']?)" + secret), r"\1" + self.Removed),
+                        r"user_id|userid|username|user_name|steam_username|nexus_username|"
+                        r"login)\b[\"']?\s*[=:]\s*[\"']?)" + secret), r"\1" + self.Removed),
             # the "Sign in with Nexus Mods" redirect and token request carry the
             # authorization code as a query or form parameter ("?code=...",
             # "&code=..."); "exit code: 5" and the like stay
@@ -1536,6 +1538,18 @@ class _Redactor:
         # SteamID3 ("[U:1:<id>]")
         self._steam_folder = re.compile(r"(?i)(userdata[\\/]+)\d{3,}(?!\d)")
         self._steam3 = re.compile(r"\[U:1:\d+\]")
+        # any account's folder, not only this one's: another Windows account,
+        # Wine's prefix (drive_c/users/<name>), and on Linux and Proton the
+        # home folder (/home/<name>, Z:\home\<name>) and removable drives
+        # (/run/media/<name>), whose name is the Linux account's
+        self._any_user = re.compile(
+            r"(?i)([\\/]Users[\\/]+)(?!(?:Public|Default|Default User|All Users|<user>)"
+            r"(?:[\\/\"'\s]|$))[^\\/\"'<>\r\n]+"
+        )
+        self._home = re.compile(
+            r"(?im)((?:^|(?<=[\s\"'=(,;]))(?:[A-Za-z]:)?[\\/]"
+            r"(?:home|run[\\/]+media|media)[\\/]+)(?!<user>)[^\\/\"'<>\s]+"
+        )
 
     def __call__(self, text: str) -> str:
         for pattern, replacement in self._secrets:
@@ -1556,6 +1570,8 @@ class _Redactor:
                           r"\1<user>", text)
             text = re.sub(r"(?i)(?<![A-Za-z0-9_])" + name + r"(?![A-Za-z0-9_])",
                           "%USERNAME%", text)
+        text = self._any_user.sub(r"\1<user>", text)
+        text = self._home.sub(r"\1<user>", text)
         for computer in self._computers:
             text = re.sub(r"(?i)(?<![A-Za-z0-9_%])" + re.escape(computer)
                           + r"(?![A-Za-z0-9_%])", "<pc>", text)

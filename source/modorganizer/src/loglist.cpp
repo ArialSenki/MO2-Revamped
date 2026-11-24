@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "loglist.h"
+#include "testerevents.h"
 #include "menuutils.h"
 #include "fluenticons.h"
 #include "copyeventfilter.h"
@@ -425,6 +426,10 @@ void initLogging()
   log::createDefault(conf);
 
   log::getDefault().setCallback([](log::Entry e) {
+    // MO2 Revamped: Tester mode keeps the errors (and Python's exceptions)
+    if (e.level == log::Error && TesterEvents::active()) {
+      TesterEvents::recordLogError(e.message);
+    }
     LogModel::instance().add(e);
   });
 

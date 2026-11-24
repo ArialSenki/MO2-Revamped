@@ -1,4 +1,5 @@
 #include "organizercore.h"
+#include "testerevents.h"
 #include "nolvus.h"
 #include "collectionmanifest.h"
 #include <QDateTime>
@@ -28,6 +29,7 @@
 #include "profile.h"
 #include "shared/appconfig.h"
 #include "shared/directoryentry.h"
+#include "shared/fileregister.h"
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 #include "shared/util.h"
@@ -2448,6 +2450,7 @@ void OrganizerCore::refreshDirectoryStructure()
 
   log::debug("refreshing structure");
   m_DirectoryUpdate = true;
+  TesterEvents::begin("vfs.refresh");
 
   try {
     m_CurrentProfile->writeModlistNow(true);
@@ -2504,6 +2507,9 @@ void OrganizerCore::onDirectoryRefreshFailed()
   // the previous structure stays; without this MO2 would believe the refresh
   // never ended, and every launch would wait for it
   log::debug("the directory refresh failed, keeping the previous structure");
+  TesterEvents::record(QStringLiteral("vfs.refresh"), TesterEvents::Result::Failed,
+                       QStringLiteral("the refresh failed, the previous files stay"),
+                       TesterEvents::elapsed("vfs.refresh"));
   m_LastRefreshFailed = true;
   m_DirectoryUpdate   = false;
   m_RefreshPending    = false;
@@ -2578,6 +2584,18 @@ void OrganizerCore::onDirectoryRefreshed()
   }
 
   emit directoryStructureReady();
+
+  // MO2 Revamped: Tester mode: the mods' files and their conflicts were
+  // worked out again
+  if (TesterEvents::active()) {
+    TesterEvents::record(QStringLiteral("vfs.refresh"), TesterEvents::Result::Ok,
+                         QStringLiteral("%1 mods, %2 files")
+                             .arg(m_CurrentProfile != nullptr
+                                      ? m_CurrentProfile->getActiveMods().size()
+                                      : 0)
+                             .arg(m_DirectoryStructure->getFileRegister()->highestCount()),
+                         TesterEvents::elapsed("vfs.refresh"));
+  }
 
   log::debug("refresh done");
   if (m_ProfileSwitch.isValid() && !m_RefreshPending) {
@@ -3477,6 +3495,20 @@ bool OrganizerCore::restoreRootCopies(bool exiting)
   bool pending = false;
   for (const QString& state : states) {
     const auto result = RootCopy::restore(state);
+    if (TesterEvents::active()) {
+      const bool problem = result.conflicts > 0 || !result.error.isEmpty();
+      TesterEvents::record(
+          QStringLiteral("root.restore"),
+          problem ? TesterEvents::Result::Warning : TesterEvents::Result::Ok,
+          QStringLiteral("%1 restored, %2 removed, %3 kept in Overwrite, %4 pending, "
+                         "%5 conflicts%6")
+              .arg(result.restored)
+              .arg(result.removed)
+              .arg(result.kept)
+              .arg(result.pending)
+              .arg(result.conflicts)
+              .arg(result.error.isEmpty() ? QString() : ": " + result.error));
+    }
     if (result.pending > 0 || result.conflicts > 0 || !result.error.isEmpty()) {
       done = false;
     }

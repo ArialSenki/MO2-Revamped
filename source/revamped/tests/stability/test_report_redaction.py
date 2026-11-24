@@ -90,5 +90,50 @@ class NexusSignIn(unittest.TestCase):
         self.assertEqual(self.redact(text), text)
 
 
+class TesterReport(unittest.TestCase):
+    """What Tester mode's report added: any account's folder (another Windows
+    account, Wine's prefix, Linux's home and drives) and user name keys."""
+
+    def setUp(self) -> None:
+        self.redact = mo2_revamped_info._Redactor()
+
+    def test_another_windows_account(self) -> None:
+        out = self.redact(r"loading C:\Users\SomeoneElse\Documents\My Games\x.ini")
+        self.assertNotIn("SomeoneElse", out)
+        self.assertIn(r"C:\Users\<user>\Documents", out)
+
+    def test_public_and_default_stay(self) -> None:
+        for text in (r"C:\Users\Public\Desktop", r"C:\Users\Default\AppData",
+                     "C:/Users/All Users/x"):
+            self.assertEqual(self.redact(text), text)
+
+    def test_wine_prefix(self) -> None:
+        out = self.redact("/home/tux/.wine/drive_c/users/tux/AppData/Local/x")
+        self.assertNotIn("tux", out)
+        self.assertIn("drive_c/users/<user>/AppData", out)
+        self.assertTrue(out.startswith("/home/<user>/"))
+
+    def test_linux_paths_through_wine(self) -> None:
+        for text in (r"game at Z:\home\penguin\Games\skyrim", "path=/home/penguin/x",
+                     "'/run/media/penguin/Games/SteamLibrary'", "(/media/penguin/disk)"):
+            out = self.redact(text)
+            self.assertNotIn("penguin", out, text)
+            self.assertIn("<user>", out, text)
+
+    def test_home_inside_a_mod_path_stays(self) -> None:
+        text = r"meshes\home\door.nif"
+        self.assertEqual(self.redact(text), text)
+
+    def test_user_name_keys(self) -> None:
+        for text in ("steam_username=player123", "username: player123",
+                     '{"nexus_username": "player123"}', "login=player123"):
+            self.assertNotIn("player123", self.redact(text), text)
+
+    def test_exit_codes_and_feature_ids_stay(self) -> None:
+        text = ('{"feature":"launch.game","detail":"SkyrimSE.exe: crashed, exit code '
+                '0xC0000005","ms":81234}')
+        self.assertEqual(self.redact(text), text)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

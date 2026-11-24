@@ -345,6 +345,10 @@ private:
   // MO2 Revamped: an archive of the script extender: asks where its files go,
   // copies the loader and DLLs into the game folder and installs the rest as
   // a mod. nullopt when it isn't one, or goes through the installers anyway
+  // install() without the Tester mode event (testerevents.h)
+  InstallationResult installNow(const QString& fileName,
+                                MOBase::GuessedValue<QString>& modName, int modID);
+
   std::optional<InstallationResult>
   installScriptExtender(std::shared_ptr<MOBase::IFileTree> tree,
                         MOBase::GuessedValue<QString>& modName, const QString& gameName,
@@ -424,6 +428,11 @@ private:
   std::function<std::shared_ptr<const MOBase::ScriptExtender>()> m_ScriptExtender;
 
   bool m_IsRunning;
+
+  // MO2 Revamped: the feature id of the installer that handled the archive
+  // ("install.fomod"), and its name, for Tester mode
+  QString m_TesterInstaller;
+  QString m_TesterInstallerName;
 
   QWidget* m_ParentWidget;
 

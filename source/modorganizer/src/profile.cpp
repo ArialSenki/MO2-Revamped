@@ -51,6 +51,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStringList>  // for QStringList
 #include <QtGlobal>     // for qUtf8Printable
 #include <log.h>
+#include "testerevents.h"
 
 #include <Windows.h>
 
@@ -1099,6 +1100,8 @@ void Profile::deactivateInvalidation()
 
   if (invalidation != nullptr) {
     invalidation->deactivate(this);
+    TesterEvents::record(QStringLiteral("archive_invalidation"), TesterEvents::Result::Ok,
+                         QStringLiteral("off for profile %1").arg(name()));
   }
 
   storeSetting("", "AutomaticArchiveInvalidation", false);
@@ -1110,6 +1113,8 @@ void Profile::activateInvalidation()
 
   if (invalidation != nullptr) {
     invalidation->activate(this);
+    TesterEvents::record(QStringLiteral("archive_invalidation"), TesterEvents::Result::Ok,
+                         QStringLiteral("on for profile %1").arg(name()));
   }
 
   storeSetting("", "AutomaticArchiveInvalidation", true);
