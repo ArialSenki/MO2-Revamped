@@ -762,7 +762,7 @@ def getGLFormat(pixelFormat, dxt10Header=None):
             glInternalFormatName] if glInternalFormatName in GL_IMAGE_FORMAT.__members__ else GL_IMAGE_FORMAT.GL_RGBA
 
     if compressed:
-        return CompressedGLTextureFormat(glRequirements, glInternalFormat)
+        return CompressedGLTextureFormat(glRequirements, glInternalFormat)  # pragma: no cover  # compressed is False in this branch: compressed formats returned earlier, through dxgiToGL
     else:
         return UncompressedGLTextureFormat(glRequirements, glInternalFormat, glFormat, glType, convert)
 

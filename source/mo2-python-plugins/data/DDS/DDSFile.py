@@ -176,7 +176,7 @@ class DDSFile:
             # noDSA = "Radeon" in gl.glGetString(gl.GL_RENDERER) and self.glFormat.compressed
             noDSA = False
             if noDSA:
-                texture.bind()
+                texture.bind()  # pragma: no cover  # noDSA is a constant False: the Radeon workaround is off since MO 2.5.0
             faceIndex = 0
             for face in ddsCubemapFaces:
                 if self.header.dwCaps2 & face:
@@ -187,7 +187,7 @@ class DDSFile:
                                                           len(self.data[faceIndex * mipCount + i]),
                                                           self.data[faceIndex * mipCount + i])
                             else:
-                                gl.glCompressedTexSubImage2D(ddsCubemapFaces[face], i, 0, 0,
+                                gl.glCompressedTexSubImage2D(ddsCubemapFaces[face], i, 0, 0,  # pragma: no cover  # noDSA is a constant False: the Radeon workaround is off since MO 2.5.0
                                                              max(self.header.dwWidth // 2 ** i, 1),
                                                              max(self.header.dwHeight // 2 ** i, 1),
                                                              self.glFormat.internalFormat,
@@ -198,7 +198,7 @@ class DDSFile:
                                             self.glFormat.converter(self.data[faceIndex * mipCount + i]))
                     faceIndex += 1
             if noDSA:
-                texture.release()
+                texture.release()  # pragma: no cover  # noDSA is a constant False: the Radeon workaround is off since MO 2.5.0
         else:
             for i in range(mipCount):
                 if self.glFormat.compressed:
