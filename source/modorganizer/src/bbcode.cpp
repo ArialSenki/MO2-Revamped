@@ -59,7 +59,7 @@ public:
       if (tagName == "*") {
         // ends at the next bullet point
         closeTagPos =
-            input.indexOf(QRegularExpression("(\\[\\*\\]|</ul>)",
+            input.indexOf(QRegularExpression("(\\[\\*\\]|</ul>|</ol>)",
                                              QRegularExpression::CaseInsensitiveOption),
                           3);
         // leave closeTagLength at 0 because we don't want to "eat" the next bullet
