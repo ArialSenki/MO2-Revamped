@@ -64,7 +64,8 @@ def parse_lines(text: str) -> list[dict]:
     left out."""
     events = []
     for line in text.splitlines():
-        line = line.strip()
+        # a writer that saves UTF-8 with a signature must not hide its first event
+        line = line.lstrip("﻿").strip()
         if not line.startswith("{"):
             continue
         try:
@@ -85,7 +86,10 @@ def parse_lines(text: str) -> list[dict]:
 def _append(path: Path, data: bytes) -> bool:
     """One write at the end of the file (FILE_APPEND_DATA on Windows, as MO2
     writes it), so the two writers never mix their lines."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
     if sys.platform == "win32":
         try:
             import ctypes
