@@ -587,6 +587,98 @@ TEST_F(USVFSTestAuto, FailIfExistsKeepsTheFirstLink)
   EXPECT_EQ(0UL, linked.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+// a recursive link of mods with many nested folders (listed by several threads, then
+// added to the tree in order) maps every file of every folder, later links win,
+// skipped folders and suffixes stay out, and LINKFLAG_FAILIFSKIPPED stops the folder
+// with the skipped name at that name, as the old one-folder-per-call recursion did
+TEST_F(USVFSTestAuto, RecursiveLinkOfNestedFolders)
+{
+  namespace sfs = std::filesystem;
+  wchar_t temp[MAX_PATH];
+  GetTempPathW(MAX_PATH, temp);
+  const sfs::path root = sfs::path(temp) / L"usvfs_recursive_link_test";
+  sfs::remove_all(root);
+  const sfs::path data = root / L"data";
+  sfs::create_directories(data);
+
+  const auto write = [](const sfs::path& p, size_t size) {
+    sfs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << std::string(size, 'x');
+  };
+
+  const sfs::path modA = root / L"modA";
+  const sfs::path modB = root / L"modB";
+  std::vector<std::pair<sfs::path, size_t>> expected;  // relative to data
+  for (int i = 0; i < 12; ++i) {
+    const sfs::path dir = sfs::path(L"d" + std::to_wstring(i));
+    for (int j = 0; j < 3; ++j) {
+      const sfs::path file = dir / (L"sub" + std::to_wstring(j)) / L"deep" /
+                             (L"f" + std::to_wstring(j) + L".nif");
+      write(modA / file, 10 + i + j);
+      expected.push_back({file, 10 + i + j});
+    }
+    write(modA / dir / L"top.dds", 50 + i);
+    expected.push_back({dir / L"top.dds", i % 2 == 0 ? size_t(90) : size_t(50 + i)});
+    if (i % 2 == 0) {
+      write(modB / dir / L"TOP.dds", 90);  // later link wins, other case
+    }
+    write(modA / dir / L"skipme" / L"hidden.esp", 1);
+    write(modA / dir / L"junk.tmp", 1);
+  }
+  write(modA / L"plugin.esp", 7);
+  expected.push_back({L"plugin.esp", 7});
+
+  usvfsAddSkipDirectory(L"skipme");
+  usvfsAddSkipFileSuffix(L".tmp");
+  usvfsReserveVirtualMappings(1000);
+
+  ASSERT_EQ(TRUE, usvfsVirtualLinkDirectoryStatic(modA.c_str(), data.c_str(),
+                                                  LINKFLAG_RECURSIVE));
+  ASSERT_EQ(TRUE, usvfsVirtualLinkDirectoryStatic(modB.c_str(), data.c_str(),
+                                                  LINKFLAG_RECURSIVE));
+
+  for (const auto& [file, size] : expected) {
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    ASSERT_TRUE(usvfs::hook_GetFileAttributesExW((data / file).c_str(),
+                                                 GetFileExInfoStandard, &info))
+        << file.string();
+    EXPECT_EQ(size, info.nFileSizeLow) << file.string();
+  }
+  for (int i = 0; i < 12; ++i) {
+    const sfs::path dir = data / (L"d" + std::to_wstring(i));
+    EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
+              usvfs::hook_GetFileAttributesW((dir / L"skipme" / L"hidden.esp").c_str()));
+    EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
+              usvfs::hook_GetFileAttributesW((dir / L"junk.tmp").c_str()));
+  }
+
+  // a skipped name with LINKFLAG_FAILIFSKIPPED: in a subfolder it stops that folder
+  // (names listed after it are left out) and the link goes on; at the top it fails
+  const sfs::path modC = root / L"modC";
+  write(modC / L"s" / L"a.txt", 3);
+  write(modC / L"s" / L"skipme" / L"x.txt", 3);
+  write(modC / L"s" / L"z.txt", 3);
+  write(modC / L"t" / L"b.txt", 4);
+  EXPECT_EQ(TRUE, usvfsVirtualLinkDirectoryStatic(
+                      modC.c_str(), data.c_str(),
+                      LINKFLAG_RECURSIVE | LINKFLAG_FAILIFSKIPPED));
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES,
+            usvfs::hook_GetFileAttributesW((data / L"s" / L"a.txt").c_str()));
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
+            usvfs::hook_GetFileAttributesW((data / L"s" / L"z.txt").c_str()));
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES,
+            usvfs::hook_GetFileAttributesW((data / L"t" / L"b.txt").c_str()));
+  EXPECT_EQ(FALSE, usvfsVirtualLinkDirectoryStatic(
+                       (modC / L"s").c_str(), data.c_str(),
+                       LINKFLAG_RECURSIVE | LINKFLAG_FAILIFSKIPPED));
+
+  usvfsClearSkipDirectories();
+  usvfsClearSkipFileSuffixes();
+  usvfsClearVirtualMappings();
+  std::error_code ec;
+  sfs::remove_all(root, ec);
+}
+
 // ---------------------------------------------------------------------------------
 // directory listings of mapped folders (hooks/dirlisting.cpp)
 
