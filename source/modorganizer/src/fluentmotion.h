@@ -90,6 +90,12 @@ void crossFade(QWidget* host, const QPixmap& before);
 void coverWindows();
 void uncoverWindows();
 
+// what changes outside the windows' own drawing (the native frame and the Mica
+// backdrop, which Windows animates by itself) waits under the pictures and runs
+// as they start to fade, so frame and content change together as in Windows'
+// own switch. Runs at once when no window is covered
+void whenRevealed(std::function<void()> what);
+
 // Windows 11 drop-down chevron for a tool button with a menu: the button's own
 // arrow is hidden ([fluentChevron="true"] in the theme) and a chevron is drawn
 // `right` pixels from its right edge, turning over while the menu is open.

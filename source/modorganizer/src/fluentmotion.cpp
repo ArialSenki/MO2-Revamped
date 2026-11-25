@@ -585,6 +585,14 @@ namespace
   // counts the changes: a change's pictures wait only for that change
   int g_coverTurn = 0;
 
+  // pictures are up and not fading yet, and what waits for them to fade
+  bool g_covered = false;
+  std::vector<std::function<void()>>& onReveal()
+  {
+    static std::vector<std::function<void()>> pending;
+    return pending;
+  }
+
   std::vector<QPointer<WindowPicture>>& windowPictures()
   {
     static std::vector<QPointer<WindowPicture>> pictures;
@@ -657,6 +665,7 @@ void coverWindows()
     // light background for as long as the style sheet took to apply
     cover->repaint();
   }
+  g_covered = !windowPictures().empty();
 
 #ifdef Q_OS_WIN
   // and composed by Windows before anything changes under it
@@ -666,9 +675,19 @@ void coverWindows()
 #endif
 }
 
+void whenRevealed(std::function<void()> what)
+{
+  if (g_covered) {
+    onReveal().push_back(std::move(what));
+  } else {
+    what();
+  }
+}
+
 void uncoverWindows()
 {
   if (windowPictures().empty()) {
+    g_covered = false;
     return;
   }
 
@@ -680,6 +699,13 @@ void uncoverWindows()
     QTimer::singleShot(50, qApp, [turn] {
       if (turn != g_coverTurn) {
         return;
+      }
+      // the frames and the backdrop start their own fade with the pictures'
+      g_covered    = false;
+      auto pending = std::move(onReveal());
+      onReveal().clear();
+      for (const auto& what : pending) {
+        what();
       }
       auto pictures = std::move(windowPictures());
       windowPictures().clear();
