@@ -159,15 +159,19 @@ QModelIndexList PluginListContextMenu::indicesOf(const QStringList& plugins) con
 
 void PluginListContextMenu::sendPluginsToPriority(const QStringList& plugins)
 {
+  // as the mod list's dialog: starts at the first plugin's priority, and the number
+  // is the final priority
+  const QModelIndexList current = indicesOf(plugins);
+  const int start = current.isEmpty() ? 0 : m_core.pluginList()->getPriority(current[0].row());
   bool ok;
   int newPriority = QInputDialog::getInt(m_view->topLevelWidget(), tr("Set Priority"),
                                          tr("Set the priority of the selected plugins"),
-                                         0, 0, INT_MAX, 1, &ok);
+                                         start, 0, INT_MAX, 1, &ok);
   if (!ok)
     return;
 
   // looked up after the dialog, which can also outlive a refresh
-  m_core.pluginList()->sendToPriority(indicesOf(plugins), newPriority);
+  m_core.pluginList()->sendToPriority(indicesOf(plugins), newPriority, true);
 }
 
 void PluginListContextMenu::setESPLock(const QStringList& plugins, bool locked)

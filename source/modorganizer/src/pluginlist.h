@@ -276,9 +276,11 @@ public slots:
   //
   void setEnabled(const QModelIndexList& indices, bool enabled);
 
-  // send plugins to the given priority
+  // send plugins to the given priority; with finalPriority the number is where the
+  // first of them ends up (the priority dialog), otherwise a drop position
   //
-  void sendToPriority(const QModelIndexList& indices, int priority);
+  void sendToPriority(const QModelIndexList& indices, int priority,
+                      bool finalPriority = false);
 
   // shift the priority of mods at the given indices by the given offset
   //

@@ -273,6 +273,35 @@ void testBatch()
         PluginOrder::batchTarget(l.esps, {l.row("A.esp"), l.row("C.esp")}, 3));
 }
 
+void testFinalPriority()
+{
+  auto land = [](List& l, std::vector<int> rows, int typed) {
+    const int drop = PluginOrder::dropForFinalPriority(l.esps, rows, typed);
+    return PluginOrder::batchTarget(l.esps, rows, drop);
+  };
+  List l;  // five plugins, priorities 0..4
+  for (const char* n : {"A.esp", "B.esp", "C.esp", "D.esp", "E.esp"}) l.add(n);
+  // one place down: typing the next priority gives it
+  CHECK(land(l, {l.row("A.esp")}, 1) == 1);
+  CHECK(land(l, {l.row("B.esp")}, 3) == 3);
+  // to the end
+  CHECK(land(l, {l.row("A.esp")}, 4) == 4);
+  CHECK(land(l, {l.row("A.esp")}, 40) == 4);
+  // up
+  CHECK(land(l, {l.row("D.esp")}, 1) == 1);
+  CHECK(land(l, {l.row("E.esp")}, 0) == 0);
+  // the same place
+  CHECK(land(l, {l.row("C.esp")}, 2) == 2);
+  // several: the first of the block ends at the number
+  CHECK(land(l, {l.row("B.esp"), l.row("C.esp")}, 3) == 3);
+  CHECK(land(l, {l.row("D.esp"), l.row("E.esp")}, 1) == 1);
+  CHECK(land(l, {l.row("C.esp"), l.row("A.esp")}, 3) == 3);
+  // drop semantics are unchanged
+  CHECK(PluginOrder::batchTarget(l.esps, {l.row("A.esp")}, 5) == 4);
+  CHECK(PluginOrder::batchTarget(l.esps, {l.row("A.esp")}, 1) == 0);
+  CHECK(PluginOrder::batchTarget(l.esps, {l.row("C.esp")}, 3) == 3);
+}
+
 void testNormalize()
 {
   std::vector<Esp> v(5);
@@ -523,6 +552,7 @@ int main()
   testSettle();
   testRandomMoves();
   testBatch();
+  testFinalPriority();
   testNormalize();
   testLoadOrder();
   testRelationships();

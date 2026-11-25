@@ -777,7 +777,8 @@ QModelIndexList PluginList::indicesForNames(const QStringList& names) const
   return result;
 }
 
-void PluginList::sendToPriority(const QModelIndexList& indices, int newPriority)
+void PluginList::sendToPriority(const QModelIndexList& indices, int newPriority,
+                                bool finalPriority)
 {
   std::vector<int> pluginsToMove;
   for (auto& idx : indices) {
@@ -786,6 +787,9 @@ void PluginList::sendToPriority(const QModelIndexList& indices, int newPriority)
     }
   }
   if (pluginsToMove.size()) {
+    if (finalPriority) {
+      newPriority = PluginOrder::dropForFinalPriority(m_ESPs, pluginsToMove, newPriority);
+    }
     changePluginPriority(pluginsToMove, newPriority);
   }
 }

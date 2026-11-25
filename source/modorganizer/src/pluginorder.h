@@ -144,6 +144,23 @@ int batchTarget(const std::vector<E>& esps, std::vector<int> rows, int newPriori
   return newPriority;
 }
 
+// the drop position that moves a batch so its first plugin ends at `finalPriority`
+// (what the "Send to > Priority..." dialog asks for; batchTarget has drop
+// semantics and subtracts one when something moves down)
+template <class E>
+int dropForFinalPriority(const std::vector<E>& esps, const std::vector<int>& rows,
+                         int finalPriority)
+{
+  int minPriority = INT_MAX;
+  for (int row : rows) {
+    minPriority = std::min(minPriority, esps[row].priority);
+  }
+  if (finalPriority > minPriority && finalPriority < INT_MAX) {
+    return finalPriority + 1;
+  }
+  return finalPriority;
+}
+
 // priorities 0..n-1 in the order they give; those with none (-1) go last, and
 // ties by name
 template <class E>
