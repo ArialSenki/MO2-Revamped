@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 TOOLS = os.environ.get("PYCOV_TOOLS", r"D:\mo2build\pytools\coverage")
 OUT = Path(os.environ.get("PYCOV_OUT", r"D:\mo2build\pycov"))
-SUITES = ["basic_games", "bg3", "cyberpunk2077", "eldenring", "stardewvalley", "valheim", "witcher3", "revamped_ui"]
+SUITES = ["basic_games", "bg3", "cyberpunk2077", "eldenring", "stardewvalley", "valheim", "witcher3", "revamped_ui", "dds"]
 STABILITY = sorted((HERE / "stability").glob("test_*.py"))
 
 RC = """[run]
