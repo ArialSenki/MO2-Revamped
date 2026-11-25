@@ -13,6 +13,8 @@
 
 #include <cstdio>
 
+#include <windows.h>
+
 using namespace TesterEvents;
 
 namespace
@@ -182,7 +184,70 @@ int main(int argc, char** argv)
       CHECK(events[1].value("detail").toString() == "another error after the frames");
     }
   }
+  // the folder's files and the game, as set
+  CHECK(previousEventsFile() == QDir(directory()).filePath("events.previous.jsonl"));
+  setGame("Fallout4");
+  CHECK(game() == "Fallout4");
+
+  // a warning is written as one
+  QFile::remove(eventsFile());
+  resetCountsForTest();
+  record("vfs.refresh", Result::Warning, "careful");
+  {
+    const auto events = readEvents(eventsFile());
+    CHECK(events.size() == 1 && events[0].value("result").toString() == "warning");
+  }
+
+  // no folder to write to: nothing is, and nothing is counted
+  setDirectory(QString());
+  CHECK(eventsFile().isEmpty() && previousEventsFile().isEmpty());
+  record("vfs.refresh", Result::Ok, "nowhere");
+  setDirectory(work);
+
+  // an events file someone else holds open without sharing: the event is lost, not the program
+  {
+    QFile::remove(eventsFile());
+    { QFile f(eventsFile()); CHECK(f.open(QIODevice::WriteOnly)); }
+    HANDLE held = ::CreateFileW(QDir::toNativeSeparators(eventsFile()).toStdWString().c_str(),
+                                GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                                nullptr);
+    resetCountsForTest();
+    record("vfs.refresh", Result::Ok, "held");
+    if (held != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(held);
+    }
+    CHECK(readEvents(eventsFile()).isEmpty());
+  }
+
+  // a file over the size limit is set aside as the previous one
+  {
+    QFile::remove(eventsFile());
+    QFile::remove(previousEventsFile());
+    QFile big(eventsFile());
+    CHECK(big.open(QIODevice::WriteOnly) && big.resize(MaxFileSize + 1));
+    big.close();
+    resetCountsForTest();
+    record("vfs.refresh", Result::Ok, "rotated");
+    CHECK(QFileInfo(previousEventsFile()).size() == MaxFileSize + 1);
+    const auto events = readEvents(eventsFile());
+    CHECK(events.size() == 1 && events[0].value("detail").toString() == "rotated");
+    QFile::remove(previousEventsFile());
+  }
+
+  // more events than a run may write: the rest are dropped
+  {
+    QFile::remove(eventsFile());
+    resetCountsForTest();
+    for (int i = 0; i < 3100; ++i) {
+      record(QString("many.%1").arg(i / 20), Result::Ok, "x");
+    }
+    CHECK(readEvents(eventsFile()).size() == 3000);
+  }
+
+  // log errors while the tester events are off
   setActive(false);
+  recordLogError("an error while off");
+  CHECK(readEvents(eventsFile()).size() == 3000);
 
   std::printf("testerevents_test: %d passed, %d failed\n", g_passed, g_failed);
   return g_failed == 0 ? 0 : 1;

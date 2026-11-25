@@ -12,7 +12,11 @@
 #include <QMap>
 #include <QString>
 
+#include <atomic>
 #include <cstdio>
+#include <thread>
+
+#include <windows.h>
 
 namespace
 {
@@ -231,6 +235,163 @@ void testNothing(const QString& work)
   CHECK(r.moved == 0);
   CHECK(snapshot(c.mod) == before);
 }
+HANDLE holdNoShare(const QString& path)
+{
+  return ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), GENERIC_READ, 0,
+                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+void release(HANDLE h)
+{
+  if (h != INVALID_HANDLE_VALUE) {
+    ::CloseHandle(h);
+  }
+}
+
+// a drive letter that isn't in use
+QString freeDrive()
+{
+  const DWORD used = ::GetLogicalDrives();
+  for (int i = 25; i >= 3; --i) {
+    if (!(used & (1u << i))) {
+      return QString(QChar(u'A' + i)) + ":/";
+    }
+  }
+  return QString();
+}
+
+void testBlockedFolders(const QString& work)
+{
+  // the mod's folder is on a drive that isn't there
+  const QString drive = freeDrive();
+  if (!drive.isEmpty()) {
+    Case c(work, "no-drive");
+    write(c.staged + "/Mod.esp", "new plugin");
+    const auto r = MergeStaging::apply(c.staged, drive + "nope/mod", c.backup);
+    CHECK(!r.ok && r.undone);
+    CHECK(QFile::exists(c.staged + "/Mod.esp"));
+  }
+  // a file where the archive has a folder
+  {
+    Case c(work, "file-for-folder");
+    write(c.mod + "/blocking", "a file");
+    write(c.staged + "/blocking/inner.txt", "inside");
+    write(c.staged + "/Mod.esp", "new plugin");
+    const auto before = snapshot(c.mod);
+    const auto r      = MergeStaging::apply(c.staged, c.mod, c.backup);
+    CHECK(!r.ok && r.undone);
+    CHECK(snapshot(c.mod) == before);
+  }
+  // an empty folder of the archive where the mod has a file
+  {
+    Case c(work, "file-for-empty-folder");
+    write(c.mod + "/hollow", "a file");
+    QDir().mkpath(c.staged + "/hollow");
+    write(c.staged + "/Mod.esp", "new plugin");
+    const auto before = snapshot(c.mod);
+    const auto r      = MergeStaging::apply(c.staged, c.mod, c.backup);
+    CHECK(!r.ok && r.undone);
+    CHECK(snapshot(c.mod) == before);
+  }
+  // a new file that can't be moved (another program has it open), with and without an old one
+  for (bool hadOld : {false, true}) {
+    Case c(work, hadOld ? "held-new-old" : "held-new");
+    if (hadOld) {
+      write(c.mod + "/held.txt", "old");
+    }
+    write(c.staged + "/held.txt", "new");
+    const auto before = snapshot(c.mod);
+    HANDLE h          = holdNoShare(c.staged + "/held.txt");
+    const auto r      = MergeStaging::apply(c.staged, c.mod, c.backup);
+    release(h);
+    CHECK(!r.ok && r.undone);
+    CHECK(snapshot(c.mod) == before);
+  }
+}
+
+// files in the mod and in the backup that something holds open while the move is undone
+void testUndoFailures(const QString& work)
+{
+  Case c(work, "undo-fails");
+  write(c.staged + "/a-new.txt", "new a");
+  write(c.mod + "/b-old.txt", "old b");
+  write(c.staged + "/b-old.txt", "new b");
+  for (int i = 0; i < 4000; ++i) {
+    write(c.staged + QString("/f%1.txt").arg(i, 5, 10, QChar('0')), "x");
+  }
+  write(c.mod + "/zzz/inside.txt", "x");  // the move stops at the last one
+  write(c.staged + "/zzz", "a file where the mod has a folder");
+
+  std::atomic_bool stop{false};
+  std::atomic<HANDLE> holdA{INVALID_HANDLE_VALUE};
+  std::atomic<HANDLE> holdB{INVALID_HANDLE_VALUE};
+  std::thread watcher([&] {
+    while (!stop && (holdA == INVALID_HANDLE_VALUE || holdB == INVALID_HANDLE_VALUE)) {
+      if (holdA == INVALID_HANDLE_VALUE && QFileInfo::exists(c.mod + "/a-new.txt")) {
+        holdA = holdNoShare(c.mod + "/a-new.txt");
+      }
+      if (holdB == INVALID_HANDLE_VALUE && QFileInfo::exists(c.backup + "/b-old.txt")) {
+        holdB = holdNoShare(c.backup + "/b-old.txt");
+      }
+    }
+  });
+  const auto r = MergeStaging::apply(c.staged, c.mod, c.backup);
+  stop         = true;
+  watcher.join();
+  const bool both = holdA != INVALID_HANDLE_VALUE && holdB != INVALID_HANDLE_VALUE;
+  release(holdA);
+  release(holdB);
+  CHECK(!r.ok);
+  if (both) {
+    CHECK(!r.undone);  // what the holders keep can't go back
+  } else {
+    std::printf("the watcher was too slow, the failed undo was not tested\n");
+  }
+}
+
+void testPlanFiles(const QString& work)
+{
+  Case c(work, "plan");
+  write(c.staged + "/a.txt", "a");
+  // a plan file that can't be created
+  CHECK(!MergeStaging::writePlan(c.staged, work + "/plan/no/such/folder/moving.txt"));
+  // one whose bytes are locked
+  const QString plan = work + "/plan/locked.txt";
+  write(plan, QByteArray(100, 'x'));
+  HANDLE h = ::CreateFileW(QDir::toNativeSeparators(plan).toStdWString().c_str(),
+                           GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h != INVALID_HANDLE_VALUE) {
+    ::LockFile(h, 0, 0, 0xFFFFFFFFu, 0x7FFFFFFFu);
+  }
+  CHECK(!MergeStaging::writePlan(c.staged, plan));
+  release(h);
+}
+
+void testUndoInterruptedFailures(const QString& work)
+{
+  // the new file in the mod is held open: it can't be taken out
+  {
+    Case c(work, "died-held");
+    stopPartway(c);
+    HANDLE h = holdNoShare(c.mod + "/meshes/deep/m.nif");
+    const bool clean = MergeStaging::undoInterrupted(c.staged + "/../moving.txt", c.staged, c.mod, c.backup);
+    release(h);
+    CHECK(!clean);
+  }
+  // an old file in the backup whose place in the mod is taken again
+  {
+    Case c(work, "died-taken");
+    write(c.staged + "/Mod.esp", "new plugin");
+    CHECK(MergeStaging::writePlan(c.staged, c.staged + "/../moving.txt"));
+    write(c.backup + "/Mod.esp", "old plugin kept");  // set aside, new one not moved yet
+    // the mod has a file again at its place (a program put one there)
+    const bool clean = MergeStaging::undoInterrupted(c.staged + "/../moving.txt", c.staged, c.mod, c.backup);
+    CHECK(!clean);
+    CHECK(QFile::exists(c.backup + "/Mod.esp"));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -255,6 +416,10 @@ int main(int argc, char** argv)
   testFinishInterrupted(work);
   testNothing(work);
 
+  testBlockedFolders(work);
+  testUndoFailures(work);
+  testPlanFiles(work);
+  testUndoInterruptedFailures(work);
   std::printf("merge_staging_test: %d passed, %d failed\n", g_passed, g_failed);
   return g_failed == 0 ? 0 : 1;
 }
