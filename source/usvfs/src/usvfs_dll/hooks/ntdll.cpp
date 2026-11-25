@@ -81,8 +81,23 @@ public:
   {
     if (!valid_handle(handle))
       return;
-    std::unique_lock<std::shared_mutex> lock(m_mutex);
-    m_map.erase(handle);
+    {
+      // most closed handles are tracked, but threads closing other handles need not
+      // wait for each other
+      std::shared_lock<std::shared_mutex> lock(m_mutex);
+      if (!m_map.contains(handle))
+        return;
+    }
+    info_type erased;
+    {
+      std::unique_lock<std::shared_mutex> lock(m_mutex);
+      auto it = m_map.find(handle);
+      if (it == m_map.end())
+        return;
+      erased = std::move(it->second);
+      m_map.erase(it);
+    }
+    // the path is freed here, outside the lock
   }
 
 private:
@@ -611,6 +626,17 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationByName(
   return res;
 }
 
+// Remembers the path a handle was opened with, for opens relative to it and the
+// listings. Every handle but those of devices, without asking the system for its type
+// on every open; closing forgets it again.
+void trackOpenedHandle(HANDLE handle, POBJECT_ATTRIBUTES attributes)
+{
+  UnicodeString path = CreateUnicodeString(attributes);
+  if (!isDeviceFile(static_cast<LPCWSTR>(path))) {
+    ntdllHandleTracker.insert(handle, path);
+  }
+}
+
 NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
                                POBJECT_ATTRIBUTES ObjectAttributes,
                                PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess,
@@ -661,7 +687,11 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
   }
 
   try {
-    RedirectionInfo redir = applyReroute(READ_CONTEXT(), callContext, fullName);
+    // nothing is rerouted while another open hook runs on this thread, so the context
+    // lock is only taken when it may be
+    RedirectionInfo redir = callContext.active()
+                                ? applyReroute(READ_CONTEXT(), callContext, fullName)
+                                : RedirectionInfo(fullName, false);
     unique_ptr_deleter<OBJECT_ATTRIBUTES> adjustedAttributes =
         makeObjectAttributes(redir, ObjectAttributes);
 
@@ -707,9 +737,8 @@ NTSTATUS WINAPI usvfs::hook_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAc
                                        IoStatusBlock, ShareAccess, OpenOptions);
   if (res >= 0 && FileHandle)
     dirlisting::forgetListing(*FileHandle);
-  if (res >= 0 && ObjectAttributes && FileHandle &&
-      GetFileType(*FileHandle) == FILE_TYPE_DISK)
-    ntdllHandleTracker.insert(*FileHandle, CreateUnicodeString(ObjectAttributes));
+  if (res >= 0 && ObjectAttributes && FileHandle)
+    trackOpenedHandle(*FileHandle, ObjectAttributes);
   return res;
 }
 
@@ -876,9 +905,8 @@ NTSTATUS WINAPI usvfs::hook_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK Desired
                                          EaBuffer, EaLength);
   if (res >= 0 && FileHandle)
     dirlisting::forgetListing(*FileHandle);
-  if (res >= 0 && ObjectAttributes && FileHandle &&
-      GetFileType(*FileHandle) == FILE_TYPE_DISK)
-    ntdllHandleTracker.insert(*FileHandle, CreateUnicodeString(ObjectAttributes));
+  if (res >= 0 && ObjectAttributes && FileHandle)
+    trackOpenedHandle(*FileHandle, ObjectAttributes);
   return res;
 }
 
@@ -893,8 +921,7 @@ NTSTATUS WINAPI usvfs::hook_NtClose(HANDLE Handle)
   // closing takes no context lock
   dirlisting::forgetHandle(Handle);
 
-  if (GetFileType(Handle) == FILE_TYPE_DISK)
-    ntdllHandleTracker.erase(Handle);
+  ntdllHandleTracker.erase(Handle);
 
   PRE_REALCALL
   res = ::NtClose(Handle);
@@ -913,7 +940,12 @@ NTSTATUS WINAPI usvfs::hook_NtQueryAttributesFile(
   NTSTATUS res = STATUS_SUCCESS;
 
   HOOK_START_GROUP(MutExHookGroup::FILE_ATTRIBUTES)
-  // Why is the usual if (!callContext.active()... check missing?
+  if (!callContext.active()) {
+    // called from another attribute hook (GetFileAttributesW and the like): nothing
+    // would be rerouted here, so the path is neither rebuilt nor looked up under the
+    // context lock
+    return ::NtQueryAttributesFile(ObjectAttributes, FileInformation);
+  }
 
   UnicodeString inPath = CreateUnicodeString(ObjectAttributes);
 
