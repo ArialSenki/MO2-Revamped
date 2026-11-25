@@ -14,6 +14,7 @@
 //      <src>\wabbajackfiles.cpp <src>\wabbajackhash.cpp <src>\collectionfiles.cpp
 //      /link <qt>\lib\Qt6Core.lib <uibase build>\uibase.lib
 //   wabbajack_merge_test <work folder>
+#include "collectionfiles.h"
 #include "wabbajackfiles.h"
 #include "wabbajacklist.h"
 
@@ -30,7 +31,12 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <utility>
+
+#include <windows.h>
+
+#include "collection_fixtures.inc"
 
 using namespace Wabbajack;
 
@@ -456,6 +462,328 @@ void testCancel(const QString& work)
   CHECK(!QFileInfo::exists(f.joined));
 }
 
+// ---- files another program holds, and the other edges of the helpers -----------------
+
+std::wstring wnative(const QString& path)
+{
+  return QDir::toNativeSeparators(path).toStdWString();
+}
+
+// a handle another program would hold: nobody else can open the file
+HANDLE holdNoShare(const QString& path)
+{
+  return ::CreateFileW(wnative(path).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+// others may open the file, but its bytes are locked: reading or writing them fails
+HANDLE holdLocked(const QString& path)
+{
+  HANDLE h = ::CreateFileW(wnative(path).c_str(), GENERIC_READ | GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h != INVALID_HANDLE_VALUE) {
+    ::LockFile(h, 0, 0, 0xFFFFFFFFu, 0x7FFFFFFFu);
+  }
+  return h;
+}
+
+// others may open it and read it, never rename or delete it
+HANDLE holdNoDelete(const QString& path)
+{
+  return ::CreateFileW(wnative(path).c_str(), GENERIC_READ,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+void release(HANDLE h)
+{
+  if (h != INVALID_HANDLE_VALUE) {
+    ::CloseHandle(h);
+  }
+}
+
+void testHashStreaming()
+{
+  // the hash of a stream is the hash of the whole, however it is cut
+  QByteArray data;
+  for (int i = 0; i < 300; ++i) {
+    data.append(char((i * 31 + 7) & 0xFF));
+  }
+  const uint64_t whole = XxHash64::of(data.constData(), std::size_t(data.size()));
+  for (int piece : {1, 5, 7, 31, 32, 33, 64, 100, 299}) {
+    XxHash64 h;
+    for (qsizetype at = 0; at < data.size(); at += piece) {
+      const QByteArray part = data.mid(at, piece);
+      h.update(part.constData(), std::size_t(part.size()));
+    }
+    CHECK(h.digest() == whole);
+  }
+  // text that isn't a hash
+  bool ok = true;
+  CHECK(hashFromBase64(QStringLiteral("AAAA"), &ok) == 0 && !ok);
+  CHECK(hashFromBase64(QStringLiteral("AAAA"), nullptr) == 0);
+  ok = false;
+  CHECK(hashFromBase64(hashToBase64(42), &ok) == 42 && ok);
+  CHECK(hashFromBase64(hashToBase64(42), nullptr) == 42);
+}
+
+void testLowPriority(const QString&)
+{
+  const int before = ::GetThreadPriority(::GetCurrentThread());
+  {
+    LowPriority below(LowPriority::Mode::BelowNormal);
+    CHECK(::GetThreadPriority(::GetCurrentThread()) <= before);
+  }
+  CHECK(::GetThreadPriority(::GetCurrentThread()) == before);
+  {
+    LowPriority background(LowPriority::Mode::Background);
+    // a second one in the same thread: the system refuses, so it leaves nothing to undo
+    LowPriority again(LowPriority::Mode::Background);
+  }
+  CHECK(::GetThreadPriority(::GetCurrentThread()) == before);
+}
+
+void testCopyAndHash(const QString& work)
+{
+  const QString dir = QDir(work).filePath("copyhash");
+  QDir(dir).removeRecursively();
+  QDir().mkpath(dir);
+
+  // more than one buffer of 4 MB
+  QByteArray big(5 * 1024 * 1024 + 123, Qt::Uninitialized);
+  for (qsizetype i = 0; i < big.size(); ++i) {
+    big[i] = char((i * 13 + i / 4099) & 0xFF);
+  }
+  const uint64_t hash = XxHash64::of(big.constData(), std::size_t(big.size()));
+  const QString src   = dir + "/src.bin";
+  write(src, big);
+
+  const auto copied = copyFile(src, dir + "/copy.bin");
+  CHECK(copied && *copied == hash);
+  CHECK(read(dir + "/copy.bin") == big);
+  CHECK(hashFile(src) == std::optional<uint64_t>(hash));
+  qint64 lastProgress = 0;
+  int calls           = 0;
+  CHECK(hashFile(src, nullptr, [&](qint64 done) {
+          lastProgress = done;
+          ++calls;
+        }) == std::optional<uint64_t>(hash));
+  CHECK(calls == 2 && lastProgress == big.size());
+
+  // a missing source, an unwritable target
+  CHECK(!copyFile(dir + "/none.bin", dir + "/x.bin"));
+  CHECK(!copyFile(src, dir + "/no/such/folder/x.bin"));
+  CHECK(!hashFile(dir + "/none.bin"));
+  // canceled before the first piece
+  std::atomic_bool cancel{true};
+  CHECK(!copyFile(src, dir + "/c.bin", &cancel));
+  CHECK(!hashFile(src, &cancel));
+  cancel = false;
+  CHECK(copyFile(src, dir + "/c.bin", &cancel).has_value());
+  CHECK(hashFile(src, &cancel).has_value());
+
+  // a source whose bytes are locked can't be read
+  {
+    HANDLE h = holdLocked(src);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(!copyFile(src, dir + "/locked-copy.bin"));
+    CHECK(!hashFile(src));
+    release(h);
+  }
+  // a target whose bytes are locked can't be written
+  {
+    write(dir + "/target.bin", "old");
+    HANDLE h = holdLocked(dir + "/target.bin");
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(!copyFile(src, dir + "/target.bin"));
+    release(h);
+  }
+}
+
+// a patch that starts like an OctoDiff one, then ends or goes wrong
+QByteArray octoHead(const QByteArray& algorithmBytes = QByteArray("\x04SHA1", 5), int hashLength = 20,
+                    char version = 1)
+{
+  QByteArray out("OCTODELTA");
+  out.append(version);
+  out.append(algorithmBytes);
+  const qint32 length = hashLength;
+  out.append(reinterpret_cast<const char*>(&length), 4);
+  out.append(QByteArray(qMax(0, hashLength), 'h'));
+  return out;
+}
+
+void testPatchErrors(const QString& work)
+{
+  const QString dir = QDir(work).filePath("patcherrors");
+  QDir(dir).removeRecursively();
+  QDir().mkpath(dir);
+  const QString basis = dir + "/basis.bin";
+  const QString patch = dir + "/patch.bin";
+  const QString out   = dir + "/out.bin";
+  write(basis, QByteArray(200, 'b'));
+  QString error;
+  auto apply = [&](const QByteArray& delta, qint64 expected = 0) {
+    write(patch, delta);
+    error.clear();
+    QFile::remove(out);
+    return applyPatch(basis, patch, out, expected, &error);
+  };
+
+  // no patch at all
+  CHECK(!applyPatch(basis, dir + "/none", out, 0, &error));
+
+  // a header that isn't right
+  CHECK(!apply(QByteArray("OCTODELTA")));                                  // ends after the magic
+  CHECK(!apply(QByteArray("OCTODELTA\x01")));                              // no algorithm
+  CHECK(!apply(octoHead(QByteArray("\xAC\x02", 2))));                      // an algorithm of 300 bytes
+  CHECK(!apply(octoHead(QByteArray("\xFF\xFF\xFF\xFF\xFF", 5))));          // a length that never ends
+  CHECK(!apply(octoHead(QByteArray("\x04SHA1", 5), 20, 2)));               // another version
+  CHECK(!apply(octoHead(QByteArray("\x04SHA1", 5), 2000)));                // a hash length that is absurd
+  CHECK(!apply(octoHead() + "xx"));                                        // no ">>>"
+  CHECK(error.contains("damaged"));
+
+  // an output that can't be written
+  {
+    const QByteArray ok = octoHead() + ">>>";
+    write(patch, ok);
+    CHECK(!applyPatch(basis, patch, dir + "/no/such/folder/out.bin", 0, &error));
+    // an empty patch is a valid one: an empty file
+    CHECK(apply(ok) && read(out).isEmpty());
+  }
+  // the basis can't be read
+  CHECK(!applyPatch(dir + "/nobasis", patch, out, 0, &error) && !error.isEmpty());
+
+  // a copy from a basis whose bytes are locked
+  {
+    QByteArray copy = octoHead() + ">>>";
+    copy.append(char(0x60));
+    const qint64 start = 0, length = 50;
+    copy.append(reinterpret_cast<const char*>(&start), 8);
+    copy.append(reinterpret_cast<const char*>(&length), 8);
+    write(patch, copy);
+    HANDLE h = holdLocked(basis);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(!applyPatch(basis, patch, out, 0, &error) && error.contains("written"));
+    release(h);
+    CHECK(applyPatch(basis, patch, out, 0, &error) && read(out) == QByteArray(50, 'b'));
+  }
+  // data past what the list's file may hold; a command that doesn't exist
+  {
+    QByteArray data = octoHead() + ">>>";
+    data.append(char(0x80));
+    const qint64 length = 1000;
+    data.append(reinterpret_cast<const char*>(&length), 8);
+    data.append(QByteArray(1000, 'd'));
+    CHECK(!apply(data, 10) && error.contains("damaged"));
+    CHECK(apply(data, 2000) && read(out).size() == 1000);
+    QByteArray cut = octoHead() + ">>>";
+    cut.append(char(0x80));
+    cut.append(reinterpret_cast<const char*>(&length), 8);
+    cut.append(QByteArray(10, 'd'));  // says 1000, has 10
+    CHECK(!apply(cut) && error.contains("damaged"));
+    CHECK(!apply(octoHead() + ">>>" + QByteArray("\x01", 1)) && error.contains("damaged"));
+  }
+  // the result can't be put in its place: another program has the old one open
+  {
+    const QByteArray ok = octoHead() + ">>>";
+    write(patch, ok);
+    write(out, "in use");
+    HANDLE h = holdNoDelete(out);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(!applyPatch(basis, patch, out, 0, &error) && error.contains("written"));
+    release(h);
+  }
+
+  // the old lists' BSDIFF40 patches
+  const QByteArray old = [] {
+    QByteArray b(1024, Qt::Uninitialized);
+    for (int i = 0; i < 1024; ++i) {
+      b[i] = static_cast<char>((i * 7 + 3) & 0xFF);
+    }
+    return b;
+  }();
+  write(basis, old);
+  const QByteArray bsdiff = QByteArray::fromHex(kPatch_ok);
+  CHECK(apply(bsdiff) && Collections::crc32(read(out)) == kPatch_ok_crc);
+  CHECK(!applyPatch(dir + "/nobasis", patch, out, 0, &error) && error.contains("can't be read"));
+  CHECK(!applyPatch(basis, patch, dir + "/no/such/folder/out.bin", 0, &error) &&
+        error.contains("written"));
+  CHECK(!apply(QByteArray("BSDIFF40") + QByteArray(100, 'x')));  // a patch that isn't one
+  // the size limits: files over 1 GB (sparse as far as the disk goes)
+  {
+    write(patch, "BSDIFF40");
+    QFile f(patch);
+    CHECK(f.open(QIODevice::ReadWrite) && f.resize((qint64(1) << 30) + 1));
+    f.close();
+    CHECK(!applyPatch(basis, patch, out, 0, &error) && error.contains("damaged"));
+    QFile::remove(patch);
+    write(patch, bsdiff);
+    QFile big(dir + "/bigbasis.bin");
+    CHECK(big.open(QIODevice::WriteOnly) && big.resize((qint64(1) << 30) + 1));
+    big.close();
+    CHECK(!applyPatch(dir + "/bigbasis.bin", patch, out, 0, &error) && error.contains("can't be read"));
+    QFile::remove(dir + "/bigbasis.bin");
+  }
+}
+
+void testMergeFailures(const QString& work)
+{
+  QString error;
+  // a source another program has open
+  {
+    Fixture f = makeFixture(work, "held");
+    HANDLE h  = holdNoShare(installPath(f.install, "mods\\Mod B\\B.esp"));
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(!buildMergedPatch(f.request(), inInstall(f.install), nullptr, &error));
+    CHECK(error.contains("can't be read") && !QFileInfo::exists(f.joined));
+    release(h);
+  }
+  // a source whose bytes are locked
+  {
+    Fixture f = makeFixture(work, "locked");
+    HANDLE h  = holdLocked(installPath(f.install, "mods\\Mod C\\C.esm"));
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(!buildMergedPatch(f.request(), inInstall(f.install), nullptr, &error));
+    CHECK(error.contains("can't be read") && !QFileInfo::exists(f.joined));
+    release(h);
+  }
+  // the temporary file can't be created, or is locked
+  {
+    Fixture f      = makeFixture(work, "nojoin");
+    auto req       = f.request();
+    req.joinedPath = f.install + "/no/such/folder/joined";
+    CHECK(!buildMergedPatch(req, inInstall(f.install), nullptr, &error));
+    CHECK(error.contains("temporary"));
+  }
+  {
+    Fixture f = makeFixture(work, "lockjoin");
+    write(f.joined, "stale");
+    HANDLE h = holdLocked(f.joined);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    CHECK(!buildMergedPatch(f.request(), inInstall(f.install), nullptr, &error));
+    CHECK(error.contains("temporary"));
+    release(h);
+  }
+}
+
+void testInstallPath(const QString& work)
+{
+  const QString install = QDir(work).filePath("paths");
+  CHECK(installPath(install, "mods\\..\\x").isEmpty());
+  CHECK(installPath(install, "mods\\ok\\a.esp") == QDir::cleanPath(install + "/mods/ok/a.esp"));
+  CHECK(installPath(install, "SKYUI~1\\a.esp").isEmpty());          // an 8.3 name
+  CHECK(installPath(install, "mods\\MO2R-I~1\\a.esp").isEmpty());
+  CHECK(installPath(install, "mods\\con\\a.esp").isEmpty());      // a device
+  CHECK(installPath(install, "mods\\nul.txt").isEmpty());
+  CHECK(installPath(install, "./.mo2r-install/x").isEmpty());         // the install's own folder
+  CHECK(installPath(install, ".MO2R-INSTALL/x").isEmpty());
+  CHECK(installPath(install, "C:\\x").isEmpty());
+  CHECK(installPath(install, "\\\\server\\share\\x").isEmpty());
+  CHECK(installPath(install, "").isEmpty());
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -475,6 +803,12 @@ int main(int argc, char** argv)
   testListData(work);
   testCancel(work);
 
+  testHashStreaming();
+  testLowPriority(work);
+  testCopyAndHash(work);
+  testPatchErrors(work);
+  testMergeFailures(work);
+  testInstallPath(work);
   std::printf("wabbajack_merge_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }
