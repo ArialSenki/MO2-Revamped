@@ -1501,7 +1501,7 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
             for account, account_families in families.items():
                 folder = route_root / account
                 if not folder.is_dir():
-                    continue
+                    continue  # pragma: no cover  # every account folder was created with the staged copies above
                 for current in list(folder.iterdir()):
                     if (
                         current.is_file()
