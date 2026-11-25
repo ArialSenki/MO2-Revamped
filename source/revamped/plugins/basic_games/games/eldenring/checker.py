@@ -1143,9 +1143,20 @@ class EldenRingModDataChecker(BasicModDataChecker):
 
             if parent_path.casefold() != destination.casefold():
                 if not filetree.move(entry, f"{destination}/"):
-                    raise RuntimeError(
-                        _tr("Could not move {0} into Game/{1}.").format(entry.name(), destination)
+                    # another INI of the same name already sits there (one
+                    # from the DLL's folder, one from an unrelated folder):
+                    # this one keeps its own folder instead of stopping the install
+                    other = (
+                        self._sidecar_destination(entry, parent_path, records)
+                        if suffix == ".ini"
+                        else destination
                     )
+                    if other.casefold() == destination.casefold() or not filetree.move(
+                        entry, f"{other}/"
+                    ):
+                        raise RuntimeError(
+                            _tr("Could not move {0} into Game/{1}.").format(entry.name(), destination)
+                        )
 
         # Some native mods load fonts relative to the DLL's own directory.
         # Keep the conventional fonts folder beside the DLL after moving it

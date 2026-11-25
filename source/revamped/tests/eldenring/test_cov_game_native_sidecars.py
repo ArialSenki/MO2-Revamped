@@ -76,6 +76,14 @@ class Sidecars(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(self.normalize(list(paths)), expected)
 
+    def test_an_ini_whose_name_is_taken_by_another_keeps_its_folder(self):
+        # the DLL's own Mod.ini and an unrelated folder's Mod.ini: the install
+        # used to stop with "Could not move Mod.ini into Game/DLLs"
+        result = self.normalize(["Mod/Mod.dll", "Mod/Mod.ini", "x/Mod.ini"])
+        self.assertEqual(result.count("DLLs/Mod.ini"), 1)
+        self.assertEqual(len([p for p in result if p.endswith("Mod.ini")]), 2)
+        self.assertIn("DLLs/Mod.dll", result)
+
     def test_sidecar_destination_without_a_parent_or_inside_dlls(self):
         records = [(make_tree(["a.ini", "b/a.ini", "c/a.ini"]).find(name), "") for name in ("a.ini",)]
         entry = records[0][0]
