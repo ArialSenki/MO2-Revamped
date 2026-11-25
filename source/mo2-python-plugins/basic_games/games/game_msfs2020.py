@@ -27,8 +27,14 @@ class MSFS2020Game(BasicGame):
         InstalledPackagesPathPattern = re.compile(
             r'InstalledPackagesPath\s*=\s*"(.*)"', re.IGNORECASE
         )
-        with open(UserCfgPath, newline="") as f:
-            for _, line in enumerate(f):
-                for match in re.finditer(InstalledPackagesPathPattern, line):
-                    return QDir(os.path.join(match.group(), "Community"))
+        # MO2 Revamped: a missing UserCfg.opt means the default folder, and the
+        # path is the quoted group, not the whole "InstalledPackagesPath = ..." text
+        try:
+            with open(UserCfgPath, newline="", errors="replace") as f:
+                for line in f:
+                    match = InstalledPackagesPathPattern.search(line)
+                    if match:
+                        return QDir(os.path.join(match.group(1), "Community"))
+        except OSError:
+            pass
         return QDir(os.path.join(AppDataPath, "Packages", "Community"))
