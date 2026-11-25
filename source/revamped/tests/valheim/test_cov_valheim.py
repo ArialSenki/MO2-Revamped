@@ -5,6 +5,7 @@ the paths Proton hands (Z:, forward slashes, another case)."""
 from __future__ import annotations
 
 import shutil
+import struct
 import tempfile
 import threading
 import unittest
@@ -19,6 +20,7 @@ from basic_games.games.revamped_shared import dotnet
 from basic_games.games.valheim import checks as checks_module
 from basic_games.games.valheim import configs
 from basic_games.games.valheim import plugins as valheim_plugins
+from basic_games.games.valheim import saves as vh_saves
 from basic_games.games.valheim.checks import ModFolder, analyze
 from basic_games.games.valheim.content import Content, ValheimModDataContent, contents_of
 from basic_games.games.valheim.plugins import MISSING, NO_BEPINEX, NO_INSLIMVML, ValheimCheck
@@ -418,6 +420,66 @@ class CheckPluginTest(unittest.TestCase):
         self.organizer.add_mod("Off", ["a.txt"], active=False)
         self.organizer.add_mod("Group_separator", [])
         self.assertEqual([m.name for m in valheim_plugins.active_mods(self.organizer)], ["On"])
+
+
+class WorldFileTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="vh-cov-saves-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    @staticmethod
+    def fwl(*strings: bytes, version: int = 30) -> bytes:
+        body = struct.pack("<i", version)
+        for text in strings:
+            length, prefix = len(text), b""
+            while True:
+                part = length & 0x7F
+                length >>= 7
+                prefix += bytes([part | (0x80 if length else 0)])
+                if not length:
+                    break
+            body += prefix + text
+        return struct.pack("<i", len(body)) + body
+
+    def read(self, data: bytes):
+        path = self.tmp / "w.fwl"
+        path.write_bytes(data)
+        return vh_saves.read_world(path)
+
+    def test_long_names_use_a_multi_byte_length(self) -> None:
+        name = b"N" * 300
+        self.assertEqual(self.read(self.fwl(name, b"seed"))["World"], "N" * 300)
+
+    def test_bad_lengths_give_nothing(self) -> None:
+        endless = struct.pack("<ii", 8, 30) + bytes([0xFF] * 7)
+        self.assertEqual(self.read(endless), {})
+        self.assertEqual(self.read(struct.pack("<ii", 8, 30) + bytes([0x7F])), {})
+
+    def test_oversized_world_is_not_read(self) -> None:
+        self.assertEqual(self.read(bytes(vh_saves._FWL_LIMIT + 1)), {})
+
+    def test_details_of_saves(self) -> None:
+        (self.tmp / "worlds_local").mkdir()
+        world = self.tmp / "worlds_local/Midgard.fwl"
+        world.write_bytes(self.fwl(b"Midgard", b"seed"))
+        for suffix in (".fwl.old", ".db", ".db.old"):
+            (self.tmp / f"worlds_local/Midgard{suffix}").write_text("x")
+        save = vh_saves.ValheimSaveGame(world, "World")
+        self.assertEqual(save.getSaveGroupIdentifier(), "worlds_local")
+        self.assertGreater(save.getCreationTime().toSecsSinceEpoch(), 0)
+        self.assertEqual(len(save.allFiles()), 4)
+        self.assertEqual(
+            vh_saves.save_metadata(world, save),
+            {"World": "Midgard", "Seed": "seed", "World version": "30", "Type": "World"},
+        )
+        self.assertIsNone(vh_saves.save_metadata(world, object()))
+
+    def test_unreadable_files_and_folders(self) -> None:
+        world = self.tmp / "Gone.fwl"
+        save = vh_saves.ValheimSaveGame(world, "World")
+        self.assertEqual(save.getCreationTime().toSecsSinceEpoch(), 0)
+        self.assertEqual(save.getName(), "[World] Gone")
+        self.assertEqual(vh_saves.list_saves(self.tmp / "nothing"), [])
 
 
 if __name__ == "__main__":

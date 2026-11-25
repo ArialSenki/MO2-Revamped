@@ -6,6 +6,7 @@ from __future__ import annotations
 import shutil
 import struct
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -177,6 +178,42 @@ class ToolTest(Base):
         self.tool.display()
         self.assertEqual(self.shown[0][:3], ([], [], []))
         self.assertEqual(FakeCursor.calls, ["set", "restore"])
+
+
+class DialogTest(unittest.TestCase):
+    """The real window, built and never shown."""
+
+    @staticmethod
+    def archive(name, origin="", error=""):
+        return types.SimpleNamespace(name=name, origin=origin, error=error)
+
+    def texts(self, dialog):
+        from PyQt6.QtWidgets import QLabel, QTreeWidget
+
+        label = dialog.findChild(QLabel).text()
+        tree = dialog.findChild(QTreeWidget)
+        rows = [
+            [tree.topLevelItem(i).text(c) for c in range(5)]
+            for i in range(tree.topLevelItemCount())
+        ]
+        return label, rows
+
+    def test_rows_use_game_folder_for_an_archive_without_origin(self):
+        a, b = self.archive("a.archive", "A"), self.archive("b.archive")
+        found = [types.SimpleNamespace(winner=a, loser=b, files=4)]
+        dialog = archive_conflicts.ConflictsDialog([a, b], ["a.archive"], found)
+        label, rows = self.texts(dialog)
+        self.assertIn("modlist.txt first", label)
+        self.assertIn("2 archives, 1 pairs", label)
+        self.assertEqual(rows[0][1:], ["a.archive", "A", "b.archive", "game folder"])
+
+    def test_without_modlist_and_with_unreadable_archives(self):
+        bad = self.archive("bad.archive", error="broken")
+        dialog = archive_conflicts.ConflictsDialog([bad], [], [])
+        label, rows = self.texts(dialog)
+        self.assertIn("alphabetically by file name", label)
+        self.assertIn("1 archives could not be read", label)
+        self.assertEqual(rows, [])
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ from basic_games.games.stardewvalley.checks import (
     ManifestCache, ModManifests, analyze, display_name, game_folder_manifests, mod_manifests,
 )
 from basic_games.games.stardewvalley.content import Content, StardewValleyModDataContent, contents_of, mod_folders
+from basic_games.games.stardewvalley import saves as sdv_saves
 from basic_games.games.stardewvalley.layout import StardewValleyModDataChecker, holds_mods
 from basic_games.games.stardewvalley.plugins import (
     DUPLICATES, MISSING, NO_SMAPI, SMAPI_TOO_OLD, TOO_OLD, StardewValleyCheck,
@@ -347,6 +348,48 @@ class CheckPluginTest(unittest.TestCase):
         self.organizer.game = None
         self.check._changed()
         self.assertEqual(self.check.activeProblems(), [])
+
+
+class SaveGameTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="sdv-cov-saves-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        folder = self.tmp / "Ana_1"
+        folder.mkdir()
+        (folder / "Ana_1").write_text("<SaveGame/>")
+        (folder / "SaveGameInfo").write_text("<Farmer><name>Ana</name><farmName>Sun</farmName></Farmer>")
+        (folder / "sub").mkdir()
+        self.folder = folder
+
+    def test_details_of_a_save(self) -> None:
+        save = sdv_saves.StardewSaveGame(self.folder)
+        self.assertEqual(save.getName(), "Ana (Sun)")
+        self.assertEqual(save.getSaveGroupIdentifier(), "Ana_1")
+        self.assertGreater(save.getCreationTime().toSecsSinceEpoch(), 0)
+        self.assertEqual(sorted(Path(f).name for f in save.allFiles()), ["Ana_1", "SaveGameInfo"])
+        self.assertEqual(sdv_saves.save_metadata(self.folder, save), {"Farmer": "Ana", "Farm": "Sun"})
+
+    def test_a_save_without_info_is_named_by_its_folder(self) -> None:
+        (self.folder / "SaveGameInfo").unlink()
+        save = sdv_saves.StardewSaveGame(self.folder)
+        self.assertEqual(save.getName(), "Ana")
+        self.assertIsNone(sdv_saves.save_metadata(self.folder, save))
+        # a save object without info (another ISaveGame): read from the folder
+        (self.folder / "SaveGameInfo").write_text("<Farmer><name>Bo</name></Farmer>")
+        self.assertEqual(sdv_saves.save_metadata(self.folder, object()), {"Farmer": "Bo"})
+
+    def test_unreadable_folders(self) -> None:
+        with mock.patch.object(Path, "stat", side_effect=OSError):
+            save = sdv_saves.StardewSaveGame(self.folder)
+        self.assertEqual(save.getCreationTime().toSecsSinceEpoch(), 0)
+        with mock.patch.object(Path, "iterdir", side_effect=OSError):
+            self.assertEqual(save.allFiles(), [])
+            self.assertEqual(sdv_saves.list_saves(self.tmp), [])
+
+    def test_oversized_info_is_not_read(self) -> None:
+        big = self.folder / "SaveGameInfo"
+        big.write_text("<Farmer>" + " " * (sdv_saves._INFO_LIMIT + 1) + "</Farmer>")
+        self.assertEqual(sdv_saves.read_info(big), {})
 
 
 if __name__ == "__main__":

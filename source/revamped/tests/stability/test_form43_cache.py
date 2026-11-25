@@ -10,6 +10,7 @@ whose plugin_python has mobase.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -128,6 +129,58 @@ class Cache(unittest.TestCase):
         self.assertEqual(self.problems, [0])
         # and the next refresh is watched again
         self.assertEqual(len(self.organizer.refreshed), 1)
+
+
+class Details(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.organizer = Organizer([])
+        self.check = Form43Checker.Form43Checker()
+        self.check.init(self.organizer)
+
+    def test_identity(self):
+        check = self.check
+        self.assertEqual(check.name(), "Form 43 Plugin Checker")
+        self.assertEqual(check.localizedName(), "Form 43 Plugin Checker")
+        self.assertEqual(check.author(), "AnyOldName3")
+        self.assertIn("form 43", check.description())
+        self.assertEqual(len(check.requirements()), 1)
+        self.assertEqual(check.settings(), [])
+        self.assertEqual(check.shortDescription(0), "Plugins made for the original Skyrim")
+        self.assertFalse(check.hasGuidedFix(0))
+        self.assertIsNone(check.startGuidedFix(0))
+        self.assertIs(Form43Checker.createPlugin().__class__, Form43Checker.Form43Checker)
+
+    def test_full_description_lists_the_plugins_with_their_form(self):
+        self.organizer.files = [
+            plugin(self.dir / "old.esp", 43), plugin(self.dir / "new.esp", 44),
+            plugin(self.dir / "older.esm", 40),
+        ]
+        text = self.check.fullDescription(0)
+        self.assertIn("• old.esp (form 43)", text)
+        self.assertIn("• older.esm (form 40)", text)
+        self.assertNotIn("new.esp", text)
+
+    def test_other_games_are_not_checked(self):
+        self.organizer.files = [plugin(self.dir / "old.esp", 43)]
+        game = mock.Mock()
+        game.gameName.return_value = "Fallout 4"
+        self.organizer.managedGame = lambda: game
+        self.assertEqual(self.check.activeProblems(), [])
+
+    def test_files_that_are_gone_or_not_files_are_not_problems(self):
+        folder = self.dir / "folder.esp"
+        folder.mkdir()
+        self.organizer.files = [str(self.dir / "gone.esp"), str(folder)]
+        self.assertEqual(self.check.activeProblems(), [])
+        self.assertNotIn("gone", self.check.fullDescription(0))
+        # a plugin that was cached and then removed is forgotten
+        self.organizer.files = [plugin(self.dir / "a.esp", 43)]
+        self.assertEqual(self.check.activeProblems(), [0])
+        os.remove(self.dir / "a.esp")
+        self.organizer.refresh()
+        self.assertEqual(self.check.activeProblems(), [])
 
 
 if __name__ == "__main__":

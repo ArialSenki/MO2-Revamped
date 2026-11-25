@@ -26,7 +26,6 @@ from .paks import (
     version64_text,
 )
 from .util import (
-    LOOSE_FILE_FOLDERS,
     PAK_FILES_FOLDER,
     SE_CONFIG_FOLDER,
     TOP_LEVEL_DATA_FOLDERS,
