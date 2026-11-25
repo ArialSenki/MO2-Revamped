@@ -752,6 +752,9 @@ def getGLFormat(pixelFormat, dxt10Header=None):
             convert, glInternalFormat, glFormat, glType = buildConverter(byteCount, bitmasks=namedBitmasks)
         else:
             convert = None
+    else:
+        # a four character code with no DXGI format, a DX10 header saying UNKNOWN, no format flags
+        raise UnsupportedDDSFormatException()
 
     if not glInternalFormat:
         glInternalFormatName = "_".join(glInternalFormatName)
