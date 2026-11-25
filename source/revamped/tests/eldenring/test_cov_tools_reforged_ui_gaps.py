@@ -36,8 +36,11 @@ class Gaps(ToolAndNotices):
         self.assertTrue(diagnose.requirements())
         self.assertEqual(diagnose.shortDescription(diagnose.Conflict), "Another mod's UI images hide ELDEN RING Reforged's")
         tool.setParentWidget(None)
+        self.assertEqual(diagnose.shortDescription(diagnose.Missing),
+                         "ELDEN RING Reforged's UI images are missing")
 
     def test_organizer_that_cant_answer(self):
+        self.organizer.add_mod("Some mod", ["a.txt"])
         with mock.patch.object(FakeModList, "getMod", return_value=None):
             self.assertEqual(reforged_ui_tool._mod_folders(self.organizer), [])
         with mock.patch.object(FakeModList, "allModsByProfilePriority", side_effect=RuntimeError("closing")):

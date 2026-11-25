@@ -74,8 +74,8 @@ class Sessions(Base):
             self.game._release_save_quarantine(session)
 
     def test_record_with_a_root_that_cant_be_compared(self):
-        session = self.session({"global_save_root": "bad\0path", "directories": []}, folders=())
-        with self.assertRaises(OSError):
+        session = self.session({"global_save_root": "bad-path", "directories": []}, folders=())
+        with mock.patch("os.path.abspath", side_effect=ValueError("embedded null")), self.assertRaises(OSError):
             self.game._restore_global_save_quarantine(session, self.steam)
 
     def test_emptied_folder_that_cant_be_removed(self):
