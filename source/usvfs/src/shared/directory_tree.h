@@ -20,6 +20,8 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 */
 #pragma once
 
+#include <optional>
+
 #include "exceptionex.h"
 #include "logging.h"
 #include "shared_memory.h"
@@ -326,6 +328,9 @@ public:
    */
   NodePtrT findNode(const fs::path& path)
   {
+    if (auto node = findDrivePath(path)) {
+      return *node;
+    }
     fs::path::iterator iter = path.begin();
     return findNode(path, iter);
   }
@@ -337,6 +342,9 @@ public:
    */
   const NodePtrT findNode(const fs::path& path) const
   {
+    if (auto node = findDrivePath(path)) {
+      return *node;
+    }
     fs::path::iterator iter = path.begin();
     return findNode(path, iter);
   }
@@ -521,6 +529,31 @@ public:
       return m_Self;
     } else {
       return m_Parent.lock()->findRoot();
+    }
+  }
+
+  // The lookup of a path that starts with a drive ("C:\..."), as nearly all do: the
+  // path is converted to UTF-8 once and walked by its components, as addNode walks
+  // them, rather than converting every component of a path iterator on its own.
+  // Nothing for other paths (UNC and the like), which keep the iterator walk.
+  std::optional<NodePtrT> findDrivePath(const fs::path& path) const
+  {
+    const auto& native = path.native();
+    if (native.size() < 2 || native[1] != L':' ||
+        (native.size() > 2 && native[2] != L'\\' && native[2] != L'/')) {
+      return std::nullopt;
+    }
+    DecomposablePath components(path.string());
+    const DirectoryTree* node = this;
+    for (;;) {
+      const auto sub = node->m_Nodes.find(components.current());
+      if (sub == node->m_Nodes.end()) {
+        return NodePtrT();
+      }
+      if (!components.next()) {
+        return sub->second;
+      }
+      node = sub->second.get().get();
     }
   }
 
