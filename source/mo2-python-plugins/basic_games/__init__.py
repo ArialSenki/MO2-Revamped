@@ -57,10 +57,12 @@ def createPlugins():
         # Import the module:
         try:
             module = importlib.import_module(".games." + module_p[:-3], __package__)
-        except ImportError as e:
-            print("Failed to import module {}: {}".format(module_p, e), file=sys.stderr)
         except Exception as e:
+            # MO2 Revamped: skip the module; without this, the lookup below hit
+            # an unbound name (first module) or listed the previous module's
+            # games a second time
             print("Failed to import module {}: {}".format(module_p, e), file=sys.stderr)
+            continue
 
         # Lookup game plugins:
         for name in dir(module):
