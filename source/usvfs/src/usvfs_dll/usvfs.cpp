@@ -34,11 +34,13 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 
 // note that there's a mix of boost and std filesystem stuff in this file and
 // that they're not completely compatible
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 
 namespace bfs = boost::filesystem;
 namespace ush = usvfs::shared;
@@ -818,8 +820,8 @@ namespace
 struct LinkFolderJob
 {
   unsigned int flags;
-  std::vector<std::string> skipDirectories;
-  std::vector<std::string> skipFileSuffixes;
+  const std::vector<std::string>& skipDirectories;
+  const std::vector<std::string>& skipFileSuffixes;
 };
 
 // a folder of a mod and everything below it, listed before anything goes into the tree
@@ -849,6 +851,37 @@ bool linkedSubfolder(const winapi::ex::wide::FileResult& file,
          !fileNameInSkipDirectories(
              ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8),
              skipDirectories);
+}
+
+// lists one folder into `folder` (whose source is set) and adds its subfolders, not
+// listed yet; a folder that can't be read is linked empty
+void listFolder(ListedFolder& folder,
+                const std::vector<std::string>& skipDirectories) noexcept
+{
+  try {
+    std::wstring path = folder.source;
+    if (path.length() >= MAX_PATH && !ush::startswith(path.c_str(), LR"(\\?\)"))
+      path = LR"(\\?\)" + path;
+
+    folder.entries = winapi::ex::wide::quickFindFiles(path.c_str(), L"*");
+    for (const auto& file : folder.entries) {
+      if (linkedSubfolder(file, skipDirectories)) {
+        auto sub    = std::make_unique<ListedFolder>();
+        sub->source = folder.source + L"\\" + file.fileName;
+        folder.subfolders.push_back(std::move(sub));
+      }
+    }
+  } catch (const std::exception& e) {
+    // out of memory: this folder is linked empty
+    folder.entries.clear();
+    folder.subfolders.clear();
+    try {
+      spdlog::get("usvfs")->error("failed to list {}: {}",
+                                  ush::string_cast<std::string>(folder.source),
+                                  e.what());
+    } catch (...) {
+    }
+  }
 }
 
 // lists a mod folder and its subfolders, several at a time: with warm caches about two
@@ -957,33 +990,7 @@ private:
     }
   }
 
-  void list(ListedFolder& folder) noexcept
-  {
-    try {
-      std::wstring path = folder.source;
-      if (path.length() >= MAX_PATH && !ush::startswith(path.c_str(), LR"(\\?\)"))
-        path = LR"(\\?\)" + path;
-
-      folder.entries = winapi::ex::wide::quickFindFiles(path.c_str(), L"*");
-      for (const auto& file : folder.entries) {
-        if (linkedSubfolder(file, m_skipDirectories)) {
-          auto sub    = std::make_unique<ListedFolder>();
-          sub->source = folder.source + L"\\" + file.fileName;
-          folder.subfolders.push_back(std::move(sub));
-        }
-      }
-    } catch (const std::exception& e) {
-      // out of memory: this folder is linked empty
-      folder.entries.clear();
-      folder.subfolders.clear();
-      try {
-        spdlog::get("usvfs")->error(
-            "failed to list {}: {}", ush::string_cast<std::string>(folder.source),
-            e.what());
-      } catch (...) {
-      }
-    }
-  }
+  void list(ListedFolder& folder) noexcept { listFolder(folder, m_skipDirectories); }
 };
 
 // links the listed files of `folder` (`sourceU8` is its path in UTF-8) into the
@@ -1087,10 +1094,13 @@ bool linkListedFolder(const LinkFolderJob& job, const ListedFolder& folder,
   return true;
 }
 
-}  // namespace
-
-BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
-                                            unsigned int flags)
+// links one directory as usvfsVirtualLinkDirectoryStatic() does; a recursive link
+// takes its listing from `listed` when given (listed with the same `skipDirectories`),
+// and lists its folders itself otherwise
+BOOL linkDirectoryStatic(LPCWSTR source, LPCWSTR destination, unsigned int flags,
+                         const std::vector<std::string>& skipDirectories,
+                         const std::vector<std::string>& skipFileSuffixes,
+                         const ListedFolder* listed)
 {
   // TODO change notification not yet implemented
   try {
@@ -1114,17 +1124,20 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
 
     bool result = true;
     if ((flags & LINKFLAG_RECURSIVE) != 0) {
-      LinkFolderJob job{flags, context->skipDirectories(),
-                        context->skipFileSuffixes()};
+      LinkFolderJob job{flags, skipDirectories, skipFileSuffixes};
 
       usvfs::RedirectionTreeContainer::DirectoryCursor cursor;
       cursor.path = ush::string_cast<std::string>(destination, ush::CodePage::UTF8);
 
-      ListedFolder root;
-      root.source = source;
-      FolderLister(job.skipDirectories).run(root);
+      if (listed != nullptr) {
+        result = linkListedFolder(job, *listed, sourceU8, cursor);
+      } else {
+        ListedFolder root;
+        root.source = source;
+        FolderLister(job.skipDirectories).run(root);
 
-      result = linkListedFolder(job, root, sourceU8, cursor);
+        result = linkListedFolder(job, root, sourceU8, cursor);
+      }
     }
 
     context->updateParameters();
@@ -1136,6 +1149,335 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
     SetLastError(ERROR_INVALID_DATA);
     return FALSE;
   }
+}
+
+// lists the folders of the links of a batch ahead of the one going into the tree, on
+// a few threads of the process's default thread pool: with a long list of small mods
+// most of the time goes into opening and reading their folders one after the other,
+// and the folders of one small mod give the threads little to share
+//
+// the caller asks for the links in order with take() and gives each back with
+// release(); helpers and the caller list folders of the earliest links first, and only
+// up to MostLinksAhead links or MostEntriesHeld listed names ahead of the caller, so the
+// memory held stays bounded; the link the caller waits for is always listed, however
+// big it is
+//
+// listing only reads the mod folders on disk, which doesn't depend on the tree, so
+// listing a link early gives the same names as listing it at its turn; this is only
+// used in a process without hooks, where the reads can't go through the tree
+class BatchLister
+{
+public:
+  BatchLister(const usvfsDirectoryLink* links, size_t count,
+              const std::vector<std::string>& skipDirectories)
+      : m_links(links), m_count(count), m_skipDirectories(skipDirectories),
+        m_roots(count)
+  {}
+
+  BatchLister(const BatchLister&)            = delete;
+  BatchLister& operator=(const BatchLister&) = delete;
+
+  ~BatchLister() { stop(); }
+
+  // waits until link `index` is listed, listing folders on this thread meanwhile;
+  // null for a link that isn't recursive or couldn't be queued, which lists itself
+  const ListedFolder* take(size_t index)
+  {
+    std::unique_lock lock(m_mutex);
+    m_current = index;
+    admit();
+    startHelpers();
+
+    Root& root = m_roots[index];
+    while (root.pending > 0) {
+      if (!m_heap.empty()) {
+        const Item item = pop();
+        lock.unlock();
+        process(item);
+        lock.lock();
+      } else {
+        m_changed.wait(lock);
+      }
+    }
+    return root.folder.get();
+  }
+
+  // frees the listing of link `index` and lets the next links be listed
+  void release(size_t index)
+  {
+    std::unique_ptr<ListedFolder> folder;
+    {
+      std::lock_guard lock(m_mutex);
+      Root& root = m_roots[index];
+      folder     = std::move(root.folder);
+      m_entriesHeld -= root.entries;
+      root.entries = 0;
+      m_current    = index + 1;
+      admit();
+    }
+    m_changed.notify_all();
+    // freed outside the lock
+    folder.reset();
+  }
+
+  // drops what's queued and waits for the helpers, which finish the folder they read
+  void stop()
+  {
+    std::unique_lock lock(m_mutex);
+    m_stopping = true;
+    m_heap.clear();
+    m_changed.notify_all();
+    m_changed.wait(lock, [this] {
+      return m_helpers == 0;
+    });
+  }
+
+private:
+  // threads besides the caller's, as in FolderLister: directory reads don't scale much
+  // further, and a hard disk prefers few
+  static constexpr size_t MostHelpers = 3;
+  // how far ahead of the caller links are listed
+  static constexpr size_t MostLinksAhead = 64;
+  // listed names held ahead of the caller (~100 bytes each); x86 processes get less
+#ifdef _WIN64
+  static constexpr size_t MostEntriesHeld = 256 * 1024;
+#else
+  static constexpr size_t MostEntriesHeld = 64 * 1024;
+#endif
+
+  struct Root
+  {
+    std::unique_ptr<ListedFolder> folder;
+    // folders of this link queued or being listed
+    size_t pending = 0;
+    // names listed for this link so far
+    size_t entries = 0;
+  };
+
+  // a folder to list; the earliest link first, then in the order they were found
+  struct Item
+  {
+    size_t link;
+    size_t order;
+    ListedFolder* folder;
+  };
+
+  static bool later(const Item& a, const Item& b)
+  {
+    return a.link != b.link ? a.link > b.link : a.order > b.order;
+  }
+
+  const usvfsDirectoryLink* m_links;
+  const size_t m_count;
+  const std::vector<std::string>& m_skipDirectories;
+
+  std::mutex m_mutex;
+  std::condition_variable m_changed;
+  std::vector<Root> m_roots;
+  // a heap by later(), so the earliest link's folders come first
+  std::vector<Item> m_heap;
+  size_t m_order = 0;
+  // links [0, m_admitted) were queued
+  size_t m_admitted = 0;
+  // the link the caller waits for or links next
+  size_t m_current     = 0;
+  size_t m_entriesHeld = 0;
+  // helpers that haven't returned yet
+  size_t m_helpers      = 0;
+  bool m_helpersStarted = false;
+  bool m_stopping       = false;
+
+  // queues links up to the limits; called with the lock held
+  void admit() noexcept
+  {
+    while (m_admitted < m_count && !m_stopping &&
+           (m_admitted <= m_current ||
+            (m_admitted - m_current < MostLinksAhead &&
+             m_entriesHeld < MostEntriesHeld))) {
+      const size_t index             = m_admitted++;
+      const usvfsDirectoryLink& link = m_links[index];
+      if ((link.flags & LINKFLAG_RECURSIVE) == 0 || link.source == nullptr) {
+        continue;
+      }
+
+      try {
+        auto folder    = std::make_unique<ListedFolder>();
+        folder->source = link.source;
+        m_heap.reserve(m_heap.size() + 1);
+        m_heap.push_back(Item{index, m_order++, folder.get()});
+        std::push_heap(m_heap.begin(), m_heap.end(), later);
+        m_roots[index].folder  = std::move(folder);
+        m_roots[index].pending = 1;
+      } catch (const std::exception&) {
+        // out of memory: take() gives null and the link lists itself
+      }
+    }
+  }
+
+  // called with the lock held
+  void startHelpers() noexcept
+  {
+    if (m_helpersStarted) {
+      return;
+    }
+    m_helpersStarted = true;
+
+    for (size_t i = 0; i < MostHelpers; ++i) {
+      ++m_helpers;
+      if (!TrySubmitThreadpoolCallback(&BatchLister::helper, this, nullptr)) {
+        --m_helpers;
+        break;
+      }
+    }
+  }
+
+  // called with the lock held and a non-empty heap
+  Item pop() noexcept
+  {
+    std::pop_heap(m_heap.begin(), m_heap.end(), later);
+    const Item item = m_heap.back();
+    m_heap.pop_back();
+    return item;
+  }
+
+  // lists one folder and queues its subfolders; called without the lock
+  void process(const Item& item) noexcept
+  {
+    listFolder(*item.folder, m_skipDirectories);
+
+    {
+      std::lock_guard lock(m_mutex);
+      if (!m_stopping) {
+        try {
+          // the only allocation, so the subfolders are queued all or none
+          m_heap.reserve(m_heap.size() + item.folder->subfolders.size());
+        } catch (const std::exception& e) {
+          // out of memory: this folder is linked empty, as when it can't be read
+          item.folder->entries.clear();
+          item.folder->subfolders.clear();
+          try {
+            spdlog::get("usvfs")->error(
+                "failed to list {}: {}",
+                ush::string_cast<std::string>(item.folder->source), e.what());
+          } catch (...) {
+          }
+        }
+        for (auto& sub : item.folder->subfolders) {
+          m_heap.push_back(Item{item.link, m_order++, sub.get()});
+          std::push_heap(m_heap.begin(), m_heap.end(), later);
+        }
+
+        Root& root = m_roots[item.link];
+        root.pending += item.folder->subfolders.size();
+        --root.pending;
+        root.entries += item.folder->entries.size();
+        m_entriesHeld += item.folder->entries.size();
+      }
+    }
+    m_changed.notify_all();
+  }
+
+  static void CALLBACK helper(PTP_CALLBACK_INSTANCE, void* self)
+  {
+    static_cast<BatchLister*>(self)->work();
+  }
+
+  void work() noexcept
+  {
+    std::unique_lock lock(m_mutex);
+    for (;;) {
+      m_changed.wait(lock, [this] {
+        return m_stopping || !m_heap.empty();
+      });
+      if (m_stopping) {
+        break;
+      }
+      const Item item = pop();
+      lock.unlock();
+      process(item);
+      lock.lock();
+    }
+    --m_helpers;
+    // notified under the lock: stop() may return and destroy this right after
+    m_changed.notify_all();
+  }
+};
+
+}  // namespace
+
+BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
+                                            unsigned int flags)
+{
+  try {
+    const auto skipDirectories  = context->skipDirectories();
+    const auto skipFileSuffixes = context->skipFileSuffixes();
+    return linkDirectoryStatic(source, destination, flags, skipDirectories,
+                               skipFileSuffixes, nullptr);
+  } catch (const std::exception& e) {
+    spdlog::get("usvfs")->error("failed to copy file {}", e.what());
+    // TODO: no clue what's wrong
+    SetLastError(ERROR_INVALID_DATA);
+    return FALSE;
+  }
+}
+
+BOOL WINAPI usvfsVirtualLinkDirectoriesStatic(const usvfsDirectoryLink* links,
+                                              size_t count, BOOL* results,
+                                              usvfsLinkProgressCallback progress,
+                                              void* userData)
+{
+  if (count > 0 && links == nullptr) {
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+  }
+  if (results != nullptr) {
+    std::fill(results, results + count, FALSE);
+  }
+
+  std::vector<std::string> skipDirectories;
+  std::vector<std::string> skipFileSuffixes;
+  std::optional<BatchLister> lister;
+  try {
+    // read once, so the listing and the links agree on them
+    skipDirectories  = context->skipDirectories();
+    skipFileSuffixes = context->skipFileSuffixes();
+
+    // in a hooked process the folders would be read through the hooks, whose answers
+    // change as the tree fills: there each link lists its folders at its turn
+    if (manager == nullptr && count > 1) {
+      lister.emplace(links, count, skipDirectories);
+    }
+  } catch (const std::exception& e) {
+    spdlog::get("usvfs")->error("failed to start linking {} directories: {}", count,
+                                e.what());
+    SetLastError(ERROR_INVALID_DATA);
+    return FALSE;
+  }
+
+  for (size_t i = 0; i < count; ++i) {
+    const ListedFolder* listed = lister ? lister->take(i) : nullptr;
+
+    const BOOL result =
+        linkDirectoryStatic(links[i].source, links[i].destination, links[i].flags,
+                            skipDirectories, skipFileSuffixes, listed);
+    if (results != nullptr) {
+      results[i] = result;
+    }
+
+    if (lister) {
+      lister->release(i);
+    }
+
+    if (progress != nullptr && !progress(i + 1, userData)) {
+      // the helpers finish the folder they read before this returns
+      lister.reset();
+      SetLastError(ERROR_CANCELLED);
+      return FALSE;
+    }
+  }
+
+  lister.reset();
+  return TRUE;
 }
 
 BOOL WINAPI usvfsCreateProcessHooked(LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
