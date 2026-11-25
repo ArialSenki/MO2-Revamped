@@ -250,5 +250,54 @@ class Checker(unittest.TestCase):
         self.assertIn("locked", debug.call_args_list[0][0][0])
 
 
+class EditorLogAndFallback(Checker):
+    def test_an_unreadable_editor_log_is_only_logged(self):
+        self.log("skse.log", self.entry("bad.dll", "disabled, bad version data"))
+        editor = self.log("skse_editor.log", self.entry("bad.dll", "loaded correctly"))
+        real = Path.open
+
+        def open_log(path, *args, **kwargs):
+            if path == editor:
+                raise PermissionError("editor log locked")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(checker, "qDebug") as debug:
+            with mock.patch.object(Path, "open", open_log):
+                # the game's log still counts
+                self.assertEqual(self.check.activeProblems(), [0])
+        self.assertIn("editor log locked", debug.call_args_list[0][0][0])
+
+    def test_base_message_success(self):
+        organizer = Organizer(Game("Skyrim", self.docs, self.install))
+        base = checker.PluginMessage(self.plugins / "nowhere.dll", organizer)
+        self.assertFalse(base.valid())
+        self.assertTrue(base.successful())
+        match = checker.NotAPluginMessage.__init__
+        self.assertIsNotNone(match)
+
+    def test_not_a_plugin_message_success(self):
+        organizer = Organizer(Game("Skyrim", self.docs, self.install))
+        organizer.origins = {"SKSE/Plugins/bad.dll": ["BadMod"]}
+        path = str(self.plugins / "bad.dll")
+        message = checker.PluginMessage.PluginMessageFactory(
+            f"plugin {path} does not appear to be an SKSE plugin\n", organizer)
+        self.assertFalse(message.successful())
+        unknown = checker.PluginMessage.PluginMessageFactory(
+            f"plugin {self.plugins / 'z.dll'} does not appear to be an SKSE plugin\n", organizer)
+        self.assertTrue(unknown.successful())
+
+    def test_without_mobase_the_stand_in_is_used(self):
+        import importlib.util
+        import types
+
+        stand_in = types.ModuleType("mock_mobase")
+        stand_in.IPluginDiagnose = type("IPluginDiagnose", (), {})
+        spec = importlib.util.spec_from_file_location("sec_without_mobase", checker.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"mobase": None, "mock_mobase": stand_in}):
+            spec.loader.exec_module(module)
+        self.assertIs(module.mobase, stand_in)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

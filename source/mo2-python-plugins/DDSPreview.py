@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QHBoxLayo
 from DDS import DDSDefinitions
 
 if TYPE_CHECKING:
-    from DDS.DDSFile import DDSFile
+    from DDS.DDSFile import DDSFile  # pragma: no cover  # only type checkers run this import
 
 # MO2 Revamped: QtOpenGL, QtOpenGLWidgets, DDSFile (which needs QOpenGLTexture)
 # and the OpenGL view in DDS.DDSView are imported when a texture is first
