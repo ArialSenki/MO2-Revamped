@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #include <boost/filesystem.hpp>
 
@@ -201,6 +202,35 @@ TEST(SkipFilesTest, SkipFilesTest)
 
   // write to readme.skip should create a file in overwrite
   write_content(data / "readme.skip", "readme.skip in overwrite");
+}
+
+// threads keep calling hooked file functions, which log through usvfs, while the
+// process exits; see ExitWhileLoggingTest in usvfs_global_test_runner.cpp
+TEST(ExitWhileLoggingTest, ExitWhileLoggingTest)
+{
+  const auto file    = parameters.data() / "file.txt";
+  const auto pattern = parameters.data() / "*";
+  ASSERT_TRUE(exists(file));
+
+  for (int i = 0; i < 8; ++i) {
+    std::thread([file, pattern] {
+      for (;;) {
+        ::GetFileAttributesW(file.c_str());
+        {
+          HandleGuard hdl = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                          nullptr, OPEN_EXISTING, 0, nullptr);
+        }
+        WIN32_FIND_DATAW data;
+        HANDLE find = ::FindFirstFileW(pattern.c_str(), &data);
+        if (find != INVALID_HANDLE_VALUE) {
+          ::FindClose(find);
+        }
+      }
+    }).detach();
+  }
+
+  ::Sleep(150);
+  ::ExitProcess(0);
 }
 
 int main(int argc, char* argv[])

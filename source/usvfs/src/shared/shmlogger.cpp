@@ -124,8 +124,42 @@ usvfs::sinks::shm_sink::shm_sink(const char* queueName)
 
 void usvfs::sinks::shm_sink::flush_() {}
 
+// The queue's lock is a spin lock in memory shared with Mod Organizer and every
+// hooked process, and it is never released if the thread holding it dies. When a
+// process ends, Windows kills its threads wherever they are, and threads still
+// logging then (for example "thread ... never released the mutex", which usvfs
+// writes at exit for every hook lock left by a killed thread) left the queue locked
+// for good: Mod Organizer then hung on its next usvfs call, such as starting the
+// next program. A sender holds that lock for longer than it seems: when the queue
+// was empty it wakes the reader while holding it, and that can wait for the
+// reader (Mod Organizer) to be scheduled. So once the process starts to end,
+// nothing new is sent and the sends already under way are allowed to finish
+// before the other threads are killed.
+static std::atomic<bool> s_ClosedForProcessExit{false};
+static std::atomic<int> s_SendsInFlight{0};
+
+void usvfs::sinks::shm_sink::closeForProcessExit()
+{
+  s_ClosedForProcessExit.store(true);
+
+  // bounded: a send can block for good on a full queue nobody reads
+  for (int i = 0; i < 200 && s_SendsInFlight.load() > 0; ++i) {
+    ::Sleep(5);
+  }
+}
+
 void usvfs::sinks::shm_sink::sink_it_(const spdlog::details::log_msg& msg)
 {
+  struct InFlight
+  {
+    InFlight() { ++s_SendsInFlight; }
+    ~InFlight() { --s_SendsInFlight; }
+  } inFlight;
+
+  if (s_ClosedForProcessExit.load()) {
+    return;
+  }
+
   int droppedMessages = m_DroppedMessages.load(std::memory_order_relaxed);
   if (droppedMessages > 0) {
     auto dropMessage = std::format("{} debug messages dropped", droppedMessages);
