@@ -74,6 +74,7 @@ Build-Test 'collection_manifest_test' @("$src\collectionmanifest.cpp", "$src\col
 Build-Test 'rootcopy_test' @("$src\rootcopy.cpp") @($qtCore, 'advapi32.lib', 'user32.lib')
 Build-Test 'importpatch_test' @("$src\importpatch.cpp") @($qtCore, 'user32.lib')
 Build-Test 'csv_server_test' @("$src\csvbuilder.cpp", "$src\serverinfo.cpp") @($qtCore, $uibase)
+Build-Test 'downloadrules_test' @("$src\downloadrules.cpp") @($qtCore)
 Build-Test 'modrules_test' @("$src\modrules.cpp") @($qtCore, $uibase)
 Build-Test 'pluginorder_test' @() @($qtCore)
 Build-Test 'bbcode_test' @("$src\bbcode.cpp") @($qtCore, $uibase)
@@ -107,6 +108,7 @@ $runs = @(
   @{ Name = 'importpatch_test'; Args = @($fixtures, (Join-Path $Out 'work-importpatch')) },
   @{ Name = 'csv_server_test'; Args = @() },
   @{ Name = 'bbcode_test'; Args = @() },
+  @{ Name = 'downloadrules_test'; Args = @() },
   @{ Name = 'modrules_test'; Args = @() },
   @{ Name = 'pluginorder_test'; Args = @() },
   @{ Name = 'downloadgroups_test'; Args = @((Join-Path $Out 'work-downloadgroups')) }

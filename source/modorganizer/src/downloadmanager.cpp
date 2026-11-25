@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "downloadmanager.h"
+#include "downloadrules.h"
 #include "downloadurl.h"
 
 #include "bbcode.h"
@@ -78,7 +79,7 @@ static int httpStatus(QNetworkReply* reply)
 // Nexus' CDN answers an expired or foreign link with one of these
 static bool isLinkRefused(int status)
 {
-  return status == 401 || status == 403 || status == 410;
+  return DownloadRules::isLinkRefused(status);
 }
 
 unsigned int DownloadManager::DownloadInfo::s_NextDownloadID = 1U;
@@ -179,27 +180,24 @@ DownloadManager::DownloadInfo::createFromMeta(const QString& filePath, bool show
 
   QString fileName = QFileInfo(filePath).fileName();
 
-  if (fileName.endsWith(UNFINISHED)) {
-    info->m_FileName =
-        fileName.mid(0, fileName.length() - static_cast<int>(strlen(UNFINISHED)));
+  // MO2 Revamped: what the file is, from its name and the .meta (downloadrules.cpp)
+  const DownloadRules::FileKind kind = DownloadRules::classifyFile(
+      fileName, meta->paused, meta->uninstalled, meta->installed);
+  info->m_FileName       = kind.name;
+  info->m_NameIsFallback = kind.nameIsFallback;
+  switch (kind.kind) {
+  case DownloadRules::Kind::Paused:
     info->m_State = STATE_PAUSED;
-    // MO2 Revamped: a nameless link's download, paused before the server named
-    // it ("unknown", or "1_unknown" beside another): still waiting for its
-    // name when it is resumed after a restart
-    static const QRegularExpression fallbackName(QStringLiteral("^(\\d+_)?unknown$"));
-    info->m_NameIsFallback = fallbackName.match(info->m_FileName).hasMatch();
-  } else {
-    info->m_FileName = fileName;
-
-    if (meta->paused) {
-      info->m_State = STATE_PAUSED;
-    } else if (meta->uninstalled) {
-      info->m_State = STATE_UNINSTALLED;
-    } else if (meta->installed) {
-      info->m_State = STATE_INSTALLED;
-    } else {
-      info->m_State = STATE_READY;
-    }
+    break;
+  case DownloadRules::Kind::Uninstalled:
+    info->m_State = STATE_UNINSTALLED;
+    break;
+  case DownloadRules::Kind::Installed:
+    info->m_State = STATE_INSTALLED;
+    break;
+  case DownloadRules::Kind::Ready:
+    info->m_State = STATE_READY;
+    break;
   }
 
   info->m_DownloadID = s_NextDownloadID++;
@@ -212,11 +210,7 @@ DownloadManager::DownloadInfo::createFromMeta(const QString& filePath, bool show
   info->m_TaskProgressId = TaskProgressManager::instance().getId();
   info->m_Created        = meta->created;
   info->m_FileInfo = new ModRepositoryFileInfo(meta->gameName, meta->modID, meta->fileID);
-  info->m_FileInfo->name = meta->name;
-  if (info->m_FileInfo->name == "0") {
-    // bug in earlier version
-    info->m_FileInfo->name = "";
-  }
+  info->m_FileInfo->name = DownloadRules::metaName(meta->name);
   info->m_FileInfo->modName     = meta->modName;
   info->m_FileInfo->gameName    = meta->gameName;
   info->m_FileInfo->modID       = meta->modID;
@@ -2185,37 +2179,25 @@ void DownloadManager::markUninstalled(QString fileName)
 QString DownloadManager::getDownloadFileName(const QString& baseName, bool rename) const
 {
   const QString name = MOBase::sanitizeFileName(baseName);
-  QString fullPath   = m_OutputDirectory + "/" + name;
-  if (rename && isDownloadNameTaken(name, false)) {
-    int i = 1;
-    while (isDownloadNameTaken(QString("%1_%2").arg(i).arg(name), false)) {
-      ++i;
-    }
-
-    fullPath = QString("%1/%2_%3").arg(m_OutputDirectory).arg(i).arg(name);
+  if (!rename) {
+    return m_OutputDirectory + "/" + name;
   }
-  return fullPath;
+  return m_OutputDirectory + "/" +
+         DownloadRules::uniqueName(name,
+                                   [this](const QString& n) { return isDownloadNameTaken(n, false); });
 }
 
 bool DownloadManager::isDownloadNameTaken(const QString& fileName,
                                           bool inProgressOnly) const
 {
   const QString path = m_OutputDirectory + "/" + fileName;
-  if ((!inProgressOnly && QFile::exists(path)) || QFile::exists(path + UNFINISHED)) {
-    return true;
-  }
-  if (m_StartingNames.contains(fileName.toLower())) {
-    return true;
-  }
-
+  std::vector<DownloadRules::ActiveName> active;
+  active.reserve(m_ActiveDownloads.size());
   for (const DownloadInfo* info : m_ActiveDownloads) {
-    if (info->m_FileName.compare(fileName, Qt::CaseInsensitive) == 0 &&
-        (!inProgressOnly || info->m_State < STATE_READY)) {
-      return true;
-    }
+    active.push_back({info->m_FileName, info->m_State < STATE_READY});
   }
-
-  return false;
+  return DownloadRules::nameTaken(fileName, inProgressOnly, QFile::exists(path),
+                                  QFile::exists(path + UNFINISHED), m_StartingNames, active);
 }
 
 QString DownloadManager::getFileNameFromNetworkReply(QNetworkReply* reply)
@@ -3177,13 +3159,13 @@ void DownloadManager::downloadFinished(int index)
       // the server gave (a connection cut, an HTTP/2 stream reset) isn't the
       // whole file: it goes on from there instead of being taken as done
       const qint64 length = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
-      const bool shortRead = reply->error() == QNetworkReply::NoError && status >= 200 &&
-                             status < 300 && length > 0 &&
-                             info->m_Output.size() < info->m_ResumePos + length;
-      if ((info->m_Output.size() == 0) || (status == 416) || info->m_Stalled ||
-          shortRead ||
-          ((reply->error() != QNetworkReply::NoError) &&
-           (reply->error() != QNetworkReply::OperationCanceledError))) {
+      const bool shortRead = DownloadRules::endedShort(
+          reply->error() == QNetworkReply::NoError, status, length, info->m_Output.size(),
+          info->m_ResumePos);
+      if (DownloadRules::endedInError(
+              info->m_Output.size(), status, info->m_Stalled, shortRead,
+              (reply->error() != QNetworkReply::NoError) &&
+                  (reply->error() != QNetworkReply::OperationCanceledError))) {
         if (reply->error() == QNetworkReply::NoError) {
           // what the next look at such a stop needs: Qt calls it no error
           log::warn("download \"{}\" ended early: HTTP {}, {} of {} bytes, from {} "
@@ -3387,10 +3369,9 @@ void DownloadManager::downloadFinished(int index)
       // MO2 Revamped: after a pause (2, 10, then 30 seconds), not right away: a
       // short network drop used up the retries in a second. It waits in the
       // error state; one resumed or removed meanwhile is left alone
-      static const int retryDelays[] = {2, 10, 30};
-      const int retry = qBound(0, AUTOMATIC_RETRIES - 1 - info->m_Tries, 2);
-      log::debug("retrying \"{}\" in {} seconds", info->m_FileName, retryDelays[retry]);
-      QTimer::singleShot(retryDelays[retry] * 1000, this, [this, downloadID] {
+      const int retryDelay = DownloadRules::retryDelaySeconds(info->m_Tries, AUTOMATIC_RETRIES);
+      log::debug("retrying \"{}\" in {} seconds", info->m_FileName, retryDelay);
+      QTimer::singleShot(retryDelay * 1000, this, [this, downloadID] {
         DownloadInfo* waiting = downloadInfoByID(downloadID);
         if (waiting != nullptr && waiting->m_State == STATE_ERROR &&
             waiting->m_Reply == nullptr) {
@@ -3527,16 +3508,14 @@ void DownloadManager::writeData(DownloadInfo* info)
 
 bool DownloadManager::acceptReplyData(DownloadInfo* info, QNetworkReply* reply)
 {
-  const int status = httpStatus(reply);
-  // 0: not HTTP
-  if (status == 0 || status == 206) {
-    return true;
-  }
-  if (status != 200 || isWebPageOnResume(info, reply)) {
+  const auto verdict = DownloadRules::classifyReplyData(
+      httpStatus(reply), info->m_ResumePos,
+      reply->header(QNetworkRequest::ContentTypeHeader).toString());
+  if (verdict == DownloadRules::ReplyData::Reject) {
     return false;
   }
 
-  if (info->m_ResumePos > 0) {
+  if (verdict == DownloadRules::ReplyData::AcceptRestart) {
     // the server ignored the range of a resume and sends the whole file: it
     // replaces what was there instead of following it
     log::warn("the server sent all of \"{}\" instead of resuming at {} bytes; it "
@@ -3556,10 +3535,9 @@ bool DownloadManager::acceptReplyData(DownloadInfo* info, QNetworkReply* reply)
 
 bool DownloadManager::isWebPageOnResume(const DownloadInfo* info, QNetworkReply* reply)
 {
-  return info->m_ResumePos > 0 && httpStatus(reply) == 200 &&
-         reply->header(QNetworkRequest::ContentTypeHeader)
-             .toString()
-             .startsWith("text", Qt::CaseInsensitive);
+  return DownloadRules::isWebPageOnResume(
+      info->m_ResumePos, httpStatus(reply),
+      reply->header(QNetworkRequest::ContentTypeHeader).toString());
 }
 
 int DownloadManager::indexByArchivePath(const QString& path) const
