@@ -59,6 +59,13 @@ try {
     & cl.exe /nologo /LD /MD /DPROXY_RESULT=42 "$here\fixtures\fake_proxy.cpp" /Fe:d3d11.dll | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'alt fake_proxy didn''t build' }
   } finally { Pop-Location }
+  # a second proxy, a game that imports both, and a DLL without exports (rootlaunch_test)
+  & cl.exe /nologo /LD /MD /DPROXY_FN=ProxyExport2 "$here\fixtures\fake_proxy.cpp" /Fe:dxgi.dll | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw 'dxgi fake_proxy didn''t build' }
+  & cl.exe /nologo /MD "$here\fixtures\fake_game2.cpp" /Fe:game2.exe d3d11.lib dxgi.lib | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw 'fake_game2 didn''t build' }
+  & cl.exe /nologo /LD /MD "$here\fixtures\fake_noexport.cpp" /Fe:noexport.dll | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw 'fake_noexport didn''t build' }
 } finally { Pop-Location }
 
 Build-Test 'collection_names_test' @("$src\collectionnames.cpp", "$src\collectionfiles.cpp", "$src\collectionmanifest.cpp") @($qtCore, $uibase)

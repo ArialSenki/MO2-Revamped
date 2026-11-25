@@ -4,7 +4,11 @@
 #define PROXY_RESULT 1
 #endif
 
-extern "C" __declspec(dllexport) int ProxyExport()
+#ifndef PROXY_FN
+#define PROXY_FN ProxyExport
+#endif
+
+extern "C" __declspec(dllexport) int PROXY_FN()
 {
   return PROXY_RESULT;
 }

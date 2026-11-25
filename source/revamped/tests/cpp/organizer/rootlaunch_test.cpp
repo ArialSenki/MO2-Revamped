@@ -495,6 +495,221 @@ void testReadPe()
   CHECK(true);
 }
 
+// the stand-in exe with its first section named .bind, SteamStub's marker
+void copyStubbed(const QString& fixture, const QString& to)
+{
+  QFile f(g_fixtures + "/" + fixture);
+  if (!f.open(QIODevice::ReadOnly)) {
+    std::printf("missing fixture %s\n", qUtf8Printable(fixture));
+    return;
+  }
+  QByteArray bytes = f.readAll();
+  const qsizetype at = bytes.indexOf(QByteArray(".text\0\0\0", 8));
+  if (at < 0 || at > 1024) {
+    std::printf("no .text section in %s\n", qUtf8Printable(fixture));
+  } else {
+    bytes.replace(at, 8, QByteArray(".bind\0\0\0", 8));
+  }
+  write(to, bytes);
+}
+
+// text a DLL names inside its bytes
+QByteArray names(const char* text)
+{
+  return QByteArray("\0", 1) + QByteArray(text) + QByteArray("\0", 1);
+}
+
+HANDLE holdNoShare(const QString& path)
+{
+  return ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), GENERIC_READ, 0,
+                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+void testReachAndPreloads()
+{
+  // a proxy that names another DLL of the mod: both come along, the helper loaded first
+  {
+    Setup s;
+    copy("d3d11.dll", s.rootA + "/d3d11.dll", names("helper.dll"));
+    copy("d3d11.dll", s.rootA + "/helper.dll");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(p.redirects.size() == 1);
+    check(p.preloads.size() == 1 && p.preloads[0].path == nat(s.rootA + "/helper.dll") &&
+              p.preloads[0].exportName == "ProxyExport",
+          "helper preloaded", __LINE__, QString::number(p.preloads.size()));
+    CHECK(p.copies.empty());
+  }
+  // two proxies naming the same helper: it is loaded once
+  {
+    Setup s;
+    copy("game2.exe", s.game + "/game.exe");
+    copy("d3d11.dll", s.rootA + "/d3d11.dll", names("helper.dll"));
+    copy("dxgi.dll", s.rootA + "/dxgi.dll", names("helper.dll"));
+    copy("d3d11.dll", s.rootA + "/helper.dll");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(p.redirects.size() == 2);
+    int helpers = 0;
+    QStringList seen;
+    for (const auto& pre : p.preloads) {
+      helpers += pre.path.endsWith("helper.dll", Qt::CaseInsensitive) ? 1 : 0;
+      CHECK(!seen.contains(pre.path, Qt::CaseInsensitive));  // none twice
+      seen.append(pre.path);
+    }
+    CHECK(helpers == 1);
+  }
+  // a helper with no exports can't be loaded by name from the import table: copied instead
+  {
+    Setup s;
+    copy("d3d11.dll", s.rootA + "/d3d11.dll", names("helper.dll"));
+    copy("noexport.dll", s.rootA + "/helper.dll");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(p.redirects.empty());
+    check(hasCopy(p, "d3d11.dll") && hasCopy(p, "helper.dll"), "both copied", __LINE__,
+          copyList(p));
+  }
+  // a mod folder whose path Windows' loader can't be given (not ASCII, no short name)
+  {
+    Setup s;
+    const QString mod = s.base + QString::fromUtf8("/mods/\xC3\x91" "and\xC3\xBA/Root");
+    copy("d3d11.dll", mod + "/d3d11.dll");
+    auto in        = s.input(s.game + "/game.exe");
+    in.rootFolders = {mod};
+    const auto p   = RootLaunch::plan(in);
+    if (ImportPatch::importablePath(mod + "/d3d11.dll").isEmpty()) {
+      CHECK(p.redirects.empty());
+      check(hasCopy(p, "d3d11.dll"), "copied", __LINE__, copyList(p));
+    } else {
+      CHECK(p.redirects.size() == 1);
+    }
+  }
+}
+
+void testCompanionFolders()
+{
+  // ReShade: the folders its ini points to, in another mod, come along
+  {
+    Setup s;
+    copy("d3d11.dll", s.rootA + "/d3d11.dll", names("reshade"));
+    write(s.rootA + "/reshade.ini",
+          "[GENERAL]\r\nPresetPath=.\\ReShadePreset.ini\r\n"
+          "EffectSearchPaths=.\\reshade-shaders\\Shaders\\**,..\\up,C:\\abs,/rooted,,.\\,.\r\n"
+          "TextureSearchPaths=.\\reshade-shaders\\Textures\r\nOther=x\r\nnovalue\r\n=noname\r\n");
+    write(s.rootB + "/reshade-shaders/Shaders/x.fx", "fx");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(p.redirects.empty());
+    check(hasCopy(p, "d3d11.dll") && hasCopy(p, "reshade.ini") &&
+              hasCopy(p, "reshade-shaders/Shaders/x.fx"),
+          "ReShade copied", __LINE__, copyList(p));
+    CHECK(!hasCopy(p, "up") && !hasCopy(p, "abs"));
+  }
+  // its ini held open by someone else: no folders from it, the plan still comes out
+  {
+    Setup s;
+    copy("d3d11.dll", s.rootA + "/d3d11.dll", names("reshade"));
+    write(s.rootA + "/reshade.ini", "[GENERAL]\r\nPresetPath=.\\p.ini\r\n");
+    HANDLE h = holdNoShare(s.rootA + "/reshade.ini");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(p.redirects.size() == 1);
+    if (h != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(h);
+    }
+  }
+  // NVHR: a folder two levels down that the DLL names with its path
+  {
+    Setup s;
+    copy("d3d11.dll", s.rootA + "/d3d11.dll", names("data\\nvhr\\"));
+    write(s.rootA + "/Data/NVHR/n.dll", "x");
+    write(s.rootA + "/Data/Other/o.dll", "x");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(p.redirects.size() == 1);
+    bool nvhr = false, other = false;
+    for (const auto& f : p.patchFallback) {
+      const QString rel = f.relativePath.toLower();
+      nvhr  = nvhr || rel == "data/nvhr/n.dll";
+      other = other || rel.contains("other");
+    }
+    check(nvhr && !other, "the named folder comes with the DLL", __LINE__,
+          QString::number(p.patchFallback.size()));
+  }
+  // a game exe outside the game folder (".."): its folders are never copied from outside
+  {
+    Setup s;
+    const QString x = s.base + "/mods/A/x";
+    copy("game.exe", x + "/game.exe");
+    copy("d3d11.dll", x + "/d3d11.dll", names("data\\nvhr\\"));
+    write(x + "/Data/NVHR/n.dll", "x");
+    write(s.game + "/tool.exe", "MZ tool");
+    auto in       = s.input(s.game + "/tool.exe");
+    in.gameBinary = "../x/game.exe";
+    const auto p  = RootLaunch::plan(in);
+    CHECK(!hasCopy(p, "../x/Data/NVHR/n.dll"));
+  }
+}
+
+void testStubsAndLaunchers()
+{
+  // a mod's game exe, and the loader run: no forced load, the loader copied
+  {
+    Setup s;
+    copy("game.exe", s.rootA + "/game.exe");
+    write(s.rootA + "/skse64_loader.exe", "MZ loader");
+    write(s.rootA + "/skse64_1_6_1170.dll", "MZ runtime");
+    const auto p = RootLaunch::plan(s.input(s.game + "/skse64_loader.exe"));
+    CHECK(p.forcedLoadLibrary.isEmpty());
+    check(hasCopy(p, "skse64_loader.exe") && hasCopy(p, "game.exe"), "loader and exe copied",
+          __LINE__, copyList(p));
+  }
+  // a SteamStub-wrapped game exe: a forced load runs before it is unpacked
+  {
+    Setup s;
+    copyStubbed("game.exe", s.game + "/game.exe");
+    write(s.rootA + "/skse64_loader.exe", "MZ loader");
+    write(s.rootA + "/skse64_1_6_1170.dll", "MZ runtime");
+    const auto p = RootLaunch::plan(s.input(s.game + "/skse64_loader.exe"));
+    CHECK(p.forcedLoadLibrary.isEmpty());
+    check(hasCopy(p, "skse64_loader.exe"), "loader copied", __LINE__, copyList(p));
+  }
+  // the same game started by itself: its import table is the wrapper's, so proxies are copied
+  {
+    Setup s;
+    copyStubbed("game.exe", s.game + "/game.exe");
+    copy("d3d11.dll", s.rootA + "/d3d11.dll");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(p.redirects.empty());
+    check(hasCopy(p, "d3d11.dll"), "proxy copied", __LINE__, copyList(p));
+  }
+  // a loader that starts the game itself, run from a mod's Root folder
+  {
+    Setup s;
+    write(s.rootA + "/skse64_loader.exe", "MZ ... StartSKSE ...");
+    write(s.rootA + "/skse64_1_6_1170.dll", "MZ runtime");
+    auto in        = s.input(nat(s.rootA + "/skse64_loader.exe"));
+    in.rootFolders = {nat(s.rootA), nat(s.rootB)};
+    const auto p   = RootLaunch::plan(in);
+    CHECK_EQ(p.runBinary, s.game + "/skse64_loader.exe");
+    check(hasCopy(p, "skse64_loader.exe"), "loader copied", __LINE__, copyList(p));
+  }
+  // a launcher in a mod's Root folder that names the game exe
+  {
+    Setup s;
+    write(s.rootA + "/launcher.exe", "MZ ... GAME.EXE ...");
+    copy("d3d11.dll", s.rootB + "/d3d11.dll");
+    auto in        = s.input(nat(s.rootA + "/launcher.exe"));
+    in.rootFolders = {nat(s.rootA), nat(s.rootB)};
+    const auto p   = RootLaunch::plan(in);
+    check(hasCopy(p, "d3d11.dll"), "proxy copied for the launcher", __LINE__, copyList(p));
+  }
+  // a mod's game exe that names another DLL of the mod: it comes with it
+  {
+    Setup s;
+    copy("game.exe", s.rootA + "/game.exe", names("helper.dll"));
+    write(s.rootA + "/helper.dll", "MZ helper");
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    check(hasCopy(p, "game.exe") && hasCopy(p, "helper.dll"), "exe and helper copied", __LINE__,
+          copyList(p));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -519,6 +734,9 @@ int main(int argc, char** argv)
   testUnder();
   testReadPe();
 
+  testReachAndPreloads();
+  testCompanionFolders();
+  testStubsAndLaunchers();
   std::printf("rootlaunch_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

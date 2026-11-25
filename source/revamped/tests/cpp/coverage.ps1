@@ -196,6 +196,13 @@ if ($suites -contains 'organizer') {
       & cl.exe /nologo /LD /MD /DPROXY_RESULT=42 "$dir\fixtures\fake_proxy.cpp" /Fe:d3d11.dll | Out-Null
       if ($LASTEXITCODE -ne 0) { throw 'alt fake_proxy didn''t build' }
     } finally { Pop-Location }
+    # a second proxy, a game that imports both, and a DLL without exports (rootlaunch_test)
+    & cl.exe /nologo /LD /MD /DPROXY_FN=ProxyExport2 "$dir\fixtures\fake_proxy.cpp" /Fe:dxgi.dll | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'dxgi fake_proxy didn''t build' }
+    & cl.exe /nologo /MD "$dir\fixtures\fake_game2.cpp" /Fe:game2.exe d3d11.lib dxgi.lib | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_game2 didn''t build' }
+    & cl.exe /nologo /LD /MD "$dir\fixtures\fake_noexport.cpp" /Fe:noexport.dll | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_noexport didn''t build' }
   } finally { Pop-Location }
   $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$orgSrc", "/I$uibaseSrc")
   $org = @(
