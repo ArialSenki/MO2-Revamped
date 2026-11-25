@@ -394,7 +394,8 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
   fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
 
   RerouteW reroute =
-      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str());
+      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
+                       &canonicalFile);
 
   PRE_REALCALL
   res = ::GetFileAttributesExW(reroute.fileName(), fInfoLevelId, lpFileInformation);
@@ -490,7 +491,8 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
   fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
 
   RerouteW reroute =
-      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str());
+      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
+                       &canonicalFile);
 
   if (reroute.wasRerouted())
     PRE_REALCALL

@@ -396,14 +396,17 @@ public:
     return p.make_preferred();
   }
 
+  // `canonical`, when the caller has it already, is canonizePath(absolutePath(inPath))
   static RerouteW create(const HookContext::ConstPtr& context,
                          const HookCallContext& callContext, const wchar_t* inPath,
-                         bool inverse = false)
+                         bool inverse = false, const fs::path* canonical = nullptr)
   {
     RerouteW result;
 
     if (interestingPath(inPath) && callContext.active()) {
-      const auto& lookupPath = canonizePath(absolutePath(inPath));
+      const fs::path computed =
+          canonical ? fs::path() : canonizePath(absolutePath(inPath));
+      const fs::path& lookupPath = canonical ? *canonical : computed;
       result.m_RealPath      = lookupPath.wstring();
 
       result.m_Buffer = k32DeleteTracker.lookup(result.m_RealPath);
