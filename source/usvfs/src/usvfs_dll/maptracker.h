@@ -136,6 +136,12 @@ public:
 
   bool newReroute() const { return m_NewReroute; }
 
+  /// whether the path was found in the tree as a file rather than a directory
+  bool foundFileNode() const
+  {
+    return m_FileNode.get() != nullptr && !m_FileNode->isDirectory();
+  }
+
   void insertMapping(const HookContext::Ptr& context, bool directory = false)
   {
     if (directory) {
@@ -560,6 +566,20 @@ public:
       empty
     };
     Open open = Open::existing;
+
+    // Opening what exists, as most opens do: the attributes probed below only change
+    // the outcome for a directory (left on disk if it is there, see below) and for the
+    // other dispositions. So when the tree has the path as a file, or not at all, the
+    // reroute is all that is needed, without the extra query through the hooks.
+    if (dwCreationDisposition == OPEN_EXISTING) {
+      RerouteW reroute = RerouteW::create(context, callContext, lpFileName);
+      if (!reroute.wasRerouted() ||
+          (reroute.foundFileNode() && !reroute.newReroute())) {
+        m_isDir   = false;
+        m_reroute = std::move(reroute);
+        return true;
+      }
+    }
 
     // Notice since we are calling our patched GetFileAttributesW here this will also
     // check virtualized paths
