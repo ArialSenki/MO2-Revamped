@@ -549,11 +549,12 @@ def buildConverter(byteCount, usedBitCounts={8}, bitmasks=None, intmasks=None):
         glType = GL_IMAGE_FORMAT.GL_UNSIGNED_SHORT
         glInternalFormat = GL_IMAGE_FORMAT.GL_RGBA16
     elif biggestComponent <= 4:
-        biggestComponent == 4
+        biggestComponent = 4
         packFormat = "=4I"
         glType = GL_IMAGE_FORMAT.GL_UNSIGNED_INT
         glInternalFormat = GL_IMAGE_FORMAT.GL_RGBA32F
-    multiplier = 255 ** biggestComponent
+    # the largest value a channel of that many bytes holds
+    multiplier = 2 ** (8 * biggestComponent) - 1
 
     if byteCount == 1:
         unpackFormat = "B"
