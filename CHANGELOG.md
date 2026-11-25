@@ -35,6 +35,34 @@
   `/run/media`) and user name settings (Steam, Nexus). The bug report gets
   these too.
 
+### Faster virtual file system
+
+- **Games list mod folders much faster.** When a game or tool looks at what a
+  folder holds (Skyrim and its plugins do this for every folder they load from,
+  thousands of times at start), usvfs used to answer one mod file at a time,
+  opening, reading and closing that mod's folder again for each file, through
+  its own hooks and its lock. It now reads each mod folder once per listing,
+  many entries per read, and fills the program's buffer with as many as fit.
+  On a test list of 300 mods and 47,000 loose files a full scan of the virtual
+  Data folder went from 2.2 s to 0.28 s (64-bit) and from 2.4 s to 0.34 s
+  (32-bit). A Dragonborn's Fate (Skyrim SE, 110 mods, SKSE) reaches the main
+  menu in 14.9 s instead of 16.8 s (Engine Fixes, three runs each, shaders
+  cached), with the same 54 SKSE plugins loaded.
+- **Opening mod files and asking for their attributes costs less:** an open
+  no longer queries the file's attributes first when usvfs already knows it is
+  a mod file, path lookups convert a path once instead of once per folder in
+  it, an attribute query normalizes its path once, and closing a file no
+  longer waits for usvfs's lock nor asks Windows for the file type. Opening
+  and reading 47,000 mod files: 2.75 s to 1.99 s; attribute queries: 18 to
+  23% faster.
+- Fixed along the way: restarting a folder listing (as some programs do to
+  read a folder again) left out the files that are really in the game folder;
+  an entry too long for the program's buffer was dropped instead of being
+  returned on the next call; DOS wildcards (`<`, `>`, `"`) in a listing's
+  pattern now match mod files as they match the others; mod files linked as
+  "fail if exists" no longer replace an existing link, and every linked file
+  was wrongly marked as a folder inside usvfs.
+
 ### Fixes
 
 - **Dragging downloads into another group with the mouse** works: drop one or

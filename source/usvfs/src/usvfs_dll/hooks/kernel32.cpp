@@ -1,5 +1,4 @@
 #include "kernel32.h"
-#include "sharedids.h"
 
 #include "../hookcallcontext.h"
 #include "../hookcontext.h"
@@ -395,7 +394,8 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
   fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
 
   RerouteW reroute =
-      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str());
+      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
+                       &canonicalFile);
 
   PRE_REALCALL
   res = ::GetFileAttributesExW(reroute.fileName(), fInfoLevelId, lpFileInformation);
@@ -491,7 +491,8 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
   fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
 
   RerouteW reroute =
-      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str());
+      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
+                       &canonicalFile);
 
   if (reroute.wasRerouted())
     PRE_REALCALL
@@ -1509,11 +1510,8 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
     }
   }
 
-  if (res != INVALID_HANDLE_VALUE) {
-    // store the original search path for use during iteration
-    WRITE_CONTEXT()->customData<SearchHandleMap>(SearchHandles)[res] = lpFileName;
-  }
-
+  // nothing is kept for the handle: a find handle is not the directory handle that
+  // NtQueryDirectoryFile gets, and closing it never reaches NtClose with its value
   LOG_CALL()
       .PARAM(lpFileName)
       .PARAM(originalPath.c_str())

@@ -112,6 +112,31 @@ TEST(DirectoryTreeTest, FindNode)
   EXPECT_EQ(nullptr, tree->findNode(R"(C:\temp\bla\blubb)").get());
 }
 
+// the drive path lookup walks the components as addNode stores them
+TEST(DirectoryTreeTest, FindNodeSpellings)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 64 * 1024);
+  ASSERT_NE(nullptr, tree.addFile(R"(C:\Games\Data\meshes\a.nif)", 7, 0, true));
+  ASSERT_NE(nullptr, tree.addFile(LR"(C:\Games\Data\Ünïcode\b.dds)", 9, 0, true));
+
+  for (const char* spelling :
+       {R"(C:\Games\Data\meshes\a.nif)", R"(c:\games\DATA\Meshes\A.NIF)",
+        R"(C:/Games/Data/meshes/a.nif)", R"(C:\Games\\Data\.\meshes\a.nif)",
+        R"(C:\Games\Data\meshes\a.nif\)"}) {
+    const auto node = tree->findNode(spelling);
+    ASSERT_NE(nullptr, node.get()) << spelling;
+    EXPECT_EQ(7, node->data()) << spelling;
+  }
+  EXPECT_NE(nullptr, tree->findNode(R"(C:\Games\Data)").get());
+  EXPECT_NE(nullptr, tree->findNode(R"(C:)").get());
+  const auto unicode = tree->findNode(LR"(C:\Games\Data\Ünïcode\b.dds)");
+  ASSERT_NE(nullptr, unicode.get());
+  EXPECT_EQ(9, unicode->data());
+  EXPECT_EQ(nullptr, tree->findNode(R"(C:\Games\Data\meshes\b.nif)").get());
+  EXPECT_EQ(nullptr, tree->findNode(R"(D:\Games\Data)").get());
+}
+
 struct TestVisitor
 {
   TreeType::NodePtrT lastNode;

@@ -388,7 +388,9 @@ std::vector<FileResult> quickFindFiles(LPCWSTR directoryName, LPCWSTR pattern)
 {
   std::vector<FileResult> result;
 
-  static const unsigned int BUFFER_SIZE = 1024;
+  // large enough for about a hundred records per system call: mod folders are listed
+  // whole when they are linked, and 1 KB held about ten
+  static const unsigned int BUFFER_SIZE = 16 * 1024;
 
   HANDLE hdl = CreateFileW(directoryName, GENERIC_READ,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -398,16 +400,23 @@ std::vector<FileResult> quickFindFiles(LPCWSTR directoryName, LPCWSTR pattern)
     CloseHandle(hdl);
   });
 
-  uint8_t buffer[BUFFER_SIZE];
+  // FILE_FULL_DIR_INFORMATION wants 8-byte alignment
+  // not zeroed: this runs once per folder of every mod
+  const auto storage = std::make_unique_for_overwrite<uint64_t[]>(BUFFER_SIZE / 8);
+  uint8_t* buffer    = reinterpret_cast<uint8_t*>(storage.get());
 
+  usvfs::UnicodeString patternString(pattern);
   NTSTATUS res = STATUS_SUCCESS;  // status success
   while (res == STATUS_SUCCESS) {
     IO_STATUS_BLOCK status;
 
-    res = NtQueryDirectoryFile(
-        hdl, nullptr, nullptr, nullptr, &status, buffer, BUFFER_SIZE,
-        FileFullDirectoryInformation, FALSE,
-        static_cast<PUNICODE_STRING>(usvfs::UnicodeString(pattern)), FALSE);
+    res = NtQueryDirectoryFile(hdl, nullptr, nullptr, nullptr, &status, buffer,
+                               BUFFER_SIZE, FileFullDirectoryInformation, FALSE,
+                               static_cast<PUNICODE_STRING>(patternString), FALSE);
+    if (res == STATUS_SUCCESS && status.Information == 0) {
+      // nothing returned although no error: another read would return the same
+      break;
+    }
     if (res == STATUS_SUCCESS) {
       FILE_FULL_DIR_INFORMATION* info =
           reinterpret_cast<FILE_FULL_DIR_INFORMATION*>(buffer);

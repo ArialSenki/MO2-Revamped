@@ -59,7 +59,7 @@ foreach(directory ${directories})
     add_subdirectory(${directory})
 
     get_filename_component(dirname ${directory} NAME)
-    if((dirname STREQUAL "test_utils") OR (dirname STREQUAL "gtest_utils"))
+    if((dirname STREQUAL "test_utils") OR (dirname STREQUAL "gtest_utils") OR (dirname STREQUAL "usvfs_bench"))
         continue()
     endif()
 

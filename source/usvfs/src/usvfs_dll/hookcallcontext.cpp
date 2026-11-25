@@ -48,6 +48,11 @@ public:
     }
   }
 
+  bool isSet(MutExHookGroup group) const
+  {
+    return m_ActiveGroups.test(static_cast<size_t>(group));
+  }
+
   void unsetGroup(MutExHookGroup group)
   {
     m_ActiveGroups.set(static_cast<size_t>(group), false);
@@ -95,6 +100,11 @@ void HookCallContext::updateLastError(DWORD lastError)
 bool HookCallContext::active() const
 {
   return m_Active;
+}
+
+bool HookCallContext::isGroupActive(MutExHookGroup group)
+{
+  return HookStack::instance().isSet(group);
 }
 
 FunctionGroupLock::FunctionGroupLock(MutExHookGroup group) : m_Group(group)

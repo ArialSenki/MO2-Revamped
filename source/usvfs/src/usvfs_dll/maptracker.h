@@ -136,6 +136,12 @@ public:
 
   bool newReroute() const { return m_NewReroute; }
 
+  /// whether the path was found in the tree as a file rather than a directory
+  bool foundFileNode() const
+  {
+    return m_FileNode.get() != nullptr && !m_FileNode->isDirectory();
+  }
+
   void insertMapping(const HookContext::Ptr& context, bool directory = false)
   {
     if (directory) {
@@ -390,14 +396,17 @@ public:
     return p.make_preferred();
   }
 
+  // `canonical`, when the caller has it already, is canonizePath(absolutePath(inPath))
   static RerouteW create(const HookContext::ConstPtr& context,
                          const HookCallContext& callContext, const wchar_t* inPath,
-                         bool inverse = false)
+                         bool inverse = false, const fs::path* canonical = nullptr)
   {
     RerouteW result;
 
     if (interestingPath(inPath) && callContext.active()) {
-      const auto& lookupPath = canonizePath(absolutePath(inPath));
+      const fs::path computed =
+          canonical ? fs::path() : canonizePath(absolutePath(inPath));
+      const fs::path& lookupPath = canonical ? *canonical : computed;
       result.m_RealPath      = lookupPath.wstring();
 
       result.m_Buffer = k32DeleteTracker.lookup(result.m_RealPath);
@@ -560,6 +569,20 @@ public:
       empty
     };
     Open open = Open::existing;
+
+    // Opening what exists, as most opens do: the attributes probed below only change
+    // the outcome for a directory (left on disk if it is there, see below) and for the
+    // other dispositions. So when the tree has the path as a file, or not at all, the
+    // reroute is all that is needed, without the extra query through the hooks.
+    if (dwCreationDisposition == OPEN_EXISTING) {
+      RerouteW reroute = RerouteW::create(context, callContext, lpFileName);
+      if (!reroute.wasRerouted() ||
+          (reroute.foundFileNode() && !reroute.newReroute())) {
+        m_isDir   = false;
+        m_reroute = std::move(reroute);
+        return true;
+      }
+    }
 
     // Notice since we are calling our patched GetFileAttributesW here this will also
     // check virtualized paths

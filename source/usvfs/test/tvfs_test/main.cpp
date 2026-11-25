@@ -25,8 +25,11 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 
 #include <test_helpers.h>
 
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <optional>
 
 #include <inject.h>
 #include <stringutils.h>
@@ -359,7 +362,8 @@ TEST_F(USVFSTest, NtQueryDirectoryFileFindsVirtualFile)
   FILE_DIRECTORY_INFORMATION* info =
       reinterpret_cast<FILE_DIRECTORY_INFORMATION*>(buffer);
   ASSERT_EQ(STATUS_SUCCESS, status.Status);
-  ASSERT_EQ(0, wcscmp(info->FileName, L"np.exe"));
+  ASSERT_EQ(std::wstring_view(L"np.exe"),
+            std::wstring_view(info->FileName, info->FileNameLength / sizeof(WCHAR)));
 
   usvfs::hook_NtClose(hdl);
 }
@@ -560,6 +564,632 @@ TEST_F(USVFSTestAuto, CanCreateMultipleLinks)
   ASSERT_NE(0UL, usvfs::hook_GetFileAttributesW(outDir) & FILE_ATTRIBUTE_DIRECTORY);
   ASSERT_NE(0UL, usvfs::hook_GetFileAttributesW(outDirCanonizeTest) &
                      FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// a file linked with LINKFLAG_FAILIFEXISTS keeps the link it has: the flag used to be
+// passed to the tree as node flags, which also made every linked file a directory node
+TEST_F(USVFSTestAuto, FailIfExistsKeepsTheFirstLink)
+{
+  static LPCWSTR outFile = LR"(C:\usvfs_failifexists_test.exe)";
+  WIN32_FILE_ATTRIBUTE_DATA real{};
+  ASSERT_TRUE(::GetFileAttributesExW(REAL_FILEW, GetFileExInfoStandard, &real));
+  WIN32_FILE_ATTRIBUTE_DATA other{};
+  ASSERT_TRUE(
+      ::GetFileAttributesExW(LR"(C:\Windows\win.ini)", GetFileExInfoStandard, &other));
+  ASSERT_NE(real.nFileSizeLow, other.nFileSizeLow);
+
+  ASSERT_EQ(TRUE, usvfsVirtualLinkFile(REAL_FILEW, outFile, 0));
+  usvfsVirtualLinkFile(LR"(C:\Windows\win.ini)", outFile, LINKFLAG_FAILIFEXISTS);
+
+  WIN32_FILE_ATTRIBUTE_DATA linked{};
+  ASSERT_TRUE(usvfs::hook_GetFileAttributesExW(outFile, GetFileExInfoStandard, &linked));
+  EXPECT_EQ(real.nFileSizeLow, linked.nFileSizeLow);
+  EXPECT_EQ(0UL, linked.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// ---------------------------------------------------------------------------------
+// directory listings of mapped folders (hooks/dirlisting.cpp)
+
+namespace
+{
+namespace sfs = std::filesystem;
+
+struct ListedEntry
+{
+  std::wstring name;
+  LONGLONG size;
+  bool operator<(const ListedEntry& o) const { return name < o.name; }
+  bool operator==(const ListedEntry& o) const
+  {
+    return name == o.name && size == o.size;
+  }
+};
+
+void PrintTo(const ListedEntry& e, std::ostream* os)
+{
+  *os << ush::string_cast<std::string>(e.name.size() > 24 ? e.name.substr(0, 4) + L"..."
+                                                          : e.name,
+                                       ush::CodePage::UTF8)
+      << ":" << e.size;
+}
+
+// compares two sorted listings and names what one has and the other lacks
+::testing::AssertionResult sameListing(const std::vector<ListedEntry>& expected,
+                                       const std::vector<ListedEntry>& actual)
+{
+  std::vector<ListedEntry> missing, extra;
+  std::set_difference(expected.begin(), expected.end(), actual.begin(), actual.end(),
+                      std::back_inserter(missing),
+                      [](auto& a, auto& b) { return std::tie(a.name, a.size) < std::tie(b.name, b.size); });
+  std::set_difference(actual.begin(), actual.end(), expected.begin(), expected.end(),
+                      std::back_inserter(extra),
+                      [](auto& a, auto& b) { return std::tie(a.name, a.size) < std::tie(b.name, b.size); });
+  if (missing.empty() && extra.empty()) {
+    return ::testing::AssertionSuccess();
+  }
+  auto r = ::testing::AssertionFailure();
+  r << "missing:";
+  for (auto& e : missing) {
+    r << " " << ::testing::PrintToString(e);
+  }
+  r << " extra:";
+  for (auto& e : extra) {
+    r << " " << ::testing::PrintToString(e);
+  }
+  return r;
+}
+
+void writeSized(const sfs::path& p, size_t size)
+{
+  sfs::create_directories(p.parent_path());
+  std::ofstream(p, std::ios::binary) << std::string(size, 'x');
+}
+
+std::wstring repeated(size_t n, wchar_t c, const wchar_t* suffix)
+{
+  return std::wstring(n, c) + suffix;
+}
+
+// a disk folder with two mods mapped into it, as Mod Organizer maps them
+class DirListingTest : public USVFSTest
+{
+public:
+  void SetUp() override
+  {
+    USVFSTest::SetUp();
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    m_root = sfs::path(temp) / L"usvfs_dirlisting_test";
+    sfs::remove_all(m_root);
+    m_disk = m_root / L"disk";
+    writeSized(m_disk / L"a.txt", 1);
+    writeSized(m_disk / L"shadow.txt", 1);
+    writeSized(m_disk / L"sub" / L"x.txt", 1);
+    writeSized(m_disk / repeated(180, L'd', L".txt"), 1);
+
+    const sfs::path modA = m_root / L"modA";
+    const sfs::path modB = m_root / L"modB";
+    writeSized(modA / L"shadow.txt", 20);
+    writeSized(modA / L"Shared.dat", 5);
+    writeSized(modA / L"vdir" / L"inner.txt", 3);
+    writeSized(modB / L"shared.DAT", 7);
+    writeSized(modB / repeated(150, L'v', L".txt"), 9);
+    for (int i = 1; i <= 40; ++i) {
+      writeSized(modA / (L"m" + std::to_wstring(i) + L".txt"), 100 + i);
+      writeSized(modB / (L"b" + std::to_wstring(i) + L".nif"), 200 + i);
+    }
+
+    auto params = defaultUsvfsParams();
+    m_context.reset(usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+    auto& tree = m_context->redirectionTable();
+    // modA below modB: the later mapping of a name wins
+    for (const sfs::path& mod : {modA, modB}) {
+      for (const auto& e : sfs::directory_iterator(mod)) {
+        const std::string target =
+            ush::string_cast<std::string>(e.path().wstring(), ush::CodePage::UTF8);
+        const sfs::path virtualPath = m_disk / e.path().filename();
+        if (e.is_directory()) {
+          tree.addDirectory(virtualPath.wstring(),
+                            usvfs::RedirectionDataLocal(target + "\\"),
+                            usvfs::shared::FLAG_DIRECTORY);
+        } else {
+          tree.addFile(virtualPath.wstring(), usvfs::RedirectionDataLocal(target));
+        }
+      }
+    }
+
+    m_expected = {{L".", 0},
+                  {L"..", 0},
+                  {L"a.txt", 1},
+                  {L"shadow.txt", 20},
+                  {L"Shared.dat", 7},
+                  {L"sub", 0},
+                  {L"vdir", 0},
+                  {repeated(180, L'd', L".txt"), 1},
+                  {repeated(150, L'v', L".txt"), 9}};
+    for (int i = 1; i <= 40; ++i) {
+      m_expected.push_back({L"m" + std::to_wstring(i) + L".txt", 100 + i});
+      m_expected.push_back({L"b" + std::to_wstring(i) + L".nif", 200 + i});
+    }
+    std::sort(m_expected.begin(), m_expected.end());
+  }
+
+  void TearDown() override
+  {
+    m_context.reset();
+    std::error_code ec;
+    sfs::remove_all(m_root, ec);
+    USVFSTest::TearDown();
+  }
+
+  HANDLE openDisk()
+  {
+    return hooked_NtOpenFile(m_disk.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+  }
+
+  // one query; appends what it returned and gives its status
+  static NTSTATUS queryOnce(HANDLE h, std::vector<BYTE>& buffer, bool single,
+                            bool restart, LPCWSTR pattern, bool ex,
+                            std::vector<ListedEntry>& out, size_t* records = nullptr,
+                            HANDLE event = nullptr, PIO_APC_ROUTINE apc = nullptr,
+                            PVOID apcContext = nullptr)
+  {
+    IO_STATUS_BLOCK status{};
+    std::optional<usvfs::UnicodeString> name;
+    if (pattern) {
+      name.emplace(pattern);
+    }
+    PUNICODE_STRING fileName = name ? static_cast<PUNICODE_STRING>(*name) : nullptr;
+    NTSTATUS res;
+    if (ex) {
+      res = usvfs::hook_NtQueryDirectoryFileEx(
+          h, event, apc, apcContext, &status, buffer.data(),
+          static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation,
+          (single ? SL_RETURN_SINGLE_ENTRY : 0) | (restart ? SL_RESTART_SCAN : 0),
+          fileName);
+    } else {
+      res = usvfs::hook_NtQueryDirectoryFile(
+          h, event, apc, apcContext, &status, buffer.data(),
+          static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation, single,
+          fileName, restart);
+    }
+    if (res != STATUS_SUCCESS) {
+      return res;
+    }
+    EXPECT_EQ(STATUS_SUCCESS, status.Status);
+    EXPECT_LE(status.Information, buffer.size());
+    const size_t nameOffset = offsetof(FILE_FULL_DIR_INFORMATION, FileName);
+    size_t offset           = 0;
+    size_t count            = 0;
+    for (;;) {
+      EXPECT_EQ(0u, offset % 8) << "records start at 8-byte boundaries";
+      FILE_FULL_DIR_INFORMATION info;
+      std::memcpy(&info, buffer.data() + offset, sizeof(info));
+      EXPECT_LE(offset + nameOffset + info.FileNameLength, status.Information);
+      std::wstring entry(info.FileNameLength / sizeof(wchar_t), L'\0');
+      std::memcpy(entry.data(), buffer.data() + offset + nameOffset,
+                  info.FileNameLength);
+      const bool isDir = (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+      out.push_back({entry, isDir ? 0 : info.EndOfFile.QuadPart});
+      ++count;
+      if (info.NextEntryOffset == 0) {
+        break;
+      }
+      offset += info.NextEntryOffset;
+    }
+    if (records) {
+      *records = count;
+    }
+    return res;
+  }
+
+  static std::vector<ListedEntry> listAll(HANDLE h, size_t bufferSize, bool single,
+                                          LPCWSTR pattern = nullptr, bool ex = false)
+  {
+    std::vector<BYTE> buffer(bufferSize);
+    std::vector<ListedEntry> out;
+    bool first = true;
+    for (int guard = 0; guard < 10000; ++guard) {
+      size_t records     = 0;
+      const NTSTATUS res = queryOnce(h, buffer, single, false,
+                                     first ? pattern : nullptr, ex, out, &records);
+      first              = false;
+      if (res != STATUS_SUCCESS) {
+        EXPECT_TRUE(res == STATUS_NO_MORE_FILES || res == STATUS_NO_SUCH_FILE)
+            << std::hex << res;
+        break;
+      }
+      if (single) {
+        EXPECT_EQ(1u, records);
+      }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+
+  sfs::path m_root;
+  sfs::path m_disk;
+  std::unique_ptr<usvfs::HookContext> m_context;
+  std::vector<ListedEntry> m_expected;
+};
+
+}  // namespace
+
+TEST_F(DirListingTest, ListsDiskAndMappedEntriesOnceWithPriority)
+{
+  for (size_t bufferSize : {size_t{1024}, size_t{4096}, size_t{65536}}) {
+    HANDLE h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    EXPECT_TRUE(sameListing(m_expected, listAll(h, bufferSize, false))) << bufferSize;
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, ExEntryPoint)
+{
+  HANDLE h = openDisk();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  EXPECT_TRUE(sameListing(m_expected, listAll(h, 4096, false, nullptr, true)));
+  usvfs::hook_NtClose(h);
+}
+
+TEST_F(DirListingTest, SingleEntryQueries)
+{
+  for (bool ex : {false, true}) {
+    HANDLE h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    EXPECT_TRUE(sameListing(m_expected, listAll(h, 4096, true, nullptr, ex)));
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, RestartListsEverythingAgain)
+{
+  HANDLE h = openDisk();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  std::vector<BYTE> buffer(1024);
+  std::vector<ListedEntry> partial;
+  for (int i = 0; i < 3; ++i) {
+    ASSERT_EQ(STATUS_SUCCESS, queryOnce(h, buffer, false, false, nullptr, false, partial));
+  }
+  std::vector<ListedEntry> again;
+  ASSERT_EQ(STATUS_SUCCESS, queryOnce(h, buffer, false, true, nullptr, false, again));
+  std::vector<ListedEntry> rest = listAll(h, 1024, false);
+  again.insert(again.end(), rest.begin(), rest.end());
+  std::sort(again.begin(), again.end());
+  EXPECT_TRUE(sameListing(m_expected, again));
+  usvfs::hook_NtClose(h);
+}
+
+TEST_F(DirListingTest, PatternsFilterDiskAndMappedEntries)
+{
+  auto expectedFor = [&](auto pred) {
+    std::vector<ListedEntry> r;
+    std::copy_if(m_expected.begin(), m_expected.end(), std::back_inserter(r), pred);
+    return r;
+  };
+  {
+    HANDLE h = openDisk();
+    EXPECT_EQ(expectedFor([](const ListedEntry& e) {
+                return e.name.size() >= 2 && e.name[0] == L'm' && e.name[1] == L'1';
+              }),
+              listAll(h, 4096, false, L"m1*"));
+    usvfs::hook_NtClose(h);
+  }
+  {
+    HANDLE h = openDisk();
+    EXPECT_EQ(expectedFor([](const ListedEntry& e) {
+                return e.name.ends_with(L".nif");
+              }),
+              listAll(h, 4096, false, L"*.NIF"));
+    usvfs::hook_NtClose(h);
+  }
+  {
+    // an exact name, in another case: the mapped file shadows the one on disk
+    HANDLE h = openDisk();
+    EXPECT_EQ((std::vector<ListedEntry>{{L"shadow.txt", 20}}),
+              listAll(h, 4096, true, L"SHADOW.TXT"));
+    usvfs::hook_NtClose(h);
+  }
+  {
+    HANDLE h = openDisk();
+    EXPECT_TRUE(listAll(h, 4096, false, L"nothing*.xyz").empty());
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, BufferTooSmallKeepsTheEntryForTheNextQuery)
+{
+  const size_t nameOffset = offsetof(FILE_FULL_DIR_INFORMATION, FileName);
+  for (const std::wstring& name :
+       {repeated(150, L'v', L".txt"), repeated(180, L'd', L".txt")}) {
+    HANDLE h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    std::vector<BYTE> tiny(nameOffset + 16);
+    IO_STATUS_BLOCK status{};
+    usvfs::UnicodeString pattern(name.c_str());
+    const NTSTATUS res = usvfs::hook_NtQueryDirectoryFile(
+        h, nullptr, nullptr, nullptr, &status, tiny.data(),
+        static_cast<ULONG>(tiny.size()), FileFullDirectoryInformation, FALSE,
+        static_cast<PUNICODE_STRING>(pattern), FALSE);
+    EXPECT_EQ(STATUS_BUFFER_OVERFLOW, res);
+    FILE_FULL_DIR_INFORMATION info;
+    std::memcpy(&info, tiny.data(), sizeof(info));
+    EXPECT_EQ(name.size() * sizeof(wchar_t), info.FileNameLength)
+        << "a partial record tells the full name length";
+    // the same entry comes whole with a buffer that holds it
+    std::vector<BYTE> large(4096);
+    std::vector<ListedEntry> out;
+    ASSERT_EQ(STATUS_SUCCESS, queryOnce(h, large, false, false, nullptr, false, out));
+    ASSERT_FALSE(out.empty());
+    EXPECT_EQ(name, out.front().name);
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, ManySourceFolders)
+{
+  // 30 more mods with 30 files each, half of them overriding the mod below
+  auto& tree = m_context->redirectionTable();
+  std::map<std::wstring, LONGLONG> expected;
+  for (const auto& e : m_expected) {
+    expected[e.name] = e.size;
+  }
+  for (int m = 0; m < 30; ++m) {
+    const sfs::path mod = m_root / (L"many" + std::to_wstring(m));
+    for (int f = 0; f < 30; ++f) {
+      const int owner = (f % 2 == 0 && m > 0) ? m - 1 : m;
+      const std::wstring name =
+          L"p" + std::to_wstring(owner) + L"_" + std::to_wstring(f) + L".dat";
+      writeSized(mod / name, m * 100 + f);
+      tree.addFile((m_disk / name).wstring(),
+                   usvfs::RedirectionDataLocal(ush::string_cast<std::string>(
+                       (mod / name).wstring(), ush::CodePage::UTF8)));
+      expected[name] = m * 100 + f;
+    }
+  }
+  std::vector<ListedEntry> want;
+  for (const auto& [n, s] : expected) {
+    want.push_back({n, s});
+  }
+  std::sort(want.begin(), want.end());
+  for (size_t bufferSize : {size_t{600}, size_t{65536}}) {
+    HANDLE h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    EXPECT_TRUE(sameListing(want, listAll(h, bufferSize, false))) << bufferSize;
+    usvfs::hook_NtClose(h);
+  }
+}
+
+// one query in the given class; appends the names it returned and gives its status
+static NTSTATUS queryNames(HANDLE h, std::vector<BYTE>& buffer,
+                           FILE_INFORMATION_CLASS informationClass, bool single,
+                           std::vector<std::wstring>& out)
+{
+  size_t lengthOffset, nameOffset;
+  switch (informationClass) {
+  case FileNamesInformation:
+    lengthOffset = offsetof(FILE_NAMES_INFORMATION, FileNameLength);
+    nameOffset   = offsetof(FILE_NAMES_INFORMATION, FileName);
+    break;
+  case FileBothDirectoryInformation:
+    lengthOffset = offsetof(FILE_BOTH_DIR_INFORMATION, FileNameLength);
+    nameOffset   = offsetof(FILE_BOTH_DIR_INFORMATION, FileName);
+    break;
+  default:
+    lengthOffset = offsetof(FILE_FULL_DIR_INFORMATION, FileNameLength);
+    nameOffset   = offsetof(FILE_FULL_DIR_INFORMATION, FileName);
+    break;
+  }
+  IO_STATUS_BLOCK status{};
+  const NTSTATUS res = usvfs::hook_NtQueryDirectoryFile(
+      h, nullptr, nullptr, nullptr, &status, buffer.data(),
+      static_cast<ULONG>(buffer.size()), informationClass, single, nullptr, FALSE);
+  if (res != STATUS_SUCCESS) {
+    return res;
+  }
+  size_t offset = 0;
+  for (;;) {
+    ULONG next, length;
+    std::memcpy(&next, buffer.data() + offset, sizeof(next));
+    std::memcpy(&length, buffer.data() + offset + lengthOffset, sizeof(length));
+    EXPECT_LE(offset + nameOffset + length, status.Information);
+    std::wstring name(length / sizeof(wchar_t), L'\0');
+    std::memcpy(name.data(), buffer.data() + offset + nameOffset, length);
+    out.push_back(name);
+    if (next == 0) {
+      break;
+    }
+    offset += next;
+  }
+  return res;
+}
+
+TEST_F(DirListingTest, InformationClassChangesBetweenQueries)
+{
+  std::vector<std::wstring> want;
+  for (const auto& e : m_expected) {
+    want.push_back(e.name);
+  }
+  std::sort(want.begin(), want.end());
+  const FILE_INFORMATION_CLASS classes[] = {
+      FileFullDirectoryInformation, FileNamesInformation, FileBothDirectoryInformation};
+  for (size_t bufferSize : {size_t{200}, size_t{1024}, size_t{4096}}) {
+    for (bool single : {false, true}) {
+      HANDLE h = openDisk();
+      ASSERT_NE(INVALID_HANDLE_VALUE, h);
+      std::vector<BYTE> buffer(bufferSize);
+      std::vector<std::wstring> got;
+      size_t i = 0;
+      for (int guard = 0; guard < 1000; ++guard, ++i) {
+        const NTSTATUS res = queryNames(h, buffer, classes[i % 3], single, got);
+        if (res == STATUS_BUFFER_OVERFLOW) {
+          // a record larger than this buffer: take it with a larger one
+          std::vector<BYTE> large(4096);
+          ASSERT_EQ(STATUS_SUCCESS, queryNames(h, large, classes[i % 3], true, got));
+          continue;
+        }
+        if (res != STATUS_SUCCESS) {
+          EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+          break;
+        }
+      }
+      std::sort(got.begin(), got.end());
+      EXPECT_EQ(want, got) << bufferSize << " single " << single;
+      usvfs::hook_NtClose(h);
+    }
+  }
+}
+
+TEST_F(DirListingTest, OwnDiskHandleLetsTheFolderBeRenamed)
+{
+  // opened for a search, as FindFirstFileEx opens: the disk entries are read through
+  // a handle of the listing's own. The caller's handle has no data access, so that only
+  // the listing's handle can conflict with the opens below.
+  const sfs::path moved = m_root / L"moved";
+  auto openForSearch = [&] {
+    return hooked_NtOpenFile(m_disk.c_str(), FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_FOR_BACKUP_INTENT);
+  };
+  HANDLE h = openForSearch();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  std::vector<BYTE> buffer(256);
+  std::vector<ListedEntry> partial;
+  ASSERT_EQ(STATUS_SUCCESS, queryOnce(h, buffer, false, false, nullptr, false, partial));
+  // while the disk entries are read, the folder can be renamed and renamed back
+  EXPECT_TRUE(::MoveFileW(m_disk.c_str(), moved.c_str())) << ::GetLastError();
+  EXPECT_TRUE(::MoveFileW(moved.c_str(), m_disk.c_str())) << ::GetLastError();
+  usvfs::hook_NtClose(h);
+
+  h = openForSearch();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  EXPECT_TRUE(sameListing(m_expected, listAll(h, 4096, false)));
+  // once the disk entries are done, their handle is closed: nothing else reads the
+  // folder, and it can be opened for reading without sharing
+  HANDLE exclusive =
+      ::CreateFileW(m_disk.c_str(), FILE_LIST_DIRECTORY, 0, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  EXPECT_NE(INVALID_HANDLE_VALUE, exclusive) << ::GetLastError();
+  if (exclusive != INVALID_HANDLE_VALUE) {
+    ::CloseHandle(exclusive);
+  }
+  usvfs::hook_NtClose(h);
+}
+
+namespace
+{
+struct ApcRecord
+{
+  int calls     = 0;
+  PVOID context = nullptr;
+  bool hadStatusBlock = false;
+  ULONG reserved      = 1;
+};
+ApcRecord g_apc;
+
+VOID NTAPI recordApc(PVOID context, PIO_STATUS_BLOCK statusBlock, ULONG reserved)
+{
+  ++g_apc.calls;
+  g_apc.context        = context;
+  g_apc.hadStatusBlock = statusBlock != nullptr;
+  g_apc.reserved       = reserved;
+}
+}  // namespace
+
+TEST_F(DirListingTest, EventAndApcOnSynchronousHandle)
+{
+  for (bool ex : {false, true}) {
+    // an event, as some tools pass even on a
+    // synchronous handle: the mapped entries are listed and the event is signaled
+    HANDLE h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    HANDLE event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::vector<BYTE> buffer(1024);
+    std::vector<ListedEntry> out;
+    for (int guard = 0; guard < 1000; ++guard) {
+      ::ResetEvent(event);
+      const NTSTATUS res =
+          queryOnce(h, buffer, false, false, nullptr, ex, out, nullptr, event);
+      EXPECT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(event, 0)) << std::hex << res;
+      if (res != STATUS_SUCCESS) {
+        EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+        break;
+      }
+    }
+    std::sort(out.begin(), out.end());
+    EXPECT_TRUE(sameListing(m_expected, out)) << "event, ex " << ex;
+    ::CloseHandle(event);
+    usvfs::hook_NtClose(h);
+
+    // an APC: queued with its context, run on the next alertable wait
+    h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    out.clear();
+    int marker = 0;
+    int queries = 0;
+    for (int guard = 0; guard < 1000; ++guard) {
+      g_apc = {};
+      const NTSTATUS res = queryOnce(h, buffer, false, false, nullptr, ex, out, nullptr,
+                                     nullptr, recordApc, &marker);
+      ++queries;
+      EXPECT_EQ(0, g_apc.calls) << "the APC waits for an alertable wait";
+      ::SleepEx(0, TRUE);
+      EXPECT_EQ(1, g_apc.calls);
+      EXPECT_EQ(&marker, g_apc.context);
+      EXPECT_TRUE(g_apc.hadStatusBlock);
+      EXPECT_EQ(0u, g_apc.reserved);
+      if (res != STATUS_SUCCESS) {
+        EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+        break;
+      }
+    }
+    EXPECT_GT(queries, 1);
+    std::sort(out.begin(), out.end());
+    EXPECT_TRUE(sameListing(m_expected, out)) << "apc, ex " << ex;
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, AsynchronousHandleGoesToTheSystem)
+{
+  // without FILE_SYNCHRONOUS_IO_*, a query with an event is the system's to answer
+  HANDLE h = hooked_NtOpenFile(m_disk.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_DIRECTORY_FILE);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  HANDLE event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  std::vector<BYTE> buffer(65536);
+  IO_STATUS_BLOCK status{};
+  NTSTATUS res = usvfs::hook_NtQueryDirectoryFile(
+      h, event, nullptr, nullptr, &status, buffer.data(),
+      static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation, FALSE, nullptr,
+      FALSE);
+  if (res == STATUS_PENDING) {
+    ASSERT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(event, 5000));
+    res = status.Status;
+  }
+  ASSERT_EQ(STATUS_SUCCESS, res);
+  std::vector<std::wstring> names;
+  const size_t nameOffset = offsetof(FILE_FULL_DIR_INFORMATION, FileName);
+  for (size_t offset = 0;;) {
+    FILE_FULL_DIR_INFORMATION info;
+    std::memcpy(&info, buffer.data() + offset, sizeof(info));
+    names.emplace_back(reinterpret_cast<const wchar_t*>(buffer.data() + offset +
+                                                        nameOffset),
+                       info.FileNameLength / sizeof(wchar_t));
+    if (info.NextEntryOffset == 0) {
+      break;
+    }
+    offset += info.NextEntryOffset;
+  }
+  EXPECT_NE(names.end(), std::find(names.begin(), names.end(), L"a.txt"));
+  EXPECT_EQ(names.end(), std::find(names.begin(), names.end(), L"m1.txt"))
+      << "the system lists the disk entries only";
+  ::CloseHandle(event);
+  usvfs::hook_NtClose(h);
 }
 
 int main(int argc, char** argv)
