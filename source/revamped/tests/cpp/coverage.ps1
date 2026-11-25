@@ -180,7 +180,7 @@ if ($suites -contains 'organizer') {
       if ($LASTEXITCODE -ne 0) { throw 'alt fake_proxy didn''t build' }
     } finally { Pop-Location }
   } finally { Pop-Location }
-  $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$orgSrc", "/I$uibaseSrc")
+  $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$orgSrc", "/I$uibaseSrc")
   $org = @(
     @{ Name = 'collection_names_test'; Src = @('collectionnames.cpp', 'collectionfiles.cpp', 'collectionmanifest.cpp');
        Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-names')) },
@@ -198,11 +198,22 @@ if ($suites -contains 'organizer') {
     @{ Name = 'rootcopy_test'; Src = @('rootcopy.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib');
        Args = @((Join-Path $runs 'work-rootcopy')) },
     @{ Name = 'importpatch_test'; Src = @('importpatch.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'user32.lib');
-       Args = @($fixtures, (Join-Path $runs 'work-importpatch')) }
+       Args = @($fixtures, (Join-Path $runs 'work-importpatch')) },
+    @{ Name = 'csv_server_test'; Src = @('csvbuilder.cpp', 'serverinfo.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
+    @{ Name = 'bbcode_test'; Src = @('bbcode.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
+    @{ Name = 'downloadgroups_test'; Src = @('downloadgroups.cpp'); Moc = @('downloadgroups.h');
+       Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-downloadgroups')) }
   )
   foreach ($t in $org) {
     $exe = "$bin\$($t.Name).exe"
-    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { "$orgSrc\$_" })) $orgFlags $t.Libs $exe
+    $extra = @()
+    foreach ($h in $t.Moc) {
+      $mocOut = Join-Path $runs ('moc_' + [IO.Path]::GetFileNameWithoutExtension($h) + '.cpp')
+      & "$Qt\bin\moc.exe" "$orgSrc\$h" -o $mocOut "-I$orgSrc" "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "moc failed: $h" }
+      $extra += $mocOut
+    }
+    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { "$orgSrc\$_" }) + $extra) $orgFlags $t.Libs $exe
     Instrument $exe
     $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = $false }
   }
