@@ -31,6 +31,8 @@ def setup() -> None:
     sys.path.insert(0, str(RUNTIME / "plugins/plugin_python/libs"))
     sys.path.insert(0, str(RUNTIME / "plugins/installer_wizard/lib"))
     sys.path.insert(0, str(UPSTREAM / "data"))
+    # the tools MO2 loads from the plugins folder itself (FNISTool.py, pyCfg.py)
+    sys.path.append(str(UPSTREAM))
     # mo2_revamped_tester and mo2_revamped_info as they are in the repository
     sys.path.insert(0, str(PLUGINS))
     # installer_wizard as MO2 loads it: MO2's files with Revamped's window
