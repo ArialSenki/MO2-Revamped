@@ -488,7 +488,7 @@ def _safe_member(name: str, *roots: Path) -> Path | None:
     if not parts or any(p in ("", ".", "..") or ":" in p for p in parts):
         return None
     rel = Path(*parts)
-    if rel.is_absolute() or rel.drive or rel.root:
+    if rel.is_absolute() or rel.drive or rel.root:  # pragma: no cover  # the checks above leave no part that makes Path absolute; kept as a second guard
         return None
     for root in roots:
         base = root.resolve()
