@@ -632,9 +632,13 @@ void WINAPI usvfsReserveVirtualMappings(size_t directoryLinks)
   // the bench's 300 mods of ~160 files each take ~20 MiB of tree (~400 bytes per
   // file, ~64 KiB per mod)
   constexpr size_t bytesPerLink = 64 * 1024;
-  // the block is mapped into every hooked process, x86 games too; past this the tree
-  // grows on demand
+  // the block is mapped into every hooked process, x86 games too, whose address space
+  // is tight, so they get a lower cap; past this the tree grows on demand
+#ifdef _WIN64
   constexpr size_t mostReserved = 128ull * 1024 * 1024;
+#else
+  constexpr size_t mostReserved = 32ull * 1024 * 1024;
+#endif
 
   try {
     auto& table = context->redirectionTable();
