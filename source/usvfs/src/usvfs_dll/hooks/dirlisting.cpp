@@ -889,6 +889,60 @@ std::optional<std::wstring> patternOf(const Query& query)
   return std::wstring(query.fileName->Buffer, query.fileName->Length / sizeof(wchar_t));
 }
 
+// ---------------------------------------------------------------------------------
+// completion
+
+constexpr FILE_INFORMATION_CLASS FILE_MODE_INFORMATION_CLASS =
+    static_cast<FILE_INFORMATION_CLASS>(16);  // FileModeInformation
+constexpr ULONG SYNCHRONOUS_MODES = 0x10 | 0x20;  // FILE_SYNCHRONOUS_IO_(NON)ALERT
+
+// Whether the system completes the I/O of a handle before its calls return.
+bool isSynchronous(HANDLE handle)
+{
+  FILE_MODE_INFORMATION mode{};
+  IO_STATUS_BLOCK status{};
+  const NTSTATUS res = ::NtQueryInformationFile(handle, &status, &mode, sizeof(mode),
+                                                FILE_MODE_INFORMATION_CLASS);
+  return res >= 0 && (mode.Mode & SYNCHRONOUS_MODES) != 0;
+}
+
+// Whether a query that asks to be told of its end can be answered from the listing:
+// only on a synchronous handle, where the end comes before the call returns, and not
+// with an APC context but no APC routine, which on a handle tied to a completion port
+// posts a packet there. The port cannot be read back (FileCompletionInformation can
+// only be set), so those queries are left to ntdll.
+bool canComplete(const Query& query)
+{
+  if (query.apcRoutine == nullptr && query.apcContext != nullptr) {
+    return false;
+  }
+  return isSynchronous(query.handle);
+}
+
+using PS_APC_ROUTINE   = VOID(NTAPI*)(PVOID, PVOID, PVOID);
+using NtQueueApcThread_type = NTSTATUS(NTAPI*)(HANDLE, PS_APC_ROUTINE, PVOID, PVOID,
+                                               PVOID);
+
+// Does what the system does when a query that it answered at once completes: signals
+// the event and queues the APC, which the caller runs on its next alertable wait.
+void complete(const Query& query, NTSTATUS res)
+{
+  if (query.event != nullptr) {
+    ::SetEvent(query.event);
+  }
+  // a query that failed outright queues no APC
+  const bool failed = static_cast<ULONG>(res) >= 0xC0000000UL;
+  if (query.apcRoutine != nullptr && !failed) {
+    static const NtQueueApcThread_type queueApc = reinterpret_cast<NtQueueApcThread_type>(
+        ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtQueueApcThread"));
+    if (queueApc != nullptr) {
+      // called as PIO_APC_ROUTINE(ApcContext, IoStatusBlock, 0)
+      queueApc(::GetCurrentThread(), reinterpret_cast<PS_APC_ROUTINE>(query.apcRoutine),
+               query.apcContext, query.statusBlock, nullptr);
+    }
+  }
+}
+
 }  // namespace
 
 NTSTATUS queryNative(const Query& query)
@@ -909,13 +963,18 @@ NTSTATUS queryNative(const Query& query)
 NTSTATUS query(const Query& query)
 {
   const Layout* layout = findLayout(query.informationClass);
-  // left to ntdll: classes without names, queries that ask to be told of the end
-  // through an event or an APC, which a listing answering at once cannot do, flags a
-  // listing does not serve, and what ntdll rejects anyway
-  if (layout == nullptr || query.event != nullptr || query.apcRoutine != nullptr ||
-      query.apcContext != nullptr || query.statusBlock == nullptr ||
-      query.buffer == nullptr || query.length < layout->nameOffset ||
+  // left to ntdll: classes without names, flags a listing does not serve, and what
+  // ntdll rejects anyway
+  if (layout == nullptr || query.statusBlock == nullptr || query.buffer == nullptr ||
+      query.length < layout->nameOffset ||
       (query.flags & (SL_RETURN_ON_DISK_ENTRIES_ONLY | SL_INDEX_SPECIFIED | 0x10)) != 0) {
+    return queryNative(query);
+  }
+  // a query that asks to be told of its end through an event or an APC is answered
+  // here, and told so, when its handle is synchronous; asynchronous ones go to ntdll
+  const bool notify = query.event != nullptr || query.apcRoutine != nullptr ||
+                      query.apcContext != nullptr;
+  if (notify && !canComplete(query)) {
     return queryNative(query);
   }
 
@@ -943,7 +1002,11 @@ NTSTATUS query(const Query& query)
     }
     listing = listings.insert(query.handle, std::move(created), restart);
   }
-  return listing->answer(query, *layout);
+  const NTSTATUS res = listing->answer(query, *layout);
+  if (notify) {
+    complete(query, res);
+  }
+  return res;
 }
 
 void rememberSearchPath(HANDLE handle, const std::wstring& path)

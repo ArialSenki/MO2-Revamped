@@ -732,7 +732,9 @@ public:
   // one query; appends what it returned and gives its status
   static NTSTATUS queryOnce(HANDLE h, std::vector<BYTE>& buffer, bool single,
                             bool restart, LPCWSTR pattern, bool ex,
-                            std::vector<ListedEntry>& out, size_t* records = nullptr)
+                            std::vector<ListedEntry>& out, size_t* records = nullptr,
+                            HANDLE event = nullptr, PIO_APC_ROUTINE apc = nullptr,
+                            PVOID apcContext = nullptr)
   {
     IO_STATUS_BLOCK status{};
     std::optional<usvfs::UnicodeString> name;
@@ -743,13 +745,13 @@ public:
     NTSTATUS res;
     if (ex) {
       res = usvfs::hook_NtQueryDirectoryFileEx(
-          h, nullptr, nullptr, nullptr, &status, buffer.data(),
+          h, event, apc, apcContext, &status, buffer.data(),
           static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation,
           (single ? SL_RETURN_SINGLE_ENTRY : 0) | (restart ? SL_RESTART_SCAN : 0),
           fileName);
     } else {
       res = usvfs::hook_NtQueryDirectoryFile(
-          h, nullptr, nullptr, nullptr, &status, buffer.data(),
+          h, event, apc, apcContext, &status, buffer.data(),
           static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation, single,
           fileName, restart);
     }
@@ -1075,6 +1077,118 @@ TEST_F(DirListingTest, OwnDiskHandleLetsTheFolderBeRenamed)
   if (exclusive != INVALID_HANDLE_VALUE) {
     ::CloseHandle(exclusive);
   }
+  usvfs::hook_NtClose(h);
+}
+
+namespace
+{
+struct ApcRecord
+{
+  int calls     = 0;
+  PVOID context = nullptr;
+  bool hadStatusBlock = false;
+  ULONG reserved      = 1;
+};
+ApcRecord g_apc;
+
+VOID NTAPI recordApc(PVOID context, PIO_STATUS_BLOCK statusBlock, ULONG reserved)
+{
+  ++g_apc.calls;
+  g_apc.context        = context;
+  g_apc.hadStatusBlock = statusBlock != nullptr;
+  g_apc.reserved       = reserved;
+}
+}  // namespace
+
+TEST_F(DirListingTest, EventAndApcOnSynchronousHandle)
+{
+  for (bool ex : {false, true}) {
+    // an event, as some tools pass even on a
+    // synchronous handle: the mapped entries are listed and the event is signaled
+    HANDLE h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    HANDLE event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::vector<BYTE> buffer(1024);
+    std::vector<ListedEntry> out;
+    for (int guard = 0; guard < 1000; ++guard) {
+      ::ResetEvent(event);
+      const NTSTATUS res =
+          queryOnce(h, buffer, false, false, nullptr, ex, out, nullptr, event);
+      EXPECT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(event, 0)) << std::hex << res;
+      if (res != STATUS_SUCCESS) {
+        EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+        break;
+      }
+    }
+    std::sort(out.begin(), out.end());
+    EXPECT_TRUE(sameListing(m_expected, out)) << "event, ex " << ex;
+    ::CloseHandle(event);
+    usvfs::hook_NtClose(h);
+
+    // an APC: queued with its context, run on the next alertable wait
+    h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    out.clear();
+    int marker = 0;
+    int queries = 0;
+    for (int guard = 0; guard < 1000; ++guard) {
+      g_apc = {};
+      const NTSTATUS res = queryOnce(h, buffer, false, false, nullptr, ex, out, nullptr,
+                                     nullptr, recordApc, &marker);
+      ++queries;
+      EXPECT_EQ(0, g_apc.calls) << "the APC waits for an alertable wait";
+      ::SleepEx(0, TRUE);
+      EXPECT_EQ(1, g_apc.calls);
+      EXPECT_EQ(&marker, g_apc.context);
+      EXPECT_TRUE(g_apc.hadStatusBlock);
+      EXPECT_EQ(0u, g_apc.reserved);
+      if (res != STATUS_SUCCESS) {
+        EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+        break;
+      }
+    }
+    EXPECT_GT(queries, 1);
+    std::sort(out.begin(), out.end());
+    EXPECT_TRUE(sameListing(m_expected, out)) << "apc, ex " << ex;
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, AsynchronousHandleGoesToTheSystem)
+{
+  // without FILE_SYNCHRONOUS_IO_*, a query with an event is the system's to answer
+  HANDLE h = hooked_NtOpenFile(m_disk.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_DIRECTORY_FILE);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  HANDLE event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  std::vector<BYTE> buffer(65536);
+  IO_STATUS_BLOCK status{};
+  NTSTATUS res = usvfs::hook_NtQueryDirectoryFile(
+      h, event, nullptr, nullptr, &status, buffer.data(),
+      static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation, FALSE, nullptr,
+      FALSE);
+  if (res == STATUS_PENDING) {
+    ASSERT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(event, 5000));
+    res = status.Status;
+  }
+  ASSERT_EQ(STATUS_SUCCESS, res);
+  std::vector<std::wstring> names;
+  const size_t nameOffset = offsetof(FILE_FULL_DIR_INFORMATION, FileName);
+  for (size_t offset = 0;;) {
+    FILE_FULL_DIR_INFORMATION info;
+    std::memcpy(&info, buffer.data() + offset, sizeof(info));
+    names.emplace_back(reinterpret_cast<const wchar_t*>(buffer.data() + offset +
+                                                        nameOffset),
+                       info.FileNameLength / sizeof(wchar_t));
+    if (info.NextEntryOffset == 0) {
+      break;
+    }
+    offset += info.NextEntryOffset;
+  }
+  EXPECT_NE(names.end(), std::find(names.begin(), names.end(), L"a.txt"));
+  EXPECT_EQ(names.end(), std::find(names.begin(), names.end(), L"m1.txt"))
+      << "the system lists the disk entries only";
+  ::CloseHandle(event);
   usvfs::hook_NtClose(h);
 }
 
