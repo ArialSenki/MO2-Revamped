@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "modlist.h"
+#include "modrules.h"
 #include "fluenticons.h"
 
 #include "messagedialog.h"
@@ -527,60 +528,53 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
 
 bool ModList::renameMod(int index, const QString& newName)
 {
-  QString nameFixed = newName;
-  // MO2 Revamped: a device name first: fixDirectoryName() now refuses those
-  // too, and the plain "Invalid name" hid the message that says why
-  if (ModInfo::isReservedDeviceName(newName.trimmed())) {
+  ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
+
+  // MO2 Revamped: the rules are in modrules.cpp
+  QStringList secondaryFolders;
+  const auto* game = qApp->property("managed_game").value<IPluginGame*>();
+  if (game != nullptr) {
+    secondaryFolders = game->secondaryDataDirectories().keys();
+  }
+  const auto check =
+      ModRules::checkRename(newName, ModList::allMods(), modInfo->name(),
+                            modInfo->isBackup() || modInfo->isSeparator(), secondaryFolders);
+  const QString nameFixed = check.fixed;
+
+  switch (check.problem) {
+  case ModRules::RenameProblem::None:
+    break;
+  case ModRules::RenameProblem::DeviceName:
     MessageDialog::showMessage(
         tr("Windows doesn't allow \"%1\" as a folder name. Choose another name.")
             .arg(newName.trimmed()),
         nullptr, true);
     return false;
-  }
-  if (!fixDirectoryName(nameFixed) || nameFixed.isEmpty()) {
+  case ModRules::RenameProblem::Invalid:
     MessageDialog::showMessage(tr("Invalid name"), nullptr, true);
     return false;
-  }
-
-  // MO2 Revamped: Windows can't make folders named CON, nul.txt, Com1...
-  if (ModInfo::isReservedDeviceName(nameFixed)) {
+  case ModRules::RenameProblem::FixedDeviceName:
     MessageDialog::showMessage(
         tr("Windows doesn't allow \"%1\" as a folder name. Choose another name.")
             .arg(nameFixed),
         nullptr, true);
     return false;
-  }
-
-  // MO2 Revamped: "data", a secondary data folder's name or "Overwrite" would mix
-  // its files with the game's or Overwrite's
-  if (ModInfo::isReservedModName(nameFixed)) {
+  case ModRules::RenameProblem::ReservedName:
     MessageDialog::showMessage(ModInfo::reservedModNameMessage(nameFixed), nullptr, true);
     return false;
-  }
-
-  if (ModList::allMods().contains(nameFixed, Qt::CaseInsensitive) &&
-      nameFixed.toLower() != ModInfo::getByIndex(index)->name().toLower()) {
+  case ModRules::RenameProblem::InUse:
     MessageDialog::showMessage(tr("Name is already in use by another mod"), nullptr, true);
     return false;
-  }
-
-  ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
-
-  // MO2 Revamped: the folder name decides what a mod is; a regular mod named
-  // like a backup or a separator would come back as one at the next refresh
-  if (!modInfo->isBackup() && !modInfo->isSeparator()) {
-    if (ModInfo::isBackupName(nameFixed)) {
-      MessageDialog::showMessage(
-          tr("Names ending in \"_backup\" are for backups. Choose another name."),
-          nullptr, true);
-      return false;
-    }
-    if (ModInfo::isSeparatorName(nameFixed)) {
-      MessageDialog::showMessage(
-          tr("Names ending in \"_separator\" are for separators. Choose another name."),
-          nullptr, true);
-      return false;
-    }
+  case ModRules::RenameProblem::BackupName:
+    MessageDialog::showMessage(
+        tr("Names ending in \"_backup\" are for backups. Choose another name."), nullptr,
+        true);
+    return false;
+  case ModRules::RenameProblem::SeparatorName:
+    MessageDialog::showMessage(
+        tr("Names ending in \"_separator\" are for separators. Choose another name."),
+        nullptr, true);
+    return false;
   }
 
   QString oldName = modInfo->name();
@@ -786,47 +780,11 @@ void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
 
   emit layoutAboutToBeChanged();
 
-  // sort the moving mods by ascending priorities
-  std::sort(sourceIndices.begin(), sourceIndices.end(),
-            [=](const int& LHS, const int& RHS) {
-              return m_Profile->getModPriority(LHS) > m_Profile->getModPriority(RHS);
-            });
-
-  // move mods that are decreasing in priority
-  for (const auto& index : sourceIndices) {
-    int oldPriority = m_Profile->getModPriority(index);
-    if (oldPriority > newPriority) {
-      if (m_Profile->setModPriority(index, newPriority)) {
-        m_ModMoved(ModInfo::getByIndex(index)->name(), oldPriority, newPriority);
-      }
-    }
-  }
-
-  // sort the moving mods by descending priorities
-  std::sort(sourceIndices.begin(), sourceIndices.end(),
-            [=](const int& LHS, const int& RHS) {
-              return m_Profile->getModPriority(LHS) < m_Profile->getModPriority(RHS);
-            });
-
-  // if at least one mod is increasing in priority, the target index is
-  // that of the row BELOW the dropped location, otherwise it's the one above
-  for (const auto& index : sourceIndices) {
-    int oldPriority = m_Profile->getModPriority(index);
-    if (oldPriority < newPriority) {
-      --newPriority;
-      break;
-    }
-  }
-
-  // move mods that are increasing in priority
-  for (const auto& index : sourceIndices) {
-    int oldPriority = m_Profile->getModPriority(index);
-    if (oldPriority < newPriority) {
-      if (m_Profile->setModPriority(index, newPriority)) {
-        m_ModMoved(ModInfo::getByIndex(index)->name(), oldPriority, newPriority);
-      }
-    }
-  }
+  // MO2 Revamped: the order of the moves is in modrules.cpp
+  ModRules::moveGroup(
+      sourceIndices, newPriority, [this](int i) { return m_Profile->getModPriority(i); },
+      [this](int i, int& priority) { return m_Profile->setModPriority(i, priority); },
+      [this](int i, int from, int to) { m_ModMoved(ModInfo::getByIndex(i)->name(), from, to); });
 
   emit layoutChanged();
 
@@ -1782,10 +1740,8 @@ void ModList::shiftModsPriority(const QModelIndexList& indices, int offset)
     auto index = idx.data(IndexRole).toInt();
     allIndex.push_back(index);
   }
-  std::sort(allIndex.begin(), allIndex.end(), [=](int lhs, int rhs) {
-    bool cmp = m_Profile->getModPriority(lhs) < m_Profile->getModPriority(rhs);
-    return offset > 0 ? !cmp : cmp;
-  });
+  allIndex = ModRules::shiftOrder(allIndex, offset,
+                                  [this](int i) { return m_Profile->getModPriority(i); });
 
   emit layoutAboutToBeChanged();
 

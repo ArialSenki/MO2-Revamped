@@ -172,6 +172,7 @@ mo2_add_filter(NAME src/collections GROUPS
 mo2_add_filter(NAME src/core GROUPS
 	archivefiletree
 	installationmanager
+	installslots
 	scriptextendersetup
 	borderlesswindow
 	dialogplacement
@@ -213,6 +214,7 @@ mo2_add_filter(NAME src/downloads GROUPS
 	downloadgroups
 	downloadlist
 	downloadlistview
+	downloadrules
 	downloadmanager
 	downloadurl
 )
@@ -306,6 +308,7 @@ mo2_add_filter(NAME src/modinfo/dialog/widgets GROUPS
 mo2_add_filter(NAME src/modlist GROUPS
 	modlist
 	modlistdropinfo
+	modrules
 	modlistsortproxy
 	modlistbypriorityproxy
 )
@@ -323,6 +326,7 @@ mo2_add_filter(NAME src/modlist/view GROUPS
 
 mo2_add_filter(NAME src/plugins GROUPS
 	pluginlist
+	pluginorder
 	pluginlistsortproxy
 	pluginlistview
 	pluginlistcontextmenu

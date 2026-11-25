@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "pluginlist.h"
+#include "pluginorder.h"
 #include "usertheme.h"
 #include "modinfo.h"
 #include "modlist.h"
@@ -656,72 +657,12 @@ void PluginList::fixPluginRelationships()
 {
   TimeThis timer("PluginList::fixPluginRelationships");
 
-  // MO2 Revamped: by reference, and the indices rebuilt (and the view told)
-  // once at the end, not after every move: the batch keeps the priority index
-  // in step as it goes, as shiftPluginsPriority does
-  // Count the types of plugins
-  int masterCount = 0;
-  for (const auto& plugin : m_ESPs) {
-    if (plugin.hasLightExtension || plugin.hasMasterExtension ||
-        plugin.isMasterFlagged) {
-      masterCount++;
-    }
-  }
-
-  // MO2 Revamped: the plugins are visited by priority, not in m_ESPs' order.
-  // m_ESPs comes from a hash map whose seed changes on every start, and each
-  // move depends on the ones before it, so the same lists gave a different
-  // order on each start. By priority it's the result the old way gave most
-  // often (checked on the Skyrim SE "mixed" golden over every visiting order).
-  const auto byPriority = [this] {
-    std::vector<int> rows(m_ESPs.size());
-    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-      rows[i] = i;
-    }
-    std::sort(rows.begin(), rows.end(), [this](int a, int b) {
-      if (m_ESPs[a].priority != m_ESPs[b].priority) {
-        return m_ESPs[a].priority < m_ESPs[b].priority;
-      }
-      return m_ESPs[a].name.compare(m_ESPs[b].name, Qt::CaseInsensitive) < 0;
-    });
-    return rows;
-  };
-
-  bool moved = false;
-  // Ensure masters are up top and normal plugins are down below
-  for (int i : byPriority()) {
-    ESPInfo& plugin = m_ESPs[i];
-    if (plugin.hasLightExtension || plugin.hasMasterExtension ||
-        plugin.isMasterFlagged) {
-      if (plugin.priority > masterCount) {
-        int newPriority = masterCount + 1;
-        setPluginPriority(i, newPriority, false, true);
-        moved = true;
-      }
-    } else {
-      if (plugin.priority < masterCount) {
-        int newPriority = masterCount + 1;
-        setPluginPriority(i, newPriority, false, true);
-        moved = true;
-      }
-    }
-  }
-
-  // Ensure master/child relationships are observed
-  for (int i : byPriority()) {
-    ESPInfo& plugin = m_ESPs[i];
-    int newPriority = plugin.priority;
-    for (const auto& master : plugin.masters) {
-      auto iter = m_ESPsByName.find(master);
-      if (iter != m_ESPsByName.end()) {
-        newPriority = std::max(newPriority, m_ESPs[iter->second].priority);
-      }
-    }
-    if (newPriority != plugin.priority) {
-      setPluginPriority(i, newPriority, false, true);
-      moved = true;
-    }
-  }
+  // MO2 Revamped: the rules are in pluginorder.h; the indices are rebuilt (and
+  // the view told) once at the end, not after every move
+  const bool moved = PluginOrder::fixRelationships(
+      m_ESPs, m_ESPsByPriority, m_ESPsByName, [this](int row, int from, int to) {
+        m_PluginMoved(m_ESPs[row].name, from, to);
+      });
 
   if (moved) {
     updateIndices();
@@ -733,31 +674,7 @@ void PluginList::fixPluginRelationships()
 
 void PluginList::fixPriorities()
 {
-  std::vector<std::pair<int, int>> espPrios;
-
-  for (int i = 0; i < m_ESPs.size(); ++i) {
-    int prio = m_ESPs[i].priority;
-    if (prio == -1) {
-      prio = INT_MAX;
-    }
-    espPrios.push_back(std::make_pair(prio, i));
-  }
-
-  // MO2 Revamped: plugins with the same priority (every new one has none) by
-  // name; in m_ESPs' order, which a per-start hash seed decides, they came out
-  // differently on each start
-  std::sort(espPrios.begin(), espPrios.end(),
-            [this](const std::pair<int, int>& lhs, const std::pair<int, int>& rhs) {
-              if (lhs.first != rhs.first) {
-                return lhs.first < rhs.first;
-              }
-              return m_ESPs[lhs.second].name.compare(m_ESPs[rhs.second].name,
-                                                     Qt::CaseInsensitive) < 0;
-            });
-
-  for (int i = 0; i < espPrios.size(); ++i) {
-    m_ESPs[espPrios[i].second].priority = i;
-  }
+  PluginOrder::normalizePriorities(m_ESPs);
 }
 
 void PluginList::enableESP(const QString& name, bool enable)
@@ -981,23 +898,15 @@ void PluginList::readLockedOrderFrom(const QString& fileName)
       continue;
     }
 
-    QList<QByteArray> fields = line.split('|');
-    if (fields.count() != 2) {
-      // Don't know how to parse this so run away
+    // MO2 Revamped: the line's format is in pluginorder.h
+    const auto locked = PluginOrder::parseLockedLine(line);
+    if (!locked) {
       log::error("locked order file: invalid line #{}: {}", lineNumber,
                  QString::fromUtf8(line).trimmed());
       continue;
     }
-
-    // Read the plugin name and priority
-    QString pluginName = QString::fromUtf8(fields.at(0));
-    int priority       = fields.at(1).trimmed().toInt();
-    if (priority < 0) {
-      // WTF do you mean a negative priority?
-      log::error("locked order file: invalid line #{}: {}", lineNumber,
-                 QString::fromUtf8(line).trimmed());
-      continue;
-    }
+    const QString pluginName = locked->name;
+    int priority             = locked->priority;
 
     // Determine the index of the plugin
     auto it = m_ESPsByName.find(pluginName);
@@ -1350,38 +1259,9 @@ void PluginList::logMissingStates()
 
 void PluginList::setLoadOrder(const QStringList& pluginList)
 {
-  std::vector<int> oldPriority(m_ESPs.size());
-  for (int i = 0; i < static_cast<int>(m_ESPs.size()); ++i) {
-    oldPriority[i]     = m_ESPs[i].priority;
-    m_ESPs[i].priority = -1;
-  }
-  int maxPriority = 0;
-  for (const QString& plugin : pluginList) {
-    auto iter = m_ESPsByName.find(plugin);
-    if (iter != m_ESPsByName.end()) {
-      m_ESPs[iter->second].priority = maxPriority++;
-    }
-  }
-
-  // use old priorities
-  // MO2 Revamped: the plugins the list leaves out go after it in the order
-  // their old priorities give them (then by name), not in m_ESPs' order,
-  // which a per-start hash seed decides
-  std::vector<int> rest;
-  for (int i = 0; i < static_cast<int>(m_ESPs.size()); ++i) {
-    if (m_ESPs[i].priority == -1) {
-      rest.push_back(i);
-    }
-  }
-  std::sort(rest.begin(), rest.end(), [&](int a, int b) {
-    if (oldPriority[a] != oldPriority[b]) {
-      return static_cast<unsigned>(oldPriority[a]) < static_cast<unsigned>(oldPriority[b]);
-    }
-    return m_ESPs[a].name.compare(m_ESPs[b].name, Qt::CaseInsensitive) < 0;
-  });
-  for (int i : rest) {
-    m_ESPs[i].priority = maxPriority++;
-  }
+  // MO2 Revamped: the rules are in pluginorder.h
+  PluginOrder::applyLoadOrder(m_ESPs, m_ESPsByName,
+                              std::vector<QString>(pluginList.begin(), pluginList.end()));
   updateIndices();
 }
 
@@ -1596,61 +1476,14 @@ int PluginList::indexOfName(const QString& name) const
 
 void PluginList::generatePluginIndexes()
 {
-  int numESLs    = 0;
-  int numESHs    = 0;
-  int numSkipped = 0;
-
   auto gamePlugins = m_Organizer.gameFeatures().gameFeature<GamePlugins>();
   const bool lightPluginsSupported =
       gamePlugins ? gamePlugins->lightPluginsAreSupported() : false;
   const bool mediumPluginsSupported =
       gamePlugins ? gamePlugins->mediumPluginsAreSupported() : false;
 
-  std::vector<int> coreLightPlugins;
-  std::vector<int> coreMediumPlugins;
-
-  // MO2 Revamped: the first index regular plugins can't have; FE holds the
-  // light plugins and FD the medium ones where the game has them, and FF is
-  // the game's own
-  const int regularLimit = mediumPluginsSupported ? 0xFD
-                           : lightPluginsSupported ? 0xFE
-                                                   : 0xFF;
-
-  for (int l = 0; l < m_ESPs.size(); ++l) {
-    int i = m_ESPsByPriority.at(l);
-    m_ESPs[i].overIndexLimit = false;
-    if (!m_ESPs[i].enabled) {
-      m_ESPs[i].index = QString();
-      ++numSkipped;
-      continue;
-    }
-    if (mediumPluginsSupported && m_ESPs[i].isMediumFlagged) {
-      int ESHpos      = 253 + (numESHs / 256);
-      m_ESPs[i].index = QString("%1:%2")
-                            .arg(ESHpos, 2, 16, QChar('0'))
-                            .arg(numESHs % 256, 2, 16, QChar('0'))
-                            .toUpper();
-      // MO2 Revamped: the game takes 256 medium plugins
-      m_ESPs[i].overIndexLimit = numESHs >= 256;
-      ++numESHs;
-
-    } else if (lightPluginsSupported &&
-               (m_ESPs[i].hasLightExtension || m_ESPs[i].isLightFlagged)) {
-      int ESLpos      = 254 + (numESLs / 4096);
-      m_ESPs[i].index = QString("%1:%2")
-                            .arg(ESLpos, 2, 16, QChar('0'))
-                            .arg(numESLs % 4096, 3, 16, QChar('0'))
-                            .toUpper();
-      // MO2 Revamped: and 4096 light ones
-      m_ESPs[i].overIndexLimit = numESLs >= 4096;
-      ++numESLs;
-    } else {
-      const int regularIndex = l - numESHs - numESLs - numSkipped;
-      m_ESPs[i].index =
-          QString("%1").arg(regularIndex, 2, 16, QChar('0')).toUpper();
-      m_ESPs[i].overIndexLimit = regularIndex >= regularLimit;
-    }
-  }
+  PluginOrder::assignIndexes(m_ESPs, m_ESPsByPriority, lightPluginsSupported,
+                             mediumPluginsSupported);
   emit esplist_changed();
 }
 
@@ -2191,86 +2024,16 @@ Qt::ItemFlags PluginList::flags(const QModelIndex& modelIndex) const
 void PluginList::setPluginPriority(int row, int& newPriority, bool isForced,
                                    bool deferIndices)
 {
-  int newPriorityTemp = newPriority;
-
-  // enforce valid range
-  if (newPriorityTemp < 0)
-    newPriorityTemp = 0;
-  else if (newPriorityTemp >= static_cast<int>(m_ESPsByPriority.size()))
-    newPriorityTemp = static_cast<int>(m_ESPsByPriority.size()) - 1;
-
-  if (!m_ESPs[row].isMasterFlagged && !m_ESPs[row].hasLightExtension &&
-      !m_ESPs[row].hasMasterExtension) {
-    // don't allow esps to be moved above esms
-    while ((newPriorityTemp < static_cast<int>(m_ESPsByPriority.size() - 1)) &&
-           (m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).isMasterFlagged ||
-            m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasLightExtension ||
-            m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasMasterExtension)) {
-      ++newPriorityTemp;
-    }
-  } else {
-    // don't allow esms to be moved below esps
-    while ((newPriorityTemp > 0) &&
-           !m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).isMasterFlagged &&
-           !m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasLightExtension &&
-           !m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasMasterExtension) {
-      --newPriorityTemp;
-    }
-    // also don't allow "regular" esms to be moved above primary plugins
-    while ((newPriorityTemp < static_cast<int>(m_ESPsByPriority.size() - 1)) &&
-           (m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).forceLoaded)) {
-      ++newPriorityTemp;
-    }
-  }
-
-  int oldPriority = m_ESPs.at(row).priority;
-  if (newPriorityTemp < oldPriority) {  // moving up
-    // don't allow plugins to be moved above their masters
-    for (auto master : m_ESPs[row].masters) {
-      auto iter = m_ESPsByName.find(master);
-      if (iter != m_ESPsByName.end()) {
-        int masterPriority = m_ESPs[iter->second].priority;
-        if (masterPriority >= newPriorityTemp) {
-          newPriorityTemp = masterPriority + 1;
-        }
-      }
-    }
-  } else if (newPriorityTemp > oldPriority) {  // moving down
-    // don't allow masters to be moved below their children
-    for (int i = oldPriority + 1; i <= newPriorityTemp; i++) {
-      PluginList::ESPInfo* otherInfo = &m_ESPs.at(m_ESPsByPriority[i]);
-      for (auto master : otherInfo->masters) {
-        if (master.compare(m_ESPs[row].name, Qt::CaseInsensitive) == 0) {
-          newPriorityTemp = otherInfo->priority - 1;
-          break;
-        }
-      }
-    }
-  }
+  // MO2 Revamped: the rules are in pluginorder.h
+  const int oldPriority = m_ESPs.at(row).priority;
+  const int newPriorityTemp =
+      PluginOrder::settledPriority(m_ESPs, m_ESPsByPriority, m_ESPsByName, row, newPriority);
 
   try {
-    if (newPriorityTemp != oldPriority) {
-      if (newPriorityTemp > oldPriority) {
-        // priority is higher than the old, so the gap we left is in lower priorities
-        for (int i = oldPriority + 1; i <= newPriorityTemp; ++i) {
-          --m_ESPs.at(m_ESPsByPriority.at(i)).priority;
-        }
-        // keep the priority index in step for the next move of a batch
-        for (int i = oldPriority; i < newPriorityTemp; ++i) {
-          m_ESPsByPriority.at(i) = m_ESPsByPriority.at(i + 1);
-        }
-      } else {
-        for (int i = newPriorityTemp; i < oldPriority; ++i) {
-          ++m_ESPs.at(m_ESPsByPriority.at(i)).priority;
-        }
-        for (int i = oldPriority; i > newPriorityTemp; --i) {
-          m_ESPsByPriority.at(i) = m_ESPsByPriority.at(i - 1);
-        }
+    if (PluginOrder::applyMove(m_ESPs, m_ESPsByPriority, row, newPriorityTemp)) {
+      if (newPriorityTemp < oldPriority) {
         ++newPriority;
       }
-
-      m_ESPs.at(row).priority              = newPriorityTemp;
-      m_ESPsByPriority.at(newPriorityTemp) = row;
 
       // rows don't move, only priorities change, and the shifted rows can be
       // anywhere in the list; a batch notifies once when it ends
@@ -2291,39 +2054,9 @@ void PluginList::setPluginPriority(int row, int& newPriority, bool isForced,
 void PluginList::changePluginPriority(std::vector<int> rows, int newPriority)
 {
   ChangeBracket<PluginList> layoutChange(this);
-  const std::vector<ESPInfo>& esp = m_ESPs;
 
-  int minPriority = INT_MAX;
-  int maxPriority = INT_MIN;
-
-  // don't try to move plugins before force-enabled plugins
-  for (std::vector<ESPInfo>::const_iterator iter = m_ESPs.begin(); iter != m_ESPs.end();
-       ++iter) {
-    if (iter->forceLoaded) {
-      newPriority = std::max(newPriority, iter->priority + 1);
-    }
-    maxPriority = std::max(maxPriority, iter->priority + 1);
-    minPriority = std::min(minPriority, iter->priority);
-  }
-
-  // limit the new priority to existing priorities
-  newPriority = std::min(newPriority, maxPriority);
-  newPriority = std::max(newPriority, minPriority);
-
-  // sort the moving plugins by ascending priorities
-  std::sort(rows.begin(), rows.end(), [&esp](const int& LHS, const int& RHS) {
-    return esp[LHS].priority < esp[RHS].priority;
-  });
-
-  // if at least on plugin is increasing in priority, the target index is
-  // that of the row BELOW the dropped location, otherwise it's the one above
-  for (std::vector<int>::const_iterator iter = rows.begin(); iter != rows.end();
-       ++iter) {
-    if (m_ESPs[*iter].priority < newPriority) {
-      --newPriority;
-      break;
-    }
-  }
+  // past the force-enabled plugins, inside the list (see pluginorder.h)
+  newPriority = PluginOrder::batchTarget(m_ESPs, rows, newPriority);
 
   // the indices are rebuilt once for the whole batch
   for (std::vector<int>::const_iterator iter = rows.begin(); iter != rows.end();

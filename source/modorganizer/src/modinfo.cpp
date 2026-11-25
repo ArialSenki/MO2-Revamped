@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "modinfo.h"
+#include "modrules.h"
 
 #include "modinfobackup.h"
 #include "modinfoforeign.h"
@@ -73,49 +74,27 @@ bool ModInfo::ByName(const ModInfo::Ptr& LHS, const ModInfo::Ptr& RHS)
 
 bool ModInfo::isSeparatorName(const QString& name)
 {
-  static QRegularExpression separatorExp(
-      QRegularExpression::anchoredPattern(".*_separator"));
-  return separatorExp.match(name).hasMatch();
+  return ModRules::isSeparatorName(name);
 }
 
 bool ModInfo::isBackupName(const QString& name)
 {
-  static QRegularExpression backupExp(
-      // MO2 Revamped: backups are made as "<name>_backup" (installationmanager);
-      // ".*backup[0-9]*" also caught mods like "Weapons backup" and hid them
-      QRegularExpression::anchoredPattern(".*_backup[0-9]*"));
-  return backupExp.match(name).hasMatch();
+  return ModRules::isBackupName(name);
 }
 
 bool ModInfo::isReservedDeviceName(const QString& name)
 {
-  // same check as the instance dialogs: the part before the first dot, upper case
-  QString stem = name.section(QLatin1Char('.'), 0, 0).trimmed().toUpper();
-  if (stem.isEmpty()) {
-    return false;
-  }
-  return !MOBase::fixDirectoryName(stem);
+  return ModRules::isReservedDeviceName(name);
 }
 
 bool ModInfo::isReservedModName(const QString& name)
 {
-  // the file structure keeps the game's folders and Overwrite as origins by these
-  // names; a mod by the same name had its files counted as theirs
-  const QString trimmed = name.trimmed();
-  if (trimmed.compare(QLatin1String("data"), Qt::CaseInsensitive) == 0 ||
-      trimmed.compare(QLatin1String("overwrite"), Qt::CaseInsensitive) == 0) {
-    return true;
-  }
-
+  QStringList folders;
   const auto* game = qApp->property("managed_game").value<IPluginGame*>();
   if (game != nullptr) {
-    for (const QString& folder : game->secondaryDataDirectories().keys()) {
-      if (trimmed.compare(folder, Qt::CaseInsensitive) == 0) {
-        return true;
-      }
-    }
+    folders = game->secondaryDataDirectories().keys();
   }
-  return false;
+  return ModRules::isReservedModName(name, folders);
 }
 
 QString ModInfo::reservedModNameMessage(const QString& name)

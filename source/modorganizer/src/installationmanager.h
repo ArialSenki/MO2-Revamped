@@ -38,6 +38,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <memory>
 #include <set>
 
+#include "installslots.h"
 #include "modinfo.h"
 #include "plugincontainer.h"
 
@@ -300,11 +301,7 @@ public:
   bool mergedModUntouched() const { return m_MergeUntouched; }
 
   // a Merge that Mod Organizer didn't live to finish
-  struct MergeLeftover
-  {
-    QString slot;
-    QString mod;
-  };
+  using MergeLeftover = InstallSlots::MergeLeftover;
   // the merges of this instance that stopped while their files were moving into
   // the mod. Those that stopped before (the mod is whole, the extracted files
   // are not) are removed here
