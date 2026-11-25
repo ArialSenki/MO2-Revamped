@@ -78,7 +78,9 @@ def main() -> int:
     )
     (OUT / "report.txt").write_text(report.stdout, encoding="utf-8")
     print(report.stdout)
-    print(never_imported(rc, env))
+    never = never_imported(rc, env)
+    print(never)
+    print(true_total(report.stdout, never))
     return 0
 
 
@@ -112,6 +114,24 @@ def never_imported(rc: Path, env: dict) -> str:
         [sys.executable, "-c", NEVER, str(rc), str(REPO)], env=env, capture_output=True, text=True
     )
     return done.stdout + done.stderr
+
+
+def true_total(report: str, never: str) -> str:
+    """The percentage over every plugin file, imported or not."""
+    import re
+
+    row = re.search(r"^TOTAL\s+(\d+)\s+(\d+)", report, re.M)
+    skipped = re.search(r"NEVER IMPORTED: (\d+) statements", never)
+    if not row or not skipped:
+        return "TRUE TOTAL: unavailable"
+    stmts, miss, extra = int(row[1]), int(row[2]), int(skipped[1])
+    done = stmts - miss
+    return (
+        f"IMPORTED: {done}/{stmts} = {100 * done / stmts:.1f}%
+"
+        f"TRUE TOTAL (never-imported files count as uncovered): "
+        f"{done}/{stmts + extra} = {100 * done / (stmts + extra):.1f}%"
+    )
 
 
 if __name__ == "__main__":
