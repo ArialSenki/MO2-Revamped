@@ -32,11 +32,16 @@ class DarkMessiahOfMightAndMagicGame(BasicGame):
     def _read_save_tga(self, filepath: Path) -> QImage | None:
         # Qt TGA reader does not work for TGA, I hope that all files
         # have the same format:
-        with open(
-            filepath.parent.joinpath(filepath.name.replace(".sav", ".tga")), "rb"
-        ) as fp:
-            data = fp.read()
-        _, _, w, h, bpp, _ = struct.unpack("<HHHHBB", data[8:18])
+        # MO2 Revamped: no .tga next to the save (or a cut one) is no preview,
+        # not an error out of the save list's tooltip
+        try:
+            with open(
+                filepath.parent.joinpath(filepath.name.replace(".sav", ".tga")), "rb"
+            ) as fp:
+                data = fp.read()
+            _, _, w, h, bpp, _ = struct.unpack("<HHHHBB", data[8:18])
+        except (OSError, struct.error):
+            return None
         if bpp != 24:
             return None
         return QImage(data[18:], w, h, QImage.Format.Format_RGB888)
