@@ -30,6 +30,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QProgressDialog>
 #include <QTemporaryFile>
 #include <QTimer>
+#include <algorithm>
 #include <atomic>
 #include <iomanip>
 #include <memory>
@@ -255,6 +256,13 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
   log::debug("Updating VFS mappings...");
 
   usvfsClearVirtualMappings();
+
+  // MO2 Revamped: size the virtual tree for the list up front, so a long list
+  // doesn't make it grow and copy itself several times while linking
+  usvfsReserveVirtualMappings(static_cast<size_t>(
+      std::count_if(mapping.begin(), mapping.end(), [](const auto& map) {
+        return map.isDirectory;
+      })));
 
   // MO2 Revamped: the links are made on a worker thread, one after the other as
   // before. usvfs reads every file of each folder it links, which takes

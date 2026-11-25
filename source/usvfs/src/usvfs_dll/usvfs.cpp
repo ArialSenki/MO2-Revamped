@@ -624,6 +624,44 @@ void WINAPI usvfsClearVirtualMappings()
   context->inverseTable()->clear();
 }
 
+void WINAPI usvfsReserveVirtualMappings(size_t directoryLinks)
+{
+  // the bench's 300 mods of ~160 files each take ~20 MiB of tree (~400 bytes per
+  // file, ~64 KiB per mod)
+  constexpr size_t bytesPerLink = 64 * 1024;
+  // the block is mapped into every hooked process, x86 games too; past this the tree
+  // grows on demand
+  constexpr size_t mostReserved = 128ull * 1024 * 1024;
+
+  try {
+    auto& table = context->redirectionTable();
+
+    const size_t wanted =
+        std::min(directoryLinks, mostReserved / bytesPerLink) * bytesPerLink;
+
+    // one of the sizes growing on demand would reach (the block doubles), so a list
+    // that needs at least the estimate maps no more than it does today; a list of big
+    // mods still grows past it, and only a list of tiny mods maps more than it needs
+    void* buffer = nullptr;
+    size_t size  = 0;
+    table.getBuffer(buffer, size);
+    if (size == 0) {
+      return;
+    }
+    while (size < wanted) {
+      size *= 2;
+    }
+
+    if (table.reserve(size)) {
+      context->updateParameters();
+    }
+  } catch (const std::exception& e) {
+    // the tree grows on demand as before
+    spdlog::get("usvfs")->warn("failed to reserve tree memory for {} links: {}",
+                               directoryLinks, e.what());
+  }
+}
+
 /// ensure the specified path exists. If a physical path of the same name
 /// exists, it is inserted into the virtual directory as an empty reference. If
 /// the path doesn't exist virtually and can't be cloned from a physical

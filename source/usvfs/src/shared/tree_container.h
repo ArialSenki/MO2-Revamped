@@ -271,6 +271,31 @@ public:
     }
   }
 
+  /**
+   * @brief move the tree to a block of at least `size` bytes now, in one copy, when a
+   * caller knows that much is coming; growing on demand doubles the block and copies
+   * the whole tree every time it fills up
+   * @return true if the tree moved, false if the block was big enough already
+   **/
+  bool reserve(size_t size)
+  {
+    if (m_TreeMeta->outdated) {
+      reassign();
+    }
+
+    if (m_SHM->get_size() >= size) {
+      return false;
+    }
+
+    spdlog::get("usvfs")->info("reserving {0} for tree {1}", byte_string(size),
+                               m_SHMName);
+
+    std::vector<std::string> deadSHMNames;
+    createNewBlock(deadSHMNames, size);
+    destroyBlocks(deadSHMNames);
+    return true;
+  }
+
   void getBuffer(void*& buffer, size_t& bufferSize) const
   {
     buffer     = m_SHM->get_address();
@@ -648,9 +673,13 @@ private:
     // just create a new one
 
     createNewBlock(deadSHMNames);
+    destroyBlocks(deadSHMNames);
+  }
 
-    // remove the old shared memory blocks; this can be recursive and call
-    // reassign() again, but it's safe at this point
+  // remove the old shared memory blocks; this can be recursive and call
+  // reassign() again, but it's safe once the new block is active
+  static void destroyBlocks(const std::vector<std::string>& deadSHMNames)
+  {
     for (const std::string& name : deadSHMNames) {
       spdlog::get("usvfs")->info("destroying {0}", name);
       bi::shared_memory_object::remove(name.c_str());
@@ -729,9 +758,10 @@ private:
     return false;
   }
 
-  // creates a new block and activates it, throws on failure
+  // creates a new block and activates it, throws on failure; the new block is twice
+  // the current one, or `size` bytes when given
   //
-  void createNewBlock(std::vector<std::string>& deadSHMNames)
+  void createNewBlock(std::vector<std::string>& deadSHMNames, size_t size = 0)
   {
     // the current block is now considered stale, so make sure other processes
     // are aware of it and try to find the new block
@@ -745,7 +775,8 @@ private:
     const std::string nextName = followupName(m_SHMName);
     spdlog::get("usvfs")->info("creating {0}", nextName);
 
-    SharedMemoryT* shm = createSHM(nextName, m_SHM->get_size() * 2);
+    SharedMemoryT* shm =
+        createSHM(nextName, size != 0 ? size : m_SHM->get_size() * 2);
 
     if (!shm) {
       // this shouldn't happen

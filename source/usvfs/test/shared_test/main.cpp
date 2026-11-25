@@ -337,6 +337,45 @@ TEST(DirectoryTreeTest, AddFileInSharedTree)
   EXPECT_EQ(26 * 26, first->findNode(R"(C:\other\zz)")->data());
 }
 
+// reserve() moves the tree to a bigger block once, keeps what it held, does nothing
+// when the block is big enough, and other containers follow it
+TEST(DirectoryTreeTest, Reserve)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 64 * 1024);
+  ContainerType other(g_SHMName, 64 * 1024);
+  ASSERT_NE(nullptr, tree.addFile(R"(C:\temp\kept)", 3));
+
+  ContainerType::DirectoryCursor cursor;
+  cursor.path = R"(C:\temp)";
+  ASSERT_NE(nullptr, tree.addFileIn(cursor, "before", 4));
+
+  EXPECT_FALSE(tree.reserve(32 * 1024));
+  EXPECT_TRUE(tree.reserve(1024 * 1024));
+  EXPECT_FALSE(tree.reserve(1024 * 1024));
+
+  void* buffer = nullptr;
+  size_t size  = 0;
+  tree.getBuffer(buffer, size);
+  EXPECT_GE(size, 1024u * 1024u);
+
+  EXPECT_EQ(3, tree->findNode(R"(C:\temp\kept)")->data());
+  // the cursor finds its node again in the new block
+  ASSERT_NE(nullptr, tree.addFileIn(cursor, "after", 5));
+  EXPECT_EQ(4, other->findNode(R"(C:\temp\before)")->data());
+  EXPECT_EQ(5, other->findNode(R"(C:\temp\after)")->data());
+
+  // 26 * 26 files fit without growing again
+  const std::string name = tree.shmName();
+  int c                  = 0;
+  for (char i = 'a'; i <= 'z'; ++i) {
+    for (char j = 'a'; j <= 'z'; ++j) {
+      tree.addFileIn(cursor, std::string{i, j}, ++c);
+    }
+  }
+  EXPECT_EQ(name, tree.shmName());
+}
+
 int main(int argc, char** argv)
 {
   auto logger = spdlog::stdout_logger_mt("usvfs");
