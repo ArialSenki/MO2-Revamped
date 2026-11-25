@@ -129,8 +129,10 @@ class BlackAndWhite2ModDataChecker(mobase.ModDataChecker):
             if not canIgnore:
                 parent = entry.parent()
                 if parent is not None:
+                    # (the entries of a tree are its direct children: the parent
+                    # is always the root, the other branch is for deeper walks)
                     if parent != root:
-                        parentName = parent.name().casefold()
+                        parentName = parent.name().casefold()  # pragma: no cover - see above
                     else:
                         # qInfo(str(entryName))
                         parentName = "<black & white 2>"

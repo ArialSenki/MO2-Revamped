@@ -684,6 +684,12 @@ class Stalker(unittest.TestCase):
                 self.assertEqual(other.xr_save.getReputation(), "Excellent")
                 self.assertEqual(other.allFiles(), [str(other._filepath)])
 
+    def test_visual_defaults(self) -> None:
+        from basic_games.games.stalkeranomaly import XRVisual
+
+        visual = XRVisual()
+        self.assertEqual((visual.visual_name, visual.startup_animation), ("", ""))
+
     def test_name_parts(self) -> None:
         module = load_named("game_stalkeranomaly")
         with Rig(module.StalkerAnomalyGame) as rig:
