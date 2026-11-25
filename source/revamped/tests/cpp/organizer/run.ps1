@@ -63,6 +63,7 @@ Build-Test 'download_drop_test' @("$src\downloaddrop.cpp") @($qtCore)
 Build-Test 'testerevents_test' @("$src\testerevents.cpp") @($qtCore)
 Build-Test 'collection_files_test' @("$src\collectionfiles.cpp") @($qtCore)
 Build-Test 'collection_manifest_test' @("$src\collectionmanifest.cpp", "$src\collectionfiles.cpp") @($qtCore)
+Build-Test 'rootcopy_test' @("$src\rootcopy.cpp") @($qtCore, 'advapi32.lib', 'user32.lib')
 
 # Qt and uibase from their own folders
 $env:PATH = "$Qt\bin;$UibaseBuild;$env:PATH"
@@ -77,7 +78,8 @@ $runs = @(
   @{ Name = 'download_drop_test'; Args = @() },
   @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) },
   @{ Name = 'collection_files_test'; Args = @() },
-  @{ Name = 'collection_manifest_test'; Args = @() }
+  @{ Name = 'collection_manifest_test'; Args = @() },
+  @{ Name = 'rootcopy_test'; Args = @((Join-Path $Out 'work-rootcopy')) }
 )
 foreach ($t in $runs) {
   if ($Only -and ($Only -notcontains $t.Name)) { continue }
