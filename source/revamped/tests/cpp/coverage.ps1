@@ -318,8 +318,9 @@ foreach ($t in $tests) {
 }
 
 # ---- merge and export
-$files = Get-ChildItem $runs -Filter *.coverage | ForEach-Object FullName
-if (-not $files) { throw 'no coverage collected' }$cobertura = Join-Path $Out 'coverage.cobertura.xml'
+$files = @(Get-ChildItem $runs -Filter *.coverage | ForEach-Object FullName)
+if (-not $files) { throw 'no coverage collected' }
+$cobertura = Join-Path $Out 'coverage.cobertura.xml'
 $ErrorActionPreference = 'Continue'
 $mergeLog = & $cov merge --nologo @files -f cobertura -o $cobertura 2>&1
 $code = $LASTEXITCODE
