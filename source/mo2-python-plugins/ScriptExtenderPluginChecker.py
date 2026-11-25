@@ -1,12 +1,13 @@
 from enum import Enum, auto
 from pathlib import Path
 import re
-import sys
 from collections import namedtuple
 
 from PyQt6.QtCore import QCoreApplication, qDebug
 
-if "mobase" not in sys.modules:
+try:
+    import mobase
+except ImportError:
     import mock_mobase as mobase
 
 
