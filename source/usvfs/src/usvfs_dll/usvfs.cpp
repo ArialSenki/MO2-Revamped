@@ -766,6 +766,123 @@ static usvfs::shared::TreeFlags convertRedirectionFlags(unsigned int flags)
   return result;
 }
 
+namespace
+{
+
+// what linking one folder needs besides its paths, the same for all its subfolders
+struct LinkFolderJob
+{
+  unsigned int flags;
+  std::vector<std::string> skipDirectories;
+  std::vector<std::string> skipFileSuffixes;
+};
+
+// links the files of `source` (UTF-16 and UTF-8, no trailing separator) into the
+// directory node of `cursor`, and its subfolders when the flags say so; each file is
+// added directly below its folder's node, so nothing walks the tree from the root or
+// builds a path per file
+//
+// returns false only where the old recursive calls did: a skipped name with
+// LINKFLAG_FAILIFSKIPPED stops this folder (its parent goes on)
+bool linkFolderContents(const LinkFolderJob& job, const std::wstring& source,
+                        const std::string& sourceU8,
+                        usvfs::RedirectionTreeContainer::DirectoryCursor& cursor)
+{
+  auto& table = context->redirectionTable();
+
+  std::wstring sourceP = source;
+  if (sourceP.length() >= MAX_PATH && !ush::startswith(sourceP.c_str(), LR"(\\?\)"))
+    sourceP = LR"(\\?\)" + sourceP;
+
+  // the inverse tree only gets executables and libraries, so its folder node is
+  // found or added the first time one shows up
+  usvfs::RedirectionTreeContainer::DirectoryCursor inverseCursor;
+
+  for (winapi::ex::wide::FileResult file :
+       winapi::ex::wide::quickFindFiles(sourceP.c_str(), L"*")) {
+    if (file.attributes & FILE_ATTRIBUTE_DIRECTORY) {
+      if ((file.fileName == L".") || (file.fileName == L"..")) {
+        continue;
+      }
+
+      const auto nameU8 =
+          ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8);
+      // Check if the directory should be skipped
+      if (fileNameInSkipDirectories(nameU8, job.skipDirectories)) {
+        // Fail if we desire to fail when a dir/file is skipped
+        if (job.flags & LINKFLAG_FAILIFSKIPPED) {
+          spdlog::get("usvfs")->debug(
+              "directory '{}' skipped, failing as defined by link flags", nameU8);
+          return false;
+        }
+
+        continue;
+      }
+
+      // a subfolder used to be linked by calling usvfsVirtualLinkDirectoryStatic
+      // again, whose result was ignored: the same checks and the same flags here
+      try {
+        const std::wstring subSource = source + L"\\" + file.fileName;
+
+        if ((job.flags & LINKFLAG_FAILIFEXISTS) &&
+            winapi::ex::wide::fileExists(
+                (ush::string_cast<std::wstring>(cursor.path, ush::CodePage::UTF8) +
+                 L"\\" + file.fileName)
+                    .c_str())) {
+          continue;
+        }
+
+        const std::string subSourceU8 = sourceU8 + "\\" + nameU8;
+        usvfs::RedirectionTreeContainer::DirectoryCursor sub;
+        if (!table.addDirectoryIn(
+                cursor, nameU8, usvfs::RedirectionDataLocal(subSourceU8 + "\\"),
+                usvfs::shared::FLAG_DIRECTORY | convertRedirectionFlags(job.flags),
+                (job.flags & LINKFLAG_CREATETARGET) != 0, sub)) {
+          continue;
+        }
+
+        linkFolderContents(job, subSource, subSourceU8, sub);
+      } catch (const std::exception& e) {
+        spdlog::get("usvfs")->error("failed to copy file {}", e.what());
+      }
+    } else {
+      const auto nameU8 =
+          ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8);
+
+      // Check if the file should be skipped
+      if (fileNameInSkipSuffixes(nameU8, job.skipFileSuffixes)) {
+        // Fail if we desire to fail when a dir/file is skipped
+        if (job.flags & LINKFLAG_FAILIFSKIPPED) {
+          spdlog::get("usvfs")->debug(
+              "file '{}' skipped, failing as defined by link flags", nameU8);
+          return false;
+        }
+
+        continue;
+      }
+
+      std::string target;
+      target.reserve(sourceU8.size() + 1 + nameU8.size());
+      target.append(sourceU8).append("\\").append(nameU8);
+      table.addFileIn(cursor, nameU8, usvfs::RedirectionDataLocal(std::move(target)),
+                      0, true);
+
+      if (shouldAddToInverseTree(nameU8)) {
+        if (inverseCursor.path.empty()) {
+          inverseCursor.path = sourceU8;
+        }
+        context->inverseTable().addFileIn(
+            inverseCursor, nameU8,
+            usvfs::RedirectionDataLocal(cursor.path + "\\" + nameU8), 0, true);
+      }
+    }
+  }
+
+  return true;
+}
+
+}  // namespace
+
 BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
                                             unsigned int flags)
 {
@@ -781,84 +898,28 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
       return FALSE;
     }
 
-    std::string sourceU8 =
-        ush::string_cast<std::string>(source, ush::CodePage::UTF8) + "\\";
+    const std::string sourceU8 =
+        ush::string_cast<std::string>(source, ush::CodePage::UTF8);
 
     context->redirectionTable().addDirectory(
-        destination, usvfs::RedirectionDataLocal(sourceU8),
+        destination, usvfs::RedirectionDataLocal(sourceU8 + "\\"),
         usvfs::shared::FLAG_DIRECTORY | convertRedirectionFlags(flags),
         (flags & LINKFLAG_CREATETARGET) != 0);
 
-    const auto skipDirectories  = context->skipDirectories();
-    const auto skipFileSuffixes = context->skipFileSuffixes();
-
+    bool result = true;
     if ((flags & LINKFLAG_RECURSIVE) != 0) {
-      std::wstring sourceP(source);
-      std::wstring sourceW      = sourceP + L"\\";
-      std::wstring destinationW = std::wstring(destination) + L"\\";
-      if (sourceP.length() >= MAX_PATH && !ush::startswith(sourceP.c_str(), LR"(\\?\)"))
-        sourceP = LR"(\\?\)" + sourceP;
+      LinkFolderJob job{flags, context->skipDirectories(),
+                        context->skipFileSuffixes()};
 
-      for (winapi::ex::wide::FileResult file :
-           winapi::ex::wide::quickFindFiles(sourceP.c_str(), L"*")) {
-        if (file.attributes & FILE_ATTRIBUTE_DIRECTORY) {
-          if ((file.fileName != L".") && (file.fileName != L"..")) {
+      usvfs::RedirectionTreeContainer::DirectoryCursor cursor;
+      cursor.path = ush::string_cast<std::string>(destination, ush::CodePage::UTF8);
 
-            const auto nameU8 = ush::string_cast<std::string>(file.fileName.c_str(),
-                                                              ush::CodePage::UTF8);
-            // Check if the directory should be skipped
-            if (fileNameInSkipDirectories(nameU8, skipDirectories)) {
-              // Fail if we desire to fail when a dir/file is skipped
-              if (flags & LINKFLAG_FAILIFSKIPPED) {
-                spdlog::get("usvfs")->debug(
-                    "directory '{}' skipped, failing as defined by link flags", nameU8);
-                return FALSE;
-              }
-
-              continue;
-            }
-
-            usvfsVirtualLinkDirectoryStatic((sourceW + file.fileName).c_str(),
-                                            (destinationW + file.fileName).c_str(),
-                                            flags);
-          }
-        } else {
-          const auto nameU8 =
-              ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8);
-
-          // Check if the file should be skipped
-          if (fileNameInSkipSuffixes(nameU8, skipFileSuffixes)) {
-            // Fail if we desire to fail when a dir/file is skipped
-            if (flags & LINKFLAG_FAILIFSKIPPED) {
-              spdlog::get("usvfs")->debug(
-                  "file '{}' skipped, failing as defined by link flags", nameU8);
-              return FALSE;
-            }
-
-            continue;
-          }
-
-          // TODO could save memory here by storing only the file name for the
-          // source and constructing the full name using the parent directory
-          context->redirectionTable().addFile(
-              bfs::path(destination) / nameU8,
-              usvfs::RedirectionDataLocal(sourceU8 + nameU8), 0, true);
-
-          if (shouldAddToInverseTree(nameU8)) {
-            std::string destinationU8 =
-                ush::string_cast<std::string>(destination, ush::CodePage::UTF8) + "\\";
-
-            context->inverseTable().addFile(
-                bfs::path(source) / nameU8,
-                usvfs::RedirectionDataLocal(destinationU8 + nameU8), 0, true);
-          }
-        }
-      }
+      result = linkFolderContents(job, source, sourceU8, cursor);
     }
 
     context->updateParameters();
 
-    return TRUE;
+    return result ? TRUE : FALSE;
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->error("failed to copy file {}", e.what());
     // TODO: no clue what's wrong

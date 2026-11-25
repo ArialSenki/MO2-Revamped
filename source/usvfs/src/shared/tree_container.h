@@ -202,6 +202,75 @@ public:
     }
   }
 
+  // a directory node that many files are added to (see addFileIn()); the node is
+  // looked up once by its path and again only when the tree moves to another shared
+  // memory block
+  struct DirectoryCursor
+  {
+    std::string path;
+    TreeT* node        = nullptr;
+    unsigned long long generation = 0;
+  };
+
+  /**
+   * @brief add a file or directory directly below the directory of `cursor`, without
+   * walking the tree from the root and without a path per file
+   *
+   * @param name name of the new node, a single path component
+   * @param flags flags for the new node
+   * @param overwrite if true, an existing node of the same name gets the new data and
+   * flags
+   * @return the new or changed node, null when the node existed and `overwrite` was
+   * false; a directory of the cursor that is not in the tree is added first, as a dummy
+   * like addFile() does with missing parents
+   **/
+  template <typename T>
+  TreeT* addFileIn(DirectoryCursor& cursor, std::string_view name, const T& data,
+                   TreeFlags flags = 0, bool overwrite = true)
+  {
+    for (;;) {
+      try {
+        TreeT* parent = resolve(cursor);
+        if (parent == nullptr) {
+          return nullptr;
+        }
+        return addLeaf(parent, name, data, overwrite, flags, allocator(), nullptr);
+      } catch (const bi::bad_alloc&) {
+      }
+
+      reassign();
+    }
+  }
+
+  /**
+   * @brief add a directory directly below the directory of `parent` and point `child`
+   * at it, whether it was added, changed or already there (see addFileIn())
+   * @return false if the directory could not be found or added
+   **/
+  template <typename T>
+  bool addDirectoryIn(DirectoryCursor& parent, std::string_view name, const T& data,
+                      TreeFlags flags, bool overwrite, DirectoryCursor& child)
+  {
+    child.path.assign(parent.path).append("\\").append(name);
+    for (;;) {
+      try {
+        TreeT* base = resolve(parent);
+        if (base == nullptr) {
+          return false;
+        }
+        TreeT* existing = nullptr;
+        TreeT* node     = addLeaf(base, name, data, overwrite, flags | FLAG_DIRECTORY,
+                                  allocator(), &existing);
+        child.node       = node != nullptr ? node : existing;
+        child.generation = m_Generation;
+        return child.node != nullptr;
+      } catch (const bi::bad_alloc&) {
+      }
+
+      reassign();
+    }
+  }
+
   void getBuffer(void*& buffer, size_t& bufferSize) const
   {
     buffer     = m_SHM->get_address();
@@ -227,6 +296,78 @@ private:
   std::string m_SHMName;
   std::shared_ptr<SharedMemoryT> m_SHM;
   TreeMeta* m_TreeMeta;
+
+  // changes every time this process switches to another shared memory block, which
+  // makes the node pointers of every DirectoryCursor stale
+  unsigned long long m_Generation = 0;
+
+  // the node of the cursor's directory in the current block, looked up (and added as a
+  // dummy directory if missing, like the parents in addNode()) when the cursor is new
+  // or the tree has moved since; throws bad_alloc like addNode()
+  TreeT* resolve(DirectoryCursor& cursor)
+  {
+    if (m_TreeMeta->outdated) {
+      reassign();
+    }
+
+    if (cursor.node != nullptr && cursor.generation == m_Generation) {
+      return cursor.node;
+    }
+
+    cursor.node = nullptr;
+    TreeT* node = m_TreeMeta->tree.get();
+    DecomposablePath dp(cursor.path);
+    for (;;) {
+      auto sub = node->m_Nodes.find(dp.current());
+      if (sub == node->m_Nodes.end()) {
+        typename TreeT::NodePtrT newNode = createSubPtr(createSubNode(
+            allocator(), dp.current(), FLAG_DIRECTORY | FLAG_DUMMY, createEmpty()));
+        sub = node->m_Nodes.emplace(StringT(dp.current(), allocator()), newNode).first;
+        sub->second->m_Self   = TreeT::WeakPtrT(sub->second);
+        sub->second->m_Parent = node->m_Self;
+      }
+      node = sub->second.get().get();
+      if (!dp.next()) {
+        break;
+      }
+    }
+
+    cursor.node       = node;
+    cursor.generation = m_Generation;
+    return node;
+  }
+
+  // adds or changes the node `name` directly below `base`; returns the new or changed
+  // node, or null when it existed and `overwrite` is false (then `existing`, when
+  // given, receives it)
+  template <typename T>
+  TreeT* addLeaf(TreeT* base, std::string_view name, const T& data, bool overwrite,
+                 unsigned int flags, const VoidAllocatorT& allocator,
+                 TreeT** existing)
+  {
+    auto found = base->m_Nodes.find(name);
+
+    if (found == base->m_Nodes.end()) {
+      TreeT* node                      = createSubNode(allocator, name, flags, data);
+      typename TreeT::NodePtrT newNode = createSubPtr(node);
+      newNode->m_Self                  = TreeT::WeakPtrT(newNode);
+      newNode->m_Parent                = base->m_Self;
+      base->m_Nodes.emplace(StringT(name, allocator), newNode);
+      return node;
+    }
+
+    TreeT* node = found->second.get().get();
+    if (overwrite) {
+      node->m_Data  = createData<typename TreeT::DataT, T>(data, allocator);
+      node->m_Flags = static_cast<usvfs::shared::TreeFlags>(flags);
+      return node;
+    }
+
+    if (existing != nullptr) {
+      *existing = node;
+    }
+    return nullptr;
+  }
 
   typename TreeT::DataT createEmpty()
   {
@@ -427,6 +568,7 @@ private:
 
     m_TreeMeta = res.first;
     m_SHMName  = SHMName;
+    ++m_Generation;
 
     return deadSHMName;
   }

@@ -264,6 +264,79 @@ TEST(DirectoryTreeTest, SHMAllocationErrorComplex)
   });
 }
 
+// adding below a directory cursor gives the same tree as full paths, also when the
+// tree runs out of memory and moves to a bigger block halfway
+TEST(DirectoryTreeTest, AddFileInCursor)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 4096);
+
+  ContainerType::DirectoryCursor data;
+  data.path = R"(C:\Games\Data)";
+  ContainerType::DirectoryCursor meshes;
+  ASSERT_TRUE(tree.addDirectoryIn(data, "meshes", 5, 0, false, meshes));
+  EXPECT_EQ(R"(C:\Games\Data\meshes)", meshes.path);
+
+  int c = 0;
+  for (char i = 'a'; i <= 'z'; ++i) {
+    for (char j = 'a'; j <= 'z'; ++j) {
+      ASSERT_NE(nullptr, tree.addFileIn(meshes, std::string{i, j}, ++c));
+    }
+  }
+
+  // the dummy parents and the directory are there, as with addFile()
+  const auto dataNode = tree->findNode(R"(C:\Games\Data)");
+  ASSERT_NE(nullptr, dataNode.get());
+  EXPECT_TRUE(dataNode->hasFlag(FLAG_DUMMY));
+  const auto meshesNode = tree->findNode(R"(c:\games\data\MESHES)");
+  ASSERT_NE(nullptr, meshesNode.get());
+  EXPECT_TRUE(meshesNode->isDirectory());
+  EXPECT_EQ(5, meshesNode->data());
+  EXPECT_EQ(26 * 26, meshesNode->numNodes());
+  EXPECT_EQ(1, tree->findNode(R"(C:\Games\Data\meshes\aa)")->data());
+  EXPECT_EQ(26 * 26, tree->findNode(R"(C:\Games\Data\meshes\zz)")->data());
+  EXPECT_EQ(meshesNode.get(), tree->findNode(R"(C:\Games\Data\meshes\zz)")->parent().get());
+
+  // overwrite as addFile(): a later file wins, unless overwrite is false
+  EXPECT_NE(nullptr, tree.addFileIn(meshes, "AA", 1000));
+  EXPECT_EQ(1000, tree->findNode(R"(C:\Games\Data\meshes\aa)")->data());
+  EXPECT_EQ(nullptr, tree.addFileIn(meshes, "aa", 2000, 0, false));
+  EXPECT_EQ(1000, tree->findNode(R"(C:\Games\Data\meshes\aa)")->data());
+
+  // an existing directory is kept when overwrite is false, and the cursor points at it
+  ContainerType::DirectoryCursor again;
+  ASSERT_TRUE(tree.addDirectoryIn(data, "Meshes", 9, 0, false, again));
+  EXPECT_EQ(5, tree->findNode(R"(C:\Games\Data\meshes)")->data());
+  ASSERT_NE(nullptr, tree.addFileIn(again, "new", 77));
+  EXPECT_EQ(77, tree->findNode(R"(C:\Games\Data\meshes\new)")->data());
+}
+
+// another container on the same tree sees what a cursor added, and a cursor still
+// works after the other container moved the tree to a bigger block
+TEST(DirectoryTreeTest, AddFileInSharedTree)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType first(g_SHMName, 4096);
+  ContainerType second(g_SHMName, 4096);
+
+  ContainerType::DirectoryCursor cursor;
+  cursor.path = R"(C:\temp)";
+  ASSERT_NE(nullptr, first.addFileIn(cursor, "one", 1));
+  ASSERT_NE(nullptr, second->findNode(R"(C:\temp\one)").get());
+
+  int c = 0;
+  for (char i = 'a'; i <= 'z'; ++i) {
+    for (char j = 'a'; j <= 'z'; ++j) {
+      second.addFile(std::string(R"(C:\other\)") + i + j, ++c);
+    }
+  }
+
+  ASSERT_NE(nullptr, first.addFileIn(cursor, "two", 2));
+  EXPECT_EQ(2, second->findNode(R"(C:\temp\two)")->data());
+  EXPECT_EQ(1, first->findNode(R"(C:\temp\one)")->data());
+  EXPECT_EQ(26 * 26, first->findNode(R"(C:\other\zz)")->data());
+}
+
 int main(int argc, char** argv)
 {
   auto logger = spdlog::stdout_logger_mt("usvfs");
