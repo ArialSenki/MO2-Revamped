@@ -95,3 +95,29 @@ class StubInit(unittest.TestCase):
         self.assertFalse(lazy_games._init_probe_says_so("nonsense"))
         # a check that fails: the real init() decides
         self.assertTrue(lazy_games._init_probe_says_so(".games.missing_module:pending"))
+
+
+class RecoveryProbeGaps(unittest.TestCase):
+    def setUp(self):
+        self.appdata = Path(tempfile.mkdtemp(prefix="er-appdata-"))
+
+    def test_a_steam_folder_on_another_drive_has_its_recovery_beside_its_target(self):
+        from unittest import mock
+
+        other = Path("Z:/elsewhere/EldenRing")
+        with mock.patch.object(Path, "resolve", lambda self, strict=False: other if self.name == "EldenRing" else self):
+            roots = recovery_probe.recovery_roots(str(self.appdata))
+        self.assertIn(other.parent / ".MO2RevampedSaveRecovery", roots)
+        with mock.patch.object(Path, "resolve", side_effect=OSError("dead link")):
+            roots = recovery_probe.recovery_roots(str(self.appdata))
+        self.assertIn(self.appdata / ".MO2RevampedSaveRecovery", roots)
+
+    def test_a_record_that_cant_be_read_and_files_among_the_installs(self):
+        root = self.appdata / ".MO2RevampedSaveRecovery"
+        session = root / "abc" / "0123"
+        (session / "unrouted-global" / "76561198000000001").mkdir(parents=True)
+        (session / "session.json").write_bytes(bytes([0xFF, 0xFE]) + b" not json")
+        self.assertFalse(recovery_probe.session_is_pending(session))
+        (root / "a stray file").write_text("x")
+        self.assertFalse(recovery_probe.pending(str(self.appdata)))
+

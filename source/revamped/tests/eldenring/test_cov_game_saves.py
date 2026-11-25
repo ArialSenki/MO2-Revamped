@@ -239,3 +239,40 @@ class RouteAndMapping(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaveGaps(unittest.TestCase):
+    def setUp(self):
+        appdata_folder()
+        self.organizer = FakeOrganizer()
+        self.game = game_for(self.organizer)
+        self.feature = self.game._local_savegames_feature
+        self.addCleanup(setattr, EldenRingLocalSavegames, "_path_organizer", None)
+
+    def test_a_profile_that_cant_be_resolved_is_keyed_by_its_path(self):
+        from unittest import mock
+
+        with mock.patch.object(Path, "resolve", side_effect=OSError("dead link")):
+            self.assertTrue(self.feature._profile_key(self.organizer.profile()))
+
+    def test_a_named_profile_in_a_mode_without_folders_is_not_available(self):
+        from unittest import mock
+
+        with mock.patch.object(EldenRingLocalSavegames, "save_profile_for_profile_directory", return_value=ID):
+            self.assertFalse(EldenRingLocalSavegames.save_profile_is_available(profile_dir(), "global"))
+
+    def test_shared_folder_that_cant_be_listed_stays_anchored(self):
+        from unittest import mock
+
+        EldenRingLocalSavegames._path_organizer = self.organizer
+        profile = Path(tempfile.mkdtemp(prefix="er-elsewhere-")) / "a" / "b"
+        anchored = self.organizer.base / "Elden Ring Shared Saves"
+        anchored.mkdir()
+        with mock.patch.object(Path, "iterdir", side_effect=OSError("denied")):
+            self.assertEqual(EldenRingLocalSavegames.instance_shared_directory(profile), anchored)
+
+    def test_no_route_to_map(self):
+        from unittest import mock
+
+        with mock.patch.object(EldenRingLocalSavegames, "active_save_directory", return_value=None):
+            self.assertEqual(self.feature.mappings(QDir(str(self.organizer.profile_dir / "saves"))), [])
