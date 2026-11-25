@@ -1,17 +1,22 @@
 """Line coverage report for the C++ test suites (reads coverage.ps1's Cobertura output).
 
-    python coverage_report.py coverage.cobertura.xml --source <repo>\\source [--compiled compiled.txt] [--json summary.json] [--top 8]
+    python coverage_report.py coverage.cobertura.xml --source <repo>\\source [--compiled compiled.txt]
+        [--usvfs-src <usvfs src folder>] [--json summary.json] [--files uncovered.tsv] [--top 25]
 
-Per library (uibase/src, bsatk/src, and the modorganizer/src files the tests compile): covered and
-instrumented lines from the Cobertura data. A line counted by several modules or functions is
-counted once, covered if any of them ran it.
+Modules: usvfs (its src folder, the copy the coverage build compiled when --usvfs-src is given),
+uibase/src, bsatk/src and modorganizer/src. Per module: covered and instrumented lines from the
+Cobertura data. A line counted by several binaries or functions is counted once, covered if any ran it.
 
-Whole C++ estimate: covered lines over the executable lines of ALL of modorganizer/src plus
-uibase/src. Files in the Cobertura data use its line counts; .cpp files the tests never compile
-count as fully uncovered, with their executable lines ESTIMATED as non-blank, non-comment lines
-(headers outside the data are left out: mostly declarations). Because that count also takes
-declarations, braces and #includes, a second figure scales it by the ratio instrumented/NBNC
-measured on the .cpp files that were compiled.
+Only files under those four source roots count, which leaves out by construction boost, fmt, spdlog,
+Qt, the Windows SDK and the standard library (they are headers elsewhere on disk), the test programs
+themselves (they live under tests/ and usvfs/test) and the generated sources. Generated files that
+do sit under a root (moc_*, mocs_compilation*, ui_*, qrc_*, *.moc) are dropped explicitly.
+
+Whole-module estimate: .cpp files that no test binary compiled count as fully uncovered, with their
+executable lines ESTIMATED as non-blank, non-comment lines scaled by the ratio instrumented/NBNC
+measured on the .cpp files that were compiled (headers that no test pulled in are left out: mostly
+declarations). The ranked file list (--files, TSV) holds every file with uncovered lines: measured
+ones with their exact uncovered line ranges, untested .cpp files marked 'untested' with the estimate.
 """
 import argparse
 import json
@@ -21,7 +26,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 CPP_EXT = ('.cpp', '.cc', '.cxx', '.c')
-SRC_EXT = CPP_EXT + ('.h', '.hpp', '.hxx', '.inl', '.inc')
+GENERATED = re.compile(r'^(moc_.*|mocs_compilation.*|ui_.*\.h|qrc_.*|.*\.moc)$', re.I)
 
 
 def norm(path):
@@ -54,24 +59,23 @@ def nbnc_lines(path):
     count = 0
     in_block = False
     for raw in text.splitlines():
-        line = raw
         out = ''
         i = 0
-        while i < len(line):
+        while i < len(raw):
             if in_block:
-                end = line.find('*/', i)
+                end = raw.find('*/', i)
                 if end < 0:
-                    i = len(line)
+                    i = len(raw)
                 else:
                     in_block = False
                     i = end + 2
             else:
-                slash = line.find('/', i)
-                if slash < 0 or slash + 1 >= len(line):
-                    out += line[i:]
+                slash = raw.find('/', i)
+                if slash < 0 or slash + 1 >= len(raw):
+                    out += raw[i:]
                     break
-                out += line[i:slash]
-                nxt = line[slash + 1]
+                out += raw[i:slash]
+                nxt = raw[slash + 1]
                 if nxt == '/':
                     break
                 if nxt == '*':
@@ -88,7 +92,7 @@ def nbnc_lines(path):
 def walk(root, exts):
     for d, _, names in os.walk(root):
         for n in names:
-            if n.lower().endswith(exts):
+            if n.lower().endswith(exts) and not GENERATED.match(n):
                 yield norm(os.path.join(d, n))
 
 
@@ -104,17 +108,30 @@ def pct(c, t):
     return 100.0 * c / t if t else 0.0
 
 
+def ranges(nums):
+    out = []
+    for n in sorted(nums):
+        if out and n <= out[-1][1] + 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ','.join(str(a) if a == b else f'{a}-{b}' for a, b in out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cobertura')
     ap.add_argument('--source', required=True, help='the repo\'s source folder')
     ap.add_argument('--compiled', help='list of the sources the coverage builds compiled, one per line')
+    ap.add_argument('--usvfs-src', help='the usvfs src folder the coverage build compiled (default: <source>/usvfs/src)')
     ap.add_argument('--json')
-    ap.add_argument('--top', type=int, default=8)
+    ap.add_argument('--files', help='write the ranked list of files with uncovered lines here (TSV)')
+    ap.add_argument('--top', type=int, default=25)
     a = ap.parse_args()
 
     src = norm(a.source)
     roots = {
+        'usvfs': norm(a.usvfs_src or os.path.join(src, 'usvfs', 'src')),
         'uibase': norm(os.path.join(src, 'upstream', 'modorganizer_super', 'uibase', 'src')),
         'bsatk': norm(os.path.join(src, 'upstream', 'modorganizer_super', 'bsatk', 'src')),
         'organizer': norm(os.path.join(src, 'modorganizer', 'src')),
@@ -124,60 +141,90 @@ def main():
     if a.compiled and os.path.exists(a.compiled):
         with open(a.compiled, encoding='utf-8-sig') as f:
             compiled = {norm(l.strip()) for l in f if l.strip()}
-    summary = {'libraries': {}}
+    summary = {'modules': {}, 'excluded': {}}
 
-    for lib, root in roots.items():
-        files = {p: stats(l) for p, l in data.items() if under(p, root) and l}
-        cov = sum(c for c, _ in files.values())
-        tot = sum(t for _, t in files.values())
-        top = sorted(files.items(), key=lambda kv: (-kv[1][1], kv[0]))[:a.top]
-        summary['libraries'][lib] = {
+    def measured(root):
+        return {p: l for p, l in data.items()
+                if under(p, root) and l and not GENERATED.match(os.path.basename(p))}
+
+    rows = []  # (module, relpath, covered, total, kind, uncovered lines)
+    for mod, root in roots.items():
+        files = measured(root)
+        cov = sum(stats(l)[0] for l in files.values())
+        tot = sum(stats(l)[1] for l in files.values())
+        nb = vt = 0
+        for p, l in files.items():
+            if p.endswith(CPP_EXT):
+                nb += nbnc_lines(p)
+                vt += len(l)
+        ratio = vt / nb if nb else 1.0
+        est = 0.0
+        never = []
+        for p in walk(root, CPP_EXT):
+            if p not in files and p not in compiled:
+                n = nbnc_lines(p)
+                never.append((p, n))
+                est += n * ratio
+        for p, l in files.items():
+            c, t = stats(l)
+            rows.append((mod, os.path.relpath(p, root), c, t, 'measured', [n for n, h in l.items() if h == 0]))
+        for p, n in never:
+            rows.append((mod, os.path.relpath(p, root), 0, round(n * ratio), 'untested', []))
+        summary['modules'][mod] = {
             'covered': cov, 'total': tot, 'percent': round(pct(cov, tot), 1), 'files': len(files),
-            'top': [{'file': os.path.relpath(p, root), 'covered': c, 'total': t, 'percent': round(pct(c, t), 1)}
-                    for p, (c, t) in top],
-        }
-        print(f'{lib:10} {cov:6}/{tot:<6} {pct(cov, tot):5.1f}%  ({len(files)} files)')
-        for p, (c, t) in top:
-            print(f'    {os.path.relpath(p, root):40} {c:5}/{t:<5} {pct(c, t):5.1f}%')
-
-    # whole C++ estimate over modorganizer/src + uibase/src (+ bsatk/src)
-    def whole(libs):
-        cov = tot_meas = est = 0
-        nbnc_compiled = valid_compiled = 0
-        never = 0
-        for lib in libs:
-            root = roots[lib]
-            for p, l in data.items():
-                if under(p, root) and l:
-                    c, t = stats(l)
-                    cov += c
-                    tot_meas += t
-                    if p.endswith(CPP_EXT):
-                        nbnc_compiled += nbnc_lines(p)
-                        valid_compiled += t
-            for p in walk(root, CPP_EXT):
-                if (p not in data or not data[p]) and p not in compiled:
-                    est += nbnc_lines(p)
-                    never += 1
-        ratio = valid_compiled / nbnc_compiled if nbnc_compiled else 1.0
-        raw_tot = tot_meas + est
-        scaled_tot = tot_meas + est * ratio
-        return {
-            'covered': cov, 'measured_total': tot_meas, 'uncompiled_cpp_files': never,
-            'uncompiled_nbnc_estimate': est, 'total_estimate': raw_tot,
-            'percent_estimate': round(pct(cov, raw_tot), 1),
+            'untested_cpp_files': len(never), 'untested_estimate': round(est),
+            'whole_total_estimate': round(tot + est), 'whole_percent_estimate': round(pct(cov, tot + est), 1),
             'instrumented_per_nbnc': round(ratio, 3),
-            'total_scaled': round(scaled_tot), 'percent_scaled': round(pct(cov, scaled_tot), 1),
         }
 
-    print('\nwhole C++ (ESTIMATE: uncompiled .cpp files counted as uncovered, sized by non-blank non-comment lines)')
-    for key, libs in (('organizer+uibase', ['organizer', 'uibase']), ('organizer+uibase+bsatk', ['organizer', 'uibase', 'bsatk'])):
-        w = whole(libs)
-        summary[key] = w
-        print(f'  {key:24} {w["covered"]}/{w["total_estimate"]} = {w["percent_estimate"]}%'
-              f'  (measured {w["measured_total"]}, + ~{w["uncompiled_nbnc_estimate"]} in {w["uncompiled_cpp_files"]} uncompiled .cpp)'
-              f'; scaled by instrumented/NBNC {w["instrumented_per_nbnc"]}: {w["covered"]}/{w["total_scaled"]} = {w["percent_scaled"]}%')
+    print('MEASURED (files that some test binary compiled; lines the instrumentation knows)')
+    for mod, m in summary['modules'].items():
+        print(f'  {mod:10} {m["covered"]:6}/{m["total"]:<6} {m["percent"]:5.1f}%  ({m["files"]} files)')
+    print('\nWHOLE SOURCE (ESTIMATE: untested .cpp files count as 0%, sized by non-blank non-comment lines x instrumented/NBNC)')
+    for mod, m in summary['modules'].items():
+        print(f'  {mod:10} {m["covered"]:6}/{m["whole_total_estimate"]:<6} {m["whole_percent_estimate"]:5.1f}%'
+              f'  (+ ~{m["untested_estimate"]} lines in {m["untested_cpp_files"]} untested .cpp, ratio {m["instrumented_per_nbnc"]})')
+    c = sum(m['covered'] for m in summary['modules'].values())
+    t = sum(m['whole_total_estimate'] for m in summary['modules'].values())
+    summary['all_modules'] = {'covered': c, 'total_estimate': t, 'percent_estimate': round(pct(c, t), 1)}
+    print(f'  {"ALL":10} {c:6}/{t:<6} {pct(c, t):5.1f}%')
 
+    # what the roots leave out
+    leftovers = {}
+    for p in data:
+        if any(under(p, r) for r in roots.values()):
+            if GENERATED.match(os.path.basename(p)):
+                leftovers['generated (moc/ui/qrc) under a root'] = leftovers.get('generated (moc/ui/qrc) under a root', 0) + 1
+            continue
+        parts = p.replace('\\', '/').lower()
+        if '/tests/' in parts or '/usvfs/test' in parts or '/test/' in parts:
+            k = 'test programs'
+        elif any(w in parts for w in ('boost', 'spdlog', '/fmt', 'qt', 'program files', 'windows kits', 'gtest', 'gmock',
+                                      'asmjit', 'udis86', 'vcpkg', 'zlib', 'lz4', 'directxtex')):
+            k = 'third-party / Qt / SDK / STL headers'
+        else:
+            k = 'other outside the four roots'
+        leftovers[k] = leftovers.get(k, 0) + 1
+    summary['excluded'] = leftovers
+    print('\nEXCLUDED (files in the coverage data outside the four source roots, or generated):')
+    for k, n in sorted(leftovers.items()):
+        print(f'  {k}: {n} files')
+
+    ranked = sorted(((m, r, c, t, k, u) for m, r, c, t, k, u in rows if t - c > 0),
+                    key=lambda x: (-(x[3] - x[2]), x[0], x[1]))
+    print(f'\nFILES WITH UNCOVERED LINES: {len(ranked)} (top {a.top}; "untested" = never compiled, estimated)')
+    for m, r, c, t, k, u in ranked[:a.top]:
+        print(f'  {m:9} {r:44} {c:5}/{t:<5} {pct(c, t):5.1f}%  -{t - c} {"(untested)" if k == "untested" else ""}')
+    summary['files_with_gaps'] = len(ranked)
+    summary['ranked'] = [{'module': m, 'file': r.replace('\\', '/'), 'covered': c, 'total': t, 'uncovered': t - c, 'kind': k,
+                          'uncovered_lines': ranges(u)} for m, r, c, t, k, u in ranked]
+
+    if a.files:
+        with open(a.files, 'w', encoding='utf-8') as f:
+            f.write('module\tfile\tcovered\ttotal\tuncovered\tpercent\tkind\tuncovered_lines\n')
+            for m, r, c, t, k, u in ranked:
+                f.write(f'{m}\t{r.replace(os.sep, "/")}\t{c}\t{t}\t{t - c}\t{pct(c, t):.1f}\t{k}\t{ranges(u)}\n')
+        print(f'\nranked list: {a.files}')
     if a.json:
         with open(a.json, 'w', encoding='utf-8') as f:
             json.dump(summary, f, indent=2)

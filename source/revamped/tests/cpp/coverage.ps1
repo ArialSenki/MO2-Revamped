@@ -1,13 +1,23 @@
-# MO2 Revamped: line coverage of the standalone C++ test suites (uibase, bsatk, organizer).
+# MO2 Revamped: line coverage of ALL the standalone C++ test programs (uibase, bsatk, organizer, usvfs).
 #
-#   powershell -ExecutionPolicy Bypass -File coverage.ps1 [-Out <folder>] [-Only uibase,bsatk,organizer]
+#   powershell -ExecutionPolicy Bypass -File coverage.ps1 [-Out <folder>] [-Only uibase,bsatk,organizer,usvfs]
 #
 # Makes separate coverage builds (/Od /Zi, linked /DEBUG /PROFILE) of the test exes and of a
 # copy of uibase.dll compiled from source into -Out (nothing in the CMake build is touched),
 # instruments them with Microsoft.CodeCoverage.Console from VS 2022 BuildTools, runs every test
 # under `collect`, merges the results and exports Cobertura (-Out\coverage.cobertura.xml). Then
-# coverage_report.py prints the per-library figures and an estimate over all of
-# modorganizer/src + uibase/src.
+# coverage_report.py prints the per-module figures, an estimate over all of the sources
+# (untested files count as 0%) and the ranked list of files with uncovered lines.
+#
+# usvfs (x64 only, which is enough for coverage): a copy of source\usvfs goes to -Out\usvfs-src
+# (the tests write next to their exes, so the real tree stays clean), is configured with CMake and
+# the vcpkg packages of an earlier usvfs build (-UsvfsDeps, manifest mode off, nothing downloaded),
+# compiled at /Od with the reproducible-build /pathmap options switched off (the paths in the debug
+# info must stay real), and every x64 exe plus usvfs_x64.dll is instrumented. The suites run: tvfs_test,
+# shared_test, benaphore_test, thooklib_test, tinjectlib_test, usvfs_test_runner and
+# usvfs_global_test_runner (the x86 and ops32 cases need a 32-bit build and are filtered out). collect also follows the child processes the
+# runners start and the processes usvfs is injected into. The reference logs of usvfs_test_runner
+# that are not in git come from -UsvfsRef (D:\mo2build\usv-copy).
 #
 # uibase tests run on the private desktop (D:\mo2build\scripts\vis\desk.ps1) as run.ps1 does;
 # the moc output comes from the uibase CMake build (-UibaseBuild), read only.
@@ -22,7 +32,11 @@ param(
   [string]$VsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat',
   [string]$MemGuard = 'D:\mo2build\scripts\memguard.ps1',
   [string]$Desk = 'D:\mo2build\scripts\vis\desk.ps1',
+  [string]$UsvfsDeps = 'D:\mo2build\usvfs-beta19-out\build64\vcpkg_installed',   # vcpkg packages (x64-windows-static-md, with gtest)
+  [string]$UsvfsRef = 'D:\mo2build\usv-copy',   # a usvfs checkout that already ran usvfs_test_runner: its reference *.log files
+  [string]$VcpkgRoot = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg',
   [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer
+  [switch]$KeepRuns,   # keep the earlier -Out\runs\*.coverage and compiled.txt (to redo one suite with -Only)
   [switch]$MergeOnly   # only merge -Out\runs\*.coverage again and report
 )
 $ErrorActionPreference = 'Stop'
@@ -32,9 +46,10 @@ $source = (Resolve-Path (Join-Path $here '..\..\..')).Path
 $uibaseSrc = Join-Path $source 'upstream\modorganizer_super\uibase\src'
 $bsatkSrc = Join-Path $source 'upstream\modorganizer_super\bsatk\src'
 $orgSrc = Join-Path $source 'modorganizer\src'
+$usvfsSrc = Join-Path $source 'usvfs'
 $cov = Join-Path (Split-Path (Split-Path $VsDevCmd)) 'IDE\Extensions\Microsoft\CodeCoverage.Console\Microsoft.CodeCoverage.Console.exe'
 if (-not (Test-Path $cov)) { throw "Microsoft.CodeCoverage.Console not found: $cov" }
-if ($Only) { $suites = @($Only | ForEach-Object { $_ -split ',' }) } else { $suites = @('uibase', 'bsatk', 'organizer') }
+if ($Only) { $suites = @($Only | ForEach-Object { $_ -split ',' }) } else { $suites = @('uibase', 'bsatk', 'organizer', 'usvfs') }
 
 $bin = Join-Path $Out 'bin'
 $objRoot = Join-Path $Out 'obj'
@@ -42,7 +57,7 @@ $runs = Join-Path $Out 'runs'
 foreach ($d in $bin, $objRoot, $runs) { New-Item -ItemType Directory -Force $d | Out-Null }
 $compiledList = Join-Path $Out 'compiled.txt'
 if ($MergeOnly) { $suites = @() }
-else {
+elseif (-not $KeepRuns) {
   Get-ChildItem $runs -Filter *.coverage -ErrorAction SilentlyContinue | Remove-Item -Force
   Remove-Item $compiledList -ErrorAction SilentlyContinue
 }
@@ -202,7 +217,12 @@ if ($suites -contains 'organizer') {
     @{ Name = 'csv_server_test'; Src = @('csvbuilder.cpp', 'serverinfo.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
     @{ Name = 'bbcode_test'; Src = @('bbcode.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
     @{ Name = 'downloadgroups_test'; Src = @('downloadgroups.cpp'); Moc = @('downloadgroups.h');
-       Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-downloadgroups')) }
+       Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-downloadgroups')) },
+    @{ Name = 'downloadrules_test'; Src = @('downloadrules.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'installslots_test'; Src = @('installslots.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib);
+       Args = @((Join-Path $runs 'work-installslots')) },
+    @{ Name = 'modrules_test'; Src = @('modrules.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
+    @{ Name = 'pluginorder_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() }
   )
   foreach ($t in $org) {
     $exe = "$bin\$($t.Name).exe"
@@ -216,6 +236,59 @@ if ($suites -contains 'organizer') {
     Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { "$orgSrc\$_" }) + $extra) $orgFlags $t.Libs $exe
     Instrument $exe
     $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = $false }
+  }
+}
+
+# ---- usvfs: its own CMake build (x64), the whole tree instrumented
+if ($suites -contains 'usvfs') {
+  $copy = Join-Path $Out 'usvfs-src'
+  $ubuild = Join-Path $Out 'usvfs-build'
+  if (-not (Test-Path "$UsvfsDeps\x64-windows-static-md\include\gtest")) { throw "no vcpkg packages with gtest in -UsvfsDeps: $UsvfsDeps" }
+  # the copy (build outputs and test leftovers stay out; the exes are deleted below so they relink uninstrumented)
+  & robocopy.exe $usvfsSrc $copy /MIR /XD bin lib vsbuild32 vsbuild64 temp .git /XF *.log /NFL /NDL /NJH /NJS /NP | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "robocopy of usvfs failed ($LASTEXITCODE)" }
+  $refFixtures = Join-Path $UsvfsRef 'test\fixtures'
+  if (Test-Path $refFixtures) {
+    Get-ChildItem $refFixtures -Recurse -Filter *.log | ForEach-Object {
+      $dest = Join-Path $copy ('test\fixtures' + $_.FullName.Substring($refFixtures.Length))
+      if (Test-Path (Split-Path $dest)) { Copy-Item $_.FullName $dest -Force }
+    }
+  }
+  # no reproducible-build flags: /pathmap would rewrite the source paths the coverage data names; no /OPT:ICF or /OPT:REF
+  $cm = Join-Path $copy 'CMakeLists.txt'
+  (Get-Content $cm -Raw).Replace('$<NOT:$<CONFIG:DEBUG>>', '$<CONFIG:CoverageOff>') | Set-Content -Encoding utf8 -NoNewline $cm
+  Remove-Item (Join-Path $copy 'test\temp') -Recurse -Force -ErrorAction SilentlyContinue   # leftovers of an aborted run break the next one
+  foreach ($d in 'test\bin', 'lib') {
+    Get-ChildItem (Join-Path $copy $d) -Include *.exe, *.dll -File -ErrorAction SilentlyContinue | Remove-Item -Force
+  }
+  $env:VCPKG_ROOT = $VcpkgRoot
+  $linkCov = '/DEBUG /PROFILE /OPT:NOREF /OPT:NOICF /INCREMENTAL:NO'
+  Wait-Memory
+  $ErrorActionPreference = 'Continue'
+  & cmake.exe -S $copy -B $ubuild -G 'Visual Studio 17 2022' -A x64 -T v143 -DBUILD_TESTING=ON `
+    "-DCMAKE_TOOLCHAIN_FILE=$VcpkgRoot\scripts\buildsystems\vcpkg.cmake" -DVCPKG_MANIFEST_MODE=OFF "-DVCPKG_INSTALLED_DIR=$UsvfsDeps" `
+    -DVCPKG_TARGET_TRIPLET=x64-windows-static-md '-DCMAKE_CXX_FLAGS=/EHsc /MP2 /W3' '-DCMAKE_CXX_FLAGS_RELEASE=/MD /Zi /Od /Ob0 /DNDEBUG' `
+    "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=$linkCov" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=$linkCov" `
+    "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=$linkCov" 2>&1 | Set-Content -Encoding utf8 (Join-Path $objRoot 'usvfs.configure.log')
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($code -ne 0) { Get-Content (Join-Path $objRoot 'usvfs.configure.log') -Tail 20 | Out-Host; throw 'usvfs configure failed' }
+  Wait-Memory
+  $ErrorActionPreference = 'Continue'
+  & cmake.exe --build $ubuild --config Release -- /m:2 /nodeReuse:false /v:minimal /clp:ErrorsOnly 2>&1 |
+    Set-Content -Encoding utf8 (Join-Path $objRoot 'usvfs.build.log')
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($code -ne 0) { Get-Content (Join-Path $objRoot 'usvfs.build.log') -Tail 30 | Out-Host; throw 'usvfs build failed' }
+  Get-ChildItem (Join-Path $copy 'src') -Recurse -Include *.cpp, *.c | ForEach-Object FullName | Add-Content -Encoding utf8 $compiledList
+  Set-Content -Encoding utf8 (Join-Path $Out 'usvfs-root.txt') (Join-Path $copy 'src')
+  $ubin = Join-Path $copy 'test\bin'
+  foreach ($f in @(Get-ChildItem $ubin -Filter *_x64.exe) + @(Get-ChildItem $ubin -Filter *_x64.dll) + @(Get-Item (Join-Path $copy 'lib\usvfs_x64.dll'))) {
+    Instrument $f.FullName
+  }
+  foreach ($n in 'tvfs_test', 'shared_test', 'benaphore_test', 'thooklib_test', 'tinjectlib_test', 'usvfs_test_runner', 'usvfs_global_test_runner') {
+    $a = if ($n -like '*runner') { @('--gtest_filter=-*x86*:*ops32*') } else { @() }
+    $tests += @{ Name = "usvfs_$n"; Exe = "$ubin\${n}_x64.exe"; Args = $a; Desk = $false; Dir = $copy }
   }
 }
 
@@ -235,8 +308,9 @@ foreach ($t in $tests) {
     if (-not $summary -or $summary -notmatch ' 0 failed') { $failed += $t.Name }
     Write-Host "$($t.Name): $summary"
   } else {
-    Push-Location $bin
-    try { & $cov collect --nologo -f coverage -o $covFile $t.Exe @($t.Args) | Select-Object -Last 3 | Out-Host } finally { Pop-Location }
+    Push-Location $(if ($t.Dir) { $t.Dir } else { $bin })
+    $ErrorActionPreference = 'Continue'   # collect writes the tests' stderr; that must not abort the run
+    try { & $cov collect --nologo -f coverage -o $covFile $t.Exe @($t.Args) 2>&1 | Select-Object -Last 3 | Out-Host } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
     # collect returns the test's exit code
     if ($LASTEXITCODE -ne 0) { $failed += $t.Name }
   }
@@ -253,6 +327,10 @@ $ErrorActionPreference = 'Stop'
 if ($code -ne 0) { $mergeLog | Select-Object -Last 10 | Out-Host; throw 'merge failed' }
 Write-Host "cobertura: $cobertura"
 
-& $Python -I (Join-Path $here 'coverage_report.py') $cobertura --source $source --compiled $compiledList --json (Join-Path $Out 'coverage-summary.json')
+$usvfsRoot = Join-Path $Out 'usvfs-root.txt'
+$reportArgs = @($cobertura, '--source', $source, '--compiled', $compiledList, '--json', (Join-Path $Out 'coverage-summary.json'),
+  '--files', (Join-Path $Out 'uncovered-files.tsv'))
+if ((Test-Path $usvfsRoot) -and ($suites -contains 'usvfs' -or $MergeOnly)) { $reportArgs += @('--usvfs-src', (Get-Content $usvfsRoot -Raw).Trim()) }
+& $Python -I (Join-Path $here 'coverage_report.py') @reportArgs
 if ($failed) { Write-Host "tests that failed or gave no coverage: $($failed -join ', ')" }
 exit $failed.Count
