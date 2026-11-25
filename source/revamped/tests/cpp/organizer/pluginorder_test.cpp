@@ -299,7 +299,8 @@ void testFinalPriority()
   // drop semantics are unchanged
   CHECK(PluginOrder::batchTarget(l.esps, {l.row("A.esp")}, 5) == 4);
   CHECK(PluginOrder::batchTarget(l.esps, {l.row("A.esp")}, 1) == 0);
-  CHECK(PluginOrder::batchTarget(l.esps, {l.row("C.esp")}, 3) == 3);
+  CHECK(PluginOrder::batchTarget(l.esps, {l.row("C.esp")}, 3) == 2);  // dropped right after itself: stays
+  CHECK(PluginOrder::batchTarget(l.esps, {l.row("D.esp")}, 2) == 2);  // moving up takes none off
 }
 
 void testNormalize()
