@@ -172,6 +172,13 @@ if ($suites -contains 'organizer') {
     if ($LASTEXITCODE -ne 0) { throw 'fake_proxy didn''t build' }
     & cl.exe /nologo /MD "$dir\fixtures\fake_game.cpp" /Fe:game.exe d3d11.lib | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_game didn''t build' }
+    # the mod's copy of the proxy (returns 42), for importpatch_test
+    New-Item -ItemType Directory -Force alt | Out-Null
+    Push-Location alt
+    try {
+      & cl.exe /nologo /LD /MD /DPROXY_RESULT=42 "$dir\fixtures\fake_proxy.cpp" /Fe:d3d11.dll | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw 'alt fake_proxy didn''t build' }
+    } finally { Pop-Location }
   } finally { Pop-Location }
   $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$orgSrc", "/I$uibaseSrc")
   $org = @(
@@ -185,7 +192,13 @@ if ($suites -contains 'organizer') {
        Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-wabbajack-merge')) },
     @{ Name = 'merge_staging_test'; Src = @('mergestaging.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @((Join-Path $runs 'work-merge')) },
     @{ Name = 'download_drop_test'; Src = @('downloaddrop.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
-    @{ Name = 'testerevents_test'; Src = @('testerevents.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @((Join-Path $runs 'work-tester')) }
+    @{ Name = 'testerevents_test'; Src = @('testerevents.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @((Join-Path $runs 'work-tester')) },
+    @{ Name = 'collection_files_test'; Src = @('collectionfiles.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'collection_manifest_test'; Src = @('collectionmanifest.cpp', 'collectionfiles.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'rootcopy_test'; Src = @('rootcopy.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib');
+       Args = @((Join-Path $runs 'work-rootcopy')) },
+    @{ Name = 'importpatch_test'; Src = @('importpatch.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'user32.lib');
+       Args = @($fixtures, (Join-Path $runs 'work-importpatch')) }
   )
   foreach ($t in $org) {
     $exe = "$bin\$($t.Name).exe"

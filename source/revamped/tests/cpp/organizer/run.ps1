@@ -51,6 +51,13 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'fake_proxy didn''t build' }
   & cl.exe /nologo /MD "$here\fixtures\fake_game.cpp" /Fe:game.exe d3d11.lib | Out-Host
   if ($LASTEXITCODE -ne 0) { throw 'fake_game didn''t build' }
+  # the mod's copy of the proxy (returns 42), for importpatch_test
+  New-Item -ItemType Directory -Force alt | Out-Null
+  Push-Location alt
+  try {
+    & cl.exe /nologo /LD /MD /DPROXY_RESULT=42 "$here\fixtures\fake_proxy.cpp" /Fe:d3d11.dll | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'alt fake_proxy didn''t build' }
+  } finally { Pop-Location }
 } finally { Pop-Location }
 
 Build-Test 'collection_names_test' @("$src\collectionnames.cpp", "$src\collectionfiles.cpp", "$src\collectionmanifest.cpp") @($qtCore, $uibase)
@@ -64,6 +71,7 @@ Build-Test 'testerevents_test' @("$src\testerevents.cpp") @($qtCore)
 Build-Test 'collection_files_test' @("$src\collectionfiles.cpp") @($qtCore)
 Build-Test 'collection_manifest_test' @("$src\collectionmanifest.cpp", "$src\collectionfiles.cpp") @($qtCore)
 Build-Test 'rootcopy_test' @("$src\rootcopy.cpp") @($qtCore, 'advapi32.lib', 'user32.lib')
+Build-Test 'importpatch_test' @("$src\importpatch.cpp") @($qtCore, 'user32.lib')
 
 # Qt and uibase from their own folders
 $env:PATH = "$Qt\bin;$UibaseBuild;$env:PATH"
@@ -79,7 +87,8 @@ $runs = @(
   @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) },
   @{ Name = 'collection_files_test'; Args = @() },
   @{ Name = 'collection_manifest_test'; Args = @() },
-  @{ Name = 'rootcopy_test'; Args = @((Join-Path $Out 'work-rootcopy')) }
+  @{ Name = 'rootcopy_test'; Args = @((Join-Path $Out 'work-rootcopy')) },
+  @{ Name = 'importpatch_test'; Args = @($fixtures, (Join-Path $Out 'work-importpatch')) }
 )
 foreach ($t in $runs) {
   if ($Only -and ($Only -notcontains $t.Name)) { continue }
