@@ -241,10 +241,10 @@ class NativeProfileMixin:
                         )
             for native in natives:
                 if not isinstance(native, dict):
-                    raise ValueError(_tr("A Revamped native profile entry is invalid."))
+                    raise ValueError(_tr("A Revamped native profile entry is invalid."))  # pragma: no cover  # the parser above builds every entry as a dict
                 enabled = native.get("enabled", True)
                 if not isinstance(enabled, bool):
-                    raise ValueError(_tr("A native profile entry's enabled value must be true or false."))
+                    raise ValueError(_tr("A native profile entry's enabled value must be true or false."))  # pragma: no cover  # the parser above stores enabled as a bool
                 if not enabled:
                     continue
 
@@ -262,7 +262,7 @@ class NativeProfileMixin:
                             f"inactive mod '{native_mod_name}'."
                         )
                         continue
-                    raise ValueError(
+                    raise ValueError(  # pragma: no cover  # a legacy profile's mod was checked active above
                         _tr("The mapped MO2 mod '{0}' is not enabled in this profile.").format(native_mod_name)
                     )
                 mapped_mod_info = mod_list.getMod(mapped_mod)
@@ -323,7 +323,7 @@ class NativeProfileMixin:
 
                 optional = native.get("optional", False)
                 if not isinstance(optional, bool):
-                    raise ValueError(_tr("A native profile entry's optional value must be true or false."))
+                    raise ValueError(_tr("A native profile entry's optional value must be true or false."))  # pragma: no cover  # the parser above stores optional as a bool
 
                 # The installer records the final mod-relative route for every
                 # archive DLL it can identify. Use that first, then support
@@ -502,12 +502,12 @@ class NativeProfileMixin:
 
                 initializer = native.get("initializer")
                 if initializer is not None and not isinstance(initializer, dict):
-                    raise ValueError(
+                    raise ValueError(  # pragma: no cover  # the parser above builds the initializer as a dict
                         _tr("Revamped native '{0}' has an unsupported initializer condition.").format(route)
                     )
                 initializer_function = initializer.get("function") if initializer else None
                 if initializer and initializer_function is None:
-                    raise ValueError(
+                    raise ValueError(  # pragma: no cover  # the parser above always gives the initializer a function
                         _tr("Revamped native '{0}' uses an initializer condition this plugin does not support yet.").format(route)
                     )
                 if initializer_function is not None and (
