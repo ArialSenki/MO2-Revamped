@@ -78,7 +78,40 @@ def main() -> int:
     )
     (OUT / "report.txt").write_text(report.stdout, encoding="utf-8")
     print(report.stdout)
+    print(never_imported(rc, env))
     return 0
+
+
+NEVER = """
+import pathlib, sys
+from coverage import Coverage
+rc, repo = sys.argv[1:3]
+cov = Coverage(config_file=rc)
+cov.load()
+seen = {pathlib.Path(f).resolve() for f in cov.get_data().measured_files()}
+total = missing = 0
+for folder in ("source/revamped/plugins", "source/mo2-python-plugins"):
+    for path in sorted(pathlib.Path(repo, folder).rglob("*.py")):
+        parts = set(path.parts)
+        if parts & {"vendor", "lib", "__pycache__", "me3_compat", "tests"} or path.resolve() in seen:
+            continue
+        try:
+            _, statements, _, miss, _ = cov.analysis2(str(path))
+        except Exception:
+            continue
+        total += len(statements)
+        missing += len(miss)
+        print(f"{path.relative_to(repo)}: {len(statements)} statements, never imported")
+print(f"NEVER IMPORTED: {total} statements")
+"""
+
+
+def never_imported(rc: Path, env: dict) -> str:
+    """The plugin files no suite imports, which the report does not list."""
+    done = subprocess.run(
+        [sys.executable, "-c", NEVER, str(rc), str(REPO)], env=env, capture_output=True, text=True
+    )
+    return done.stdout + done.stderr
 
 
 if __name__ == "__main__":
