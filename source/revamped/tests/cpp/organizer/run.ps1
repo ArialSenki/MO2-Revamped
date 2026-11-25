@@ -8,6 +8,7 @@ param(
   [string]$Qt = 'D:\mo2build\Qt\6.12.0\msvc2022_64',
   [string]$UibaseBuild = 'D:\mo2build\wt-pyperf-upstream\build\uibase\src\RelWithDebInfo',
   [switch]$Asan,
+  [string[]]$Only,   # test names to build and run (default: all)
   [string]$VsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat'
 )
 $ErrorActionPreference = 'Stop'
@@ -36,6 +37,7 @@ $qtCore = "$Qt\lib\Qt6Core.lib"
 $uibase = "$UibaseBuild\uibase.lib"
 
 function Build-Test([string]$name, [string[]]$sources, [string[]]$libs) {
+  if ($Only -and ($Only -notcontains $name)) { return }
   $obj = Join-Path $Out "obj-$name"
   New-Item -ItemType Directory -Force $obj | Out-Null
   & cl.exe @common "/Fo$obj\\" "/Fd$obj\\" "/Fe$Out\$name.exe" (Join-Path $here "$name.cpp") @sources /link @libs | Out-Host
@@ -59,6 +61,7 @@ Build-Test 'rootlaunch_test' @("$src\rootlaunch.cpp", "$src\rootcopy.cpp", "$src
 Build-Test 'merge_staging_test' @("$src\mergestaging.cpp") @($qtCore)
 Build-Test 'download_drop_test' @("$src\downloaddrop.cpp") @($qtCore)
 Build-Test 'testerevents_test' @("$src\testerevents.cpp") @($qtCore)
+Build-Test 'collection_files_test' @("$src\collectionfiles.cpp") @($qtCore)
 
 # Qt and uibase from their own folders
 $env:PATH = "$Qt\bin;$UibaseBuild;$env:PATH"
@@ -71,9 +74,11 @@ $runs = @(
   @{ Name = 'rootlaunch_test'; Args = @($fixtures, (Join-Path $Out 'work-rootlaunch')) },
   @{ Name = 'merge_staging_test'; Args = @((Join-Path $Out 'work-merge')) },
   @{ Name = 'download_drop_test'; Args = @() },
-  @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) }
+  @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) },
+  @{ Name = 'collection_files_test'; Args = @() }
 )
 foreach ($t in $runs) {
+  if ($Only -and ($Only -notcontains $t.Name)) { continue }
   & (Join-Path $Out "$($t.Name).exe") @($t.Args) | Out-Host
   if ($LASTEXITCODE -ne 0) { $failed++; Write-Host "$($t.Name) FAILED ($LASTEXITCODE)" }
 }
