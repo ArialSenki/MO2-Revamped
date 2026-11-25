@@ -276,7 +276,7 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
             return mobase.InstallResult.NOT_ATTEMPTED
 
         wizard = base.find("wizard.txt")
-        if wizard is None:
+        if wizard is None:  # pragma: no cover  # _getWizardArchiveBase only returns a folder that has wizard.txt
             return mobase.InstallResult.NOT_ATTEMPTED
 
         from wizard.runner import WizardRunnerState

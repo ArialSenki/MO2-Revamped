@@ -45,6 +45,13 @@ class Standard(unittest.TestCase):
         self.assertIn("Cannot merge INI Tweaks for Game ñ.ini.", err.getvalue())
 
 
+class Choice(unittest.TestCase):
+    def test_merge_of_plain_ini_tweaks_goes_through_the_standard_writer(self):
+        with redirect_stderr(io.StringIO()):
+            text = utils.merge_ini_tweaks([edit("S", "k", 1)], Path("x.ini"))
+        self.assertEqual(text, "[S]\nk = 1")
+
+
 class Obscript(unittest.TestCase):
     def test_make(self):
         text = utils.make_obscript_ini_tweaks([
