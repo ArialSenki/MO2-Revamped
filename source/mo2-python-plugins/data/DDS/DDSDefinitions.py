@@ -749,7 +749,7 @@ def getGLFormat(pixelFormat, dxt10Header=None):
             needsConversion = True
 
         if needsConversion:
-            convert, glInternalFormat, glFormat, glType = buildConverter(byteCount, bitmasks=namedBitmasks)
+            convert, glInternalFormat, glFormat, glType = buildConverter(byteCount, usedBitCounts, namedBitmasks)
         else:
             convert = None
     else:
