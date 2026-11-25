@@ -182,7 +182,8 @@ class BlackAndWhite2SaveGame(BasicGameSaveGame):
         self.lastsave: int = 0
         with open(self._filepath.joinpath("SaveGame.inf"), "rb") as info:
             # Name embedded in "SaveGame.inf" with UTF-16 encoding
-            self.name = self.readInf(info, "name").decode("utf-16")
+            # (MO2 Revamped: the field is padded with NULs)
+            self.name = self.readInf(info, "name").decode("utf-16").rstrip(chr(0))
             # Land number embedded in "SaveGame.inf" as an int written in binary
             self.land = int.from_bytes(self.readInf(info, "land"), "little")
             # Getting elapsed time in second
