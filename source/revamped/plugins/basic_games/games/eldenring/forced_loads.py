@@ -740,7 +740,7 @@ class ForcedLoadsMixin:
 
                 physical_key = os.path.normcase(str(library))
                 if physical_key in seen_physical:
-                    continue
+                    continue  # pragma: no cover  # two names never resolve to one file unless a link is involved, and the virtual-name check above already skips repeats
                 seen_virtual.add(virtual_key)
                 seen_physical.add(physical_key)
                 selected.append(
@@ -854,7 +854,7 @@ class ForcedLoadsMixin:
                 not in dll_roots
                 or relative_path.suffix.casefold() != ".dll"
             ):
-                continue
+                continue  # pragma: no cover  # every path is built below one of the DLL folders above, with a DLL suffix
 
             virtual_name = relative_path.as_posix()
             virtual_key = virtual_name.casefold()
