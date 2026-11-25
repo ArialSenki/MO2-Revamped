@@ -195,7 +195,7 @@ private:
     m_TagMap["list"] =
         std::make_pair(QRegularExpression("\\[list\\](.*)\\[/list\\]"), "<ul>\\1</ul>");
     m_TagMap["list="] = std::make_pair(
-        QRegularExpression("\\[list.*\\](.*)\\[/list\\]"), "<ol>\\1</ol>");
+        QRegularExpression("\\[list=[^\\]]*\\](.*)\\[/list\\]"), "<ol>\\1</ol>");
     m_TagMap["ul"] =
         std::make_pair(QRegularExpression("\\[ul\\](.*)\\[/ul\\]"), "<ul>\\1</ul>");
     m_TagMap["ol"] =
