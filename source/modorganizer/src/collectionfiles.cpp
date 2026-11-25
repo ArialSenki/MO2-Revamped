@@ -340,9 +340,11 @@ bool bunzip2(const QByteArray& in, QByteArray& out, QString* error, qint64 maxOu
         return fail("bad Huffman code");
       }
       const int index = static_cast<int>(code) + table->base[len];
+      // cov-exclude-begin: a code up to limit[len] always has an index inside its length's symbols
       if (index < 0 || index >= alphaSize) {
         return fail("bad Huffman code");
       }
+      // cov-exclude-end
       const int sym = table->perm[index];
 
       if (sym == 0 || sym == 1) {

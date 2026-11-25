@@ -114,7 +114,7 @@ QString fileNameFromDisposition(const QString& disposition)
     if (!name.isEmpty()) {
       return name;
     }
-  }
+  }  // cov-exclude: a name that matched \S+ never decodes to nothing, so the loop never goes round again
 
   for (const auto& p : params) {
     if (p.name.compare(QStringLiteral("filename"), Qt::CaseInsensitive) == 0 &&

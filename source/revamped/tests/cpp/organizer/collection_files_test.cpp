@@ -550,6 +550,165 @@ void testDiffRevisions()
     CHECK(f.removed == std::vector<int>{0});
   }
 }
+// a bzip2 block made of symbols given directly (0 RUNA, 1 RUNB, 2.. a move-to-front position + 1,
+// then the end of block), with the code length of every symbol free. The bits are kept, so the
+// stream can be cut at any one of them
+struct Crafted
+{
+  std::vector<bool> bits;
+  size_t endOfStream = 0;  // the bit after the end-of-stream magic
+
+  void put(quint32 value, int n)
+  {
+    for (int i = n - 1; i >= 0; --i) {
+      bits.push_back((value >> i) & 1);
+    }
+  }
+  QByteArray prefix(size_t n) const
+  {
+    BitWriter w;
+    for (size_t i = 0; i < n && i < bits.size(); ++i) {
+      w.bits(bits[i] ? 1 : 0, 1);
+    }
+    return w.bytes;
+  }
+  QByteArray whole() const { return prefix(bits.size()); }
+};
+
+Crafted crafted(int inUse, const std::vector<int>& lengths, const std::vector<int>& syms,
+                int selectorCount = -1, bool endOfBlock = true)
+{
+  Crafted c;
+  c.put('B', 8);
+  c.put('Z', 8);
+  c.put('h', 8);
+  c.put('9', 8);
+  c.put(0x314159, 24);
+  c.put(0x265359, 24);
+  c.put(0, 32);  // the block's CRC
+  c.put(0, 1);
+  c.put(0, 24);  // the origin pointer
+  quint32 used = 0;
+  for (int k = 0; k < inUse; ++k) {
+    used |= 0x8000u >> (1 + k);  // 'a', 'b', ...
+  }
+  c.put(0x0200, 16);  // the 16 symbols 0x60-0x6f
+  c.put(used, 16);
+
+  std::vector<int> all = syms;
+  if (endOfBlock) {
+    all.push_back(inUse + 1);
+  }
+  const int selectors = selectorCount >= 0 ? selectorCount : int((all.size() + 49) / 50);
+  c.put(2, 3);
+  c.put(selectors, 15);
+  for (int i = 0; i < selectors; ++i) {
+    c.put(0, 1);
+  }
+  for (int t = 0; t < 2; ++t) {
+    int curr = lengths[0];
+    c.put(curr, 5);
+    for (int len : lengths) {
+      while (curr != len) {
+        c.put(1, 1);
+        c.put(curr < len ? 0 : 1, 1);
+        curr += curr < len ? 1 : -1;
+      }
+      c.put(0, 1);
+    }
+  }
+
+  // the codes: by length, then by symbol
+  struct Code
+  {
+    quint32 code = 0;
+    int len      = 0;
+  };
+  std::vector<Code> codes(lengths.size());
+  const int minLen = *std::min_element(lengths.begin(), lengths.end());
+  const int maxLen = *std::max_element(lengths.begin(), lengths.end());
+  quint32 next     = 0;
+  for (int len = minLen; len <= maxLen; ++len) {
+    for (size_t s = 0; s < lengths.size(); ++s) {
+      if (lengths[s] == len) {
+        codes[s] = {next++, len};
+      }
+    }
+    next <<= 1;
+  }
+  for (int s : all) {
+    c.put(codes[s].code, codes[s].len);
+  }
+  c.put(0x177245, 24);
+  c.put(0x385090, 24);
+  c.endOfStream = c.bits.size();
+  c.put(0, 32);
+  return c;
+}
+
+// the digits (RUNA 0, RUNB 1) of a run of n in bijective base 2
+std::vector<int> runDigits(quint32 n)
+{
+  std::vector<int> digits;
+  while (n > 0) {
+    if (n & 1) {
+      digits.push_back(0);
+      n = (n - 1) / 2;
+    } else {
+      digits.push_back(1);
+      n = (n - 2) / 2;
+    }
+  }
+  return digits;
+}
+
+void testBunzip2Crafted()
+{
+  QByteArray out;
+  QString err;
+
+  // each stream cut at every bit: always refused, wherever the reader runs out
+  const Crafted equal   = crafted(2, {3, 3, 3, 3}, {2, 2, 0, 0});
+  const Crafted unequal = crafted(1, {1, 2, 2}, {0, 0});
+  for (const Crafted* c : {&equal, &unequal}) {
+    int refused = 0;
+    for (size_t n = 0; n < c->endOfStream; ++n) {
+      if (!bunzip2(c->prefix(n), out, &err)) {
+        ++refused;
+      }
+    }
+    CHECK(refused == static_cast<int>(c->endOfStream));
+  }
+
+  // a run longer than a block can hold
+  {
+    std::vector<int> syms(19, 1);  // RUNB x 19 = 1048574
+    const Crafted c = crafted(1, {2, 2, 2}, syms);
+    CHECK(!bunzip2(c.whole(), out, &err) && err == "run too long");
+  }
+  // runs and symbols that together fill more than a block
+  {
+    std::vector<int> syms = {2};
+    syms.insert(syms.end(), 18, 1);  // a run of 524286
+    syms.push_back(2);
+    syms.insert(syms.end(), 18, 1);  // and again
+    const Crafted c = crafted(2, {3, 3, 3, 3}, syms);
+    CHECK(!bunzip2(c.whole(), out, &err) && err == "block too long");
+  }
+  // a block exactly full, then one more symbol
+  {
+    std::vector<int> syms = runDigits(900000);
+    syms.push_back(2);
+    const Crafted c = crafted(2, {3, 3, 3, 3}, syms);
+    CHECK(!bunzip2(c.whole(), out, &err) && err == "block too long");
+  }
+  // the limit on the output reached by the last run of the block ("aaaa" and a count of 98)
+  {
+    const Crafted c = crafted(2, {3, 3, 3, 3}, {2, 2, 0, 0});
+    CHECK(!bunzip2(c.whole(), out, &err, 10) && err == "larger than allowed");
+  }
+}
+
 }  // namespace
 
 int main()
@@ -566,6 +725,7 @@ int main()
   testMergeIni();
   testIniEncoding();
   testDiffRevisions();
+  testBunzip2Crafted();
   std::printf("collection_files_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

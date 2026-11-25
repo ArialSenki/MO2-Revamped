@@ -68,10 +68,12 @@ RenameCheck checkRename(const QString& newName, const QStringList& existing,
     check.problem = RenameProblem::Invalid;
     return check;
   }
+  // cov-exclude-begin: the check above already refuses every name whose part before the first dot is a device name once cleaned, and the cleaned name's is the same part
   if (isReservedDeviceName(check.fixed)) {
     check.problem = RenameProblem::FixedDeviceName;
     return check;
   }
+  // cov-exclude-end
   if (isReservedModName(check.fixed, secondaryFolders)) {
     check.problem = RenameProblem::ReservedName;
     return check;

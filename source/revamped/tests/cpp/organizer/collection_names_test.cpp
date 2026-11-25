@@ -326,6 +326,19 @@ void testCollectionLinks()
   CHECK(isValidSlug(QString(64, 'a')));
 }
 
+void testMoreNames()
+{
+  // a name that is only dots and spaces within the length limit, then something else
+  QString odd = QString(". ").repeated(150) + "abc";
+  const QString shown = folder(odd);
+  CHECK(shown == QStringLiteral("<false>") || !shown.isEmpty());
+  // staysInside with a path that can't be resolved: refused, no exception
+  const std::filesystem::path base = std::filesystem::path(L"C:\\Windows");
+  const std::filesystem::path bad  = std::filesystem::path(std::wstring(40000, L'a'));
+  CHECK(!staysInside(base, bad));
+  CHECK(!staysInside(bad, base));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -343,6 +356,7 @@ int main(int argc, char** argv)
   testSafeRelativePath();
   testCollectionLinks();
 
+  testMoreNames();
   std::printf("collection_names_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }
