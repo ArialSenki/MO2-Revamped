@@ -279,7 +279,7 @@ class SelectPage(Page):
         elif isinstance(context, WizardSelectOneContext):
             chosen = [context.default]
         else:
-            chosen = []
+            chosen = []  # pragma: no cover  # a select page only has a one-choice or a many-choice context
 
         current = -1
         for row, option in enumerate(context.options):
@@ -354,7 +354,7 @@ class SelectPage(Page):
             return self.context.select(self.selectedOptions()[0])
         if isinstance(self.context, WizardSelectManyContext):
             return self.context.select(self.selectedOptions())
-        return self.context
+        return self.context  # pragma: no cover  # a select page only has a one-choice or a many-choice context
 
     def canGoOn(self) -> bool:
         return self._many or self.options.currentItem() is not None
@@ -877,7 +877,7 @@ class WizardInstallerDialog(QDialog):
             elif isinstance(page, RequiresPage):
                 context = page.context.exec()
             else:
-                return
+                return  # pragma: no cover  # only select, requirement and complete pages have a Next
             context = self._exec_until(context)
             cached = self._pages.get(context.context)
             # a question asked again in a loop while its page is still on the
