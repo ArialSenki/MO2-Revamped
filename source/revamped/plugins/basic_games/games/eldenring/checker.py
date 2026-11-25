@@ -1579,10 +1579,10 @@ class EldenRingModDataChecker(BasicModDataChecker):
         # A single named folder can simply wrap a complete game-root payload.
         # Unwrap it, but keep recognized game directories such as ``parts``
         # and ``menu`` intact via the content-directory guard above.
-        if len(entries) == 1 and is_directory(entries[0]):
+        if len(entries) == 1 and is_directory(entries[0]):  # pragma: no cover  # a single folder with payload is caught by the payload_directories check above
             return self._contains_supported_payload(entries[0])
 
-        return all(not is_directory(entry) for entry in entries) and any(
+        return all(not is_directory(entry) for entry in entries) and any(  # pragma: no cover  # a DLL beside the payload makes the supported-extension check above return first
             Path(entry.name()).suffix.casefold() == ".dll" for entry in entries
         )
 

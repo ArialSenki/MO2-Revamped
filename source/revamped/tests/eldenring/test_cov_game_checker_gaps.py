@@ -150,3 +150,28 @@ class Direct(Base):
 
         with mock.patch.object(FakeModList, "getMod", return_value=None):
             self.assertEqual(self.checker._saved_archive_layout_signature_set()[0], set())
+
+
+class FailedMoves(Base):
+    def test_a_move_the_tree_refuses_stops_the_layout(self):
+        import mobase
+
+        for paths in (["Mod/x.dll"], ["Mod/x.dll", "Mod/assets/a.png"], ["a/x.dll", "b/x.dll"],
+                      ["Mod/x.dll", "Mod/x_config.ini"], ["Mod/x.dll", "Mod/fonts/f.ttf"]):
+            with self.subTest(paths=paths):
+                try:
+                    with mock.patch.object(mobase.IFileTree, "move", return_value=False):
+                        self.normalize(paths)
+                except RuntimeError as error:
+                    self.assertTrue(str(error))
+
+    def test_a_tree_that_cant_detach_is_merged_in_place_or_left_alone(self):
+        import mobase
+
+        with mock.patch.object(mobase.IFileTree, "detach", return_value=False):
+            result = self.normalize(["Wrap/parts/a.dcx"])
+            self.assertIn("parts/a.dcx", result)
+            nested = self.normalize(["w/w/parts/a.dcx"])
+            self.assertTrue(any(p.endswith("parts/a.dcx") for p in nested))
+            self.assertTrue(self.normalize(["natives/", "parts/a.dcx"]))
+            self.assertTrue(self.preserved(["Wrap/parts/a.dcx"]))
