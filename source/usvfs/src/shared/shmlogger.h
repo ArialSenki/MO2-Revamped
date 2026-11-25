@@ -37,6 +37,10 @@ class shm_sink : public spdlog::sinks::base_sink<spdlog::details::null_mutex>
 public:
   shm_sink(const char* queueName);
 
+  // stops sending to the shared queue for the rest of this process, see
+  // usvfsDisconnectForProcessExit()
+  static void closeForProcessExit();
+
 protected:
   void sink_it_(const spdlog::details::log_msg& msg) override;
   void output(spdlog::level::level_enum lev, const std::string& message);

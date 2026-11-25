@@ -516,6 +516,8 @@ void WINAPI usvfsDisconnectVFS()
 void usvfsDisconnectForProcessExit()
 {
   if (processExiting.exchange(true)) {
+    // another thread is already ending the process
+    usvfs::sinks::shm_sink::closeForProcessExit();
     return;
   }
 
@@ -532,6 +534,10 @@ void usvfsDisconnectForProcessExit()
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->debug("failed to leave the vfs on exit: {}", e.what());
   }
+
+  // the other threads are killed right after this; none of them may be inside the
+  // shared log queue then, see shm_sink::closeForProcessExit()
+  usvfs::sinks::shm_sink::closeForProcessExit();
 }
 
 bool processStillActive(DWORD pid)

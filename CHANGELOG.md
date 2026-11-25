@@ -45,6 +45,12 @@
   once it leaves the list, towards the mod list. The whole group it would go
   to is outlined in the accent colour, the cursor says when a drop isn't
   possible, the list scrolls near its edges, and Escape cancels.
+- **MO2 no longer hangs when starting a program after a game closed.** A game
+  that ended while some of its threads were writing to usvfs's log could leave
+  that log's lock (shared by MO2 and every game started from it) taken for
+  good; MO2 then froze on its next start of a program, and its log stopped. A
+  game now stops writing there as soon as it starts to close, and lets the
+  lines already being written finish first.
 
 ## 1.1.0-beta.18 (pre-release) — November 24, 2026
 
