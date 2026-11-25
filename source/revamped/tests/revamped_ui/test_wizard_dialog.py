@@ -408,5 +408,58 @@ class Window(unittest.TestCase):
         self.assertEqual(rig.dialog._backBtn.accessibleDescription(), "")
 
 
+    def test_going_back_and_on_again_reuses_the_page_of_a_looped_question(self):
+        script = ('While True\n'
+                  '    SelectOne "Again?", "Yes", "", "", "No", "", ""\n'
+                  '        Case "Yes"\n            Break\n'
+                  '        Case "No"\n            SelectSubPackage "00 Core"\n            Return\n'
+                  '    EndSelect\n'
+                  'EndWhile\n')
+        rig = Rig(script, SUBS)
+        first = rig.page()
+        rig.choose("Yes")
+        second = rig.next()
+        rig.choose("Yes")
+        third = rig.next()
+        self.assertIsNot(third, second)
+        rig.back()
+        rig.back()
+        self.assertIs(rig.page(), first)
+        rig.choose("Yes")
+        self.assertIsInstance(rig.next(), dialog.SelectPage)
+
+    def test_small_window_cases(self):
+        from PyQt6.QtCore import QSize
+        from PyQt6.QtGui import QResizeEvent
+        from PyQt6.QtWidgets import QWidget
+
+        rig = Rig(ONE, SUBS)
+        d = rig.dialog
+        d._textScroll.hide()
+        d._fit_text()
+        with mock.patch.object(dialog.QTimer, "singleShot") as single:
+            d.resizeEvent(QResizeEvent(QSize(500, 400), QSize(400, 300)))
+        single.assert_called_once()
+        plain = QWidget()
+        d._stack.addWidget(plain)
+        d._stack.setCurrentWidget(plain)
+        d._update_buttons()
+        self.assertFalse(d._nextBtn.isEnabled())
+        d.nextClicked()
+
+    def test_the_tweaks_of_a_finished_script_and_a_missing_script_extender(self):
+        script = 'SelectSubPackage "00 Core"\nEditINI("Game.ini", "Display", "iSize", 5)\nReturn\n'
+        rig = Rig(script, SUBS)
+        self.assertEqual(sorted(rig.dialog.tweaks()), ["Game.ini"])
+
+        class NoExtender(Organizer):
+            def gameFeatures(self):
+                return mock.Mock(gameFeature=lambda kind: None)
+
+        script = 'RequireVersions "2.0.0", "1.5", "", ""\nSelectSubPackage "00 Core"\nReturn\n'
+        rig = Rig(script, SUBS, organizer=NoExtender("1.0.0"))
+        self.assertIn("Script extender", rig.page().summary())
+
+
 if __name__ == "__main__":
     unittest.main()
