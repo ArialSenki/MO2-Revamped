@@ -76,7 +76,7 @@ class DarkestDungeonSaveGame(BasicGameSaveGame):
             return magic == b"\x01\xb1\x00\x00"
 
     def loadJSONSaveFile(self, dataPath: Path):
-        text = dataPath.read_text()
+        text = dataPath.read_text(encoding="utf-8")  # MO2 Revamped: not the code page
         content = json.loads(text)
         data = content["data"]
         self.name = str(data["estatename"])
@@ -208,6 +208,10 @@ class DarkestDungeonGame(BasicGame):
             return None
 
         userData = steamPath.joinpath("userdata")
+        # MO2 Revamped: no userdata folder (Steam never signed in) is no cloud
+        # save, not a FileNotFoundError out of savesDirectory()
+        if not userData.is_dir():
+            return None
         for child in userData.iterdir():
             name = child.name
             try:
@@ -242,4 +246,12 @@ class DarkestDungeonGame(BasicGame):
                 continue
             profiles.append(path)
 
-        return [DarkestDungeonSaveGame(path) for path in profiles]
+        saves: list[mobase.ISaveGame] = []
+        for path in profiles:
+            # MO2 Revamped: a profile without a readable persist.game.json is
+            # left out; it used to empty the whole list
+            try:
+                saves.append(DarkestDungeonSaveGame(path))
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                continue
+        return saves
