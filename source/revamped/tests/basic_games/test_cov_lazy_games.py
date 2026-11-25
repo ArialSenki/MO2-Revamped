@@ -135,6 +135,12 @@ class LazyGamesTest(StoreLists):
     def stub(self, **extra):
         return lazy_games.make_stub_class(".games._cov_fake_game", stub_entry(**extra))()
 
+    def test_real_game_is_made_once(self) -> None:
+        stub = self.stub()
+        first = stub._real()
+        self.assertIs(stub._real(), first)
+        self.assertEqual(len(DetectingGame.made), 1)
+
     def test_instance_game(self) -> None:
         app = QCoreApplication.instance()
         try:
