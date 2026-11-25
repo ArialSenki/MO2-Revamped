@@ -961,6 +961,86 @@ TEST_F(DirListingTest, ManySourceFolders)
   }
 }
 
+// one query in the given class; appends the names it returned and gives its status
+static NTSTATUS queryNames(HANDLE h, std::vector<BYTE>& buffer,
+                           FILE_INFORMATION_CLASS informationClass, bool single,
+                           std::vector<std::wstring>& out)
+{
+  size_t lengthOffset, nameOffset;
+  switch (informationClass) {
+  case FileNamesInformation:
+    lengthOffset = offsetof(FILE_NAMES_INFORMATION, FileNameLength);
+    nameOffset   = offsetof(FILE_NAMES_INFORMATION, FileName);
+    break;
+  case FileBothDirectoryInformation:
+    lengthOffset = offsetof(FILE_BOTH_DIR_INFORMATION, FileNameLength);
+    nameOffset   = offsetof(FILE_BOTH_DIR_INFORMATION, FileName);
+    break;
+  default:
+    lengthOffset = offsetof(FILE_FULL_DIR_INFORMATION, FileNameLength);
+    nameOffset   = offsetof(FILE_FULL_DIR_INFORMATION, FileName);
+    break;
+  }
+  IO_STATUS_BLOCK status{};
+  const NTSTATUS res = usvfs::hook_NtQueryDirectoryFile(
+      h, nullptr, nullptr, nullptr, &status, buffer.data(),
+      static_cast<ULONG>(buffer.size()), informationClass, single, nullptr, FALSE);
+  if (res != STATUS_SUCCESS) {
+    return res;
+  }
+  size_t offset = 0;
+  for (;;) {
+    ULONG next, length;
+    std::memcpy(&next, buffer.data() + offset, sizeof(next));
+    std::memcpy(&length, buffer.data() + offset + lengthOffset, sizeof(length));
+    EXPECT_LE(offset + nameOffset + length, status.Information);
+    std::wstring name(length / sizeof(wchar_t), L'\0');
+    std::memcpy(name.data(), buffer.data() + offset + nameOffset, length);
+    out.push_back(name);
+    if (next == 0) {
+      break;
+    }
+    offset += next;
+  }
+  return res;
+}
+
+TEST_F(DirListingTest, InformationClassChangesBetweenQueries)
+{
+  std::vector<std::wstring> want;
+  for (const auto& e : m_expected) {
+    want.push_back(e.name);
+  }
+  std::sort(want.begin(), want.end());
+  const FILE_INFORMATION_CLASS classes[] = {
+      FileFullDirectoryInformation, FileNamesInformation, FileBothDirectoryInformation};
+  for (size_t bufferSize : {size_t{200}, size_t{1024}, size_t{4096}}) {
+    for (bool single : {false, true}) {
+      HANDLE h = openDisk();
+      ASSERT_NE(INVALID_HANDLE_VALUE, h);
+      std::vector<BYTE> buffer(bufferSize);
+      std::vector<std::wstring> got;
+      size_t i = 0;
+      for (int guard = 0; guard < 1000; ++guard, ++i) {
+        const NTSTATUS res = queryNames(h, buffer, classes[i % 3], single, got);
+        if (res == STATUS_BUFFER_OVERFLOW) {
+          // a record larger than this buffer: take it with a larger one
+          std::vector<BYTE> large(4096);
+          ASSERT_EQ(STATUS_SUCCESS, queryNames(h, large, classes[i % 3], true, got));
+          continue;
+        }
+        if (res != STATUS_SUCCESS) {
+          EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+          break;
+        }
+      }
+      std::sort(got.begin(), got.end());
+      EXPECT_EQ(want, got) << bufferSize << " single " << single;
+      usvfs::hook_NtClose(h);
+    }
+  }
+}
+
 int main(int argc, char** argv)
 {
   using namespace test;

@@ -525,6 +525,12 @@ private:
   std::vector<BYTE> m_staging;  // a read of disk entries
   std::vector<BYTE> m_pending;  // disk records read but not given out yet
   ULONG m_pendingLength = 0;
+  // the class m_pending was read with: a query of another class cannot use them
+  FILE_INFORMATION_CLASS m_pendingClass{};
+  // disk records given out or hidden since the scan began
+  size_t m_regularConsumed = 0;
+  // disk records a scan begun again passes over, given out before it began again
+  size_t m_regularSkip = 0;
   std::vector<BYTE> m_scratch;
   std::wstring m_key;
 };
@@ -538,6 +544,11 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
     RecordView record;
     ULONG offset = 0;
     while (walker.next(record)) {
+      if (m_regularSkip > 0) {
+        --m_regularSkip;
+        offset += record.next;
+        continue;
+      }
       foldName(record.name, m_key);
       const bool hidden = record.name != L"." && record.name != L".." &&
                           shadowed.contains(m_key);
@@ -547,13 +558,24 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
           // keep this record, whole even if part of it went out, and the ones after it
           m_pending.assign(data + offset, data + length);
           m_pendingLength = length - offset;
+          m_pendingClass  = layout.informationClass;
           return false;
         }
       }
+      ++m_regularConsumed;
       offset += record.next;
     }
     return true;
   };
+
+  if (!m_pending.empty() && m_pendingClass != layout.informationClass) {
+    // kept from a query of another class, in a layout this one cannot read: drop them
+    // and read the disk entries again from the first one not given out
+    m_pending.clear();
+    m_pendingLength = 0;
+    restartRegular  = true;
+    m_regularSkip   = m_regularConsumed;
+  }
 
   if (!m_pending.empty()) {
     std::vector<BYTE> pending;
@@ -567,23 +589,27 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
 
   const HANDLE source =
       regularHandle != INVALID_HANDLE_VALUE ? regularHandle : query.handle;
-  m_staging.resize(query.length);
   while (out.empty()) {
     IO_STATUS_BLOCK status{};
     const BOOLEAN restart = restartRegular ? TRUE : FALSE;
     restartRegular        = false;
+    // while passing over records given out before, read many at a time; what does not
+    // fit the caller's buffer once they are passed is kept as usual
+    const bool skipping = m_regularSkip > 0;
+    const ULONG readSize =
+        skipping ? std::max(query.length, FOLDER_READ_SIZE) : query.length;
+    const ULONG single = skipping ? 0 : (query.flags & SL_RETURN_SINGLE_ENTRY);
+    m_staging.resize(readSize);
     NTSTATUS res;
     if (query.ex) {
       res = ::NtQueryDirectoryFileEx(
-          source, nullptr, nullptr, nullptr, &status, m_staging.data(), query.length,
-          query.informationClass,
-          (query.flags & SL_RETURN_SINGLE_ENTRY) | (restart ? SL_RESTART_SCAN : 0),
+          source, nullptr, nullptr, nullptr, &status, m_staging.data(), readSize,
+          query.informationClass, single | (restart ? SL_RESTART_SCAN : 0),
           nativePattern ? static_cast<PUNICODE_STRING>(*nativePattern) : nullptr);
     } else {
       res = ::NtQueryDirectoryFile(source, nullptr, nullptr, nullptr, &status,
-                                   m_staging.data(), query.length,
-                                   query.informationClass,
-                                   (query.flags & SL_RETURN_SINGLE_ENTRY) != 0,
+                                   m_staging.data(), readSize, query.informationClass,
+                                   single != 0,
                                    nativePattern
                                        ? static_cast<PUNICODE_STRING>(*nativePattern)
                                        : nullptr,
@@ -592,9 +618,11 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
     if (res == STATUS_BUFFER_OVERFLOW) {
       // the first record does not fit the caller's buffer: give its start, as ntdll
       // does, and the filesystem gives it again on the next query
-      std::memcpy(query.buffer, m_staging.data(), status.Information);
+      const ULONG given =
+          static_cast<ULONG>(std::min<ULONG_PTR>(status.Information, query.length));
+      std::memcpy(query.buffer, m_staging.data(), given);
       query.statusBlock->Status      = res;
-      query.statusBlock->Information = status.Information;
+      query.statusBlock->Information = given;
       return STATUS_BUFFER_OVERFLOW;
     }
     if (res != STATUS_SUCCESS || status.Information == 0) {
