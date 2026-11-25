@@ -7,7 +7,8 @@ from enum import Enum
 from pathlib import Path
 
 import mobase
-from PyQt6.QtCore import QDir, qWarning
+from PyQt6.QtCore import QDir
+from PyQt6.QtCore import qWarning as _qWarning
 
 from ..basic_features import BasicModDataChecker, GlobPatterns
 from ..basic_features.basic_save_game_info import (
@@ -18,8 +19,15 @@ from ..basic_features.utils import is_directory
 from ..basic_game import BasicGame
 
 
+def qWarning(message: str) -> None:
+    # MO2 Revamped: qWarning() only takes ASCII; a mod or a game folder with an
+    # accent in its name made mappings() raise UnicodeEncodeError
+    _qWarning(message.encode("ascii", "backslashreplace").decode("ascii"))
+
+
 class SubnauticaModDataChecker(BasicModDataChecker):
     use_qmods: bool = False
+    _in_parent_check: bool = False
 
     def __init__(self, patterns: GlobPatterns | None = None, use_qmods: bool = False):
         super().__init__(
@@ -60,8 +68,18 @@ class SubnauticaModDataChecker(BasicModDataChecker):
         # MO2 Revamped: from MO2 785be77
         # fix: single root folders get traversed by Simple Installer
         parent = filetree.parent()
-        if parent is not None and self.dataLooksValid(parent) is self.FIXABLE:
-            return self.FIXABLE
+        # MO2 Revamped: the parent's check unfolds BepInExPack_Subnautica by
+        # calling this again on the folder, whose parent is the tree being
+        # checked: endless recursion (RecursionError) for any mod with that
+        # folder. While the parent is checked, the calls inside skip this step.
+        if parent is not None and not self._in_parent_check:
+            self._in_parent_check = True
+            try:
+                parent_status = self.dataLooksValid(parent)
+            finally:
+                self._in_parent_check = False
+            if parent_status is self.FIXABLE:
+                return self.FIXABLE
         check_return = super().dataLooksValid(filetree)
         # A single unknown folder with a dll file in is to be moved to BepInEx/plugins/
         if (
