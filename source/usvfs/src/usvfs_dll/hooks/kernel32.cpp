@@ -1,5 +1,4 @@
 #include "kernel32.h"
-#include "sharedids.h"
 
 #include "../hookcallcontext.h"
 #include "../hookcontext.h"
@@ -1509,11 +1508,8 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
     }
   }
 
-  if (res != INVALID_HANDLE_VALUE) {
-    // store the original search path for use during iteration
-    WRITE_CONTEXT()->customData<SearchHandleMap>(SearchHandles)[res] = lpFileName;
-  }
-
+  // nothing is kept for the handle: a find handle is not the directory handle that
+  // NtQueryDirectoryFile gets, and closing it never reaches NtClose with its value
   LOG_CALL()
       .PARAM(lpFileName)
       .PARAM(originalPath.c_str())
