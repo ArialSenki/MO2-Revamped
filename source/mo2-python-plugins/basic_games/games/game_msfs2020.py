@@ -30,7 +30,7 @@ class MSFS2020Game(BasicGame):
         # MO2 Revamped: a missing UserCfg.opt means the default folder, and the
         # path is the quoted group, not the whole "InstalledPackagesPath = ..." text
         try:
-            with open(UserCfgPath, newline="", errors="replace") as f:
+            with open(UserCfgPath, newline="", encoding="utf-8", errors="replace") as f:
                 for line in f:
                     match = InstalledPackagesPathPattern.search(line)
                     if match:
