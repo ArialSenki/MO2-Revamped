@@ -306,6 +306,7 @@ mo2_add_filter(NAME src/modinfo/dialog/widgets GROUPS
 mo2_add_filter(NAME src/modlist GROUPS
 	modlist
 	modlistdropinfo
+	modrules
 	modlistsortproxy
 	modlistbypriorityproxy
 )
@@ -323,6 +324,7 @@ mo2_add_filter(NAME src/modlist/view GROUPS
 
 mo2_add_filter(NAME src/plugins GROUPS
 	pluginlist
+	pluginorder
 	pluginlistsortproxy
 	pluginlistview
 	pluginlistcontextmenu

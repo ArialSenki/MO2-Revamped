@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "profile.h"
+#include "modrules.h"
 
 #include "filesystemutilities.h"
 #include "game_features.h"
@@ -927,29 +928,17 @@ bool Profile::setModPriority(unsigned int index, int& newPriority)
     return false;
   }
 
-  newPriority = std::clamp(newPriority, 0, static_cast<int>(m_NumRegularMods) - 1);
-
-  int oldPriority  = m_ModStatus.at(index).m_Priority;
-  int lastPriority = INT_MIN;
-
-  if (newPriority == oldPriority) {
+  // MO2 Revamped: the rules are in modrules.cpp
+  const auto changes = ModRules::planMove(m_ModIndexByPriority,
+                                          m_ModStatus.at(index).m_Priority, newPriority,
+                                          static_cast<int>(m_NumRegularMods), index);
+  if (changes.empty()) {
     // nothing to do
     return false;
   }
-
-  for (const auto& [priority, index] : m_ModIndexByPriority) {
-    if (newPriority < oldPriority && priority >= newPriority &&
-        priority < oldPriority) {
-      m_ModStatus.at(index).m_Priority += 1;
-    } else if (newPriority > oldPriority && priority <= newPriority &&
-               priority > oldPriority) {
-      m_ModStatus.at(index).m_Priority -= 1;
-    }
-    lastPriority = std::max(lastPriority, priority);
+  for (const auto& change : changes) {
+    m_ModStatus.at(change.index).m_Priority = change.priority;
   }
-
-  newPriority                      = std::min(newPriority, lastPriority);
-  m_ModStatus.at(index).m_Priority = std::min(newPriority, lastPriority);
 
   updateIndices();
   m_ModListWriter.write();
