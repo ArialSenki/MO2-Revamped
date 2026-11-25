@@ -11,7 +11,7 @@ from typing import Iterable
 
 import mobase
 
-from .layout import ARCHIVE_SUFFIXES, TWEAK_SUFFIXES, contains_suffix
+from .layout import TWEAK_SUFFIXES, contains_suffix
 
 
 @dataclass(frozen=True)

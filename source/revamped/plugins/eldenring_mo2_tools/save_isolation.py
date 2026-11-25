@@ -19,11 +19,10 @@ import traceback
 import uuid
 
 import mobase
-from PyQt6.QtCore import Q_RETURN_ARG, QCoreApplication, QEvent, QMetaObject, QObject, QRectF, QSettings, QSize, QTimer, QUrl, Qt, qInfo
+from PyQt6.QtCore import Q_RETURN_ARG, QCoreApplication, QMetaObject, QRectF, QSettings, QSize, QTimer, QUrl, Qt, qInfo
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QComboBox,
     QCheckBox,
     QDialog,
@@ -31,7 +30,6 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFrame,
     QGroupBox,
-    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -42,7 +40,6 @@ from PyQt6.QtWidgets import (
     QMenu,
     QCommandLinkButton,
     QPushButton,
-    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
