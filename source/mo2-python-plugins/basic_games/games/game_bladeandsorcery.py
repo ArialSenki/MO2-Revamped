@@ -93,6 +93,12 @@ class BaSGame(BasicGame):
 
     def listSaves(self, folder: QDir) -> list[mobase.ISaveGame]:
         ext = self._mappings.savegameExtension.get()
-        return [
-            BaSSaveGame(path) for path in Path(folder.absolutePath()).glob(f"*.{ext}")
-        ]
+        saves: list[mobase.ISaveGame] = []
+        for path in Path(folder.absolutePath()).glob(f"*.{ext}"):
+            # MO2 Revamped: a save that can't be read (cut short, other game
+            # version) is left out; it used to empty the whole list
+            try:
+                saves.append(BaSSaveGame(path))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+        return saves
