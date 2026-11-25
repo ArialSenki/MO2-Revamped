@@ -4,6 +4,9 @@
 //   usvfs_bench run  <root> <repeat> <logLevel:debug|info|warning|error> <out.json>
 //   usvfs_bench child <root> <repeat> <out.json>       (started hooked by "run")
 //
+// USVFS_BENCH_BATCH=1 links the whole list with one usvfsVirtualLinkDirectoriesStatic()
+// call instead of one usvfsVirtualLinkDirectoryStatic() per mod.
+//
 // "gen" writes <root>\game\Data with some real files and <root>\mods\mNNNN, each mod
 // with files spread over directories that many mods share, and a part of the names
 // overriding those of lower mods, as a real list does. "run" links the mods into
@@ -343,11 +346,24 @@ int run(const sfs::path& root, int repeat, const std::string& level,
   if (GetEnvironmentVariableA("USVFS_BENCH_NO_RESERVE", nullptr, 0) == 0) {
     usvfsReserveVirtualMappings(mods.size() + 1);
   }
-  for (const auto& m : mods) {
-    usvfsVirtualLinkDirectoryStatic(m.c_str(), data.c_str(), LINKFLAG_RECURSIVE);
+  const sfs::path overwrite = root / L"overwrite";
+  if (GetEnvironmentVariableA("USVFS_BENCH_BATCH", nullptr, 0) != 0) {
+    // the whole list in one call, as MO2 does since the batch link
+    std::vector<usvfsDirectoryLink> links;
+    for (const auto& m : mods) {
+      links.push_back({m.c_str(), data.c_str(), LINKFLAG_RECURSIVE});
+    }
+    links.push_back(
+        {overwrite.c_str(), data.c_str(), LINKFLAG_CREATETARGET | LINKFLAG_RECURSIVE});
+    usvfsVirtualLinkDirectoriesStatic(links.data(), links.size(), nullptr, nullptr,
+                                      nullptr);
+  } else {
+    for (const auto& m : mods) {
+      usvfsVirtualLinkDirectoryStatic(m.c_str(), data.c_str(), LINKFLAG_RECURSIVE);
+    }
+    usvfsVirtualLinkDirectoryStatic(overwrite.c_str(), data.c_str(),
+                                    LINKFLAG_CREATETARGET | LINKFLAG_RECURSIVE);
   }
-  usvfsVirtualLinkDirectoryStatic((root / L"overwrite").c_str(), data.c_str(),
-                                  LINKFLAG_CREATETARGET | LINKFLAG_RECURSIVE);
   const double linkMs    = nowMs() - t0;
 #if defined(_M_X64)
   if (linkSampler) {

@@ -94,6 +94,40 @@ extern "C"
                                                         unsigned int flags);
 
   /**
+   * one directory link of usvfsVirtualLinkDirectoriesStatic(), with the arguments of
+   * usvfsVirtualLinkDirectoryStatic()
+   */
+  struct usvfsDirectoryLink
+  {
+    LPCWSTR source;
+    LPCWSTR destination;
+    unsigned int flags;
+  };
+
+  /**
+   * called by usvfsVirtualLinkDirectoriesStatic() on the calling thread after each
+   * link with the number of links made so far; returning FALSE stops the batch
+   */
+  typedef BOOL(WINAPI* usvfsLinkProgressCallback)(size_t linked, void* userData);
+
+  /**
+   * links `count` directories as that many calls of usvfsVirtualLinkDirectoryStatic()
+   * in the same order would, with the same tree and the same results, but the folders
+   * of the next links are listed on a few threads while the current one goes into the
+   * tree, which helps long lists of small mods
+   *
+   * @param results if not null, gets what usvfsVirtualLinkDirectoryStatic() would have
+   *   returned for each link, FALSE for the links not made after a stop
+   * @param progress if not null, called after each link; FALSE stops the batch
+   * @return FALSE with ERROR_CANCELLED if `progress` stopped it, FALSE with
+   *   ERROR_INVALID_PARAMETER for null arrays, TRUE once every link was made (each
+   *   link's own result is in `results`)
+   */
+  DLLEXPORT BOOL WINAPI usvfsVirtualLinkDirectoriesStatic(
+      const usvfsDirectoryLink* links, size_t count, BOOL* results,
+      usvfsLinkProgressCallback progress, void* userData);
+
+  /**
    * connect to a virtual filesystem as a controller, without hooking the calling
    * process. Please note that you can only be connected to one vfs, so this will
    * silently disconnect from a previous vfs.

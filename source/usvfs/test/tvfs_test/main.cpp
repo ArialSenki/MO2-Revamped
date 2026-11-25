@@ -680,6 +680,273 @@ TEST_F(USVFSTestAuto, RecursiveLinkOfNestedFolders)
 }
 
 // ---------------------------------------------------------------------------------
+// batch links (usvfsVirtualLinkDirectoriesStatic)
+
+namespace
+{
+namespace sfs = std::filesystem;
+
+struct TestLink
+{
+  std::wstring source;
+  std::wstring destination;
+  unsigned int flags;
+};
+
+// every node below `node` as "path|flags|target", in the tree's order, so two trees
+// compare equal only with the same names (in the same case), flags and targets
+void walkTree(const usvfs::RedirectionTree& node, const std::string& path,
+              std::vector<std::string>& out)
+{
+  unsigned int flags = 0;
+  for (unsigned int bit = 0; bit < 8; ++bit) {
+    if (node.hasFlag(static_cast<usvfs::shared::TreeFlags>(1u << bit))) {
+      flags |= 1u << bit;
+    }
+  }
+  out.push_back(path + "|" + std::to_string(flags) + "|" +
+                node.data().linkTarget.c_str());
+  for (auto it = node.filesBegin(); it != node.filesEnd(); ++it) {
+    walkTree(*it->second, path + "\\" + it->second->name(), out);
+  }
+}
+
+std::vector<std::string> treeLines(const std::string& shmName)
+{
+  // attaches to the tree the dll holds, and detaches again
+  usvfs::RedirectionTreeContainer tree(shmName);
+  std::vector<std::string> lines;
+  walkTree(*tree.get(), "", lines);
+  return lines;
+}
+
+struct LinkOutcome
+{
+  std::vector<BOOL> results;
+  std::vector<std::string> tree;
+  std::vector<std::string> inverse;
+};
+
+LinkOutcome outcome(std::vector<BOOL> results)
+{
+  char name[260]{};
+  usvfsGetCurrentVFSName(name, sizeof(name));
+  // the inverse tree only gets a few names here and never grows past its first block
+  return {std::move(results), treeLines(name), treeLines("inv_usvfs_test_1")};
+}
+
+LinkOutcome linkOneByOne(const std::vector<TestLink>& links, size_t count)
+{
+  usvfsClearVirtualMappings();
+  std::vector<BOOL> results;
+  for (size_t i = 0; i < count; ++i) {
+    results.push_back(usvfsVirtualLinkDirectoryStatic(
+        links[i].source.c_str(), links[i].destination.c_str(), links[i].flags));
+  }
+  return outcome(std::move(results));
+}
+
+struct ProgressLog
+{
+  std::vector<size_t> calls;
+  size_t stopAt = 0;  // 0: never
+};
+
+BOOL WINAPI recordProgress(size_t linked, void* userData)
+{
+  auto* log = static_cast<ProgressLog*>(userData);
+  log->calls.push_back(linked);
+  return (log->stopAt != 0 && linked == log->stopAt) ? FALSE : TRUE;
+}
+
+std::vector<usvfsDirectoryLink> batchOf(const std::vector<TestLink>& links)
+{
+  std::vector<usvfsDirectoryLink> batch;
+  for (const auto& l : links) {
+    batch.push_back({l.source.c_str(), l.destination.c_str(), l.flags});
+  }
+  return batch;
+}
+
+void writeTestFile(const sfs::path& p, const std::string& content)
+{
+  sfs::create_directories(p.parent_path());
+  std::ofstream(p, std::ios::binary) << content;
+}
+
+// 150 mods (past the 64 links listed ahead) of a few files in shared folders, names
+// overriding the mod below in another case, folders spelled in another case, skipped
+// folders and suffixes, executables for the inverse tree, empty folders; and links with
+// every flag: FAILIFEXISTS failing and not, non-recursive, FAILIFSKIPPED failing, two
+// create targets, a missing source, a destination whose parent doesn't exist
+std::vector<TestLink> makeBatchTestMods(const sfs::path& root)
+{
+  sfs::remove_all(root);
+  const sfs::path data = root / L"data";
+  writeTestFile(data / L"real.txt", "real");
+  writeTestFile(data / L"Meshes" / L"vanilla.nif", "vanilla");
+  writeTestFile(root / L"overwrite" / L"SKSE" / L"overwritten.ini", "ini");
+
+  static const wchar_t* dirs[] = {L"meshes\\a", L"Meshes\\B", L"textures",
+                                  L"scripts\\source", L"sound\\fx\\deep"};
+  const auto name = [](int mod, int file) {
+    return L"m" + std::to_wstring(mod) + L"_f" + std::to_wstring(file) + L".nif";
+  };
+
+  std::vector<TestLink> links;
+  for (int m = 0; m < 150; ++m) {
+    wchar_t modName[16];
+    swprintf_s(modName, L"mod%03d", m);
+    const sfs::path mod = root / L"mods" / modName;
+
+    for (int f = 0; f < 2 + (m % 7); ++f) {
+      std::wstring file = name(m, f);
+      if (f % 3 == 0 && m > 0) {
+        // the same name as the mod below, in upper case every other time
+        file = name(m - 1, f);
+        if (f % 2 == 0) {
+          for (auto& c : file) {
+            c = static_cast<wchar_t>(towupper(c));
+          }
+        }
+      }
+      writeTestFile(mod / dirs[(m + f) % 5] / file, "mod" + std::to_string(m));
+    }
+    if (m % 5 == 0) {
+      writeTestFile(mod / L"skipme" / L"hidden.esp", "x");
+    }
+    if (m % 4 == 0) {
+      writeTestFile(mod / L"textures" / L"junk.tmp", "x");
+    }
+    if (m % 6 == 0) {
+      writeTestFile(mod / L"SKSE" / L"Plugins" / (L"p" + std::to_wstring(m) + L".dll"),
+                    "dll");
+    }
+    if (m % 9 == 0) {
+      writeTestFile(mod / L"tool.exe", "exe");
+    }
+    if (m % 8 == 3) {
+      sfs::create_directories(mod / L"empty" / L"Empty2");
+    }
+
+    unsigned int flags = LINKFLAG_RECURSIVE;
+    std::wstring destination = data.wstring();
+    if (m == 5 || m == 60) {
+      flags |= LINKFLAG_FAILIFEXISTS;  // data exists: fails
+    } else if (m == 7 || m == 8) {
+      flags |= LINKFLAG_FAILIFEXISTS;  // not on disk: both succeed, 8 wins
+      destination = (data / L"virtualonly").wstring();
+    } else if (m == 11 || m == 99) {
+      flags       = 0;  // not recursive
+      destination = (data / L"flat").wstring();
+    } else if (m == 15 || m == 70) {
+      flags |= LINKFLAG_FAILIFSKIPPED;  // has skipme: fails
+    } else if (m == 17) {
+      flags |= LINKFLAG_CREATETARGET;
+    }
+    links.push_back({mod.wstring(), destination, flags});
+  }
+
+  links.push_back(
+      {(root / L"mods" / L"missing").wstring(), data.wstring(), LINKFLAG_RECURSIVE});
+  links.push_back({(root / L"mods" / L"mod003").wstring(),
+                   (root / L"nowhere" / L"deeper" / L"data").wstring(),
+                   LINKFLAG_RECURSIVE});
+  links.push_back({(root / L"overwrite").wstring(), data.wstring(),
+                   LINKFLAG_RECURSIVE | LINKFLAG_CREATETARGET});
+  return links;
+}
+
+}  // namespace
+
+// the batch link makes the same tree, inverse tree and results as the same links made
+// one by one, reports progress after each link, and a stop leaves the tree of the links
+// made so far
+TEST_F(USVFSTestAuto, BatchLinkMatchesSequentialLinks)
+{
+  wchar_t temp[MAX_PATH];
+  GetTempPathW(MAX_PATH, temp);
+  const sfs::path root = sfs::path(temp) / L"usvfs_batch_link_test";
+  const auto links     = makeBatchTestMods(root);
+  const auto batch     = batchOf(links);
+
+  usvfsAddSkipDirectory(L"skipme");
+  usvfsAddSkipFileSuffix(L".tmp");
+
+  const LinkOutcome sequential = linkOneByOne(links, links.size());
+
+  // the setup gives what the test is about
+  EXPECT_EQ(FALSE, sequential.results[5]);
+  EXPECT_EQ(TRUE, sequential.results[7]);
+  EXPECT_EQ(TRUE, sequential.results[8]);
+  EXPECT_EQ(FALSE, sequential.results[15]);
+  EXPECT_EQ(FALSE, sequential.results[links.size() - 2]);
+  EXPECT_GT(sequential.tree.size(), 400u);
+  EXPECT_GT(sequential.inverse.size(), 30u);
+
+  usvfsClearVirtualMappings();
+  std::vector<BOOL> results(links.size(), 2);
+  ProgressLog progress;
+  ASSERT_EQ(TRUE, usvfsVirtualLinkDirectoriesStatic(batch.data(), batch.size(),
+                                                    results.data(), &recordProgress,
+                                                    &progress));
+  const LinkOutcome batched = outcome(results);
+
+  EXPECT_EQ(sequential.results, batched.results);
+  EXPECT_EQ(sequential.tree, batched.tree);
+  EXPECT_EQ(sequential.inverse, batched.inverse);
+  ASSERT_EQ(links.size(), progress.calls.size());
+  for (size_t i = 0; i < progress.calls.size(); ++i) {
+    EXPECT_EQ(i + 1, progress.calls[i]);
+  }
+
+  // stopped after 40 links: the tree of the first 40, no further results
+  const LinkOutcome first40 = linkOneByOne(links, 40);
+  usvfsClearVirtualMappings();
+  std::fill(results.begin(), results.end(), 2);
+  ProgressLog stopping;
+  stopping.stopAt = 40;
+  EXPECT_EQ(FALSE, usvfsVirtualLinkDirectoriesStatic(batch.data(), batch.size(),
+                                                     results.data(), &recordProgress,
+                                                     &stopping));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_CANCELLED), GetLastError());
+  EXPECT_EQ(40u, stopping.calls.size());
+  const LinkOutcome stopped = outcome({results.begin(), results.begin() + 40});
+  EXPECT_EQ(first40.results, stopped.results);
+  EXPECT_EQ(first40.tree, stopped.tree);
+  EXPECT_EQ(first40.inverse, stopped.inverse);
+  for (size_t i = 40; i < results.size(); ++i) {
+    EXPECT_EQ(FALSE, results[i]) << i;
+  }
+
+  // no progress callback and no results, a batch of one, an empty batch
+  usvfsClearVirtualMappings();
+  EXPECT_EQ(TRUE, usvfsVirtualLinkDirectoriesStatic(batch.data(), batch.size(), nullptr,
+                                                    nullptr, nullptr));
+  EXPECT_EQ(sequential.tree, outcome({}).tree);
+
+  const LinkOutcome one = linkOneByOne(links, 1);
+  usvfsClearVirtualMappings();
+  BOOL oneResult = FALSE;
+  EXPECT_EQ(TRUE, usvfsVirtualLinkDirectoriesStatic(batch.data(), 1, &oneResult,
+                                                    nullptr, nullptr));
+  EXPECT_EQ(one.results[0], oneResult);
+  EXPECT_EQ(one.tree, outcome({}).tree);
+
+  EXPECT_EQ(TRUE, usvfsVirtualLinkDirectoriesStatic(nullptr, 0, nullptr, nullptr,
+                                                    nullptr));
+  EXPECT_EQ(FALSE, usvfsVirtualLinkDirectoriesStatic(nullptr, 3, nullptr, nullptr,
+                                                     nullptr));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_INVALID_PARAMETER), GetLastError());
+
+  usvfsClearSkipDirectories();
+  usvfsClearSkipFileSuffixes();
+  usvfsClearVirtualMappings();
+  std::error_code ec;
+  sfs::remove_all(root, ec);
+}
+
+// ---------------------------------------------------------------------------------
 // directory listings of mapped folders (hooks/dirlisting.cpp)
 
 namespace

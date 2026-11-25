@@ -37,6 +37,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <qstandardpaths.h>
 #include <sstream>
 #include <thread>
+#include <vector>
 #include <usvfs.h>
 
 // The name of usvfs's shared memory. Upstream uses one fixed name for every
@@ -264,29 +265,71 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
         return map.isDirectory;
       })));
 
-  // MO2 Revamped: the links are made on a worker thread, one after the other as
+  // MO2 Revamped: the links are made on a worker thread, in the list's order as
   // before. usvfs reads every file of each folder it links, which takes
   // seconds for one big mod on a large list (Nolvus: ~25 s for 3600 mods), and
   // the window stayed frozen in between; now it keeps painting and Cancel
   // answers at once
+  //
+  // MO2 Revamped: each run of directory mappings goes to usvfs in one batch call,
+  // which lists the folders of the next mods while the current one goes into the
+  // tree; the tree and the priorities are the same as linking one by one. File
+  // mappings are linked between the batches, in the list's order
   std::thread worker([&] {
-    for (const auto& map : mapping) {
-      if (cancel) {
-        break;
-      }
+    std::vector<std::wstring> sources;
+    std::vector<std::wstring> destinations;
+    std::vector<usvfsDirectoryLink> links;
 
-      const std::wstring source      = map.source.toStdWString();
-      const std::wstring destination = map.destination.toStdWString();
-      if (map.isDirectory) {
-        usvfsVirtualLinkDirectoryStatic(
-            source.c_str(), destination.c_str(),
-            (map.createTarget ? LINKFLAG_CREATETARGET : 0) | LINKFLAG_RECURSIVE);
-        ++dirs;
-      } else {
+    // usvfs calls this after each link of a batch, on this thread; returning
+    // FALSE on Cancel stops the batch there, as the old loop stopped
+    struct Progress
+    {
+      std::atomic<int>* value;
+      std::atomic<int>* dirs;
+      std::atomic<bool>* cancel;
+    } progressData{&value, &dirs, &cancel};
+    const usvfsLinkProgressCallback onDirectoryLinked = [](size_t, void* data) -> BOOL {
+      auto& p = *static_cast<Progress*>(data);
+      ++*p.dirs;
+      ++*p.value;
+      return *p.cancel ? FALSE : TRUE;
+    };
+
+    for (auto it = mapping.begin(); it != mapping.end() && !cancel;) {
+      if (!it->isDirectory) {
+        const std::wstring source      = it->source.toStdWString();
+        const std::wstring destination = it->destination.toStdWString();
         usvfsVirtualLinkFile(source.c_str(), destination.c_str(), 0);
         ++files;
+        ++value;
+        ++it;
+        continue;
       }
-      ++value;
+
+      // the run of directory mappings starting here; the strings are all made
+      // before any pointer to them is taken
+      auto end = it;
+      while (end != mapping.end() && end->isDirectory) {
+        ++end;
+      }
+
+      sources.clear();
+      destinations.clear();
+      links.clear();
+      for (auto m = it; m != end; ++m) {
+        sources.push_back(m->source.toStdWString());
+        destinations.push_back(m->destination.toStdWString());
+      }
+      size_t i = 0;
+      for (auto m = it; m != end; ++m, ++i) {
+        links.push_back({sources[i].c_str(), destinations[i].c_str(),
+                         (m->createTarget ? LINKFLAG_CREATETARGET : 0u) |
+                             LINKFLAG_RECURSIVE});
+      }
+
+      usvfsVirtualLinkDirectoriesStatic(links.data(), links.size(), nullptr,
+                                        onDirectoryLinked, &progressData);
+      it = end;
     }
     finished = true;
   });
