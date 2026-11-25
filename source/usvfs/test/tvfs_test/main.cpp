@@ -1041,6 +1041,43 @@ TEST_F(DirListingTest, InformationClassChangesBetweenQueries)
   }
 }
 
+TEST_F(DirListingTest, OwnDiskHandleLetsTheFolderBeRenamed)
+{
+  // opened for a search, as FindFirstFileEx opens: the disk entries are read through
+  // a handle of the listing's own. The caller's handle has no data access, so that only
+  // the listing's handle can conflict with the opens below.
+  const sfs::path moved = m_root / L"moved";
+  auto openForSearch = [&] {
+    return hooked_NtOpenFile(m_disk.c_str(), FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_FOR_BACKUP_INTENT);
+  };
+  HANDLE h = openForSearch();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  std::vector<BYTE> buffer(256);
+  std::vector<ListedEntry> partial;
+  ASSERT_EQ(STATUS_SUCCESS, queryOnce(h, buffer, false, false, nullptr, false, partial));
+  // while the disk entries are read, the folder can be renamed and renamed back
+  EXPECT_TRUE(::MoveFileW(m_disk.c_str(), moved.c_str())) << ::GetLastError();
+  EXPECT_TRUE(::MoveFileW(moved.c_str(), m_disk.c_str())) << ::GetLastError();
+  usvfs::hook_NtClose(h);
+
+  h = openForSearch();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  EXPECT_TRUE(sameListing(m_expected, listAll(h, 4096, false)));
+  // once the disk entries are done, their handle is closed: nothing else reads the
+  // folder, and it can be opened for reading without sharing
+  HANDLE exclusive =
+      ::CreateFileW(m_disk.c_str(), FILE_LIST_DIRECTORY, 0, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  EXPECT_NE(INVALID_HANDLE_VALUE, exclusive) << ::GetLastError();
+  if (exclusive != INVALID_HANDLE_VALUE) {
+    ::CloseHandle(exclusive);
+  }
+  usvfs::hook_NtClose(h);
+}
+
 int main(int argc, char** argv)
 {
   using namespace test;

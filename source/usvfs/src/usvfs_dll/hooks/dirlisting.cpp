@@ -507,14 +507,19 @@ public:
   std::vector<SourceFolder> folders;
   std::vector<MappedEntry> entries;
 
-  ~Listing()
+  ~Listing() { closeRegular(); }
+
+private:
+  // the disk entries are done with: their handle is not kept open until the caller's
+  // handle closes, which would keep the folder from being renamed or deleted
+  void closeRegular()
   {
     if (regularHandle != INVALID_HANDLE_VALUE) {
       ::CloseHandle(regularHandle);
+      regularHandle = INVALID_HANDLE_VALUE;
     }
   }
 
-private:
   NTSTATUS fillRegular(const Query& query, const Layout& layout, Output& out);
   void fillMapped(const Layout& layout, Output& out);
 
@@ -628,6 +633,7 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
     if (res != STATUS_SUCCESS || status.Information == 0) {
       // the end of the disk entries, or an error that ends them as it did before
       m_regularDone = true;
+      closeRegular();
       return STATUS_NO_MORE_FILES;
     }
     if (!drain(m_staging.data(), static_cast<ULONG>(status.Information))) {
@@ -766,8 +772,9 @@ std::shared_ptr<Listing> makeListing(const Query& query, const std::wstring* sea
   // opened, which the open hooks may have rerouted differently
   if (searchPath) {
     listing->regularHandle = ::CreateFileW(
-        searchPath->c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        searchPath->c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS, nullptr);
   }
 
   if (children.empty()) {
