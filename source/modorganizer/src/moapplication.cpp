@@ -1596,15 +1596,18 @@ bool MOApplication::setStyleFile(const QString& styleName)
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     // the frame Qt gives the windows follows the palette now in use (the base
     // style's is light even on a dark Windows), see updateStyle()
-    styleHints()->setColorScheme(property("revampedDark").toBool() ? Qt::ColorScheme::Dark
-                                                                   : Qt::ColorScheme::Light);
+    FluentMotion::whenRevealed([this, dark = property("revampedDark").toBool()] {
+      styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    });
 #endif
     // no user theme's colors either
     UserTheme::publishColors(nullptr);
     setProperty("revampedOled", false);
     UserTheme::notifyApplied();
   }
-  applyNativeTitleBarThemeToVisibleMainWindows(styleName);
+  FluentMotion::whenRevealed([styleName] {
+    applyNativeTitleBarThemeToVisibleMainWindows(styleName);
+  });
   // a change, not the theme of the start
   if (TesterEvents::active() && !m_appliedStyleFile.isEmpty()) {
     TesterEvents::record(QStringLiteral("theme.change"),
@@ -2200,8 +2203,13 @@ void MOApplication::updateStyle(const QString& fileName)
   // is activated or deactivated. Left to follow Windows, a dark theme on a light
   // Windows turned the Mica backdrop behind the toolbar light whenever MO2 lost
   // the focus, and the light toolbar icons disappeared on it
-  styleHints()->setColorScheme(property("revampedDark").toBool() ? Qt::ColorScheme::Dark
-                                                                 : Qt::ColorScheme::Light);
+  // While a theme switch covers the windows (see setStyleFile()) the frames
+  // change as the new look fades in, as in Windows' own switch: Windows
+  // animates the frame and the backdrop by itself, and started at once they
+  // ran ahead of the windows still showing the old theme
+  FluentMotion::whenRevealed([this, dark = property("revampedDark").toBool()] {
+    styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+  });
 #endif
   applyPopupEffects();
   const auto applyBaseStyle = [this](const QString& baseStyleName) {
@@ -2306,7 +2314,9 @@ void MOApplication::updateStyle(const QString& fileName)
       log::warn("invalid stylesheet: {}", fileName);
     }
   }
-  applyNativeTitleBarThemeToVisibleMainWindows(fileName);
+  FluentMotion::whenRevealed([fileName] {
+    applyNativeTitleBarThemeToVisibleMainWindows(fileName);
+  });
   // last: what keeps colors of its own reads the theme now in place
   UserTheme::notifyApplied();
 }
