@@ -19,7 +19,7 @@ import uuid
 
 try:
     import msvcrt
-except ImportError:  # not Windows
+except ImportError:  # pragma: no cover  # msvcrt always imports on Windows, where the tests run
     msvcrt = None
 
 from PyQt6.QtCore import (
