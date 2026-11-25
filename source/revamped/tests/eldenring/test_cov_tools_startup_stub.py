@@ -338,6 +338,12 @@ class Stubs(unittest.TestCase):
             module = self.load_plugin_file("eldenring_mo2_save_isolation.py")
             self.assertIs(module.createPlugins(), real.createPlugins.return_value)
         tool_module.assert_called_with("save_isolation")
+        for file_name, tool in (("eldenring_mo2_native_profile_tool.py", "native_profile_tool"),
+                                ("eldenring_mo2_startup_tool.py", "startup_tool")):
+            with mock.patch.object(stub, "tool_module", return_value=real) as tool_module:
+                module = self.load_plugin_file(file_name)
+                self.assertIs(module.createPlugin(), real.createPlugin.return_value)
+            tool_module.assert_called_with(tool)
 
 
 if __name__ == "__main__":

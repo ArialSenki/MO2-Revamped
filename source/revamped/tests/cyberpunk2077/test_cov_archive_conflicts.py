@@ -153,6 +153,8 @@ class ToolTest(Base):
         self.assertEqual(tool.tooltip(), tool.description())
         self.assertTrue(tool.displayName())
         self.assertEqual(tool.settings(), [])
+        # MO2's own icon is not in this run: an icon object all the same
+        self.assertIsNotNone(tool.icon())
         self.assertEqual(len(tool.requirements()), 1)
         self.assertIsInstance(tool.version(), mobase.VersionInfo)
         parent = object()

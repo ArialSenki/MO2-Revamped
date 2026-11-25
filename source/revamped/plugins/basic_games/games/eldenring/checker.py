@@ -793,7 +793,10 @@ class EldenRingModDataChecker(BasicModDataChecker):
         destination: mobase.IFileTree, folder: mobase.IFileTree
     ) -> bool:
         """Flatten a preflighted wrapper even if detach is unavailable."""
-        if folder.detach():
+        # detach() can answer False and still take the folder out of its parent
+        # (seen with mod/mod/..., where the folder holds one of its own name):
+        # the contents are then merged, or they would be lost with the folder
+        if folder.detach() or folder.parent() is None:
             destination.merge(folder)
             return True
 

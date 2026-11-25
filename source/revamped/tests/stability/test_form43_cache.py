@@ -144,6 +144,7 @@ class Details(unittest.TestCase):
         self.assertEqual(check.name(), "Form 43 Plugin Checker")
         self.assertEqual(check.localizedName(), "Form 43 Plugin Checker")
         self.assertEqual(check.author(), "AnyOldName3")
+        self.assertTrue(check.version().isValid())
         self.assertIn("form 43", check.description())
         self.assertEqual(len(check.requirements()), 1)
         self.assertEqual(check.settings(), [])
