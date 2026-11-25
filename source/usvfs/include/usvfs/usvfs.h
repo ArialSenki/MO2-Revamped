@@ -68,6 +68,14 @@ extern "C"
   DLLEXPORT void WINAPI usvfsClearVirtualMappings();
 
   /**
+   * sizes the shared memory of the virtual tree for about `directoryLinks` recursive
+   * directory links (one per mod) before they are made, so the tree doesn't have to
+   * grow and be copied again and again while linking a long list; only ever grows the
+   * memory, and does nothing for short lists
+   */
+  DLLEXPORT void WINAPI usvfsReserveVirtualMappings(size_t directoryLinks);
+
+  /**
    * link a file virtually
    * @note: the directory the destination file resides in has to exist - at least
    * virtually.

@@ -182,7 +182,7 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
     // see if the file exists in the redirection tree
     std::string lookupPath = ush::string_cast<std::string>(
         static_cast<LPCWSTR>(result.path) + 4, ush::CodePage::UTF8);
-    auto node = context->redirectionTable()->findNode(lookupPath.c_str());
+    auto node = context->redirectionTable()->findNodeUtf8(lookupPath);
     // if so, replace the file name with the path to the mapped file
     if ((node.get() != nullptr) &&
         (!node->data().linkTarget.empty() || node->isDirectory())) {

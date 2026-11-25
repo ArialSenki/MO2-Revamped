@@ -35,7 +35,10 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 // note that there's a mix of boost and std filesystem stuff in this file and
 // that they're not completely compatible
 #include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <filesystem>
+#include <mutex>
 
 namespace bfs = boost::filesystem;
 namespace ush = usvfs::shared;
@@ -624,6 +627,44 @@ void WINAPI usvfsClearVirtualMappings()
   context->inverseTable()->clear();
 }
 
+void WINAPI usvfsReserveVirtualMappings(size_t directoryLinks)
+{
+  // the bench's 300 mods of ~160 files each take ~20 MiB of tree (~400 bytes per
+  // file, ~64 KiB per mod)
+  constexpr size_t bytesPerLink = 64 * 1024;
+  // the block is mapped into every hooked process, x86 games too; past this the tree
+  // grows on demand
+  constexpr size_t mostReserved = 128ull * 1024 * 1024;
+
+  try {
+    auto& table = context->redirectionTable();
+
+    const size_t wanted =
+        std::min(directoryLinks, mostReserved / bytesPerLink) * bytesPerLink;
+
+    // one of the sizes growing on demand would reach (the block doubles), so a list
+    // that needs at least the estimate maps no more than it does today; a list of big
+    // mods still grows past it, and only a list of tiny mods maps more than it needs
+    void* buffer = nullptr;
+    size_t size  = 0;
+    table.getBuffer(buffer, size);
+    if (size == 0) {
+      return;
+    }
+    while (size < wanted) {
+      size *= 2;
+    }
+
+    if (table.reserve(size)) {
+      context->updateParameters();
+    }
+  } catch (const std::exception& e) {
+    // the tree grows on demand as before
+    spdlog::get("usvfs")->warn("failed to reserve tree memory for {} links: {}",
+                               directoryLinks, e.what());
+  }
+}
+
 /// ensure the specified path exists. If a physical path of the same name
 /// exists, it is inserted into the virtual directory as an empty reference. If
 /// the path doesn't exist virtually and can't be cloned from a physical
@@ -766,6 +807,284 @@ static usvfs::shared::TreeFlags convertRedirectionFlags(unsigned int flags)
   return result;
 }
 
+namespace
+{
+
+// what linking one folder needs besides its paths, the same for all its subfolders
+struct LinkFolderJob
+{
+  unsigned int flags;
+  std::vector<std::string> skipDirectories;
+  std::vector<std::string> skipFileSuffixes;
+};
+
+// a folder of a mod and everything below it, listed before anything goes into the tree
+struct ListedFolder
+{
+  // no trailing separator
+  std::wstring source;
+  std::vector<winapi::ex::wide::FileResult> entries;
+  // the subfolders that get linked (see linkedSubfolder()), in the order of `entries`
+  std::vector<std::unique_ptr<ListedFolder>> subfolders;
+};
+
+bool isDotOrDotDot(const std::wstring& name)
+{
+  return name == L"." || name == L"..";
+}
+
+// whether a listed entry is a subfolder that gets linked: listing and linking must
+// agree on this, so both ask here
+bool linkedSubfolder(const winapi::ex::wide::FileResult& file,
+                     const std::vector<std::string>& skipDirectories)
+{
+  if (!(file.attributes & FILE_ATTRIBUTE_DIRECTORY) || isDotOrDotDot(file.fileName)) {
+    return false;
+  }
+  return skipDirectories.empty() ||
+         !fileNameInSkipDirectories(
+             ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8),
+             skipDirectories);
+}
+
+// lists a mod folder and its subfolders, several at a time: with warm caches about two
+// thirds of linking a mod is opening and reading its folders, one system call after
+// the other; the tree itself is only touched afterwards, on the calling thread
+//
+// the helpers run on the process's default thread pool and run() waits for all of
+// them, so nothing outlives the call
+class FolderLister
+{
+public:
+  explicit FolderLister(const std::vector<std::string>& skipDirectories)
+      : m_skipDirectories(skipDirectories)
+  {}
+
+  FolderLister(const FolderLister&)            = delete;
+  FolderLister& operator=(const FolderLister&) = delete;
+
+  void run(ListedFolder& root)
+  {
+    // most mods have a handful of folders: the first level is listed here, and
+    // helpers only start when there's more than one subfolder to list
+    list(root);
+
+    size_t helpers = 0;
+    {
+      std::lock_guard lock(m_mutex);
+      for (auto& sub : root.subfolders) {
+        m_queue.push_back(sub.get());
+      }
+      m_pending = m_queue.size();
+      if (m_pending == 0) {
+        return;
+      }
+      helpers   = std::min(m_pending - 1, MostHelpers);
+      m_helpers = helpers;
+    }
+
+    for (size_t i = 0; i < helpers; ++i) {
+      if (!TrySubmitThreadpoolCallback(&FolderLister::helper, this, nullptr)) {
+        std::lock_guard lock(m_mutex);
+        m_helpers -= helpers - i;
+        break;
+      }
+    }
+
+    work();
+
+    std::unique_lock lock(m_mutex);
+    m_changed.wait(lock, [this] {
+      return m_helpers == 0;
+    });
+  }
+
+private:
+  // threads besides the caller's; directory reads don't scale much further, and a hard
+  // disk prefers few
+  static constexpr size_t MostHelpers = 3;
+
+  const std::vector<std::string>& m_skipDirectories;
+  std::mutex m_mutex;
+  std::condition_variable m_changed;
+  std::deque<ListedFolder*> m_queue;
+  // folders queued or being listed
+  size_t m_pending = 0;
+  // helpers that haven't returned yet
+  size_t m_helpers = 0;
+
+  static void CALLBACK helper(PTP_CALLBACK_INSTANCE, void* self)
+  {
+    auto* lister = static_cast<FolderLister*>(self);
+    lister->work();
+
+    std::lock_guard lock(lister->m_mutex);
+    --lister->m_helpers;
+    lister->m_changed.notify_all();
+  }
+
+  void work()
+  {
+    for (;;) {
+      ListedFolder* folder = nullptr;
+      {
+        std::unique_lock lock(m_mutex);
+        m_changed.wait(lock, [this] {
+          return !m_queue.empty() || m_pending == 0;
+        });
+        if (m_queue.empty()) {
+          return;
+        }
+        folder = m_queue.front();
+        m_queue.pop_front();
+      }
+
+      list(*folder);
+
+      {
+        std::lock_guard lock(m_mutex);
+        for (auto& sub : folder->subfolders) {
+          m_queue.push_back(sub.get());
+        }
+        m_pending += folder->subfolders.size();
+        --m_pending;
+      }
+      m_changed.notify_all();
+    }
+  }
+
+  void list(ListedFolder& folder) noexcept
+  {
+    try {
+      std::wstring path = folder.source;
+      if (path.length() >= MAX_PATH && !ush::startswith(path.c_str(), LR"(\\?\)"))
+        path = LR"(\\?\)" + path;
+
+      folder.entries = winapi::ex::wide::quickFindFiles(path.c_str(), L"*");
+      for (const auto& file : folder.entries) {
+        if (linkedSubfolder(file, m_skipDirectories)) {
+          auto sub    = std::make_unique<ListedFolder>();
+          sub->source = folder.source + L"\\" + file.fileName;
+          folder.subfolders.push_back(std::move(sub));
+        }
+      }
+    } catch (const std::exception& e) {
+      // out of memory: this folder is linked empty
+      folder.entries.clear();
+      folder.subfolders.clear();
+      try {
+        spdlog::get("usvfs")->error(
+            "failed to list {}: {}", ush::string_cast<std::string>(folder.source),
+            e.what());
+      } catch (...) {
+      }
+    }
+  }
+};
+
+// links the listed files of `folder` (`sourceU8` is its path in UTF-8) into the
+// directory node of `cursor`, and its subfolders; each file is added directly below its
+// folder's node, so nothing walks the tree from the root or builds a path per file
+//
+// returns false only where the old recursive calls did: a skipped name with
+// LINKFLAG_FAILIFSKIPPED stops this folder (its parent goes on)
+bool linkListedFolder(const LinkFolderJob& job, const ListedFolder& folder,
+                      const std::string& sourceU8,
+                      usvfs::RedirectionTreeContainer::DirectoryCursor& cursor)
+{
+  auto& table = context->redirectionTable();
+
+  // the inverse tree only gets executables and libraries, so its folder node is
+  // found or added the first time one shows up
+  usvfs::RedirectionTreeContainer::DirectoryCursor inverseCursor;
+
+  size_t nextSubfolder = 0;
+
+  for (const winapi::ex::wide::FileResult& file : folder.entries) {
+    if (file.attributes & FILE_ATTRIBUTE_DIRECTORY) {
+      if (isDotOrDotDot(file.fileName)) {
+        continue;
+      }
+
+      if (!linkedSubfolder(file, job.skipDirectories)) {
+        // Fail if we desire to fail when a dir/file is skipped
+        if (job.flags & LINKFLAG_FAILIFSKIPPED) {
+          spdlog::get("usvfs")->debug(
+              "directory '{}' skipped, failing as defined by link flags",
+              ush::string_cast<std::string>(file.fileName.c_str(),
+                                            ush::CodePage::UTF8));
+          return false;
+        }
+
+        continue;
+      }
+
+      const ListedFolder& subfolder = *folder.subfolders[nextSubfolder++];
+
+      // a subfolder used to be linked by calling usvfsVirtualLinkDirectoryStatic
+      // again, whose result was ignored: the same checks and the same flags here
+      try {
+        if ((job.flags & LINKFLAG_FAILIFEXISTS) &&
+            winapi::ex::wide::fileExists(
+                (ush::string_cast<std::wstring>(cursor.path, ush::CodePage::UTF8) +
+                 L"\\" + file.fileName)
+                    .c_str())) {
+          continue;
+        }
+
+        const auto nameU8 =
+            ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8);
+        const std::string subSourceU8 = sourceU8 + "\\" + nameU8;
+        usvfs::RedirectionTreeContainer::DirectoryCursor sub;
+        if (!table.addDirectoryIn(
+                cursor, nameU8, usvfs::RedirectionDataLocal(subSourceU8 + "\\"),
+                usvfs::shared::FLAG_DIRECTORY | convertRedirectionFlags(job.flags),
+                (job.flags & LINKFLAG_CREATETARGET) != 0, sub)) {
+          continue;
+        }
+
+        linkListedFolder(job, subfolder, subSourceU8, sub);
+      } catch (const std::exception& e) {
+        spdlog::get("usvfs")->error("failed to copy file {}", e.what());
+      }
+    } else {
+      const auto nameU8 =
+          ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8);
+
+      // Check if the file should be skipped
+      if (fileNameInSkipSuffixes(nameU8, job.skipFileSuffixes)) {
+        // Fail if we desire to fail when a dir/file is skipped
+        if (job.flags & LINKFLAG_FAILIFSKIPPED) {
+          spdlog::get("usvfs")->debug(
+              "file '{}' skipped, failing as defined by link flags", nameU8);
+          return false;
+        }
+
+        continue;
+      }
+
+      std::string target;
+      target.reserve(sourceU8.size() + 1 + nameU8.size());
+      target.append(sourceU8).append("\\").append(nameU8);
+      table.addFileIn(cursor, nameU8, usvfs::RedirectionDataLocal(std::move(target)),
+                      0, true);
+
+      if (shouldAddToInverseTree(nameU8)) {
+        if (inverseCursor.path.empty()) {
+          inverseCursor.path = sourceU8;
+        }
+        context->inverseTable().addFileIn(
+            inverseCursor, nameU8,
+            usvfs::RedirectionDataLocal(cursor.path + "\\" + nameU8), 0, true);
+      }
+    }
+  }
+
+  return true;
+}
+
+}  // namespace
+
 BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
                                             unsigned int flags)
 {
@@ -781,84 +1100,32 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
       return FALSE;
     }
 
-    std::string sourceU8 =
-        ush::string_cast<std::string>(source, ush::CodePage::UTF8) + "\\";
+    const std::string sourceU8 =
+        ush::string_cast<std::string>(source, ush::CodePage::UTF8);
 
     context->redirectionTable().addDirectory(
-        destination, usvfs::RedirectionDataLocal(sourceU8),
+        destination, usvfs::RedirectionDataLocal(sourceU8 + "\\"),
         usvfs::shared::FLAG_DIRECTORY | convertRedirectionFlags(flags),
         (flags & LINKFLAG_CREATETARGET) != 0);
 
-    const auto skipDirectories  = context->skipDirectories();
-    const auto skipFileSuffixes = context->skipFileSuffixes();
-
+    bool result = true;
     if ((flags & LINKFLAG_RECURSIVE) != 0) {
-      std::wstring sourceP(source);
-      std::wstring sourceW      = sourceP + L"\\";
-      std::wstring destinationW = std::wstring(destination) + L"\\";
-      if (sourceP.length() >= MAX_PATH && !ush::startswith(sourceP.c_str(), LR"(\\?\)"))
-        sourceP = LR"(\\?\)" + sourceP;
+      LinkFolderJob job{flags, context->skipDirectories(),
+                        context->skipFileSuffixes()};
 
-      for (winapi::ex::wide::FileResult file :
-           winapi::ex::wide::quickFindFiles(sourceP.c_str(), L"*")) {
-        if (file.attributes & FILE_ATTRIBUTE_DIRECTORY) {
-          if ((file.fileName != L".") && (file.fileName != L"..")) {
+      usvfs::RedirectionTreeContainer::DirectoryCursor cursor;
+      cursor.path = ush::string_cast<std::string>(destination, ush::CodePage::UTF8);
 
-            const auto nameU8 = ush::string_cast<std::string>(file.fileName.c_str(),
-                                                              ush::CodePage::UTF8);
-            // Check if the directory should be skipped
-            if (fileNameInSkipDirectories(nameU8, skipDirectories)) {
-              // Fail if we desire to fail when a dir/file is skipped
-              if (flags & LINKFLAG_FAILIFSKIPPED) {
-                spdlog::get("usvfs")->debug(
-                    "directory '{}' skipped, failing as defined by link flags", nameU8);
-                return FALSE;
-              }
+      ListedFolder root;
+      root.source = source;
+      FolderLister(job.skipDirectories).run(root);
 
-              continue;
-            }
-
-            usvfsVirtualLinkDirectoryStatic((sourceW + file.fileName).c_str(),
-                                            (destinationW + file.fileName).c_str(),
-                                            flags);
-          }
-        } else {
-          const auto nameU8 =
-              ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8);
-
-          // Check if the file should be skipped
-          if (fileNameInSkipSuffixes(nameU8, skipFileSuffixes)) {
-            // Fail if we desire to fail when a dir/file is skipped
-            if (flags & LINKFLAG_FAILIFSKIPPED) {
-              spdlog::get("usvfs")->debug(
-                  "file '{}' skipped, failing as defined by link flags", nameU8);
-              return FALSE;
-            }
-
-            continue;
-          }
-
-          // TODO could save memory here by storing only the file name for the
-          // source and constructing the full name using the parent directory
-          context->redirectionTable().addFile(
-              bfs::path(destination) / nameU8,
-              usvfs::RedirectionDataLocal(sourceU8 + nameU8), 0, true);
-
-          if (shouldAddToInverseTree(nameU8)) {
-            std::string destinationU8 =
-                ush::string_cast<std::string>(destination, ush::CodePage::UTF8) + "\\";
-
-            context->inverseTable().addFile(
-                bfs::path(source) / nameU8,
-                usvfs::RedirectionDataLocal(destinationU8 + nameU8), 0, true);
-          }
-        }
-      }
+      result = linkListedFolder(job, root, sourceU8, cursor);
     }
 
     context->updateParameters();
 
-    return TRUE;
+    return result ? TRUE : FALSE;
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->error("failed to copy file {}", e.what());
     // TODO: no clue what's wrong

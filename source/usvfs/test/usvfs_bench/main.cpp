@@ -131,6 +131,8 @@ std::atomic<bool> g_stopLog{false};
 std::atomic<int> g_logWarnings{0};
 std::atomic<int> g_logErrors{0};
 std::atomic<long long> g_logLines{0};
+// times the redirection tree ran out of shared memory and moved to a bigger block
+std::atomic<int> g_treeGrowths{0};
 
 void drainLog()
 {
@@ -139,6 +141,13 @@ void drainLog()
     while (usvfsGetLogMessages(buffer.data(), buffer.size(), false)) {
       ++g_logLines;
       const std::string line(buffer.data());
+      if (line.find("ran out of memory in tree") != std::string::npos &&
+          line.find("inv_") == std::string::npos) {
+        ++g_treeGrowths;
+      }
+      if (line.find(" size now ") != std::string::npos) {
+        std::printf("usvfs: %s\n", line.c_str());
+      }
       if (line.find("[W]") != std::string::npos ||
           line.find("warning") != std::string::npos) {
         if (g_logWarnings++ < 20) {
@@ -330,6 +339,10 @@ int run(const sfs::path& root, int repeat, const std::string& level,
 #endif
   const double t0        = nowMs();
   usvfsClearVirtualMappings();
+  // as MO2 does: one recursive link per mod and one for overwrite
+  if (GetEnvironmentVariableA("USVFS_BENCH_NO_RESERVE", nullptr, 0) == 0) {
+    usvfsReserveVirtualMappings(mods.size() + 1);
+  }
   for (const auto& m : mods) {
     usvfsVirtualLinkDirectoryStatic(m.c_str(), data.c_str(), LINKFLAG_RECURSIVE);
   }
@@ -382,12 +395,12 @@ int run(const sfs::path& root, int repeat, const std::string& level,
                 "{\"mods\":%zu,\"expectedEntries\":%zu,\"linkMs\":%.1f,"
                 "\"linkPrivateMB\":%.1f,\"spawnToExitMs\":%.1f,\"spawnStartMs\":%.3f,"
                 "\"exitCode\":%lu,\"logLines\":%lld,\"logWarnings\":%d,"
-                "\"logErrors\":%d,\"child\":",
+                "\"logErrors\":%d,\"treeGrowths\":%d,\"child\":",
                 mods.size(), expectedEntries, linkMs,
                 (static_cast<double>(memAfter) - static_cast<double>(memBefore)) /
                     1048576.0,
                 tEnd - tSpawn, tSpawn, exitCode, g_logLines.load(), g_logWarnings.load(),
-                g_logErrors.load());
+                g_logErrors.load(), g_treeGrowths.load());
   o << head << (childJson.empty() ? "null" : childJson) << "}\n";
   std::printf("%s%s}\n", head, childJson.c_str());
   return exitCode == 0 ? 0 : 3;
