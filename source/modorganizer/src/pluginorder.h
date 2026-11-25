@@ -182,7 +182,8 @@ void applyLoadOrder(std::vector<E>& esps, const NameMap& byName,
   int maxPriority = 0;
   for (const QString& plugin : order) {
     auto iter = byName.find(plugin);
-    if (iter != byName.end()) {
+    // a plugin named twice keeps its first place; a second one left a gap
+    if (iter != byName.end() && esps[iter->second].priority == -1) {
       esps[iter->second].priority = maxPriority++;
     }
   }
@@ -332,8 +333,10 @@ inline std::optional<LockedLine> parseLockedLine(const QByteArray& line)
   if (fields.count() != 2) {
     return std::nullopt;
   }
-  const int priority = fields.at(1).trimmed().toInt();
-  if (priority < 0) {
+  bool numeric       = false;
+  const int priority = fields.at(1).trimmed().toInt(&numeric);
+  // "x" is no priority; toInt() took it for 0, the first place
+  if (!numeric || priority < 0) {
     return std::nullopt;
   }
   return LockedLine{QString::fromUtf8(fields.at(0)), priority};

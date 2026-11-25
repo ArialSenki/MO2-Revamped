@@ -317,6 +317,15 @@ void testLoadOrder()
     CHECK(l.order() == before);
   }
   {
+    // a plugin named twice in the list is placed once and the others still
+    // get priorities 0..n-1 without a gap
+    List l = basicList();
+    PluginOrder::applyLoadOrder(l.esps, l.byName, {"C.esp", "A.esp", "C.esp"});
+    l.reindex();
+    CHECK(l.consistent());
+    CHECK((l.order().mid(0, 2) == QStringList{"C.esp", "A.esp"}));
+  }
+  {
     // unlisted plugins without a priority (a new one) come last, by name
     List l = basicList();
     l.add("Zed.esp");
@@ -504,6 +513,7 @@ void testLockedLines()
   CHECK(!parseLockedLine(""));
   CHECK(!parseLockedLine("no separator"));
   CHECK(!parseLockedLine("a|b|c"));
+  CHECK(!parseLockedLine("a.esp|x"));  // not a number: not priority 0
   CHECK(!parseLockedLine("a.esp|-1"));
 }
 }  // namespace
