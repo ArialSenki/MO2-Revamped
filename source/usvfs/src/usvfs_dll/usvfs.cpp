@@ -720,8 +720,10 @@ BOOL WINAPI usvfsVirtualLinkFile(LPCWSTR source, LPCWSTR destination,
       return (flags & LINKFLAG_FAILIFSKIPPED) ? FALSE : TRUE;
     }
 
+    // flags, then whether to overwrite: a bool passed as the flags made every linked
+    // file a directory node, and LINKFLAG_FAILIFEXISTS never kept an existing link
     auto res = context->redirectionTable().addFile(
-        bfs::path(destination), usvfs::RedirectionDataLocal(sourceU8),
+        bfs::path(destination), usvfs::RedirectionDataLocal(sourceU8), 0,
         !(flags & LINKFLAG_FAILIFEXISTS));
 
     if (shouldAddToInverseTree(sourceU8)) {
@@ -729,7 +731,8 @@ BOOL WINAPI usvfsVirtualLinkFile(LPCWSTR source, LPCWSTR destination,
           ush::string_cast<std::string>(destination, ush::CodePage::UTF8);
 
       context->inverseTable().addFile(bfs::path(source),
-                                      usvfs::RedirectionDataLocal(destinationU8), true);
+                                      usvfs::RedirectionDataLocal(destinationU8), 0,
+                                      true);
     }
 
     context->updateParameters();
@@ -839,7 +842,7 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
           // source and constructing the full name using the parent directory
           context->redirectionTable().addFile(
               bfs::path(destination) / nameU8,
-              usvfs::RedirectionDataLocal(sourceU8 + nameU8), true);
+              usvfs::RedirectionDataLocal(sourceU8 + nameU8), 0, true);
 
           if (shouldAddToInverseTree(nameU8)) {
             std::string destinationU8 =
@@ -847,7 +850,7 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
 
             context->inverseTable().addFile(
                 bfs::path(source) / nameU8,
-                usvfs::RedirectionDataLocal(destinationU8 + nameU8), true);
+                usvfs::RedirectionDataLocal(destinationU8 + nameU8), 0, true);
           }
         }
       }

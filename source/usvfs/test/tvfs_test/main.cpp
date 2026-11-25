@@ -566,6 +566,27 @@ TEST_F(USVFSTestAuto, CanCreateMultipleLinks)
                      FILE_ATTRIBUTE_DIRECTORY);
 }
 
+// a file linked with LINKFLAG_FAILIFEXISTS keeps the link it has: the flag used to be
+// passed to the tree as node flags, which also made every linked file a directory node
+TEST_F(USVFSTestAuto, FailIfExistsKeepsTheFirstLink)
+{
+  static LPCWSTR outFile = LR"(C:\usvfs_failifexists_test.exe)";
+  WIN32_FILE_ATTRIBUTE_DATA real{};
+  ASSERT_TRUE(::GetFileAttributesExW(REAL_FILEW, GetFileExInfoStandard, &real));
+  WIN32_FILE_ATTRIBUTE_DATA other{};
+  ASSERT_TRUE(
+      ::GetFileAttributesExW(LR"(C:\Windows\win.ini)", GetFileExInfoStandard, &other));
+  ASSERT_NE(real.nFileSizeLow, other.nFileSizeLow);
+
+  ASSERT_EQ(TRUE, usvfsVirtualLinkFile(REAL_FILEW, outFile, 0));
+  usvfsVirtualLinkFile(LR"(C:\Windows\win.ini)", outFile, LINKFLAG_FAILIFEXISTS);
+
+  WIN32_FILE_ATTRIBUTE_DATA linked{};
+  ASSERT_TRUE(usvfs::hook_GetFileAttributesExW(outFile, GetFileExInfoStandard, &linked));
+  EXPECT_EQ(real.nFileSizeLow, linked.nFileSizeLow);
+  EXPECT_EQ(0UL, linked.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 // ---------------------------------------------------------------------------------
 // directory listings of mapped folders (hooks/dirlisting.cpp)
 
