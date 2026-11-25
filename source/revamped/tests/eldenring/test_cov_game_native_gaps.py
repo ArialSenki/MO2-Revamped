@@ -194,3 +194,20 @@ class LoadOrderGaps(ProfileBase):
                 [Path("C:/other/c.dll")], {"declared_libraries": {"x"}, "entries": []})
         self.assertEqual([p.name for p in result], ["c.dll"])
 
+
+class IndexedFileGone(RouteIndexes):
+    def test_an_indexed_file_that_goes_after_the_index_was_read(self):
+        real = Path.resolve
+        seen = {"count": 0}
+
+        def resolve(path, strict=False):
+            if strict and path.name == "solo.dll" and "Other" in path.parts:
+                seen["count"] += 1
+                if seen["count"] > 1:
+                    raise OSError("gone meanwhile")
+            return real(path, strict=strict)
+
+        with self.index(), mock.patch.object(Path, "resolve", resolve):
+            data = self.resolve("native_1 = elsewhere/solo.dll\nmod_1 = A\n")
+        self.assertEqual(data["entries"], [])
+
