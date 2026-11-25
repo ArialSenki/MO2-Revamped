@@ -13,6 +13,11 @@
 
 #include <tree_container.h>
 
+#include <pathnormalize.h>
+#include <stringcast.h>
+#include <stringutils.h>
+#include <winapi.h>
+
 using namespace usvfs::shared;
 
 using namespace boost::interprocess;
@@ -374,6 +379,110 @@ TEST(DirectoryTreeTest, Reserve)
     }
   }
   EXPECT_EQ(name, tree.shmName());
+}
+
+// expected results of normalizePath(), written out
+TEST(PathNormalizeTest, Spellings)
+{
+  const std::pair<const wchar_t*, const wchar_t*> cases[] = {
+      {LR"(C:\Games\Data\a.esp)", LR"(C:\Games\Data\a.esp)"},
+      {LR"(C:/Games/Data/a.esp)", LR"(C:\Games\Data\a.esp)"},
+      {LR"(C:\Games\\Data\.\a.esp)", LR"(C:\Games\Data\a.esp)"},
+      {LR"(C:\Games\Data\meshes\..\a.esp)", LR"(C:\Games\Data\a.esp)"},
+      {LR"(C:\Games\Data\meshes\x\..\..\a.esp)", LR"(C:\Games\Data\a.esp)"},
+      {LR"(C:\Games\Data\)", LR"(C:\Games\Data)"},
+      {LR"(C:\Games\Data\\\)", LR"(C:\Games\Data)"},
+      {LR"(C:\Games\Data\.)", LR"(C:\Games\Data)"},
+      {LR"(C:\Games\Data\..)", LR"(C:\Games)"},
+      {LR"(C:\)", LR"(C:\)"},
+      {LR"(C:/)", LR"(C:\)"},
+      {LR"(C:\..)", LR"(C:\)"},
+      {LR"(C:\..\..\Games)", LR"(C:\Games)"},
+      {LR"(C:\Games\..)", LR"(C:\)"},
+      {LR"(C:)", LR"(C:)"},
+      {LR"(C:Games\Data)", LR"(C:Games\Data)"},
+      {LR"(C:Games\..\Data)", LR"(C:Data)"},
+      {LR"(C:..\Data)", LR"(C:..\Data)"},
+      {LR"(\\?\C:\Games\Data\a.esp)", LR"(C:\Games\Data\a.esp)"},
+      {LR"(\\?\C:\Games\Data\..\a.esp)", LR"(C:\Games\a.esp)"},
+      {LR"(\??\C:\Games\Data\a.esp)", LR"(C:\Games\Data\a.esp)"},
+      {LR"(\\?\c:\games\)", LR"(c:\games)"},
+      {LR"(\\?\UNC\server\share\a)", LR"(UNC\server\share\a)"},
+      {LR"(\\localhost\C$\Games\Data)", LR"(C:\Games\Data)"},
+      {LR"(\\127.0.0.1\d$\Games\..\Data\)", LR"(D:\Data)"},
+      {LR"(\\server\share\Games\..\Data\a.esp)", LR"(\\server\share\Data\a.esp)"},
+      {LR"(\\server\share\)", LR"(\\server\share)"},
+      {LR"(//server/share/x)", LR"(\\server\share\x)"},
+      {LR"(\\.\C:\Games\a.esp)", LR"(\\.\C:\Games\a.esp)"},
+      {LR"()", LR"()"},
+      {LR"(C:\Ünïcode\Größe\..\b.dds)", LR"(C:\Ünïcode\b.dds)"},
+      {LR"(C:\a.b\...\c)", LR"(C:\a.b\...\c)"},
+  };
+
+  for (const auto& [in, expected] : cases) {
+    EXPECT_EQ(std::wstring(expected), normalizePath(in))
+        << string_cast<std::string>(in, CodePage::UTF8);
+  }
+}
+
+// relative and rooted paths use the current directory and drive
+TEST(PathNormalizeTest, RelativeAndRooted)
+{
+  wchar_t cwdBuffer[MAX_PATH];
+  ASSERT_NE(0u, GetCurrentDirectoryW(MAX_PATH, cwdBuffer));
+  const std::wstring cwd = normalizePathLexically(cwdBuffer);
+  const std::wstring drive(cwd.substr(0, 2));
+
+  EXPECT_EQ(cwd + LR"(\Data\a.esp)", normalizePath(LR"(Data\a.esp)"));
+  EXPECT_EQ(cwd + LR"(\Data\a.esp)", normalizePath(LR"(.\Data\.\a.esp)"));
+  EXPECT_EQ(cwd + LR"(\a.esp)", normalizePath(LR"(Data\..\a.esp)"));
+  EXPECT_EQ(cwd + LR"(\Data)", normalizePath(LR"(Data\)"));
+  EXPECT_EQ(cwd, normalizePath(L"."));
+  EXPECT_EQ(drive + LR"(\Games\Data)", normalizePath(LR"(\Games\Data\)"));
+  EXPECT_EQ(drive + LR"(\Games\Data)", normalizePath(LR"(/Games/x/../Data)"));
+  const size_t last = cwd.find_last_of(L'\\');
+  const std::wstring parent =
+      cwd.size() <= 3 ? cwd : (last <= 2 ? cwd.substr(0, 3) : cwd.substr(0, last));
+  EXPECT_EQ(parent, normalizePath(L".."));
+}
+
+// the same results as the boost based normalization it replaces; they differ only
+// for `..` above a root, which boost kept (`C:\..`, `C:\..\..\Games`) and Windows
+// drops, as normalizePath() does now
+TEST(PathNormalizeTest, SameAsBoost)
+{
+  const auto boostNormalize = [](const wchar_t* inPath) {
+    boost::filesystem::path p;
+    if (startswith(inPath, LR"(\\?\)") || startswith(inPath, LR"(\??\)")) {
+      p = inPath + 4;
+    } else if (inPath[0] == L'\0' || inPath[1] == L':') {
+      p = inPath;
+    } else if (inPath[0] == L'\\' || inPath[0] == L'/') {
+      p = ::winapi::wide::getFullPathName(inPath).first;
+    } else {
+      WCHAR currentDirectory[MAX_PATH];
+      ::GetCurrentDirectoryW(MAX_PATH, currentDirectory);
+      p = boost::filesystem::path(currentDirectory) / inPath;
+    }
+    p = p.lexically_normal();
+    if (p.filename_is_dot())
+      p = p.remove_filename();
+    return p.make_preferred().wstring();
+  };
+
+  for (const wchar_t* in :
+       {LR"(C:\Games\Data\a.esp)", LR"(C:/Games/Data/a.esp)",
+        LR"(C:\Games\\Data\.\a.esp)", LR"(C:\Games\Data\meshes\..\a.esp)",
+        LR"(C:\Games\Data\meshes\x\..\..\a.esp)", LR"(C:\Games\Data\)",
+        LR"(C:\Games\Data\.)", LR"(C:\Games\Data\..)", LR"(C:\)", LR"(C:Games\Data)",
+        LR"(C:Games\..\Data)", LR"(\\?\C:\Games\Data\a.esp)",
+        LR"(\??\C:\Games\Data\..\a.esp)", LR"(\\server\share\Games\..\Data\a.esp)",
+        LR"(\\.\C:\Games\a.esp)", LR"(Data\a.esp)", LR"(.\Data\.\a.esp)",
+        LR"(Data\..\a.esp)", LR"(\Games\Data)", LR"(/Games/x/../Data)",
+        LR"(C:\Ünïcode\Größe\..\b.dds)"}) {
+    EXPECT_EQ(boostNormalize(in), normalizePath(in))
+        << string_cast<std::string>(in, CodePage::UTF8);
+  }
 }
 
 int main(int argc, char** argv)

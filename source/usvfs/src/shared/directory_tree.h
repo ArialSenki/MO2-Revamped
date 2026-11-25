@@ -350,6 +350,34 @@ public:
   }
 
   /**
+   * @brief find a node by a UTF-8 path; a path with a drive letter is walked as it
+   * is, without converting it to a boost path and back
+   * @return a pointer to the node or a null ptr
+   */
+  NodePtrT findNodeUtf8(std::string_view path) const
+  {
+    if (path.size() >= 2 && path[1] == ':' &&
+        (path.size() == 2 || path[2] == '\\' || path[2] == '/')) {
+      DecomposablePath components{std::string(path)};
+      const DirectoryTree* node = this;
+      for (;;) {
+        const auto sub = node->m_Nodes.find(components.current());
+        if (sub == node->m_Nodes.end()) {
+          return NodePtrT();
+        }
+        if (!components.next()) {
+          return sub->second;
+        }
+        node = sub->second.get().get();
+      }
+    }
+
+    const fs::path p(std::string{path});
+    fs::path::iterator iter = p.begin();
+    return findNode(p, iter);
+  }
+
+  /**
    * @brief visit the nodes along the specified path (in order) calling the visitor for
    * each
    * @param path the path to visit

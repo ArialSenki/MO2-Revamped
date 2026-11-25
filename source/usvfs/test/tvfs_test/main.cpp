@@ -1192,6 +1192,60 @@ TEST_F(DirListingTest, AsynchronousHandleGoesToTheSystem)
   usvfs::hook_NtClose(h);
 }
 
+// the attribute hooks find a mapped file and a mapped folder however the path is
+// spelled: `..`, `.`, doubled and forward separators, `\\?\`, `\\localhost\C$\` and a
+// trailing separator on the folder
+TEST_F(DirListingTest, AttributesForPathSpellings)
+{
+  const std::wstring disk = m_disk.wstring();
+  ASSERT_GE(disk.size(), 3u);
+  ASSERT_EQ(L':', disk[1]);
+  const std::wstring afterDrive = disk.substr(2);  // \Users\...\disk
+  std::wstring forward          = disk;
+  std::replace(forward.begin(), forward.end(), L'\\', L'/');
+
+  // m1.txt and Shared.dat exist only in the mods (101 and 7 bytes)
+  const std::pair<std::wstring, DWORD> files[] = {
+      {disk + LR"(\m1.txt)", 101},
+      {disk + LR"(\sub\..\m1.txt)", 101},
+      {disk + LR"(\sub\x\..\..\.\m1.txt)", 101},
+      {disk + LR"(\\m1.txt)", 101},
+      {forward + L"/m1.txt", 101},
+      {LR"(\\?\)" + disk + LR"(\m1.txt)", 101},
+      {LR"(\\?\)" + disk + LR"(\sub\..\SHARED.DAT)", 7},
+      {LR"(\\localhost\)" + std::wstring(1, disk[0]) + L"$" + afterDrive + LR"(\m1.txt)",
+       101},
+      {disk + LR"(\..\disk\Shared.dat)", 7},
+  };
+  for (const auto& [path, size] : files) {
+    const std::string name = ush::string_cast<std::string>(path, ush::CodePage::UTF8);
+    const DWORD attributes = usvfs::hook_GetFileAttributesW(path.c_str());
+    ASSERT_NE(INVALID_FILE_ATTRIBUTES, attributes) << name;
+    EXPECT_EQ(0u, attributes & FILE_ATTRIBUTE_DIRECTORY) << name;
+
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    ASSERT_TRUE(usvfs::hook_GetFileAttributesExW(path.c_str(), GetFileExInfoStandard,
+                                                 &data))
+        << name;
+    EXPECT_EQ(size, data.nFileSizeLow) << name;
+  }
+
+  for (const std::wstring& path :
+       {disk + LR"(\vdir)", disk + LR"(\vdir\)", disk + LR"(\vdir\\)",
+        disk + LR"(\vdir\.)", forward + L"/vdir/", LR"(\\?\)" + disk + LR"(\vdir\)"}) {
+    const DWORD attributes = usvfs::hook_GetFileAttributesW(path.c_str());
+    ASSERT_NE(INVALID_FILE_ATTRIBUTES, attributes)
+        << ush::string_cast<std::string>(path, ush::CodePage::UTF8);
+    EXPECT_NE(0u, attributes & FILE_ATTRIBUTE_DIRECTORY);
+  }
+
+  // not mapped and not on disk, nor above the root
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
+            usvfs::hook_GetFileAttributesW((disk + LR"(\sub\m1.txt)").c_str()));
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
+            usvfs::hook_GetFileAttributesW((disk + LR"(\m1.txt\..\nope.txt)").c_str()));
+}
+
 int main(int argc, char** argv)
 {
   using namespace test;

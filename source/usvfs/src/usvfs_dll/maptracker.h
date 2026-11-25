@@ -1,5 +1,7 @@
 #pragma once
 
+#include <pathnormalize.h>
+
 #include "hookcallcontext.h"
 #include "hookcontext.h"
 #include "stringcast.h"
@@ -362,52 +364,26 @@ public:
     return interestingPathImpl(inPath);
   }
 
-  static fs::path absolutePath(const wchar_t* inPath)
+  // the path as the tree is looked up: absolute, lexically normal, `\` separators,
+  // no trailing separator (see shared::normalizePath())
+  static std::wstring normalizePath(const wchar_t* inPath)
   {
-    if (shared::startswith(inPath, LR"(\\?\)") ||
-        shared::startswith(inPath, LR"(\??\)")) {
-      inPath += 4;
-      return inPath;
-    } else if ((shared::startswith(inPath, LR"(\\localhost\)") ||
-                shared::startswith(inPath, LR"(\\127.0.0.1\)")) &&
-               inPath[13] == L'$') {
-      std::wstring newPath;
-      newPath += towupper(inPath[12]);
-      newPath += L':';
-      newPath += &inPath[14];
-      return newPath;
-    } else if (inPath[0] == L'\0' || inPath[1] == L':') {
-      return inPath;
-    } else if (inPath[0] == L'\\' || inPath[0] == L'/') {
-      return fs::path(winapi::wide::getFullPathName(inPath).first);
-    }
-    WCHAR currentDirectory[MAX_PATH];
-    ::GetCurrentDirectoryW(MAX_PATH, currentDirectory);
-    fs::path finalPath = fs::path(currentDirectory) / inPath;
-    return finalPath;
-    // winapi::wide::getFullPathName(inPath).first;
+    return shared::normalizePath(inPath != nullptr ? inPath : L"");
   }
 
-  static fs::path canonizePath(const fs::path& inPath)
-  {
-    fs::path p = inPath.lexically_normal();
-    if (p.filename_is_dot())
-      p = p.remove_filename();
-    return p.make_preferred();
-  }
-
-  // `canonical`, when the caller has it already, is canonizePath(absolutePath(inPath))
+  // `canonical`, when the caller has it already, is normalizePath(inPath)
   static RerouteW create(const HookContext::ConstPtr& context,
                          const HookCallContext& callContext, const wchar_t* inPath,
-                         bool inverse = false, const fs::path* canonical = nullptr)
+                         bool inverse = false, const std::wstring* canonical = nullptr)
   {
     RerouteW result;
 
     if (interestingPath(inPath) && callContext.active()) {
-      const fs::path computed =
-          canonical ? fs::path() : canonizePath(absolutePath(inPath));
-      const fs::path& lookupPath = canonical ? *canonical : computed;
-      result.m_RealPath      = lookupPath.wstring();
+      if (canonical != nullptr) {
+        result.m_RealPath = *canonical;
+      } else {
+        result.m_RealPath = normalizePath(inPath);
+      }
 
       result.m_Buffer = k32DeleteTracker.lookup(result.m_RealPath);
       bool found      = !result.m_Buffer.empty();
@@ -419,7 +395,8 @@ public:
       } else {
         const RedirectionTreeContainer& table =
             inverse ? context->inverseTable() : context->redirectionTable();
-        result.m_FileNode = table->findNode(lookupPath);
+        result.m_FileNode = table->findNodeUtf8(shared::string_cast<std::string>(
+            result.m_RealPath, shared::CodePage::UTF8));
 
         if (result.m_FileNode.get() && (!result.m_FileNode->data().linkTarget.empty() ||
                                         result.m_FileNode->isDirectory())) {
@@ -458,8 +435,8 @@ public:
     RerouteW result;
 
     if (interestingPath(inPath) && callContext.active()) {
-      const auto& lookupPath = canonizePath(absolutePath(inPath));
-      result.m_RealPath      = lookupPath.wstring();
+      result.m_RealPath = normalizePath(inPath);
+      const fs::path lookupPath(result.m_RealPath);
 
       result.m_Buffer = k32DeleteTracker.lookup(result.m_RealPath);
       bool found      = !result.m_Buffer.empty();

@@ -391,7 +391,7 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
     return res;
   }
 
-  fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
+  const std::wstring canonicalFile = RerouteW::normalizePath(lpFileName);
 
   RerouteW reroute =
       RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
@@ -410,7 +410,7 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
   // might exist while the parent of the rerouted path might not:
   if (!res && fixedError == ERROR_PATH_NOT_FOUND) {
     // first query original file parent (if we rerouted it):
-    fs::path originalParent = canonicalFile.parent_path();
+    const fs::path originalParent = fs::path(canonicalFile).parent_path();
     WIN32_FILE_ATTRIBUTE_DATA parentAttr;
     if (reroute.wasRerouted() &&
         ::GetFileAttributesExW(originalParent.c_str(), GetFileExInfoStandard,
@@ -488,7 +488,7 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
     return res;
   }
 
-  fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
+  const std::wstring canonicalFile = RerouteW::normalizePath(lpFileName);
 
   RerouteW reroute =
       RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
@@ -508,7 +508,7 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
   // might exist while the parent of the rerouted path might not:
   if (res == INVALID_FILE_ATTRIBUTES && fixedError == ERROR_PATH_NOT_FOUND) {
     // first query original file parent (if we rerouted it):
-    fs::path originalParent = canonicalFile.parent_path();
+    const fs::path originalParent = fs::path(canonicalFile).parent_path();
     DWORD attr;
     if (reroute.wasRerouted() &&
         (attr = ::GetFileAttributesW(originalParent.c_str())) !=
@@ -572,8 +572,7 @@ BOOL WINAPI usvfs::hook_DeleteFileW(LPCWSTR lpFileName)
   HOOK_START_GROUP(MutExHookGroup::DELETE_FILE)
   // Why is the usual if (!callContext.active()... check missing?
 
-  const std::wstring path =
-      RerouteW::canonizePath(RerouteW::absolutePath(lpFileName)).wstring();
+  const std::wstring path = RerouteW::normalizePath(lpFileName);
 
   RerouteW reroute = RerouteW::create(READ_CONTEXT(), callContext, path.c_str());
 
@@ -1141,7 +1140,7 @@ BOOL WINAPI usvfs::hook_SetCurrentDirectoryW(LPCWSTR lpPathName)
 
   HOOK_START
 
-  const fs::path& realPath = RerouteW::canonizePath(RerouteW::absolutePath(lpPathName));
+  const fs::path realPath(RerouteW::normalizePath(lpPathName));
   const std::wstring& realPathStr = realPath.wstring();
   std::wstring finalRoute;
   BOOL found = FALSE;
@@ -1481,7 +1480,7 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
   // We need to do some trickery here, since we only want to use the hooked
   // NtQueryDirectoryFile for rerouted locations we need to check if the Directory path
   // has been routed instead of the full path.
-  originalPath = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
+  originalPath = RerouteW::normalizePath(lpFileName);
   PRE_REALCALL
   res = ::FindFirstFileExW(originalPath.c_str(), fInfoLevelId, lpFindFileData,
                            fSearchOp, lpSearchFilter, dwAdditionalFlags);
