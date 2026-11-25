@@ -3385,7 +3385,7 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
         source_root = resolved_source.parents[len(relative_path.parts) - 1]
         try:
             actual_relative_path = resolved_source.relative_to(source_root)
-        except ValueError as error:
+        except ValueError as error:  # pragma: no cover  # source_root is a parent of resolved_source, so relative_to cannot fail
             raise ValueError(_tr("The queued save is outside its source folder.")) from error
         if actual_relative_path.as_posix().casefold() != relative_path.as_posix().casefold():
             raise ValueError(_tr("The queued save's source path no longer matches."))
@@ -3422,7 +3422,7 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
         if mode == self.InstanceShared:
             destination_root = self._instance_shared_directory_from_path(profile_directory)
         elif mode == self.GlobalShared:
-            destination_root = self._global_save_directory()
+            destination_root = self._global_save_directory()  # pragma: no cover  # the global mode returned above
         else:
             destination_root = profile_directory / "saves"
         destination_path = (
@@ -3477,7 +3477,7 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                 if os.name == "nt":
                     os.rename(temporary_path, destination_path)
                 else:
-                    os.link(temporary_path, destination_path)
+                    os.link(temporary_path, destination_path)  # pragma: no cover  # non-Windows branch
             except FileExistsError:
                 if (
                     destination_path.is_file()
@@ -3557,7 +3557,7 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
             if os.name == "nt":
                 os.rename(temporary_path, destination_bak)
             else:
-                os.link(temporary_path, destination_bak)
+                os.link(temporary_path, destination_bak)  # pragma: no cover  # non-Windows branch
         except OSError as error:
             qInfo(
                 "Elden Ring MO2 Save Isolation: the starting save was copied, but "

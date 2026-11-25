@@ -95,3 +95,21 @@ class Drawing(unittest.TestCase):
                                       glyph=bool(glyph), pictures=pictures):
                         image, _ = self.paint(module, selected, hovered, glyph, pictures)
                         self.assertFalse(image.isNull())
+
+
+class CircularIcon(unittest.TestCase):
+    def test_an_icon_that_loads_and_one_that_does_not(self):
+        import os
+        import tempfile
+
+        path = os.path.join(tempfile.mkdtemp(prefix="er-icon-"), "icon.png")
+        image = QImage(24, 24, QImage.Format.Format_ARGB32)
+        image.fill(QColor("#336699"))
+        image.save(path)
+        parent = QLabel()
+        for module, args in ((save_isolation, (parent, "icon", path)), (native_profile_tool, (parent, "icon", path))):
+            label = module._make_circular_icon(*args)
+            self.assertFalse(label.pixmap().isNull())
+            self.assertEqual(label.text(), "")
+        missing = save_isolation._make_circular_icon(parent, "icon", path + ".gone", fallback="x")
+        self.assertEqual(missing.text(), "x")
