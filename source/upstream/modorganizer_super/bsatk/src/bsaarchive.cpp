@@ -112,6 +112,7 @@ static std::string pathForMessage(const std::filesystem::path& path)
 {
   const std::wstring& wide = path.native();
   if (wide.empty()) {
+    // cov-exclude: only called with the name of an archive that opened, never empty
     return {};
   }
   const int size = ::WideCharToMultiByte(CP_UTF8, 0, wide.data(),
@@ -262,7 +263,7 @@ EErrorCode Archive::read(const std::filesystem::path& fileName, bool testHashes)
     } catch (const data_invalid_exception& e) {
       throw data_invalid_exception(
           makeString("%s (filename: %s)", e.what(), pathForMessage(fileName).c_str()));
-    }
+    }  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
     m_ArchiveFlags = header.archiveFlags;
     m_Type         = header.type;
 
@@ -417,7 +418,7 @@ EErrorCode Archive::read(const std::filesystem::path& fileName, bool testHashes)
           throw data_invalid_exception(makeString(
               "the archive's name table goes backwards (filename: %s)",
               pathForMessage(fileName).c_str()));
-        } else {
+        } else {  // cov-exclude: the compiler gives the else after a throw a line of its own that never runs
           index = fileNameOffset[i + 1] - fileNameOffset[i];
         }
         // a name can't be longer than the names' table, nor than a game's paths
@@ -459,11 +460,13 @@ EErrorCode Archive::read(const std::filesystem::path& fileName, bool testHashes)
         folders.push_back(m_RootFolder->addFolder(m_File, header.fileNameLength,
                                                   header.offset, header.type));
         files += folders.back()->getNumFiles();
+        // cov-exclude-begin: the file record budget (setFileRecordBudget) already refuses any folder past the header's count
         if (files > header.fileCount) {
           throw data_invalid_exception(makeString(
               "more files than the header says (filename: %s)",
               pathForMessage(fileName).c_str()));
         }
+        // cov-exclude-end
       }
 
       m_File.seekg(header.offset);
@@ -477,9 +480,11 @@ EErrorCode Archive::read(const std::filesystem::path& fileName, bool testHashes)
       }
       return hashesValid ? ERROR_NONE : ERROR_INVALIDHASHES;
     }
+  // cov-exclude-begin: the stream only throws on badbit, an I/O error of the disk itself
   } catch (std::ios_base::failure&) {
     return ERROR_INVALIDDATA;
   }
+  // cov-exclude-end
 }
 
 void Archive::close()
@@ -490,30 +495,6 @@ void Archive::close()
 BSAULong Archive::countFiles() const
 {
   return m_RootFolder->countFiles();
-}
-
-std::vector<std::string> Archive::collectFolderNames() const
-{
-  std::vector<std::string> result;
-  m_RootFolder->collectFolderNames(result);
-  return result;
-}
-
-std::vector<std::string> Archive::collectFileNames() const
-{
-  std::vector<std::string> result;
-  m_RootFolder->collectFileNames(result);
-  return result;
-}
-
-BSAULong Archive::countCharacters(const std::vector<std::string>& list) const
-{
-  size_t sum = 0;
-  for (std::vector<std::string>::const_iterator iter = list.begin(); iter != list.end();
-       ++iter) {
-    sum += iter->length() + 1;
-  }
-  return static_cast<BSAULong>(sum);
 }
 
 #ifndef WIN32
@@ -649,7 +630,13 @@ EErrorCode Archive::write(const std::filesystem::path& fileName)
     // write file data
     for (std::vector<Folder::Ptr>::iterator folderIter = folders.begin();
          folderIter != folders.end(); ++folderIter) {
-      (*folderIter)->writeFileData(m_File, outfile);
+      // MO2 Revamped: the error was dropped, so a source file that was gone
+      // gave an archive without it and ERROR_NONE
+      const EErrorCode error = (*folderIter)->writeFileData(m_File, outfile);
+      if (error != ERROR_NONE) {
+        outfile.close();
+        return error;
+      }
     }
 
     outfile.seekp(0x24, fstream::beg);
@@ -668,10 +655,12 @@ EErrorCode Archive::write(const std::filesystem::path& fileName)
 
     outfile.close();
     return ERROR_NONE;
+  // cov-exclude-begin: the stream only throws on badbit, an I/O error of the disk itself
   } catch (std::ios_base::failure&) {
     outfile.close();
     return ERROR_INVALIDDATA;
   }
+  // cov-exclude-end
 }
 
 DirectX::DDS_HEADER Archive::getDDSHeader(File::Ptr file,
@@ -826,53 +815,18 @@ EErrorCode Archive::extractDirect(File::Ptr file, std::ofstream& outFile) const
   // uninitialised. What throws here is a huge size (bad_alloc) or badbit
   try {
   if (ba2) {
-    if (!file->m_TextureChunks.size()) {
-      BSAULong size = file->m_UncompressedFileSize;
-      if (!remains(size)) {
-        return ERROR_INVALIDDATA;
-      }
-      std::unique_ptr<char[]> buffer(new char[size]);
-      m_File.read(buffer.get(), size);
-      if (m_File.gcount() != static_cast<std::streamsize>(size)) {
-        return ERROR_INVALIDDATA;
-      }
-      outFile.write(buffer.get(), size);
-    } else {
-      bool isDX10                              = false;
-      DirectX::DDS_HEADER_DXT10 DX10HeaderData = {};
-      DirectX::DDS_HEADER DDSHeaderData = getDDSHeader(file, DX10HeaderData, isDX10);
-
-      outFile.write("DDS ", 4);
-      char* DDSHeader = new char[sizeof(DDSHeaderData)];
-      memcpy(DDSHeader, &DDSHeaderData, sizeof(DDSHeaderData));
-      outFile.write(DDSHeader, sizeof(DDSHeaderData));
-      delete[] DDSHeader;
-
-      if (isDX10) {
-        getDX10Header(DX10HeaderData, file, DDSHeaderData);
-        char* DX10Header = new char[sizeof(DX10HeaderData)];
-        memcpy(DX10Header, &DX10HeaderData, sizeof(DX10HeaderData));
-        outFile.write(DX10Header, sizeof(DX10HeaderData));
-        delete[] DX10Header;
-      }
-
-      for (BSAUInt i = 0; i < file->m_TextureChunks.size(); ++i) {
-        BSAULong length = file->m_TextureChunks[i].unpackedSize;
-        // MO2 Revamped: each chunk from its own offset. Packers that share
-        // identical mips between textures don't store a texture's chunks
-        // one after the other
-        m_File.seekg(static_cast<std::streamoff>(file->m_TextureChunks[i].offset));
-        if (!remains(length)) {
-          return ERROR_INVALIDDATA;
-        }
-        std::unique_ptr<char[]> chunk(new char[length]);
-        m_File.read(chunk.get(), length);
-        if (m_File.gcount() != static_cast<std::streamsize>(length)) {
-          return ERROR_INVALIDDATA;
-        }
-        outFile.write(chunk.get(), length);
-      }
+    // a BA2 texture never gets here: extract() sends it to extractCompressed(),
+    // which reads stored and packed chunks alike
+    BSAULong size = file->m_UncompressedFileSize;
+    if (!remains(size)) {
+      return ERROR_INVALIDDATA;
     }
+    std::unique_ptr<char[]> buffer(new char[size]);
+    m_File.read(buffer.get(), size);
+    if (m_File.gcount() != static_cast<std::streamsize>(size)) {
+      return ERROR_INVALIDDATA;
+    }
+    outFile.write(buffer.get(), size);
   } else {
     BSAULong size = file->m_FileSize;
     if (namePrefixed()) {
@@ -941,10 +895,12 @@ boost::shared_array<unsigned char> Archive::decompress(unsigned char* inBuffer,
     stream.avail_in = inSize;
     stream.next_in  = static_cast<Bytef*>(inBuffer);
     int zlibRet     = inflateInit2(&stream, 15 + 32);
+    // cov-exclude-begin: inflateInit2 only fails for lack of memory (the arguments are fixed)
     if (zlibRet != Z_OK) {
       result = ERROR_ZLIBINITFAILED;
       return boost::shared_array<unsigned char>();
     }
+    // cov-exclude-end
 
     // MO2 Revamped: the stream must end and fill the buffer exactly. A
     // truncated stream (Z_BUF_ERROR or Z_OK) passed, and the rest of the
@@ -1028,9 +984,15 @@ EErrorCode Archive::extractCompressed(File::Ptr file, std::ofstream& outFile) co
               !plausibleUnpacked(file->m_TextureChunks[i].packedSize, length)) {
             return ERROR_INVALIDDATA;
           }
-          unsigned char* chunk = new unsigned char[file->m_TextureChunks[i].packedSize];
+          std::unique_ptr<unsigned char[]> chunkData(
+              new unsigned char[file->m_TextureChunks[i].packedSize]);
+          unsigned char* chunk = chunkData.get();
           m_File.read(reinterpret_cast<char*>(chunk),
                       file->m_TextureChunks[i].packedSize);
+          if (m_File.gcount() !=
+              static_cast<std::streamsize>(file->m_TextureChunks[i].packedSize)) {
+            return ERROR_INVALIDDATA;
+          }
           if (m_Type == TYPE_STARFIELD_LZ4_TEXTURE) {
             char* unpackedChunk = new char[length];
             const int unpacked =
@@ -1051,15 +1013,18 @@ EErrorCode Archive::extractCompressed(File::Ptr file, std::ofstream& outFile) co
               outFile.write(reinterpret_cast<char*>(unpackedChunk.get()), length);
             }
           }
-          delete[] chunk;
         } else {
           if (!remains(length)) {
             return ERROR_INVALIDDATA;
           }
-          char* chunk = new char[length];
-          m_File.read(chunk, length);
-          outFile.write(chunk, length);
-          delete[] chunk;
+          std::unique_ptr<char[]> chunk(new char[length]);
+          m_File.read(chunk.get(), length);
+          // MO2 Revamped: a short read (the archive was cut short after it was
+          // opened) wrote the rest of the buffer out uninitialised
+          if (m_File.gcount() != static_cast<std::streamsize>(length)) {
+            return ERROR_INVALIDDATA;
+          }
+          outFile.write(chunk.get(), length);
         }
       }
     }
@@ -1086,6 +1051,9 @@ EErrorCode Archive::extractCompressed(File::Ptr file, std::ofstream& outFile) co
     }
     std::unique_ptr<unsigned char[]> inBuffer(new unsigned char[inSize]);
     m_File.read(reinterpret_cast<char*>(inBuffer.get()), inSize);
+    if (m_File.gcount() != static_cast<std::streamsize>(inSize)) {
+      return ERROR_INVALIDDATA;
+    }
 
     LZ4F_decompressionContext_t dcContext = nullptr;
     LZ4F_decompressOptions_t options      = {};
@@ -1121,6 +1089,9 @@ EErrorCode Archive::extractCompressed(File::Ptr file, std::ofstream& outFile) co
     }
     std::unique_ptr<unsigned char[]> inBuffer(new unsigned char[inSize]);
     m_File.read(reinterpret_cast<char*>(inBuffer.get()), inSize);
+    if (m_File.gcount() != static_cast<std::streamsize>(inSize)) {
+      return ERROR_INVALIDDATA;
+    }
     BSAULong length = 0UL;
     boost::shared_array<unsigned char> buffer =
         decompress(inBuffer.get(), inSize, result, length);
@@ -1242,9 +1213,11 @@ void Archive::readFiles(std::queue<FileInfo>& queue, boost::mutex& mutex,
         BSAULong currentPos = 0U;
         for (BSAUInt i = 0; i < fileInfo.file->m_TextureChunks.size(); ++i) {
           BSAULong length = fileInfo.file->m_TextureChunks[i].unpackedSize;
+          // cov-exclude-begin: totalSize is the sum of these very chunks, so none can exceed what is left
           if (length > totalSize - currentPos) {
             throw data_invalid_exception("texture chunks larger than the texture");
           }
+          // cov-exclude-end
           // MO2 Revamped: each chunk from its own offset. Packers that share
           // identical mips between textures don't store a texture's chunks one
           // after the other; reading on from the first chunk unpacked another
@@ -1380,6 +1353,7 @@ void Archive::extractFiles(const std::filesystem::path& targetDirectory,
             } else {
               ++failures;
             }
+          // cov-exclude-begin: decompress() catches its own errors; only an out-of-memory exception gets here
           } catch (const std::exception&) {
 #pragma message("report error!")
             ++failures;
@@ -1387,6 +1361,7 @@ void Archive::extractFiles(const std::filesystem::path& targetDirectory,
             fileInfo.data.first.reset();
             continue;
           }
+          // cov-exclude-end
         } else {
           // Skyrim SE uses LZ4 Frame compression
           if (!fileInfo.file->m_TextureChunks.size()) {
@@ -1459,6 +1434,7 @@ void Archive::extractFiles(const std::filesystem::path& targetDirectory,
           outputFile.write(reinterpret_cast<char*>(dataBuffer.first.get()),
                            dataBuffer.second);
         }
+      // cov-exclude-begin: decompress() catches its own errors; only an out-of-memory exception gets here
       } catch (const std::exception&) {
 #pragma message("report error!")
         ++failures;
@@ -1466,10 +1442,11 @@ void Archive::extractFiles(const std::filesystem::path& targetDirectory,
         fileInfo.data.first.reset();
         continue;
       }
+      // cov-exclude-end
     }
     outputFile.flush();
     if (!outputFile) {
-      ++failures;
+      ++failures;  // cov-exclude: the write failed after the file opened (a full disk)
     }
     dataBuffer.first.reset();
     fileInfo.data.first.reset();
@@ -1569,8 +1546,11 @@ bool Archive::compressed(const File::Ptr& file) const
 File::Ptr Archive::createFile(const std::string& name,
                               const std::filesystem::path& sourceName, bool compressed)
 {
-  return File::Ptr(
-      new File(name, sourceName, nullptr, defaultCompressed() != compressed));
+  // MO2 Revamped: the data is copied as it is (compressing isn't supported), so
+  // the file is compressed only if that is the default of the archive; asking
+  // for `compressed` wrote a record that claimed zlib over raw bytes
+  (void)compressed;
+  return File::Ptr(new File(name, sourceName, nullptr, defaultCompressed()));
 }
 
 void Archive::cleanFolder(Folder::Ptr folder)

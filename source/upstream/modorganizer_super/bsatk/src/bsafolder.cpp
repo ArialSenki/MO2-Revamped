@@ -312,6 +312,9 @@ Folder::Ptr Folder::addFolder(const std::string& folderName)
   Folder::Ptr newFolder(new Folder);
   newFolder->m_Name   = folderName;
   newFolder->m_Parent = this;
+  // MO2 Revamped: the hash of the folder's path, as the written record needs it
+  // (it stayed 0, which no game finds a folder by)
+  newFolder->m_NameHash = calculateBSAHash(newFolder->getFullPath());
   m_SubFolders.push_back(newFolder);
   return newFolder;
 }
@@ -336,29 +339,6 @@ void Folder::collectFiles(std::vector<File::Ptr>& fileList) const
   for (std::vector<Folder::Ptr>::const_iterator folderIter = m_SubFolders.begin();
        folderIter != m_SubFolders.end(); ++folderIter) {
     (*folderIter)->collectFiles(fileList);
-  }
-}
-
-void Folder::collectFileNames(std::vector<std::string>& nameList) const
-{
-  for (std::vector<File::Ptr>::const_iterator iter = m_Files.begin();
-       iter != m_Files.end(); ++iter) {
-    nameList.push_back((*iter)->getName());
-  }
-  for (std::vector<Folder::Ptr>::const_iterator iter = m_SubFolders.begin();
-       iter != m_SubFolders.end(); ++iter) {
-    (*iter)->collectFileNames(nameList);
-  }
-}
-
-void Folder::collectFolderNames(std::vector<std::string>& nameList) const
-{
-  if (m_Files.size() != 0) {
-    nameList.push_back(getFullPath());
-  }
-  for (std::vector<Folder::Ptr>::const_iterator iter = m_SubFolders.begin();
-       iter != m_SubFolders.end(); ++iter) {
-    (*iter)->collectFolderNames(nameList);
   }
 }
 

@@ -200,10 +200,6 @@ private:
 
   BSAULong countFiles() const;
 
-  std::vector<std::string> collectFolderNames() const;
-  std::vector<std::string> collectFileNames() const;
-
-  BSAULong countCharacters(const std::vector<std::string>& list) const;
   BSAULong determineFileFlags(const std::vector<std::string>& fileList) const;
 
   void writeHeader(std::fstream& outfile, BSAULong fileFlags, BSAULong numFolders,

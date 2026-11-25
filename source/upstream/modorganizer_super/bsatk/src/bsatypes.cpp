@@ -47,10 +47,13 @@ std::string readBString(fstream& file)
 
 void writeBString(fstream& file, const std::string& string)
 {
+  // MO2 Revamped: the length byte counts the terminator, so a name holds 254
+  // characters at most; 255 wrote a length of 0 and the name as the next record
   unsigned int length =
-      std::min<unsigned int>(static_cast<unsigned int>(string.length()), 255);
+      std::min<unsigned int>(static_cast<unsigned int>(string.length()), 254);
   writeType<unsigned char>(file, length + 1);
-  file.write(string.c_str(), length + 1);
+  file.write(string.c_str(), length);
+  file.put('\0');
 }
 
 std::string readZString(fstream& file)

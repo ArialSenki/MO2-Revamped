@@ -113,9 +113,11 @@ EErrorCode File::writeData(fstream& sourceArchive, fstream& targetArchive) const
         targetArchive.write(inBuffer.get(), chunkSize);
         sizeLeft -= chunkSize;
       }
+    // cov-exclude-begin: the streams only throw on badbit, an I/O error of the disk itself
     } catch (const std::exception&) {
       result = ERROR_INVALIDDATA;
     }
+    // cov-exclude-end
   } else {
     // copy from file on disc
     fstream sourceFile;

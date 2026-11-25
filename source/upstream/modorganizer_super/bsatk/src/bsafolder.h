@@ -158,8 +158,6 @@ private:
   EErrorCode writeFileData(std::fstream& sourceFile, std::fstream& targetFile) const;
   void collectFolders(std::vector<Folder::Ptr>& folderList) const;
   void collectFiles(std::vector<File::Ptr>& fileList) const;
-  void collectFileNames(std::vector<std::string>& nameList) const;
-  void collectFolderNames(std::vector<std::string>& nameList) const;
 
 private:
   Folder* m_Parent;
