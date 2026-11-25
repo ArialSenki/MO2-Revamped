@@ -103,8 +103,10 @@ class IniFile:
                     self._bom, raw = True, raw[3:]
                 try:
                     text = raw.decode("utf-8")
-                    if not self._bom and raw.isascii():
-                        self._encoding = "cp1252"
+                    if self._bom or not raw.isascii():
+                        # a UTF-8 file stays UTF-8: its bytes come back as they were
+                        self._encoding = "utf-8"
+                    else:
                         text = raw.decode("cp1252", errors="surrogateescape")
                 except UnicodeDecodeError:
                     # the system code page; surrogateescape gives back every
