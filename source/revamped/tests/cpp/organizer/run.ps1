@@ -8,9 +8,11 @@ param(
   [string]$Qt = 'D:\mo2build\Qt\6.12.0\msvc2022_64',
   [string]$UibaseBuild = 'D:\mo2build\wt-pyperf-upstream\build\uibase\src\RelWithDebInfo',
   [switch]$Asan,
+  [string[]]$Only,   # test names to build and run (default: all)
   [string]$VsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat'
 )
 $ErrorActionPreference = 'Stop'
+if ($Only) { $Only = @($Only | ForEach-Object { $_ -split ',' }) }
 $here = $PSScriptRoot
 $source = (Resolve-Path (Join-Path $here '..\..\..\..')).Path
 $src = Join-Path $source 'modorganizer\src'
@@ -30,12 +32,13 @@ New-Item -ItemType Directory -Force $fixtures | Out-Null
 
 $common = @('/nologo', '/std:c++20', '/EHsc', '/permissive-', '/utf-8', '/MD', '/Zi', '/W3', '/Zc:__cplusplus',
   '/DUNICODE', '/D_UNICODE', '/DNOMINMAX', '/DWIN32_LEAN_AND_MEAN',
-  "/I$Qt\include", "/I$Qt\include\QtCore", "/I$src", "/I$uibaseSrc")
+  "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$src", "/I$uibaseSrc")
 if ($Asan) { $common += '/fsanitize=address' }
 $qtCore = "$Qt\lib\Qt6Core.lib"
 $uibase = "$UibaseBuild\uibase.lib"
 
 function Build-Test([string]$name, [string[]]$sources, [string[]]$libs) {
+  if ($Only -and ($Only -notcontains $name)) { return }
   $obj = Join-Path $Out "obj-$name"
   New-Item -ItemType Directory -Force $obj | Out-Null
   & cl.exe @common "/Fo$obj\\" "/Fd$obj\\" "/Fe$Out\$name.exe" (Join-Path $here "$name.cpp") @sources /link @libs | Out-Host
@@ -49,6 +52,13 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'fake_proxy didn''t build' }
   & cl.exe /nologo /MD "$here\fixtures\fake_game.cpp" /Fe:game.exe d3d11.lib | Out-Host
   if ($LASTEXITCODE -ne 0) { throw 'fake_game didn''t build' }
+  # the mod's copy of the proxy (returns 42), for importpatch_test
+  New-Item -ItemType Directory -Force alt | Out-Null
+  Push-Location alt
+  try {
+    & cl.exe /nologo /LD /MD /DPROXY_RESULT=42 "$here\fixtures\fake_proxy.cpp" /Fe:d3d11.dll | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'alt fake_proxy didn''t build' }
+  } finally { Pop-Location }
 } finally { Pop-Location }
 
 Build-Test 'collection_names_test' @("$src\collectionnames.cpp", "$src\collectionfiles.cpp", "$src\collectionmanifest.cpp") @($qtCore, $uibase)
@@ -59,6 +69,23 @@ Build-Test 'rootlaunch_test' @("$src\rootlaunch.cpp", "$src\rootcopy.cpp", "$src
 Build-Test 'merge_staging_test' @("$src\mergestaging.cpp") @($qtCore)
 Build-Test 'download_drop_test' @("$src\downloaddrop.cpp") @($qtCore)
 Build-Test 'testerevents_test' @("$src\testerevents.cpp") @($qtCore)
+Build-Test 'collection_files_test' @("$src\collectionfiles.cpp") @($qtCore)
+Build-Test 'collection_manifest_test' @("$src\collectionmanifest.cpp", "$src\collectionfiles.cpp") @($qtCore)
+Build-Test 'rootcopy_test' @("$src\rootcopy.cpp") @($qtCore, 'advapi32.lib', 'user32.lib')
+Build-Test 'importpatch_test' @("$src\importpatch.cpp") @($qtCore, 'user32.lib')
+Build-Test 'csv_server_test' @("$src\csvbuilder.cpp", "$src\serverinfo.cpp") @($qtCore, $uibase)
+Build-Test 'bbcode_test' @("$src\bbcode.cpp") @($qtCore, $uibase)
+
+# a header with Q_OBJECT goes through moc first
+function Invoke-Moc([string]$header) {
+  $out = Join-Path $Out ('moc_' + [IO.Path]::GetFileNameWithoutExtension($header) + '.cpp')
+  & "$Qt\bin\moc.exe" $header -o $out "-I$src" "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw "moc failed: $header" }
+  return $out
+}
+if (-not $Only -or $Only -contains 'downloadgroups_test') {
+  Build-Test 'downloadgroups_test' @("$src\downloadgroups.cpp", (Invoke-Moc "$src\downloadgroups.h")) @($qtCore, $uibase)
+}
 
 # Qt and uibase from their own folders
 $env:PATH = "$Qt\bin;$UibaseBuild;$env:PATH"
@@ -71,9 +98,17 @@ $runs = @(
   @{ Name = 'rootlaunch_test'; Args = @($fixtures, (Join-Path $Out 'work-rootlaunch')) },
   @{ Name = 'merge_staging_test'; Args = @((Join-Path $Out 'work-merge')) },
   @{ Name = 'download_drop_test'; Args = @() },
-  @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) }
+  @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) },
+  @{ Name = 'collection_files_test'; Args = @() },
+  @{ Name = 'collection_manifest_test'; Args = @() },
+  @{ Name = 'rootcopy_test'; Args = @((Join-Path $Out 'work-rootcopy')) },
+  @{ Name = 'importpatch_test'; Args = @($fixtures, (Join-Path $Out 'work-importpatch')) },
+  @{ Name = 'csv_server_test'; Args = @() },
+  @{ Name = 'bbcode_test'; Args = @() },
+  @{ Name = 'downloadgroups_test'; Args = @((Join-Path $Out 'work-downloadgroups')) }
 )
 foreach ($t in $runs) {
+  if ($Only -and ($Only -notcontains $t.Name)) { continue }
   & (Join-Path $Out "$($t.Name).exe") @($t.Args) | Out-Host
   if ($LASTEXITCODE -ne 0) { $failed++; Write-Host "$($t.Name) FAILED ($LASTEXITCODE)" }
 }

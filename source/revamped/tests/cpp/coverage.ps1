@@ -22,6 +22,7 @@ param(
   [string]$VsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat',
   [string]$MemGuard = 'D:\mo2build\scripts\memguard.ps1',
   [string]$Desk = 'D:\mo2build\scripts\vis\desk.ps1',
+  [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer
   [switch]$MergeOnly   # only merge -Out\runs\*.coverage again and report
 )
 $ErrorActionPreference = 'Stop'
@@ -101,7 +102,7 @@ $qtInc = @('include', 'include\QtCore', 'include\QtGui', 'include\QtWidgets', 'i
 $qtLib = @('Qt6Core', 'Qt6Gui', 'Qt6Widgets', 'Qt6Network', 'Qt6Qml', 'Qt6Quick', 'Qt6QuickWidgets', 'Qt6OpenGL') |
   ForEach-Object { "$Qt\lib\$_.lib" }
 $boost = Join-Path $Deps 'boost_1_85_0'
-$needUibase = ($suites -contains 'uibase') -or ($suites -contains 'organizer')
+$needUibase = (($suites -contains 'uibase') -or ($suites -contains 'organizer')) -and -not ($PrebuiltUibase -and $suites -notcontains 'uibase')
 
 # ---- uibase.dll, coverage copy (sources + moc from the CMake build, flags of uibase.vcxproj)
 if ($needUibase) {
@@ -125,6 +126,7 @@ if ($needUibase) {
   Build-Binary 'uibase' $uiSources $uiFlags $uiLink "$bin\uibase.dll"
   Instrument "$bin\uibase.dll"
 }
+if ($PrebuiltUibase -and -not $needUibase) { Copy-Item "$PrebuiltUibase\uibase.dll", "$PrebuiltUibase\uibase.lib" $bin -Force }
 $uibaseLib = "$bin\uibase.lib"
 
 # test name, exe, arguments, on the private desktop?
@@ -170,18 +172,48 @@ if ($suites -contains 'organizer') {
     if ($LASTEXITCODE -ne 0) { throw 'fake_proxy didn''t build' }
     & cl.exe /nologo /MD "$dir\fixtures\fake_game.cpp" /Fe:game.exe d3d11.lib | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_game didn''t build' }
+    # the mod's copy of the proxy (returns 42), for importpatch_test
+    New-Item -ItemType Directory -Force alt | Out-Null
+    Push-Location alt
+    try {
+      & cl.exe /nologo /LD /MD /DPROXY_RESULT=42 "$dir\fixtures\fake_proxy.cpp" /Fe:d3d11.dll | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw 'alt fake_proxy didn''t build' }
+    } finally { Pop-Location }
   } finally { Pop-Location }
-  $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$orgSrc", "/I$uibaseSrc")
+  $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$orgSrc", "/I$uibaseSrc")
   $org = @(
     @{ Name = 'collection_names_test'; Src = @('collectionnames.cpp', 'collectionfiles.cpp', 'collectionmanifest.cpp');
        Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-names')) },
     @{ Name = 'download_url_test'; Src = @('downloadurl.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
     @{ Name = 'rootlaunch_test'; Src = @('rootlaunch.cpp', 'rootcopy.cpp', 'importpatch.cpp');
-       Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib'); Args = @($fixtures, (Join-Path $runs 'work-rootlaunch')) }
+       Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib'); Args = @($fixtures, (Join-Path $runs 'work-rootlaunch')) },
+    @{ Name = 'nexus_oauth_test'; Src = @('nexusoauthcore.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'wabbajack_merge_test'; Src = @('wabbajackfiles.cpp', 'wabbajackhash.cpp', 'collectionfiles.cpp');
+       Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-wabbajack-merge')) },
+    @{ Name = 'merge_staging_test'; Src = @('mergestaging.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @((Join-Path $runs 'work-merge')) },
+    @{ Name = 'download_drop_test'; Src = @('downloaddrop.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'testerevents_test'; Src = @('testerevents.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @((Join-Path $runs 'work-tester')) },
+    @{ Name = 'collection_files_test'; Src = @('collectionfiles.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'collection_manifest_test'; Src = @('collectionmanifest.cpp', 'collectionfiles.cpp'); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'rootcopy_test'; Src = @('rootcopy.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib');
+       Args = @((Join-Path $runs 'work-rootcopy')) },
+    @{ Name = 'importpatch_test'; Src = @('importpatch.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'user32.lib');
+       Args = @($fixtures, (Join-Path $runs 'work-importpatch')) },
+    @{ Name = 'csv_server_test'; Src = @('csvbuilder.cpp', 'serverinfo.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
+    @{ Name = 'bbcode_test'; Src = @('bbcode.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
+    @{ Name = 'downloadgroups_test'; Src = @('downloadgroups.cpp'); Moc = @('downloadgroups.h');
+       Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-downloadgroups')) }
   )
   foreach ($t in $org) {
     $exe = "$bin\$($t.Name).exe"
-    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { "$orgSrc\$_" })) $orgFlags $t.Libs $exe
+    $extra = @()
+    foreach ($h in $t.Moc) {
+      $mocOut = Join-Path $runs ('moc_' + [IO.Path]::GetFileNameWithoutExtension($h) + '.cpp')
+      & "$Qt\bin\moc.exe" "$orgSrc\$h" -o $mocOut "-I$orgSrc" "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "moc failed: $h" }
+      $extra += $mocOut
+    }
+    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { "$orgSrc\$_" }) + $extra) $orgFlags $t.Libs $exe
     Instrument $exe
     $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = $false }
   }
