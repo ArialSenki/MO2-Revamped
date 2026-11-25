@@ -49,6 +49,16 @@ class CallLogger
 public:
   explicit CallLogger(const char* function)
   {
+    // the level is read once per call (an atomic load); with debug logging off the
+    // message is never built, so a hooked call costs no formatting or allocation
+    static const std::shared_ptr<spdlog::logger> log = spdlog::get("hooks");
+
+    if (log == nullptr || !log->should_log(spdlog::level::debug)) {
+      return;
+    }
+
+    m_Log = log.get();
+
     const char* namespaceend = strrchr(function, ':');
 
     if (namespaceend != nullptr) {
@@ -60,9 +70,12 @@ public:
 
   ~CallLogger()
   {
+    if (m_Log == nullptr) {
+      return;
+    }
+
     try {
-      static std::shared_ptr<spdlog::logger> log = spdlog::get("hooks");
-      log->debug("{}", m_Message);
+      m_Log->debug("{}", m_Message);
     } catch (...) {
       // suppress all exceptions in destructor
     }
@@ -72,16 +85,16 @@ public:
   CallLogger& addParam(const char* name, const T& value, uint8_t style = 0);
 
 private:
+  spdlog::logger* m_Log = nullptr;  // null when debug logging is off
   std::string m_Message;
 };
 
 template <typename T>
 CallLogger& CallLogger::addParam(const char* name, const T& value, uint8_t style)
 {
-  static bool enabled = spdlog::get("hooks")->should_log(spdlog::level::debug);
   typedef std::underlying_type<DisplayStyle>::type DSType;
 
-  if (enabled) {
+  if (m_Log != nullptr) {
     if constexpr (std::is_pointer_v<T>) {
       if (value == nullptr) {
         std::format_to(std::back_inserter(m_Message), "[{}=<null>]", name);
