@@ -127,8 +127,7 @@ def true_total(report: str, never: str) -> str:
     stmts, miss, extra = int(row[1]), int(row[2]), int(skipped[1])
     done = stmts - miss
     return (
-        f"IMPORTED: {done}/{stmts} = {100 * done / stmts:.1f}%
-"
+        f"IMPORTED: {done}/{stmts} = {100 * done / stmts:.1f}%\n"
         f"TRUE TOTAL (never-imported files count as uncovered): "
         f"{done}/{stmts + extra} = {100 * done / (stmts + extra):.1f}%"
     )
