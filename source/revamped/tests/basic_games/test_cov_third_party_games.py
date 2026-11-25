@@ -20,44 +20,13 @@ from unittest import mock
 from PyQt6.QtCore import QDir, QStandardPaths
 
 from basic_games.basic_game import BasicGame
-from fake_organizer import FakeOrganizer
-from harness import REPO, make_tree
+from games_rig import GAMES, Organizer, game_classes, load
+from harness import make_tree
 
-GAMES = REPO / "source/mo2-python-plugins/basic_games/games"
 
 
 def module_files() -> list[Path]:
     return sorted(GAMES.glob("game_*.py")) + sorted(GAMES.glob("quarantine/game_*.py"))
-
-
-def load(path: Path):
-    """The module as MO2 imports it, from the repository's file."""
-    relative = path.relative_to(GAMES).with_suffix("")
-    name = "basic_games.games." + ".".join(relative.parts)
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def game_classes(module) -> list[type]:
-    return [
-        cls
-        for _, cls in inspect.getmembers(module, inspect.isclass)
-        if issubclass(cls, BasicGame) and cls is not BasicGame and cls.__module__ == module.__name__
-    ]
-
-
-class Organizer(FakeOrganizer):
-    """Every on*() registration works."""
-
-    def __getattr__(self, name: str):
-        if name.startswith("on"):
-            return lambda *args, **kwargs: True
-        raise AttributeError(name)
 
 
 class ThirdPartyGames(unittest.TestCase):
@@ -107,9 +76,13 @@ class ThirdPartyGames(unittest.TestCase):
         game.isActive()
         profile = base / "profile"
         profile.mkdir()
-        saves = Path(game.savesDirectory().absolutePath() or str(base / "saves"))
+        def folder_of(directory: QDir, fallback: str) -> Path:
+            # a game with no folder of its own answers QDir(), the working folder
+            return base / fallback if directory.path() in ("", ".") else Path(directory.absolutePath())
+
+        saves = folder_of(game.savesDirectory(), "saves")
         extension = game._mappings.savegameExtension.get()
-        for folder in (saves, Path(game.documentsDirectory().absolutePath() or str(base / "docs")),
+        for folder in (saves, folder_of(game.documentsDirectory(), "docs"),
                        Path(game.dataDirectory().absolutePath())):
             folder.mkdir(parents=True, exist_ok=True)
         for name in (f"slot1.{extension}", f"Slot 2 ü.{extension}", "slot3/save.sav", "slot3/screenshot.jpg"):
