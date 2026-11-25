@@ -51,6 +51,15 @@
   good; MO2 then froze on its next start of a program, and its log stopped. A
   game now stops writing there as soon as it starts to close, and lets the
   lines already being written finish first.
+- **usvfs's lock inside games works again.** The lock that keeps a game's
+  threads from changing usvfs's own data at the same time let a second thread
+  in whenever two wanted it (it started with a spare place), and after about
+  0.8 s it let a waiting thread in even while the first was still inside. Under
+  file access from several threads that ran up to 7 threads inside at once, a
+  possible cause of crashes in games started from MO2. Now one thread at a
+  time goes in; a thread that ended without letting go is still taken over
+  after 0.2 s, and only a lock held for 30 s is forced, with an error in the
+  log. File access is as fast as before.
 
 ## 1.1.0-beta.18 (pre-release) — November 24, 2026
 

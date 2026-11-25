@@ -2,9 +2,8 @@
 
 // based on code by Jeff Preshing
 
-// this is a synchronization class that prefers
-// undefined behaviour over deadlock. It's utterly broken
-// and needs to be replaced in time.
+// a recursive lock that doesn't block for good on a thread that ended while
+// holding it, see semaphore.cpp
 
 class RecursiveBenaphore
 {
@@ -13,9 +12,9 @@ public:
   RecursiveBenaphore();
   ~RecursiveBenaphore();
 
-  // wait on the semaphore. after timeout this will check if the current owner
-  // thread is still alive and steal the semaphore if it isn't. Otherwise this
-  // will continue to wait.
+  // wait on the semaphore. after each timeout this checks whether the current
+  // owner thread has ended and takes the semaphore over if it has; otherwise it
+  // keeps waiting (a warning after 5 s, a last resort after 30 s)
   void wait(DWORD timeout = INFINITE);
   void signal();
 
