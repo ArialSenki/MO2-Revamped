@@ -35,7 +35,9 @@ def find_games(errors: list[tuple[str, Exception]] | None = None) -> Dict[str, P
 
     # The INI file in its current form has no section headers.
     # So we wrangle the input to add it all under a fake section.
-    with open(user_ini) as f:
+    # MO2 Revamped: the file is UTF-8; read with the system's code page, a
+    # folder with accents in it came out wrong and its games were not found
+    with open(user_ini, encoding="utf-8", errors="replace") as f:
         ini_content = "[mod_organizer]\n" + f.read()
 
     config = configparser.ConfigParser()
