@@ -1295,7 +1295,7 @@ class EldenRingMo2NativeProfileTool(mobase.IPluginTool):
         with path.open("rb") as stream:
             def read_at(offset: int, size: int) -> bytes:
                 if offset < 0 or size < 0 or size > 4 * 1024 * 1024:
-                    raise ValueError(_tr("The DLL export table contains an invalid size or offset."))
+                    raise ValueError(_tr("The DLL export table contains an invalid size or offset."))  # pragma: no cover  # offsets are unsigned and no size read passes 64 KiB
                 if offset + size > file_size:
                     raise ValueError(_tr("The DLL export table points outside the file."))
                 stream.seek(offset)
