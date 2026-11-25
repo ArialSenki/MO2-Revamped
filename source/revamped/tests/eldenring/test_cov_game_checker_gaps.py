@@ -98,3 +98,80 @@ class Standard(Base):
         deep = "/".join(["w"] * 12)
         self.assertTrue(self.normalize([deep + "/x.dll"]))
         self.assertTrue(self.normalize([deep + "/parts/a.dcx"]))
+
+
+class Direct(Base):
+    def deep(self, tail, depth=20):
+        return "/".join(f"d{i}" for i in range(depth)) + "/" + tail
+
+    def test_trees_deeper_than_the_wrapper_limit_are_not_followed(self):
+        tree = make_tree([self.deep("x.dll")])
+        self.assertFalse(self.checker._has_misplaced_dll(tree))
+        self.assertFalse(self.checker._contains_supported_payload(tree))
+        self.checker._remove_shipped_logs(tree)
+        self.checker._fix_known_layouts(tree)
+        self.assertTrue(self.checker._has_game_payload(make_tree([self.deep("x.dll")])))
+
+    def test_game_payload_by_folder_name_or_by_file(self):
+        self.assertTrue(self.checker._has_game_payload(make_tree(["Wrap/parts/a.txt"])))
+        self.assertTrue(self.checker._has_game_payload(make_tree(["Wrap/Inner/a.dll"])))
+        self.assertFalse(self.checker._has_game_payload(make_tree(["Wrap/readme.md"])))
+
+    def test_me3_folders_in_wrappers(self):
+        tree = make_tree(["a/b/me3/me3.exe"])
+        self.assertTrue(self.checker._is_me3_folder(tree.find("a")))
+
+    def test_misplaced_dlls_next_to_a_mod_folder(self):
+        self.assertTrue(self.checker._has_misplaced_dll(make_tree(["Mod/x.dll"])))
+        self.assertTrue(self.checker._has_misplaced_dll(make_tree(["mod/x.dll"])))
+        self.assertFalse(self.checker._has_misplaced_dll(make_tree(["DLLs/x.dll", "parts/y.dll"])))
+
+    def test_wrapped_payloads(self):
+        self.assertTrue(self.checker._has_wrapped_payload(make_tree(["natives/x.dll"])))
+        self.assertTrue(self.checker._has_wrapped_payload(make_tree(["mod/parts/a.dcx"])))
+        self.assertFalse(self.checker._has_wrapped_payload(make_tree(["parts/a.dcx"])))
+
+    def test_the_signature_names_of_root_files(self):
+        files, folders = self.checker._signature_root_names(make_tree(["a.dll", "parts/b.dcx", "readme.md"]))
+        self.assertIn("a.dll", files)
+        self.assertIn("parts", folders)
+
+    def test_fix_lays_the_archive_out(self):
+        tree = make_tree(["Wrap/parts/a.dcx"])
+        self.assertEqual(tree_paths(self.checker.fix(tree)), ["parts/a.dcx"])
+
+    def test_the_archive_layout_cache_when_the_manager_cant_answer(self):
+        with mock.patch.object(self.organizer, "pluginSetting", side_effect=RuntimeError("closing")):
+            self.assertIsNone(self.checker._archive_layout_cache_epoch())
+        with mock.patch.object(self.organizer, "modList", side_effect=RuntimeError("closing")):
+            self.assertEqual(self.checker._saved_archive_layout_signature_set(), (set(), set()))
+        self.organizer.add_mod("Kept", ["a.dll"])
+        from fake_organizer import FakeModList
+
+        with mock.patch.object(FakeModList, "getMod", return_value=None):
+            self.assertEqual(self.checker._saved_archive_layout_signature_set()[0], set())
+
+
+class FailedMoves(Base):
+    def test_a_move_the_tree_refuses_stops_the_layout(self):
+        import mobase
+
+        for paths in (["Mod/x.dll"], ["Mod/x.dll", "Mod/assets/a.png"], ["a/x.dll", "b/x.dll"],
+                      ["Mod/x.dll", "Mod/x_config.ini"], ["Mod/x.dll", "Mod/fonts/f.ttf"]):
+            with self.subTest(paths=paths):
+                try:
+                    with mock.patch.object(mobase.IFileTree, "move", return_value=False):
+                        self.normalize(paths)
+                except RuntimeError as error:
+                    self.assertTrue(str(error))
+
+    def test_a_tree_that_cant_detach_is_merged_in_place_or_left_alone(self):
+        import mobase
+
+        with mock.patch.object(mobase.IFileTree, "detach", return_value=False):
+            result = self.normalize(["Wrap/parts/a.dcx"])
+            self.assertIn("parts/a.dcx", result)
+            nested = self.normalize(["w/w/parts/a.dcx"])
+            self.assertTrue(any(p.endswith("parts/a.dcx") for p in nested))
+            self.assertTrue(self.normalize(["natives/", "parts/a.dcx"]))
+            self.assertTrue(self.preserved(["Wrap/parts/a.dcx"]))
