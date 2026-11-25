@@ -172,6 +172,7 @@ mo2_add_filter(NAME src/collections GROUPS
 mo2_add_filter(NAME src/core GROUPS
 	archivefiletree
 	installationmanager
+	installslots
 	scriptextendersetup
 	borderlesswindow
 	dialogplacement
@@ -213,6 +214,7 @@ mo2_add_filter(NAME src/downloads GROUPS
 	downloadgroups
 	downloadlist
 	downloadlistview
+	downloadrules
 	downloadmanager
 	downloadurl
 )

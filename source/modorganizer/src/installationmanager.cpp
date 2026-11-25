@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <tuple>
 
 #include "installationmanager.h"
+#include "installslots.h"
 #include "mergestaging.h"
 #include "fluenticons.h"
 #include "fluentdialogs.h"
@@ -495,17 +496,7 @@ InstallationManager::installArchive(GuessedValue<QString>& modName,
 
 QString InstallationManager::generateBackupName(const QString& directoryName) const
 {
-  QString backupName = directoryName + "_backup";
-  if (QDir(backupName).exists()) {
-    int idx      = 2;
-    QString temp = backupName + QString::number(idx);
-    while (QDir(temp).exists()) {
-      ++idx;
-      temp = backupName + QString::number(idx);
-    }
-    backupName = temp;
-  }
-  return backupName;
+  return InstallSlots::backupName(directoryName);
 }
 
 void InstallationManager::setApprovedReplacements(const QStringList& folders)
@@ -679,39 +670,25 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
 
 namespace
 {
-// beside the old version in its numbered folder: whose it is and from when
-const QString ReplacedManifestName = QStringLiteral("replaced.ini");
+using InstallSlots::MergeManifestName;
+using InstallSlots::MergePlanName;
+using InstallSlots::ReplacedManifestName;
 }  // namespace
 
 QStringList InstallationManager::replacedFolderRoots() const
 {
-  // beside the mods folder, so it never shows as a mod; inside it (the mod list skips
-  // it) for a mods folder that is on a volume of its own
-  const QString mods = QDir::cleanPath(QDir::fromNativeSeparators(m_ModsDirectory));
-  const QString name = QString::fromLatin1(ReplacedModsFolder);
-  QStringList roots{QDir::cleanPath(QFileInfo(mods).absolutePath() + "/" + name),
-                    QDir::cleanPath(mods + "/" + name)};
-  roots.removeDuplicates();
-  return roots;
+  return InstallSlots::roots(m_ModsDirectory, QString::fromLatin1(ReplacedModsFolder));
 }
 
 QString InstallationManager::setAsideMod(const QString& modFolder) const
 {
   for (const QString& root : replacedFolderRoots()) {
     // a numbered folder each, as a leftover of the same mod may still be there
-    QString slot;
-    for (int n = 1; slot.isEmpty() || QFileInfo::exists(slot); ++n) {
-      slot = root + "/" + QString::number(n);
-    }
+    const QString slot = InstallSlots::freeSlot(root);
     if (!QDir().mkpath(slot)) {
       continue;
     }
-    {
-      QSettings manifest(slot + "/" + ReplacedManifestName, QSettings::IniFormat);
-      manifest.setValue("modsPath", QDir::cleanPath(QDir::fromNativeSeparators(m_ModsDirectory)));
-      manifest.setValue("date", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-      manifest.sync();
-    }
+    InstallSlots::writeManifest(slot, ReplacedManifestName, m_ModsDirectory);
     const QString aside = slot + "/" + QFileInfo(modFolder).fileName();
     if (QDir().rename(modFolder, aside)) {
       return aside;
@@ -721,45 +698,14 @@ QString InstallationManager::setAsideMod(const QString& modFolder) const
   return {};
 }
 
-namespace
-{
-// in a merge's numbered folder: whose it is, and the files that were moving
-const QString MergeManifestName = QStringLiteral("merging.ini");
-const QString MergePlanName     = QStringLiteral("moving.txt");
-
-QStringList mergeFolderRoots(const QString& modsDirectory)
-{
-  // as the replaced mods: beside the mods folder, or inside it when that is a
-  // volume of its own, so the files move into the mod without being copied
-  const QString mods = QDir::cleanPath(QDir::fromNativeSeparators(modsDirectory));
-  const QString name = QString::fromLatin1(MergingModsFolder);
-  QStringList roots{QDir::cleanPath(QFileInfo(mods).absolutePath() + "/" + name),
-                    QDir::cleanPath(mods + "/" + name)};
-  roots.removeDuplicates();
-  return roots;
-}
-
-void removeMergeSlot(const QString& slot)
-{
-  QDir(slot).removeRecursively();
-  QDir().rmdir(QFileInfo(slot).absolutePath());
-}
-}  // namespace
-
 QString InstallationManager::makeMergeSlot(const QString& modFolder) const
 {
-  for (const QString& root : mergeFolderRoots(m_ModsDirectory)) {
-    QString slot;
-    for (int n = 1; slot.isEmpty() || QFileInfo::exists(slot); ++n) {
-      slot = root + "/" + QString::number(n);
-    }
+  for (const QString& root :
+       InstallSlots::roots(m_ModsDirectory, QString::fromLatin1(MergingModsFolder))) {
+    const QString slot = InstallSlots::freeSlot(root);
     if (QDir().mkpath(slot + "/new")) {
-      QSettings manifest(slot + "/" + MergeManifestName, QSettings::IniFormat);
-      manifest.setValue("modsPath",
-                        QDir::cleanPath(QDir::fromNativeSeparators(m_ModsDirectory)));
-      manifest.setValue("mod", QFileInfo(modFolder).fileName());
-      manifest.setValue("date", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-      manifest.sync();
+      InstallSlots::writeManifest(slot, MergeManifestName, m_ModsDirectory,
+                                  QFileInfo(modFolder).fileName());
       return slot;
     }
   }
@@ -768,40 +714,7 @@ QString InstallationManager::makeMergeSlot(const QString& modFolder) const
 
 std::vector<InstallationManager::MergeLeftover> InstallationManager::mergeLeftovers() const
 {
-  const QString mods = QDir::cleanPath(QDir::fromNativeSeparators(m_ModsDirectory));
-  std::vector<MergeLeftover> found;
-  for (const QString& root : mergeFolderRoots(m_ModsDirectory)) {
-    const auto slotList = QDir(root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const QFileInfo& slot : slotList) {
-      const QString path         = slot.absoluteFilePath();
-      const QString manifestPath = path + "/" + MergeManifestName;
-      // two instances can share the parent folder: only what says it is this one's
-      if (!QFileInfo::exists(manifestPath)) {
-        continue;
-      }
-      const QSettings manifest(manifestPath, QSettings::IniFormat);
-      if (manifest.value("modsPath").toString().compare(mods, Qt::CaseInsensitive) != 0) {
-        continue;
-      }
-      const QString mod = manifest.value("mod").toString();
-      if (!QFileInfo::exists(path + "/" + MergePlanName)) {
-        // it stopped while extracting: nothing had reached the mod, and the files
-        // here are not all of the archive
-        log::info("removing what a merge into '{}' that did not finish had extracted: {}",
-                  mod, path);
-        removeMergeSlot(path);
-        continue;
-      }
-      if (mod.isEmpty() || mod.contains('/') || mod.contains('\\') ||
-          !QFileInfo(mods + "/" + mod).isDir()) {
-        // the mod is gone or was renamed: the files stay for the user
-        log::warn("the files of an unfinished merge into '{}' are in {}", mod, path);
-        continue;
-      }
-      found.push_back({path, mod});
-    }
-  }
-  return found;
+  return InstallSlots::mergeLeftovers(m_ModsDirectory, QString::fromLatin1(MergingModsFolder));
 }
 
 bool InstallationManager::finishMerge(const MergeLeftover& leftover)
@@ -815,7 +728,7 @@ bool InstallationManager::finishMerge(const MergeLeftover& leftover)
     return false;
   }
   log::info("finished the merge into {}: {} more files", target, merged.moved);
-  removeMergeSlot(leftover.slot);
+  InstallSlots::removeMergeSlot(leftover.slot);
   return true;
 }
 
@@ -831,78 +744,19 @@ bool InstallationManager::undoMerge(const MergeLeftover& leftover)
     return false;
   }
   log::info("undid the unfinished merge into {}", target);
-  removeMergeSlot(leftover.slot);
+  InstallSlots::removeMergeSlot(leftover.slot);
   return true;
 }
 
 void InstallationManager::removeAsideSlot(const QString& aside) const
 {
-  // only empty folders go
-  QDir slot = QFileInfo(aside).dir();
-  const QString root = QFileInfo(slot.absolutePath()).absolutePath();
-  QFile::remove(slot.filePath(ReplacedManifestName));
-  QDir().rmdir(slot.absolutePath());
-  QDir().rmdir(root);
+  InstallSlots::removeAsideSlot(aside);
 }
 
 QStringList InstallationManager::replacedLeftovers(QStringList* older) const
 {
-  struct Leftover
-  {
-    QString path;
-    QDateTime date;
-    int slot;
-  };
-  const QString mods = QDir::cleanPath(QDir::fromNativeSeparators(m_ModsDirectory));
-  std::map<QString, std::vector<Leftover>> byName;
-
-  for (const QString& root : replacedFolderRoots()) {
-    const auto slotList = QDir(root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const QFileInfo& slot : slotList) {
-      QDateTime date = slot.lastModified();
-      const QString manifestPath = slot.absoluteFilePath() + "/" + ReplacedManifestName;
-      // no record: it is in this instance's own folder, which is all there is to go on
-      if (QFileInfo::exists(manifestPath)) {
-        const QSettings manifest(manifestPath, QSettings::IniFormat);
-        const QString owner = manifest.value("modsPath").toString();
-        // two instances can share the parent folder. A folder that moved along with
-        // its instance keeps its name, and the old path is gone
-        const bool same = owner.compare(mods, Qt::CaseInsensitive) == 0;
-        const bool moved = !QFileInfo::exists(owner) &&
-                           QFileInfo(owner).fileName().compare(QFileInfo(mods).fileName(),
-                                                               Qt::CaseInsensitive) == 0;
-        if (!same && !moved) {
-          continue;
-        }
-        const QDateTime recorded =
-            QDateTime::fromString(manifest.value("date").toString(), Qt::ISODate);
-        if (recorded.isValid()) {
-          date = recorded;
-        }
-      }
-      const auto modList =
-          QDir(slot.absoluteFilePath()).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-      for (const QFileInfo& mod : modList) {
-        byName[mod.fileName().toLower()].push_back(
-            {mod.absoluteFilePath(), date, slot.fileName().toInt()});
-      }
-    }
-  }
-
-  // one copy of each mod at a time: restoring two would send the first to the Bin
-  QStringList newest;
-  for (auto& [name, copies] : byName) {
-    std::sort(copies.begin(), copies.end(), [](const Leftover& a, const Leftover& b) {
-      return a.date != b.date ? a.date > b.date : a.slot > b.slot;
-    });
-    newest.append(copies.front().path);
-    if (older != nullptr) {
-      for (std::size_t i = 1; i < copies.size(); ++i) {
-        older->append(copies[i].path);
-      }
-    }
-  }
-  return newest;
+  return InstallSlots::replacedLeftovers(m_ModsDirectory,
+                                         QString::fromLatin1(ReplacedModsFolder), older);
 }
 
 bool InstallationManager::restoreLeftover(const QString& aside)
@@ -1090,7 +944,7 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
   }
   ON_BLOCK_EXIT([&]() {
     if (!mergeSlot.isEmpty() && !keepMergeSlot) {
-      removeMergeSlot(mergeSlot);
+      InstallSlots::removeMergeSlot(mergeSlot);
     }
   });
   // an extraction that throws (a damaged archive, a full disk) also leaves it whole
