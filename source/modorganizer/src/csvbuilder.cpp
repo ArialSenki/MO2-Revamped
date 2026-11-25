@@ -111,7 +111,7 @@ void CSVBuilder::writeData(const std::map<QString, QVariant>& data, bool check)
       auto defaultIter = m_Defaults.find(*iter);
       if (defaultIter == m_Defaults.end()) {
         throw CSVException(QObject::tr("field not set \"%1\"").arg(*iter));
-      } else {
+      } else {  // cov-exclude: the else of a branch that throws
         val = defaultIter->second;
       }
     } else {
@@ -119,7 +119,7 @@ void CSVBuilder::writeData(const std::map<QString, QVariant>& data, bool check)
     }
 
     if (check) {
-      checkValue(*iter, val);
+      checkValue(*iter, val);  // cov-exclude: writeRow is the only caller and passes check = false
     }
 
     switch (m_FieldTypes[*iter]) {

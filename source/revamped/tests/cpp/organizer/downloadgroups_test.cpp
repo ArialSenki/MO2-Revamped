@@ -18,6 +18,8 @@
 
 #include <cstdio>
 
+#include <windows.h>
+
 namespace
 {
 int passed = 0;
@@ -313,6 +315,50 @@ void testLists()
   g.refreshLists();
   CHECK(g.listOf(20, 200, "x.zip").isEmpty());
 }
+void testMoreGroups()
+{
+  // no instance folder: nothing to read or write
+  {
+    DownloadGroups g;
+    g.setInstanceFolder(QString());
+    CHECK(g.grouped() && g.categories().isEmpty());
+    CHECK(g.addCategory("Local only"));
+    g.flush();
+    g.refreshLists();
+  }
+  // removing a category leaves the other categories' downloads where they are
+  {
+    DownloadGroups g;
+    g.setInstanceFolder(newFolder());
+    g.addCategory("One");
+    g.addCategory("Two");
+    g.setCategory({"a.zip"}, "One");
+    g.setCategory({"b.zip", "c.zip"}, "Two");
+    g.removeCategory("One");
+    CHECK(g.categoryOf("a.zip").isEmpty());
+    CHECK(g.categoryOf("b.zip") == "Two" && g.categoryOf("c.zip") == "Two");
+  }
+  // a collection list another program holds open is skipped, the rest are read
+  {
+    const QString folder = newFolder();
+    put(folder + "/collections/open.json",
+        collection("Open", "open", QJsonArray{QJsonObject{{"modId", 1}, {"fileId", 10}}}));
+    put(folder + "/collections/held.json",
+        collection("Held", "held", QJsonArray{QJsonObject{{"modId", 2}, {"fileId", 20}}}));
+    const HANDLE held = ::CreateFileW(
+        QDir::toNativeSeparators(folder + "/collections/held.json").toStdWString().c_str(),
+        GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DownloadGroups g;
+    g.setInstanceFolder(folder);
+    g.refreshLists();
+    CHECK(g.listOf(1, 10, "x.zip") == "Open");
+    CHECK(held == INVALID_HANDLE_VALUE || g.listOf(2, 20, "x.zip").isEmpty());
+    if (held != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(held);
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -326,6 +372,7 @@ int main(int argc, char** argv)
   testCategories();
   testSidecar();
   testLists();
+  testMoreGroups();
   std::printf("downloadgroups_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

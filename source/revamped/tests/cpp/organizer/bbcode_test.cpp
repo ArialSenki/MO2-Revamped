@@ -125,6 +125,16 @@ void testBrokenInput()
   // a tag name alone
   CHECK(convertToHTML("[color=]x[/color]").contains("x"));
 }
+void testMismatch()
+{
+  // [img foo] is not what the img pattern takes: no image comes out
+  const QString out = convertToHTML("before [img foo]x[/img] after");
+  CHECK(out == "before [img foo]x after");  // the unmatched tag's text, without its end tag
+  CHECK(!out.contains("<img"));
+  CHECK(out.startsWith("before "));
+  CHECK(out.endsWith(" after"));
+}
+
 }  // namespace
 
 int main()
@@ -135,6 +145,7 @@ int main()
   testLinks();
   testListsAndTables();
   testBrokenInput();
+  testMismatch();
   std::printf("bbcode_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

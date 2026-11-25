@@ -192,12 +192,33 @@ void testServers()
   }
   CHECK(!old && keptOld);
 }
+void testLineBreaks()
+{
+  using B = CSVBuilder;
+  const std::pair<B::ELineBreak, QByteArray> breaks[] = {
+      {B::BREAK_CR, "a\rb\r"}, {B::BREAK_LF, "a\nb\n"}, {B::BREAK_CRLF, "a\r\nb\r\n"},
+      {static_cast<B::ELineBreak>(9), "a\nb\n"}};  // anything else is LF
+  for (const auto& [lineBreak, expected] : breaks) {
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly);
+    B b(&buffer);
+    b.setLineBreak(lineBreak);
+    b.setFields({{"x", B::TYPE_STRING}});
+    b.setRowField("x", "a");
+    b.writeRow();
+    b.setRowField("x", "b");
+    b.writeRow();
+    CHECK(buffer.data() == expected);
+  }
+}
+
 }  // namespace
 
 int main()
 {
   testCsv();
   testServers();
+  testLineBreaks();
   std::printf("csv_server_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

@@ -327,6 +327,40 @@ void testRedaction()
            "exit code 0, error code: 5, tokens left: 3");
 }
 
+void testMoreOauth()
+{
+  const QString state  = "S";
+  const QString slash  = QStringLiteral("/");
+  const QString host   = redirectHost(50000);
+  // header lines that aren't the Host one are skipped
+  CHECK(parseRedirect("GET /?code=a&state=S HTTP/1.1\r\nAccept: */*\r\nno colon here\r\n"
+                      "Host: 127.0.0.1:50000\r\n\r\n",
+                      state, slash, host)
+            .kind == Redirect::Code);
+  // a head whose end comes after 16 KB
+  QByteArray longHead = "GET /?code=a&state=S HTTP/1.1\r\nX: " + QByteArray(17000, 'a') + "\r\n\r\n";
+  CHECK(parseRedirect(longHead, state).kind == Redirect::Malformed);
+  // a target the URL parser refuses
+  CHECK(parseRedirect("GET /a%GGb HTTP/1.1\r\n\r\n", state).kind == Redirect::Malformed);
+  // other statuses
+  CHECK(httpResponse(400, "a", "b").startsWith("HTTP/1.1 400 Bad Request\r\n"));
+  CHECK(httpResponse(405, "a", "b").startsWith("HTTP/1.1 405 Method Not Allowed\r\n"));
+  // numbers given as text
+  CHECK(parseTokens(R"({"access_token":"AT","expires_in":"3600"})").expiresIn == 3600);
+  CHECK(parseTokens(R"({"access_token":"AT","expires_in":true})").expiresIn == 0);
+  const auto payload = [](const QByteArray& json) {
+    return QString("h.") + QString::fromLatin1(base64Url(json)) + ".s";
+  };
+  CHECK(jwtExpiry(payload(R"({"exp":"2000000000"})")) ==
+        QDateTime::fromSecsSinceEpoch(2000000000, QTimeZone::UTC));
+  CHECK(!jwtExpiry(payload("[1,2]")).isValid());       // not an object
+  CHECK(!jwtExpiry(payload(R"({"exp":0})")).isValid());  // no expiry
+  CHECK(!jwtExpiry(payload(R"({"user":1})")).isValid());
+  CHECK(splitForCredential("abc", 0).isEmpty());
+  CHECK(splitForCredential("abc", -3).isEmpty());
+  CHECK(splitForCredential("abcde", 2) == QStringList({"ab", "cd", "e"}));
+}
+
 }  // namespace
 
 int main()
@@ -341,6 +375,7 @@ int main()
   testUserInfo();
   testCredentialPieces();
   testRedaction();
+  testMoreOauth();
   std::printf("nexus_oauth_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

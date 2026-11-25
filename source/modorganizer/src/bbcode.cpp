@@ -110,9 +110,11 @@ public:
                                     QString("<font style=\"color: #%1;\">%2</font>")
                                         .arg(color, content));
               }
+            // cov-exclude-begin: color is the only tag with an empty replacement, and it is handled above
             } else {
               log::warn("don't know how to deal with tag {}", tagName);
             }
+            // cov-exclude-end
           } else if (tagName == "url") {
             // MO2 Revamped: the address goes into the attribute escaped, so a
             // quote in it can't add attributes or markup (and no \1 in it is

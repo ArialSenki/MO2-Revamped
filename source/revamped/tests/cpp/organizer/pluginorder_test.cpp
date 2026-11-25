@@ -409,6 +409,12 @@ void testRelationships()
     CHECK(l.consistent());
   }
   {
+    // two plugins with the same priority are visited by name, whatever the vector's order
+    List l = basicList();
+    l.esps[l.row("C.esp")].priority = l.esps[l.row("B.esp")].priority;
+    CHECK(!PluginOrder::fixRelationships(l.esps, l.byPriority, l.byName, {}));
+  }
+  {
     // a master that isn't installed is ignored
     List l = basicList();
     l.esps[l.row("A.esp")].masters.insert("Gone.esm");

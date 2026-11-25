@@ -47,6 +47,7 @@ public:
   CSVBuilder(QIODevice* target);
   ~CSVBuilder();
 
+  void setLineBreak(ELineBreak lineBreak) { m_LineBreak = lineBreak; }
   void setEscapeMode(EFieldType type, EQuoteMode mode);
   void setFields(const std::vector<std::pair<QString, EFieldType>>& fields);
   void setDefault(const QString& field, const QVariant& value);

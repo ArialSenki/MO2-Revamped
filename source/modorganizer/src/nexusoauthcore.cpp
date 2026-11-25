@@ -96,7 +96,7 @@ QString redirectUri(quint16 port)
   QString uri = QStringLiteral("http://127.0.0.1:%1").arg(port);
   const QString path = QString::fromLatin1(RedirectPath);
   if (path != QLatin1String("/")) {
-    uri += path;
+    uri += path;  // cov-exclude: RedirectPath is the constant "/"; this is for the day it changes
   }
   return uri;
 }
