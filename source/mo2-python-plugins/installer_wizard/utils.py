@@ -14,7 +14,9 @@ def make_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting]) -> str:
     for tweak in tweaks:
         if not isinstance(tweak, WizardINISettingEdit):
             continue
-        line = f"{tweak.section} {tweak.setting} to {tweak.value}"
+        # only "set" has the word "to": setGS and SetNumericGameSetting do not
+        joiner = " to " if tweak.section.lower() == "set" else " "
+        line = f"{tweak.section} {tweak.setting}{joiner}{tweak.value}"
         if tweak.comment:
             line += f" ; {tweak.comment}"
 
@@ -84,11 +86,11 @@ def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) ->
     deleted: dict[str, dict[str, WizardINISetting]] = {}
     for tweak in tweaks:
         if isinstance(tweak, WizardINISettingEdit):
-            if tweak.section not in settings:
+            if tweak.section.lower() not in settings:
                 settings[tweak.section.lower()] = {}
             settings[tweak.section.lower()][tweak.setting] = tweak
         else:
-            if tweak.section not in deleted:
+            if tweak.section.lower() not in deleted:
                 deleted[tweak.section.lower()] = {}
             deleted[tweak.section.lower()][tweak.setting] = tweak
 
@@ -127,8 +129,8 @@ def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) ->
 
         lines.append(line)
 
+    # every setting the file did not have, not only the last of each section
     for section in settings.values():
-        line = ""
         for setting in section.values():
             if setting.section.lower() == "set":
                 line = f"{setting.section} {setting.setting} to {setting.value}"
@@ -141,7 +143,7 @@ def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) ->
                 comment = "(set by MO2 via Wizard)"
             line = f"{line}  ; {comment}"
 
-        lines.append(line)
+            lines.append(line)
 
     return "\n".join(lines)
 
