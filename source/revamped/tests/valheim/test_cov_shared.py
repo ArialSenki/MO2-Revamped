@@ -307,6 +307,18 @@ class ModCacheTest(unittest.TestCase):
         self.assertEqual(cache.active(self.organizer, self.read), [])
         self.assertEqual(cache._entries, {})
 
+    def test_a_mod_gone_from_the_list_loses_its_entry(self) -> None:
+        mods = self.organizer.mod_list
+        mods.add("A", self.folder("A"))
+        mods.add("B", self.folder("B"))
+        cache: PerModCache[str] = PerModCache()
+        self.assertEqual(cache.active(self.organizer, self.read), ["A", "B"])
+        self.assertEqual(len(cache._entries), 2)
+        # B removed (or renamed) in MO2: its entry must not stay forever
+        mods.entries[:] = [entry for entry in mods.entries if entry[0] != "B"]
+        self.assertEqual(cache.active(self.organizer, self.read), ["A"])
+        self.assertEqual([key[0] for key in cache._entries], ["A"])
+
     def test_a_junction_in_the_mods_folder(self) -> None:
         # mods kept on another drive, linked into the mods folder: the listing
         # doesn't follow links, so its folder is looked at by itself
