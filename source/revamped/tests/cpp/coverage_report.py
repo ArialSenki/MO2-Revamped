@@ -17,6 +17,16 @@ executable lines ESTIMATED as non-blank, non-comment lines scaled by the ratio i
 measured on the .cpp files that were compiled (headers that no test pulled in are left out: mostly
 declarations). The ranked file list (--files, TSV) holds every file with uncovered lines: measured
 ones with their exact uncovered line ranges, untested .cpp files marked 'untested' with the estimate.
+
+Lines that can't run (defensive branches for out-of-memory, a failing OS call, code after a throw) are
+marked IN THE SOURCE, with their reason:
+
+    // cov-exclude: why              this line (after code), or the next line with code (alone on its line)
+    // cov-exclude-begin: why        every line down to
+    // cov-exclude-end
+
+An excluded line that no test ran leaves both the covered and the total count; one that did run stays
+counted as covered. The list of what was excluded, with the reasons, goes to --excluded (TSV).
 """
 import argparse
 import json
@@ -26,6 +36,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 CPP_EXT = ('.cpp', '.cc', '.cxx', '.c')
+MARK = re.compile(r'//\s*cov-exclude(-begin|-end)?\s*:?\s*(.*)$')
 GENERATED = re.compile(r'^(moc_.*|mocs_compilation.*|ui_.*\.h|qrc_.*|.*\.moc)$', re.I)
 
 
@@ -47,6 +58,35 @@ def load_lines(cobertura):
             if lines.get(n, -1) < h:
                 lines[n] = h
     return files
+
+
+def exclusions(path):
+    """{line: reason} for the lines a source file marks as unreachable."""
+    out = {}
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read().splitlines()
+    except OSError:
+        return out
+    reason = None
+    pending = None  # a marker alone on its line: it is for the next line with code
+    for n, raw in enumerate(text, 1):
+        m = MARK.search(raw)
+        code = raw[:m.start()].strip() if m else raw.strip()
+        if m and m.group(1) == '-begin':
+            reason = m.group(2).strip() or 'unreachable'
+        elif m and m.group(1) == '-end':
+            reason = None
+        elif m and code:
+            out[n] = m.group(2).strip() or 'unreachable'
+        elif m:
+            pending = m.group(2).strip() or 'unreachable'
+        elif pending is not None and code:
+            out[n] = pending
+            pending = None
+        elif reason is not None:
+            out[n] = reason
+    return out
 
 
 def nbnc_lines(path):
@@ -127,6 +167,7 @@ def main():
     ap.add_argument('--json')
     ap.add_argument('--files', help='write the ranked list of files with uncovered lines here (TSV)')
     ap.add_argument('--top', type=int, default=25)
+    ap.add_argument('--excluded', help='write the lines excluded with cov-exclude markers (TSV)')
     a = ap.parse_args()
 
     src = norm(a.source)
@@ -143,13 +184,29 @@ def main():
             compiled = {norm(l.strip()) for l in f if l.strip()}
     summary = {'modules': {}, 'excluded': {}}
 
-    def measured(root):
-        return {p: l for p, l in data.items()
-                if under(p, root) and l and not GENERATED.match(os.path.basename(p))}
+    excluded_rows = []  # (module, relpath, lines, reason)
+
+    def measured(root, mod):
+        files = {}
+        for p, l in data.items():
+            if not (under(p, root) and l and not GENERATED.match(os.path.basename(p))):
+                continue
+            marks = exclusions(p)
+            if marks:
+                gone = {n: marks[n] for n, h in l.items() if h == 0 and n in marks}
+                l = {n: h for n, h in l.items() if n not in gone}
+                by_reason = {}
+                for n, why in gone.items():
+                    by_reason.setdefault(why, []).append(n)
+                for why, nums in by_reason.items():
+                    excluded_rows.append((mod, os.path.relpath(p, root), nums, why))
+            if l:
+                files[p] = l
+        return files
 
     rows = []  # (module, relpath, covered, total, kind, uncovered lines)
     for mod, root in roots.items():
-        files = measured(root)
+        files = measured(root, mod)
         cov = sum(stats(l)[0] for l in files.values())
         tot = sum(stats(l)[1] for l in files.values())
         nb = vt = 0
@@ -206,6 +263,12 @@ def main():
             k = 'other outside the four roots'
         leftovers[k] = leftovers.get(k, 0) + 1
     summary['excluded'] = leftovers
+    summary['excluded_lines'] = [{'module': m, 'file': r.replace('\\', '/'), 'lines': ranges(n), 'count': len(n), 'reason': why}
+                                 for m, r, n, why in excluded_rows]
+    ex_total = sum(len(n) for _, _, n, _ in excluded_rows)
+    print(f'\nEXCLUDED LINES (marked cov-exclude in the source, reason each): {ex_total} lines in {len(excluded_rows)} groups')
+    for m, r, n, why in sorted(excluded_rows):
+        print(f'  {m:9} {r:34} {len(n):3} lines  {why}')
     print('\nEXCLUDED (files in the coverage data outside the four source roots, or generated):')
     for k, n in sorted(leftovers.items()):
         print(f'  {k}: {n} files')
@@ -225,6 +288,11 @@ def main():
             for m, r, c, t, k, u in ranked:
                 f.write(f'{m}\t{r.replace(os.sep, "/")}\t{c}\t{t}\t{t - c}\t{pct(c, t):.1f}\t{k}\t{ranges(u)}\n')
         print(f'\nranked list: {a.files}')
+    if a.excluded:
+        with open(a.excluded, 'w', encoding='utf-8') as f:
+            f.write('module\tfile\tlines\tcount\treason\n')
+            for m, r, n, why in sorted(excluded_rows):
+                f.write(f'{m}\t{r.replace(os.sep, "/")}\t{ranges(n)}\t{len(n)}\t{why}\n')
     if a.json:
         with open(a.json, 'w', encoding='utf-8') as f:
             json.dump(summary, f, indent=2)

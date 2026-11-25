@@ -7,7 +7,9 @@
 # instruments them with Microsoft.CodeCoverage.Console from VS 2022 BuildTools, runs every test
 # under `collect`, merges the results and exports Cobertura (-Out\coverage.cobertura.xml). Then
 # coverage_report.py prints the per-module figures, an estimate over all of the sources
-# (untested files count as 0%) and the ranked list of files with uncovered lines.
+# (untested files count as 0%) and the ranked list of files with uncovered lines. Lines that
+# can't run are marked in the source (// cov-exclude: reason, see coverage_report.py) and
+# listed with their reasons in <Out>\excluded-lines.tsv.
 #
 # usvfs (x64 only, which is enough for coverage): a copy of source\usvfs goes to -Out\usvfs-src
 # (the tests write next to their exes, so the real tree stays clean), is configured with CMake and
@@ -330,7 +332,7 @@ Write-Host "cobertura: $cobertura"
 
 $usvfsRoot = Join-Path $Out 'usvfs-root.txt'
 $reportArgs = @($cobertura, '--source', $source, '--compiled', $compiledList, '--json', (Join-Path $Out 'coverage-summary.json'),
-  '--files', (Join-Path $Out 'uncovered-files.tsv'))
+  '--files', (Join-Path $Out 'uncovered-files.tsv'), '--excluded', (Join-Path $Out 'excluded-lines.tsv'))
 if ((Test-Path $usvfsRoot) -and ($suites -contains 'usvfs' -or $MergeOnly)) { $reportArgs += @('--usvfs-src', (Get-Content $usvfsRoot -Raw).Trim()) }
 & $Python -I (Join-Path $here 'coverage_report.py') @reportArgs
 if ($failed) { Write-Host "tests that failed or gave no coverage: $($failed -join ', ')" }

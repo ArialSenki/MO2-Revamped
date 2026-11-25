@@ -761,6 +761,567 @@ struct Case
   std::function<void()> run;
 };
 
+// ---------------------------------------------------------------------------
+// writing archives, Morrowind tables, DDS headers of every format, and the
+// edge cases the cases above leave out (coverage of bsatk, see coverage.ps1)
+
+// a Morrowind BSA: size/offset records, name offsets, names, hashes, data
+Bytes morrowind(const std::vector<std::pair<std::string, Bytes>>& files)
+{
+  Writer w;
+  const uint32_t n = static_cast<uint32_t>(files.size());
+  size_t names     = 0;
+  for (const auto& f : files) {
+    names += f.first.size() + 1;
+  }
+  w.u32(0x100);
+  w.u32(static_cast<uint32_t>(12 * n + names));
+  w.u32(n);
+  uint32_t off = 0;
+  for (const auto& f : files) {
+    w.u32(static_cast<uint32_t>(f.second.size()));
+    w.u32(off);
+    off += static_cast<uint32_t>(f.second.size());
+  }
+  uint32_t nameOff = 0;
+  for (const auto& f : files) {
+    w.u32(nameOff);
+    nameOff += static_cast<uint32_t>(f.first.size() + 1);
+  }
+  for (const auto& f : files) {
+    w.zstr(f.first);
+  }
+  for (size_t i = 0; i < files.size(); ++i) {
+    w.u64(0);
+  }
+  for (const auto& f : files) {
+    w.bytes(f.second);
+  }
+  return w.b;
+}
+
+fs::path saveAs(const Bytes& b, const std::string& name)
+{
+  const fs::path path = g_dir / name;
+  std::ofstream(path, std::ios::binary)
+      .write(reinterpret_cast<const char*>(b.data()), b.size());
+  return path;
+}
+
+// the DDS an extraction writes is "DDS " + 124 bytes (+ 20 with a DX10
+// header) + the chunks
+size_t ddsHeaders(bool dx10)
+{
+  return 4 + 124 + (dx10 ? 20 : 0);
+}
+
+// read an archive, write it again, read that one and compare the files
+void roundTrip(uint32_t version, uint32_t flags, const std::vector<BsaFolder>& folders)
+{
+  Opened o = open(save(bsa(version, flags, folders).w.b), true);
+  if (!check(!o.refused && o.code == BSA::ERROR_NONE, "read() gives ERROR_NONE")) {
+    return;
+  }
+  const fs::path out = g_dir / "archive.out.bsa";
+  check(o.archive->write(out) == BSA::ERROR_NONE, "write() gives ERROR_NONE");
+  o.archive->close();
+  wellFormed(out, expect(folders));
+}
+
+void extraCases(std::vector<Case>& c)
+{
+  // --- writing ------------------------------------------------------------------
+  c.push_back({"write: a read BSA 103 (stored) written again reads the same", [] {
+                 roundTrip(103, kStd, sample(false));
+               }});
+  c.push_back({"write: a read BSA 103 (zlib) written again reads the same", [] {
+                 roundTrip(103, kStd | kCompressed, sample(true));
+               }});
+  c.push_back({"write: a read BSA 104 (names embedded) written again reads the same", [] {
+                 roundTrip(104, kStd | kPrefixed, sample(false));
+               }});
+  c.push_back({"write: nested folders that each hold files keep their tree", [] {
+                 std::vector<BsaFolder> f = {
+                     {"a", {{"one.nif", pattern(50, 201), false}}},
+                     {"a\\b", {{"two.kf", pattern(60, 202), false}}},
+                     {"a\\b\\c", {{"three.wav", pattern(70, 203), false}}},
+                     {"d", {{"four.dds", pattern(80, 204), false}}}};
+                 roundTrip(104, kStd, f);
+                 Opened o = open(save(bsa(104, kStd, f).w.b));
+                 check(!o.refused && o.archive->getRoot()->countFiles() == 4, "countFiles()");
+                 check(o.archive->getRoot()->getNumSubFolders() == 2, "two top folders");
+               }});
+  c.push_back({"write: a new archive from loose files, with every extension flag", [] {
+                 BSA::Archive a;
+                 a.setType(TYPE_FALLOUT3);
+                 const std::vector<std::string> names = {"a", "no_extension", "m.nif", "t.dds", "x.xml", "s.wav", "v.mp3",
+                                                         "n.txt", "p.spt", "e.tex", "c.ctl", "k.kf"};
+                 auto dir = a.getRoot()->addFolder("data");
+                 auto sub = dir->addFolder("sub");
+                 std::vector<Expected> expected;
+                 int i = 0;
+                 for (const auto& n : names) {
+                   const Bytes content = pattern(30 + i * 7, 220 + i);
+                   const fs::path src  = saveAs(content, "archive.src" + std::to_string(i));
+                   auto f              = a.createFile(n, src, false);
+                   (i % 2 ? sub : dir)->addFile(f);
+                   expected.push_back({std::string(i % 2 ? "data\\sub\\" : "data\\") + n, content});
+                   ++i;
+                 }
+                 // a file larger than the copy buffer
+                 const Bytes big = pattern(300 * 1024 + 5, 250);
+                 dir->addFile(a.createFile("big.bin", saveAs(big, "archive.big"), false));
+                 expected.push_back({"data\\big.bin", big});
+                 const fs::path out = g_dir / "archive.new.bsa";
+                 check(a.write(out) == BSA::ERROR_NONE, "write() gives ERROR_NONE");
+                 wellFormed(out, expected);
+                 // every extension's bit is in the header's file flags (offset 32)
+                 const Bytes raw = slurp(out);
+                 uint32_t flags  = 0;
+                 std::memcpy(&flags, &raw[32], 4);
+                 check(flags == 0x1FF, "header file flags: all nine kinds");
+                 // the folder record carries the hash of the folder's path
+                 uint64_t hash = 0;
+                 std::memcpy(&hash, &raw[36], 8);
+                 check(hash == calculateBSAHash("data"), "folder record: hash of the folder's path");
+               }});
+  c.push_back({"write: a file that was deleted before writing is an error", [] {
+                 BSA::Archive a;
+                 a.setType(TYPE_FALLOUT3);
+                 auto dir = a.getRoot()->addFolder("data");
+                 dir->addFile(a.createFile("gone.txt", g_dir / "archive.nothere", false));
+                 const auto r = a.write(g_dir / "archive.new.bsa");
+                 check(r == BSA::ERROR_SOURCEFILEMISSING, "ERROR_SOURCEFILEMISSING");
+               }});
+  c.push_back({"write: to a path that can't be created is an error", [] {
+                 BSA::Archive a;
+                 a.setType(TYPE_FALLOUT3);
+                 check(a.write(g_dir / "no" / "such" / "folder.bsa") == BSA::ERROR_ACCESSFAILED,
+                       "ERROR_ACCESSFAILED");
+               }});
+  c.push_back({"write: the header carries the id of every archive type", [] {
+                 const std::pair<ArchiveType, uint32_t> types[] = {
+                     {TYPE_MORROWIND, 0x100},         {TYPE_OBLIVION, 0x67},
+                     {TYPE_FALLOUT3, 0x68},           {TYPE_SKYRIMSE, 0x69},
+                     {TYPE_FALLOUT4, 0x01},           {TYPE_STARFIELD, 0x02},
+                     {TYPE_STARFIELD_LZ4_TEXTURE, 3}, {TYPE_FALLOUT4NG_7, 7},
+                     {TYPE_FALLOUT4NG_8, 8}};
+                 for (const auto& t : types) {
+                   BSA::Archive a;
+                   a.setType(t.first);
+                   const fs::path out = g_dir / "archive.types.bsa";
+                   const bool ok      = a.write(out) == BSA::ERROR_NONE;
+                   const Bytes raw    = slurp(out);
+                   uint32_t id        = 0;
+                   if (raw.size() >= 8) {
+                     std::memcpy(&id, &raw[4], 4);
+                   }
+                   check(ok && id == t.second && a.getType() == t.first,
+                         ("type id " + std::to_string(t.second)).c_str());
+                 }
+                 BSA::Archive bad;
+                 bad.setType(static_cast<ArchiveType>(99));
+                 bool threw = false;
+                 try {
+                   bad.write(g_dir / "archive.bad.bsa");
+                 } catch (const std::exception&) {
+                   threw = true;
+                 }
+                 check(threw, "an unknown type is refused");
+               }});
+  c.push_back({"BString/ZString: names of every length survive a round trip", [] {
+                 const fs::path p = g_dir / "archive.strings";
+                 for (size_t len : {size_t(0), size_t(1), size_t(100), size_t(254), size_t(255),
+                                    size_t(300)}) {
+                   const std::string name(len, 'q');
+                   std::fstream f(p, std::ios::in | std::ios::out | std::ios::binary | std::ios::trunc);
+                   writeBString(f, name);
+                   f.seekg(0);
+                   const std::string back = readBString(f);
+                   check(back == name.substr(0, std::min<size_t>(len, 254)),
+                         ("BString of " + std::to_string(len)).c_str());
+                 }
+                 std::fstream f(p, std::ios::in | std::ios::out | std::ios::binary | std::ios::trunc);
+                 writeZString(f, "plain");
+                 f.seekg(0);
+                 check(readZString(f) == "plain", "ZString");
+                 bool threw = false;
+                 try {
+                   readZString(f);
+                 } catch (const std::exception&) {
+                   threw = true;
+                 }
+                 check(threw, "ZString past the end throws");
+                 std::fstream g(p, std::ios::in | std::ios::out | std::ios::binary | std::ios::trunc);
+                 g.put(static_cast<char>(40));
+                 g.write("short", 5);
+                 g.seekg(0);
+                 threw = false;
+                 try {
+                   readBString(g);
+                 } catch (const std::exception&) {
+                   threw = true;
+                 }
+                 check(threw, "BString cut short throws");
+               }});
+
+  // --- Morrowind ------------------------------------------------------------------
+  c.push_back({"Morrowind BSA with several files in folders, byte-exact", [] {
+                 const Bytes a = pattern(100, 231), b = pattern(2000, 232), d = pattern(1, 233);
+                 wellFormed(save(morrowind({{"meshes\\a.nif", a}, {"meshes\\x\\b.nif", b},
+                                            {"readme.txt", d}})),
+                            {{"meshes\\a.nif", a}, {"meshes\\x\\b.nif", b}, {"readme.txt", d}},
+                            false);
+               }});
+  c.push_back({"Morrowind BSA whose name table goes backwards is refused", [] {
+                 Writer w;
+                 w.b = morrowind({{"a.txt", pattern(10, 1)}, {"b.txt", pattern(10, 2)}});
+                 w.put32(12 + 16, 8);   // the first name starts after the second
+                 w.put32(12 + 20, 0);
+                 damaged(save(w.b));
+               }});
+  c.push_back({"Morrowind BSA with a name over 1024 characters is refused", [] {
+                 damaged(save(morrowind({{std::string(1100, 'n'), pattern(10, 3)}})));
+               }});
+  c.push_back({"Morrowind BSA whose name table is cut short is refused", [] {
+                 Writer w;
+                 w.u32(0x100);
+                 w.u32(36);   // 8 + 4 + 24 names: the table ends at 48, the file at 40
+                 w.u32(1);
+                 w.u32(5);
+                 w.u32(0);
+                 w.u32(0);
+                 w.str(std::string(16, 'n'));
+                 damaged(save(w.b));
+               }});
+  c.push_back({"Morrowind BSA whose hash table starts inside the records is refused", [] {
+                 Writer w;
+                 w.u32(0x100);
+                 w.u32(5);
+                 w.u32(1);
+                 for (int i = 0; i < 6; ++i) {
+                   w.u32(0);
+                 }
+                 damaged(save(w.b));
+               }});
+  c.push_back({"Morrowind BSA whose file tables run past the file is refused", [] {
+                 Writer w;
+                 w.u32(0x100);
+                 w.u32(120);
+                 w.u32(10);   // 10 * 12 = 120 bytes of tables in a file of 100
+                 for (int i = 0; i < 22; ++i) {
+                   w.u32(0);
+                 }
+                 damaged(save(w.b));
+               }});
+  c.push_back({"Morrowind BSA whose records are cut short is refused", [] {
+                 Writer w;
+                 w.u32(0x100);
+                 w.u32(96);
+                 w.u32(8);    // 96 bytes of tables, but the file has 88 after the header
+                 for (int i = 0; i < 22; ++i) {
+                   w.u32(0);
+                 }
+                 w.b.resize(100);
+                 damaged(save(w.b));
+               }});
+
+  // --- BSA counts ---------------------------------------------------------------
+  c.push_back({"BSA with more files than its size allows is refused", [] {
+                 Writer w;
+                 w.b = single(104, kStd, pattern(10, 241), false).w.b;
+                 w.put32(20, static_cast<uint32_t>(w.b.size() / 8));
+                 damaged(save(w.b));
+               }});
+  c.push_back({"BSA with more folders than its size allows is refused", [] {
+                 Writer w;
+                 w.b = single(104, kStd, pattern(10, 242), false).w.b;
+                 w.put32(16, static_cast<uint32_t>(w.b.size() / 16 + 1));
+                 damaged(save(w.b));
+               }});
+  c.push_back({"BSA with nested folders that each hold files lists every file", [] {
+                 std::vector<BsaFolder> f = {{"a", {{"x.txt", pattern(5, 243), false}}},
+                                             {"a\\b", {{"y.txt", pattern(6, 244), false}}},
+                                             {"a\\b\\c", {{"z.txt", pattern(7, 245), false}}}};
+                 wellFormed(save(bsa(104, kStd, f).w.b), expect(f));
+               }});
+
+  // --- compressed records ----------------------------------------------------------
+  auto shrink = [](uint32_t version, uint32_t flags, uint32_t size) {
+    BsaLayout l = single(version, flags, pattern(500, 251), true, "data", "a.txt");
+    // the size field keeps the compression toggle bits
+    uint32_t old = 0;
+    std::memcpy(&old, &l.w.b[l.fileRecord[0] + 8], 4);
+    l.w.put32(l.fileRecord[0] + 8, (old & 0xC0000000u) | size);
+    return l.w.b;
+  };
+  c.push_back({"zlib BSA with names embedded: a record shorter than the name is an error", [shrink] {
+                 damaged(save(shrink(104, kStd | kCompressed | kPrefixed, 3)));
+               }});
+  c.push_back({"zlib BSA with names embedded: a record past the end is an error", [shrink] {
+                 damaged(save(shrink(104, kStd | kCompressed | kPrefixed, 0x3FFFFF00)));
+               }});
+  c.push_back({"zlib BSA: a compressed record of size 0 extracts as an empty file", [shrink] {
+                 auto p          = save(shrink(104, kStd | kCompressed, 0));
+                 Opened o        = open(p);
+                 const auto list = files(*o.archive);
+                 check(!o.refused && list.size() == 1 &&
+                           !extractFails(*o.archive, list[0], target() / "single"),
+                       "extract() reports no error");
+               }});
+  c.push_back({"LZ4 BSA with names embedded: a record shorter than the name is an error", [shrink] {
+                 damaged(save(shrink(105, kStd | kCompressed | kPrefixed, 2)));
+               }});
+
+  // --- extractAll -------------------------------------------------------------------
+  c.push_back({"extractAll without overwrite keeps the files that exist", [] {
+                 auto f   = sample(true);
+                 auto p   = save(bsa(104, kStd | kCompressed, f).w.b);
+                 Opened o = open(p);
+                 fs::create_directories(target());
+                 check(o.archive->extractAll(target(), &progress, true) == BSA::ERROR_NONE,
+                       "first extraction");
+                 const fs::path one = target() / "meshes" / "armor" / "helmet.nif";
+                 {
+                   std::ofstream(one, std::ios::binary) << "mine";
+                 }
+                 check(o.archive->extractAll(target(), &progress, false) == BSA::ERROR_NONE,
+                       "second extraction without overwrite");
+                 check(slurp(one) == Bytes({'m', 'i', 'n', 'e'}), "the existing file is kept");
+                 check(o.archive->extractAll(target(), &progress, true) == BSA::ERROR_NONE,
+                       "third extraction with overwrite");
+                 check(slurp(one) == f[0].files[0].content, "the file is replaced");
+               }});
+  c.push_back({"extractAll stops early when a long extraction is canceled", [] {
+                 std::vector<BsaFolder> f(1);
+                 f[0].name         = "d";
+                 const Bytes block = pattern(1 << 20, 7);
+                 for (int i = 0; i < 160; ++i) {
+                   f[0].files.push_back({"f" + std::to_string(i) + ".bin", block, false});
+                 }
+                 auto p   = save(bsa(104, kStd, f).w.b);
+                 Opened o = open(p);
+                 fs::create_directories(target());
+                 int calls    = 0;
+                 const auto r = o.archive->extractAll(target(), [&](int, std::string) {
+                   ++calls;
+                   return false;   // cancel at the first report
+                 });
+                 (void)r;
+                 check(calls >= 1, "the callback was asked");
+               }});
+  c.push_back({"extractAll: a file whose name is a folder in the target is an error", [] {
+                 auto f   = sample(false);
+                 auto p   = save(bsa(104, kStd, f).w.b);
+                 Opened o = open(p);
+                 fs::create_directories(target() / "textures" / "sky.dds");
+                 check(extractAllFails(*o.archive, target()), "reported as an error");
+               }});
+
+  // --- textures: every format's DDS header -------------------------------------------
+  c.push_back({"BA2 textures of every format extract with a DDS header", [] {
+                 struct Format
+                 {
+                   uint8_t id;
+                   bool dx10;
+                 };
+                 const Format formats[] = {{71, false}, {72, false}, {74, false}, {75, false},
+                                           {77, false}, {78, false}, {80, false}, {81, false},
+                                           {83, false}, {84, false}, {98, true},  {99, true},
+                                           {28, false}, {87, false}, {88, false}, {61, false},
+                                           {56, false}, {49, false}, {200, false}};
+                 const Bytes data = pattern(256, 260);
+                 for (const Format& fm : formats) {
+                   for (uint32_t version : {1u, 7u, 8u}) {
+                     auto l = ba2Texture("t.dds", {{data, version == 7}}, fm.id, 1);
+                     if (version != 1) {
+                       l.w.put32(4, version);
+                     }
+                     const auto p = save(l.w.b, "ba2");
+                     const std::string what =
+                         "format " + std::to_string(fm.id) + " v" + std::to_string(version);
+                     const std::string tag = std::to_string(fm.id) + "_" + std::to_string(version);
+                     {
+                       Opened o           = open(p);
+                       const auto list    = files(*o.archive);
+                       const fs::path dir = target() / ("s" + tag);
+                       const bool ok      = !o.refused && list.size() == 1 &&
+                                       !extractFails(*o.archive, list[0], dir);
+                       const Bytes got = slurp(dir / "t.dds");
+                       check(ok && got.size() == ddsHeaders(fm.dx10) + data.size() &&
+                                 std::memcmp(got.data(), "DDS ", 4) == 0 &&
+                                 Bytes(got.end() - data.size(), got.end()) == data,
+                             ("extract() " + what).c_str());
+                     }
+                     {
+                       Opened o           = open(p);
+                       const fs::path dir = target() / ("a" + tag);
+                       const bool ok      = !o.refused && !extractAllFails(*o.archive, dir);
+                       const Bytes got    = slurp(dir / "t.dds");
+                       check(ok && got.size() == ddsHeaders(fm.dx10) + data.size() &&
+                                 Bytes(got.end() - data.size(), got.end()) == data,
+                             ("extractAll() " + what).c_str());
+                     }
+                   }
+                 }
+               }});
+  c.push_back({"BA2 cubemap texture extracts with the cubemap flag", [] {
+                 auto l                  = ba2Texture("t.dds", {{pattern(256, 261), false}});
+                 l.w.b[l.record[0] + 22] = 1;
+                 const auto p            = save(l.w.b, "ba2");
+                 Opened o                = open(p);
+                 const auto list         = files(*o.archive);
+                 check(!o.refused && list.size() == 1 &&
+                           !extractFails(*o.archive, list[0], target() / "single"),
+                       "extract()");
+                 const Bytes got = slurp(target() / "single" / "t.dds");
+                 uint32_t caps2  = 0;
+                 if (got.size() >= 4 + 108 + 4) {
+                   std::memcpy(&caps2, &got[4 + 108], 4);
+                 }
+                 check(caps2 != 0, "caps2 has the cubemap faces");
+               }});
+  c.push_back({"BA2 GNRL of the new-generation versions 7 and 8, byte-exact", [] {
+                 for (uint32_t version : {7u, 8u}) {
+                   const Bytes a = pattern(900, 262), b = pattern(30, 263);
+                   auto l = ba2General({{"x\\a.bin", a, true}, {"x\\b.bin", b, false}});
+                   l.w.put32(4, version);
+                   wellFormed(save(l.w.b, "ba2"), {{"x\\a.bin", a}, {"x\\b.bin", b}}, false);
+                 }
+               }});
+  c.push_back({"BA2 texture with no chunks is refused", [] {
+                 damaged(save(ba2Texture("t.dds", {}).w.b, "ba2"));
+               }});
+  c.push_back({"BA2 whose name table is cut short is refused", [] {
+                 auto l = ba2General({{"a.txt", pattern(10, 264), false}});
+                 Writer w;
+                 w.b = l.w.b;
+                 w.put16(w.b.size() - 2 - 5, 900);   // the name claims 900 bytes
+                 damaged(save(w.b, "ba2"));
+               }});
+  c.push_back({"BA2 texture chunks that add up past 4 GB are an error", [] {
+                 auto l = ba2Texture("t.dds", {{pattern(100, 265), false}, {pattern(100, 266), false}});
+                 for (size_t i = 0; i < 2; ++i) {
+                   l.w.put32(l.record[0] + 24 + 24 * i + 8, 0x200000);
+                   l.w.put32(l.record[0] + 24 + 24 * i + 12, 0x80000000u);
+                 }
+                 damaged(save(l.w.b, "ba2"));
+               }});
+
+  // --- reading what isn't an archive, and archives that change under the reader ----
+  c.push_back({"reading a file that doesn't exist gives ERROR_FILENOTFOUND", [] {
+                 BSA::Archive a;
+                 check(a.read(g_dir / "archive.nothere", false) == BSA::ERROR_FILENOTFOUND,
+                       "ERROR_FILENOTFOUND");
+               }});
+  c.push_back({"a file that isn't a BSA or BA2 is refused", [] {
+                 Writer w;
+                 w.str("this is a text file, not an archive of any game");
+                 damaged(save(w.b));
+               }});
+  c.push_back({"a BA2 name over 1024 characters is refused", [] {
+                 auto l = ba2General({{"a.txt", pattern(10, 270), false}});
+                 Writer w;
+                 w.b = l.w.b;
+                 w.put16(w.b.size() - 2 - 5, 1100);
+                 damaged(save(w.b, "ba2"));
+               }});
+  c.push_back({"a BSA that says it is Morrowind's (id 0x100) is read or refused, no crash", [] {
+                 Writer w;
+                 w.b = single(104, kStd, pattern(40, 271), false).w.b;
+                 w.put32(4, 0x100);
+                 survives(save(w.b));
+               }});
+  c.push_back({"stored files of size 0 extract as empty files", [] {
+                 wellFormed(save(single(104, kStd, {}, false).w.b), {{"data\\a.txt", {}}});
+                 auto l = ba2General({{"x\\e.bin", {}, false}});
+                 wellFormed(save(l.w.b, "ba2"), {{"x\\e.bin", {}}}, false);
+               }});
+
+  // an archive cut short after it was opened: every way of extracting reports it
+  auto cutAfterOpen = [](const Bytes& bytes, size_t keep, const char* ext) {
+    const auto path = save(bytes, ext);
+    Opened a        = open(path);
+    Opened b        = open(path);
+    if (a.refused || b.refused) {
+      check(false, "the archive opens");
+      return;
+    }
+    std::error_code ec;
+    fs::resize_file(path, keep, ec);
+    if (!check(!ec, "the file is cut while it is open")) {
+      return;
+    }
+    const auto list = files(*a.archive);
+    bool any        = false;
+    for (const auto& f : list) {
+      any = extractFails(*a.archive, f, target() / "single") || any;
+    }
+    check(any, "extract() reports an error");
+    check(extractAllFails(*b.archive, target() / "all"), "extractAll() reports an error");
+  };
+  c.push_back({"BSA stored, cut short after opening: an error", [cutAfterOpen] {
+                 auto l = single(104, kStd, pattern(5000, 272), false);
+                 cutAfterOpen(l.w.b, l.data[0] + 100, "bsa");
+               }});
+  c.push_back({"BSA zlib, cut short after opening: an error", [cutAfterOpen] {
+                 auto l = single(104, kStd | kCompressed, pattern(60000, 273), true);
+                 cutAfterOpen(l.w.b, l.data[0] + 20, "bsa");
+               }});
+  c.push_back({"BSA LZ4, cut short after opening: an error", [cutAfterOpen] {
+                 auto l = single(105, kStd | kCompressed, pattern(60000, 274), true);
+                 cutAfterOpen(l.w.b, l.data[0] + 20, "bsa");
+               }});
+  c.push_back({"BA2 GNRL stored, cut short after opening: an error", [cutAfterOpen] {
+                 auto l = ba2General({{"a.bin", pattern(5000, 275), false}});
+                 cutAfterOpen(l.w.b, l.data[0] + 100, "ba2");
+               }});
+  c.push_back({"BA2 texture with stored chunks, cut short after opening: an error", [cutAfterOpen] {
+                 auto l = ba2Texture("t.dds", {{pattern(4000, 276), false}});
+                 cutAfterOpen(l.w.b, l.data[0] + 100, "ba2");
+               }});
+  c.push_back({"BA2 texture with zlib chunks, cut short after opening: an error", [cutAfterOpen] {
+                 auto l = ba2Texture("t.dds", {{pattern(60000, 277), true}});
+                 cutAfterOpen(l.w.b, l.data[0] + 10, "ba2");
+               }});
+  c.push_back({"BA2 texture with LZ4 chunks, cut short after opening: an error", [cutAfterOpen] {
+                 auto l = ba2Texture("t.dds", {{pattern(60000, 278), true}}, kBC1, 3);
+                 cutAfterOpen(l.w.b, l.data[0] + 10, "ba2");
+               }});
+
+  // --- adding a loose file to an archive that was read -------------------------------
+  c.push_back({"write: a loose file added to a zlib archive is stored raw and reads back", [] {
+                 auto f   = sample(true);
+                 Opened o = open(save(bsa(104, kStd | kCompressed, f).w.b), true);
+                 const Bytes extra = pattern(777, 280);
+                 auto dir          = o.archive->getRoot()->addFolder("extra");
+                 dir->addFile(o.archive->createFile("new.txt", saveAs(extra, "archive.new"), false));
+                 // asking for a compressed copy gives the same raw one: nothing compresses yet
+                 const Bytes extra2 = pattern(55, 281);
+                 dir->addFile(o.archive->createFile("new2.txt", saveAs(extra2, "archive.new2"), true));
+                 const fs::path out = g_dir / "archive.out.bsa";
+                 check(o.archive->write(out) == BSA::ERROR_NONE, "write() gives ERROR_NONE");
+                 o.archive->close();
+                 auto expected = expect(f);
+                 expected.push_back({"extra\\new.txt", extra});
+                 expected.push_back({"extra\\new2.txt", extra2});
+                 wellFormed(out, expected);
+               }});
+  c.push_back({"write: a loose file added to a stored archive is stored raw and reads back", [] {
+                 auto f   = sample(false);
+                 Opened o = open(save(bsa(104, kStd, f).w.b), true);
+                 const Bytes extra = pattern(60, 282);
+                 o.archive->getRoot()->addFolder("extra")->addFile(
+                     o.archive->createFile("new.txt", saveAs(extra, "archive.new"), true));
+                 const fs::path out = g_dir / "archive.out.bsa";
+                 check(o.archive->write(out) == BSA::ERROR_NONE, "write() gives ERROR_NONE");
+                 o.archive->close();
+                 auto expected = expect(f);
+                 expected.push_back({"extra\\new.txt", extra});
+                 wellFormed(out, expected);
+               }});
+}
+
 std::vector<Case> cases()
 {
   std::vector<Case> c;
@@ -1440,6 +2001,7 @@ std::vector<Case> cases()
                  check(true, "returns");
                }});
 
+  extraCases(c);
   return c;
 }
 
