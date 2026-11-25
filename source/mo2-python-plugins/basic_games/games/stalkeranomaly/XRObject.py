@@ -264,6 +264,10 @@ class XRCreatureActor(XRCreatureAbstract, XRTraderAbstract, XRSkeleton):
 
     def read_update(self, reader: XRReader):
         XRCreatureAbstract.read_update(self, reader)
+        # MO2 Revamped: not an update message (or no valid spawn): the rest is
+        # not a state, reading it ran off the end of the buffer
+        if not self._valid:
+            return
         # XRTraderAbstract.read_update(self, reader)  # Future?
         self.state = reader.u16()
         # acceleration (r_sdir)
