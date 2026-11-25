@@ -32,6 +32,8 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
 #endif
 
 namespace FluentMotion
@@ -555,12 +557,14 @@ namespace
   class WindowPicture : public QWidget
   {
   public:
-    WindowPicture(QWidget* window, QPixmap picture)
+    WindowPicture(QWidget* window, QPixmap picture, bool opaque)
         : QWidget(window), m_picture(std::move(picture))
     {
       setObjectName(QStringLiteral("fluentWindowPicture"));
       setAttribute(Qt::WA_TransparentForMouseEvents);
       setAttribute(Qt::WA_NoSystemBackground);
+      // nothing under an opaque picture is drawn when it is put on screen
+      setAttribute(Qt::WA_OpaquePaintEvent, opaque);
       setFocusPolicy(Qt::NoFocus);
       setGeometry(window->rect());
       show();
@@ -628,7 +632,8 @@ void coverWindows()
       continue;
     }
     QPixmap picture = grabbed;
-    if (window->property("fluentMica").toBool()) {
+    const bool mica = window->property("fluentMica").toBool();
+    if (mica) {
       // the Mica backdrop doesn't come with the picture, and Windows redraws it
       // in the new theme only a while after the window's own surfaces: under the
       // picture it would turn dark (or light) before everything else. The
@@ -642,8 +647,23 @@ void coverWindows()
       QPainter p(&picture);
       p.drawPixmap(0, 0, grabbed);
     }
-    windowPictures().emplace_back(new WindowPicture(window, std::move(picture)));
+    const bool opaque = mica || !window->testAttribute(Qt::WA_TranslucentBackground);
+    auto* cover = new WindowPicture(window, std::move(picture), opaque);
+    windowPictures().emplace_back(cover);
+    // on screen now, not in the next turn of the event loop: the theme is applied
+    // before that, and its frame and Mica backdrop change at once (Qt's color
+    // scheme, see MOApplication::updateStyle()). Until the picture was drawn, the
+    // old window showed the new backdrop through its transparent parts, a dark or
+    // light background for as long as the style sheet took to apply
+    cover->repaint();
   }
+
+#ifdef Q_OS_WIN
+  // and composed by Windows before anything changes under it
+  if (!windowPictures().empty()) {
+    DwmFlush();
+  }
+#endif
 }
 
 void uncoverWindows()
