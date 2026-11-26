@@ -416,6 +416,13 @@ static void shellOps()
   CHECK(::DeleteFileW(reinterpret_cast<const wchar_t*>(odd1.utf16())));
   CHECK(::DeleteFileW(reinterpret_cast<const wchar_t*>(odd2.utf16())));
 
+  // a folder that isn't there can't be deleted
+  {
+    auto r = shell::DeleteDirectoryRecursive(QDir(dir + "/not-a-folder"));
+    CHECK(!r.success());
+    CHECK(r.error() != ERROR_SUCCESS);
+  }
+
   CHECK(!getDesktopDirectory().isEmpty());
   CHECK(!getStartMenuDirectory().isEmpty());
   CHECK(QDir(getDesktopDirectory()).exists());
@@ -505,8 +512,8 @@ static void readers()
   CHECK(writeBytes(locked, "line1\nline2\n"));
   HANDLE other =
       ::CreateFileW(reinterpret_cast<const wchar_t*>(locked.utf16()),
-                    GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                    GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
   CHECK(other != INVALID_HANDLE_VALUE);
   CHECK(::LockFile(other, 0, 0, 12, 0));
   CHECK(!forEachLineInFile(locked, count));
@@ -539,6 +546,17 @@ static void readers()
   // neither a file name nor a device
   QImageReader empty;
   CHECK(!restrictImageReader(empty, true));
+
+  // UTF-16 without a mark, big endian (the zero bytes come first)
+  {
+    QString encoding;
+    const QByteArray be(std::string("\0H\0e\0l\0l\0o\0 \0w\0o\0r\0l\0d", 22).data(), 22);
+    CHECK_STR(decodeTextData(be, &encoding), "Hello world");
+    CHECK_STR(encoding, "UTF-16BE");
+    const QByteArray le(std::string("H\0e\0l\0l\0o\0 \0w\0o\0r\0l\0d\0", 22).data(), 22);
+    CHECK_STR(decodeTextData(le, &encoding), "Hello world");
+    CHECK_STR(encoding, "UTF-16LE");
+  }
 
   // timings with and without a name
   {

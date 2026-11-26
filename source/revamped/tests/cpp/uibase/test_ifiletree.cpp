@@ -98,6 +98,31 @@ protected:
   }
 };
 
+// a tree that overrides nothing but the pure virtuals: the hooks' defaults say yes to everything
+class PlainTree : public IFileTree
+{
+public:
+  PlainTree(std::shared_ptr<const IFileTree> parent, QString name)
+      : FileTreeEntry(parent, name), IFileTree()
+  {}
+
+protected:
+  std::shared_ptr<IFileTree> makeDirectory(std::shared_ptr<const IFileTree> parent,
+                                           QString name) const override
+  {
+    return std::make_shared<PlainTree>(parent, name);
+  }
+  bool doPopulate(std::shared_ptr<const IFileTree>,
+                  std::vector<std::shared_ptr<FileTreeEntry>>&) const override
+  {
+    return true;
+  }
+  std::shared_ptr<IFileTree> doClone() const override
+  {
+    return std::make_shared<PlainTree>(nullptr, name());
+  }
+};
+
 // "a/,b/,c.txt": directories first, then files, each in tree order
 QString list(const IFileTree& t)
 {
@@ -1116,6 +1141,28 @@ void population()
   CHECK(x->createOrphanTree("nope") == nullptr);
 }
 
+void defaultHooks()
+{
+  using P = IFileTree::InsertPolicy;
+  auto r = std::make_shared<PlainTree>(nullptr, "");
+  auto a = r->addFile("a.txt");
+  auto b = r->addFile("dir/b.txt");
+  CHECK(a != nullptr && b != nullptr);
+  // insert, replace, merge, erase, clear, removeAll: the defaults let them all happen
+  auto other = std::make_shared<PlainTree>(nullptr, "");
+  other->addFile("a.txt");
+  other->addFile("dir/c.txt");
+  CHECK(r->merge(other) == 1);
+  CHECK(r->exists("dir/c.txt") && r->exists("dir/b.txt"));
+  auto f = r->createOrphanTree("x");
+  f->addFile("y.txt");
+  CHECK(r->insert(f, P::REPLACE) != r->end());
+  CHECK(r->erase("x").second == f);
+  CHECK(r->removeAll({"a.txt"}) == 1);
+  CHECK(r->clear());
+  CHECK(r->empty());
+}
+
 void createdTreesBehave()
 {
   // a few operations that go through the exported base
@@ -1153,6 +1200,7 @@ int main(int argc, char** argv)
   removing();
   entryOperations();
   population();
+  defaultHooks();
   createdTreesBehave();
   return uitest::finish("test_ifiletree");
 }

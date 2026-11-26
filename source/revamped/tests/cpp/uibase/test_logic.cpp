@@ -10,6 +10,7 @@
 
 #include <errorcodes.h>
 #include <exceptions.h>
+#include <delayedfilewriter.h>
 #include <executableinfo.h>
 #include <imodrepositorybridge.h>
 #include <modrepositoryfileinfo.h>
@@ -22,6 +23,7 @@
 using namespace MOBase;
 using uitest::FakeDiagnose;
 using uitest::FakeGame;
+using uitest::FakePlugin;
 using uitest::FakeOrganizer;
 
 static void executables()
@@ -192,6 +194,39 @@ static void interfaces()
   CHECK_STR(b.tr("text"), "text");
   Bridge orphan;
   CHECK(orphan.parent() == nullptr);
+
+  // the Qt boilerplate of a few more classes
+  CHECK_STR(ModRepositoryFileInfo::tr("text"), "text");
+  CHECK_STR(DelayedFileWriterBase::tr("text"), "text");
+
+  // what a plugin that overrides nothing says
+  {
+    FakePlugin p;
+    CHECK_STR(p.localizedName(), "plugin name");
+    CHECK_STR(p.master(), "");
+    CHECK(p.requirements().empty());
+    CHECK(p.enabledByDefault());
+  }
+  // and a game plugin, which can't have requirements or be disabled, and its defaults
+  {
+    FakeGame g("Skyrim Special Edition");
+    CHECK(g.requirements().empty());
+    CHECK(g.enabledByDefault());
+    CHECK_STR(g.displayGameName(), "Skyrim Special Edition");
+    CHECK(g.secondaryDataDirectories().isEmpty());
+    CHECK(g.executables().isEmpty());
+    CHECK_STR(g.steamAPPId(), "");
+    CHECK(g.primaryPlugins().isEmpty() && g.enabledPlugins().isEmpty());
+    CHECK(g.gameVariants().isEmpty());
+    CHECK_STR(g.lootGameName(), g.gameShortName());
+    CHECK(g.primarySources().isEmpty() && g.validShortNames().isEmpty());
+    CHECK_STR(g.gameNexusName(), "");
+    CHECK(g.iniFiles().isEmpty() && g.DLCPlugins().isEmpty() && g.CCPlugins().isEmpty());
+    CHECK(g.loadOrderMechanism() == IPluginGame::LoadOrderMechanism::None);
+    CHECK(g.sortMechanism() == IPluginGame::SortMechanism::NONE);
+    CHECK(g.nexusModOrganizerID() == 0);
+    CHECK_STR(g.getSupportURL(), "");
+  }
 
   // an exception says what it was made with
   Exception e(QString::fromUtf8("failed: caf\xC3\xA9"));

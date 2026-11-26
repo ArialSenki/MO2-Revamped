@@ -46,7 +46,7 @@ SafeWriteFile::SafeWriteFile(const QString& fileName) : m_FileName(fileName)
             .arg(m_TempFile.error());
 
     throw Exception(errorMsg);
-  }
+  }  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
 }
 
 QFile* SafeWriteFile::operator->()

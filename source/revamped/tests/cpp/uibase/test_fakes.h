@@ -15,6 +15,18 @@ namespace uitest
 {
 using namespace MOBase;
 
+// a plugin that overrides only what is pure
+class FakePlugin : public IPlugin
+{
+public:
+  bool init(IOrganizer*) override { return true; }
+  QString name() const override { return "plugin name"; }
+  QString author() const override { return {}; }
+  QString description() const override { return {}; }
+  VersionInfo version() const override { return {}; }
+  QList<PluginSetting> settings() const override { return {}; }
+};
+
 class FakeGame : public IPluginGame
 {
 public:
