@@ -288,6 +288,7 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
         return InstallDecisions::diskFull(extractPath);
       },
       [&extractPath]() {
+        // cov-exclude: the disk is full: needs a volume with under 64 MB free
         return QStorageInfo(extractPath).rootPath();
       });
   if (verdict.kind == InstallDecisions::ExtractVerdict::Cancelled) {
@@ -504,6 +505,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
         if (answer && !name.isEmpty()) {
           modName.update(name, GUESS_USER);
           if (!ensureValidModName(modName)) {
+            // cov-exclude: the name was just given and is not empty (a filter that rejects it keeps the old one)
             return {IPluginInstaller::RESULT_FAILED};
           }
           targetDirectory = QDir::fromNativeSeparators(m_ModsDirectory) + "/" + modName;
@@ -664,6 +666,7 @@ bool InstallationManager::restoreLeftover(const QString& aside)
       if (QDir().rename(current, target)) {
         removeAsideSlot(current);
       } else {
+        // cov-exclude: the version set aside a moment ago can't be moved back: a program has to take a file of it in that instant
         log::error("failed to put back {} as {}", current, target);
       }
     }
@@ -1094,7 +1097,7 @@ InstallationResult InstallationManager::install(const QString& fileName,
                          TesterEvents::Result::Failed,
                          archive + ": " + QString::fromUtf8(e.what()), timer.elapsed());
     throw;
-  }
+  }  // cov-exclude: both ways out of the try return or throw; the compiler's end of the block
 }
 
 InstallationResult InstallationManager::installNow(const QString& fileName,
@@ -1287,6 +1290,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     if (step == InstallDecisions::InstallerStep::Skip) {
       continue;
     } else if (step == InstallDecisions::InstallerStep::Stop) {
+      // cov-exclude: every result but "not attempted" and "manual requested" returns below, so no installer follows one that handled it
       break;
     }
 
