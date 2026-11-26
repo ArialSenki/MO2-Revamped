@@ -413,6 +413,28 @@ void testShortPath()
   QDir(dir).removeRecursively();
 }
 
+void testOddPaths()
+{
+  // paths of every length parity in the new import table (its strings are kept aligned)
+  const QString alt = g_fixtures + "/alt/d3d11.dll";
+  std::vector<Preload> preloads;
+  for (const QString& name : {QStringLiteral("a.dll"), QStringLiteral("ab.dll"), QStringLiteral("abc.dll"),
+                              QStringLiteral("abcd.dll")}) {
+    const QString copy = g_work + "/" + name;
+    QFile::remove(copy);
+    CHECK(QFile::copy(alt, copy));
+    Preload pre;
+    pre.path       = copy;
+    pre.exportName = "ProxyExport";
+    preloads.push_back(pre);
+  }
+  Run r = runPatched({{"d3d11.dll", alt}}, preloads);
+  CHECK(r.patched && r.exitCode == 42);
+  if (!r.patched) {
+    std::printf("   %s\n", qUtf8Printable(r.error));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -432,6 +454,7 @@ int main(int argc, char** argv)
   testShortPath();
   testThirtyTwoBit();
   testDamagedImages();
+  testOddPaths();
   std::printf("importpatch_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }
