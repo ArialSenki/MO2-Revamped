@@ -95,9 +95,21 @@ bool NexusOAuth::available()
   return !clientId().isEmpty();
 }
 
+namespace
+{
+// tests only: a client id in place of the build's own
+std::optional<QString> s_clientIdOverride;
+}  // namespace
+
+void NexusOAuth::setClientIdForTest(const std::optional<QString>& id)
+{
+  s_clientIdOverride = id;
+}
+
 QString NexusOAuth::clientId()
 {
-  return QStringLiteral(MO2R_NEXUS_OAUTH_CLIENT_ID);
+  return s_clientIdOverride ? *s_clientIdOverride
+                            : QStringLiteral(MO2R_NEXUS_OAUTH_CLIENT_ID);
 }
 
 void NexusOAuth::load() const
@@ -392,7 +404,7 @@ void NexusOAuth::exchangeCode(const QString& code)
 {
   m_signInTimeout.stop();
   m_exchange =
-      postForm(core::TokenUrl, core::codeExchangeBody(clientId(), m_redirectUri, code,
+      postForm(core::tokenUrl(), core::codeExchangeBody(clientId(), m_redirectUri, code,
                                                       m_verifier));
   QNetworkReply* reply = m_exchange;
   connect(reply, &QNetworkReply::finished, this, [this, reply] {
@@ -491,7 +503,7 @@ void NexusOAuth::refreshFailedTemporarily()
 void NexusOAuth::startRefresh()
 {
   log::debug("nexus: refreshing the sign-in's access token");
-  m_refresh = postForm(core::TokenUrl, core::refreshBody(clientId(), m_refreshToken));
+  m_refresh = postForm(core::tokenUrl(), core::refreshBody(clientId(), m_refreshToken));
   QNetworkReply* reply = m_refresh;
   connect(reply, &QNetworkReply::finished, this, [this, reply] {
     onRefreshFinished(reply);
@@ -583,7 +595,7 @@ void NexusOAuth::signOut()
     // Nexus answers
     const auto revoke = [this](const QString& token, const char* hint) {
       QNetworkReply* reply = postForm(
-          core::RevokeUrl, core::revokeBody(clientId(), token, QString::fromLatin1(hint)));
+          core::revokeUrl(), core::revokeBody(clientId(), token, QString::fromLatin1(hint)));
       connect(reply, &QNetworkReply::finished, reply, [reply, hint] {
         log::debug("nexus: sign-out revocation ({}) answered {}", hint,
                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
@@ -604,9 +616,9 @@ void NexusOAuth::signOut()
 
 // --- helpers ----------------------------------------------------------------
 
-QNetworkReply* NexusOAuth::postForm(const char* url, const QByteArray& body)
+QNetworkReply* NexusOAuth::postForm(const QString& url, const QByteArray& body)
 {
-  QNetworkRequest request{QUrl(QString::fromLatin1(url))};
+  QNetworkRequest request{QUrl(url)};
   // the body holds the code, the verifier or a token: never sent anywhere else
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                        QNetworkRequest::SameOriginRedirectPolicy);

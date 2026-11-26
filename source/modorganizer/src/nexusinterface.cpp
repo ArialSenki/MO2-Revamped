@@ -42,11 +42,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <regex>
 #include <vector>
 
-namespace
-{
-QString apiBase();
-}
-
 using namespace MOBase;
 using namespace MOShared;
 
@@ -535,17 +530,6 @@ QString NexusInterface::getGameURL(QString gameName) const
   }
 }
 
-QString NexusInterface::getOldModsURL(QString gameName) const
-{
-  IPluginGame* game = getGame(gameName);
-  if (game != nullptr) {
-    return "https://" + game->gameNexusName().toLower() + ".nexusmods.com/mods";
-  } else {
-    log::error("getOldModsURL can't find plugin for {}", gameName);
-    return "";
-  }
-}
-
 QString NexusInterface::getModURL(int modID, QString gameName = "") const
 {
   return QString("%1/mods/%2").arg(getGameURL(gameName)).arg(modID);
@@ -558,7 +542,7 @@ NexusInterface::getGameChoices(const MOBase::IPluginGame* game)
   choices.push_back(
       std::pair<QString, QString>(game->gameShortName(), game->gameName()));
   for (QString gameName : game->validShortNames()) {
-    for (auto gamePlugin : m_PluginContainer->plugins<IPluginGame>()) {
+    for (auto gamePlugin : gamePlugins()) {
       if (gamePlugin->gameShortName().compare(gameName, Qt::CaseInsensitive) == 0) {
         choices.push_back(std::pair<QString, QString>(gamePlugin->gameShortName(),
                                                       gamePlugin->gameName()));
@@ -572,6 +556,20 @@ NexusInterface::getGameChoices(const MOBase::IPluginGame* game)
 void NexusInterface::setPluginContainer(PluginContainer* pluginContainer)
 {
   m_PluginContainer = pluginContainer;
+}
+
+void NexusInterface::setGamePluginSource(
+    std::function<std::vector<MOBase::IPluginGame*>()> source)
+{
+  m_GamePluginSource = std::move(source);
+}
+
+std::vector<MOBase::IPluginGame*> NexusInterface::gamePlugins() const
+{
+  if (m_GamePluginSource) {
+    return m_GamePluginSource();
+  }
+  return m_PluginContainer->plugins<IPluginGame>();
 }
 
 int NexusInterface::requestDescription(QString gameName, int modID, QObject* receiver,
@@ -1009,7 +1007,7 @@ IPluginGame* NexusInterface::findGamePlugin(QString gameName) const
   if (gameName.isEmpty()) {
     return qApp->property("managed_game").value<IPluginGame*>();
   }
-  for (auto plugin : m_PluginContainer->plugins<IPluginGame>()) {
+  for (auto plugin : gamePlugins()) {
     if (plugin != nullptr &&
         plugin->gameShortName().compare(gameName, Qt::CaseInsensitive) == 0) {
       return plugin;
@@ -1122,19 +1120,8 @@ void NexusInterface::nextRequest()
     // dropping every request (each a failed download, a failed collection mod)
     // until the time Nexus gave for its next hourly count, else its daily
     // one, else five minutes past the next full hour (UTC, as Nexus counts)
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-    QDateTime target;
-    if (m_HourlyReset.isValid() && m_HourlyReset > now) {
-      target = m_HourlyReset.addSecs(5);
-    } else if (m_DailyReset.isValid() && m_DailyReset > now) {
-      target = m_DailyReset.addSecs(5);
-    } else {
-      target = now;
-      target.setTime(QTime(now.time().hour(), 5, 0));
-      if (target <= now) {
-        target = target.addSecs(3600);
-      }
-    }
+    const QDateTime now    = QDateTime::currentDateTimeUtc();
+    const QDateTime target = resumeTimeWhenUsedUp(m_HourlyReset, m_DailyReset, now);
     log::warn("All Nexus API requests have been used up; the {} queued ones wait "
               "until {}.",
               m_RequestQueue.size(),
@@ -1268,10 +1255,10 @@ void NexusInterface::nextRequest()
       url = QStringLiteral("%1/games/%2").arg(info.m_URL).arg(info.m_GameName);
     } break;
     case NXMRequestInfo::TYPE_GRAPHQL: {
-      url = apiBase() + QStringLiteral("/v2/graphql");
+      url = NexusInterface::apiBase() + QStringLiteral("/v2/graphql");
     } break;
     case NXMRequestInfo::TYPE_APIPATH: {
-      url = apiBase() + info.m_Path;
+      url = NexusInterface::apiBase() + info.m_Path;
     } break;
     }
   } else {
@@ -1306,11 +1293,8 @@ void NexusInterface::nextRequest()
   if (info.m_Type == NXMRequestInfo::TYPE_GRAPHQL) {
     info.m_Reply = m_AccessManager->post(request, info.m_Body);
   } else if (postData.object().isEmpty()) {
-    if (!requestIsDelete) {
-      info.m_Reply = m_AccessManager->get(request);
-    } else {
-      info.m_Reply = m_AccessManager->deleteResource(request);
-    }
+    // (a DELETE always has a body: only un-tracking deletes, and it names the mod)
+    info.m_Reply = m_AccessManager->get(request);
   } else if (!requestIsDelete) {
     info.m_Reply = m_AccessManager->post(request, postData.toJson());
   } else {
@@ -1327,6 +1311,24 @@ void NexusInterface::nextRequest()
   connect(info.m_Timeout, SIGNAL(timeout()), this, SLOT(requestTimeout()));
   info.m_Timeout->start();
   m_ActiveRequest.push_back(info);
+}
+
+QDateTime NexusInterface::resumeTimeWhenUsedUp(const QDateTime& hourlyReset,
+                                               const QDateTime& dailyReset,
+                                               const QDateTime& now)
+{
+  if (hourlyReset.isValid() && hourlyReset > now) {
+    return hourlyReset.addSecs(5);
+  }
+  if (dailyReset.isValid() && dailyReset > now) {
+    return dailyReset.addSecs(5);
+  }
+  QDateTime target = now;
+  target.setTime(QTime(now.time().hour(), 5, 0));
+  if (target <= now) {
+    target = target.addSecs(3600);
+  }
+  return target;
 }
 
 QDateTime NexusInterface::pausedUntil() const
@@ -1708,35 +1710,42 @@ APIStats NexusInterface::getAPIStats() const
   return stats;
 }
 
-namespace
-{
 // MO2 Revamped: the API's address; MO2R_NEXUS_API_BASE replaces it for tests
 // against a local stub (a fake 429), only in a dev build (a version on the dev
 // channel: alpha, dev...) and only with an address on this computer, so the
 // API key never goes anywhere else. A release build ignores it
-QString apiBase()
+QString NexusInterface::apiBaseFor(const QString& value, bool devBuild)
 {
-  static const QString base = [] {
-    const QString value = qEnvironmentVariable("MO2R_NEXUS_API_BASE").trimmed();
-    const bool devBuild = SelfUpdater::buildChannel() == SelfUpdater::UpdateChannel::Dev;
-    const QString test  = NexusOAuthCore::apiBaseOverride(value, devBuild);
-    if (!test.isEmpty()) {
-      log::warn("Nexus API requests go to the test address {}", test);
-      return test;
-    }
-    if (!value.isEmpty()) {
-      log::warn("MO2R_NEXUS_API_BASE is ignored: {}",
-                devBuild ? "only an http address on 127.0.0.1 or localhost is taken"
-                         : "only a dev build takes it");
-    }
-    return QStringLiteral("https://api.nexusmods.com");
-  }();
+  const QString test = NexusOAuthCore::apiBaseOverride(value, devBuild);
+  if (!test.isEmpty()) {
+    log::warn("Nexus API requests go to the test address {}", test);
+    return test;
+  }
+  if (!value.isEmpty()) {
+    log::warn("MO2R_NEXUS_API_BASE is ignored: {}",
+              devBuild ? "only an http address on 127.0.0.1 or localhost is taken"
+                       : "only a dev build takes it");
+  }
+  return QStringLiteral("https://api.nexusmods.com");
+}
+
+QString NexusInterface::apiBase()
+{
+  // a test server (NexusOAuthCore::setTestServer) comes first
+  if (const QString test = NexusOAuthCore::testServer(); !test.isEmpty()) {
+    return test;
+  }
+  static const QString base = apiBaseFor(
+      qEnvironmentVariable("MO2R_NEXUS_API_BASE").trimmed(),
+      SelfUpdater::buildChannel() == SelfUpdater::UpdateChannel::Dev);
   return base;
 }
 
+namespace
+{
 QString get_management_url()
 {
-  return apiBase() + QStringLiteral("/v1");
+  return NexusInterface::apiBase() + QStringLiteral("/v1");
 }
 }  // namespace
 

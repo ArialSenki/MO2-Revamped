@@ -35,8 +35,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QTimer>
 #include <QVariant>
 
+#include <functional>
 #include <list>
 #include <set>
+#include <vector>
 
 namespace MOBase
 {
@@ -204,6 +206,13 @@ public:
   ~NexusInterface();
 
   static NexusInterface& instance();
+
+  // the API's address ("https://api.nexusmods.com", no trailing slash); the
+  // test server's (NexusOAuthCore::setTestServer) when one is set
+  static QString apiBase();
+  // MO2R_NEXUS_API_BASE: `value` replaces the API's address in a dev build when
+  // it is http on this computer; public for the test
+  static QString apiBaseFor(const QString& value, bool devBuild);
 
   // MO2 Revamped: whether instance() may be called (the instance wizard of a
   // first start runs before it exists)
@@ -586,6 +595,17 @@ public:
 
   void setPluginContainer(PluginContainer* pluginContainer);
 
+  // the plugin of gameName, or the managed game when no plugin has that name
+  // (public: the inline requests above call it)
+  MOBase::IPluginGame* getGame(QString gameName) const;
+  // MO2 Revamped: the plugin of gameName, nullptr when no plugin has it (an
+  // empty name is the managed game)
+  MOBase::IPluginGame* findGamePlugin(QString gameName) const;
+
+  // the game plugins a request's game name is matched against; the plugin
+  // container's unless this is set (only the tests set it)
+  void setGamePluginSource(std::function<std::vector<MOBase::IPluginGame*>()> source);
+
 signals:
 
   void requestNXMDownload(const QString& url);
@@ -720,6 +740,13 @@ public:
                                       bool exhausted, int attempt,
                                       const QDateTime& now);
 
+  // when the queue goes on after the requests are used up: the time Nexus gave
+  // for its next hourly count (5 s later), else its daily one, else five minutes
+  // past the next full hour (UTC, as Nexus counts); public for the test
+  static QDateTime resumeTimeWhenUsedUp(const QDateTime& hourlyReset,
+                                        const QDateTime& dailyReset,
+                                        const QDateTime& now);
+
   // the X-RL-Hourly-Reset and X-RL-Daily-Reset times of a reply, invalid
   // when it has none; public for the test
   static void readResetTimes(const QList<QNetworkReply::RawHeaderPair>& headers,
@@ -741,16 +768,11 @@ private:
 
   void nextRequest();
   void requestFinished(std::list<NXMRequestInfo>::iterator iter);
-  // the plugin of gameName, or the managed game when no plugin has that name
-  MOBase::IPluginGame* getGame(QString gameName) const;
-  // MO2 Revamped: the plugin of gameName, nullptr when no plugin has it (an
-  // empty name is the managed game)
-  MOBase::IPluginGame* findGamePlugin(QString gameName) const;
   // MO2 Revamped: a request for a game no plugin has fails: the receiver's
   // nxmRequestFailed() gets the returned id with "No game plugin for <name>."
   int failNoGamePlugin(const QString& gameName, int modID, int fileID,
                        QObject* receiver, QVariant userData, const QString& subModule);
-  QString getOldModsURL(QString gameName) const;
+  std::vector<MOBase::IPluginGame*> gamePlugins() const;
 
 private:
   QNetworkDiskCache* m_DiskCache;
@@ -759,6 +781,7 @@ private:
   QQueue<NXMRequestInfo> m_RequestQueue;
   MOBase::VersionInfo m_MOVersion;
   PluginContainer* m_PluginContainer;
+  std::function<std::vector<MOBase::IPluginGame*>()> m_GamePluginSource;
   APIUserAccount m_User;
 };
 

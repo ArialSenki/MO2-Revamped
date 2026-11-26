@@ -97,6 +97,20 @@ QByteArray revokeBody(const QString& clientId, const QString& token,
 // trailing "/"; empty otherwise (the real API is used)
 QString apiBaseOverride(const QString& value, bool devBuild);
 
+// Tests only (nothing in the program calls it): a stand-in server on this computer
+// ("http://127.0.0.1:<port>") that takes the place of Nexus' servers: the API
+// (<base>/v1 and <base>/v2), the token, revoke and userinfo endpoints
+// (<base>/oauth/...). Only http on 127.0.0.1 or localhost is taken (false
+// otherwise, nothing changes); an empty value goes back to Nexus' own
+bool setTestServer(const QString& base);
+// the stand-in's address, empty when Nexus' own servers are used
+QString testServer();
+
+// the OAuth endpoints: Nexus' own (TokenUrl...) unless a test server is set
+QString tokenUrl();
+QString revokeUrl();
+QString userInfoUrl();
+
 // what came to the loopback listener
 struct Redirect
 {
