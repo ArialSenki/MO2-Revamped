@@ -51,7 +51,7 @@ class IPluginGame;
 #include <unordered_map>
 #include <vector>
 
-class OrganizerCore;
+class IPluginListHost;
 
 template <class C>
 class ChangeBracket
@@ -116,7 +116,7 @@ public:
    *
    * @param parent parent object
    **/
-  PluginList(OrganizerCore& organizer);
+  PluginList(IPluginListHost& host, QObject* parent);
 
   ~PluginList();
 
@@ -443,7 +443,7 @@ private:
   void pluginStatesChanged(QStringList const& pluginNames, PluginStates state) const;
 
 private:
-  OrganizerCore& m_Organizer;
+  IPluginListHost& m_Host;
 
   std::vector<ESPInfo> m_ESPs;
   // Reuse per-mod plugin file scans between selection changes.

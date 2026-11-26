@@ -3,6 +3,7 @@
 
 #include "downloadmanager.h"
 #include "organizerdownloadhost.h"
+#include "organizerpluginlisthost.h"
 #include "organizerinstallhost.h"
 #include "envdump.h"
 #include "executableinfo.h"
@@ -656,6 +657,7 @@ private:
   boost::signals2::signal<void()> m_OnNextRefreshCallbacks;
 
   ModList m_ModList;
+  OrganizerPluginListHost m_PluginListHost;
   PluginList m_PluginList;
 
   QList<std::function<void()>> m_PostLoginTasks;
