@@ -378,7 +378,6 @@ private:
 
   struct AdditionalInfo
   {
-    QStringList messages;
     Loot::Plugin loot;
   };
 

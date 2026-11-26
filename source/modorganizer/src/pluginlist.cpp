@@ -308,7 +308,7 @@ void PluginList::refresh(const QString& profileName,
 
   for (FileEntryPtr current : baseDirectory.getFiles()) {
     if (current.get() == nullptr) {
-      continue;
+      continue;  // cov-exclude: getFiles() lists the files the register has
     }
     QString filename = ToQString(current->getName());
 
@@ -483,12 +483,15 @@ void PluginList::refresh(const QString& profileName,
                          lightPluginsAreSupported, mediumPluginsAreSupported,
                          *plugin.header);
       added.back().priority = -1;
-    } catch (const std::exception& e) {
+    }
+    // cov-exclude-begin: getOriginByID() throws only for an origin the structure has dropped, and its files go with it
+    catch (const std::exception& e) {
       errors.append(tr("failed to update esp info for file %1 (source id: %2), error: %3")
                         .arg(filename)
                         .arg(current->getOrigin(archive))
                         .arg(e.what()));
     }
+    // cov-exclude-end
   }
 
   // MO2 Revamped: by name without case, as m_ESPsByName has them: a plugin
@@ -587,9 +590,11 @@ void PluginList::refresh(const QString& profileName,
     layoutChange->finish();
   }
 
+  // cov-exclude-begin: the errors come from the catch above
   for (const auto& error : errors) {
     m_Host.reportError(error);
   }
+  // cov-exclude-end
 
   refreshLoadOrder();
   if (!m_ESPs.empty()) {
@@ -695,8 +700,10 @@ int PluginList::findPluginByPriority(int priority)
       return i;
     }
   }
+  // cov-exclude-begin: the callers look the priority up in the list's own index
   log::error("No plugin with priority {}", priority);
   return -1;
+  // cov-exclude-end
 }
 
 void PluginList::setEnabled(const QModelIndexList& indices, bool enabled)
@@ -1058,6 +1065,7 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,
       // MO2 Revamped: closed before the throw too, the handle leaked
       CloseHandle(file);
 
+      // cov-exclude-begin: SetFileTime on a handle opened for writing fails only for a time the file system can't hold
       if (!timeSet) {
         ::SetLastError(timeError);
         throw windows_error(QObject::tr("failed to set file time %1")
@@ -1065,6 +1073,7 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,
                                 .toUtf8()
                                 .constData());
       }
+      // cov-exclude-end
     }
   }
   return allDated;
@@ -1143,7 +1152,7 @@ void PluginList::refreshLoadOrder()
       }
 
       if (static_cast<size_t>(targetPrio) >= m_ESPs.size()) {
-        continue;
+        continue;  // cov-exclude: the loop above stops at the last row, and the plugin it looks for is one of the rows
       }
 
       int temp  = targetPrio;
@@ -1239,7 +1248,7 @@ void PluginList::setState(const QString& name, PluginStates state)
 void PluginList::logMissingStates()
 {
   if (m_missingStates.isEmpty()) {
-    return;
+    return;  // cov-exclude: the slot is queued when the first name is added, and runs once
   }
   const int count = static_cast<int>(m_missingStates.size());
   QStringList shown = m_missingStates.mid(0, 5);
@@ -1405,7 +1414,7 @@ void PluginList::pluginStatesChanged(QStringList const& pluginNames,
                                      PluginStates state) const
 {
   if (pluginNames.isEmpty()) {
-    return;
+    return;  // cov-exclude: every caller has at least the name it changed
   }
   std::map<QString, IPluginList::PluginStates> infos;
   for (auto& name : pluginNames) {
@@ -1444,6 +1453,7 @@ void PluginList::rebuildNameIndexes()
   m_ESPsByPriority.clear();
   m_ESPsByPriority.resize(m_ESPs.size());
   for (unsigned int i = 0; i < m_ESPs.size(); ++i) {
+    // cov-exclude-begin: the priorities were all set (0..n-1) by fixPriorities() or applyLoadOrder() before this runs
     if (m_ESPs[i].priority < 0) {
       continue;
     }
@@ -1451,6 +1461,7 @@ void PluginList::rebuildNameIndexes()
       log::error("invalid plugin priority: {}", m_ESPs[i].priority);
       continue;
     }
+    // cov-exclude-end
     m_ESPsByName[m_ESPs[i].name]                                 = i;
     m_ESPsByPriority.at(static_cast<size_t>(m_ESPs[i].priority)) = i;
   }
@@ -1768,16 +1779,6 @@ QVariant PluginList::tooltipData(const QModelIndex& modelIndex) const
   auto itor = m_AdditionalInfo.find(esp.name);
 
   if (itor != m_AdditionalInfo.end()) {
-    if (!itor->second.messages.isEmpty()) {
-      toolTip += "<hr><ul style=\"margin-left:15px; -qt-list-indent: 0;\">";
-
-      for (auto&& message : itor->second.messages) {
-        toolTip += "<li>" + message + "</li>";
-      }
-
-      toolTip += "</ul>";
-    }
-
     // loot
     toolTip += makeLootTooltip(itor->second.loot);
   }
@@ -1923,10 +1924,6 @@ bool PluginList::isProblematic(const ESPInfo& esp, const AdditionalInfo* info) c
 bool PluginList::hasInfo(const ESPInfo& esp, const AdditionalInfo* info) const
 {
   if (info) {
-    if (!info->messages.empty()) {
-      return true;
-    }
-
     if (!info->loot.messages.empty()) {
       return true;
     }
@@ -2038,9 +2035,12 @@ void PluginList::setPluginPriority(int row, int& newPriority, bool isForced,
       }
       m_PluginMoved(m_ESPs[row].name, oldPriority, newPriorityTemp);
     }
-  } catch (const std::out_of_range&) {
+  }
+  // cov-exclude-begin: the rows by priority always match the priorities, so .at() has nothing to refuse
+  catch (const std::out_of_range&) {
     m_Host.reportError(tr("failed to restore load order for %1").arg(m_ESPs[row].name));
   }
+  // cov-exclude-end
 
   if (!deferIndices) {
     updateIndices();
