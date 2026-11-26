@@ -183,6 +183,10 @@ void UsvfsGlobalTest::PrepareMapping() const
                                     LINKFLAG_RECURSIVE);
   }
 
+  for (const auto& [source, destination] : m_file_links) {
+    usvfsVirtualLinkFile(source.c_str(), destination.c_str(), 0);
+  }
+
   // by default, only create overwrite if present
   SetUpOverwrite(false);
 }

@@ -14,6 +14,12 @@
 
 #include "usvfs_global_test_fixture.h"
 
+namespace
+{
+// creates the file, and the folders above it
+void touch(const std::filesystem::path& p, const char* content = "x");
+}  // namespace
+
 TEST_F(UsvfsGlobalTest, BasicTest)
 {
   ASSERT_EQ(0, Run());
@@ -66,7 +72,7 @@ TEST_F(UsvfsGlobalTest, CrossDriveTest)
   }
   std::filesystem::remove_all(mod);
   std::filesystem::create_directories(mod);
-  for (const char* name : {"x.txt", "y.txt", "z.txt", "w.txt", "v.txt"}) {
+  for (const char* name : {"x.txt", "y.txt", "z.txt", "w.txt", "v.txt", "u.txt"}) {
     std::ofstream(mod / name) << "x";
   }
   for (const char* dir : {"dir1", "dir2", "dir3", "dir4"}) {
@@ -118,6 +124,18 @@ TEST_F(UsvfsGlobalTest, InitOptionsTest)
   ASSERT_EQ(0, result);
 }
 
+// the test program's own file mapped to another file: a current folder that does not
+// exist is taken from where the program is mapped to
+TEST_F(UsvfsGlobalTest, RemappedProgramTest)
+{
+  const auto other = ActualFolder() / "elsewhere" / "program.exe";
+  touch(other);
+  AddFileLink(other, test::path_of_test_bin(
+                         test::platform_dependant_executable("usvfs_global_test", "exe")));
+  SetUpOverwrite(true);
+  ASSERT_EQ(0, Run());
+}
+
 // names that are not ASCII and a DLL in a mod: listed, matched against patterns and
 // loaded by the hooked process, which asks the DLL for its name
 TEST_F(UsvfsGlobalTest, ModuleAndListingTest)
@@ -128,6 +146,11 @@ TEST_F(UsvfsGlobalTest, ModuleAndListingTest)
   std::ofstream(mod / "plain.txt") << "x";
   std::ofstream(mod / "other.dat") << "x";
   std::ofstream(mod / "docs" / "a.txt") << "x";
+  // enough in the real folder and in the mod that a small buffer holds only a few
+  for (int i = 0; i < 25; ++i) {
+    touch(ActualFolder() / "data" / ("real_file_" + std::to_string(i) + ".txt"));
+    touch(mod / ("mapped_file_" + std::to_string(i) + ".txt"));
+  }
   std::filesystem::copy_file("C:\\Windows\\System32\\version.dll", mod / "vdll.dll");
   SetUpOverwrite(true);
   ASSERT_EQ(0, Run());
@@ -135,7 +158,7 @@ TEST_F(UsvfsGlobalTest, ModuleAndListingTest)
 
 namespace
 {
-void touch(const std::filesystem::path& p, const char* content = "x")
+void touch(const std::filesystem::path& p, const char* content)
 {
   std::filesystem::create_directories(p.parent_path());
   std::ofstream(p) << content;

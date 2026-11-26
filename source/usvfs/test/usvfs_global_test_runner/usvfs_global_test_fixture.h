@@ -35,6 +35,14 @@ public:
   //
   void AddMod(const std::filesystem::path& mod) { m_extra_mods.push_back(mod); }
 
+  // link a single file to a path (which can be any path) when running
+  //
+  void AddFileLink(const std::filesystem::path& source,
+                   const std::filesystem::path& destination)
+  {
+    m_file_links.emplace_back(source, destination);
+  }
+
   // run the test, return the exit code of the google test process
   //
   int Run() const;
@@ -86,4 +94,5 @@ private:
   std::filesystem::path m_overwrite_folder = m_temporary_folder / "overwrite";
 
   std::vector<std::filesystem::path> m_extra_mods;
+  std::vector<std::pair<std::filesystem::path, std::filesystem::path>> m_file_links;
 };

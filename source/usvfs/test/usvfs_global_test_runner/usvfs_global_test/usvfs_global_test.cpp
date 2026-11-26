@@ -280,6 +280,13 @@ TEST(ApiSurfaceTest, FileAttributes)
   EXPECT_EQ(INVALID_FILE_ATTRIBUTES, GetFileAttributesW(L"nul:\\x"));
   EXPECT_EQ(INVALID_FILE_ATTRIBUTES, GetFileAttributesA("nul:\\x"));
   EXPECT_FALSE(GetFileAttributesExW(L"nul:\\x", GetFileExInfoStandard, &ex));
+  // device names (\\.\) and "hid#" names are left to Windows
+  GetFileAttributesW(L"\\\\.\\NUL");
+  GetFileAttributesA("\\\\.\\NUL");
+  GetFileAttributesExW(L"\\\\.\\NUL", GetFileExInfoStandard, &ex);
+  GetFileAttributesExA("\\\\.\\NUL", GetFileExInfoStandard, &ex);
+  GetFileAttributesW(L"hid#vid_0000");
+  GetFileAttributesA("HID#vid_0000");
 
   // set the attributes of a rerouted file and put them back
   ASSERT_TRUE(SetFileAttributesW(mod.c_str(), FILE_ATTRIBUTE_READONLY));
@@ -319,6 +326,12 @@ TEST(ApiSurfaceTest, IniFiles)
   EXPECT_TRUE(WritePrivateProfileStringA("S", "K", "V", narrow(fresh2).c_str()));
 
   // a file the hooks leave alone
+  GetPrivateProfileStringW(L"S", L"K", L"d", w, 64, L"\\\\.\\NUL");
+  GetPrivateProfileStringA("S", "K", "d", a, 64, "\\\\.\\NUL");
+  GetPrivateProfileSectionW(L"S", ws, 128, L"\\\\.\\NUL");
+  GetPrivateProfileSectionA("S", as, 128, "\\\\.\\NUL");
+  WritePrivateProfileStringW(L"S", L"K", L"V", L"\\\\.\\NUL");
+  WritePrivateProfileStringA("S", "K", "V", "\\\\.\\NUL");
   GetPrivateProfileStringW(L"S", L"K", L"d", w, 64, L"nul:\\x");
   GetPrivateProfileStringA("S", "K", "d", a, 64, "nul:\\x");
   GetPrivateProfileSectionW(L"S", ws, 128, L"nul:\\x");
@@ -410,6 +423,34 @@ TEST(ApiSurfaceTest, DirectoriesAndDelete)
   ASSERT_TRUE(RemoveDirectoryW(fresh.c_str()));
   EXPECT_FALSE(exists(fresh));
   EXPECT_FALSE(RemoveDirectoryW(fresh.c_str()));
+
+  // folders that only the tree has, nested: removed from the inside out, and the
+  // other way round (a folder with something in it can't go)
+  const auto fake = data / "fake1";
+  ASSERT_TRUE(CreateDirectoryW(fake.c_str(), nullptr));
+  ASSERT_TRUE(CreateDirectoryW((fake / "fake2").c_str(), nullptr));
+  ASSERT_TRUE(CreateDirectoryW((fake / "fake2" / "fake3").c_str(), nullptr));
+  EXPECT_FALSE(RemoveDirectoryW(fake.c_str()));
+  EXPECT_TRUE(RemoveDirectoryW((fake / "fake2" / "fake3").c_str()));
+  EXPECT_TRUE(RemoveDirectoryW((fake / "fake2").c_str()));
+  EXPECT_TRUE(RemoveDirectoryW(fake.c_str()));
+  // a folder whose parent is not there is made in overwrite, with its parent
+  EXPECT_TRUE(CreateDirectoryW((data / "nope1" / "nope2").c_str(), nullptr));
+  // a folder with a file in it
+  const auto filled = data / "fake4";
+  ASSERT_TRUE(CreateDirectoryW(filled.c_str(), nullptr));
+  {
+    HANDLE h = CreateFileW((filled / "inside.txt").c_str(), GENERIC_WRITE, 0, nullptr,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    CloseHandle(h);
+  }
+  EXPECT_FALSE(RemoveDirectoryW(filled.c_str()));
+  EXPECT_TRUE(DeleteFileW((filled / "inside.txt").c_str()));
+  EXPECT_TRUE(RemoveDirectoryW(filled.c_str()));
+  // a folder of a mod that is not empty, and a file where a folder is wanted
+  EXPECT_FALSE(RemoveDirectoryW((data / "docs").c_str()));
+  EXPECT_FALSE(RemoveDirectoryW((data / "mod.txt").c_str()));
 }
 
 TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
@@ -445,6 +486,15 @@ TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
   ASSERT_TRUE(SetCurrentDirectoryA(narrow(data / "mv").c_str()));
   ASSERT_TRUE(SetCurrentDirectoryW(data.c_str()));
   EXPECT_FALSE(SetCurrentDirectoryW((data / "nowhere" / "deeper").c_str()));
+
+  // a drive letter in lower case, and a name that has no valid drive letter
+  std::wstring lower = data.native();
+  lower[0]           = static_cast<wchar_t>(towlower(lower[0]));
+  EXPECT_TRUE(SetCurrentDirectoryW(lower.c_str()));
+  wchar_t odd[MAX_PATH]{};
+  EXPECT_GT(GetFullPathNameW(L"1:odd.txt", MAX_PATH, odd, nullptr), 0u);
+  EXPECT_GT(GetFullPathNameW(L"d:rel.txt", MAX_PATH, odd, nullptr), 0u);
+  ASSERT_TRUE(SetCurrentDirectoryW(data.c_str()));
 
   wchar_t mod[MAX_PATH]{};
   char moda[MAX_PATH]{};
@@ -485,6 +535,18 @@ TEST(ApiSurfaceTest, FindFiles)
 
   EXPECT_EQ(INVALID_HANDLE_VALUE, FindFirstFileW((data / "docs" / "zzz*").c_str(), &fd));
   EXPECT_EQ(INVALID_HANDLE_VALUE, FindFirstFileW((data / "nowhere" / "*").c_str(), &fd));
+
+  // the extended call itself: nothing matches in a real folder, a folder that is not
+  // there, a folder that only the mods have (which Windows can't open, the files come
+  // from where usvfs maps it), and a wildcard in the folder part
+  for (const auto& pattern :
+       {data / "zzz*", data / "nowhere" / "*", data / "docs" / "zzz*", data / "docs" / "*",
+        data / "d*" / "*", data / "docs" / "d*" / "x", data / "?ocs" / "doc.txt"}) {
+    HANDLE found = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd,
+                                    FindExSearchNameMatch, nullptr, 0);
+    if (found != INVALID_HANDLE_VALUE)
+      FindClose(found);
+  }
 }
 
 // the native calls that the Win32 ones end in, made directly
@@ -690,6 +752,19 @@ TEST(ApiSurfaceTest, OpenDispositions)
   EXPECT_TRUE(open(L"\\\\.\\NUL", GENERIC_READ, OPEN_EXISTING));
 }
 
+// the program's own file mapped to another place: a current folder that doesn't exist
+// is taken from where the program is mapped to
+TEST(RemappedProgramTest, CurrentDirectory)
+{
+  wchar_t exe[MAX_PATH];
+  ASSERT_GT(GetModuleFileNameW(nullptr, exe, MAX_PATH), 0u);
+  char exeA[MAX_PATH];
+  GetModuleFileNameA(nullptr, exeA, MAX_PATH);
+
+  SetCurrentDirectoryW(L"C:\\no\\such\\folder\\for\\usvfs");
+  SetCurrentDirectoryW(parameters.data().c_str());
+}
+
 // started with crash dumps on, a delay and libraries to load; see InitOptionsTest in
 // usvfs_global_test_runner.cpp
 TEST(InitOptionsTest, Exceptions)
@@ -848,7 +923,7 @@ TEST(ModuleAndListingTest, Listing)
         status = queryDir(h, nullptr, nullptr, nullptr, &io, buffer.data(), bufSize, cls,
                           single, filter ? &us : nullptr, restart);
       }
-      restart = false;
+      restart = (guard == 0);  // once more in the middle of the listing
       if (status != 0)
         break;
       ULONG offset = 0;
@@ -933,7 +1008,7 @@ TEST(CrossDriveTest, Moves)
   wchar_t previous[MAX_PATH];
   GetCurrentDirectoryW(MAX_PATH, previous);
   ASSERT_TRUE(SetCurrentDirectoryW(data.c_str()));
-  MoveFileW(L"x2.txt", L"x3.txt");
+  MoveFileW(L"u.txt", L"u2.txt");
   MoveFileW(L"\\\\?\\", L"x4.txt");
   SetCurrentDirectoryW(previous);
 
