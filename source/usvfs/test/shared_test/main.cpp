@@ -207,6 +207,43 @@ TEST(DirectoryTreeTest, WildCardFind)
   });
 }
 
+// paths that don't start with a drive, a tree read through a const reference, nodes
+// asked for by name, patterns that reach into folders, and a node removed twice
+TEST(DirectoryTreeTest, OtherPaths)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 64 * 1024);
+  ASSERT_NE(nullptr, tree.addFile(R"(rel\dir\a.txt)", 1, 0, true));
+  ASSERT_NE(nullptr, tree.addFile(R"(rel\dir\b.txt)", 2, 0, true));
+  ASSERT_NE(nullptr, tree.addFile(R"(rel\other\c.log)", 3, 0, true));
+  ASSERT_NE(nullptr, tree.addFile(R"(C:\temp\d.txt)", 4, 0, true));
+
+  EXPECT_NE(nullptr, tree->findNode(R"(rel\dir\a.txt)").get());
+  EXPECT_NE(nullptr, tree->findNode(R"(rel\dir)").get());
+  EXPECT_EQ(nullptr, tree->findNode(R"(rel\dir\zzz.txt)").get());
+  EXPECT_EQ(nullptr, tree->findNode(R"(nothing\here)").get());
+  EXPECT_EQ(nullptr, tree->findNode(R"(rel\nothing\here)").get());
+
+  const ContainerType& constTree = tree;
+  EXPECT_NE(nullptr, constTree->findNode(R"(rel\dir\a.txt)").get());
+  EXPECT_NE(nullptr, constTree->findNode(R"(C:\temp\d.txt)").get());
+  EXPECT_EQ(nullptr, constTree->findNode(R"(rel\nothing)").get());
+
+  EXPECT_NE(nullptr, tree->node("rel", MissingThrow).get());
+  EXPECT_THROW(tree->node("not-there", MissingThrow), node_missing_error);
+
+  // a star that stands for one folder level, and a pattern that goes on after one
+  tree->find(R"(rel\*\*)");
+  EXPECT_EQ(2, tree->find(R"(rel\dir\*.txt)").size());
+  tree->find(R"(*\other\*)");
+
+  auto node = tree->findNode(R"(rel\dir\a.txt)");
+  ASSERT_NE(nullptr, node.get());
+  node->removeFromTree();
+  node->removeFromTree();  // already gone: only a warning
+  EXPECT_EQ(nullptr, tree->findNode(R"(rel\dir\a.txt)").get());
+}
+
 TEST(DirectoryTreeTest, SHMAllocation)
 {
   EXPECT_NO_THROW({
