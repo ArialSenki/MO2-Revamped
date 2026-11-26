@@ -524,7 +524,7 @@ TEST(SharedHelpersTest, StringHelpers)
   EXPECT_NE(std::string::npos, hex.find('\n'));
   EXPECT_EQ("00 0d 1a", hex.substr(0, 8));
 
-  EXPECT_EQ(L"ÄBC É", to_upper(L"äbc é"));
+  EXPECT_EQ(std::wstring(L"\xc4") + L"BC " + L"\xc9", to_upper(std::wstring(L"\xe4") + L"bc " + L"\xe9"));
   EXPECT_EQ("0 B", byte_string(0));
   EXPECT_EQ("999 B", byte_string(999));
   EXPECT_EQ("1,000 B", byte_string(1000));

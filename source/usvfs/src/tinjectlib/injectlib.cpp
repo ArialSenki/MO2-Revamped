@@ -392,26 +392,6 @@ void InjectDLLEIP(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dllName,
   }
 }
 
-void InjectDLLRemoteThread(HANDLE processHandle, LPCWSTR dllName, LPCSTR initFunction,
-                           LPCVOID userData, size_t userDataSize, bool skipInit)
-{
-  REGWORD stubAddress = WriteInjectionStub(processHandle, dllName, initFunction,
-                                           userData, userDataSize, skipInit, 0);
-
-  DWORD threadId      = 0UL;
-  HANDLE threadHandle = CreateRemoteThread(
-      processHandle, nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(stubAddress),
-      nullptr, 0, &threadId);
-  if (threadHandle == nullptr) {
-    throw windows_error("failed to start remote thread");
-  }
-  ResumeThread(threadHandle);
-  spdlog::get("usvfs")->info("waiting for {0:x} to complete",
-                             GetThreadId(threadHandle));
-  ::WaitForSingleObject(threadHandle, 100);
-  ::CloseHandle(threadHandle);
-}
-
 void InjectLib::InjectDLL(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dllName,
                           LPCSTR initFunction, LPCVOID userData, size_t userDataSize,
                           bool skipInit)

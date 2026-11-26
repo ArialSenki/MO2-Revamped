@@ -763,6 +763,10 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
   if (callOriginal) {
     bool movedDrives = rewriteChangedDrives(lpExistingFileName, lpNewFileName,
                                             readReroute, writeReroute);
+    // as MoveFileW and MoveFileWithProgressW do: the caller saw a move inside one
+    // drive, which is no longer one
+    if (movedDrives)
+      newFlags |= MOVEFILE_COPY_ALLOWED;
 
     bool isDirectory = pathIsDirectory(readReroute.fileName());
 

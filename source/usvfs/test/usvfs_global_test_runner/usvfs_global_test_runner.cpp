@@ -236,6 +236,19 @@ TEST_F(UsvfsGlobalTest, ApiStateTest)
     CloseHandle(pi2.hThread);
     usvfsClearExecutableBlacklist();
 
+    // a 32-bit program: injected through the proxy, which this 64-bit-only build may
+    // not have; either way the call ends
+    {
+      std::wstring wow = L"C:\\Windows\\SysWOW64\\cmd.exe /c exit 0";
+      PROCESS_INFORMATION piw{};
+      if (usvfsCreateProcessHooked(nullptr, wow.data(), nullptr, nullptr, FALSE, 0,
+                                   nullptr, nullptr, &si, &piw)) {
+        WaitForSingleObject(piw.hProcess, 30000);
+        CloseHandle(piw.hProcess);
+        CloseHandle(piw.hThread);
+      }
+    }
+
     // one that can't start
     std::wstring bad = L"no-such-program-usvfs.exe";
     PROCESS_INFORMATION pi3{};
