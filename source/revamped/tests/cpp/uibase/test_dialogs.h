@@ -10,6 +10,8 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDialog>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QTimer>
 
@@ -104,4 +106,24 @@ inline T* buttonText(QWidget* dialog, const QString& text)
   }
   return nullptr;
 }
-}  // namespace uitest
+
+// a key press and release, sent straight to the widget (QtTest isn't linked in)
+inline void keyClick(QWidget* w, int key, Qt::KeyboardModifiers mods = Qt::NoModifier,
+                     const QString& text = QString())
+{
+  QKeyEvent press(QEvent::KeyPress, key, mods, text);
+  QCoreApplication::sendEvent(w, &press);
+  QKeyEvent release(QEvent::KeyRelease, key, mods, text);
+  QCoreApplication::sendEvent(w, &release);
+}
+
+// a mouse click on the widget at a point
+inline void mouseClick(QWidget* w, const QPoint& pos, Qt::MouseButton button = Qt::LeftButton,
+                       Qt::KeyboardModifiers mods = Qt::NoModifier)
+{
+  const QPointF global = w->mapToGlobal(QPointF(pos));
+  QMouseEvent press(QEvent::MouseButtonPress, QPointF(pos), global, button, button, mods);
+  QCoreApplication::sendEvent(w, &press);
+  QMouseEvent release(QEvent::MouseButtonRelease, QPointF(pos), global, button, Qt::NoButton, mods);
+  QCoreApplication::sendEvent(w, &release);
+}}  // namespace uitest

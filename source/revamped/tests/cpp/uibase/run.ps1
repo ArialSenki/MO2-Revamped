@@ -44,6 +44,8 @@ $tests = [ordered]@{
   'gui'         = ''
   'widgets_small' = ''
   'report'      = ''
+  'textviewer'  = ''
+  'tutorial'    = ''
   'lines'       = '/fsanitize=address'
 }
 if ($Only) { $names = @($Only | ForEach-Object { $_ -split ',' }) } else { $names = @($tests.Keys) }
@@ -53,9 +55,10 @@ $common = @(
   '/W3', '/wd4996',
   '/DUNICODE', '/D_UNICODE', '/DNOMINMAX', '/DWIN32', '/D_WINDOWS', '/DNDEBUG', '/DQT_NO_DEBUG',
   "/I`"$here`"", "/I`"$uibase`"", "/I`"$uibase\game_features`"",
-  "/I`"$Qt\include`"", "/I`"$Qt\include\QtCore`"", "/I`"$Qt\include\QtGui`"", "/I`"$Qt\include\QtWidgets`"", "/I`"$Qt\include\QtNetwork`""
+  "/I`"$Qt\include`"", "/I`"$Qt\include\QtCore`"", "/I`"$Qt\include\QtGui`"", "/I`"$Qt\include\QtWidgets`"", "/I`"$Qt\include\QtNetwork`"", "/I`"$Qt\include\QtQml`"", "/I`"$Qt\include\QtQuick`"", "/I`"$Qt\include\QtQuickWidgets`"", "/I`"$Qt\include\QtOpenGL`""
 ) -join ' '
 $libs = "`"$libDir\uibase.lib`" `"$Qt\lib\Qt6Core.lib`" `"$Qt\lib\Qt6Gui.lib`" `"$Qt\lib\Qt6Widgets.lib`" version.lib shell32.lib ole32.lib user32.lib"
+$quickLibs = "`"$Qt\lib\Qt6Qml.lib`" `"$Qt\lib\Qt6Quick.lib`" `"$Qt\lib\Qt6QuickWidgets.lib`""
 
 # cl's folder holds the AddressSanitizer runtime
 $clDir = Split-Path ((& cmd /c "call `"$vsDev`" -no_logo -arch=amd64 -host_arch=amd64 >nul 2>&1 && where cl.exe") | Select-Object -First 1)
@@ -74,7 +77,7 @@ foreach ($name in $names) {
     '@echo off'
     "call `"$vsDev`" -no_logo -arch=amd64 -host_arch=amd64 >nul 2>&1 || exit /b 1"
     "cd /d `"$Out`""
-    "cl $common $($tests[$name]) /Fe:`"$exe`" /Fo:`"$Out\test_$name.obj`" /Fd:`"$Out\test_$name.pdb`" `"$src`" /link $libs"
+    "cl $common $($tests[$name]) /Fe:`"$exe`" /Fo:`"$Out\test_$name.obj`" /Fd:`"$Out\test_$name.pdb`" `"$src`" /link $libs $(if ($name -eq 'tutorial') { $quickLibs })"
   ) | Set-Content -Encoding ascii $cmdFile
   $buildLog = & cmd /c "`"$cmdFile`"" 2>&1
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) {

@@ -307,7 +307,11 @@ void TextViewer::saveFile(const QTextEdit* editor)
   }
 
   if (buttonPressed == QMessageBox::Ignore) {
-    file.setPermissions(file.permissions() & ~(QFile::WriteUser));
+    // on Windows every write bit has to go: Qt only sets the read-only flag when none of
+    // WriteOwner, WriteUser, WriteGroup and WriteOther is left (clearing WriteUser alone
+    // left the file writable, so "Allow the write once" never restored the flag)
+    file.setPermissions(file.permissions() & ~(QFile::WriteUser | QFile::WriteOwner |
+                                               QFile::WriteGroup | QFile::WriteOther));
   }
 }
 
