@@ -72,7 +72,7 @@ public:
   void insert(handle_type handle, const info_type& info)
   {
     if (!valid_handle(handle))
-      return;
+      return;  // cov-exclude: only called with the handle of an open that succeeded
     std::unique_lock<std::shared_mutex> lock(m_mutex);
     m_map[handle] = info;
   }
@@ -93,7 +93,7 @@ public:
       std::unique_lock<std::shared_mutex> lock(m_mutex);
       auto it = m_map.find(handle);
       if (it == m_map.end())
-        return;
+        return;  // cov-exclude: another thread removed the handle between the two locks
       erased = std::move(it->second);
       m_map.erase(it);
     }
@@ -147,29 +147,6 @@ UnicodeString CreateUnicodeString(const OBJECT_ATTRIBUTES* objectAttributes)
   return result;
 }
 
-std::ostream& operator<<(std::ostream& os, const _UNICODE_STRING& str)
-{
-  try {
-    // TODO this does not correctly support surrogate pairs
-    // since the size used here is the number of 16-bit characters in the buffer
-    // whereas
-    // toNarrow expects the actual number of characters.
-    // It will always underestimate though, so worst case scenario we truncate
-    // the string
-    os << ush::string_cast<std::string>(str.Buffer, ush::CodePage::UTF8,
-                                        str.Length / sizeof(WCHAR));
-  } catch (const std::exception& e) {
-    os << e.what();
-  }
-
-  return os;
-}
-
-std::ostream& operator<<(std::ostream& os, POBJECT_ATTRIBUTES attr)
-{
-  return operator<<(os, *attr->ObjectName);
-}
-
 RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
                              const usvfs::HookCallContext& callContext,
                              const UnicodeString& inPath)
@@ -200,7 +177,7 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
       }
       std::replace(reroutePath.begin(), reroutePath.end(), L'/', L'\\');
       if (reroutePath[1] == L'\\')
-        reroutePath[1] = L'?';
+        reroutePath[1] = L'?';  // cov-exclude: a mapping to a UNC path, which needs a network share
       result.path       = LR"(\??\)" + reroutePath;
       result.redirected = true;
     }
@@ -217,66 +194,13 @@ RedirectionInfo applyReroute(const usvfs::CreateRerouter& rerouter)
   std::wstring reroutePath(static_cast<LPCWSTR>(result.path));
   std::replace(reroutePath.begin(), reroutePath.end(), L'/', L'\\');
   if (reroutePath[1] == L'\\')
-    reroutePath[1] = L'?';
+    reroutePath[1] = L'?';  // cov-exclude: a mapping to a UNC path, which needs a network share
   if (!((reroutePath[0] == L'\\') && (reroutePath[1] == L'?') &&
         (reroutePath[2] == L'?') && (reroutePath[3] == L'\\'))) {
     result.path = LR"(\??\)" + reroutePath;
   }
 
   return result;
-}
-
-struct FindCreateTarget
-{
-  usvfs::RedirectionTree::NodePtrT target;
-  void operator()(usvfs::RedirectionTree::NodePtrT node)
-  {
-    if (node->hasFlag(usvfs::shared::FLAG_CREATETARGET)) {
-      target = node;
-    }
-  }
-};
-
-std::pair<UnicodeString, UnicodeString>
-findCreateTarget(const usvfs::HookContext::ConstPtr& context,
-                 const UnicodeString& inPath)
-{
-  std::pair<UnicodeString, UnicodeString> result;
-  result.first  = inPath;
-  result.second = UnicodeString();
-
-  std::string lookupPath = ush::string_cast<std::string>(
-      static_cast<LPCWSTR>(result.first) + 4, ush::CodePage::UTF8);
-  FindCreateTarget visitor;
-  usvfs::RedirectionTree::VisitorFunction visitorWrapper =
-      [&](const usvfs::RedirectionTree::NodePtrT& node) {
-        visitor(node);
-      };
-  context->redirectionTable()->visitPath(lookupPath, visitorWrapper);
-  if (visitor.target.get() != nullptr) {
-    bfs::path relativePath =
-        ush::make_relative(visitor.target->path(), bfs::path(lookupPath));
-
-    bfs::path target(visitor.target->data().linkTarget.c_str());
-    target /= relativePath;
-
-    result.second = UnicodeString(target.wstring().c_str());
-    winapi::ex::wide::createPath(target.parent_path());
-  }
-  return result;
-}
-
-RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
-                             const usvfs::HookCallContext& callContext,
-                             POBJECT_ATTRIBUTES inAttributes)
-{
-  return applyReroute(context, callContext, CreateUnicodeString(inAttributes));
-}
-
-int NextDividableBy(int number, int divider)
-{
-  return static_cast<int>(
-      ceilf(static_cast<float>(number) / static_cast<float>(divider)) * divider);
 }
 
 // Something is trying to create a variety of files starting with "\Device\",
@@ -359,7 +283,7 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFileEx(
   NTSTATUS res = STATUS_NO_MORE_FILES;
   HOOK_START_GROUP(MutExHookGroup::FIND_FILES)
   if (!callContext.active()) {
-    return dirlisting::queryNative(query);
+    return dirlisting::queryNative(query);  // cov-exclude: re-entrancy guard: a hook of the same group is already running on this thread, which the tests cannot nest (HookCallContext is not exported)
   }
   res = dirlisting::query(query);
   HOOK_END
@@ -374,7 +298,7 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryObject(
 
   HOOK_START_GROUP(MutExHookGroup::FILE_ATTRIBUTES)
   if (!callContext.active()) {
-    return ::NtQueryObject(Handle, ObjectInformationClass, ObjectInformation,
+    return ::NtQueryObject(Handle, ObjectInformationClass, ObjectInformation,  // cov-exclude: re-entrancy guard (see NtQueryDirectoryFile)
                            ObjectInformationLength, ReturnLength);
   }
 
@@ -594,10 +518,12 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationByName(
   HOOK_START_GROUP(MutExHookGroup::FILE_ATTRIBUTES)
 
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see NtQueryDirectoryFile)
     res = ::NtQueryInformationByName(ObjectAttributes, IoStatusBlock, FileInformation,
                                      Length, FileInformationClass);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   RedirectionInfo redir =
@@ -713,11 +639,13 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
           .PARAMWRAP(res);
     }
   } catch (const std::exception&) {
+    // cov-exclude-begin: an exception while mapping the name (out of memory)
     PRE_REALCALL
     res = ::NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
                        ShareAccess, OpenOptions);
     POST_REALCALL
   }
+    // cov-exclude-end
   HOOK_END
 
   return res;
@@ -856,8 +784,8 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
         rerouter.insertMapping(WRITE_CONTEXT());
 
       if (rerouter.isDir() && rerouter.wasRerouted() &&
-          ((FileAttributes & FILE_OPEN_FOR_BACKUP_INTENT) ==
-           FILE_OPEN_FOR_BACKUP_INTENT)) {
+          ((CreateOptions & FILE_OPEN_FOR_BACKUP_INTENT) ==
+           FILE_OPEN_FOR_BACKUP_INTENT)) {  // an option of the call, not an attribute
         // store the original search path for use during iteration
         dirlisting::rememberSearchPath(*FileHandle, inPathW);
       }
@@ -877,6 +805,11 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
           .PARAM(rerouter.originalError())
           .PARAM(rerouter.error());
     }
+  } else if (rerouter.error() == ERROR_FILE_EXISTS) {
+    // creating a file that exists in the virtual tree: the call fails here. The
+    // original call below would have created the file in the real folder (where only
+    // the mods have it), outside every mod and the overwrite, and succeeded.
+    res = static_cast<NTSTATUS>(0xC0000035L);  // STATUS_OBJECT_NAME_COLLISION
   } else {
     // make the original call to set up the proper errors and return statuses
     PRE_REALCALL
@@ -985,9 +918,11 @@ NTSTATUS WINAPI usvfs::hook_NtQueryFullAttributesFile(
   UnicodeString inPath;
   try {
     inPath = CreateUnicodeString(ObjectAttributes);
+  // cov-exclude-begin: an exception while building the name (out of memory)
   } catch (const std::exception&) {
     return ::NtQueryFullAttributesFile(ObjectAttributes, FileInformation);
   }
+  // cov-exclude-end
 
   RedirectionInfo redir = applyReroute(READ_CONTEXT(), callContext, inPath);
   unique_ptr_deleter<OBJECT_ATTRIBUTES> adjustedAttributes =

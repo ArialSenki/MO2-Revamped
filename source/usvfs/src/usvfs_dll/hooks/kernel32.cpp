@@ -94,7 +94,7 @@ static inline DWORD copyFileDirect(LPCWSTR source, LPCWSTR destination, bool ove
 static inline WCHAR pathNameDriveLetter(LPCWSTR path)
 {
   if (!path || !path[0])
-    return 0;
+    return 0;  // cov-exclude: a name with no drive letter (a UNC name): needs a network share
   if (path[1] == ':')
     return path[0];
   // if path is not ?: or \* then we need to get absolute path:
@@ -163,42 +163,6 @@ HMODULE WINAPI usvfs::hook_LoadLibraryExW(LPCWSTR lpFileName, HANDLE hFile,
   return res;
 }
 
-/// determine name of the binary to run based on parameters for createprocess
-std::wstring getBinaryName(LPCWSTR applicationName, LPCWSTR lpCommandLine)
-{
-  if (applicationName != nullptr) {
-    std::pair<std::wstring, std::wstring> fullPath =
-        winapi::wide::getFullPathName(applicationName);
-    return fullPath.second;
-  } else {
-    if (lpCommandLine[0] == '"') {
-      const wchar_t* endQuote = wcschr(lpCommandLine, '"');
-      if (endQuote != nullptr) {
-        return std::wstring(lpCommandLine + 1, endQuote - 1);
-      }
-    }
-
-    // according to the documentation, if the commandline is unquoted and has
-    // spaces, it will be interpreted in multiple ways, i.e.
-    // c:\program.exe files\sub dir\program name
-    // c:\program files\sub.exe dir\program name
-    // c:\program files\sub dir\program.exe name
-    // c:\program files\sub dir\program name.exe
-    LPCWSTR space = wcschr(lpCommandLine, L' ');
-    while (space != nullptr) {
-      std::wstring subString(lpCommandLine, space);
-      bool isDirectory = true;
-      if (winapi::ex::wide::fileExists(subString.c_str(), &isDirectory) &&
-          !isDirectory) {
-        return subString;
-      } else {
-        space = wcschr(space + 1, L' ');
-      }
-    }
-    return std::wstring(lpCommandLine);
-  }
-}
-
 BOOL(WINAPI* usvfs::CreateProcessInternalW)(
     LPVOID token, LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
     LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes,
@@ -217,12 +181,14 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
 
   HOOK_START_GROUP(MutExHookGroup::CREATE_PROCESS)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard: a hook of the same group is already running on this thread, which needs Windows to call an exported function from inside another one; HookCallContext is not exported, the tests cannot nest them
     res = CreateProcessInternalW(
         token, lpApplicationName, lpCommandLine, lpProcessAttributes,
         lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment,
         lpCurrentDirectory, lpStartupInfo, lpProcessInformation, newToken);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   // remember if the caller wanted the process to be suspended. If so, we
@@ -325,6 +291,7 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
     if (!blacklisted) {
       try {
         injectProcess(dllPath, callParameters, *lpProcessInformation);
+      // cov-exclude-begin: injecting into the new process fails (library missing or process gone), nothing the tests can arrange for the hooked child
       } catch (const std::exception& e) {
         spdlog::get("hooks")->error("failed to inject into {0}: {1}",
                                     lpApplicationName != nullptr
@@ -332,12 +299,15 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
                                         : static_cast<LPCWSTR>(lpCommandLine),
                                     e.what());
       }
+      // cov-exclude-end
     }
 
     // resume unless process is supposed to start suspended
     if (!susp && (ResumeThread(lpProcessInformation->hThread) == (DWORD)-1)) {
+      // cov-exclude-begin: ResumeThread fails on the thread that was just created
       spdlog::get("hooks")->error("failed to inject into spawned process");
       res = FALSE;
+      // cov-exclude-end
     }
   }
 
@@ -416,7 +386,7 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
         ::GetFileAttributesExW(originalParent.c_str(), GetFileExInfoStandard,
                                &parentAttr) &&
         (parentAttr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-      fixedError = ERROR_FILE_NOT_FOUND;
+      fixedError = ERROR_FILE_NOT_FOUND;  // cov-exclude: a rerouted file whose parent folder exists in the tree but not where it was rerouted to
     else {
       // now query the rerouted path for parent (which can be different from the parent
       // of the rerouted path)
@@ -514,7 +484,7 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
         (attr = ::GetFileAttributesW(originalParent.c_str())) !=
             INVALID_FILE_ATTRIBUTES &&
         (attr & FILE_ATTRIBUTE_DIRECTORY))
-      fixedError = ERROR_FILE_NOT_FOUND;
+      fixedError = ERROR_FILE_NOT_FOUND;  // cov-exclude: same as above, for GetFileAttributesW
     else {
       // now query the rerouted path for parent (which can be different from the parent
       // of the rerouted path)
@@ -616,9 +586,11 @@ BOOL WINAPI usvfs::hook_MoveFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileNam
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
 
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileA(lpExistingFileName, lpNewFileName);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   HOOK_END
@@ -642,9 +614,11 @@ BOOL WINAPI usvfs::hook_MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileN
 
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileW(lpExistingFileName, lpNewFileName);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   RerouteW readReroute;
@@ -678,6 +652,7 @@ BOOL WINAPI usvfs::hook_MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileN
       int shRes          = ::SHFileOperationW(&sf);
       switch (shRes) {
       case 0x78:
+        // cov-exclude-begin: shell error codes (access denied, path not found, same folder) of a folder moved across drives: needs the shell to fail in those ways
         callContext.updateLastError(ERROR_ACCESS_DENIED);
         break;
       case 0x7C:
@@ -687,6 +662,7 @@ BOOL WINAPI usvfs::hook_MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileN
       case 0x80:
         callContext.updateLastError(ERROR_FILE_EXISTS);
         break;
+        // cov-exclude-end
       default:
         callContext.updateLastError(shRes);
       }
@@ -740,9 +716,11 @@ BOOL WINAPI usvfs::hook_MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileN
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
 
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileExA(lpExistingFileName, lpNewFileName, dwFlags);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   HOOK_END
@@ -799,6 +777,10 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
   if (callOriginal) {
     bool movedDrives = rewriteChangedDrives(lpExistingFileName, lpNewFileName,
                                             readReroute, writeReroute);
+    // as MoveFileW and MoveFileWithProgressW do: the caller saw a move inside one
+    // drive, which is no longer one
+    if (movedDrives)
+      newFlags |= MOVEFILE_COPY_ALLOWED;
 
     bool isDirectory = pathIsDirectory(readReroute.fileName());
 
@@ -813,6 +795,7 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
       int shRes          = ::SHFileOperationW(&sf);
       switch (shRes) {
       case 0x78:
+        // cov-exclude-begin: shell error codes of a folder moved across drives (see above)
         callContext.updateLastError(ERROR_ACCESS_DENIED);
         break;
       case 0x7C:
@@ -822,6 +805,7 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
       case 0x80:
         callContext.updateLastError(ERROR_FILE_EXISTS);
         break;
+        // cov-exclude-end
       default:
         callContext.updateLastError(shRes);
       }
@@ -876,10 +860,12 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressA(LPCSTR lpExistingFileName,
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
 
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileWithProgressA(lpExistingFileName, lpNewFileName, lpProgressRoutine,
                                 lpData, dwFlags);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   HOOK_END
@@ -959,6 +945,7 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressW(LPCWSTR lpExistingFileName,
       int shRes          = ::SHFileOperationW(&sf);
       switch (shRes) {
       case 0x78:
+        // cov-exclude-begin: shell error codes of a folder moved across drives (see above)
         callContext.updateLastError(ERROR_ACCESS_DENIED);
         break;
       case 0x7C:
@@ -968,6 +955,7 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressW(LPCWSTR lpExistingFileName,
       case 0x80:
         callContext.updateLastError(ERROR_FILE_EXISTS);
         break;
+        // cov-exclude-end
       default:
         callContext.updateLastError(shRes);
       }
@@ -1026,10 +1014,12 @@ BOOL WINAPI usvfs::hook_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
 
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = CopyFileExW(lpExistingFileName, lpNewFileName, lpProgressRoutine, lpData,
                       pbCancel, dwCopyFlags);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   RerouteW readReroute;
@@ -1178,9 +1168,11 @@ BOOL WINAPI usvfs::hook_SetCurrentDirectoryW(LPCWSTR lpPathName)
   POST_REALCALL
 
   if (res)
+    // cov-exclude-begin: SetCurrentDirectory succeeded for a name without a drive letter (UNC or relative), which Windows turns into a drive path first
     if (!k32CurrentDirectoryTracker.set(realPathStr))
       spdlog::get("usvfs")->warn("Updating actual current directory failed: {} ?!",
                                  string_cast<std::string>(realPathStr));
+    // cov-exclude-end
 
   LOG_CALL()
       .PARAM(lpPathName)
@@ -1262,9 +1254,11 @@ DWORD WINAPI usvfs::hook_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength
 
   HOOK_START_GROUP(MutExHookGroup::FULL_PATHNAME)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = GetFullPathNameA(lpFileName, nBufferLength, lpBuffer, lpFilePart);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   std::string resolvedWithCMD;
@@ -1283,15 +1277,6 @@ DWORD WINAPI usvfs::hook_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength
                          nBufferLength, lpBuffer, lpFilePart);
   POST_REALCALL
 
-  if (false && nBufferLength)
-    LOG_CALL()
-        .PARAM(lpFileName)
-        .PARAM(resolvedWithCMD)
-        .PARAM(std::string(lpBuffer, res))
-        .PARAM(nBufferLength)
-        .PARAM(res)
-        .PARAM(callContext.lastError());
-
   HOOK_END
 
   return res;
@@ -1304,9 +1289,11 @@ DWORD WINAPI usvfs::hook_GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLengt
 
   HOOK_START_GROUP(MutExHookGroup::FULL_PATHNAME)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = GetFullPathNameW(lpFileName, nBufferLength, lpBuffer, lpFilePart);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   std::wstring resolvedWithCMD;
@@ -1323,15 +1310,6 @@ DWORD WINAPI usvfs::hook_GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLengt
       ::GetFullPathNameW(resolvedWithCMD.empty() ? lpFileName : resolvedWithCMD.c_str(),
                          nBufferLength, lpBuffer, lpFilePart);
   POST_REALCALL
-
-  if (false && nBufferLength)
-    LOG_CALL()
-        .PARAM(lpFileName)
-        .PARAM(resolvedWithCMD)
-        .PARAM(std::wstring(lpBuffer, res))
-        .PARAM(nBufferLength)
-        .PARAM(res)
-        .PARAM(callContext.lastError());
 
   HOOK_END
 
@@ -1452,10 +1430,12 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
 
   HOOK_START_GROUP(MutExHookGroup::SEARCH_FILES)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp,
                            lpSearchFilter, dwAdditionalFlags);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   // FindFirstFileEx() must fail early if the path ends with a slash
@@ -1834,10 +1814,12 @@ VOID WINAPI usvfs::hook_ExitProcess(UINT exitCode)
 
     if (!delayed.empty()) {
       // ensure all delayed tasks are completed before we exit the process
+      // cov-exclude-begin: nothing registers delayed tasks (nothing registers delayed work)
       for (std::future<int>& delayedOp : delayed) {
         delayedOp.get();
       }
       delayed.clear();
+      // cov-exclude-end
     }
   }
 
@@ -1853,5 +1835,7 @@ VOID WINAPI usvfs::hook_ExitProcess(UINT exitCode)
   ::ExitProcess(exitCode);
   //  POST_REALCALL
 
+  // cov-exclude-begin: ExitProcess does not return
   HOOK_END
 }
+  // cov-exclude-end

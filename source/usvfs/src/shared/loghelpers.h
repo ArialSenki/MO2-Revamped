@@ -76,9 +76,11 @@ public:
 
     try {
       m_Log->debug("{}", m_Message);
+    // cov-exclude-begin: a logger that throws while formatting a message
     } catch (...) {
       // suppress all exceptions in destructor
     }
+    // cov-exclude-end
   }
 
   template <typename T>

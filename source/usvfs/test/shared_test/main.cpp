@@ -1,3 +1,6 @@
+#include <filesystem>
+#include <fstream>
+
 #include <boost/interprocess/containers/string.hpp>
 #include <boost/interprocess/shared_memory_object.hpp>
 #include <boost/predef.h>
@@ -13,6 +16,10 @@
 
 #include <tree_container.h>
 
+#include <exceptionex.h>
+#include <loghelpers.h>
+#include <shmlogger.h>
+#include <unicodestring.h>
 #include <pathnormalize.h>
 #include <stringcast.h>
 #include <stringutils.h>
@@ -198,6 +205,43 @@ TEST(DirectoryTreeTest, WildCardFind)
     // matches only the directory itself
     EXPECT_EQ(1, tree->find(R"(C:\temp*)").size());
   });
+}
+
+// paths that don't start with a drive, a tree read through a const reference, nodes
+// asked for by name, patterns that reach into folders, and a node removed twice
+TEST(DirectoryTreeTest, OtherPaths)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 64 * 1024);
+  ASSERT_NE(nullptr, tree.addFile(R"(rel\dir\a.txt)", 1, 0, true));
+  ASSERT_NE(nullptr, tree.addFile(R"(rel\dir\b.txt)", 2, 0, true));
+  ASSERT_NE(nullptr, tree.addFile(R"(rel\other\c.log)", 3, 0, true));
+  ASSERT_NE(nullptr, tree.addFile(R"(C:\temp\d.txt)", 4, 0, true));
+
+  EXPECT_NE(nullptr, tree->findNode(R"(rel\dir\a.txt)").get());
+  EXPECT_NE(nullptr, tree->findNode(R"(rel\dir)").get());
+  EXPECT_EQ(nullptr, tree->findNode(R"(rel\dir\zzz.txt)").get());
+  EXPECT_EQ(nullptr, tree->findNode(R"(nothing\here)").get());
+  EXPECT_EQ(nullptr, tree->findNode(R"(rel\nothing\here)").get());
+
+  const ContainerType& constTree = tree;
+  EXPECT_NE(nullptr, constTree->findNode(R"(rel\dir\a.txt)").get());
+  EXPECT_NE(nullptr, constTree->findNode(R"(C:\temp\d.txt)").get());
+  EXPECT_EQ(nullptr, constTree->findNode(R"(rel\nothing)").get());
+
+  EXPECT_NE(nullptr, tree->node("rel", MissingThrow).get());
+  EXPECT_THROW(tree->node("not-there", MissingThrow), node_missing_error);
+
+  // a star that stands for one folder level, and a pattern that goes on after one
+  tree->find(R"(rel\*\*)");
+  EXPECT_EQ(2, tree->find(R"(rel\dir\*.txt)").size());
+  tree->find(R"(*\other\*)");
+
+  auto node = tree->findNode(R"(rel\dir\a.txt)");
+  ASSERT_NE(nullptr, node.get());
+  node->removeFromTree();
+  node->removeFromTree();  // already gone: only a warning
+  EXPECT_EQ(nullptr, tree->findNode(R"(rel\dir\a.txt)").get());
 }
 
 TEST(DirectoryTreeTest, SHMAllocation)
@@ -482,6 +526,427 @@ TEST(PathNormalizeTest, SameAsBoost)
         LR"(C:\Ünïcode\Größe\..\b.dds)"}) {
     EXPECT_EQ(boostNormalize(in), normalizePath(in))
         << string_cast<std::string>(in, CodePage::UTF8);
+  }
+}
+
+// ---- small helpers: strings, errors, logging
+
+TEST(SharedHelpersTest, StringHelpers)
+{
+  char narrowDest[4] = "abc";
+  strncpy_sz(narrowDest, "longer text", sizeof(narrowDest));
+  EXPECT_STREQ("lon", narrowDest);
+  strncpy_sz(narrowDest, "x", 0);
+  EXPECT_STREQ("lon", narrowDest);
+
+  wchar_t wideDest[4] = L"abc";
+  wcsncpy_sz(wideDest, L"longer text", 4);
+  EXPECT_STREQ(L"lon", wideDest);
+  wcsncpy_sz(wideDest, L"x", 0);
+  wcsncpy_sz(nullptr, L"x", 4);
+  EXPECT_STREQ(L"lon", wideDest);
+
+  EXPECT_TRUE(startswith(L"Hello World", L"hello"));
+  EXPECT_TRUE(startswith(L"Hello", L"Hello"));
+  EXPECT_FALSE(startswith(L"Hello", L"Help"));
+  EXPECT_FALSE(startswith(L"He", L"Hello"));
+
+  EXPECT_EQ(fs::path("sub\\x.txt").make_preferred(),
+            make_relative(fs::absolute("C:\\a\\b"), fs::absolute("C:\\a\\b\\sub\\x.txt")));
+  EXPECT_EQ(fs::path("..\\c"), make_relative(fs::path("C:\\a\\b"), fs::path("C:\\a\\c")));
+  EXPECT_EQ(fs::path("..\\c"), make_relative(fs::path("C:\\a\\b\\."), fs::path("C:\\A\\c")));
+
+  unsigned char bytes[20];
+  for (int i = 0; i < 20; ++i)
+    bytes[i] = static_cast<unsigned char>(i * 13);
+  const std::string hex = to_hex(bytes, sizeof(bytes));
+  EXPECT_NE(std::string::npos, hex.find('\n'));
+  EXPECT_EQ("00 0d 1a", hex.substr(0, 8));
+
+  EXPECT_EQ(std::wstring(L"\xc4") + L"BC " + L"\xc9", to_upper(std::wstring(L"\xe4") + L"bc " + L"\xe9"));
+  EXPECT_EQ("0 B", byte_string(0));
+  EXPECT_EQ("999 B", byte_string(999));
+  EXPECT_EQ("1,000 B", byte_string(1000));
+  EXPECT_EQ("1,234,567 B", byte_string(1234567));
+
+  std::ostringstream stream;
+  stream << std::hex;
+  {
+    FormatGuard guard(stream);
+    stream << std::dec << 12;
+  }
+  stream << 255;
+  EXPECT_EQ("12ff", stream.str());
+}
+
+TEST(SharedHelpersTest, Errors)
+{
+  // a known code, an unknown one, and the "use the last error" value
+  windows_error known("opening", ERROR_FILE_NOT_FOUND);
+  EXPECT_EQ(ERROR_FILE_NOT_FOUND, known.getErrorCode());
+  EXPECT_NE(std::string::npos, std::string(known.what()).find("opening"));
+  windows_error unknown("opening", 0x7fffff00);
+  EXPECT_NE(std::string::npos, std::string(unknown.what()).find("errorcode"));
+  SetLastError(ERROR_ACCESS_DENIED);
+  windows_error last("opening", -1);
+  EXPECT_NE(std::string::npos, std::string(last.what()).find("5"));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_ACCESS_DENIED), GetLastError());
+
+  // the usvfs exceptions carry their message and code
+  try {
+    USVFS_THROW_EXCEPTION(usage_error() << ex_msg("a message"));
+  } catch (const std::exception& e) {
+    EXPECT_NE(nullptr, e.what());
+    for (auto level : {LogLevel::Debug, LogLevel::Info, LogLevel::Warning, LogLevel::Error}) {
+      logExtInfo(e, level);
+    }
+  }
+  try {
+    USVFS_THROW_EXCEPTION(data_error() << ex_win_errcode(ERROR_FILE_NOT_FOUND));
+  } catch (const std::exception& e) {
+    logExtInfo(e);
+  }
+
+  int ran = 0;
+  {
+    ON_BLOCK_EXIT([&] {
+      ++ran;
+    });
+  }
+  EXPECT_EQ(1, ran);
+  {
+    guard empty{nullptr};
+  }
+}
+
+TEST(SharedHelpersTest, LogHelpers)
+{
+  using namespace usvfs::log;
+  EXPECT_EQ("<null>", to_string(static_cast<LPCWSTR>(nullptr)));
+  EXPECT_EQ("abc", to_string(L"abc"));
+  // a lone surrogate can't be converted
+  to_string(L"\xD800");
+
+  wchar_t text[] = L"hello";
+  UNICODE_STRING us{10, 10, text};
+  EXPECT_EQ("hello", to_string(&us));
+  wchar_t bad[] = L"\xD800";
+  UNICODE_STRING ub{2, 2, bad};
+  to_string(&ub);
+
+  for (auto level : {LogLevel::Debug, LogLevel::Info, LogLevel::Warning, LogLevel::Error}) {
+    EXPECT_EQ(level, ConvertLogLevel(ConvertLogLevel(level)));
+  }
+  EXPECT_EQ(spdlog::level::debug, ConvertLogLevel(static_cast<LogLevel>(77)));
+  EXPECT_EQ(LogLevel::Debug, ConvertLogLevel(spdlog::level::critical));
+}
+
+TEST(ShmLoggerTest, OneInstanceAtATime)
+{
+  ASSERT_FALSE(SHMLogger::isInstantiated());
+  SHMLogger::create("shared_test_logger");
+  EXPECT_TRUE(SHMLogger::isInstantiated());
+  EXPECT_THROW(SHMLogger::create("shared_test_logger_2"), std::runtime_error);
+  EXPECT_THROW(SHMLogger::open("shared_test_logger"), std::runtime_error);
+
+  // a sink that sends to it, and reading what it sent
+  auto sink = spdlog::create<usvfs::sinks::shm_sink>("shm_sink_test", "shared_test_logger");
+  sink->info("a message through the queue");
+  sink->info(std::string(600, 'a') + "\nand a second line\r\nand a third");
+  sink->flush();
+  char buffer[SHMLogger::MESSAGE_SIZE] = {};
+  EXPECT_TRUE(SHMLogger::instance().tryGet(buffer, sizeof(buffer)));
+  EXPECT_NE(std::string::npos, std::string(buffer).find("a message"));
+  int lines = 0;  // the long one arrives as the lines it was made of
+  while (SHMLogger::instance().tryGet(buffer, sizeof(buffer)))
+    ++lines;
+  EXPECT_GE(lines, 3);
+  EXPECT_FALSE(SHMLogger::instance().tryGet(buffer, sizeof(buffer)));
+  spdlog::drop("shm_sink_test");
+
+  SHMLogger::free();
+  EXPECT_FALSE(SHMLogger::isInstantiated());
+  SHMLogger::free();  // nothing left to free
+}
+
+TEST(WildcardMoreTest, SeparatorsAndEnds)
+{
+  // narrow: ? and * never match a separator, * can stop at one and go on after it
+  EXPECT_FALSE(wildcard::Match("a\\c", "a?c"));
+  EXPECT_FALSE(wildcard::Match("a/c", "a?c"));
+  EXPECT_FALSE(wildcard::Match("a\\c", "a>c"));
+  EXPECT_FALSE(wildcard::Match("abc", "a?c?"));
+  EXPECT_TRUE(wildcard::Match("a\\c", "a*\\c"));
+  EXPECT_TRUE(wildcard::Match("a/c", "a</c"));
+  EXPECT_FALSE(wildcard::Match("abc", "ab"));
+  EXPECT_FALSE(wildcard::Match("ab", "abc"));
+  EXPECT_FALSE(wildcard::Match("abc", "x*"));
+  EXPECT_TRUE(wildcard::Match("", "*"));
+  EXPECT_TRUE(wildcard::Match("abc", "ab<"));
+  EXPECT_TRUE(wildcard::Match("abc", "A?C"));  // case does not matter
+  // a leading dot is skipped, a trailing .* is dropped
+  EXPECT_TRUE(wildcard::Match(".hidden", "hidden"));
+  EXPECT_TRUE(wildcard::Match("name", "name.*"));
+  EXPECT_FALSE(wildcard::Match("name.txt", "other.*"));
+  EXPECT_NE(nullptr, wildcard::PartialMatch(".hidden", "hid*"));
+  EXPECT_NE(nullptr, wildcard::PartialMatch("name.ext", "name.*"));
+  EXPECT_NE(nullptr, wildcard::PartialMatch("name.ext", "na*.*"));
+  EXPECT_EQ(nullptr, wildcard::PartialMatch("name", "zzz"));
+  EXPECT_EQ(nullptr, wildcard::PartialMatch("name", "zzz.*"));
+
+  // wide
+  EXPECT_FALSE(wildcard::Match(L"ab", L"ab?"));
+  EXPECT_FALSE(wildcard::Match(L"ab", L"abc"));
+  EXPECT_TRUE(wildcard::Match(L"abc", L"A>C"));
+  EXPECT_TRUE(wildcard::Match(L"abc", L"a<"));
+  EXPECT_TRUE(wildcard::Match(L".hidden", L"hidden"));
+  EXPECT_TRUE(wildcard::Match(L"name", L"name.*"));
+  EXPECT_FALSE(wildcard::Match(L"name.txt", L"other.*"));
+  EXPECT_FALSE(wildcard::Match(L"abc", L"x*"));
+}
+
+TEST(SharedHelpersTest, StringsAndPaths)
+{
+  // a terminating zero inside the length is cut off, both ways
+  EXPECT_EQ("abc", string_cast<std::string>(L"abc", CodePage::UTF8, 4));
+  EXPECT_EQ("abc", string_cast<std::string>(L"abc", CodePage::LOCAL, 4));
+  EXPECT_EQ(L"abc", string_cast<std::wstring>("abc", CodePage::UTF8, 4));
+  EXPECT_EQ(L"abc", string_cast<std::wstring>("abc", CodePage::LATIN1, 4));
+  EXPECT_EQ(L"", string_cast<std::wstring>("", CodePage::UTF8));
+  EXPECT_THROW(string_cast<std::string>(L"x", static_cast<CodePage>(99)),
+               std::runtime_error);
+
+  // the lexical normalization of a rooted name without a drive, and of a bare server
+  EXPECT_EQ(L"\\Games\\Data", normalizePathLexically(L"\\Games\\x\\..\\Data"));
+  EXPECT_EQ(L"\\\\server\\", normalizePathLexically(L"\\\\server"));
+
+  // names handed to the native calls
+  usvfs::UnicodeString text(std::wstring(L"abc"));
+  EXPECT_EQ(3u, text.size());
+  text = std::wstring(L"abcdef");
+  EXPECT_EQ(6u, text.size());
+  usvfs::UnicodeString part(L"abcdef", 3);
+  EXPECT_EQ(3u, part.size());
+  UNICODE_STRING tail{8, 8, const_cast<PWSTR>(L"tail")};
+  part.appendPath(&tail);
+  EXPECT_EQ(L"abc\\tail", std::wstring(static_cast<LPCWSTR>(part)));
+
+  // the logger asked for before there is one
+  EXPECT_THROW(SHMLogger::instance(), std::runtime_error);
+}
+
+// ---- winapi.h / winapi.cpp: the small wrappers usvfs builds on
+
+TEST(WinApiTest, PathsAndModules)
+{
+  EXPECT_FALSE(::winapi::wide::getModuleFileName(nullptr).empty());
+  EXPECT_FALSE(::winapi::ansi::getModuleFileName(nullptr).empty());
+  // a module of another process: this one, through its handle
+  EXPECT_FALSE(
+      ::winapi::wide::getModuleFileName(nullptr, GetCurrentProcess()).empty());
+  // a bad module
+  EXPECT_THROW(::winapi::wide::getModuleFileName(reinterpret_cast<HMODULE>(8)),
+               std::exception);
+
+  EXPECT_FALSE(::winapi::wide::getCurrentDirectory().empty());
+  EXPECT_FALSE(::winapi::ansi::getCurrentDirectory().empty());
+
+  auto full = ::winapi::wide::getFullPathName(L"some\\file.txt");
+  EXPECT_EQ(L"file.txt", full.second);
+  auto fullA = ::winapi::ansi::getFullPathName("some\\file.txt");
+  EXPECT_EQ("file.txt", fullA.second);
+  // a path longer than the first buffer
+  const std::wstring longName = L"C:\\" + std::wstring(300, L'a') + L"\\f.txt";
+  EXPECT_EQ(L"f.txt", ::winapi::wide::getFullPathName(longName.c_str()).second);
+  const std::string longNameA = "C:\\" + std::string(200, 'a') + "\\f.txt";
+  EXPECT_EQ("f.txt", ::winapi::ansi::getFullPathName(longNameA.c_str()).second);
+  // nothing to resolve
+  EXPECT_TRUE(::winapi::wide::getFullPathName(L"").second.empty());
+  EXPECT_TRUE(::winapi::ansi::getFullPathName("").second.empty());
+
+  EXPECT_FALSE(::winapi::wide::getKnownFolderPath(FOLDERID_Windows).empty());
+}
+
+TEST(WinApiTest, SectionsAndVersion)
+{
+  HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  auto range    = ::winapi::ex::getSectionRange(ntdll);
+  EXPECT_LT(range.first, range.second);
+  // an address inside a module: its name; one that is in none
+  EXPECT_FALSE(::winapi::ex::wide::getSectionName(
+                   reinterpret_cast<PVOID>(&GetModuleHandleW)).empty());
+  EXPECT_FALSE(::winapi::ex::wide::getSectionName(
+                   reinterpret_cast<PVOID>(&GetModuleHandleW), GetCurrentProcess())
+                   .empty());
+  ::winapi::ex::wide::getSectionName(reinterpret_cast<PVOID>(8));
+
+  auto version = ::winapi::ex::getOSVersion();
+  EXPECT_GE(version.major, 10u);
+  EXPECT_FALSE(::winapi::ex::wide::getWindowsBuildLab(false).empty());
+  ::winapi::ex::wide::getWindowsBuildLab(true);
+}
+
+TEST(WinApiTest, Strings)
+{
+  EXPECT_FALSE(::winapi::ex::wide::errorString().empty());
+  EXPECT_FALSE(::winapi::ex::wide::errorString(ERROR_FILE_NOT_FOUND).empty());
+  EXPECT_FALSE(::winapi::ex::ansi::errorString().empty());
+  EXPECT_FALSE(::winapi::ex::ansi::errorString(ERROR_ACCESS_DENIED).empty());
+  // a code with no message at all
+  ::winapi::ex::wide::errorString(0x7fffff00);
+  ::winapi::ex::ansi::errorString(0x7fffff00);
+
+  FILETIME t{};
+  GetSystemTimeAsFileTime(&t);
+  EXPECT_FALSE(::winapi::ex::wide::toString(t).empty());
+  EXPECT_FALSE(::winapi::ex::ansi::toString(t).empty());
+  FILETIME bad{0xffffffff, 0xffffffff};
+  ::winapi::ex::wide::toString(bad);
+  ::winapi::ex::ansi::toString(bad);
+
+  EXPECT_STREQ("file.txt", ::winapi::ex::ansi::GetBaseName("C:\\dir\\file.txt"));
+  EXPECT_STREQ("file.txt", ::winapi::ex::ansi::GetBaseName("C:/dir/file.txt"));
+  EXPECT_STREQ("file.txt", ::winapi::ex::ansi::GetBaseName("file.txt"));
+  EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(L"C:\\dir\\file.txt"));
+  EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(L"C:/dir/file.txt"));
+  EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(L"file.txt"));
+  // nothing in it: given back as it is
+  EXPECT_STREQ(L"", ::winapi::ex::wide::GetBaseName(L""));
+  EXPECT_EQ(nullptr, ::winapi::ex::wide::GetBaseName(static_cast<LPCWSTR>(nullptr)));
+  wchar_t mutablePath[] = L"C:\\dir\\file.txt";
+  EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(mutablePath));
+}
+
+TEST(WinApiTest, Files)
+{
+  const auto dir = std::filesystem::temp_directory_path() / "usvfs-winapi-test";
+  std::filesystem::remove_all(dir);
+
+  // createPath: nested, again (exists), over a file, a name that can't exist
+  EXPECT_TRUE(::winapi::ex::wide::createPath((dir / "a" / "b" / "c").c_str()));
+  EXPECT_FALSE(::winapi::ex::wide::createPath((dir / "a" / "b").c_str()));  // exists: false
+  {
+    std::ofstream(dir / "file.txt") << "x";
+  }
+  EXPECT_THROW(::winapi::ex::wide::createPath((dir / "file.txt" / "sub").c_str()), std::exception);
+  EXPECT_ANY_THROW(::winapi::ex::wide::createPath(L"?:\\*<>"));
+  EXPECT_THROW(::winapi::ex::wide::createPath(L"C:\\"), std::exception);
+  // names that can't be looked up, or can't be created
+  EXPECT_ANY_THROW(::winapi::ex::wide::createPath((dir / "bad|name").c_str()));
+  try {
+    ::winapi::ex::wide::createPath((dir / std::wstring(300, L'n')).c_str());
+  } catch (const std::exception&) {
+  }
+  EXPECT_THROW(::winapi::ex::wide::createPath((dir / "file.txt").c_str()), std::exception);
+
+  bool isDirectory = false;
+  EXPECT_TRUE(::winapi::ex::wide::fileExists((dir / "file.txt").c_str(), &isDirectory));
+  EXPECT_FALSE(isDirectory);
+  EXPECT_TRUE(::winapi::ex::wide::fileExists((dir / "a").c_str(), &isDirectory));
+  EXPECT_TRUE(isDirectory);
+  EXPECT_TRUE(::winapi::ex::wide::fileExists((dir / "a").c_str()));
+  EXPECT_FALSE(::winapi::ex::wide::fileExists((dir / "nope").c_str(), &isDirectory));
+
+  auto found = ::winapi::ex::wide::quickFindFiles(dir.c_str(), L"*");
+  EXPECT_EQ(4u, found.size());  // ., .., a, file.txt
+  EXPECT_EQ(1u, ::winapi::ex::wide::quickFindFiles(dir.c_str(), L"file*").size());
+  EXPECT_TRUE(::winapi::ex::wide::quickFindFiles(dir.c_str(), L"zzz*").empty());
+  EXPECT_TRUE(::winapi::ex::wide::quickFindFiles((dir / "nope").c_str(), L"*").empty());
+
+  // named-parameter file opening, wide and ANSI
+  HANDLE h = ::winapi::wide::createFile((dir / "w.txt").wstring())
+                 .createAlways()
+                 .access(GENERIC_WRITE)
+                 .share(FILE_SHARE_READ)();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  CloseHandle(h);
+  h = ::winapi::wide::createFile((dir / "w.txt").wstring())();  // CREATE_NEW: exists
+  EXPECT_EQ(INVALID_HANDLE_VALUE, h);
+  h = ::winapi::wide::openFile((dir / "w.txt").wstring())
+          .access(GENERIC_READ)
+          .share(FILE_SHARE_READ | FILE_SHARE_WRITE)
+          .openAlways()
+          .security(nullptr)
+          .templateFile(nullptr)();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  CloseHandle(h);
+  h = ::winapi::ansi::createFile((dir / "x.txt").string()).createAlways()();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  CloseHandle(h);
+  h = ::winapi::ansi::openFile((dir / "x.txt").string()).access(GENERIC_READ)();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  CloseHandle(h);
+
+  std::filesystem::remove_all(dir);
+}
+
+TEST(WinApiTest, Processes)
+{
+  const std::wstring cmd  = L"C:\\Windows\\System32\\cmd.exe";
+  const std::string cmdA  = "C:\\Windows\\System32\\cmd.exe";
+
+  // a name that is too long
+  EXPECT_THROW(::winapi::wide::createProcess(std::wstring(300, L'a')),
+               ::winapi::parameter_error);
+
+  // wide: arguments, working directory, the output of the child through a pipe
+  {
+    auto result = ::winapi::wide::createProcess(cmd)
+                      .argument(L"/c")
+                      .arg(L"echo hello")
+                      .workingDirectory(L"C:\\Windows")
+                      .inheritHandles()
+                      .stdoutPipe()();
+    ASSERT_TRUE(result.valid);
+    WaitForSingleObject(result.processInfo.hProcess, 30000);
+    std::vector<uint8_t> buffer(256);
+    bool eof     = false;
+    size_t count = result.readStdout(buffer, eof);
+    EXPECT_GE(count, 5u);
+    // the output ends: the parent's copy of the write end is closed
+    for (int i = 0; i < 10 && !eof; ++i) {
+      result.readStdout(buffer, eof);
+    }
+    EXPECT_TRUE(eof);
+
+    // a builder moved into another one keeps the arguments
+    ::winapi::wide::createProcess moved(
+        std::move(::winapi::wide::createProcess(cmd).arg(L"/c").arg(L"exit 0")));
+    auto again = moved();
+    EXPECT_TRUE(again.valid);
+    WaitForSingleObject(again.processInfo.hProcess, 30000);
+  }
+
+  // ANSI, with a list of arguments and the attributes, started suspended
+  {
+    std::vector<std::string> args{"/c", "exit", "0"};
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
+    auto result = ::winapi::ansi::createProcess(cmdA)
+                      .arguments(args.begin(), args.end())
+                      .workingDirectory("C:\\Windows")
+                      .processAttributes(&sa)
+                      .threadAttributes(&sa)
+                      .suspended()();
+    ASSERT_TRUE(result.valid);
+    ResumeThread(result.processInfo.hThread);
+    WaitForSingleObject(result.processInfo.hProcess, 30000);
+
+    // moved into another result, which then owns the handles
+    ::winapi::process::Result moved(std::move(result));
+    EXPECT_TRUE(moved.valid);
+    EXPECT_FALSE(result.valid);
+    // no pipe: nothing to read
+    std::vector<uint8_t> buffer(16);
+    bool eof = false;
+    EXPECT_EQ(0u, moved.readStdout(buffer, eof));
+    EXPECT_TRUE(eof);
+  }
+
+  // a program that does not exist: invalid, with the error
+  {
+    auto result = ::winapi::wide::createProcess(L"C:\\no\\such\\program.exe")();
+    EXPECT_FALSE(result.valid);
+    EXPECT_NE(static_cast<DWORD>(NOERROR), result.errorCode);
   }
 }
 

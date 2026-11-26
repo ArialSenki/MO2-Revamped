@@ -99,6 +99,43 @@ TEST(BenaphoreTest, StillOneAtATimeAfterADeadOwner)
   third.join();
 }
 
+// letting go of a lock nobody holds does nothing
+TEST(BenaphoreTest, SignalWithoutWaitIsIgnored)
+{
+  RecursiveBenaphore lock;
+  lock.signal();
+  lock.wait(HookTimeout);
+  lock.signal();
+}
+
+// The last resort: an owner that is still inside after 30 s (a warning after 5 s)
+// is not waited for any longer. This one lets go after 32 s.
+TEST(BenaphoreTest, OwnerThatNeverLetsGoIsGivenUpOn)
+{
+  RecursiveBenaphore lock;
+  std::atomic<bool> held{false};
+
+  std::thread owner([&] {
+    lock.wait(HookTimeout);
+    held = true;
+    std::this_thread::sleep_for(32s);
+    lock.signal();
+  });
+
+  while (!held) {
+    std::this_thread::yield();
+  }
+
+  const auto start = std::chrono::steady_clock::now();
+  lock.wait(HookTimeout);
+  const auto waited = std::chrono::steady_clock::now() - start;
+  lock.signal();
+  owner.join();
+
+  EXPECT_GE(waited, 29s);
+  EXPECT_LT(waited, 32s);
+}
+
 TEST(BenaphoreTest, SameThreadCanEnterAgain)
 {
   RecursiveBenaphore lock;

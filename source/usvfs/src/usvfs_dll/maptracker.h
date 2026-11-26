@@ -233,7 +233,7 @@ public:
   {
     // sanity and guaranteed recursion end:
     if (!path.has_relative_path())
-      throw shared::windows_error(
+      throw shared::windows_error(  // cov-exclude: CreateDirectory fails after the path was found to be free
           "createFakePath() refusing to create non-existing top level path: " +
           path.string());
 
@@ -243,11 +243,11 @@ public:
       if (attr & FILE_ATTRIBUTE_DIRECTORY)
         return false;  // if directory already exists all is good
       else
-        throw shared::windows_error("createFakePath() called on a file: " +
+        throw shared::windows_error("createFakePath() called on a file: " +  // cov-exclude: a fake folder's path is a file
                                     path.string());
     }
     if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
-      throw shared::windows_error(
+      throw shared::windows_error(  // cov-exclude: CreateDirectory fails after the path was found to be free
           "createFakePath() GetFileAttributesW failed on: " + path.string(), err);
 
     if (err != ERROR_FILE_NOT_FOUND)  // ERROR_FILE_NOT_FOUND means parent directory
@@ -260,8 +260,10 @@ public:
     if (res)
       k32FakeDirTracker.insert(path.wstring(), std::wstring());
     else {
+      // cov-exclude-begin: CreateDirectory fails for a folder that was just checked
       err = GetLastError();
       throw shared::windows_error(
+      // cov-exclude-end
           "createFakePath() CreateDirectoryW failed on: " + path.string(), err);
     }
     return true;

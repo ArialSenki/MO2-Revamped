@@ -145,6 +145,88 @@ TEST(InjectingTest, InjectionSkipInit)
   CloseHandle(thread);
 }
 
+TEST(InjectingTest, MissingLibrary)
+{
+  HANDLE process, thread;
+  spawn(process, thread);
+  EXPECT_THROW(InjectLib::InjectDLL(process, thread, L"no-such-library-usvfs.dll"),
+               std::exception);
+  TerminateProcess(process, 0);
+  CloseHandle(process);
+  CloseHandle(thread);
+}
+
+TEST(InjectingTest, ProcessWithoutRights)
+{
+  HANDLE process, thread;
+  spawn(process, thread);
+  const DWORD pid = GetProcessId(process);
+
+  // no thread to inject into
+  EXPECT_THROW(InjectLib::InjectDLL(process, nullptr, INJECT_LIB), std::exception);
+
+  // a handle that can't allocate memory in the process
+  HANDLE noRights = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+  ASSERT_NE(nullptr, noRights);
+  EXPECT_THROW(InjectLib::InjectDLL(noRights, thread, INJECT_LIB), std::exception);
+  CloseHandle(noRights);
+
+  // one that can allocate but not write
+  HANDLE noWrite = OpenProcess(PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION | SYNCHRONIZE,
+                               FALSE, pid);
+  ASSERT_NE(nullptr, noWrite);
+  EXPECT_THROW(InjectLib::InjectDLL(noWrite, thread, INJECT_LIB), std::exception);
+  CloseHandle(noWrite);
+
+  TerminateProcess(process, 0);
+  CloseHandle(process);
+  CloseHandle(thread);
+}
+
+TEST(InjectingTest, ThreadThatEnded)
+{
+  // the process is gone, and its thread's context can't be read any more
+  HANDLE process, thread;
+  spawn(process, thread);
+  TerminateProcess(process, 0);
+  WaitForSingleObject(process, 10000);
+  EXPECT_THROW(InjectLib::InjectDLL(process, thread, INJECT_LIB), std::exception);
+  CloseHandle(process);
+  CloseHandle(thread);
+}
+
+TEST(InjectingTest, FindsTheThreadItself)
+{
+  // no thread handle: every thread of the process is stopped and the oldest one runs
+  // the injection. A process that was just created suspended has its only thread
+  // stopped already, so none is a candidate...
+  {
+    HANDLE process, thread;
+    spawn(process, thread);
+    EXPECT_NO_THROW(InjectLib::InjectDLL(process, INVALID_HANDLE_VALUE, INJECT_LIB));
+    TerminateProcess(process, 0);
+    CloseHandle(process);
+    CloseHandle(thread);
+  }
+
+  // ...and in a running one it is
+  {
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    wchar_t command[] = L"C:\\Windows\\System32\\ping.exe -n 4 127.0.0.1";
+    ASSERT_TRUE(CreateProcessW(nullptr, command, nullptr, nullptr, FALSE,
+                               CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+    ::Sleep(200);
+    EXPECT_NO_THROW(
+        InjectLib::InjectDLL(pi.hProcess, INVALID_HANDLE_VALUE, INJECT_LIB, "InitNoQuit"));
+    WaitForSingleObject(pi.hProcess, 20000);
+    TerminateProcess(pi.hProcess, 0);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+  }
+}
+
 int main(int argc, char** argv)
 {
   auto logger = spdlog::stdout_logger_mt("usvfs");

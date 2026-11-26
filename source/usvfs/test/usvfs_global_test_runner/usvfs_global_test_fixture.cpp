@@ -177,6 +177,16 @@ void UsvfsGlobalTest::PrepareMapping() const
     }
   }
 
+  // mods that live outside the temporary folder (another drive, for instance)
+  for (const auto& mod : m_extra_mods) {
+    usvfsVirtualLinkDirectoryStatic(mod.c_str(), m_data_folder.c_str(),
+                                    LINKFLAG_RECURSIVE);
+  }
+
+  for (const auto& [source, destination] : m_file_links) {
+    usvfsVirtualLinkFile(source.c_str(), destination.c_str(), 0);
+  }
+
   // by default, only create overwrite if present
   SetUpOverwrite(false);
 }

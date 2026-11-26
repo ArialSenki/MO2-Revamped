@@ -149,8 +149,6 @@ public:
 
   void updateParameters() const;
 
-  void registerDelayed(std::future<int> delayed);
-
   std::vector<std::future<int>>& delayed();
 
 private:

@@ -31,15 +31,17 @@ namespace
       const DWORD length =
           ::GetCurrentDirectoryW(static_cast<DWORD>(result.size()), result.data());
       if (length == 0) {
-        return {};
+        return {};  // cov-exclude: GetCurrentDirectory fails
       }
       if (length < result.size()) {
         result.resize(length);
         return result;
       }
       // too small: `length` is the size needed, terminator included
+      // cov-exclude-begin: a current folder longer than MAX_PATH, which Windows only allows with long paths switched on for the process
       result.resize(length);
     }
+      // cov-exclude-end
   }
 
 }  // namespace

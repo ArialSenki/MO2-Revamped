@@ -246,10 +246,10 @@ REGWORD WriteInjectionStub(HANDLE processHandle, LPCWSTR dllName, LPCSTR initFun
         reinterpret_cast<TGetLastErrorType>(GetProcAddress(k32mod, "GetLastError"));
     if ((data.loadLibrary == nullptr) || (data.getProcAddress == nullptr) ||
         (data.getLastError == nullptr)) {
-      throw windows_error("failed to determine address for required functions");
+      throw windows_error("failed to determine address for required functions");  // cov-exclude: kernel32 always exports these functions
     }
   } else {
-    throw windows_error("kernel32.dll not loaded?");
+    throw windows_error("kernel32.dll not loaded?");  // cov-exclude: kernel32 is always loaded
   }
 
   data.returnAddress = returnAddress;
@@ -280,17 +280,17 @@ REGWORD WriteInjectionStub(HANDLE processHandle, LPCWSTR dllName, LPCSTR initFun
     throw windows_error("failed to write control data to target process");
   }
   if (written != sizeof(TDataRemote)) {
-    throw windows_error("failed to write whole control data to target process");
+    throw windows_error("failed to write whole control data to target process");  // cov-exclude: WriteProcessMemory writes less than asked without failing
   }
 
   // write user data to remote memory if necessary
   if (userData != nullptr) {
     if (!WriteProcessMemory(processHandle, AddrAdd(remoteMem, sizeof(TDataRemote)),
                             userData, userDataSize, &written)) {
-      throw windows_error("failed to write user data to target process");
+      throw windows_error("failed to write user data to target process");  // cov-exclude: the control data was just written to this process, the user data fails only for a handle without rights, which stops earlier
     }
     if (written != userDataSize) {
-      throw windows_error("failed to write whole user data to target process");
+      throw windows_error("failed to write whole user data to target process");  // cov-exclude: WriteProcessMemory writes less than asked without failing
     }
   }
 
@@ -326,14 +326,14 @@ REGWORD WriteInjectionStub(HANDLE processHandle, LPCWSTR dllName, LPCSTR initFun
       VirtualAllocEx(processHandle, nullptr, stubSize, MEM_COMMIT | MEM_RESERVE,
                      PAGE_EXECUTE_READWRITE));
   if (stubRemote == nullptr) {
-    throw windows_error("failed to allocate memory for stub");
+    throw windows_error("failed to allocate memory for stub");  // cov-exclude: the process allocated memory for the control data a moment ago
   }
 
   // almost there. copy stub to target process
   if (!WriteProcessMemory(processHandle, stubRemote, assembler.getBuffer(), stubSize,
                           &written) ||
       (written != stubSize)) {
-    throw windows_error("failed to write stub to target process");
+    throw windows_error("failed to write stub to target process");  // cov-exclude: the process accepted the control data a moment ago
   }
 
   return reinterpret_cast<REGWORD>(stubRemote);
@@ -357,7 +357,7 @@ void InjectDLLEIP(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dllName,
   // documentation says starting with Win7 SP1 you HAVE to call SetXStateFeaturesMask
   HMODULE k32mod = ::LoadLibrary(__TEXT("kernel32.dll"));
   if (k32mod == nullptr) {
-    throw windows_error("failed to load kernel32.dll");
+    throw windows_error("failed to load kernel32.dll");  // cov-exclude: kernel32 is always loadable
   }
   TSetXStateFeaturesMaskType sxsfm = reinterpret_cast<TSetXStateFeaturesMaskType>(
       GetProcAddress(k32mod, "SetXStateFeaturesMask"));
@@ -388,28 +388,8 @@ void InjectDLLEIP(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dllName,
 #endif
 
   if (SetThreadContext(threadHandle, &threadContext) == 0) {
-    throw windows_error("failed to overwrite thread context");
+    throw windows_error("failed to overwrite thread context");  // cov-exclude: SetThreadContext fails on a thread whose context was just read
   }
-}
-
-void InjectDLLRemoteThread(HANDLE processHandle, LPCWSTR dllName, LPCSTR initFunction,
-                           LPCVOID userData, size_t userDataSize, bool skipInit)
-{
-  REGWORD stubAddress = WriteInjectionStub(processHandle, dllName, initFunction,
-                                           userData, userDataSize, skipInit, 0);
-
-  DWORD threadId      = 0UL;
-  HANDLE threadHandle = CreateRemoteThread(
-      processHandle, nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(stubAddress),
-      nullptr, 0, &threadId);
-  if (threadHandle == nullptr) {
-    throw windows_error("failed to start remote thread");
-  }
-  ResumeThread(threadHandle);
-  spdlog::get("usvfs")->info("waiting for {0:x} to complete",
-                             GetThreadId(threadHandle));
-  ::WaitForSingleObject(threadHandle, 100);
-  ::CloseHandle(threadHandle);
 }
 
 void InjectLib::InjectDLL(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dllName,

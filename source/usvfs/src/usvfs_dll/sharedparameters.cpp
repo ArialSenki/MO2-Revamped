@@ -96,12 +96,6 @@ std::size_t SharedParameters::userDisconnected()
   return --m_userCount;
 }
 
-std::size_t SharedParameters::userCount()
-{
-  bi::scoped_lock lock(m_mutex);
-  return m_userCount;
-}
-
 std::size_t SharedParameters::registeredProcessCount() const
 {
   bi::scoped_lock lock(m_mutex);
@@ -133,7 +127,7 @@ void SharedParameters::unregisterProcess(DWORD pid)
     }
   }
 
-  spdlog::get("usvfs")->error("cannot unregister process {}, not in list", pid);
+  spdlog::get("usvfs")->error("cannot unregister process {}, not in list", pid);  // cov-exclude: a process leaves the list it entered itself
 }
 
 void SharedParameters::blacklistExecutable(const std::string& name)
