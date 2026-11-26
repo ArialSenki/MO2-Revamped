@@ -5,7 +5,6 @@
 #include "envsecurity.h"
 #include "envshortcut.h"
 #include "envwindows.h"
-#include "settings.h"
 #include "shared/util.h"
 #include <log.h>
 #include <utility.h>
@@ -304,82 +303,6 @@ Environment::onModuleLoaded(QObject* o, std::function<void(Module)> f)
   context->setCookie(cookie);
 
   return context;
-}
-
-void Environment::dump(const Settings& s) const
-{
-  log::debug("windows: {}", windowsInfo().toString());
-
-  log::debug("time zone: {}", timezone());
-
-  if (windowsInfo().compatibilityMode()) {
-    log::warn("MO seems to be running in compatibility mode");
-  }
-
-  log::debug("security products:");
-
-  {
-    // ignore products with identical names, some AVs register themselves with
-    // the same names and provider, but different guids
-    std::set<QString> productNames;
-    for (const auto& sp : securityProducts()) {
-      productNames.insert(sp.toString());
-    }
-
-    for (auto&& name : productNames) {
-      log::debug("  . {}", name);
-    }
-  }
-
-  log::debug("modules loaded in process:");
-  for (const auto& m : loadedModules()) {
-    if (m.interesting()) {
-      log::debug(" . {}", m.toString());
-    }
-  }
-
-  log::debug("displays:");
-  for (const auto& d : metrics().displays()) {
-    log::debug(" . {}", d.toString());
-  }
-
-  const auto r = metrics().desktopGeometry();
-  log::debug("desktop geometry: ({},{})-({},{})", r.left(), r.top(), r.right(),
-             r.bottom());
-
-  dumpDisks(s);
-}
-
-void Environment::dumpDisks(const Settings& s) const
-{
-  std::set<QString> rootPaths;
-
-  auto dump = [&](auto&& path) {
-    const QFileInfo fi(path);
-    const QStorageInfo si(fi.absoluteFilePath());
-
-    if (rootPaths.contains(si.rootPath())) {
-      // already seen
-      return;
-    }
-
-    // remember
-    rootPaths.insert(si.rootPath());
-
-    log::debug("  . {} free={} MB{}", si.rootPath(), (si.bytesFree() / 1000 / 1000),
-               (si.isReadOnly() ? " (readonly)" : ""));
-  };
-
-  log::debug("drives:");
-
-  dump(QStorageInfo::root().rootPath());
-  dump(s.paths().base());
-  dump(s.paths().downloads());
-  dump(s.paths().mods());
-  dump(s.paths().cache());
-  dump(s.paths().profiles());
-  dump(s.paths().overwrite());
-  dump(QCoreApplication::applicationDirPath());
 }
 
 QString path()
