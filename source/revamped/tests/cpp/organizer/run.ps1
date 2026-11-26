@@ -22,6 +22,9 @@
 # wabbajacklist_test and wabbajackinstaller_test read and install .wabbajack files made by wabbajack_testkit.h
 # with the real archive library (and, for the installer, libbsarch and DirectXTex; libbsarch.dll is copied next
 # to the exe), no desktop; MO2R_WI_ONLY=testZip,testInline runs some scenarios of the installer's;
+# processrunner_test runs processrunner.cpp against a fake host (processhost.h) and spawn_test runs spawn.cpp, both
+# starting tool.exe (fixtures/fake_tool.cpp), the fixtures' game.exe and this exe, with usvfs, the lock widget, Steam's
+# exe and the shell's helper.exe stood in for (private desktop; the dialogs are pressed by text, testdialogs.h);
 # nexus_test runs nexusinterface.cpp, nxmaccessmanager.cpp and nexusoauth.cpp against a server on 127.0.0.1
 # that stands in for Nexus' API and OAuth endpoints (NexusOAuthCore::setTestServer, nexustest_net.h), a function
 # that plays the browser and a WebSocket server for the SSO sign-in; its credentials use a prefix of their own, it

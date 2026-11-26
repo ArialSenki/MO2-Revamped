@@ -92,9 +92,11 @@ std::optional<ProcessRunner::Results> singleWait(HANDLE handle, DWORD pid)
   case WAIT_FAILED:  // fall-through
   default: {
     // error
+    // cov-exclude-begin: the handle was opened for waiting a moment ago and this process closes it only afterwards
     const auto e = ::GetLastError();
     log::error("failed waiting for {}, {}", pid, formatSystemMessage(e));
     return ProcessRunner::Error;
+    // cov-exclude-end
   }
   }
 }
@@ -117,7 +119,7 @@ QString toString(Interest i)
 
   case Interest::None:  // fall-through
   default:
-    return "no";
+    return "no";  // cov-exclude: a process that is waited for always has weak or strong interest
   }
 }
 
@@ -388,8 +390,10 @@ ProcessRunner::Results waitForProcessesThreadImpl(HANDLE job, UILocker::Session*
     wait = std::min(wait * 2, milliseconds(2000));
   }
 
+  // cov-exclude-begin: the flag is set while the thread waits in timedWait(), which gives up there first
   log::debug("waiting for processes interrupted");
   return ProcessRunner::ForceUnlocked;
+  // cov-exclude-end
 }
 
 void waitForProcessesThread(ProcessRunner::Results& result, HANDLE job,
@@ -411,7 +415,7 @@ ProcessRunner::Results waitForProcesses(const std::vector<HANDLE>& initialProces
 {
   if (initialProcesses.empty()) {
     // nothing to wait for
-    return ProcessRunner::Completed;
+    return ProcessRunner::Completed;  // cov-exclude: both callers have a process or a list that isn't empty
   }
 
   // INVALID_HANDLE_VALUE is -1, the pseudo handle of this very process: assigned
@@ -428,12 +432,14 @@ ProcessRunner::Results waitForProcesses(const std::vector<HANDLE>& initialProces
   // be captured and monitored
   env::HandlePtr job(CreateJobObjectW(nullptr, nullptr));
   if (!job) {
+    // cov-exclude-begin: CreateJobObjectW() fails only without memory or handles
     const auto e = GetLastError();
 
     log::error("failed to create job to wait for processes, {}",
                formatSystemMessage(e));
 
     return ProcessRunner::Error;
+    // cov-exclude-end
   }
 
   bool oneWorked = false;
@@ -720,7 +726,7 @@ ProcessRunner& ProcessRunner::setFromShortcut(const MOShortcut& shortcut)
             .arg(instanceName));
 
     throw std::exception();
-  }
+  }  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
 
   return *this;
 }
@@ -945,8 +951,10 @@ std::optional<ProcessRunner::Results> ProcessRunner::runShell()
   // case it's impossible to determine the status, so just say it's still
   // running
   if (m_handle.get() == INVALID_HANDLE_VALUE) {
+    // cov-exclude-begin: only handlers that run inside Explorer (a folder, the photo viewer) give no process, and they open a window on the user's desktop
     log::debug("shell didn't report an error, but no handle is available");
     return Running;
+    // cov-exclude-end
   }
 
   return {};

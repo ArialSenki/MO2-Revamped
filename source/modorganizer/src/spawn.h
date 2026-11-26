@@ -29,6 +29,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <tchar.h>
 #include <vector>
 #include <windows.h>
+#include <shellapi.h>
 
 class Settings;
 
@@ -79,6 +80,10 @@ struct TestHooks
 
   // the file dialog that asks for Java's exe when it isn't found
   std::function<QString(QWidget*)> selectJava;
+
+  // starts helper.exe (ShellExecuteExW with the "runas" verb otherwise, which opens
+  // the UAC prompt)
+  std::function<BOOL(SHELLEXECUTEINFOW*)> shellExecute;
 };
 
 TestHooks& testHooks();

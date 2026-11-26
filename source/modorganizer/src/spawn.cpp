@@ -98,8 +98,10 @@ QString makeDetails(const SpawnParameters& sp, DWORD code, const QString& more =
       owner  = fs.owner.toStdWString();
       rights = makeRightsDetails(fs);
     } else {
+      // cov-exclude-begin: getFileSecurity() fails only when the program's own security can't be read
       owner  = fs.error.toStdWString();
       rights = fs.error.toStdWString();
+      // cov-exclude-end
     }
   } else {
     owner  = L"(file not found)";
@@ -129,7 +131,7 @@ QString makeDetails(const SpawnParameters& sp, DWORD code, const QString& more =
   if (auto b = env::Environment().windowsInfo().isElevated()) {
     elevated = (*b ? L"yes" : L"no");
   } else {
-    elevated = L"(not available)";
+    elevated = L"(not available)";  // cov-exclude: the process token's elevation is always there to read
   }
 
   auto s = std::format(L"Error {} {}{}: {}\n"
@@ -552,6 +554,7 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
       }
       if (::ResumeThread(pi.hThread) == DWORD(-1)) {
         // never left suspended for MO2 to wait on
+        // cov-exclude-begin: ResumeThread() fails on the thread of a process just made only without memory
         const auto resumeError = ::GetLastError();
         log::error("root launch: {} can't be resumed after the import patch",
                    sp.binary.fileName());
@@ -559,6 +562,7 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
         ::CloseHandle(pi.hThread);
         ::CloseHandle(pi.hProcess);
         return resumeError;
+        // cov-exclude-end
       }
     } else {
       // it never ran: ended, the files copied instead, and started again
@@ -572,10 +576,12 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
       ::CloseHandle(pi.hProcess);
       if (!ended) {
         // a second copy of the game next to a suspended one: no
+        // cov-exclude-begin: a process that was never resumed ends at once; only a hung system keeps it
         log::error("root launch: the unpatched {} can't be ended, not starting it "
                    "again",
                    sp.binary.fileName());
         return endError != ERROR_SUCCESS ? endError : DWORD(ERROR_TIMEOUT);
+        // cov-exclude-end
       }
 
       if (sp.importPatchFailed) {
@@ -600,7 +606,7 @@ bool restartAsAdmin(QWidget* parent)
 {
   WCHAR cwd[MAX_PATH] = {};
   if (!GetCurrentDirectory(MAX_PATH, cwd)) {
-    cwd[0] = L'\0';
+    cwd[0] = L'\0';  // cov-exclude: GetCurrentDirectory() fails only on a broken system
   }
 
   // MO2 Revamped: MO2 comes back with the arguments it was started with (a
@@ -1002,7 +1008,7 @@ QFileInfo getCmdPath()
       systemDirectory += "\\";
     }
   } else {
-    systemDirectory = "C:\\Windows\\System32\\";
+    systemDirectory = "C:\\Windows\\System32\\";  // cov-exclude: GetSystemDirectoryW() fails only on a broken system
   }
 
   return QFileInfo(systemDirectory + "cmd.exe");
@@ -1117,7 +1123,10 @@ bool helperExec(QWidget* parent, const std::wstring& moDirectory,
     execInfo.lpDirectory  = moDirectory.c_str();
     execInfo.nShow        = SW_SHOW;
 
-    if (!::ShellExecuteExW(&execInfo) && execInfo.hProcess == 0) {
+    const BOOL started = spawn::testHooks().shellExecute
+                             ? spawn::testHooks().shellExecute(&execInfo)
+                             : ::ShellExecuteExW(&execInfo);
+    if (!started && execInfo.hProcess == 0) {
       const auto e = GetLastError();
 
       spawn::dialogs::helperFailed(parent, e, "ShellExecuteExW()", fileName,
