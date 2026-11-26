@@ -73,6 +73,12 @@ struct TestHooks
 {
   std::function<QString()> steamExe;
   std::function<std::vector<env::Process>()> runningProcesses;
+
+  // the registry key Java's home is read from (the machine's JavaSoft key otherwise)
+  QString javaKey;
+
+  // the file dialog that asks for Java's exe when it isn't found
+  std::function<QString(QWidget*)> selectJava;
 };
 
 TestHooks& testHooks();

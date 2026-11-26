@@ -911,7 +911,9 @@ QString getExecutableForJarFile(const QString& jarFile)
 QString getJavaHome()
 {
   const QString key =
-      "HKEY_LOCAL_MACHINE\\Software\\JavaSoft\\Java Runtime Environment";
+      testHooks().javaKey.isEmpty()
+          ? QString("HKEY_LOCAL_MACHINE\\Software\\JavaSoft\\Java Runtime Environment")
+          : testHooks().javaKey;
   const QString value = "CurrentVersion";
 
   QSettings reg(key, QSettings::NativeFormat);
@@ -1035,9 +1037,11 @@ FileExecutionContext getFileExecutionContext(QWidget* parent, const QFileInfo& t
     auto java = findJavaInstallation(target.absoluteFilePath());
 
     if (java.isEmpty()) {
-      java =
-          QFileDialog::getOpenFileName(parent, QObject::tr("Select binary"), QString(),
-                                       QObject::tr("Binary") + " (*.exe)");
+      java = testHooks().selectJava
+                 ? testHooks().selectJava(parent)
+                 : QFileDialog::getOpenFileName(parent, QObject::tr("Select binary"),
+                                                QString(),
+                                                QObject::tr("Binary") + " (*.exe)");
     }
 
     if (!java.isEmpty()) {
