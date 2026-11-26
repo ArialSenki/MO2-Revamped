@@ -114,7 +114,8 @@ OrganizerCore::OrganizerCore(Settings& settings)
       m_VirtualFileTree([this]() {
         return VirtualFileTree::makeTree(m_DirectoryStructure, m_VirtualFileTreeValid);
       }),
-      m_DownloadManager(&NexusInterface::instance(), this), m_DirectoryUpdate(false),
+      m_DownloadHost(*this), m_DownloadManager(&m_DownloadHost, this),
+      m_DirectoryUpdate(false),
       m_ArchivesInit(false),
       m_PluginListsWriter(std::bind(&OrganizerCore::savePluginList, this))
 {
@@ -130,6 +131,10 @@ OrganizerCore::OrganizerCore(Settings& settings)
 
   connect(&m_DownloadManager, SIGNAL(downloadSpeed(QString, int)), this,
           SLOT(downloadSpeed(QString, int)));
+  // requests dropped at the rate limit: the pending downloads and the ones fetching
+  // information don't stay that way
+  connect(&NexusInterface::instance(), &NexusInterface::nxmRequestDropped,
+          &m_DownloadManager, &DownloadManager::nxmRequestFailed);
   connect(m_DirectoryRefresher.get(), &DirectoryRefresher::refreshed, this,
           &OrganizerCore::onDirectoryRefreshed);
   connect(m_DirectoryRefresher.get(), &DirectoryRefresher::refreshFailed, this,

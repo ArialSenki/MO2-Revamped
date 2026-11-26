@@ -52,9 +52,8 @@ namespace MOBase
 class IPluginGame;
 }
 
-class NexusInterface;
+class IDownloadHost;
 class PluginContainer;
-class OrganizerCore;
 
 /*!
  * \brief manages downloading of files and provides progress information for gui
@@ -189,11 +188,11 @@ public:
   /**
    * @brief constructor
    *
-   * @param nexusInterface interface to use to retrieve information from the relevant
-   *nexus page
+   * @param host what the manager asks of the rest of the program: the network, Nexus,
+   *the games, the questions to the user (see downloadhost.h)
    * @param parent parent object
    **/
-  explicit DownloadManager(NexusInterface* nexusInterface, QObject* parent);
+  explicit DownloadManager(IDownloadHost* host, QObject* parent);
 
   ~DownloadManager();
 
@@ -693,9 +692,7 @@ private:
   static const int AUTOMATIC_RETRIES = 3;
 
 private:
-  NexusInterface* m_NexusInterface;
-
-  OrganizerCore* m_OrganizerCore;
+  IDownloadHost* m_Host;
   QWidget* m_ParentWidget;
 
   QVector<std::tuple<QString, int, int>> m_PendingDownloads;
