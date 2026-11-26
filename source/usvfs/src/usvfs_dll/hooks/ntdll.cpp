@@ -877,6 +877,11 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
           .PARAM(rerouter.originalError())
           .PARAM(rerouter.error());
     }
+  } else if (rerouter.error() == ERROR_FILE_EXISTS) {
+    // creating a file that exists in the virtual tree: the call fails here. The
+    // original call below would have created the file in the real folder (where only
+    // the mods have it), outside every mod and the overwrite, and succeeded.
+    res = static_cast<NTSTATUS>(0xC0000035L);  // STATUS_OBJECT_NAME_COLLISION
   } else {
     // make the original call to set up the proper errors and return statuses
     PRE_REALCALL
