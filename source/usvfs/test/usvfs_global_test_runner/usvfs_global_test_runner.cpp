@@ -55,6 +55,32 @@ TEST_F(UsvfsGlobalTest, ApiSurfaceTest)
   EXPECT_FALSE(std::filesystem::exists(ActualFolder() / "data" / "mod.txt"));
 }
 
+// a mod on another drive than the data folder and the overwrite: moving its files makes
+// usvfs copy across drives (and use the shell for folders); see CrossDriveTest in
+// usvfs_global_test.cpp
+TEST_F(UsvfsGlobalTest, CrossDriveTest)
+{
+  const auto mod = std::filesystem::temp_directory_path() / "usvfs-crossdrive-mod";
+  if (mod.root_name() == ActualFolder().root_name()) {
+    GTEST_SKIP() << "the temporary folder and the test folder are on the same drive";
+  }
+  std::filesystem::remove_all(mod);
+  std::filesystem::create_directories(mod);
+  for (const char* name : {"x.txt", "y.txt", "z.txt", "w.txt"}) {
+    std::ofstream(mod / name) << "x";
+  }
+  for (const char* dir : {"dir1", "dir2", "dir3", "dir4"}) {
+    std::filesystem::create_directories(mod / dir);
+    std::ofstream(mod / dir / "in.txt") << "x";
+  }
+
+  AddMod(mod);
+  SetUpOverwrite(true);
+  const int result = Run();
+  std::filesystem::remove_all(mod);
+  ASSERT_EQ(0, result);
+}
+
 namespace
 {
 void touch(const std::filesystem::path& p, const char* content = "x")

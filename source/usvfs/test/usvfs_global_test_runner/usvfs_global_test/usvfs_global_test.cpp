@@ -690,6 +690,34 @@ TEST(ApiSurfaceTest, OpenDispositions)
   EXPECT_TRUE(open(L"\\\\.\\NUL", GENERIC_READ, OPEN_EXISTING));
 }
 
+// the files come from another drive than the one where the moves land
+TEST(CrossDriveTest, Moves)
+{
+  const auto data = parameters.data();
+
+  EXPECT_TRUE(MoveFileW((data / "x.txt").c_str(), (data / "x2.txt").c_str()));
+  EXPECT_TRUE(exists(data / "x2.txt"));
+  EXPECT_FALSE(exists(data / "x.txt"));
+  EXPECT_TRUE(MoveFileExW((data / "y.txt").c_str(), (data / "y2.txt").c_str(),
+                          MOVEFILE_REPLACE_EXISTING));
+  EXPECT_TRUE(MoveFileWithProgressW((data / "z.txt").c_str(), (data / "z2.txt").c_str(),
+                                    nullptr, nullptr, MOVEFILE_REPLACE_EXISTING));
+  EXPECT_TRUE(exists(data / "y2.txt"));
+  EXPECT_TRUE(exists(data / "z2.txt"));
+
+  // folders go through the shell
+  EXPECT_TRUE(MoveFileW((data / "dir1").c_str(), (data / "dir1b").c_str()));
+  EXPECT_TRUE(exists(data / "dir1b" / "in.txt"));
+  EXPECT_TRUE(MoveFileExW((data / "dir2").c_str(), (data / "dir2b").c_str(), 0));
+  EXPECT_TRUE(MoveFileWithProgressW((data / "dir3").c_str(), (data / "dir3b").c_str(),
+                                    nullptr, nullptr, 0));
+  EXPECT_TRUE(exists(data / "dir2b" / "in.txt"));
+  EXPECT_TRUE(exists(data / "dir3b" / "in.txt"));
+  // onto a folder that exists, and a folder that is not there
+  MoveFileW((data / "dir4").c_str(), (data / "dir1b").c_str());
+  EXPECT_FALSE(MoveFileW((data / "no-such-dir").c_str(), (data / "elsewhere").c_str()));
+}
+
 TEST(ApiSurfaceTest, LoadLibrary)
 {
   EXPECT_NE(nullptr, LoadLibraryExA("version.dll", nullptr, 0));

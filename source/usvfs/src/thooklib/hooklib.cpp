@@ -502,7 +502,7 @@ EPreamble DeterminePreamble(LPBYTE address)
     ud_disassemble(disasm());
     if (ud_insn_mnemonic(disasm()) == UD_Ijmp) {
       const ud_operand* op = ud_insn_opr(disasm(), 0);
-      if (op->base == UD_R_RIP) {
+      if (op->type == UD_OP_MEM && op->base == UD_R_RIP) {  // a direct jump has no base, but may keep the one of an earlier instruction
         return PRE_RIPINDIRECT;
       } else {
         return PRE_PATCHUSED;
@@ -670,8 +670,10 @@ void HookLib::RemoveHook(HOOKHANDLE handle)
                           PAGE_EXECUTE_WRITECOPY, &oldProtect)) {
         throw shared::windows_error("failed to gain write access to remove hook");
       }
-      *reinterpret_cast<uintptr_t*>(res) =
-          reinterpret_cast<uintptr_t>(info.originalFunction);
+      // the jump goes back to where it went before the hook (the detour of this kind
+      // of hook is that target); it used to point at the hooked function itself, which
+      // jumps to this variable again, forever
+      *reinterpret_cast<uintptr_t*>(res) = reinterpret_cast<uintptr_t>(info.detour);
       VirtualProtect(reinterpret_cast<LPVOID>(res), JUMP_SIZE, oldProtect, &oldProtect);
     } else {
       spdlog::get("usvfs")->critical("can't remove hook, unknown hook type!");

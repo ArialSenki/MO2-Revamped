@@ -225,6 +225,260 @@ TEST_F(HookingTest, Threading)
   RemoveHook(hook);
 }
 
+// ---- hooks on code made for the purpose: every start of a function that hooklib
+// knows (a short jump to a long jump, the same through a rip-relative variable, a long
+// jump, plain code with and without room before it) and the ones it refuses
+
+namespace
+{
+typedef int (*SynthFn)();
+
+int synthReplacement()
+{
+  return 42;
+}
+
+bool synthStubCalled = false;
+void __cdecl synthStub(LPVOID)
+{
+  synthStubCalled = true;
+}
+
+// a page of int3 with the function under test at 0x100, the code it ends up in
+// (mov eax, 1; ret) at 0x800 and a pointer variable at 0x400
+struct SynthCode
+{
+  // a copy-on-write view of a section, like the code of a DLL: hooklib asks for
+  // PAGE_EXECUTE_WRITECOPY, which private memory doesn't allow
+  HANDLE section = nullptr;
+  LPBYTE page    = nullptr;
+
+  SynthCode()
+  {
+    section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_EXECUTE_READWRITE,
+                                 0, 0x1000, nullptr);
+    if (section) {
+      // close to the system DLLs, where the trampolines of the other tests are: a
+      // jump written into the code reaches 2 GB at most
+      const auto nearBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"kernelbase.dll"));
+      for (uintptr_t offset = 0x2000000; !page && offset < 0x40000000; offset += 0x10000) {
+        page = static_cast<LPBYTE>(
+            MapViewOfFileEx(section, FILE_MAP_COPY | FILE_MAP_EXECUTE, 0, 0, 0x1000,
+                            reinterpret_cast<LPVOID>(nearBase + offset)));
+      }
+    }
+    if (!page) {
+      throw std::runtime_error("no memory for the test code");
+    }
+    memset(page, 0xCC, 0x1000);
+    const BYTE target[] = {0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3};
+    memcpy(impl(), target, sizeof(target));
+  }
+
+  ~SynthCode()
+  {
+    UnmapViewOfFile(page);
+    CloseHandle(section);
+  }
+
+  // read and execute only from here on: what hooklib puts the code back to
+  void seal() const
+  {
+    DWORD old = 0;
+    VirtualProtect(page, 0x1000, PAGE_EXECUTE_READ, &old);
+  }
+
+  SynthCode(const SynthCode&)            = delete;
+  SynthCode& operator=(const SynthCode&) = delete;
+
+  LPBYTE fn() const { return page + 0x100; }
+  LPBYTE impl() const { return page + 0x800; }
+  LPBYTE variable() const { return page + 0x400; }
+  int call() const { return reinterpret_cast<SynthFn>(fn())(); }
+
+  void put(size_t offset, std::initializer_list<BYTE> bytes) const
+  {
+    memcpy(fn() + offset, bytes.begin(), bytes.size());
+  }
+
+  // E9 rel32 to `to` at fn() + offset
+  void longJump(size_t offset, LPBYTE to) const
+  {
+    LPBYTE at         = fn() + offset;
+    const int32_t rel = static_cast<int32_t>(to - (at + 5));
+    *at               = 0xE9;
+    memcpy(at + 1, &rel, sizeof(rel));
+  }
+};
+
+// EB 0E: a short jump to the long jump at fn() + 16
+void shortJumpToLong(const SynthCode& c)
+{
+  c.put(0, {0xEB, 0x0E});
+}
+}  // namespace
+
+
+TEST(SyntheticHookTest, ChainedPatch)
+{
+  for (bool stub : {false, true}) {
+    SynthCode c;
+    shortJumpToLong(c);
+    c.longJump(16, c.impl());
+    c.seal();
+    ASSERT_EQ(1, c.call());
+
+    synthStubCalled = false;
+    HookError err   = ERR_NONE;
+    HOOKHANDLE h    = stub ? InstallStub(c.fn(), synthStub, &err)
+                           : InstallHook(c.fn(), synthReplacement, &err);
+    ASSERT_NE(INVALID_HOOK, h) << GetErrorString(err);
+    EXPECT_STREQ("chained patch", GetHookType(h));
+    EXPECT_NE(nullptr, GetDetour(h));
+    EXPECT_EQ(stub ? 1 : 42, c.call());
+    EXPECT_EQ(stub, synthStubCalled);
+    RemoveHook(h);
+    EXPECT_EQ(1, c.call());
+  }
+}
+
+TEST(SyntheticHookTest, RipIndirection)
+{
+  for (bool stub : {false, true}) {
+    SynthCode c;
+    shortJumpToLong(c);
+    // FF 25 rel32: jmp [rip + rel32], the variable holds the address to go to
+    c.put(16, {0xFF, 0x25, 0, 0, 0, 0});
+    const int32_t rel = static_cast<int32_t>(c.variable() - (c.fn() + 16 + 6));
+    memcpy(c.fn() + 18, &rel, sizeof(rel));
+    const uintptr_t target = reinterpret_cast<uintptr_t>(c.impl());
+    memcpy(c.variable(), &target, sizeof(target));
+    c.seal();
+    ASSERT_EQ(1, c.call());
+
+    synthStubCalled = false;
+    HookError err   = ERR_NONE;
+    HOOKHANDLE h    = stub ? InstallStub(c.fn(), synthStub, &err)
+                           : InstallHook(c.fn(), synthReplacement, &err);
+    ASSERT_NE(INVALID_HOOK, h) << GetErrorString(err);
+    EXPECT_STREQ("rip indirection modified", GetHookType(h));
+    EXPECT_EQ(stub ? 1 : 42, c.call());
+    EXPECT_EQ(stub, synthStubCalled);
+    RemoveHook(h);
+    EXPECT_EQ(1, c.call());
+  }
+}
+
+TEST(SyntheticHookTest, ForeignHook)
+{
+  for (bool stub : {false, true}) {
+    SynthCode c;
+    c.longJump(0, c.impl());  // a hook somebody else made
+    c.seal();
+    ASSERT_EQ(1, c.call());
+
+    synthStubCalled = false;
+    HookError err   = ERR_NONE;
+    HOOKHANDLE h    = stub ? InstallStub(c.fn(), synthStub, &err)
+                           : InstallHook(c.fn(), synthReplacement, &err);
+    ASSERT_NE(INVALID_HOOK, h) << GetErrorString(err);
+    EXPECT_STREQ("chained patch", GetHookType(h));
+    EXPECT_EQ(stub ? 1 : 42, c.call());
+    EXPECT_EQ(stub, synthStubCalled);
+    RemoveHook(h);
+    EXPECT_EQ(1, c.call());
+  }
+}
+
+TEST(SyntheticHookTest, PlainCode)
+{
+  // sub rsp, 40; xor eax, eax; add rsp, 40; ret
+  const std::initializer_list<BYTE> body = {0x48, 0x83, 0xEC, 0x28, 0x31, 0xC0,
+                                            0x48, 0x83, 0xC4, 0x28, 0xC3};
+  for (bool room : {false, true}) {
+    for (bool stub : {false, true}) {
+      SynthCode c;
+      c.put(0, body);
+      if (room) {
+        // room for a jump in front of the function: it is hooked in two parts
+        memset(c.fn() - 8, 0x90, 8);
+      }
+      c.seal();
+      ASSERT_EQ(0, c.call());
+
+      synthStubCalled = false;
+      HookError err   = ERR_NONE;
+      HOOKHANDLE h    = stub ? InstallStub(c.fn(), synthStub, &err)
+                             : InstallHook(c.fn(), synthReplacement, &err);
+      ASSERT_NE(INVALID_HOOK, h) << GetErrorString(err);
+      EXPECT_STREQ(room ? "64-bit hot patch" : "overwrite", GetHookType(h));
+      EXPECT_EQ(stub ? 0 : 42, c.call());
+      EXPECT_EQ(stub, synthStubCalled);
+      RemoveHook(h);
+      EXPECT_EQ(0, c.call());
+    }
+  }
+}
+
+TEST(SyntheticHookTest, Refused)
+{
+  HookError err = ERR_NONE;
+
+  // starts on a jump that does not lead to another jump
+  {
+    SynthCode c;
+    c.put(0, {0xEB, 0x02, 0x90, 0x90, 0x90, 0x90});
+    EXPECT_EQ(INVALID_HOOK, InstallHook(c.fn(), synthReplacement, &err));
+    EXPECT_EQ(ERR_JUMP, err);
+    EXPECT_STREQ("Function starts on a jump", GetErrorString(err));
+  }
+  // ends before there is room for a jump
+  {
+    SynthCode c;
+    c.put(0, {0x31, 0xC0, 0xC3});
+    EXPECT_EQ(INVALID_HOOK, InstallHook(c.fn(), synthReplacement, &err));
+    EXPECT_EQ(ERR_FUNCEND, err);
+    EXPECT_STREQ("Function too short", GetErrorString(err));
+  }
+  // an instruction that can't be moved
+  {
+    SynthCode c;
+    c.put(0, {0x48, 0x8B, 0x05, 0x10, 0x00, 0x00, 0x00, 0xC3});
+    EXPECT_EQ(INVALID_HOOK, InstallHook(c.fn(), synthReplacement, &err));
+    EXPECT_EQ(ERR_RIP, err);
+    EXPECT_STREQ("RIP-relative addressing can't be relocated.", GetErrorString(err));
+  }
+  // an indirect call through rsp can't be moved either
+  {
+    SynthCode c;
+    c.put(0, {0xFF, 0x14, 0x24, 0x90, 0x90, 0x90});
+    EXPECT_EQ(INVALID_HOOK, InstallHook(c.fn(), synthReplacement, &err));
+    EXPECT_EQ(ERR_RIP, err);
+  }
+  // a short jump that is neither a hot patch nor leads to a long jump
+  {
+    SynthCode c;
+    c.put(0, {0xEB, 0x0E});
+    c.put(16, {0x90, 0x90, 0x90, 0x90, 0x90, 0x90});
+    EXPECT_EQ(INVALID_HOOK, InstallHook(c.fn(), synthReplacement, &err));
+  }
+  // nothing to hook
+  EXPECT_EQ(INVALID_HOOK, InstallHook(nullptr, synthReplacement, &err));
+  EXPECT_EQ(ERR_INVALIDPARAMETERS, err);
+  EXPECT_STREQ("Invalid parameters", GetErrorString(err));
+  EXPECT_EQ(INVALID_HOOK, InstallStub(nullptr, synthStub, &err));
+  EXPECT_EQ(ERR_INVALIDPARAMETERS, err);
+  EXPECT_EQ(INVALID_HOOK, InstallHook(static_cast<LPVOID>(nullptr), synthReplacement));
+  EXPECT_STREQ("No Error", GetErrorString(ERR_NONE));
+  EXPECT_STREQ("Relative Jump can't be relocated.", GetErrorString(ERR_RELJUMP));
+  EXPECT_STREQ("Unkown error code", GetErrorString(static_cast<HookError>(99)));
+
+  // handles that don't exist
+  EXPECT_STREQ("invalid handle", GetHookType(0x7fffff00));
+  EXPECT_EQ(nullptr, GetDetour(0x7fffff00));
+  RemoveHook(0x7fffff00);
+}
+
 int main(int argc, char** argv)
 {
   auto logger = spdlog::stdout_logger_mt("usvfs");

@@ -92,7 +92,7 @@ uint64_t UDis86Wrapper::jumpTarget()
 
   res += jumpOffset();
 
-  if (ud_insn_opr(&m_Obj, 0)->base == UD_R_RIP) {
+  if (ud_insn_opr(&m_Obj, 0)->type == UD_OP_MEM && ud_insn_opr(&m_Obj, 0)->base == UD_R_RIP) {
     res = *reinterpret_cast<uintptr_t*>(res);
   }
 
