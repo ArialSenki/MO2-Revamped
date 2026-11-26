@@ -41,6 +41,7 @@ $tests = [ordered]@{
   'json'        = ''
   'logic'       = ''
   'files'       = ''
+  'gui'         = ''
   'lines'       = '/fsanitize=address'
 }
 if ($Only) { $names = @($Only | ForEach-Object { $_ -split ',' }) } else { $names = @($tests.Keys) }

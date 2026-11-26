@@ -16,6 +16,7 @@ TaskProgressManager& TaskProgressManager::instance()
 
 void TaskProgressManager::forgetMe(quint32 id)
 {
+  QMutexLocker lock(&m_Mutex);
   if (m_Taskbar == nullptr) {
     return;
   }
@@ -33,7 +34,8 @@ void TaskProgressManager::updateProgress(quint32 id, qint64 value, qint64 max)
     return;
   }
 
-  if (value == max) {
+  // a task of no size has nothing to divide by: it is done
+  if (value >= max || max <= 0) {
     auto iter = m_Percentages.find(id);
     if (iter != m_Percentages.end()) {
       m_Percentages.erase(iter);
@@ -80,11 +82,13 @@ void TaskProgressManager::showProgress()
 
 bool TaskProgressManager::tryCreateTaskbar()
 {
-  // try to find our main window
-  for (QWidget* widget : QApplication::topLevelWidgets()) {
-    QMainWindow* mainWin = qobject_cast<QMainWindow*>(widget);
-    if (mainWin != nullptr) {
-      m_WinId = reinterpret_cast<HWND>(mainWin->winId());
+  // try to find our main window (widgets need a QApplication)
+  if (qobject_cast<QApplication*>(QCoreApplication::instance()) != nullptr) {
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+      QMainWindow* mainWin = qobject_cast<QMainWindow*>(widget);
+      if (mainWin != nullptr) {
+        m_WinId = reinterpret_cast<HWND>(mainWin->winId());
+      }
     }
   }
 
