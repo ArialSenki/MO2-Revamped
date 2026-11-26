@@ -266,6 +266,8 @@ if ($suites -contains 'organizer') {
        Args = @('--out', (Join-Path $runs 'settingsutilities_test.log')); Desk = $true },
     @{ Name = 'installdecisions_test'; Logic = $true; Src = @('installationdecisions.cpp'); Libs = $logicLibs;
        Args = @('--out', (Join-Path $runs 'installdecisions_test.log')); Desk = $true },
+    @{ Name = 'downloadlogic_test'; Logic = $true; Src = @('downloadlogic.cpp', 'bbcode.cpp', 'serverinfo.cpp'); Libs = $logicLibs;
+       Args = @('--out', (Join-Path $runs 'downloadlogic_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )

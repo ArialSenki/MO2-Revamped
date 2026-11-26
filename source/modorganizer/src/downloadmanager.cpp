@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "downloadmanager.h"
+#include "downloadlogic.h"
 #include "downloadrules.h"
 #include "downloadurl.h"
 
@@ -82,6 +83,23 @@ static bool isLinkRefused(int status)
   return DownloadRules::isLinkRefused(status);
 }
 
+// the games the plugins of OrganizerCore know, for DownloadLogic's matches
+static DownloadLogic::GameLookup gameLookup(OrganizerCore* core)
+{
+  return [core](const QString& game) -> std::optional<DownloadLogic::GameNames> {
+    MOBase::IPluginGame* gamePlugin = core->getGame(game);
+    if (gamePlugin == nullptr) {
+      return std::nullopt;
+    }
+    return DownloadLogic::GameNames{gamePlugin->gameShortName(), gamePlugin->gameNexusName(),
+                                    gamePlugin->displayGameName()};
+  };
+}
+
+static_assert(DownloadLogic::FileRemoved == NexusInterface::REMOVED &&
+                  DownloadLogic::FileArchived == NexusInterface::ARCHIVED,
+              "DownloadLogic's file categories are Nexus' REMOVED and ARCHIVED");
+
 unsigned int DownloadManager::DownloadInfo::s_NextDownloadID = 1U;
 int DownloadManager::m_DirWatcherDisabler                    = 0;
 
@@ -116,38 +134,7 @@ DownloadManager::DownloadInfo* DownloadManager::DownloadInfo::createBlank()
 DownloadManager::DownloadInfo::MetaData
 DownloadManager::DownloadInfo::readMeta(const QString& filePath)
 {
-  MetaData m;
-  {
-    QSettings metaFile(filePath + ".meta", QSettings::IniFormat);
-    m.removed       = metaFile.value("removed", false).toBool();
-    m.paused        = metaFile.value("paused", false).toBool();
-    m.uninstalled   = metaFile.value("uninstalled", false).toBool();
-    m.installed     = metaFile.value("installed", false).toBool();
-    m.url           = metaFile.value("url", "").toString();
-    m.gameName      = metaFile.value("gameName", "").toString();
-    m.modID         = metaFile.value("modID", 0).toInt();
-    m.fileID        = metaFile.value("fileID", 0).toInt();
-    m.name          = metaFile.value("name", "").toString();
-    m.modName       = metaFile.value("modName", "").toString();
-    m.description   = metaFile.value("description").toString();
-    m.version       = metaFile.value("version", "0").toString();
-    m.newestVersion = metaFile.value("newestVersion", "0").toString();
-    m.category      = metaFile.value("category", 0).toInt();
-    m.fileCategory  = metaFile.value("fileCategory", 0).toInt();
-    m.repository    = metaFile.value("repository", "Nexus").toString();
-    m.userData      = metaFile.value("userData").toMap();
-    m.sourceList    = metaFile.value("sourceList").toString().trimmed();
-  }
-
-  // the date the list shows and sorts by, as getFileTime() finds it: one look
-  // at each file here instead of one per file at the first sort
-  const QFileInfo fileInfo(filePath);
-  m.created = fileInfo.birthTime();
-  if (!m.created.isValid())
-    m.created = fileInfo.metadataChangeTime();
-  if (!m.created.isValid())
-    m.created = fileInfo.lastModified();
-  return m;
+  return DownloadLogic::readMeta(filePath);
 }
 
 DownloadManager::DownloadInfo*
@@ -185,20 +172,7 @@ DownloadManager::DownloadInfo::createFromMeta(const QString& filePath, bool show
       fileName, meta->paused, meta->uninstalled, meta->installed);
   info->m_FileName       = kind.name;
   info->m_NameIsFallback = kind.nameIsFallback;
-  switch (kind.kind) {
-  case DownloadRules::Kind::Paused:
-    info->m_State = STATE_PAUSED;
-    break;
-  case DownloadRules::Kind::Uninstalled:
-    info->m_State = STATE_UNINSTALLED;
-    break;
-  case DownloadRules::Kind::Installed:
-    info->m_State = STATE_INSTALLED;
-    break;
-  case DownloadRules::Kind::Ready:
-    info->m_State = STATE_READY;
-    break;
-  }
+  info->m_State          = DownloadLogic::stateForKind(kind.kind);
 
   info->m_DownloadID = s_NextDownloadID++;
   info->m_Output.setFileName(filePath);
@@ -268,9 +242,7 @@ void DownloadManager::DownloadInfo::setName(QString newName, bool renameFile)
   m_FileName = QFileInfo(newName).fileName();
   // MO2 Revamped: every state before the download is complete (pausing, as
   // during the "Download again?" question, too): the file is still .unfinished
-  if (m_State < DownloadManager::STATE_FETCHINGMODINFO) {
-    newName.append(UNFINISHED);
-  }
+  newName = DownloadLogic::renameTarget(newName, m_State);
   if (renameFile) {
     if ((newName != m_Output.fileName()) && !m_Output.rename(newName)) {
       reportError(tr("failed to rename \"%1\" to \"%2\"")
@@ -282,10 +254,7 @@ void DownloadManager::DownloadInfo::setName(QString newName, bool renameFile)
       return;
     }
 
-    QFile metaFile(oldMetaPath);
-    if (!oldMetaPath.isEmpty() && metaFile.exists() &&
-        oldMetaPath.compare(newName + ".meta", Qt::CaseInsensitive) != 0)
-      metaFile.rename(newName.mid(0).append(".meta"));
+    DownloadLogic::renameMetaFile(oldMetaPath, newName);
   }
   if (!m_Output.isOpen()) {
     // can't set file name if it's open
@@ -376,10 +345,7 @@ void DownloadManager::pauseAll()
     QCoreApplication::processEvents();
     done = true;
     foreach (DownloadInfo* info, m_ActiveDownloads) {
-      if ((info->m_State < STATE_CANCELED) ||
-          (info->m_State == STATE_FETCHINGFILEINFO) ||
-          (info->m_State == STATE_FETCHINGMODINFO) ||
-          (info->m_State == STATE_FETCHINGMODINFO_MD5)) {
+      if (DownloadLogic::isFetching(info->m_State)) {
         done = false;
         break;
       }
@@ -439,25 +405,12 @@ void DownloadManager::refreshList()
 
     const QStringList supportedExtensions =
         m_OrganizerCore->installationManager()->getSupportedExtensions();
-    std::vector<std::wstring> nameFilters;
-    for (const auto& extension : supportedExtensions) {
-      nameFilters.push_back(L"." + extension.toLower().toStdWString());
-    }
-
-    nameFilters.push_back(QString(UNFINISHED).toLower().toStdWString());
-
-    QDir dir(QDir::fromNativeSeparators(m_OutputDirectory));
+    std::vector<std::wstring> nameFilters = DownloadLogic::nameFilters(supportedExtensions);
 
     // find orphaned meta files and delete them (sounds cruel but it's better for
     // everyone)
-    QStringList orphans;
-    QStringList metaFiles = dir.entryList(QStringList() << "*.meta");
-    foreach (const QString& metaFile, metaFiles) {
-      QString baseFile = metaFile.left(metaFile.length() - 5);
-      if (!QFile::exists(dir.absoluteFilePath(baseFile))) {
-        orphans.append(dir.absoluteFilePath(metaFile));
-      }
-    }
+    const QStringList orphans =
+        DownloadLogic::orphanedMetaFiles(QDir::fromNativeSeparators(m_OutputDirectory));
     if (orphans.size() > 0) {
       // straight away, not to the Recycle Bin: a .meta without its archive is
       // of no use, and each cancelled download used to leave one there
@@ -557,13 +510,7 @@ void DownloadManager::refreshList()
     if (!m_ReadOnlySources.empty()) {
       // a paused download here (foo.7z.unfinished) is that archive too: the
       // source's foo.7z would be a second download of the same name
-      std::set<std::wstring> listed = cx.seen;
-      const std::wstring unfinished = QString(UNFINISHED).toLower().toStdWString();
-      for (const auto& name : cx.seen) {
-        if (name.size() > unfinished.size() && name.ends_with(unfinished)) {
-          listed.insert(name.substr(0, name.size() - unfinished.size()));
-        }
-      }
+      std::set<std::wstring> listed = DownloadLogic::namesWithoutUnfinished(cx.seen);
       addReadOnlySources(listed, nameFilters);
     }
 
@@ -609,10 +556,6 @@ void DownloadManager::addReadOnlySources(std::set<std::wstring>& seen,
 
   const QString gameName =
       m_ManagedGame != nullptr ? m_ManagedGame->gameShortName() : QString();
-  // Nexus' file names: <name>-<mod id>-<version>-<upload time>
-  static const QRegularExpression nexusName(
-      QStringLiteral("^(.+?)-(\\d+)-(.+)-(\\d{9,11})$"));
-
   struct Found
   {
     QString path;
@@ -692,24 +635,19 @@ void DownloadManager::addReadOnlySources(std::set<std::wstring>& seen,
       info->m_Tries          = 0;
       info->m_TaskProgressId = TaskProgressManager::instance().getId();
 
-      ULARGE_INTEGER t;
-      t.LowPart       = file.time.dwLowDateTime;
-      t.HighPart      = file.time.dwHighDateTime;
-      info->m_Created = QDateTime::fromMSecsSinceEpoch(
-          static_cast<qint64>(t.QuadPart / 10000) - 11644473600000LL);
+      info->m_Created = DownloadLogic::fromFileTime(file.time);
 
       const QString base     = QFileInfo(fileName).completeBaseName();
-      const auto match       = nexusName.match(base);
-      const int modID        = match.hasMatch() ? match.captured(2).toInt() : 0;
+      const auto match       = DownloadLogic::parseNexusName(base);
+      const int modID        = match.modID;
       info->m_FileInfo       = new ModRepositoryFileInfo(gameName, modID, 0);
-      info->m_FileInfo->name = match.hasMatch() ? match.captured(1) : base;
+      info->m_FileInfo->name = match.name;
       info->m_FileInfo->modName =
           isInstalled ? installed.value() : info->m_FileInfo->name;
       info->m_FileInfo->gameName = gameName;
       info->m_FileInfo->modID    = modID;
-      if (match.hasMatch()) {
-        info->m_FileInfo->version.parse(
-            match.captured(3).replace(QLatin1Char('-'), QLatin1Char('.')));
+      if (match.matched) {
+        info->m_FileInfo->version.parse(match.version);
       }
       info->m_FileInfo->repository = QStringLiteral("Nexus");
       info->m_SourceList           = group;
@@ -739,17 +677,8 @@ bool DownloadManager::addDownload(const QStringList& URLs, QString gameName, int
   // MO2 Revamped: UTF-8, as the link is; the local code page broke non-ASCII names
   QUrl preferredUrl = QUrl::fromEncoded(URLs.first().toUtf8());
   log::debug("selected download url: {}", withoutQuery(preferredUrl.toString()));
-  QHttp2Configuration h2Conf;
-  h2Conf.setSessionReceiveWindowSize(
-      16777215);  // 16 MiB, based on Chrome and Firefox values
-  h2Conf.setStreamReceiveWindowSize(16777215);
-  QNetworkRequest request(preferredUrl);
-  request.setHeader(QNetworkRequest::UserAgentHeader,
-                    m_NexusInterface->getAccessManager()->userAgent());
-  request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
-  request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                       QNetworkRequest::AlwaysNetwork);
-  request.setHttp2Configuration(h2Conf);
+  QNetworkRequest request = DownloadLogic::downloadRequest(
+      preferredUrl, m_NexusInterface->getAccessManager()->userAgent());
   return addDownload(m_NexusInterface->getAccessManager()->get(request), URLs, fileName,
                      gameName, modID, fileID, fileInfo);
 }
@@ -810,24 +739,16 @@ bool DownloadManager::addDownload(QNetworkReply* reply, const QStringList& URLs,
 
 void DownloadManager::removePending(QString gameName, int modID, int fileID)
 {
-  QString gameShortName = gameName;
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
-  for (auto game : games) {
-    MOBase::IPluginGame* gamePlugin = m_OrganizerCore->getGame(game);
-    if (gamePlugin != nullptr &&
-        gamePlugin->gameNexusName().compare(gameName, Qt::CaseInsensitive) == 0) {
-      gameShortName = gamePlugin->gameShortName();
-      break;
-    }
-  }
+  const QString gameShortName =
+      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_OrganizerCore), false)
+          .value_or(gameName);
   emit aboutToUpdate();
-  for (auto iter : m_PendingDownloads) {
-    if (gameShortName.compare(std::get<0>(iter), Qt::CaseInsensitive) == 0 &&
-        (std::get<1>(iter) == modID) && (std::get<2>(iter) == fileID)) {
-      m_PendingDownloads.removeAt(m_PendingDownloads.indexOf(iter));
-      break;
-    }
+  const int pendingAt =
+      DownloadLogic::findPending(m_PendingDownloads, gameShortName, modID, fileID);
+  if (pendingAt >= 0) {
+    m_PendingDownloads.removeAt(pendingAt);
   }
   emit update(-1);
 }
@@ -835,24 +756,12 @@ void DownloadManager::removePending(QString gameName, int modID, int fileID)
 bool DownloadManager::isPending(QString gameName, int modID, int fileID) const
 {
   // the game as removePending() finds it: the Nexus name or the short one
-  QString gameShortName = gameName;
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
-  for (auto game : games) {
-    MOBase::IPluginGame* gamePlugin = m_OrganizerCore->getGame(game);
-    if (gamePlugin != nullptr &&
-        gamePlugin->gameNexusName().compare(gameName, Qt::CaseInsensitive) == 0) {
-      gameShortName = gamePlugin->gameShortName();
-      break;
-    }
-  }
-  for (const auto& pending : m_PendingDownloads) {
-    if (gameShortName.compare(std::get<0>(pending), Qt::CaseInsensitive) == 0 &&
-        (std::get<1>(pending) == modID) && (std::get<2>(pending) == fileID)) {
-      return true;
-    }
-  }
-  return false;
+  const QString gameShortName =
+      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_OrganizerCore), false)
+          .value_or(gameName);
+  return DownloadLogic::findPending(m_PendingDownloads, gameShortName, modID, fileID) >= 0;
 }
 
 void DownloadManager::removePendingDownload(const std::tuple<QString, int, int>& pending)
@@ -1048,43 +957,25 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
   NXMUrl nxmInfo(url);
 
   QStringList validGames;
-  MOBase::IPluginGame* foundGame = nullptr;
   validGames.append(m_ManagedGame->gameShortName());
   validGames.append(m_ManagedGame->validShortNames());
-  for (auto game : validGames) {
-    MOBase::IPluginGame* gamePlugin = m_OrganizerCore->getGame(game);
-
-    // some game plugins give names in validShortNames() that may refer to other
-    // plugins, like ttw returning "FalloutNV" and "Fallout3"; if these plugins
-    // are not loaded, getGame() might return null
-    if (!gamePlugin) {
-      // log an error, it's most probably not normal
-      log::error("no plugin for game '{}', an antivirus might have deleted it", game);
-      continue;
-    }
-
-    if (nxmInfo.game().compare(gamePlugin->gameShortName(), Qt::CaseInsensitive) == 0 ||
-        nxmInfo.game().compare(gamePlugin->gameNexusName(), Qt::CaseInsensitive) == 0) {
-      foundGame = gamePlugin;
-      break;
-    }
-  }
+  const std::optional<QString> foundGame =
+      DownloadLogic::matchLinkGame(nxmInfo.game(), validGames, gameLookup(m_OrganizerCore));
   log::debug("add nxm download: {}", withoutQuery(url));
-  if (foundGame == nullptr) {
+  if (!foundGame) {
     log::debug("download requested for wrong game (game: {}, url: {})",
                m_ManagedGame->gameShortName(), nxmInfo.game());
     // MO2 Revamped: the games by the names people know them by; the link's
     // game from its plugin when there is one
-    QString linkGame = nxmInfo.game();
+    std::vector<DownloadLogic::GameNames> plugins;
     for (MOBase::IPluginGame* game :
          m_OrganizerCore->pluginContainer().plugins<MOBase::IPluginGame>()) {
-      if (game != nullptr &&
-          (nxmInfo.game().compare(game->gameShortName(), Qt::CaseInsensitive) == 0 ||
-           nxmInfo.game().compare(game->gameNexusName(), Qt::CaseInsensitive) == 0)) {
-        linkGame = game->displayGameName();
-        break;
+      if (game != nullptr) {
+        plugins.push_back(
+            {game->gameShortName(), game->gameNexusName(), game->displayGameName()});
       }
     }
+    const QString linkGame = DownloadLogic::linkGameDisplayName(nxmInfo.game(), plugins);
     QMessageBox::information(
         m_ParentWidget, tr("Wrong game"),
         tr("This link is for a %1 mod, but this instance manages %2. Open it from an "
@@ -1095,24 +986,16 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
     return;
   }
 
-  for (auto tuple : m_PendingDownloads) {
-    // MO2 Revamped: the game counts too (a comma operator dropped it)
-    if (std::get<0>(tuple).compare(foundGame->gameShortName(), Qt::CaseInsensitive) ==
-            0 &&
-        std::get<1>(tuple) == nxmInfo.modId() &&
-        std::get<2>(tuple) == nxmInfo.fileId()) {
-      const auto infoStr =
-          tr("There is already a download queued for this file.\n\nMod %1\nFile %2")
-              .arg(nxmInfo.modId())
-              .arg(nxmInfo.fileId());
+  // MO2 Revamped: the game counts too (a comma operator dropped it)
+  if (DownloadLogic::findPending(m_PendingDownloads, *foundGame, nxmInfo.modId(),
+                                 nxmInfo.fileId()) >= 0) {
+    const auto infoStr = DownloadLogic::alreadyQueuedText(nxmInfo.modId(), nxmInfo.fileId());
 
-      log::debug("download requested is already queued (mod: {}, file: {})",
-                 nxmInfo.modId(), nxmInfo.fileId());
+    log::debug("download requested is already queued (mod: {}, file: {})", nxmInfo.modId(),
+               nxmInfo.fileId());
 
-      QMessageBox::information(m_ParentWidget, tr("Already queued"), infoStr,
-                               QMessageBox::Ok);
-      return;
-    }
+    QMessageBox::information(m_ParentWidget, tr("Already queued"), infoStr, QMessageBox::Ok);
+    return;
   }
 
   for (DownloadInfo* download : m_ActiveDownloads) {
@@ -1121,45 +1004,11 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
       // MO2 Revamped: a paused one goes on: the new link's download urls resume
       // it (see nxmDownloadURLsAvailable()), as its old ones may have expired
       if (download->m_State == STATE_DOWNLOADING || download->m_State == STATE_STARTED) {
-        QString debugStr(
-            "download requested is already started (mod %1: %2, file %3: %4)");
-        QString infoStr(tr("There is already a download started for this file.\n\nMod "
-                           "%1:\t%2\nFile %3:\t%4"));
+        const auto texts =
+            DownloadLogic::alreadyStartedTexts(*download->m_FileInfo, download->m_FileName);
 
-        // %1
-        debugStr = debugStr.arg(download->m_FileInfo->modID);
-        infoStr  = infoStr.arg(download->m_FileInfo->modID);
-
-        // %2
-        if (!download->m_FileInfo->name.isEmpty()) {
-          debugStr = debugStr.arg(download->m_FileInfo->name);
-          infoStr  = infoStr.arg(download->m_FileInfo->name);
-        } else if (!download->m_FileInfo->modName.isEmpty()) {
-          debugStr = debugStr.arg(download->m_FileInfo->modName);
-          infoStr  = infoStr.arg(download->m_FileInfo->modName);
-        } else {
-          debugStr = debugStr.arg(QStringLiteral("<blank>"));
-          infoStr  = infoStr.arg(tr("unknown"));
-        }
-
-        // %3
-        debugStr = debugStr.arg(download->m_FileInfo->fileID);
-        infoStr  = infoStr.arg(download->m_FileInfo->fileID);
-
-        // %4
-        if (!download->m_FileInfo->fileName.isEmpty()) {
-          debugStr = debugStr.arg(download->m_FileInfo->fileName);
-          infoStr  = infoStr.arg(download->m_FileInfo->fileName);
-        } else if (!download->m_FileName.isEmpty()) {
-          debugStr = debugStr.arg(download->m_FileName);
-          infoStr  = infoStr.arg(download->m_FileName);
-        } else {
-          debugStr = debugStr.arg(QStringLiteral("<blank>"));
-          infoStr  = infoStr.arg(tr("unknown"));
-        }
-
-        log::debug("{}", debugStr);
-        QMessageBox::information(m_ParentWidget, tr("Already started"), infoStr,
+        log::debug("{}", texts.first);
+        QMessageBox::information(m_ParentWidget, tr("Already started"), texts.second,
                                  QMessageBox::Ok);
         return;
       }
@@ -1169,7 +1018,7 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
   emit aboutToUpdate();
 
   m_PendingDownloads.append(
-      std::make_tuple(foundGame->gameShortName(), nxmInfo.modId(), nxmInfo.fileId()));
+      std::make_tuple(*foundGame, nxmInfo.modId(), nxmInfo.fileId()));
 
   emit update(-1);
   emit downloadAdded();
@@ -1189,7 +1038,7 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
 
   QObject* test = info;
   m_RequestIDs.insert(m_NexusInterface->requestFileInfo(
-      foundGame->gameShortName(), nxmInfo.modId(), nxmInfo.fileId(), this,
+      *foundGame, nxmInfo.modId(), nxmInfo.fileId(), this,
       QVariant::fromValue(test), ""));
 }
 
@@ -1203,23 +1052,22 @@ bool DownloadManager::removeFile(int index, bool deleteFile)
   }
 
   DownloadInfo* download = m_ActiveDownloads.at(index);
-  if (download->m_ReadOnly) {
+  const auto verdict = DownloadLogic::removeVerdict(download->m_ReadOnly, download->m_State);
+  if (verdict == DownloadLogic::RemoveVerdict::ReadOnly) {
     // MO2 Revamped: a read-only source's archive is neither hidden nor deleted
     log::debug("not removing '{}': it belongs to a read-only source",
                download->m_Output.fileName());
     return false;
   }
-  QString filePath       = m_OutputDirectory + "/" + download->m_FileName;
-  if ((download->m_State == STATE_STARTED) ||
-      (download->m_State == STATE_DOWNLOADING)) {
+  if (verdict == DownloadLogic::RemoveVerdict::Active) {
     // shouldn't have been possible
     log::error("tried to remove active download");
     return false;
   }
 
-  if ((download->m_State == STATE_PAUSED) || (download->m_State == STATE_ERROR)) {
-    filePath = download->m_Output.fileName();
-  }
+  QString filePath = DownloadLogic::removalPath(m_OutputDirectory, download->m_FileName,
+                                                download->m_State,
+                                                download->m_Output.fileName());
 
   if (deleteFile) {
     // Windows reports success when the user skips a file in use, so the file
@@ -1238,9 +1086,8 @@ bool DownloadManager::removeFile(int index, bool deleteFile)
     }
     emit downloadDeleted(download->m_FileName);
   } else {
-    QSettings metaSettings(filePath.append(".meta"), QSettings::IniFormat);
     if (!download->m_Hidden)
-      metaSettings.setValue("removed", true);
+      DownloadLogic::setMetaFlags(filePath.append(".meta"), {{"removed", true}});
   }
   m_DownloadRemoved(index);
   return true;
@@ -1306,8 +1153,7 @@ void DownloadManager::restoreDownload(int index)
 
       // avoid dirWatcher triggering refreshes
       startDisableDirWatcher();
-      QSettings metaSettings(filePath.append(".meta"), QSettings::IniFormat);
-      metaSettings.setValue("removed", false);
+      DownloadLogic::setMetaFlags(filePath.append(".meta"), {{"removed", false}});
 
       endDisableDirWatcher();
     }
@@ -1343,19 +1189,14 @@ void DownloadManager::removeDownload(int index, bool deleteFile)
     emit aboutToUpdate();
 
     if (index < 0) {
-      bool removeAll            = (index == -1);
-      DownloadState removeState = (index == -2 ? STATE_INSTALLED : STATE_UNINSTALLED);
-
       // chosen first and found again by pointer: Windows' delete can show a
       // dialog (a file in use) whose message loop runs Qt's events, and a
       // finished or failed download can leave the list meanwhile
-      std::vector<unsigned int> chosen;
+      std::vector<DownloadLogic::ListedDownload> listed;
       for (const DownloadInfo* info : m_ActiveDownloads) {
-        if ((removeAll && (info->m_State >= STATE_READY)) ||
-            (removeState == info->m_State)) {
-          chosen.push_back(info->m_DownloadID);
-        }
+        listed.push_back({info->m_DownloadID, info->m_State});
       }
+      const std::vector<unsigned int> chosen = DownloadLogic::chosenForRemoval(index, listed);
 
       for (const unsigned int id : chosen) {
         // one that couldn't be removed stays listed
@@ -1465,17 +1306,20 @@ void DownloadManager::pauseDownload(int index)
 
   DownloadInfo* info = m_ActiveDownloads.at(index);
 
-  if (info->m_State == STATE_DOWNLOADING) {
-    if ((info->m_Reply != nullptr) && (info->m_Reply->isRunning())) {
-      setState(info, STATE_PAUSING);
-      stopReplySoon(info);
-    } else {
-      setState(info, STATE_PAUSED);
-    }
-  } else if ((info->m_State == STATE_FETCHINGMODINFO) ||
-             (info->m_State == STATE_FETCHINGFILEINFO) ||
-             (info->m_State == STATE_FETCHINGMODINFO_MD5)) {
+  switch (DownloadLogic::pauseAction(
+      info->m_State, (info->m_Reply != nullptr) && (info->m_Reply->isRunning()))) {
+  case DownloadLogic::PauseAction::StartPausing:
+    setState(info, STATE_PAUSING);
+    stopReplySoon(info);
+    break;
+  case DownloadLogic::PauseAction::SetPaused:
+    setState(info, STATE_PAUSED);
+    break;
+  case DownloadLogic::PauseAction::SetReady:
     setState(info, STATE_READY);
+    break;
+  case DownloadLogic::PauseAction::None:
+    break;
   }
 }
 
@@ -1499,8 +1343,10 @@ void DownloadManager::resumeDownloadInt(int index)
   DownloadInfo* info = m_ActiveDownloads[index];
 
   // Check for finished download;
-  if (info->m_TotalSize <= info->m_Output.size() && info->m_Reply != nullptr &&
-      info->m_Reply->isFinished() && info->m_State != STATE_ERROR) {
+  if (DownloadLogic::alreadyComplete(info->m_TotalSize, info->m_Output.size(),
+                                     info->m_Reply != nullptr,
+                                     info->m_Reply != nullptr && info->m_Reply->isFinished(),
+                                     info->m_State)) {
     setState(info, STATE_DOWNLOADING);
     downloadFinished(index);
     return;
@@ -1515,8 +1361,10 @@ void DownloadManager::resumeDownloadInt(int index)
         }
       }
     }
-    if ((info->m_Urls.size() == 0) ||
-        ((info->m_Urls.size() == 1) && (info->m_Urls[0].size() == 0))) {
+    const auto plan =
+        DownloadLogic::planResume(info->m_Urls, info->m_CurrentUrl,
+                                  info->m_State == STATE_ERROR);
+    if (plan.kind == DownloadLogic::ResumeKind::NoUrls) {
       emit showMessage(
           tr("No known download urls. Sorry, this download can't be resumed."));
       // MO2 Revamped: a failed one stops here: paused, not "Retrying…" for good
@@ -1525,54 +1373,27 @@ void DownloadManager::resumeDownloadInt(int index)
       }
       return;
     }
-    if (info->m_State == STATE_ERROR) {
-      info->m_CurrentUrl = (info->m_CurrentUrl + 1) % info->m_Urls.count();
-    }
-    log::debug("request resume from url {}", withoutQuery(info->currentURL()));
+    info->m_CurrentUrl = plan.currentUrl;
     // MO2 Revamped: web addresses only, as a new download (see
     // startDownloadURLs()): the address comes back from the download's .meta
     // file, and a file://server one sent the password hash to that server
-    const auto isWeb = [](const QUrl& url) {
-      const QString scheme = url.scheme().toLower();
-      return (scheme == "http" || scheme == "https") && !url.host().isEmpty();
-    };
-    QUrl resumeUrl = QUrl::fromEncoded(info->currentURL().toUtf8());
-    // the download's next address when this one isn't a web address
-    for (int tries = 1; !isWeb(resumeUrl) && tries < info->m_Urls.count(); ++tries) {
-      info->m_CurrentUrl = (info->m_CurrentUrl + 1) % info->m_Urls.count();
-      resumeUrl          = QUrl::fromEncoded(info->currentURL().toUtf8());
-    }
-    if (!isWeb(resumeUrl)) {
+    if (plan.kind == DownloadLogic::ResumeKind::NotWeb) {
       log::warn("download not resumed, not a web address: '{}'",
-                resumeUrl.scheme().isEmpty() ? QString("?") : resumeUrl.scheme());
+                plan.url.scheme().isEmpty() ? QString("?") : plan.url.scheme());
       emit showMessage(tr("This download can't be resumed: its address isn't a web address."));
       setState(info, STATE_PAUSED);
       return;
     }
-    QNetworkRequest request(resumeUrl);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      m_NexusInterface->getAccessManager()->userAgent());
+    log::debug("request resume from url {}", withoutQuery(info->currentURL()));
     // MO2 Revamped: as a new download asks (see startDownloadURLs()): never from
     // the cache, and HTTP/2's larger windows
-    request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
-    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                         QNetworkRequest::AlwaysNetwork);
-    QHttp2Configuration h2Conf;
-    h2Conf.setSessionReceiveWindowSize(16777215);
-    h2Conf.setStreamReceiveWindowSize(16777215);
-    request.setHttp2Configuration(h2Conf);
-    // MO2 Revamped: an automatic retry goes over HTTP/1.1, a connection of its
-    // own: replies that end empty or short come from a shared HTTP/2 one
-    // that broke (many downloads from one server at once, as a collection)
-    if (info->m_State == STATE_ERROR) {
-      request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-    }
+    QNetworkRequest request = DownloadLogic::downloadRequest(
+        plan.url, m_NexusInterface->getAccessManager()->userAgent());
     // MO2 Revamped: an automatic retry after an error goes on from what is there
     // too; an error page never reaches the file (see acceptReplyData()), and a
     // server that ignores the range (200) or refuses it (416) starts it over
-    info->m_ResumePos      = info->m_Output.size();
-    QByteArray rangeHeader = "bytes=" + QByteArray::number(info->m_ResumePos) + "-";
-    request.setRawHeader("Range", rangeHeader);
+    info->m_ResumePos = info->m_Output.size();
+    DownloadLogic::addResumeHeaders(request, info->m_State == STATE_ERROR, info->m_ResumePos);
     info->m_DownloadLast     = 0;
     info->m_DownloadTimeLast = 0;
     info->m_DownloadAcc      = accumulator_set<qint64, stats<tag::rolling_mean>>(
@@ -1829,8 +1650,7 @@ void DownloadManager::openMetaFile(int index)
     shell::Open(metaPath);
     return;
   } else {
-    QSettings metaFile(metaPath, QSettings::IniFormat);
-    metaFile.setValue("removed", false);
+    DownloadLogic::setMetaFlags(metaPath, {{"removed", false}});
   }
 
   if (path.exists(metaPath)) {
@@ -1898,24 +1718,7 @@ QString DownloadManager::getFilePath(int index) const
 
 QString DownloadManager::getFileTypeString(int fileType)
 {
-  switch (fileType) {
-  case 1:
-    return tr("Main");
-  case 2:
-    return tr("Update");
-  case 3:
-    return tr("Optional");
-  case 4:
-    return tr("Old");
-  case 5:
-    return tr("Miscellaneous");
-  case 6:
-    return tr("Deleted");
-  case 7:
-    return tr("Archived");
-  default:
-    return tr("Unknown");
-  }
+  return DownloadLogic::fileTypeString(fileType);
 }
 
 QString DownloadManager::getDisplayName(int index) const
@@ -1941,10 +1744,9 @@ QString DownloadManager::getDisplayName(int index) const
   };
 
   if (!info->m_FileInfo->name.isEmpty()) {
-    return QString("%1 (%2, v%3)")
-        .arg(plain(info->m_FileInfo->name))
-        .arg(getFileTypeString(info->m_FileInfo->fileCategory))
-        .arg(info->m_FileInfo->version.displayString());
+    return DownloadLogic::displayName(plain(info->m_FileInfo->name),
+                                      getFileTypeString(info->m_FileInfo->fileCategory),
+                                      info->m_FileInfo->version.displayString());
   } else {
     return plain(info->m_FileName);
   }
@@ -1967,12 +1769,7 @@ QDateTime DownloadManager::getFileTime(int index) const
 
   DownloadInfo* info = m_ActiveDownloads.at(index);
   if (!info->m_Created.isValid()) {
-    QFileInfo fileInfo(info->m_Output);
-    info->m_Created = fileInfo.birthTime();
-    if (!info->m_Created.isValid())
-      info->m_Created = fileInfo.metadataChangeTime();
-    if (!info->m_Created.isValid())
-      info->m_Created = fileInfo.lastModified();
+    info->m_Created = DownloadLogic::fileCreated(QFileInfo(info->m_Output));
   }
 
   return info->m_Created;
@@ -2021,16 +1818,8 @@ bool DownloadManager::isInfoIncomplete(int index) const
   }
 
   DownloadInfo* info = m_ActiveDownloads.at(index);
-  // MO2 Revamped: a read-only source's archive can't be queried (its .meta
-  // would be written beside it); what its name says is all there is
-  if (info->m_ReadOnly) {
-    return false;
-  }
-  if (info->m_FileInfo->repository != "Nexus") {
-    // other repositories currently don't support re-querying info anyway
-    return false;
-  }
-  return (info->m_FileInfo->fileID == 0) || (info->m_FileInfo->modID == 0);
+  return DownloadLogic::isInfoIncomplete(info->m_ReadOnly, info->m_FileInfo->repository,
+                                         info->m_FileInfo->fileID, info->m_FileInfo->modID);
 }
 
 int DownloadManager::getModID(int index) const
@@ -2098,9 +1887,8 @@ void DownloadManager::markInstalled(int index)
 
   DownloadInfo* info = m_ActiveDownloads.at(index);
   if (!info->m_ReadOnly) {
-    QSettings metaFile(info->m_Output.fileName() + ".meta", QSettings::IniFormat);
-    metaFile.setValue("installed", true);
-    metaFile.setValue("uninstalled", false);
+    DownloadLogic::setMetaFlags(info->m_Output.fileName() + ".meta",
+                                {{"installed", true}, {"uninstalled", false}});
   }
 
   setState(m_ActiveDownloads.at(index), STATE_INSTALLED);
@@ -2123,9 +1911,8 @@ void DownloadManager::markInstalled(QString fileName)
       // Avoid triggering refreshes from DirWatcher
       ScopedDisableDirWatcher scopedDirWatcher(this);
 
-      QSettings metaFile(info->m_Output.fileName() + ".meta", QSettings::IniFormat);
-      metaFile.setValue("installed", true);
-      metaFile.setValue("uninstalled", false);
+      DownloadLogic::setMetaFlags(info->m_Output.fileName() + ".meta",
+                                  {{"installed", true}, {"uninstalled", false}});
       delete info;
     }
   }
@@ -2147,8 +1934,7 @@ void DownloadManager::markUninstalled(int index)
 
   DownloadInfo* info = m_ActiveDownloads.at(index);
   if (!info->m_ReadOnly) {
-    QSettings metaFile(info->m_Output.fileName() + ".meta", QSettings::IniFormat);
-    metaFile.setValue("uninstalled", true);
+    DownloadLogic::setMetaFlags(info->m_Output.fileName() + ".meta", {{"uninstalled", true}});
   }
 
   setState(m_ActiveDownloads.at(index), STATE_UNINSTALLED);
@@ -2169,8 +1955,7 @@ void DownloadManager::markUninstalled(QString fileName)
       // Avoid triggering refreshes from DirWatcher
       ScopedDisableDirWatcher scopedDirWatcher(this);
 
-      QSettings metaFile(info->m_Output.fileName() + ".meta", QSettings::IniFormat);
-      metaFile.setValue("uninstalled", true);
+      DownloadLogic::setMetaFlags(info->m_Output.fileName() + ".meta", {{"uninstalled", true}});
       delete info;
     }
   }
@@ -2332,8 +2117,8 @@ void DownloadManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
           info->m_TotalSize = bytesTotal;
         }
         int oldProgress        = info->m_Progress.first;
-        info->m_Progress.first = ((info->m_ResumePos + bytesReceived) * 100) /
-                                 (info->m_ResumePos + bytesTotal);
+        info->m_Progress.first =
+            DownloadLogic::progressPercent(info->m_ResumePos, bytesReceived, bytesTotal);
 
         qint64 elapsed = info->m_StartTime.elapsed();
         info->m_DownloadAcc(bytesReceived - info->m_DownloadLast);
@@ -2344,22 +2129,18 @@ void DownloadManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
         // the network reports progress many times a second (each chunk of a
         // fast download); the row repaints when the percentage changes, and
         // otherwise about four times a second
-        if (info->m_Progress.first != oldProgress ||
-            elapsed - info->m_ProgressShownAt >= 250) {
+        if (DownloadLogic::progressShown(oldProgress, info->m_Progress.first, elapsed,
+                                         info->m_ProgressShownAt)) {
           info->m_ProgressShownAt = elapsed;
 
           // MO2 Revamped: the text and the taskbar's progress (a call into
           // Explorer) only for what is shown; they ran for every chunk
-          const double speed = rolling_mean(info->m_DownloadAcc) /
-                               (rolling_mean(info->m_DownloadTimeAcc) / 1000.0);
-          const qint64 remaining =
-              speed > 0 ? static_cast<qint64>((bytesTotal - bytesReceived) / speed * 1000)
-                        : 0;
+          const double speed = DownloadLogic::speedOf(rolling_mean(info->m_DownloadAcc),
+                                                      rolling_mean(info->m_DownloadTimeAcc));
+          const qint64 remaining = DownloadLogic::remainingMs(speed, bytesTotal, bytesReceived);
 
-          info->m_Progress.second = tr("%1% - %2 - ~%3")
-                                        .arg(info->m_Progress.first)
-                                        .arg(MOBase::localizedByteSpeed(speed))
-                                        .arg(MOBase::localizedTimeRemaining(remaining));
+          info->m_Progress.second =
+              DownloadLogic::progressText(info->m_Progress.first, speed, remaining);
 
           TaskProgressManager::instance().updateProgress(info->m_TaskProgressId,
                                                          bytesReceived, bytesTotal);
@@ -2376,43 +2157,29 @@ void DownloadManager::checkStalledDownloads()
 {
   // a server that keeps the connection open but sends nothing (a stuck CDN
   // node, a dropped Wi-Fi the system didn't notice) gets this long
-  static const qint64 stallLimit = 60 * 1000;
-  const auto receiving = [](const DownloadInfo* d) {
-    return d->m_State == STATE_DOWNLOADING && d->m_Reply != nullptr &&
-           d->m_Reply->isRunning() && !d->m_Stalled;
-  };
-  const auto hasHeaders = [](const DownloadInfo* d) {
-    return d->m_Reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid();
-  };
-  for (DownloadInfo* info : m_ActiveDownloads) {
-    if (!receiving(info)) {
-      continue;
+  std::vector<DownloadLogic::StallEntry> entries;
+  entries.reserve(m_ActiveDownloads.size());
+  for (const DownloadInfo* d : m_ActiveDownloads) {
+    DownloadLogic::StallEntry entry;
+    entry.receiving = d->m_State == STATE_DOWNLOADING && d->m_Reply != nullptr &&
+                      d->m_Reply->isRunning() && !d->m_Stalled;
+    if (entry.receiving) {
+      entry.hasHeaders =
+          d->m_Reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid();
+      entry.host       = d->m_Reply->url().host();
+      entry.elapsed    = d->m_StartTime.elapsed();
+      entry.lastDataAt = d->m_LastDataAt;
     }
-    // a reply without an answer yet may only be waiting for a connection: Qt
-    // opens a few per server (6 over HTTP/1.1) and queues the rest. While
-    // another download from that server is getting data it is in that queue,
-    // and its clock starts again; a server that answers nobody still times out
-    if (!hasHeaders(info)) {
-      const QString host = info->m_Reply->url().host();
-      const qint64 now   = info->m_StartTime.elapsed();
-      bool queued        = false;
-      for (const DownloadInfo* other : m_ActiveDownloads) {
-        if (other != info && receiving(other) && hasHeaders(other) &&
-            other->m_Reply->url().host().compare(host, Qt::CaseInsensitive) == 0 &&
-            other->m_StartTime.elapsed() - other->m_LastDataAt < stallLimit) {
-          queued = true;
-          break;
-        }
-      }
-      if (queued) {
-        info->m_LastDataAt = now;
-        continue;
-      }
-    }
-    const qint64 quiet = info->m_StartTime.elapsed() - info->m_LastDataAt;
-    if (quiet >= stallLimit) {
+    entries.push_back(entry);
+  }
+  const auto verdicts = DownloadLogic::checkStalled(entries);
+  for (int i = 0; i < m_ActiveDownloads.size(); ++i) {
+    DownloadInfo* info = m_ActiveDownloads[i];
+    if (verdicts[i].action == DownloadLogic::StallAction::Restart) {
+      info->m_LastDataAt = entries[i].elapsed;
+    } else if (verdicts[i].action == DownloadLogic::StallAction::Stop) {
       log::warn("download \"{}\": no data for {} seconds, stopping it to retry",
-                info->m_FileName, quiet / 1000);
+                info->m_FileName, verdicts[i].quiet / 1000);
       info->m_Stalled = true;
       // finished() comes from here or later; downloadFinished() takes it for a
       // failure (and retries) because of m_Stalled
@@ -2438,27 +2205,24 @@ void DownloadManager::createMetaFile(DownloadInfo* info)
   // Avoid triggering refreshes from DirWatcher
   ScopedDisableDirWatcher scopedDirWatcher(this);
 
-  QSettings metaFile(QString("%1.meta").arg(info->m_Output.fileName()),
-                     QSettings::IniFormat);
-  metaFile.setValue("gameName", info->m_FileInfo->gameName);
-  metaFile.setValue("modID", info->m_FileInfo->modID);
-  metaFile.setValue("fileID", info->m_FileInfo->fileID);
-  metaFile.setValue("url", info->m_Urls.join(";"));
-  metaFile.setValue("name", info->m_FileInfo->name);
-  metaFile.setValue("description", info->m_FileInfo->description);
-  metaFile.setValue("modName", info->m_FileInfo->modName);
-  metaFile.setValue("version", info->m_FileInfo->version.canonicalString());
-  metaFile.setValue("newestVersion", info->m_FileInfo->newestVersion.canonicalString());
-  metaFile.setValue("fileTime", info->m_FileInfo->fileTime);
-  metaFile.setValue("fileCategory", info->m_FileInfo->fileCategory);
-  metaFile.setValue("category", info->m_FileInfo->categoryID);
-  metaFile.setValue("repository", info->m_FileInfo->repository);
-  metaFile.setValue("userData", info->m_FileInfo->userData);
-  metaFile.setValue("installed", info->m_State == DownloadManager::STATE_INSTALLED);
-  metaFile.setValue("uninstalled", info->m_State == DownloadManager::STATE_UNINSTALLED);
-  metaFile.setValue("paused", (info->m_State == DownloadManager::STATE_PAUSED) ||
-                                  (info->m_State == DownloadManager::STATE_ERROR));
-  metaFile.setValue("removed", info->m_Hidden);
+  DownloadLogic::MetaFields fields;
+  fields.gameName      = info->m_FileInfo->gameName;
+  fields.modID         = info->m_FileInfo->modID;
+  fields.fileID        = info->m_FileInfo->fileID;
+  fields.urls          = info->m_Urls;
+  fields.name          = info->m_FileInfo->name;
+  fields.description   = info->m_FileInfo->description;
+  fields.modName       = info->m_FileInfo->modName;
+  fields.version       = info->m_FileInfo->version.canonicalString();
+  fields.newestVersion = info->m_FileInfo->newestVersion.canonicalString();
+  fields.fileTime      = info->m_FileInfo->fileTime;
+  fields.fileCategory  = info->m_FileInfo->fileCategory;
+  fields.category      = info->m_FileInfo->categoryID;
+  fields.repository    = info->m_FileInfo->repository;
+  fields.userData      = info->m_FileInfo->userData;
+  fields.state         = info->m_State;
+  fields.hidden        = info->m_Hidden;
+  DownloadLogic::writeMeta(QString("%1.meta").arg(info->m_Output.fileName()), fields);
 
   // slightly hackish...
   for (int i = 0; i < m_ActiveDownloads.size(); ++i) {
@@ -2483,8 +2247,7 @@ void DownloadManager::nxmDescriptionAvailable(QString, int, QVariant userData,
   DownloadInfo* info = downloadInfoByID(userData.toInt());
   if (info == nullptr)
     return;
-  info->m_FileInfo->categoryID = result["category_id"].toInt();
-  info->m_FileInfo->modName = htmlToPlainText(result["name"].toString().trimmed());
+  DownloadLogic::applyDescription(*info->m_FileInfo, result, htmlToPlainText);
   if (info->m_FileInfo->fileID != 0) {
     setState(info, STATE_READY);
   } else {
@@ -2509,41 +2272,15 @@ void DownloadManager::nxmFilesAvailable(QString, int, QVariant userData,
   QVariantMap result = resultData.toMap();
   QVariantList files = result["files"].toList();
 
-  // MO sometimes prepends <digit>_ to the filename in case of duplicate downloads.
-  // this may muck up the file name comparison
-  QString alternativeLocalName = info->m_FileName;
-
-  QRegularExpression expression("^\\d+_(.*)$");
-  auto match = expression.match(alternativeLocalName);
-  if (match.hasMatch()) {
-    alternativeLocalName = match.captured(1);
-  }
+  QString alternativeLocalName = DownloadLogic::alternativeLocalName(info->m_FileName);
 
   bool found = false;
 
-  for (QVariant file : files) {
-    QVariantMap fileInfo    = file.toMap();
-    QString fileName        = fileInfo["file_name"].toString();
-    QString fileNameVariant = fileName.mid(0).replace(' ', '_');
-    if ((fileName == info->m_RemoteFileName) ||
-        (fileNameVariant == info->m_RemoteFileName) || (fileName == info->m_FileName) ||
-        (fileNameVariant == info->m_FileName) || (fileName == alternativeLocalName) ||
-        (fileNameVariant == alternativeLocalName)) {
-      info->m_FileInfo->name = fileInfo["name"].toString();
-      info->m_FileInfo->version.parse(fileInfo["version"].toString());
-      if (!info->m_FileInfo->version.isValid()) {
-        info->m_FileInfo->version = info->m_FileInfo->newestVersion;
-      }
-      info->m_FileInfo->fileCategory = fileInfo["category_id"].toInt();
-      info->m_FileInfo->fileTime =
-          QDateTime::fromMSecsSinceEpoch(fileInfo["uploaded_timestamp"].toLongLong());
-      info->m_FileInfo->fileID   = fileInfo["file_id"].toInt();
-      info->m_FileInfo->fileName = fileInfo["file_name"].toString();
-      info->m_FileInfo->description =
-          BBCode::convertToHTML(fileInfo["description"].toString());
-      found = true;
-      break;
-    }
+  const int matched = DownloadLogic::findRemoteFile(files, info->m_RemoteFileName,
+                                                    info->m_FileName, alternativeLocalName);
+  if (matched >= 0) {
+    DownloadLogic::applyMatchedFile(*info->m_FileInfo, files[matched].toMap());
+    found = true;
   }
 
   if (info->m_ReQueried) {
@@ -2555,16 +2292,8 @@ void DownloadManager::nxmFilesAvailable(QString, int, QVariant userData,
     } else {
       SelectionDialog selection(tr("No file on Nexus matches the selected file by "
                                    "name. Please manually choose the correct one."));
-      std::sort(files.begin(), files.end(),
-                [](const QVariant& lhs, const QVariant& rhs) {
-                  return lhs.toMap()["uploaded_timestamp"].toInt() >
-                         rhs.toMap()["uploaded_timestamp"].toInt();
-                });
-      for (QVariant file : files) {
-        QVariantMap fileInfo = file.toMap();
-        if (fileInfo["category_id"].toInt() != NexusInterface::FileStatus::REMOVED &&
-            fileInfo["category_id"].toInt() != NexusInterface::FileStatus::ARCHIVED)
-          selection.addChoice(fileInfo["file_name"].toString(), "", file);
+      for (const auto& choice : DownloadLogic::choosableFiles(files)) {
+        selection.addChoice(choice.fileName, "", choice.data);
       }
       const bool accepted = selection.exec() == QDialog::Accepted;
       // MO2 Revamped: the dialog runs events: the download may be gone
@@ -2573,11 +2302,7 @@ void DownloadManager::nxmFilesAvailable(QString, int, QVariant userData,
         return;
       }
       if (accepted) {
-        QVariantMap fileInfo   = selection.getChoiceData().toMap();
-        info->m_FileInfo->name = fileInfo["name"].toString();
-        info->m_FileInfo->version.parse(fileInfo["version"].toString());
-        info->m_FileInfo->fileCategory = fileInfo["category_id"].toInt();
-        info->m_FileInfo->fileID       = fileInfo["file_id"].toInt();
+        DownloadLogic::applyChosenFile(*info->m_FileInfo, selection.getChoiceData().toMap());
       } else {
         emit showMessage(tr("No matching file found on Nexus! Maybe this file is no "
                             "longer available or it was renamed?"));
@@ -2614,28 +2339,13 @@ void DownloadManager::nxmFileInfoAvailable(QString gameName, int modID, int file
     return;
   }
 
-  QVariantMap result = resultData.toMap();
-  info->name         = result["name"].toString();
-  info->version.parse(result["version"].toString());
-  if (!info->version.isValid()) {
-    info->version = info->newestVersion;
-  }
-  info->fileName     = result["file_name"].toString();
-  info->fileCategory = result["category_id"].toInt();
-  info->fileTime =
-      QDateTime::fromMSecsSinceEpoch(result["uploaded_timestamp"].toLongLong());
-  info->description = BBCode::convertToHTML(result["description"].toString());
-
-  info->repository = "Nexus";
+  DownloadLogic::applyFileInfoResult(*info, resultData.toMap());
 
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
-  for (auto game : games) {
-    MOBase::IPluginGame* gamePlugin = m_OrganizerCore->getGame(game);
-    if (gamePlugin != nullptr &&
-        gamePlugin->gameNexusName().compare(gameName, Qt::CaseInsensitive) == 0) {
-      info->gameName = gamePlugin->gameShortName();
-    }
+  if (const auto matchedGame = DownloadLogic::matchGameByNexusName(
+          gameName, games, gameLookup(m_OrganizerCore), true)) {
+    info->gameName = *matchedGame;
   }
 
   info->modID  = modID;
@@ -2647,51 +2357,14 @@ void DownloadManager::nxmFileInfoAvailable(QString gameName, int modID, int file
                                            this, QVariant::fromValue(test), QString()));
 }
 
-static int evaluateFileInfoMap(const QVariantMap& map,
-                               const ServerList::container& preferredServers)
-{
-  int preference  = 0;
-  bool found      = false;
-  const auto name = map["short_name"].toString();
-
-  for (const auto& server : preferredServers) {
-    if (server.name() == name) {
-      preference = server.preferred();
-      found      = true;
-      break;
-    }
-  }
-
-  if (!found) {
-    return 0;
-  }
-
-  return 100 + preference * 20;
-}
-
-// sort function to sort by best download server
-//
-bool ServerByPreference(const ServerList::container& preferredServers,
-                        const QVariant& LHS, const QVariant& RHS)
-{
-  const auto a = evaluateFileInfoMap(LHS.toMap(), preferredServers);
-  const auto b = evaluateFileInfoMap(RHS.toMap(), preferredServers);
-  return (a > b);
-}
-
 int DownloadManager::startDownloadURLs(const QStringList& urls)
 {
   // MO2 Revamped: web addresses only. A link dragged onto the window from a
   // page can be file://server/share/x.7z, which made Windows send the
   // password hash to that server, or read a local file into Downloads
-  for (const QString& url : urls) {
-    const QUrl u(url);
-    const QString scheme = u.scheme().toLower();
-    if ((scheme != "http" && scheme != "https") || u.host().isEmpty()) {
-      log::warn("download not started, not a web address: '{}'",
-                scheme.isEmpty() ? QString("?") : scheme);
-      return -1;
-    }
+  if (const auto scheme = DownloadLogic::firstNonWebScheme(urls)) {
+    log::warn("download not started, not a web address: '{}'", *scheme);
+    return -1;
   }
   ModRepositoryFileInfo info;
   const int before = static_cast<int>(m_ActiveDownloads.size());
@@ -2744,14 +2417,19 @@ DownloadManager::onDownloadRemoved(const std::function<void(int)>& callback)
   return m_DownloadRemoved.connect(callback);
 }
 
+std::vector<DownloadLogic::ArchiveEntry> DownloadManager::archiveEntries() const
+{
+  std::vector<DownloadLogic::ArchiveEntry> entries;
+  entries.reserve(m_ActiveDownloads.size());
+  for (const DownloadInfo* info : m_ActiveDownloads) {
+    entries.push_back({info->m_Output.fileName(), info->m_FileName, info->m_ReadOnly});
+  }
+  return entries;
+}
+
 int DownloadManager::indexByName(const QString& fileName) const
 {
-  for (int i = 0; i < m_ActiveDownloads.size(); ++i) {
-    if (m_ActiveDownloads[i]->m_FileName == fileName) {
-      return i;
-    }
-  }
-  return -1;
+  return DownloadLogic::indexByName(archiveEntries(), fileName);
 }
 
 QString DownloadManager::getArchivePath(int index) const
@@ -2764,17 +2442,7 @@ QString DownloadManager::getArchivePath(int index) const
 
 int DownloadManager::indexByArchive(const QString& archivePath) const
 {
-  if (archivePath.isEmpty()) {
-    return -1;
-  }
-  const QString wanted = QDir::fromNativeSeparators(archivePath);
-  for (int i = 0; i < m_ActiveDownloads.size(); ++i) {
-    if (QDir::fromNativeSeparators(m_ActiveDownloads[i]->m_Output.fileName())
-            .compare(wanted, Qt::CaseInsensitive) == 0) {
-      return i;
-    }
-  }
-  return -1;
+  return DownloadLogic::indexByArchive(archiveEntries(), archivePath);
 }
 
 int DownloadManager::indexByInfo(const DownloadInfo* info) const
@@ -2819,37 +2487,23 @@ void DownloadManager::nxmDownloadURLsAvailable(QString gameName, int modID, int 
 
   const auto servers = m_OrganizerCore->settings().network().servers();
 
-  std::sort(resultList.begin(), resultList.end(),
-            boost::bind(&ServerByPreference, servers.getPreferred(), _1, _2));
+  DownloadLogic::sortServers(resultList, servers.getPreferred());
 
   info->userData["downloadMap"] = resultList;
 
-  QStringList URLs;
-
-  foreach (const QVariant& server, resultList) {
-    // MO2 Revamped: Nexus' CDN links are https; anything else in the answer
-    // (a file:// or \\server address) is never opened
-    const QString uri = server.toMap()["URI"].toString();
-    const QUrl url(uri);
-    if (url.scheme().compare("https", Qt::CaseInsensitive) != 0 || url.host().isEmpty()) {
-      log::warn("download link from Nexus ignored, not https: '{}'",
-                url.scheme().isEmpty() ? QString("?") : url.scheme());
-      continue;
-    }
-    URLs.append(uri);
-  }
+  const QStringList URLs = DownloadLogic::httpsLinks(resultList);
 
   // MO2 Revamped: the same file, paused in the list (its link may have expired):
   // it resumes from these urls instead of starting again
-  for (DownloadInfo* download : m_ActiveDownloads) {
-    if (download->m_FileInfo->modID != modID || download->m_FileInfo->fileID != fileID ||
-        (download->m_FileInfo->gameName.compare(info->gameName, Qt::CaseInsensitive) !=
-             0 &&
-         download->m_FileInfo->gameName.compare(gameName, Qt::CaseInsensitive) != 0) ||
-        download->m_State >= STATE_FETCHINGMODINFO ||
-        download->m_State == STATE_CANCELING || download->m_State == STATE_CANCELED) {
-      continue;
-    }
+  std::vector<DownloadLogic::ResumableDownload> resumable;
+  for (const DownloadInfo* download : m_ActiveDownloads) {
+    resumable.push_back({download->m_FileInfo->modID, download->m_FileInfo->fileID,
+                         download->m_FileInfo->gameName, download->m_State});
+  }
+  const int resumableAt =
+      DownloadLogic::findResumable(resumable, modID, fileID, info->gameName, gameName);
+  if (resumableAt >= 0) {
+    DownloadInfo* download = m_ActiveDownloads[resumableAt];
 
     removePending(gameName, modID, fileID);
     if (download->isPausedState()) {
@@ -2908,46 +2562,7 @@ void DownloadManager::nxmFileInfoFromMd5Available(QString gameName, QVariant use
   // This can come back with multiple results with the same file was uploaded multiple
   // times (for whatever reason)
   auto resultlist = resultData.toList();
-  // MO2 Revamped: no result at all goes the old way below too (by name)
-  int chosenIdx = resultlist.count() == 1 ? 0 : -1;
-
-  // Look for the exact file name
-  if (chosenIdx < 0) {
-    for (int i = 0; i < resultlist.count(); i++) {
-      auto results     = resultlist[i].toMap();
-      auto fileDetails = results["file_details"].toMap();
-
-      if (fileDetails["file_name"].toString().compare(info->m_FileName,
-                                                      Qt::CaseInsensitive) == 0) {
-        if (chosenIdx < 0) {
-          chosenIdx = i;  // intentional to not break in order to check other results
-        } else {
-          log::debug("Multiple files with same name found during MD5 search.");
-          chosenIdx = -1;
-          break;
-        }
-      }
-    }
-  }
-
-  // Look for the only active one
-  if (chosenIdx < 0) {
-    for (int i = 0; i < resultlist.count(); i++) {
-      auto results     = resultlist[i].toMap();
-      auto fileDetails = results["file_details"].toMap();
-
-      if (fileDetails["category_id"].toInt() != NexusInterface::FileStatus::REMOVED &&
-          fileDetails["category_id"].toInt() != NexusInterface::FileStatus::ARCHIVED) {
-        if (chosenIdx < 0) {
-          chosenIdx = i;  // intentional to not break in order to check other results
-        } else {
-          log::debug("Multiple active files found during MD5 search.");
-          chosenIdx = -1;
-          break;
-        }
-      }
-    }
-  }
+  const int chosenIdx = DownloadLogic::chooseMd5Result(resultlist, info->m_FileName);
 
   // Unable to determine the correct mod / file.  Revert to the old method
   if (chosenIdx < 0) {
@@ -2957,40 +2572,18 @@ void DownloadManager::nxmFileInfoFromMd5Available(QString gameName, QVariant use
     return;
   }
 
-  auto results     = resultlist[chosenIdx].toMap();
-  auto fileDetails = results["file_details"].toMap();
-  auto modDetails  = results["mod"].toMap();
-
-  info->m_FileInfo->name   = fileDetails["name"].toString();
-  info->m_FileInfo->fileID = fileDetails["file_id"].toInt();
-  info->m_FileInfo->description =
-      BBCode::convertToHTML(fileDetails["description"].toString());
-  info->m_FileInfo->version.parse(fileDetails["version"].toString());
-  if (!info->m_FileInfo->version.isValid())
-    info->m_FileInfo->version.parse(fileDetails["mod_version"].toString());
-  info->m_FileInfo->fileCategory = fileDetails["category_id"].toInt();
-
-  info->m_FileInfo->modID      = modDetails["mod_id"].toInt();
-  info->m_FileInfo->modName    = modDetails["name"].toString();
-  info->m_FileInfo->categoryID = modDetails["category_id"].toInt();
-
-  QString gameShortName = gameName;
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
-  for (auto game : games) {
-    MOBase::IPluginGame* gamePlugin = m_OrganizerCore->getGame(game);
-    if (gamePlugin != nullptr &&
-        gamePlugin->gameNexusName().compare(gameName, Qt::CaseInsensitive) == 0) {
-      gameShortName = gamePlugin->gameShortName();
-      break;
-    }
-  }
+  const QString gameShortName =
+      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_OrganizerCore), false)
+          .value_or(gameName);
 
-  info->m_FileInfo->gameName = gameShortName;
+  const auto applied = DownloadLogic::applyMd5Result(
+      *info->m_FileInfo, resultlist[chosenIdx].toMap(), gameShortName);
 
   // If the file description is not present, send another query to get it
-  if (!fileDetails["description"].isValid()) {
-    info->m_RemoteFileName = fileDetails["file_name"].toString();
+  if (applied.descriptionMissing) {
+    info->m_RemoteFileName = applied.remoteFileName;
     setState(info, STATE_FETCHINGFILEINFO);
   } else {
     setState(info, STATE_READY);
@@ -3019,22 +2612,22 @@ void DownloadManager::nxmRequestFailed(QString gameName, int modID, int fileID,
     if (info != userDataInfo)
       continue;
 
+    const auto action = DownloadLogic::requestFailedAction(
+        info->m_State, info->m_GamesToQuery.count(), info->m_FileInfo->modID, modID);
     // MD5 searches continue until all possible games are done
-    if (info->m_State == STATE_FETCHINGMODINFO_MD5) {
-      if (info->m_GamesToQuery.count() >= 2) {
-        info->m_GamesToQuery.pop_front();
-        setState(info, STATE_FETCHINGMODINFO_MD5);
-        return;
-      } else {
-        info->m_State = STATE_READY;
-        queryInfo(index);
-        emit update(index);
-        return;
-      }
+    if (action == DownloadLogic::RequestFailed::NextGame) {
+      info->m_GamesToQuery.pop_front();
+      setState(info, STATE_FETCHINGMODINFO_MD5);
+      return;
+    } else if (action == DownloadLogic::RequestFailed::QueryByName) {
+      info->m_State = STATE_READY;
+      queryInfo(index);
+      emit update(index);
+      return;
     }
 
-    if (info->m_FileInfo->modID == modID) {
-      if (info->m_State < STATE_FETCHINGMODINFO) {
+    if (action != DownloadLogic::RequestFailed::None) {
+      if (action == DownloadLogic::RequestFailed::Remove) {
         m_ActiveDownloads.erase(iter);
         delete info;
       } else {
@@ -3049,17 +2642,20 @@ void DownloadManager::nxmRequestFailed(QString gameName, int modID, int fileID,
   // MO2 Revamped: a refused link is said as such (a request for an nxm link,
   // which has no download yet; 401 is the API key's, not the link's); the rest
   // as before, without the link's key
-  if (linkRequest && (errorCode == 403 || errorCode == 410)) {
+  switch (DownloadLogic::requestFailureReport(linkRequest, errorCode)) {
+  case DownloadLogic::FailureReport::Refused:
     log::warn("Nexus refused the request ({}): {}", errorCode, withoutQuery(errorString));
     emit showMessage(tr("Nexus refused the download link (it may have expired). Click "
                         "the download on Nexus again."));
-  } else if (linkRequest &&
-             errorCode == QNetworkReply::ContentOperationNotPermittedError) {
+    break;
+  case DownloadLogic::FailureReport::AsGiven:
     // the link of another account, or a Premium one: NexusInterface says which
     emit showMessage(errorString);
-  } else {
+    break;
+  case DownloadLogic::FailureReport::Failed:
     emit showMessage(
         tr("Failed to request file info from nexus: %1").arg(withoutQuery(errorString)));
+    break;
   }
 }
 
@@ -3116,19 +2712,15 @@ void DownloadManager::downloadFinished(int index)
     const bool webPage = isWebPageOnResume(info, reply);
     // MO2 Revamped: one already canceled (its reply aborted) is no error either;
     // with nothing written yet it was taken for a failed download and retried
-    const bool canceling =
-        info->m_State == STATE_CANCELING || info->m_State == STATE_CANCELED;
-    // writeData() tells about its own failed write before it pauses
-    const bool tellWriteFailed =
-        writeFailed && !canceling && info->m_State != STATE_PAUSING;
-    const bool tellLinkRefused = linkRefused && !canceling;
-    const bool tellWebPage     = webPage && !linkRefused && !canceling;
+    const auto flags = DownloadLogic::finishFlags(info->m_State, writeFailed, linkRefused, webPage);
+    const bool canceling       = flags.canceling;
+    const bool tellWriteFailed = flags.tellWriteFailed;
+    const bool tellLinkRefused = flags.tellLinkRefused;
+    const bool tellWebPage     = flags.tellWebPage;
     // the Nexus text only for Nexus' servers
-    const QString host     = reply->url().host();
-    const bool nexusServer = host.endsWith("nexusmods.com", Qt::CaseInsensitive) ||
-                             host.endsWith("nexus-cdn.com", Qt::CaseInsensitive);
+    const bool nexusServer = DownloadLogic::isNexusHost(reply->url().host());
     const QString fileName = info->m_FileName;
-    if ((writeFailed || linkRefused || webPage) && !canceling) {
+    if (flags.pauseFirst) {
       if (linkRefused) {
         log::warn("the server refused the download of \"{}\" (HTTP {}): {}",
                   info->m_FileName, status, withoutQuery(reply->errorString()));
@@ -3146,7 +2738,7 @@ void DownloadManager::downloadFinished(int index)
     QString failure;
     // a paused one (its reply aborted by the pause) is no failure either, even
     // with nothing written yet
-    if (!canceling && info->m_State != STATE_PAUSING && info->m_State != STATE_PAUSED) {
+    if (DownloadLogic::endCanFail(info->m_State, canceling)) {
       const QString contentType =
           reply->header(QNetworkRequest::ContentTypeHeader).toString();
       bool textData = contentType.startsWith("text", Qt::CaseInsensitive);
@@ -3191,27 +2783,14 @@ void DownloadManager::downloadFinished(int index)
                       info->m_Output.fileName());
           }
         }
-        failure = QString("%1 (%2)")
-                      .arg(withoutQuery(reply->errorString()))
-                      .arg(reply->error());
-        if (reply->error() == QNetworkReply::NoError) {
-          // Qt's "Unknown error (0)" says nothing
-          failure = shortRead ? tr("the connection ended before the whole file came")
-                              : tr("the server sent no data");
-        }
-        log::warn("download \"{}\" failed: {}", info->m_FileName, failure);
+        const auto described = DownloadLogic::describeFailure(
+            reply->error() == QNetworkReply::NoError, shortRead, info->m_Stalled, status,
+            withoutQuery(reply->errorString()), reply->error());
+        log::warn("download \"{}\" failed: {}", info->m_FileName, described.logged);
+        failure = described.text;
         // MO2 Revamped: kept for the row's tool tip, in words where Qt has none
-        if (info->m_Stalled) {
-          failure           = tr("the server stopped sending data");
-          info->m_LastError = failure;
-        } else if (status == 416) {
-          info->m_LastError = tr("the server refused to continue the download");
-        } else if (reply->error() != QNetworkReply::NoError &&
-                   reply->error() != QNetworkReply::OperationCanceledError) {
-          info->m_LastError = failure;
-        } else {
-          info->m_LastError = failure;
-        }
+        // (the log above has the text Qt gave, or the one for no error)
+        info->m_LastError = described.lastError;
         error = true;
         setState(info, STATE_ERROR);
       }
@@ -3260,7 +2839,7 @@ void DownloadManager::downloadFinished(int index)
 
     // MO2 Revamped: out of automatic retries, a download pauses with what it has
     // (it was deleted, maybe gigabytes of it, after a short network drop)
-    const bool outOfRetries = error && info->m_Tries == 0;
+    const bool outOfRetries = DownloadLogic::outOfRetries(error, info->m_Tries);
     if (outOfRetries) {
       setState(info, STATE_PAUSED);
       if (!stillOurs()) {
@@ -3268,7 +2847,8 @@ void DownloadManager::downloadFinished(int index)
       }
     }
 
-    if (info->m_State == STATE_CANCELED) {
+    const auto path = DownloadLogic::finishPath(info->m_State);
+    if (path == DownloadLogic::FinishPath::Cancel) {
       emit aboutToUpdate();
       info->m_Output.remove();
       // startDownload() writes one for every download
@@ -3282,26 +2862,18 @@ void DownloadManager::downloadFinished(int index)
         m_ActiveDownloads.erase(m_ActiveDownloads.begin() + at);
       }
       emit update(-1);
-    } else if (info->isPausedState() || info->m_State == STATE_PAUSING) {
+    } else if (path == DownloadLogic::FinishPath::Pause) {
       info->m_Output.close();
       createMetaFile(info);
       emit update(index);
     } else {
       QString url = info->m_Urls[info->m_CurrentUrl];
       if (info->m_FileInfo->userData.contains("downloadMap")) {
-        foreach (const QVariant& server,
-                 info->m_FileInfo->userData["downloadMap"].toList()) {
-          QVariantMap serverMap = server.toMap();
-          if (serverMap["URI"].toString() == url) {
-            int deltaTime = info->m_StartTime.elapsed() / 1000;
-            if (deltaTime > 5) {
-              emit downloadSpeed(serverMap["short_name"].toString(),
-                                 (info->m_TotalSize - info->m_PreResumeSize) /
-                                     deltaTime);
-            }  // no division by zero please! Also, if the download is shorter than a
-               // few seconds, the result is way to inprecise
-            break;
-          }
+        if (const auto speed = DownloadLogic::serverSpeed(
+                info->m_FileInfo->userData["downloadMap"].toList(), url,
+                info->m_StartTime.elapsed() / 1000, info->m_TotalSize,
+                info->m_PreResumeSize)) {
+          emit downloadSpeed(speed->shortName, speed->bytesPerSecond);
         }
       }
 
@@ -3364,7 +2936,7 @@ void DownloadManager::downloadFinished(int index)
       info->m_Reply = nullptr;
     }
 
-    if (info != nullptr && (info->m_Tries > 0) && error) {
+    if (info != nullptr && DownloadLogic::willRetry(error, info->m_Tries)) {
       --info->m_Tries;
       // MO2 Revamped: after a pause (2, 10, then 30 seconds), not right away: a
       // short network drop used up the retries in a second. It waits in the
@@ -3389,13 +2961,7 @@ void DownloadManager::downloadFinished(int index)
                            .arg(failure));
     }
     if (tellLinkRefused) {
-      if (nexusServer) {
-        emit showMessage(tr("Nexus refused the download link (it may have expired). "
-                            "Click the download on Nexus again."));
-      } else {
-        emit showMessage(tr("The server refused the download link (it may have "
-                            "expired)."));
-      }
+      emit showMessage(DownloadLogic::linkRefusedText(nexusServer));
     }
     if (tellWebPage) {
       emit showMessage(tr("Nexus sent a web page instead of the file."));
@@ -3542,32 +3108,5 @@ bool DownloadManager::isWebPageOnResume(const DownloadInfo* info, QNetworkReply*
 
 int DownloadManager::indexByArchivePath(const QString& path) const
 {
-  const QFileInfo file(path);
-  if (!file.isAbsolute()) {
-    return indexByName(path);
-  }
-
-  const QString fullPath = QDir::fromNativeSeparators(file.absoluteFilePath());
-  const QString folder   = QDir::fromNativeSeparators(m_OutputDirectory);
-  if (QDir::fromNativeSeparators(file.absolutePath()).compare(folder, Qt::CaseInsensitive) !=
-      0) {
-    // MO2 Revamped: a read-only source's archive, found by its full path
-    for (int i = 0; i < m_ActiveDownloads.size(); ++i) {
-      if (m_ActiveDownloads[i]->m_ReadOnly &&
-          m_ActiveDownloads[i]->m_Output.fileName().compare(fullPath, Qt::CaseInsensitive) ==
-              0) {
-        return i;
-      }
-    }
-    return -1;
-  }
-
-  for (int i = 0; i < m_ActiveDownloads.size(); ++i) {
-    if (QDir::fromNativeSeparators(QFileInfo(m_ActiveDownloads[i]->m_Output.fileName())
-                                       .absoluteFilePath())
-            .compare(fullPath, Qt::CaseInsensitive) == 0) {
-      return i;
-    }
-  }
-  return indexByName(file.fileName());
+  return DownloadLogic::indexByArchivePath(archiveEntries(), m_OutputDirectory, path);
 }

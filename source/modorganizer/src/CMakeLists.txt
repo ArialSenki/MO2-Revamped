@@ -217,6 +217,7 @@ mo2_add_filter(NAME src/downloads GROUPS
 	downloadlistview
 	downloadrules
 	downloadmanager
+	downloadlogic
 	downloadurl
 )
 
