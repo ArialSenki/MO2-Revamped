@@ -998,6 +998,123 @@ void testSettleAndRestoreFailures()
   }
 }
 
+// a small PE32+ file with one section, its import and export tables where the test says
+struct MiniPe
+{
+  quint32 entry          = 0x1000;
+  quint32 virtualSize    = 0x1000;
+  quint32 rawSize        = 0x400;
+  quint32 importRva      = 0x1000;  // the descriptor; 0x1060 holds the name "x.dll"
+  quint32 importNameRva  = 0x1060;
+  QList<quint32> functions = {0x1180};
+  quint32 functionsRva   = 0x1200;
+  quint32 base           = 1;
+
+  QByteArray build() const
+  {
+    QByteArray b(int(0x200 + rawSize), '\0');
+    auto put16 = [&](int at, quint16 v) { qToLittleEndian<quint16>(v, reinterpret_cast<uchar*>(b.data()) + at); };
+    auto put32 = [&](int at, quint32 v) { qToLittleEndian<quint32>(v, reinterpret_cast<uchar*>(b.data()) + at); };
+    b[0] = 'M';
+    b[1] = 'Z';
+    put32(0x3C, 0x40);
+    put32(0x40, 0x4550);
+    put16(0x44 + 2, 1);       // one section
+    put16(0x44 + 16, 0xF0);   // optional header size
+    const int opt = 0x58;
+    put16(opt, 0x20b);
+    put32(opt + 16, entry);
+    put32(opt + 108, 16);
+    const int dirs = opt + 112;
+    put32(dirs + 0, 0x1100);  // exports
+    put32(dirs + 8, importRva);
+    const int table = opt + 0xF0;
+    std::memcpy(b.data() + table, ".rdata", 6);
+    put32(table + 8, virtualSize);
+    put32(table + 12, 0x1000);
+    put32(table + 16, rawSize);
+    put32(table + 20, 0x200);
+    const auto at = [&](quint32 rva) { return int(0x200 + rva - 0x1000); };
+    if (importRva >= 0x1000 && importRva + 40 <= 0x1000 + rawSize) {
+      put32(at(importRva) + 0, 0x1090);
+      put32(at(importRva) + 12, importNameRva);
+      put32(at(importRva) + 16, 0x1090);
+    }
+    if (importNameRva >= 0x1000 && importNameRva + 8 <= 0x1000 + rawSize) {
+      std::memcpy(b.data() + at(importNameRva), "x.dll", 5);
+    }
+    const int exp = at(0x1100);
+    put32(exp + 16, base);
+    put32(exp + 20, quint32(functions.size()));
+    put32(exp + 24, 1);
+    put32(exp + 28, functionsRva);
+    put32(exp + 32, 0x1140);
+    put32(at(0x1140), 0x1160);
+    std::memcpy(b.data() + at(0x1160), "Fn", 2);
+    if (functionsRva >= 0x1000 && functionsRva + 4 * quint32(functions.size()) <= 0x1000 + rawSize) {
+      for (int i = 0; i < functions.size(); ++i) {
+        put32(at(functionsRva) + i * 4, functions[i]);
+      }
+    }
+    return b;
+  }
+};
+
+void testCraftedPe()
+{
+  Env e = newEnv();
+  auto read = [&](const MiniPe& m) {
+    put(e.game + "/mini.dll", m.build());
+    return readPe(e.game + "/mini.dll");
+  };
+  {
+    const auto pe = read(MiniPe());
+    CHECK(pe.valid && pe.is64 && pe.imports == QStringList({"x.dll"}));
+    CHECK(pe.hasExports && pe.exportOrdinal == 1 && pe.exportName == "Fn" && pe.entryInSection);
+  }
+  {
+    MiniPe m;
+    m.entry = 0;  // a DLL without an entry point
+    CHECK(read(m).entryInSection);
+  }
+  {
+    MiniPe m;
+    m.entry = 0x9000;  // an entry outside every section
+    CHECK(!read(m).entryInSection);
+  }
+  {
+    // an import table in the part of the section that has no bytes in the file
+    MiniPe m;
+    m.virtualSize = 0x2000;
+    m.importRva   = 0x1000 + 0x800;
+    const auto pe = read(m);
+    CHECK(pe.valid && pe.imports.isEmpty());
+  }
+  {
+    // an import whose name is nowhere
+    MiniPe m;
+    m.importNameRva = 0x7FFF0000;
+    const auto pe   = read(m);
+    CHECK(pe.valid && pe.imports.isEmpty());
+  }
+  {
+    // exports: the first slots are empty, the third is the one
+    MiniPe m;
+    m.functions = {0, 0, 0x1180};
+    m.base      = 5;
+    const auto pe = read(m);
+    CHECK(pe.hasExports && pe.exportOrdinal == 7);
+  }
+  {
+    // a function table that runs past the end of the file
+    MiniPe m;
+    m.functions     = QList<quint32>(100, 0);
+    m.functionsRva  = 0x1000 + m.rawSize - 8;
+    const auto pe   = read(m);
+    CHECK(pe.valid && !pe.hasExports);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1021,6 +1138,7 @@ int main(int argc, char** argv)
   testPeAndNames();
   testFailures();
   testSettleAndRestoreFailures();
+  testCraftedPe();
   std::printf("rootcopy_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

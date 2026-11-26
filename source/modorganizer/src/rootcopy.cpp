@@ -142,7 +142,7 @@ PeFile readPe(const QString& path)
   }
   const uchar* data = file.map(0, size);
   if (data == nullptr) {
-    return pe;
+    return pe;  // cov-exclude: mapping a file just opened and read-checked fails only without memory
   }
 
   Reader r(data, size);
@@ -448,7 +448,7 @@ static bool writeManifest(const QString& stateDir, const QJsonObject& manifest)
   }
   QSaveFile file(manifestPath(stateDir));
   if (!file.open(QIODevice::WriteOnly)) {
-    return false;
+    return false;  // cov-exclude: the folder was just made or checked; its temporary file opens unless the disk is gone
   }
   file.write(QJsonDocument(manifest).toJson(QJsonDocument::Indented));
   return file.commit();
@@ -644,7 +644,7 @@ public:
     }
     QJsonObject e = identity(path);
     if (e.isEmpty()) {
-      return;
+      return;  // cov-exclude: the file was just read to make h; its identity is read the same way
     }
     e.insert("hash", h);
     m_files.insert(keyOf(path), e);
@@ -1333,4 +1333,4 @@ QStringList instanceStateDirs(const std::vector<QString>& instancePaths,
   return found;
 }
 
-}  // namespace RootCopy
+}  // namespace RootCopy  // cov-exclude: the destructors of the file's statics, run when the process exits
