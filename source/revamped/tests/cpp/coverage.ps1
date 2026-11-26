@@ -152,10 +152,10 @@ $tests = @()
 # ---- uibase tests (test_lines without AddressSanitizer here: it doesn't mix with the instrumentation)
 if ($suites -contains 'uibase') {
   $dir = Join-Path $here 'uibase'
-  foreach ($t in 'versioninfo', 'utility', 'fileversion', 'log', 'misc', 'ifiletree', 'shell', 'json', 'logic', 'files', 'gui', 'lines') {
+  foreach ($t in 'versioninfo', 'utility', 'fileversion', 'log', 'misc', 'ifiletree', 'shell', 'json', 'logic', 'files', 'gui', 'widgets_small', 'report', 'textviewer', 'tutorial', 'filterwidget', 'lines') {
     $exe = "$bin\test_$t.exe"
     Build-Binary "test_$t" @("$dir\test_$t.cpp") (@('/permissive-', '/wd4996', '/DQT_NO_DEBUG', "/I$dir", "/I$uibaseSrc", "/I$uibaseSrc\game_features") + $qtInc) `
-      (@($uibaseLib) + $qtLib[0..2] + @('version.lib', 'shell32.lib', 'ole32.lib', 'user32.lib')) $exe
+      (@($uibaseLib) + $(if ($t -eq 'tutorial') { $qtLib[0..2] + $qtLib[4..6] } else { $qtLib[0..2] }) + @('version.lib', 'shell32.lib', 'ole32.lib', 'user32.lib')) $exe
     Instrument $exe
     $tests += @{ Name = "test_$t"; Exe = $exe; Args = @('--out', "$runs\test_$t.log"); Desk = $true }
   }

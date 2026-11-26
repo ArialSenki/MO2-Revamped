@@ -19,7 +19,7 @@ class FilterWidget;
 
 class QDLLEXPORT FilterWidgetProxyModel : public QSortFilterProxyModel
 {
-  Q_OBJECT;
+  Q_OBJECT;  // cov-exclude: the Q_OBJECT macro's qt_check_for_QOBJECT_macro() is never called
 
 public:
   FilterWidgetProxyModel(FilterWidget& fw, QWidget* parent = nullptr);
@@ -39,7 +39,7 @@ private:
 
 class QDLLEXPORT FilterWidget : public QObject
 {
-  Q_OBJECT;
+  Q_OBJECT;  // cov-exclude: the Q_OBJECT macro's qt_check_for_QOBJECT_macro() is never called
 
 public:
   struct Options
