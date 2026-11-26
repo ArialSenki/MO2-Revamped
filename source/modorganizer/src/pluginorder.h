@@ -251,23 +251,36 @@ bool fixRelationships(std::vector<E>& esps, std::vector<int>& byPriority,
   };
 
   bool moved      = false;
+  bool changed    = false;
   const auto move = [&](int row, int wanted) {
     const int from   = esps[row].priority;
     const int target = settledPriority(esps, byPriority, byName, row, wanted);
-    if (applyMove(esps, byPriority, row, target) && onMoved) {
-      onMoved(row, from, target);
+    if (applyMove(esps, byPriority, row, target)) {
+      changed = true;
+      if (onMoved) {
+        onMoved(row, from, target);
+      }
     }
     moved = true;
   };
 
-  for (int i : visitOrder()) {
-    const E& plugin = esps[i];
-    if (isMasterLike(plugin)) {
-      if (plugin.priority > masterCount) {
+  // a plugin can't go below its own child, which may not have moved yet: it was left among the
+  // masters. The plugins are looked at again until none moves (each pass settles at least one
+  // more, so there are no more passes than plugins)
+  for (std::size_t pass = 0; pass <= esps.size(); ++pass) {
+    changed = false;
+    for (int i : visitOrder()) {
+      const E& plugin = esps[i];
+      if (isMasterLike(plugin)) {
+        if (plugin.priority > masterCount) {
+          move(i, masterCount + 1);
+        }
+      } else if (plugin.priority < masterCount) {
         move(i, masterCount + 1);
       }
-    } else if (plugin.priority < masterCount) {
-      move(i, masterCount + 1);
+    }
+    if (!changed) {
+      break;
     }
   }
 
