@@ -170,10 +170,12 @@ bool transformTexture(const QString& source, const QString& target, const QJsonO
     const DXGI_FORMAT to = hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT
                          : IsSRGB(meta.format) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
                                                : DXGI_FORMAT_R8G8B8A8_UNORM;
+    // cov-exclude-begin: Decompress fails only for an image LoadFromDDSFile accepted but can't be decoded, or without memory
     if (FAILED(Decompress(*top, to, plain))) {
       *error = tr("the texture can't be read");
       return false;
     }
+    // cov-exclude-end
     image.Release();  // the source isn't needed any more
     top = plain.GetImage(0, 0, 0);
   }
@@ -181,10 +183,12 @@ bool transformTexture(const QString& source, const QString& target, const QJsonO
   // DirectXTex's own filters: WIC's would need COM on this thread
   const TEX_FILTER_FLAGS filter = TEX_FILTER_CUBIC | TEX_FILTER_FORCE_NON_WIC;
   ScratchImage resized;
+  // cov-exclude-begin: Resize fails only without memory for the new size
   if (FAILED(Resize(*top, std::size_t(width), std::size_t(height), filter, resized))) {
     *error = tr("the texture can't be resized");
     return false;
   }
+  // cov-exclude-end
   plain.Release();
   image.Release();
 
@@ -197,10 +201,12 @@ bool transformTexture(const QString& source, const QString& target, const QJsonO
   ScratchImage mipped;
   if (levels <= 1) {
     mipped = std::move(resized);
+  // cov-exclude-begin: GenerateMipMaps fails only without memory
   } else if (FAILED(GenerateMipMaps(*resized.GetImage(0, 0, 0), filter, levels, mipped))) {
     *error = tr("the texture's mipmaps can't be made");
     return false;
   }
+  // cov-exclude-end
 
   ScratchImage done;
   HRESULT hr;
@@ -303,9 +309,11 @@ void __stdcall ddsInfo(bsa_archive_t, const wchar_t* path, bsa_dds_info_t* info,
   const auto* c = static_cast<const DdsInfo*>(context);
   info->width = info->height = info->mipmaps = 0;
   QFile f(c->files.value(innerKey(QString::fromWCharArray(path))));
+  // cov-exclude-begin: libbsarch asks about the paths of the list given to it, all of them files gathered here
   if (!f.open(QIODevice::ReadOnly)) {
     return;
   }
+  // cov-exclude-end
   const QByteArray h = f.read(32);
   if (h.size() < 32 || !h.startsWith("DDS ")) {
     return;
@@ -466,10 +474,12 @@ bool Installer::copyChecked(const Directive& d, const QString& source, const QSt
     fail(d, tr("its hash isn't the list's"));
     return false;
   }
+  // cov-exclude-begin: copyFile() returned a hash, so it wrote the file
   if (d.hash == 0 && !QFileInfo(target).isFile()) {
     fail(d, tr("it wasn't written"));
     return false;
   }
+  // cov-exclude-end
   return true;
 }
 
@@ -590,8 +600,10 @@ bool Installer::extractInline()
     return false;
   }
   if (!ok) {
+    // cov-exclude-begin: the archive library reports success for the damaged entries we could make; it fails only on a disk error
     m_result.error = tr("The list's own files can't be taken out of it.");
     return false;
+    // cov-exclude-end
   }
   return true;
 }
@@ -1046,10 +1058,12 @@ void Installer::installInline()
     }
     // MO2 Revamped: read whole, so not without end (the list's own files are
     // settings and small generated files)
+    // cov-exclude-begin: needs a file of over 2 GB carried by the list, which no test can make
     if (source.size() > MaxInlineFileSize) {
       fail(d, tr("the list's own copy is too large"));
       continue;
     }
+    // cov-exclude-end
     QByteArray data = source.readAll();
     if (d.type == DirectiveType::RemappedInlineFile) {
       // the list's places for the game, the install and the downloads
@@ -1341,9 +1355,11 @@ InstallResult Installer::run()
   QString error;
   try {
     m_list = readModList(m_plan.listPath, &error, true, &m_cancel);
+  // cov-exclude-begin: readModList reports what it can read as an error; an exception here is an allocation failure
   } catch (const std::exception& e) {
     error = QString::fromLocal8Bit(e.what());
   }
+  // cov-exclude-end
   if (!m_list) {
     m_result.cancelled = cancelled();
     m_result.error     = tr("The list can't be read: %1").arg(error);

@@ -19,6 +19,9 @@
 # scenarios; about 60 s);
 # wabbajackinstance_test runs wabbajackinstance.cpp against a fake host (wabbajackinstancehost.h)
 # and stand-in Fluent dialogs a timer answers (private desktop);
+# wabbajacklist_test and wabbajackinstaller_test read and install .wabbajack files made by wabbajack_testkit.h
+# with the real archive library (and, for the installer, libbsarch and DirectXTex; libbsarch.dll is copied next
+# to the exe), no desktop; MO2R_WI_ONLY=testZip,testInline runs some scenarios of the installer's;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
