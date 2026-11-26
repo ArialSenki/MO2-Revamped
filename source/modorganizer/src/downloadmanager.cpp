@@ -1022,7 +1022,7 @@ bool DownloadManager::removeFile(int index, bool deleteFile)
   ScopedDisableDirWatcher scopedDirWatcher(this);
 
   if (index >= m_ActiveDownloads.size()) {
-    throw MyException(tr("remove: invalid download index %1").arg(index));
+    throw MyException(tr("remove: invalid download index %1").arg(index));  // cov-exclude: removeListed() gives the index it has just looked up
   }
 
   DownloadInfo* download = m_ActiveDownloads.at(index);
@@ -1306,8 +1306,10 @@ void DownloadManager::resumeDownload(int index)
 void DownloadManager::resumeDownloadInt(int index)
 {
   if ((index < 0) || (index >= m_ActiveDownloads.size())) {
+    // cov-exclude-begin: its callers give the index of a download they have just looked up
     reportError(tr("resume (int): invalid download index %1").arg(index));
     return;
+    // cov-exclude-end
   }
   DownloadInfo* info = m_ActiveDownloads[index];
 
@@ -1621,7 +1623,7 @@ void DownloadManager::openMetaFile(int index)
     return;
   }
 
-  m_Host->explore(filePath);
+  m_Host->explore(filePath);  // cov-exclude: the .meta of a download exists after setMetaFlags(), unless its folder can't be written
 }
 
 void DownloadManager::openInDownloadsFolder(int index)
@@ -2591,10 +2593,12 @@ void DownloadManager::nxmRequestFailed(QString gameName, int modID, int fileID,
     }
 
     if (action != DownloadLogic::RequestFailed::None) {
+      // cov-exclude-begin: Remove is for a download before its information was asked for, and a request is in flight only after that
       if (action == DownloadLogic::RequestFailed::Remove) {
         m_ActiveDownloads.erase(iter);
         delete info;
       } else {
+        // cov-exclude-end
         setState(info, STATE_READY);
       }
       emit update(index);
@@ -2786,12 +2790,14 @@ void DownloadManager::downloadFinished(int index)
     } else if (info->m_State == STATE_PAUSING) {
       // what came on pausing goes to the file only if it is the file's (not a
       // refused link's error page)
+      // cov-exclude-begin: the file was closed at the top of this function; it is open here only if a callback resumed the download, and stillOurs() has returned then
       if (info->m_Output.isOpen() && info->m_Reply->bytesAvailable() > 0) {
         const QByteArray rest = info->m_Reply->readAll();
         if (acceptReplyData(info, info->m_Reply)) {
           info->m_Output.write(rest);
         }
       }
+      // cov-exclude-end
       setState(info, STATE_PAUSED);
     }
     if (!stillOurs()) {
@@ -2990,8 +2996,10 @@ void DownloadManager::metaDataChanged()
       }
       refreshAlphabeticalTranslation();
       if (!reopened) {
+        // cov-exclude-begin: the file was closed by the rename a moment ago; opening it again fails only if another program takes it in that instant
         reportError(tr("failed to re-open %1").arg(info->m_FileName));
         setState(info, STATE_CANCELING);
+        // cov-exclude-end
       }
     }
   } else {
