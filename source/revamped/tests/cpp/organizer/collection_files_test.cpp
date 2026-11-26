@@ -557,6 +557,9 @@ struct Crafted
 {
   std::vector<bool> bits;
   size_t endOfStream = 0;  // the bit after the end-of-stream magic
+  size_t firstDeltaBit = 0;  // the first bit of a code length's delta coding
+  size_t firstDataBit  = 0;  // the first bit of the symbols' codes
+  size_t selectorsEndBit = 0;  // the bit after the selectors
 
   void put(quint32 value, int n)
   {
@@ -576,7 +579,7 @@ struct Crafted
 };
 
 Crafted crafted(int inUse, const std::vector<int>& lengths, const std::vector<int>& syms,
-                int selectorCount = -1, bool endOfBlock = true)
+                int selectorCount = -1, bool endOfBlock = true, int declaredSelectors = -1)
 {
   Crafted c;
   c.put('B', 8);
@@ -601,15 +604,19 @@ Crafted crafted(int inUse, const std::vector<int>& lengths, const std::vector<in
   }
   const int selectors = selectorCount >= 0 ? selectorCount : int((all.size() + 49) / 50);
   c.put(2, 3);
-  c.put(selectors, 15);
+  c.put(declaredSelectors >= 0 ? declaredSelectors : selectors, 15);
   for (int i = 0; i < selectors; ++i) {
     c.put(0, 1);
   }
+  c.selectorsEndBit = c.bits.size();
   for (int t = 0; t < 2; ++t) {
     int curr = lengths[0];
     c.put(curr, 5);
     for (int len : lengths) {
       while (curr != len) {
+        if (c.firstDeltaBit == 0) {
+          c.firstDeltaBit = c.bits.size();
+        }
         c.put(1, 1);
         c.put(curr < len ? 0 : 1, 1);
         curr += curr < len ? 1 : -1;
@@ -636,6 +643,7 @@ Crafted crafted(int inUse, const std::vector<int>& lengths, const std::vector<in
     }
     next <<= 1;
   }
+  c.firstDataBit = c.bits.size();
   for (int s : all) {
     c.put(codes[s].code, codes[s].len);
   }
@@ -678,6 +686,20 @@ void testBunzip2Crafted()
       }
     }
     CHECK(refused == static_cast<int>(c->endOfStream));
+  }
+
+  // selectors that never end: the bits run out among them
+  {
+    const Crafted c = crafted(2, {3, 3, 3, 3}, {2, 2, 0, 0}, 1, true, 20000);
+    CHECK(!bunzip2(c.prefix(c.selectorsEndBit), out, &err) && err == "truncated");
+  }
+  // the stream ends right after a bit that needs another: one of the selector counts
+  // puts that bit last in its byte, so no padding is there to be read
+  for (int selectors = 1; selectors <= 24; ++selectors) {
+    const Crafted deltas = crafted(1, {1, 2, 2}, {1, 1, 0}, selectors);
+    CHECK(!bunzip2(deltas.prefix(deltas.firstDeltaBit + 1), out, &err));
+    const Crafted data = crafted(1, {1, 2, 2}, {1, 1, 0}, selectors);
+    CHECK(!bunzip2(data.prefix(data.firstDataBit + 1), out, &err));
   }
 
   // a run longer than a block can hold

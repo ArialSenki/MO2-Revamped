@@ -97,7 +97,7 @@ bool applyOctoDiff(const QString& basisPath, QFile& delta, const QString& outPat
   while (!delta.atEnd()) {
     char command;
     if (!delta.getChar(&command)) {
-      break;
+      break;  // cov-exclude: atEnd() was false a line above, so a byte is there
     }
     if (uchar(command) == 0x60) {
       qint64 start = 0, length = 0;
@@ -279,12 +279,14 @@ bool buildMergedPatch(const MergeRequest& request, const MergeSourcePath& source
         if (n == 0) {
           break;
         }
+        // cov-exclude-begin: a write to the file just opened fails only when the disk is full
         if (joined.write(buffer.constData(), n) != n) {
           joined.close();
           QFile::remove(request.joinedPath);
           *error = tr("a temporary file can't be written");
           return false;
         }
+        // cov-exclude-end
         h.update(buffer.constData(), std::size_t(n));
       }
       if (sources[i].hash != 0 && h.digest() != sources[i].hash) {
@@ -324,10 +326,12 @@ bool buildMergedPatch(const MergeRequest& request, const MergeSourcePath& source
 
   // the result, always: its size, then its hash
   const QFileInfo built(request.target);
+  // cov-exclude-begin: applyPatch() commits the file or reports a failure; a success leaves a file
   if (!built.isFile()) {
     *error = tr("it wasn't written");
     return false;
   }
+  // cov-exclude-end
   if (request.size > 0 && built.size() != request.size) {
     QFile::remove(request.target);
     *error = withSources(tr("its size isn't the list's"));
@@ -390,6 +394,7 @@ QString installPath(const QString& installFolder, const QString& relative)
     base += u'/';
   }
   const QString full = QDir::cleanPath(base + r);
+  // cov-exclude-begin: no ".." gets here and a part ending in a dot ("./") was refused above, so the cleaned path stays inside, and never starts with the state folder
   if (!full.startsWith(base, Qt::CaseInsensitive)) {
     return {};
   }
@@ -399,6 +404,7 @@ QString installPath(const QString& installFolder, const QString& relative)
       0) {
     return {};
   }
+  // cov-exclude-end
   return full;
 }
 

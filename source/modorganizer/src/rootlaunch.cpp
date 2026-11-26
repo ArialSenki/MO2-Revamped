@@ -32,7 +32,7 @@ thread_local PlanCache* g_cache = nullptr;
 RootCopy::PeFile cachedPe(const QString& path)
 {
   if (g_cache == nullptr) {
-    return RootCopy::readPe(path);
+    return RootCopy::readPe(path);  // cov-exclude: only plan() calls this, and it has set the cache
   }
   const QString key = QDir::cleanPath(path).toLower();
   auto it           = g_cache->pe.find(key);
@@ -48,7 +48,7 @@ QStringList cachedMentions(const QString& path, const QStringList& names)
     return {};
   }
   if (g_cache == nullptr) {
-    return RootCopy::mentionedNames(path, names);
+    return RootCopy::mentionedNames(path, names);  // cov-exclude: only plan() calls this, and it has set the cache
   }
   const QString key = QDir::cleanPath(path).toLower();
   auto it           = g_cache->bytes.find(key);
@@ -138,7 +138,7 @@ QStringList dllNames(const Index& index)
 QString modName(const QStringList& roots, int i)
 {
   if (i < 0 || i >= roots.size()) {
-    return {};
+    return {};  // cov-exclude: every caller passes the root of an entry it has just found
   }
   return QFileInfo(roots[i]).dir().dirName();
 }

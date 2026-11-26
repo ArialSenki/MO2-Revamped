@@ -131,14 +131,14 @@ public:
             }
             return temp.replace(tagIter->second.first, tagIter->second.second);
           }
-        } else {
+        } else {  // cov-exclude: the else after a branch that returns on every path (its own line, never run)
           // expression doesn't match. either the input string is invalid
           // or the expression is
           log::warn("{} doesn't match the expression for {}", temp, tagName);
           length = 0;
           return QString();
         }
-      }
+      }  // cov-exclude: the end of an if whose branches all return
     }
 
     // not a recognized tag or tag invalid

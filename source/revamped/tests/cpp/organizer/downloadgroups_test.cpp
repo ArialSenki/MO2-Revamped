@@ -320,7 +320,8 @@ void testMoreGroups()
   // no instance folder: nothing to read or write
   {
     DownloadGroups g;
-    g.setInstanceFolder(QString());
+    g.setInstanceFolder(newFolder());
+    g.setInstanceFolder(QString());  // away from it again: nothing to load
     CHECK(g.grouped() && g.categories().isEmpty());
     CHECK(g.addCategory("Local only"));
     g.flush();

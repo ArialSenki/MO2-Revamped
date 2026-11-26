@@ -156,7 +156,7 @@ bool writePlan(const QString& stagedDir, const QString& planFile)
     it.next();
     const QByteArray line = staged.relativeFilePath(it.filePath()).toUtf8() + '\n';
     if (file.write(line) != line.size()) {
-      return false;
+      return false;  // cov-exclude: a write to a file just opened fails only when the disk is full
     }
   }
   // on the disk before the first file moves

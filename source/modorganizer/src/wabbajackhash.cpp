@@ -231,9 +231,11 @@ std::optional<uint64_t> copyFile(const QString& source, const QString& target,
     }
     h.update(buffer.constData(), std::size_t(n));
   }
+  // cov-exclude-begin: QFile's flush has nothing buffered to fail on; a failed write returned above
   if (!out.flush()) {
     return std::nullopt;
   }
+  // cov-exclude-end
   return h.digest();
 }
 

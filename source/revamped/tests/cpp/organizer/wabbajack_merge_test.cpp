@@ -784,6 +784,33 @@ void testInstallPath(const QString& work)
   CHECK(installPath(install, "").isEmpty());
 }
 
+void testCancelLate(const QString& work)
+{
+  // the cancel comes when the merged file appears: the caller then drops it, whichever of the
+  // last steps it is in
+  for (int attempt = 0; attempt < 40; ++attempt) {
+    Fixture f = makeFixture(work, "cancel-late");
+    std::atomic_bool cancel{false};
+    std::atomic_bool done{false};
+    const int delay = attempt * 7;
+    std::thread watcher([&] {
+      while (!done && !QFileInfo::exists(f.target)) {
+      }
+      for (volatile int spin = 0; spin < delay * 40; spin = spin + 1) {
+      }
+      cancel = true;
+    });
+    QString why;
+    const bool ok = buildMergedPatch(f.request(), inInstall(f.install), &cancel, &why);
+    done          = true;
+    watcher.join();
+    if (cancel.load()) {
+      // the cancel came before the end of the build: nothing may be left; or it came after it
+      CHECK(!ok == !QFileInfo::exists(f.target));
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -809,6 +836,7 @@ int main(int argc, char** argv)
   testPatchErrors(work);
   testMergeFailures(work);
   testInstallPath(work);
+  testCancelLate(work);
   std::printf("wabbajack_merge_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }
