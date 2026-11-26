@@ -172,6 +172,7 @@ mo2_add_filter(NAME src/collections GROUPS
 mo2_add_filter(NAME src/core GROUPS
 	archivefiletree
 	installationmanager
+	installationdecisions
 	installslots
 	scriptextendersetup
 	borderlesswindow

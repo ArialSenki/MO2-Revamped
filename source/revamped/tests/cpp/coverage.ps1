@@ -214,6 +214,7 @@ if ($suites -contains 'organizer') {
   $logicFlags = @('/permissive-', '/DQT_NO_DEBUG', '/DBOOST_CONFIG_SUPPRESS_OUTDATED_MESSAGE', '/D_CRT_SECURE_NO_WARNINGS', "/FI$dir\test_prelude.h",
     "/I$dir", "/I$here\uibase", "/I$orgSrc", "/I$uibaseSrc", "/I$uibaseSrc\game_features", "/I$bsatkSrc", "/I$boost", "/I$Deps\spdlog-v1.14.1\include",
     "/I$Deps\DirectXTex\Include", "/I$Deps\zlib-v1.3.1\include", "/I$Deps\lz4-v1.9.4\lib", "/I$source\upstream\modorganizer_super\lootcli\include",
+    "/I$source\upstream\modorganizer_super\archive\src",
     "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$Qt\include\QtWidgets", "/I$Qt\include\QtNetwork")
   $logicLibs = @("/LIBPATH:$boost\lib64-msvc-14.3\lib", "$Qt\lib\Qt6Core.lib", "$Qt\lib\Qt6Gui.lib", "$Qt\lib\Qt6Widgets.lib", "$Qt\lib\Qt6Network.lib", $uibaseLib,
     'advapi32.lib', 'user32.lib', 'shell32.lib', 'ole32.lib', 'oleaut32.lib', 'version.lib', 'dbghelp.lib', 'shlwapi.lib', 'gdi32.lib')
@@ -263,6 +264,8 @@ if ($suites -contains 'organizer') {
        Args = @('--out', (Join-Path $runs 'env_test.log')); Desk = $true },
     @{ Name = 'settingsutilities_test'; Logic = $true; Src = @('settingsutilities.cpp'); Libs = $logicLibs;
        Args = @('--out', (Join-Path $runs 'settingsutilities_test.log')); Desk = $true },
+    @{ Name = 'installdecisions_test'; Logic = $true; Src = @('installationdecisions.cpp'); Libs = $logicLibs;
+       Args = @('--out', (Join-Path $runs 'installdecisions_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
