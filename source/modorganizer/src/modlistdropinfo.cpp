@@ -1,10 +1,12 @@
 #include "modlistdropinfo.h"
 
-#include "organizercore.h"
 #include "downloadlist.h"
 
-ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core)
-    : m_rows{}, m_download{-1}, m_localUrls{}, m_url{}
+#include <QDir>
+#include <QFileInfo>
+
+ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, const Environment& environment)
+    : m_environment(environment), m_rows{}, m_download{-1}, m_localUrls{}, m_url{}
 {
   // this only check if the drop is valid, not if the content of the drop
   // matches the target, a drop is valid if either
@@ -24,8 +26,7 @@ ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core)
 
       // MO2 Revamped: several archives at once, from Explorer
       if (m_localUrls.empty() && mimeData->urls().size() > 1) {
-        const QStringList extensions =
-            core.installationManager()->getSupportedExtensions();
+        const QStringList extensions = m_environment.supportedExtensions();
         std::vector<QUrl> archives;
         for (const auto& url : mimeData->urls()) {
           const QFileInfo info(url.toLocalFile());
@@ -46,7 +47,7 @@ ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core)
           QFileInfo info(url.toLocalFile());
           if (info.isDir()) {
             m_url = url;
-          } else if (core.installationManager()->getSupportedExtensions().contains(
+          } else if (m_environment.supportedExtensions().contains(
                          info.suffix(), Qt::CaseInsensitive)) {
             m_url = url;
           }
@@ -103,8 +104,8 @@ ModListDropInfo::relativeUrl(const QUrl& url) const
     return {};
   }
 
-  QDir allModsDir(Settings::instance().paths().mods());
-  QDir overwriteDir(Settings::instance().paths().overwrite());
+  QDir allModsDir(m_environment.modsPath());
+  QDir overwriteDir(m_environment.overwritePath());
 
   QFileInfo sourceInfo(url.toLocalFile());
   QString sourceFile = sourceInfo.canonicalFilePath();
@@ -120,7 +121,7 @@ ModListDropInfo::relativeUrl(const QUrl& url) const
     return {{url, splitPath.join("/"), originName}};
   } else if (sourceFile.startsWith(overwriteDir.canonicalPath())) {
     return {{url, overwriteDir.relativeFilePath(sourceFile),
-             ModInfo::getOverwrite()->name()}};
+             m_environment.overwriteName()}};
   }
 
   return {};

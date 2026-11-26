@@ -254,6 +254,7 @@ mo2_add_filter(NAME src/instances GROUPS
 
 mo2_add_filter(NAME src/loot GROUPS
 	loot
+	lootreport
 	lootdialog
 )
 
@@ -314,6 +315,8 @@ mo2_add_filter(NAME src/modinfo/dialog/widgets GROUPS
 mo2_add_filter(NAME src/modlist GROUPS
 	modlist
 	modlistdropinfo
+	modlisthost
+	organizermodlisthost
 	modrules
 	modlistsortproxy
 	modlistbypriorityproxy
@@ -332,6 +335,8 @@ mo2_add_filter(NAME src/modlist/view GROUPS
 
 mo2_add_filter(NAME src/plugins GROUPS
 	pluginlist
+	pluginlisthost
+	organizerpluginlisthost
 	pluginorder
 	pluginlistsortproxy
 	pluginlistview

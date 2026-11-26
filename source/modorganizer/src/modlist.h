@@ -42,8 +42,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <vector>
 
 class QSortFilterProxyModel;
-class PluginContainer;
-class OrganizerCore;
+class IModListHost;
 class ModListDropInfo;
 
 /**
@@ -107,16 +106,9 @@ public:
    * @todo ensure this view works without a profile set, otherwise there are
    *intransparent dependencies on the initialisation order
    **/
-  ModList(PluginContainer* pluginContainer, OrganizerCore* parent);
+  ModList(IModListHost& host, QObject* parent);
 
   ~ModList();
-
-  /**
-   * @brief set the profile used for status information
-   *
-   * @param profile the profile to use
-   **/
-  void setProfile(Profile* profile);
 
   /**
    * @brief remove the specified mod without asking for confirmation
@@ -136,8 +128,6 @@ public:
 
   void changeModPriority(int sourceIndex, int newPriority);
   void changeModPriority(std::vector<int> sourceIndices, int newPriority);
-
-  void setPluginContainer(PluginContainer* pluginContainer);
 
   bool modInfoAboutToChange(ModInfo::Ptr info);
   void modInfoChanged(ModInfo::Ptr info);
@@ -375,7 +365,7 @@ private:
   };
 
 private:
-  OrganizerCore* m_Organizer;
+  IModListHost& m_Host;
 
   // MO2 Revamped: the files of a script extender MO2 copied into the game
   // folder for a mod, and whether they go with it (nullopt: ask)
@@ -384,9 +374,7 @@ private:
                                     const QStringList& gameFiles);
   void removeScriptExtenderFiles(const QStringList& gameFiles);
   std::optional<bool> m_RemoveScriptExtenderFiles;
-  Profile* m_Profile;
 
-  NexusInterface* m_NexusInterface;
   std::set<int> m_RequestIDs;
 
   bool m_InNotifyChange;
@@ -401,8 +389,6 @@ private:
   SignalModStateChanged m_ModStateChanged;
 
   QElapsedTimer m_LastCheck;
-
-  PluginContainer* m_PluginContainer;
 };
 
 #endif  // MODLIST_H

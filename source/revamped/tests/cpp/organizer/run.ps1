@@ -6,10 +6,13 @@
 #
 # The logic tests that compile many organizer sources and open Qt widgets (shared_test,
 # categories_test, moshortcut_test, filerenamer_test, executableslist_test,
-# multiprocess_test, env_test, settingsutilities_test, small_test, downloadmanager_test; the
-# last one takes about 90 s, its server and replies are fake: MO2R_DM_ONLY=testList,testPlain
-# runs some of its scenarios) are built, run on the
-# private desktop and measured by ../coverage.ps1; to run just some of them:
+# multiprocess_test, env_test, settingsutilities_test, small_test, installdecisions_test,
+# downloadlogic_test, downloadmanager_test, installationmanager_test, pluginlist_test and
+# modlist_test; downloadmanager_test takes about 90 s, its server and replies are fake:
+# MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
+# about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
+# and modlist_test run a model under QAbstractItemModelTester with a fake host) are built, run
+# on the private desktop and measured by ../coverage.ps1; to run just some of them:
 #   powershell -ExecutionPolicy Bypass -File ..\coverage.ps1 -Only organizer -OnlyTests shared_test,env_test -Out <folder>
 param(
   [string]$Out = (Join-Path $env:TEMP 'mo2r-cpp-organizer'),
