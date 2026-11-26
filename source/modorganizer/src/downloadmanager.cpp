@@ -2971,16 +2971,30 @@ void DownloadManager::metaDataChanged()
       // (the same link started twice) took the same one: the second rename
       // failed with an error box, or, with the first not yet on disk, both
       // wrote one file. The name is still awaited when the rename failed
-      const QString target = getDownloadFileName(newName, true);
+      const QString target          = getDownloadFileName(newName, true);
+      const unsigned int downloadID = info->m_DownloadID;
       startDisableDirWatcher();
       info->setName(target, true);
-      endDisableDirWatcher();
+      // set before the events below run: a second metaDataChanged() in them took the
+      // name just made for a name still awaited, and renamed the file again
       info->m_NameIsFallback =
           info->m_NameIsFallback &&
           info->m_FileName.compare(QFileInfo(target).fileName(), Qt::CaseInsensitive) != 0;
+      // MO2 Revamped: opened again before endDisableDirWatcher() runs events: the
+      // rename closed the file, and a small file from a fast server that arrived
+      // and finished in those events found none to write to. It failed with
+      // nothing written, and the file opened afterwards stayed open under the
+      // failed download (its retry could not open it)
+      const bool reopened = info->m_Output.isOpen() ||
+                            info->m_Output.open(QIODevice::WriteOnly | QIODevice::Append);
+      endDisableDirWatcher();
+      // the events can finish or remove the download
+      info = downloadInfoByID(downloadID);
+      if (info == nullptr) {
+        return;
+      }
       refreshAlphabeticalTranslation();
-      if (!info->m_Output.isOpen() &&
-          !info->m_Output.open(QIODevice::WriteOnly | QIODevice::Append)) {
+      if (!reopened) {
         reportError(tr("failed to re-open %1").arg(info->m_FileName));
         setState(info, STATE_CANCELING);
       }
