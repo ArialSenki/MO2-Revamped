@@ -302,6 +302,12 @@ if ($suites -contains 'organizer') {
          'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'settings_test.log')); Desk = $true },
+    @{ Name = 'profile_test'; Logic = $true; Moc = @('settings.h', 'profile.h', 'modinfo.h', 'game_features.h');
+       Src = @('profile.cpp', 'modrules.cpp', 'testerevents.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+         'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'profile_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )

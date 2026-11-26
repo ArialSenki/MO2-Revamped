@@ -142,7 +142,7 @@ Profile::Profile(const QString& name, IPluginGame const* gamePlugin,
     // clean up in case of an error
     shellDelete(QStringList(profileBase.absoluteFilePath(fixedName)));
     throw;
-  }
+  }  // cov-exclude: the compiler gives the brace after a rethrow a line of its own that never runs
   refreshModStatus();
 }
 
@@ -408,7 +408,7 @@ void Profile::createTweakedIniFile()
 static void makeIniCopiesWritable(const IPluginGame* game, const QDir& directory)
 {
   if (game == nullptr) {
-    return;
+    return;  // cov-exclude: both callers pass the profile's game plugin, which the constructors assert is there
   }
   for (const QString& file : game->iniFiles()) {
     const QString path = directory.filePath(QFileInfo(file).fileName());
@@ -496,9 +496,11 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
     QByteArray line = modList.readLine();
 
     if (line.length() == 0) {
+      // cov-exclude-begin: readLine() gives an empty line only for a read error, atEnd() was false
       // ignore empty lines
       log::warn("mod list contained invalid data: empty line");
       continue;
+      // cov-exclude-end
     }
 
     char spec = line.at(0);
@@ -533,8 +535,10 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
     try {
       SafeWriteFile file(modList.fileName());
       if (file->write(outBuffer.buffer()) != outBuffer.buffer().size()) {
+        // cov-exclude-begin: a short write to the temporary file means a full disk
         reportError(tr("failed to write mod list: %1").arg(modList.fileName()));
         return;
+        // cov-exclude-end
       }
       file.commit();
     } catch (const std::exception& e) {
@@ -674,6 +678,7 @@ void Profile::refreshModStatus()
       m_ModStatus[modIndex].m_Enabled = enabled;
       if (m_ModStatus[modIndex].m_Priority == -1) {
         if (static_cast<size_t>(index) >= m_ModStatus.size()) {
+          // cov-exclude: index counts the mods given a place so far, fewer than the mods there are
           throw Exception(tr("invalid mod index: %1").arg(index));
         }
         m_ModStatus[modIndex].m_Priority = index++;
@@ -712,6 +717,7 @@ void Profile::refreshModStatus()
       ++m_NumRegularMods;
     } else {
       if (static_cast<size_t>(index) >= m_ModStatus.size()) {
+        // cov-exclude: index counts the mods given a place so far, fewer than the mods there are
         throw Exception(tr("invalid mod index: %1").arg(index));
       }
 
@@ -1543,15 +1549,19 @@ void Profile::debugDump() const
   for (const auto& status : m_ModStatus) {
     auto index = m_ModIndexByPriority.find(status.m_Priority);
     if (index == m_ModIndexByPriority.end()) {
+      // cov-exclude-begin: updateIndices() maps the priority of every status, and both change together
       log::error("mod with priority {} not in priority map", status.m_Priority);
       continue;
+      // cov-exclude-end
     }
 
     auto m = ModInfo::getByIndex(index->second);
     if (!m) {
+      // cov-exclude-begin: getByIndex throws for an index that isn't there, it never gives none
       log::error("mod index {} with priority {} not found", index->second,
                  status.m_Priority);
       continue;
+      // cov-exclude-end
     }
 
     if (m->isOverwrite()) {

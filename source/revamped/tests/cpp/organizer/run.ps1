@@ -7,8 +7,14 @@
 # The logic tests that compile many organizer sources and open Qt widgets (shared_test,
 # categories_test, moshortcut_test, filerenamer_test, executableslist_test,
 # multiprocess_test, env_test, settingsutilities_test, small_test, installdecisions_test,
-# downloadlogic_test, downloadmanager_test, installationmanager_test, pluginlist_test and
-# modlist_test; downloadmanager_test takes about 90 s, its server and replies are fake:
+# downloadlogic_test, downloadmanager_test, installationmanager_test, pluginlist_test,
+# modlist_test, settings_test and profile_test; settings_test runs settings.cpp on ini files
+# in a temp folder (the global settings' folder, the credentials' names and the shell call
+# that registers nxm links are replaced; widgets on the private desktop) and profile_test
+# runs profile.cpp against ModInfo objects made there, the real Settings, a fake game
+# plugin and a fake profile host (profilehost.h); both are built with settings.cpp and
+# need the private desktop (shell windows are closed by a watcher thread);
+# downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
 # and modlist_test run a model under QAbstractItemModelTester with a fake host) are built, run
