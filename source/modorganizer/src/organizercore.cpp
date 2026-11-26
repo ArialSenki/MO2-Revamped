@@ -114,7 +114,8 @@ OrganizerCore::OrganizerCore(Settings& settings)
       m_VirtualFileTree([this]() {
         return VirtualFileTree::makeTree(m_DirectoryStructure, m_VirtualFileTreeValid);
       }),
-      m_DownloadHost(*this), m_DownloadManager(&m_DownloadHost, this),
+      m_DownloadHost(*this), m_InstallHost(*this),
+      m_DownloadManager(&m_DownloadHost, this), m_InstallationManager(&m_InstallHost),
       m_DirectoryUpdate(false),
       m_ArchivesInit(false),
       m_PluginListsWriter(std::bind(&OrganizerCore::savePluginList, this))
@@ -364,14 +365,7 @@ void OrganizerCore::connectPlugins(PluginContainer* container)
 {
   m_PluginContainer = container;
   m_Updater.setPluginContainer(m_PluginContainer);
-  m_InstallationManager.setPluginContainer(m_PluginContainer);
-  m_InstallationManager.setGameAccess(
-      [this]() -> const IPluginGame* {
-        return managedGame();
-      },
-      [this]() -> std::shared_ptr<const ScriptExtender> {
-        return gameFeatures().gameFeature<ScriptExtender>();
-      });
+  m_InstallHost.setPluginContainer(m_PluginContainer);
   m_DownloadManager.setPluginContainer(m_PluginContainer);
   m_ModList.setPluginContainer(m_PluginContainer);
 
@@ -1076,7 +1070,7 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
   m_CurrentProfile->writeModlistNow();
   m_InstallationManager.setModsDirectory(m_Settings.paths().mods());
   m_InstallationManager.notifyInstallationStart(archivePath, reinstallation,
-                                                currentMod);
+                                                currentMod.get());
   auto result = m_InstallationManager.install(archivePath, modName, hasIniTweaks);
   m_LastInstallResult = result.result();
   m_LastInstallNote.clear();
@@ -1135,7 +1129,7 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
                                                ModInfoTabIDs::IniFiles);
       }
 
-      m_InstallationManager.notifyInstallationEnd(result, modInfo);
+      m_InstallationManager.notifyInstallationEnd(result, modInfo.get());
     } else {
       // installer plugins still hear that the installation ended: one that
       // set something up for it keeps it until it does (the bundled

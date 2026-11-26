@@ -3,6 +3,7 @@
 
 #include "downloadmanager.h"
 #include "organizerdownloadhost.h"
+#include "organizerinstallhost.h"
 #include "envdump.h"
 #include "executableinfo.h"
 #include "executableslist.h"
@@ -672,6 +673,7 @@ private:
   MOBase::MemoizedLocked<std::shared_ptr<const MOBase::IFileTree>> m_VirtualFileTree;
 
   OrganizerDownloadHost m_DownloadHost;
+  OrganizerInstallHost m_InstallHost;
   DownloadManager m_DownloadManager;
   InstallationManager m_InstallationManager;
 

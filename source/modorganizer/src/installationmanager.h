@@ -38,14 +38,12 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <memory>
 #include <set>
 
+#include "installhost.h"
 #include "installslots.h"
-#include "modinfo.h"
-#include "plugincontainer.h"
 
 namespace MOBase
 {
-class IPluginGame;
-class ScriptExtender;
+class IModInterface;
 }  // namespace MOBase
 
 // contains installation result from the manager, internal class
@@ -98,9 +96,10 @@ public:
   /**
    * @brief constructor
    *
-   * @param parent parent object.
+   * @param host what the manager asks of the rest of the program; it must outlive the
+   * manager
    **/
-  explicit InstallationManager();
+  explicit InstallationManager(IInstallHost* host);
 
   virtual ~InstallationManager();
 
@@ -115,7 +114,7 @@ public:
    * or a null if there is no such mod.
    */
   void notifyInstallationStart(QString const& archive, bool reinstallation,
-                               ModInfo::Ptr currentMod);
+                               MOBase::IModInterface* currentMod);
 
   /**
    * @brief notify all installer plugins that an installation has ended.
@@ -124,7 +123,8 @@ public:
    * @param currentMod The newly install mod, if result is SUCCESS, a null pointer
    * otherwise.
    */
-  void notifyInstallationEnd(const InstallationResult& result, ModInfo::Ptr newMod);
+  void notifyInstallationEnd(const InstallationResult& result,
+                             MOBase::IModInterface* newMod);
 
   /**
    * @brief update the directory where mods are to be installed
@@ -135,16 +135,6 @@ public:
   {
     m_ModsDirectory = modsDirectory;
   }
-
-  /**
-   *
-   */
-  void setPluginContainer(const PluginContainer* pluginContainer);
-
-  // MO2 Revamped: the managed game and its script extender, for installing an
-  // archive of the extender into the game folder
-  void setGameAccess(std::function<const MOBase::IPluginGame*()> game,
-                     std::function<std::shared_ptr<const MOBase::ScriptExtender>()> extender);
 
   /**
    * @brief update the directory where downloads are stored
@@ -418,11 +408,8 @@ private:
                     bool silent);
 
 private:
-  // The plugin container, mostly to check if installer are enabled or not.
-  const PluginContainer* m_PluginContainer;
-
-  std::function<const MOBase::IPluginGame*()> m_Game;
-  std::function<std::shared_ptr<const MOBase::ScriptExtender>()> m_ScriptExtender;
+  // what the manager takes from the rest of the program
+  IInstallHost* m_Host;
 
   bool m_IsRunning;
 
