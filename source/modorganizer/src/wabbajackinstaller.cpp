@@ -284,7 +284,13 @@ bool setIniValue(QString& text, const QString& section, const QString& key, cons
 
 QString bsaMessage(const bsa_result_message_t& m)
 {
-  return QString::fromWCharArray(m.text);
+  // the message is a packed struct: its text sits at an odd address, and
+  // wcslen over a wide string at an odd address runs off the page (an access
+  // violation). Copied to an aligned buffer first
+  wchar_t text[sizeof(m.text) / sizeof(wchar_t)];
+  std::memcpy(text, m.text, sizeof(text));
+  text[std::size(text) - 1] = L'\0';
+  return QString::fromWCharArray(text);
 }
 
 // the width, height and mipmaps of a DDS file, for a BA2 of textures
