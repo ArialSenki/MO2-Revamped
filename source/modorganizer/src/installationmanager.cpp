@@ -23,22 +23,13 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "installationdecisions.h"
 #include "installslots.h"
 #include "mergestaging.h"
-#include "fluenticons.h"
-#include "fluentdialogs.h"
 
-#include "categories.h"
 #include "filesystemutilities.h"
 #include "iplugininstallercustom.h"
 #include "iplugininstallersimple.h"
-#include "messagedialog.h"
-#include "modinfo.h"
-#include "nexusinterface.h"
-#include "queryoverwritedialog.h"
 #include "shared/util.h"
 #include "questionboxmemory.h"
 #include "report.h"
-#include "selectiondialog.h"
-#include "settings.h"
 #include <scopeguard.h>
 #include <utility.h>
 
@@ -73,11 +64,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "archivefiletree.h"
 #include "texteditor.h"
 #include "winrarfallback.h"
-#include "scriptextendersetup.h"
 #include "testerevents.h"
 #include <QElapsedTimer>
 #include <scriptextender.h>
-#include <iplugingame.h>
 #include <QUuid>
 
 using namespace MOBase;
@@ -88,9 +77,10 @@ InstallationResult::InstallationResult(IPluginInstaller::EInstallResult result)
       m_replaced(false)
 {}
 
-InstallationManager::InstallationManager() : m_ParentWidget(nullptr), m_IsRunning(false)
+InstallationManager::InstallationManager(IInstallHost* host)
+    : m_Host(host), m_ParentWidget(nullptr), m_IsRunning(false)
 {
-  m_ArchiveHandler = CreateArchive();
+  m_ArchiveHandler = m_Host->createArchive();
   if (!m_ArchiveHandler->isValid()) {
     throw MyException(getErrorString(m_ArchiveHandler->getLastError()));
   }
@@ -133,77 +123,14 @@ void InstallationManager::setParentWidget(QWidget* widget)
   m_ParentWidget = widget;
 }
 
-void InstallationManager::setGameAccess(
-    std::function<const IPluginGame*()> game,
-    std::function<std::shared_ptr<const ScriptExtender>()> extender)
-{
-  m_Game           = std::move(game);
-  m_ScriptExtender = std::move(extender);
-}
-
-void InstallationManager::setPluginContainer(const PluginContainer* pluginContainer)
-{
-  m_PluginContainer = pluginContainer;
-}
-
-namespace
-{
-// asks for one line of text: a Fluent content dialog with the field and what
-// is wrong with the text under it (problem returns that, or nothing), or a
-// QInputDialog without the Fluent themes; nullopt when cancelled
-std::optional<QString> askText(QWidget* parent, const QString& title, const QString& text,
-                               const QString& label, const QString& value,
-                               bool password = false,
-                               std::function<QString(const QString&)> problem = {})
-{
-
-  FluentContentDialog dlg(parent, QStringLiteral("InstallTextDialog"), title, text);
-  auto* caption = new QLabel(label, &dlg);
-  caption->setObjectName(QStringLiteral("instanceNameLabel"));
-  auto* edit = new QLineEdit(value, &dlg);
-  edit->setEchoMode(password ? QLineEdit::Password : QLineEdit::Normal);
-  edit->selectAll();
-  caption->setBuddy(edit);
-  auto* error = new QLabel(&dlg);
-  error->setObjectName(QStringLiteral("instanceNameValidation"));
-  error->setWordWrap(true);
-  error->hide();
-  dlg.body()->addWidget(caption);
-  dlg.body()->addWidget(edit);
-  dlg.body()->addWidget(error);
-  // a taller window keeps the label right above its field
-  dlg.body()->addStretch(1);
-
-  auto* ok     = dlg.addButton(QObject::tr("OK"), true);
-  auto* cancel = dlg.addButton(QObject::tr("Cancel"));
-  QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
-  QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
-
-  auto check = [&] {
-    const QString wrong = problem ? problem(edit->text().trimmed()) : QString();
-    error->setText(wrong);
-    error->setVisible(!wrong.isEmpty());
-    ok->setEnabled(wrong.isEmpty() && (password ? !edit->text().isEmpty()
-                                                : !edit->text().trimmed().isEmpty()));
-  };
-  QObject::connect(edit, &QLineEdit::textChanged, &dlg, check);
-  check();
-
-  dlg.resize(460, dlg.sizeHint().height());
-  if (dlg.exec() != QDialog::Accepted) {
-    return std::nullopt;
-  }
-  return password ? edit->text() : edit->text().trimmed();
-}
-}  // namespace
-
 void InstallationManager::queryPassword()
 {
   const auto typed =
-      askText(m_ParentWidget, tr("Password required"),
-              m_PasswordRejected ? tr("That password did not open the archive. Try again.")
-                                 : tr("This archive is protected with a password."),
-              tr("Password"), {}, true);
+      m_Host->askText(m_ParentWidget, tr("Password required"),
+                      m_PasswordRejected
+                          ? tr("That password did not open the archive. Try again.")
+                          : tr("This archive is protected with a password."),
+                      tr("Password"), {}, true, {});
   m_PasswordCancelled = !typed.has_value();
   m_Password          = typed.value_or(QString());
 }
@@ -361,6 +288,7 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
         return InstallDecisions::diskFull(extractPath);
       },
       [&extractPath]() {
+        // cov-exclude: the disk is full: needs a volume with under 64 MB free
         return QStorageInfo(extractPath).rootPath();
       });
   if (verdict.kind == InstallDecisions::ExtractVerdict::Cancelled) {
@@ -519,29 +447,25 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
   InstallationResult result{IPluginInstaller::RESULT_SUCCESS};
 
   while (QDir(targetDirectory).exists()) {
-    Settings& settings(Settings::instance());
-
-    const bool backup = settings.keepBackupOnInstall();
+    const bool backup = m_Host->keepBackupOnInstall();
 
     // MO2 Revamped: a collection asks once for all its mods (see
     // setApprovedReplacements()); Replace then goes on without the dialog, for
     // those folders only
     bool accepted                       = false;
-    QueryOverwriteDialog::Action action = QueryOverwriteDialog::ACT_NONE;
+    IInstallHost::OverwriteAction action = IInstallHost::OverwriteAction::None;
     bool chosenBackup                   = false;
     if (m_ApprovedReplacements.contains(QFileInfo(targetDirectory).fileName().toLower())) {
       accepted = true;
-      action   = QueryOverwriteDialog::ACT_REPLACE;
+      action   = IInstallHost::OverwriteAction::Replace;
     } else {
-      QueryOverwriteDialog overwriteDialog(m_ParentWidget,
-                                           backup ? QueryOverwriteDialog::BACKUP_YES
-                                                  : QueryOverwriteDialog::BACKUP_NO);
-      overwriteDialog.setModName(QFileInfo(targetDirectory).fileName());
-      accepted = overwriteDialog.exec();
+      const auto answer = m_Host->askOverwrite(
+          m_ParentWidget, QFileInfo(targetDirectory).fileName(), backup);
+      accepted = answer.has_value();
       if (accepted) {
-        action       = overwriteDialog.action();
-        chosenBackup = overwriteDialog.backup();
-        settings.setKeepBackupOnInstall(chosenBackup);
+        action       = answer->action;
+        chosenBackup = answer->backup;
+        m_Host->setKeepBackupOnInstall(chosenBackup);
       }
     }
 
@@ -549,7 +473,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
 
       // a new mod beside the installed one changes nothing there
       const bool keepBackup = chosenBackup &&
-                              action != QueryOverwriteDialog::ACT_RENAME;
+                              action != IInstallHost::OverwriteAction::Rename;
       if (keepBackup) {
         QString backupDirectory = generateBackupName(targetDirectory);
         if (!copyDir(targetDirectory, backupDirectory, false)) {
@@ -558,18 +482,18 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
         }
       }
 
-      result.m_merged   = action == QueryOverwriteDialog::ACT_MERGE;
-      result.m_replaced = action == QueryOverwriteDialog::ACT_REPLACE;
+      result.m_merged   = action == IInstallHost::OverwriteAction::Merge;
+      result.m_replaced = action == IInstallHost::OverwriteAction::Replace;
       result.m_backup   = keepBackup;
 
-      if (action == QueryOverwriteDialog::ACT_RENAME) {
+      if (action == IInstallHost::OverwriteAction::Rename) {
         // a free name to start from: "<name> (2)", "<name> (3)"...
         const QDir mods(m_ModsDirectory);
         const QString suggested = InstallDecisions::freeModName(
             modName, [&mods](const QString& n) {
               return mods.exists(n);
             });
-        const auto answer = askText(
+        const auto answer = m_Host->askText(
             m_ParentWidget, tr("Install as a new mod"),
             tr("The installed mod stays as it is; this one is added beside it with "
                "another name."),
@@ -581,11 +505,12 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
         if (answer && !name.isEmpty()) {
           modName.update(name, GUESS_USER);
           if (!ensureValidModName(modName)) {
+            // cov-exclude: the name was just given and is not empty (a filter that rejects it keeps the old one)
             return {IPluginInstaller::RESULT_FAILED};
           }
           targetDirectory = QDir::fromNativeSeparators(m_ModsDirectory) + "/" + modName;
         }
-      } else if (action == QueryOverwriteDialog::ACT_REPLACE) {
+      } else if (action == IInstallHost::OverwriteAction::Replace) {
         // save original settings like categories. Because it makes sense
         QString metaFilename = targetDirectory + "/meta.ini";
         const QByteArray originalSettings = InstallDecisions::readFileBytes(metaFilename);
@@ -601,10 +526,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
         m_ReplacedFolder = asideDirectory;
         m_ReplacedTarget = targetDirectory;
         m_ReplacedInstallFile.reset();
-        unsigned int idx = ModInfo::getIndex(modName);
-        if (idx != UINT_MAX) {
-          m_ReplacedInstallFile = ModInfo::getByIndex(idx)->installationFile();
-        }
+        m_ReplacedInstallFile = m_Host->installationFileOf(modName);
         if (!InstallDecisions::makeFolderWithRetry(targetDirectory, 100)) {
           reportError(tr("The folder for the new version could not be created."));
           restoreReplacedMod();
@@ -613,9 +535,9 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
         // restore the saved settings
         InstallDecisions::restoreFileBytes(metaFilename, originalSettings);
         return result;
-      } else if (action == QueryOverwriteDialog::ACT_MERGE) {
+      } else if (action == IInstallHost::OverwriteAction::Merge) {
         return result;
-      } else /* if (action == QueryOverwriteDialog::ACT_NONE) */
+      } else /* if (action == IInstallHost::OverwriteAction::None) */
       {
         return {IPluginInstaller::RESULT_CANCELED};
       }
@@ -744,13 +666,14 @@ bool InstallationManager::restoreLeftover(const QString& aside)
       if (QDir().rename(current, target)) {
         removeAsideSlot(current);
       } else {
+        // cov-exclude: the version set aside a moment ago can't be moved back: a program has to take a file of it in that instant
         log::error("failed to put back {} as {}", current, target);
       }
     }
     return false;
   }
 
-  if (!current.isEmpty() && !shellRemove({current}, true, m_ParentWidget).removed()) {
+  if (!current.isEmpty() && !m_Host->moveToRecycleBin({current}, m_ParentWidget)) {
     // as before: the leftover aside, the current version in place
     if (QDir().rename(target, aside) && QDir().rename(current, target)) {
       removeAsideSlot(current);
@@ -770,7 +693,7 @@ bool InstallationManager::restoreLeftover(const QString& aside)
 
 bool InstallationManager::discardLeftover(const QString& aside)
 {
-  if (!shellRemove({aside}, true, m_ParentWidget).removed()) {
+  if (!m_Host->moveToRecycleBin({aside}, m_ParentWidget)) {
     return false;
   }
   removeAsideSlot(aside);
@@ -816,7 +739,7 @@ void InstallationManager::discardReplacedMod()
     // mark the old install file as uninstalled
     emit modReplaced(*m_ReplacedInstallFile);
   }
-  if (!shellRemove({aside}, true, m_ParentWidget).removed()) {
+  if (!m_Host->moveToRecycleBin({aside}, m_ParentWidget)) {
     reportError(tr("The mod was replaced, but its previous version did not go to the "
                    "Recycle Bin. It is in this folder:\n%1")
                     .arg(QDir::toNativeSeparators(aside)));
@@ -828,10 +751,10 @@ void InstallationManager::discardReplacedMod()
 bool InstallationManager::ensureValidModName(GuessedValue<QString>& name) const
 {
   while (name->isEmpty()) {
-    const auto answer = askText(
+    const auto answer = m_Host->askText(
         m_ParentWidget, tr("Invalid name"),
         tr("The name you entered is invalid, please enter a different one."), tr("Name"),
-        {});
+        {}, false, {});
     if (!answer) {
       return false;
     }
@@ -998,7 +921,7 @@ InstallationManager::tryWinRARFallback(const QString& fileName)
   if (!WinRARFallback::canHandle(fileName)) {
     return WinRARResult::NotTried;
   }
-  const QString winrar = WinRARFallback::findWinRAR();
+  const QString winrar = m_Host->findWinRAR();
   if (winrar.isEmpty()) {
     log::debug("WinRAR is not installed; no other way to open {}", fileName);
     return WinRARResult::NotTried;
@@ -1013,8 +936,8 @@ InstallationManager::tryWinRARFallback(const QString& fileName)
   // A "yes, always" the user gave the usual question still counts (a
   // collection's archives would otherwise ask one by one): the log says once
   // that this WinRAR is old
-  if (!WinRARFallback::isPatched(winrar)) {
-    const QString version = WinRARFallback::version(winrar);
+  if (!m_Host->winrarPatched(winrar)) {
+    const QString version = m_Host->winrarVersion(winrar);
     static bool warned = false;
     if (!warned) {
       warned = true;
@@ -1056,7 +979,7 @@ InstallationManager::tryWinRARFallback(const QString& fileName)
       WinRARFallback::folderPrefix() + QUuid::createUuid().toString(QUuid::WithoutBraces));
   QString error;
   bool incomplete = false;
-  if (!WinRARFallback::extract(parent, winrar, fileName, folder, error, incomplete)) {
+  if (!m_Host->winrarExtract(parent, winrar, fileName, folder, error, incomplete)) {
     QDir(folder).removeRecursively();
     if (!error.isEmpty()) {
       log::error("WinRAR could not extract {}: {}", fileName, error);
@@ -1174,7 +1097,7 @@ InstallationResult InstallationManager::install(const QString& fileName,
                          TesterEvents::Result::Failed,
                          archive + ": " + QString::fromUtf8(e.what()), timer.elapsed());
     throw;
-  }
+  }  // cov-exclude: both ways out of the try return or throw; the compiler's end of the block
 }
 
 InstallationResult InstallationManager::installNow(const QString& fileName,
@@ -1221,15 +1144,14 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
       version                    = meta.version;
       newestVersion              = meta.newestVersion;
       category                   = meta.category;
-      unsigned int categoryIndex = CategoryFactory::instance().resolveNexusID(category);
-      if (InstallDecisions::skipsCategory(
-              category, categoryIndex, Settings::instance().nexus().categoryMappings())) {
+      const auto localCategory = m_Host->categoryFor(category);
+      if (!localCategory) {
         // an install doesn't stop for this: with no mappings it would ask on every
         // Nexus download. The categories editor and Settings stay for who wants them
         log::debug("Nexus category {} has no mapping; installing without a category.",
                    category);
       } else {
-        categoryID = CategoryFactory::instance().getCategoryID(categoryIndex);
+        categoryID = *localCategory;
       }
       repository     = meta.repository;
       fileCategoryID = meta.fileCategoryID;
@@ -1239,18 +1161,18 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
   // a file downloaded by hand has no meta file, but Nexus's name says the version
   version = InstallDecisions::guessVersion(
       version, fileInfo.fileName(), fileInfo.lastModified(),
-      [](const QString& name, QString& v) {
+      [this](const QString& name, QString& v) {
         QString nameInFile;
         int idInFile = -1;
-        NexusInterface::parseCurrentNexusFileName(name, nameInFile, idInFile, v);
+        m_Host->parseNexusFileName(name, nameInFile, idInFile, v);
       });
 
   {  // guess the mod name and mod if from the file name if there was no meta
      // information
     QString guessedModName;
     int guessedModID = modID;
-    NexusInterface::interpretNexusFileName(QFileInfo(fileName).fileName(),
-                                           guessedModName, guessedModID, false);
+    m_Host->interpretNexusFileName(QFileInfo(fileName).fileName(), guessedModName,
+                                   guessedModID);
     bool mismatch = false;
     modID         = InstallDecisions::chooseModID(modID, guessedModID, &mismatch);
     if (mismatch) {
@@ -1347,7 +1269,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     }
   }
 
-  auto installers = m_PluginContainer->plugins<IPluginInstaller>();
+  auto installers = m_Host->installers();
 
   std::sort(installers.begin(), installers.end(),
             [](IPluginInstaller* lhs, IPluginInstaller* rhs) {
@@ -1359,7 +1281,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
   for (IPluginInstaller* installer : installers) {
     // don't use inactive installers (installer can't be null here but vc static code
     // analysis thinks it could)
-    if ((installer == nullptr) || !m_PluginContainer->isEnabled(installer)) {
+    if ((installer == nullptr) || !m_Host->isInstallerEnabled(installer)) {
       continue;
     }
 
@@ -1368,6 +1290,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     if (step == InstallDecisions::InstallerStep::Skip) {
       continue;
     } else if (step == InstallDecisions::InstallerStep::Stop) {
+      // cov-exclude: every result but "not attempted" and "manual requested" returns below, so no installer follows one that handled it
       break;
     }
 
@@ -1449,11 +1372,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
             } else {
               restoreReplacedMod();
             }
-            unsigned int idx = ModInfo::getIndex(modName);
-            if (idx != UINT_MAX) {
-              ModInfo::Ptr info = ModInfo::getByIndex(idx);
-              info->setRepository(repository);
-            }
+            m_Host->setRepository(modName, repository);
           }
         }
       }
@@ -1508,18 +1427,17 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
     const QString& newestVersion, int categoryID, int fileCategoryID,
     const QString& repository)
 {
-  const IPluginGame* game = m_Game ? m_Game() : nullptr;
-  const auto extender     = m_ScriptExtender ? m_ScriptExtender() : nullptr;
-  if (game == nullptr || extender == nullptr) {
+  const auto extender = m_Host->scriptExtender();
+  if (extender == nullptr) {
     return std::nullopt;
   }
-  auto layout = ScriptExtenderSetup::detect(tree, *extender);
+  auto layout = m_Host->detectScriptExtender(tree, *extender);
   if (!layout || layout->gameFiles.empty()) {
     return std::nullopt;
   }
 
   QWidget* parent = m_ParentWidget != nullptr ? m_ParentWidget : qApp->activeWindow();
-  const auto choice = ScriptExtenderSetup::ask(parent, *extender, *game, *layout);
+  const auto choice = m_Host->askScriptExtender(parent, *extender, *layout);
   switch (choice) {
   case ScriptExtenderSetup::Choice::RegularMod:
     log::info("{}: installed as a regular mod", m_CurrentFile);
@@ -1531,10 +1449,10 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
   }
 
   // its name, not the one Nexus's file naming makes of skse64_2_02_06
-  modName.update(ScriptExtenderSetup::displayName(*extender), GUESS_GOOD);
+  modName.update(m_Host->scriptExtenderName(*extender), GUESS_GOOD);
 
   // where the plugin looks for the loader: the game folder for these games
-  const QDir gameDir = ScriptExtenderSetup::loaderDir(*extender);
+  const QDir gameDir = m_Host->scriptExtenderDir(*extender);
   QStringList fileNames;
   for (const auto& entry : layout->gameFiles) {
     fileNames.append(entry->name());
@@ -1582,7 +1500,7 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
   }
 
   if (choice == ScriptExtenderSetup::Choice::Myself) {
-    ScriptExtenderSetup::showManualSteps(parent, *extender, gameDir, fileNames);
+    m_Host->showScriptExtenderSteps(parent, *extender, gameDir, fileNames, {});
     return result;
   }
 
@@ -1591,27 +1509,23 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
     files.append({fileNames[i], extracted[i]});
   }
   QStringList retired;
-  const QString error = ScriptExtenderSetup::copyToGame(
-      files, gameDir, ScriptExtenderSetup::filePrefix(*extender), &retired);
+  const QString error = m_Host->copyScriptExtender(
+      files, gameDir, m_Host->scriptExtenderPrefix(*extender), &retired);
   if (!error.isEmpty()) {
-    ScriptExtenderSetup::showManualSteps(parent, *extender, gameDir, fileNames, error);
+    m_Host->showScriptExtenderSteps(parent, *extender, gameDir, fileNames, error);
     return result;
   }
-  ScriptExtenderSetup::writeRecord(QDir(m_ModsDirectory).absoluteFilePath(modName),
-                                   gameDir, fileNames);
+  m_Host->recordScriptExtender(QDir(m_ModsDirectory).absoluteFilePath(modName),
+                               gameDir, fileNames);
   // MO2 Revamped: what went from the game folder, so a build for another
   // edition of the game replacing the one that worked can be undone
   if (!retired.isEmpty()) {
-    FluentContentDialog notice(
-        parent, QStringLiteral("ScriptExtenderRetiredDialog"),
-        tr("Older script extender files removed"),
+    m_Host->notify(
+        parent, tr("Older script extender files removed"),
         tr("These files of the version that was in the game folder went to the Recycle "
            "Bin:\n\n%1\n\nIf the game needs that version (another edition or game "
            "version), restore them from the Recycle Bin.")
             .arg(retired.join(QLatin1Char('\n'))));
-    auto* ok = notice.addButton(tr("OK"), true);
-    connect(ok, &QPushButton::clicked, &notice, &QDialog::accept);
-    notice.exec();
   }
   return result;
 }
@@ -1624,8 +1538,8 @@ QString InstallationManager::getErrorString(Archive::Error errorCode)
 QStringList InstallationManager::getSupportedExtensions() const
 {
   std::set<QString> pluginExtensions;
-  for (auto* installer : m_PluginContainer->plugins<IPluginInstaller>()) {
-    if (m_PluginContainer->isEnabled(installer)) {
+  for (auto* installer : m_Host->installers()) {
+    if (m_Host->isInstallerEnabled(installer)) {
       if (auto* installerCustom = dynamic_cast<IPluginInstallerCustom*>(installer)) {
         std::set<QString> extensions = installerCustom->supportedExtensions();
         pluginExtensions.insert(extensions.begin(), extensions.end());
@@ -1637,23 +1551,21 @@ QStringList InstallationManager::getSupportedExtensions() const
 
 void InstallationManager::notifyInstallationStart(QString const& archive,
                                                   bool reinstallation,
-                                                  ModInfo::Ptr currentMod)
+                                                  IModInterface* currentMod)
 {
-  auto& installers = m_PluginContainer->plugins<IPluginInstaller>();
-  for (auto* installer : installers) {
-    if (m_PluginContainer->isEnabled(installer)) {
-      installer->onInstallationStart(archive, reinstallation, currentMod.get());
+  for (auto* installer : m_Host->installers()) {
+    if (m_Host->isInstallerEnabled(installer)) {
+      installer->onInstallationStart(archive, reinstallation, currentMod);
     }
   }
 }
 
 void InstallationManager::notifyInstallationEnd(const InstallationResult& result,
-                                                ModInfo::Ptr newMod)
+                                                IModInterface* newMod)
 {
-  auto& installers = m_PluginContainer->plugins<IPluginInstaller>();
-  for (auto* installer : installers) {
-    if (m_PluginContainer->isEnabled(installer)) {
-      installer->onInstallationEnd(result.result(), newMod.get());
+  for (auto* installer : m_Host->installers()) {
+    if (m_Host->isInstallerEnabled(installer)) {
+      installer->onInstallationEnd(result.result(), newMod);
     }
   }
 }

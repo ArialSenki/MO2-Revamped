@@ -37,6 +37,7 @@ param(
   [string]$Desk = 'D:\mo2build\scripts\vis\desk.ps1',
   [string]$UsvfsDeps = 'D:\mo2build\usvfs-beta19-out\build64\vcpkg_installed',   # vcpkg packages (x64-windows-static-md, with gtest)
   [string]$UsvfsRef = 'D:\mo2build\usv-copy',   # a usvfs checkout that already ran usvfs_test_runner: its reference *.log files
+  [string]$ArchiveDir = 'D:\mo2build\upstream-out-612\install',   # archive.lib (libs) and archive.dll + 7z.dll (bin\dlls), for installationmanager_test
   [string]$VcpkgRoot = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg',
   [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer
   [switch]$KeepRuns,   # keep the earlier -Out\runs\*.coverage and compiled.txt (to redo one suite with -Only)
@@ -221,6 +222,12 @@ if ($suites -contains 'organizer') {
   $bsatkAll = @(Get-ChildItem $bsatkSrc -Filter *.cpp | ForEach-Object FullName)
   $bsatkLibs = @("$Deps\zlib-v1.3.1\lib\zlibstatic.lib", "$Deps\lz4-v1.9.4\bin\liblz4.lib")
   Copy-Item "$Deps\lz4-v1.9.4\bin\liblz4.dll" $bin -Force
+  # archive.dll loads "dlls/7z.dll" (relative to the working folder, which the test sets to its exe's)
+  if (Test-Path "$ArchiveDir\bin\dlls\archive.dll") {
+    New-Item -ItemType Directory -Force "$bin\dlls" | Out-Null
+    Copy-Item "$ArchiveDir\bin\dlls\archive.dll" $bin -Force
+    Copy-Item "$ArchiveDir\bin\dlls\7z.dll" "$bin\dlls" -Force
+  }
   $org = @(
     @{ Name = 'collection_names_test'; Src = @('collectionnames.cpp', 'collectionfiles.cpp', 'collectionmanifest.cpp');
        Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-names')) },
@@ -273,6 +280,10 @@ if ($suites -contains 'organizer') {
          'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
          'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib'); Args = @('--out', (Join-Path $runs 'downloadmanager_test.log')); Desk = $true },
+    @{ Name = 'installationmanager_test'; Logic = $true; Moc = @('installationmanager.h');
+       Src = @('installationmanager.cpp', 'installationdecisions.cpp', 'installslots.cpp', 'mergestaging.cpp', 'archivefiletree.cpp',
+         'winrarfallback.cpp', 'testerevents.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'installationmanager_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
