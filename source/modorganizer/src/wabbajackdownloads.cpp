@@ -1,6 +1,6 @@
 #include "wabbajackdownloads.h"
 
-#include "nexusinterface.h"
+#include "wabbajackdownloadhost.h"
 
 #include <log.h>
 #include <utility.h>
@@ -20,7 +20,6 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
-#include <QStorageInfo>
 #include <QUrlQuery>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -382,10 +381,10 @@ struct DownloadQueue::Job
 // ---- the queue ------------------------------------------------------------
 
 DownloadQueue::DownloadQueue(std::shared_ptr<const ModList> list, QString gameDirectory,
-                             QObject* parent)
+                             IWabbajackDownloadHost* host, QObject* parent)
     : QObject(parent), m_list(std::move(list)), m_gameDirectory(std::move(gameDirectory)),
       m_entries(m_list->archives.size()), m_badName(m_list->archives.size()),
-      m_cache(std::make_unique<HashCache>()),
+      m_cache(std::make_unique<HashCache>()), m_host(host),
       m_cancelHash(std::make_shared<std::atomic_bool>(false))
 {
   // the names: each one a file of the folder, and two archives never one file
@@ -405,25 +404,31 @@ DownloadQueue::DownloadQueue(std::shared_ptr<const ModList> list, QString gameDi
     }
   }
 
-  m_network.setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
-  m_network.setTransferTimeout(60000);
-
-  m_pump.setInterval(1000);
+  m_pump.setInterval(scaled(1000));
   connect(&m_pump, &QTimer::timeout, this, &DownloadQueue::pumpQueue);
-  m_saveCache.setInterval(5000);
+  m_saveCache.setInterval(scaled(5000));
   m_saveCache.setSingleShot(true);
   connect(&m_saveCache, &QTimer::timeout, this, [this] {
     m_cache->save();
   });
-  m_adoptRetry.setInterval(1000);
+  m_adoptRetry.setInterval(scaled(1000));
   m_adoptRetry.setSingleShot(true);
   connect(&m_adoptRetry, &QTimer::timeout, this, &DownloadQueue::nextAdoption);
 
-  auto& nexus = NexusInterface::instance();
-  connect(&nexus, &NexusInterface::nxmApiV2Available, this, &DownloadQueue::onApiResult);
-  connect(&nexus, &NexusInterface::nxmRequestFailed, this, &DownloadQueue::onApiFailed);
-  // a request dropped at the rate limit never gets an answer of its own
-  connect(&nexus, &NexusInterface::nxmRequestDropped, this, &DownloadQueue::onApiFailed);
+  m_host->connectApi(
+      this,
+      [this](QVariant userData, QVariant resultData, int requestId) {
+        onApiResult(userData, resultData, requestId);
+      },
+      [this](QString game, int mod, int file, QVariant userData, int requestId, int code,
+             const QString& text) {
+        onApiFailed(game, mod, file, userData, requestId, code, text);
+      });
+}
+
+int DownloadQueue::scaled(qint64 ms) const
+{
+  return int(qMax<qint64>(1, qint64(double(ms) * m_host->timeScale())));
 }
 
 DownloadQueue::~DownloadQueue()
@@ -770,8 +775,9 @@ bool DownloadQueue::downloadsNexusByThemselves() const
   // an account not known yet (the sign-in at MO2's start) is tried as Premium,
   // as the collections do: the API's answer says if it isn't, and the file
   // then waits for a click
-  const auto account = NexusInterface::instance().getAPIUserAccount();
-  return !account.isValid() || account.type() == APIUserAccountTypes::Premium;
+  const auto account = m_host->account();
+  return account == IWabbajackDownloadHost::Account::Unknown ||
+         account == IWabbajackDownloadHost::Account::Premium;
 }
 
 bool DownloadQueue::belongsInFolder(int i) const
@@ -826,8 +832,7 @@ qint64 DownloadQueue::freeSpace() const
   while (!QFileInfo(existing).isDir() && QFileInfo(existing).absolutePath() != existing) {
     existing = QFileInfo(existing).absolutePath();
   }
-  const QStorageInfo info(existing);
-  return info.isValid() ? info.bytesAvailable() : -1;
+  return m_host->freeSpace(existing);
 }
 
 int DownloadQueue::countOf(Status s) const
@@ -997,7 +1002,7 @@ void DownloadQueue::pumpQueue()
   for (std::size_t n = 0; n < m_entries.size(); ++n) {
     Entry& e = m_entries[n];
     if (e.status == Status::Requesting && m_jobs.count(int(n)) == 0 &&
-        e.requestedAt.isValid() && e.requestedAt.elapsed() > NexusAnswerMs) {
+        e.requestedAt.isValid() && e.requestedAt.elapsed() > scaled(NexusAnswerMs)) {
       for (auto it = m_linkRequests.begin(); it != m_linkRequests.end();) {
         it = it.value() == int(n) ? m_linkRequests.erase(it) : std::next(it);
       }
@@ -1022,7 +1027,7 @@ void DownloadQueue::pumpQueue()
   for (std::size_t n = 0; n < m_entries.size() && running < MaxParallel && m_running; ++n) {
     Entry& e = m_entries[n];
     if (e.status != Status::Queued ||
-        (e.retryAt.isValid() && e.retryAt.elapsed() < 5000LL * e.retries)) {
+        (e.retryAt.isValid() && e.retryAt.elapsed() < scaled(5000LL * e.retries))) {
       continue;
     }
     const Archive& a = m_list->archives[n];
@@ -1102,20 +1107,20 @@ void DownloadQueue::openPage(int i) const
       return;
     }
     // the file's own page: "Slow download" there sends its nxm link here
-    shell::Open(QUrl(QStringLiteral("https://www.nexusmods.com/%1/mods/%2?tab=files&file_id=%3&nmm=1")
+    m_host->openUrl(QUrl(QStringLiteral("https://www.nexusmods.com/%1/mods/%2?tab=files&file_id=%3&nmm=1")
                          .arg(QString::fromUtf8(QUrl::toPercentEncoding(domain)))
                          .arg(a.modId)
                          .arg(a.fileId)));
   } else if (a.source == Source::GoogleDrive) {
     if (!a.url.isEmpty()) {
-      shell::Open(QUrl(QStringLiteral("https://drive.google.com/file/d/%1/view")
+      m_host->openUrl(QUrl(QStringLiteral("https://drive.google.com/file/d/%1/view")
                            .arg(QString::fromUtf8(QUrl::toPercentEncoding(a.url)))));
     }
   } else {
     const QUrl url(a.url);
     const QString scheme = url.scheme().toLower();
     if (url.isValid() && (scheme == u"http" || scheme == u"https")) {
-      shell::Open(url);
+      m_host->openUrl(url);
     }
   }
 }
@@ -1176,8 +1181,7 @@ void DownloadQueue::requestNexusLink(int i, const QString& query)
           .arg(a.modId)
           .arg(a.fileId)
           .arg(query);
-  const int id = NexusInterface::instance().requestApiPath(path, QVariant(i),
-                                                           QStringLiteral("wabbajack"));
+  const int id = m_host->requestApiPath(path, QVariant(i), QStringLiteral("wabbajack"));
   if (id < 0) {
     // the request limit: everything that would ask Nexus waits for the user
     failDownload(i,
@@ -1245,8 +1249,7 @@ void DownloadQueue::onApiFailed(QString, int, int, QVariant, int requestId, int 
                     "lost."));
     return;
   }
-  const auto account = NexusInterface::instance().getAPIUserAccount();
-  if (account.isValid() && account.type() != APIUserAccountTypes::Premium) {
+  if (m_host->account() == IWabbajackDownloadHost::Account::Free) {
     // a free link that expired, or another account's: one more click
     setStatus(i, Status::NeedsClick,
               networkErrorText(errorCode, QNetworkReply::NoError, errorString));
@@ -1344,7 +1347,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
                  QNetworkRequest::UserVerifiedRedirectPolicy);
 
   const quint64 id     = job->id;
-  QNetworkReply* reply = m_network.get(r);
+  QNetworkReply* reply = m_host->get(r);
   job->reply           = reply;
   job->shown.start();
   job->speedAt.start();
@@ -1459,7 +1462,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
       return;
     }
     e.received += chunk.size();
-    if (j->speedAt.elapsed() >= 1000) {
+    if (j->speedAt.elapsed() >= scaled(1000)) {
       j->speed     = (e.received - j->speedFrom) * 1000 / qMax<qint64>(1, j->speedAt.elapsed());
       j->speedFrom = e.received;
       j->speedAt.restart();
@@ -1552,7 +1555,7 @@ void DownloadQueue::downloadCdn(int i)
   job->speedAt.start();
   const quint64 id = job->id;
   QNetworkReply* reply =
-      m_network.get(request(QUrl(job->cdnBase + QStringLiteral("/definition.json.gz"))));
+      m_host->get(request(QUrl(job->cdnBase + QStringLiteral("/definition.json.gz"))));
   job->reply = reply;
   m_jobs[i]  = std::move(job);
   setStatus(i, Status::Requesting);
@@ -1732,7 +1735,7 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
   if (j->partFailed || m_entries[std::size_t(i)].retries > 0) {
     r.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
   }
-  QNetworkReply* reply = m_network.get(r);
+  QNetworkReply* reply = m_host->get(r);
   j->reply = reply;
   j->partData.clear();
 
@@ -1750,7 +1753,7 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
     j->partData.append(chunk);
     Entry& e = m_entries[std::size_t(i)];
     e.received += chunk.size();
-    if (j->speedAt.elapsed() >= 1000) {
+    if (j->speedAt.elapsed() >= scaled(1000)) {
       j->speed     = (e.received - j->speedFrom) * 1000 / qMax<qint64>(1, j->speedAt.elapsed());
       j->speedFrom = e.received;
       j->speedAt.restart();
@@ -1785,7 +1788,7 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
         return;
       }
       // the same part again, a little later, if this job is still the one
-      QTimer::singleShot(2000 * j->partRetries, this, [this, i, id] {
+      QTimer::singleShot(scaled(2000LL * j->partRetries), this, [this, i, id] {
         nextCdnPart(i, id);
       });
       return;
@@ -1973,7 +1976,7 @@ void DownloadQueue::setWatchFolder(const QString& folder)
   m_seen.clear();
   m_settling.clear();
   if (!m_watch.isActive()) {
-    m_watch.setInterval(4000);
+    m_watch.setInterval(scaled(4000));
     connect(&m_watch, &QTimer::timeout, this, &DownloadQueue::watchTick,
             Qt::UniqueConnection);
     m_watch.start();

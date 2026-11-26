@@ -178,6 +178,8 @@ mo2_add_filter(NAME src/core GROUPS
 	organizerinstallhost
 	organizerwabbajackinstancehost
 	wabbajackinstancehost
+	organizerwabbajackdownloadhost
+	wabbajackdownloadhost
 	installationdecisions
 	installslots
 	scriptextendersetup
