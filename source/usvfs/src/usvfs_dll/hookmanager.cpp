@@ -86,52 +86,6 @@ HookManager& HookManager::instance()
   return *s_Instance;
 }
 
-LPVOID HookManager::detour(const char* functionName)
-{
-  auto iter = m_Hooks.find(functionName);
-  if (iter != m_Hooks.end()) {
-    return GetDetour(iter->second);
-  } else {
-    return nullptr;
-  }
-}
-
-void HookManager::removeHook(const std::string& functionName)
-{
-  auto iter = m_Hooks.find(functionName);
-  if (iter != m_Hooks.end()) {
-    try {
-      RemoveHook(iter->second);
-      m_Hooks.erase(iter);
-      spdlog::get("usvfs")->info("removed hook for {}", functionName);
-    } catch (const std::exception& e) {
-      spdlog::get("usvfs")->critical("failed to remove hook of {}: {}", functionName,
-                                     e.what());
-    }
-  } else {
-    spdlog::get("usvfs")->info("{} wasn't hooked", functionName);
-  }
-}
-
-void HookManager::logStubInt(LPVOID address)
-{
-  if (m_Stubs.find(address) != m_Stubs.end()) {
-    spdlog::get("hooks")->warn("{0} called", m_Stubs[address]);
-  } else {
-    spdlog::get("hooks")->warn("unknown function at {0} called", address);
-  }
-}
-
-void HookManager::logStub(LPVOID address)
-{
-  try {
-    instance().logStubInt(address);
-  } catch (const std::exception& e) {
-    spdlog::get("hooks")->debug("function at {0} called after shutdown: {1}", address,
-                                e.what());
-  }
-}
-
 void HookManager::installHook(HMODULE module1, HMODULE module2,
                               const std::string& functionName, LPVOID hook,
                               LPVOID* fillFuncAddr = nullptr)
@@ -167,55 +121,8 @@ void HookManager::installHook(HMODULE module1, HMODULE module2,
     spdlog::get("usvfs")->error("failed to hook {0}: {1}", functionName,
                                 GetErrorString(err));
   } else {
-    m_Stubs.insert(make_pair(funcAddr, functionName));
     m_Hooks.insert(make_pair(std::string(functionName), handle));
     spdlog::get("usvfs")->info("hooked {0} ({1}) in {2} type {3}", functionName,
-                               funcAddr, winapi::ansi::getModuleFileName(usedModule),
-                               GetHookType(handle));
-  }
-}
-
-void HookManager::installStub(HMODULE module1, HMODULE module2,
-                              const std::string& functionName)
-{
-  HOOKHANDLE handle  = INVALID_HOOK;
-  HookError err      = ERR_NONE;
-  LPVOID funcAddr    = nullptr;
-  HMODULE usedModule = nullptr;
-  // both module1 and module2 are allowed to be null
-  if (module1 != nullptr) {
-    funcAddr = MyGetProcAddress(module1, functionName.c_str());
-    if (funcAddr != nullptr) {
-      handle = InstallStub(funcAddr, logStub, &err);
-    } else {
-      spdlog::get("usvfs")->debug("{} doesn't contain {}",
-                                  winapi::ansi::getModuleFileName(module1),
-                                  functionName);
-    }
-    if (handle != INVALID_HOOK)
-      usedModule = module1;
-  }
-
-  if ((handle == INVALID_HOOK) && (module2 != nullptr)) {
-    funcAddr = MyGetProcAddress(module2, functionName.c_str());
-    if (funcAddr != nullptr) {
-      handle = InstallStub(funcAddr, logStub, &err);
-    } else {
-      spdlog::get("usvfs")->debug("{} doesn't contain {}",
-                                  winapi::ansi::getModuleFileName(module2),
-                                  functionName);
-    }
-    if (handle != INVALID_HOOK)
-      usedModule = module2;
-  }
-
-  if (handle == INVALID_HOOK) {
-    spdlog::get("usvfs")->error("failed to stub {0}: {1}", functionName,
-                                GetErrorString(err));
-  } else {
-    m_Stubs.insert(make_pair(funcAddr, functionName));
-    m_Hooks.insert(make_pair(std::string(functionName), handle));
-    spdlog::get("usvfs")->info("stubbed {0} ({1}) in {2} type {3}", functionName,
                                funcAddr, winapi::ansi::getModuleFileName(usedModule),
                                GetHookType(handle));
   }

@@ -42,35 +42,14 @@ public:
   HookContext* context() { return &m_Context; }
 
   ///
-  /// \brief retrieve address of the detour of a function
-  /// \param functionName name of the function to look up
-  /// \return function address that can be used to directly execute the original code
-  ///
-  LPVOID detour(const char* functionName);
-
-  ///
-  /// \brief remove the hook on the specified function.
-  /// \param functionName name of the function to unhook
-  /// \note This function is only exposed to allow a workaround for ExitProcess and may
-  /// be
-  ///       removed if a better solution is found there. If you have another legit use
-  ///       case, please let me know!
-  ///
-  void removeHook(const std::string& functionName);
-
-  ///
   /// \brief remove every hook while the process ends, once no other thread is left
   /// (DLL_PROCESS_DETACH at process exit); the context is not touched
   ///
   void removeHooksAtProcessEnd() { removeHooks(); }
 
 private:
-  void logStubInt(LPVOID address);
-  static void logStub(LPVOID address);
-
   void installHook(HMODULE module1, HMODULE module2, const std::string& functionName,
                    LPVOID hook, LPVOID* fillFuncAddr);
-  void installStub(HMODULE module1, HMODULE module2, const std::string& functionName);
   void initHooks();
   void removeHooks();
 
@@ -78,8 +57,6 @@ private:
   static HookManager* s_Instance;
 
   std::map<std::string, HookLib::HOOKHANDLE> m_Hooks;
-
-  std::map<LPVOID, std::string> m_Stubs;
 
   HookContext m_Context;
 };

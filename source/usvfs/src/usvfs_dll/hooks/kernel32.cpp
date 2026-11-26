@@ -163,42 +163,6 @@ HMODULE WINAPI usvfs::hook_LoadLibraryExW(LPCWSTR lpFileName, HANDLE hFile,
   return res;
 }
 
-/// determine name of the binary to run based on parameters for createprocess
-std::wstring getBinaryName(LPCWSTR applicationName, LPCWSTR lpCommandLine)
-{
-  if (applicationName != nullptr) {
-    std::pair<std::wstring, std::wstring> fullPath =
-        winapi::wide::getFullPathName(applicationName);
-    return fullPath.second;
-  } else {
-    if (lpCommandLine[0] == '"') {
-      const wchar_t* endQuote = wcschr(lpCommandLine, '"');
-      if (endQuote != nullptr) {
-        return std::wstring(lpCommandLine + 1, endQuote - 1);
-      }
-    }
-
-    // according to the documentation, if the commandline is unquoted and has
-    // spaces, it will be interpreted in multiple ways, i.e.
-    // c:\program.exe files\sub dir\program name
-    // c:\program files\sub.exe dir\program name
-    // c:\program files\sub dir\program.exe name
-    // c:\program files\sub dir\program name.exe
-    LPCWSTR space = wcschr(lpCommandLine, L' ');
-    while (space != nullptr) {
-      std::wstring subString(lpCommandLine, space);
-      bool isDirectory = true;
-      if (winapi::ex::wide::fileExists(subString.c_str(), &isDirectory) &&
-          !isDirectory) {
-        return subString;
-      } else {
-        space = wcschr(space + 1, L' ');
-      }
-    }
-    return std::wstring(lpCommandLine);
-  }
-}
-
 BOOL(WINAPI* usvfs::CreateProcessInternalW)(
     LPVOID token, LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
     LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes,
