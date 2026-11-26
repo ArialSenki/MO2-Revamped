@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <tuple>
 
 #include "installationmanager.h"
+#include "installationdecisions.h"
 #include "installslots.h"
 #include "mergestaging.h"
 #include "fluenticons.h"
@@ -288,7 +289,7 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
                                                uint64_t total) {
       // an archive that doesn't give its files' sizes has no total
       if (progressType == Archive::ProgressType::EXTRACTION && total > 0) {
-        currentProgress = static_cast<int>(std::min<uint64_t>(100, 100 * current / total));
+        currentProgress = InstallDecisions::extractionPercent(current, total);
       }
     };
     Archive::FileChangeCallback fileChangeCallback =
@@ -351,42 +352,22 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
     future = futureWatcher.future();
   }
 
-  // Check the result; an error can come with a result that reports success
-  if ((!future.result() || !errorMessage.isEmpty()) && m_PasswordCancelled) {
+  const auto verdict = InstallDecisions::extractVerdict(
+      future.result(), errorMessage, m_PasswordCancelled, m_PasswordAsked,
+      m_ArchiveHandler->getLastError(),
+      [&extractPath]() {
+        // MO2 Revamped: a disk that filled up while extracting showed as a number
+        // or a file that couldn't be written; the user can act on this
+        return InstallDecisions::diskFull(extractPath);
+      },
+      [&extractPath]() {
+        return QStorageInfo(extractPath).rootPath();
+      });
+  if (verdict.kind == InstallDecisions::ExtractVerdict::Cancelled) {
     return false;
   }
-  // MO2 Revamped: a disk that filled up while extracting showed as a number
-  // or a file that couldn't be written; the user can act on this
-  const auto diskFull = [&extractPath]() {
-    const QStorageInfo storage(extractPath);
-    return storage.isValid() && storage.bytesAvailable() >= 0 &&
-           storage.bytesAvailable() < 64LL * 1024 * 1024;
-  };
-  if (!errorMessage.isEmpty()) {
-    // RAR4 and 7z report a wrong password as a damaged file
-    if (m_PasswordAsked && (errorMessage == QLatin1String("CRC error") ||
-                            errorMessage == QLatin1String("Data error"))) {
-      throw MyException(tr("Wrong password, or the archive is damaged."));
-    }
-    // a file or folder that couldn't be written, not a damaged archive
-    if (errorMessage.startsWith(QLatin1String("cannot ")) && diskFull()) {
-      throw MyException(tr("Extraction failed: the disk is full. Free some space on "
-                           "%1 and install the mod again.")
-                            .arg(QDir::toNativeSeparators(QStorageInfo(extractPath).rootPath())));
-    }
-    throw MyException(tr("Extraction failed: %1").arg(errorMessage));
-  }
-  if (!future.result()) {
-    if (m_ArchiveHandler->getLastError() == Archive::Error::ERROR_EXTRACT_CANCELLED) {
-      return false;
-    } else if (diskFull()) {
-      throw MyException(tr("Extraction failed: the disk is full. Free some space on "
-                           "%1 and install the mod again.")
-                            .arg(QDir::toNativeSeparators(QStorageInfo(extractPath).rootPath())));
-    } else {
-      throw MyException(tr("Extraction failed: %1")
-                            .arg(getErrorString(m_ArchiveHandler->getLastError())));
-    }
+  if (verdict.kind == InstallDecisions::ExtractVerdict::Error) {
+    throw MyException(verdict.message);
   }
 
   return true;
@@ -524,13 +505,11 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
   // case would rename the folder on Replace, or when a cancel puts it back, and
   // the mod list would take it for another mod, disabled and at the end
   const QString guessed = modName;
-  for (const QString& entry : QDir(m_ModsDirectory)
-                                  .entryList(QDir::Dirs | QDir::NoDotAndDotDot |
-                                             QDir::Hidden)) {
-    if (entry != guessed && entry.compare(guessed, Qt::CaseInsensitive) == 0) {
-      modName.update(entry, GUESS_USER);
-      break;
-    }
+  if (const auto entry = InstallDecisions::existingInOtherCase(
+          QDir(m_ModsDirectory)
+              .entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden),
+          guessed)) {
+    modName.update(*entry, GUESS_USER);
   }
 
   QString targetDirectory =
@@ -586,10 +565,10 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
       if (action == QueryOverwriteDialog::ACT_RENAME) {
         // a free name to start from: "<name> (2)", "<name> (3)"...
         const QDir mods(m_ModsDirectory);
-        QString suggested = modName;
-        for (int n = 2; mods.exists(suggested); ++n) {
-          suggested = QStringLiteral("%1 (%2)").arg(static_cast<QString>(modName)).arg(n);
-        }
+        const QString suggested = InstallDecisions::freeModName(
+            modName, [&mods](const QString& n) {
+              return mods.exists(n);
+            });
         const auto answer = askText(
             m_ParentWidget, tr("Install as a new mod"),
             tr("The installed mod stays as it is; this one is added beside it with "
@@ -609,12 +588,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
       } else if (action == QueryOverwriteDialog::ACT_REPLACE) {
         // save original settings like categories. Because it makes sense
         QString metaFilename = targetDirectory + "/meta.ini";
-        QFile settingsFile(metaFilename);
-        QByteArray originalSettings;
-        if (settingsFile.open(QIODevice::ReadOnly)) {
-          originalSettings = settingsFile.readAll();
-          settingsFile.close();
-        }
+        const QByteArray originalSettings = InstallDecisions::readFileBytes(metaFilename);
 
         // the old files wait beside the new ones until the install has worked, so a
         // cancelled or failed install loses nothing
@@ -631,23 +605,13 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
         if (idx != UINT_MAX) {
           m_ReplacedInstallFile = ModInfo::getByIndex(idx)->installationFile();
         }
-        if (!QDir().mkdir(targetDirectory)) {
-          // windows may keep the directory around for a moment, preventing its
-          // re-creation
-          Sleep(100);
-          if (!QDir().mkdir(targetDirectory)) {
-            reportError(tr("The folder for the new version could not be created."));
-            restoreReplacedMod();
-            return {IPluginInstaller::RESULT_CANCELED};
-          }
+        if (!InstallDecisions::makeFolderWithRetry(targetDirectory, 100)) {
+          reportError(tr("The folder for the new version could not be created."));
+          restoreReplacedMod();
+          return {IPluginInstaller::RESULT_CANCELED};
         }
         // restore the saved settings
-        if (settingsFile.open(QIODevice::WriteOnly)) {
-          settingsFile.write(originalSettings);
-          settingsFile.close();
-        } else {
-          log::error("failed to restore original settings: {}", metaFilename);
-        }
+        InstallDecisions::restoreFileBytes(metaFilename, originalSettings);
         return result;
       } else if (action == QueryOverwriteDialog::ACT_MERGE) {
         return result;
@@ -821,10 +785,7 @@ void InstallationManager::removeUnfinishedNewMod()
     return;
   }
   const QString folder = std::exchange(m_NewModFolder, QString());
-  m_NewModRemoved      = QDir(folder).removeRecursively();
-  if (!m_NewModRemoved) {
-    log::error("failed to remove the unfinished install in {}", folder);
-  }
+  m_NewModRemoved      = InstallDecisions::removeFolder(folder);
 }
 
 void InstallationManager::restoreReplacedMod()
@@ -834,10 +795,7 @@ void InstallationManager::restoreReplacedMod()
   }
   const QString aside = std::exchange(m_ReplacedFolder, QString());
 
-  // what the install left in its place
-  QDir(m_ReplacedTarget).removeRecursively();
-  if (!QDir().rename(aside, m_ReplacedTarget)) {
-    log::error("failed to put back {} as {}", aside, m_ReplacedTarget);
+  if (!InstallDecisions::putBack(aside, m_ReplacedTarget)) {
     reportError(tr("The previous version of the mod could not be put back. It is in "
                    "this folder:\n%1")
                     .arg(QDir::toNativeSeparators(aside)));
@@ -956,23 +914,12 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
   }
 
   // Copy the created files:
-  for (auto& p : m_CreatedFiles) {
-    QString destPath =
-        QDir::cleanPath(extractDirectory + QDir::separator() + p.first->path());
-    log::debug("Moving {} to {}.", p.second, destPath);
-
-    // We need to remove the path if it exists:
-    if (QFile::exists(destPath)) {
-      QFile::remove(destPath);
+  {
+    std::vector<std::pair<QString, QString>> created;
+    for (auto& p : m_CreatedFiles) {
+      created.emplace_back(p.first->path(), p.second);
     }
-
-    QDir dir = QFileInfo(destPath).absoluteDir();
-    if (!dir.exists()) {
-      dir.mkpath(".");
-    }
-
-    if (!QFile::copy(p.second, destPath)) {
-      log::error("failed to copy {} to {}", p.second, destPath);
+    if (!InstallDecisions::copyCreatedFiles(created, extractDirectory)) {
       return {IPluginInstaller::RESULT_FAILED};
     }
   }
@@ -993,21 +940,12 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
                                .arg(merged.undone ? "yes" : "no"));
       log::error("merging into {} stopped at {} (undone: {})", targetDirectory,
                  merged.failed, merged.undone);
-      if (merged.undone) {
-        reportError(tr("The files could not be added to the installed mod: \"%1\" "
-                       "could not be written. The mod is as it was before. Close any "
-                       "program using its files and install it again.")
-                        .arg(QDir::toNativeSeparators(merged.failed)));
-      } else {
+      if (!merged.undone) {
         m_MergeUntouched = false;
         keepMergeSlot    = true;
-        reportError(tr("The files could not be added to the installed mod: \"%1\" "
-                       "could not be written, and the mod could not be put back as it "
-                       "was. The files it had before, and the new ones that are not "
-                       "in it, are in this folder:\n%2")
-                        .arg(QDir::toNativeSeparators(merged.failed),
-                             QDir::toNativeSeparators(mergeSlot)));
       }
+      reportError(
+          InstallDecisions::mergeFailureText(merged.undone, merged.failed, mergeSlot));
       return {IPluginInstaller::RESULT_FAILED};
     }
     log::debug("merged {} files into {} ({} replaced)", merged.moved, targetDirectoryNative,
@@ -1019,40 +957,18 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     m_MergeUntouched = false;
   }
 
-  QSettings settingsFile(targetDirectory + "/meta.ini", QSettings::IniFormat);
-
-  // overwrite settings only if they are actually are available or haven't been set
-  // before
-  if ((gameName != "") || !settingsFile.contains("gameName")) {
-    settingsFile.setValue("gameName", gameName);
-  }
-  if ((modID != 0) || !settingsFile.contains("modid")) {
-    settingsFile.setValue("modid", modID);
-  }
-  if (!settingsFile.contains("version") ||
-      (!version.isEmpty() &&
-       (!merge || (VersionInfo(version) >=
-                   VersionInfo(settingsFile.value("version").toString()))))) {
-    settingsFile.setValue("version", version);
-  }
-  if (!newestVersion.isEmpty() || !settingsFile.contains("newestVersion")) {
-    settingsFile.setValue("newestVersion", newestVersion);
-  }
-  // issue #51 used to overwrite the manually set categories
-  if (!settingsFile.contains("category")) {
-    settingsFile.setValue("category", QString::number(categoryID));
-  }
-  settingsFile.setValue("nexusFileStatus", fileCategoryID);
-  settingsFile.setValue("installationFile", m_CurrentFile);
-  settingsFile.setValue("repository", repository);
-
-  if (!merge) {
-    // this does not clear the list we have in memory but the mod is going to have to be
-    // re-read anyway btw.: installedFiles were written with beginWriteArray but we can
-    // still clear it with beginGroup. nice
-    settingsFile.beginGroup("installedFiles");
-    settingsFile.remove("");
-    settingsFile.endGroup();
+  {
+    InstallDecisions::MetaValues values;
+    values.gameName         = gameName;
+    values.modID            = modID;
+    values.version          = version;
+    values.newestVersion    = newestVersion;
+    values.categoryID       = categoryID;
+    values.fileCategoryID   = fileCategoryID;
+    values.installationFile = m_CurrentFile;
+    values.repository       = repository;
+    values.merge            = merge;
+    InstallDecisions::writeInstallMeta(targetDirectory + "/meta.ini", values);
   }
 
   discardReplacedMod();
@@ -1075,19 +991,8 @@ bool InstallationManager::isRunning() const
 InstallationManager::WinRARResult
 InstallationManager::tryWinRARFallback(const QString& fileName)
 {
-  // a wrong password also ends in "unsupported format"; WinRAR, which never
-  // asks for one here, would fail too
-  if (m_PasswordAsked || m_PasswordRejected) {
-    return WinRARResult::NotTried;
-  }
-  // only when the archive is there but 7-Zip couldn't read it
-  switch (m_ArchiveHandler->getLastError()) {
-  case Archive::Error::ERROR_FAILED_TO_OPEN_ARCHIVE:
-  case Archive::Error::ERROR_INVALID_ARCHIVE_FORMAT:
-  case Archive::Error::ERROR_ARCHIVE_INVALID:
-  case Archive::Error::ERROR_LIBRARY_ERROR:
-    break;
-  default:
+  if (!InstallDecisions::winrarWorthTrying(m_PasswordAsked, m_PasswordRejected,
+                                           m_ArchiveHandler->getLastError())) {
     return WinRARResult::NotTried;
   }
   if (!WinRARFallback::canHandle(fileName)) {
@@ -1200,42 +1105,8 @@ void InstallationManager::postInstallCleanup()
   m_ArchiveHandler->close();
   endWinRARFallback();
 
-  // directories we may want to remove. sorted from longest to shortest to ensure we
-  // remove subdirectories first.
-  auto longestFirst = [](const QString& LHS, const QString& RHS) -> bool {
-    if (LHS.size() != RHS.size())
-      return LHS.size() > RHS.size();
-    else
-      return LHS < RHS;
-  };
-
-  std::set<QString, std::function<bool(const QString&, const QString&)>>
-      directoriesToRemove(longestFirst);
-
-  // clean up temp files
-  // TODO: this doesn't yet remove directories. Also, the files may be left there if
-  // this point isn't reached
-  for (const QString& tempFile : m_TempFilesToDelete) {
-    QFileInfo fileInfo(QDir::tempPath() + "/" + tempFile);
-    if (fileInfo.exists()) {
-      if (!fileInfo.isReadable() || !fileInfo.isWritable()) {
-        QFile::setPermissions(fileInfo.absoluteFilePath(),
-                              QFile::ReadOther | QFile::WriteOther);
-      }
-      if (!QFile::remove(fileInfo.absoluteFilePath())) {
-        log::warn("Unable to delete {}", fileInfo.absoluteFilePath());
-      }
-    }
-    directoriesToRemove.insert(fileInfo.absolutePath());
-  }
-
+  InstallDecisions::removeTempFiles(m_TempFilesToDelete, QDir::tempPath());
   m_TempFilesToDelete.clear();
-
-  // try to delete each directory we had temporary files in. the call fails for
-  // non-empty directories which is ok
-  for (const QString& dir : directoriesToRemove) {
-    QDir().rmdir(dir);
-  }
 }
 
 namespace
@@ -1290,32 +1161,12 @@ InstallationResult InstallationManager::install(const QString& fileName,
   const QString archive = QFileInfo(fileName).fileName();
   try {
     InstallationResult r = installNow(fileName, modName, modID);
-    auto outcome         = TesterEvents::Result::Ok;
-    QString detail       = archive;
-    switch (r.result()) {
-    case IPluginInstaller::RESULT_SUCCESS:
-    case IPluginInstaller::RESULT_SUCCESSCANCEL:
-      detail += " -> " + QString(modName);
-      break;
-    case IPluginInstaller::RESULT_CANCELED:
-      outcome = TesterEvents::Result::Info;
-      detail += ": cancelled";
-      break;
-    case IPluginInstaller::RESULT_NOTATTEMPTED:
-      outcome = TesterEvents::Result::Failed;
-      detail += ": no installer could handle it";
-      break;
-    default:
-      outcome = TesterEvents::Result::Failed;
-      detail += ": failed";
-      break;
-    }
-    if (!m_TesterInstallerName.isEmpty()) {
-      detail += " (" + m_TesterInstallerName + ")";
-    }
+    const auto outcome =
+        InstallDecisions::testerOutcome(r.result(), archive, QString(modName),
+                                        m_TesterInstallerName);
     TesterEvents::record(m_TesterInstaller.isEmpty() ? QStringLiteral("install.other")
                                                      : m_TesterInstaller,
-                         outcome, detail, timer.elapsed());
+                         outcome.result, outcome.detail, timer.elapsed());
     return r;
   } catch (const std::exception& e) {
     TesterEvents::record(m_TesterInstaller.isEmpty() ? QStringLiteral("install.other")
@@ -1339,15 +1190,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
 
   QFileInfo fileInfo(fileName);
   if (!getSupportedExtensions().contains(fileInfo.suffix(), Qt::CaseInsensitive)) {
-    // MO2 Revamped: what the file is and where it can be installed; 2.5.2
-    // said only 'File format "omod" not supported'
-    if (fileInfo.suffix().compare(QLatin1String("omod"), Qt::CaseInsensitive) == 0) {
-      reportError(tr("This is an OMOD, a format only Oblivion's installer opens. Install it "
-                     "in an Oblivion instance."));
-    } else {
-      reportError(tr("MO2 can't install .%1 files: they aren't an archive it can open.")
-                      .arg(fileInfo.suffix()));
-    }
+    reportError(InstallDecisions::unsupportedFileMessage(fileInfo.suffix()));
     return InstallationResult(IPluginInstaller::RESULT_FAILED);
   }
 
@@ -1367,50 +1210,40 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
   QString repository;
 
   QString metaName = fileName + ".meta";
-  if (QFile(metaName).exists()) {
-    QSettings metaFile(metaName, QSettings::IniFormat);
-    gameName = metaFile.value("gameName", "").toString();
-    modID    = metaFile.value("modID", 0).toInt();
-    modName.update(htmlToPlainText(metaFile.value("name", "").toString()),
-                   GUESS_FALLBACK);
-    modName.update(metaFile.value("modName", "").toString(), GUESS_META);
+  {
+    const auto meta = InstallDecisions::readDownloadMeta(metaName, modID);
+    if (meta.exists) {
+      gameName = meta.gameName;
+      modID    = meta.modID;
+      modName.update(htmlToPlainText(meta.name), GUESS_FALLBACK);
+      modName.update(meta.modName, GUESS_META);
 
-    version                    = metaFile.value("version", "").toString();
-    newestVersion              = metaFile.value("newestVersion", "").toString();
-    category                   = metaFile.value("category", 0).toInt();
-    unsigned int categoryIndex = CategoryFactory::instance().resolveNexusID(category);
-    if (category != 0 && categoryIndex == 0U &&
-        Settings::instance().nexus().categoryMappings()) {
-      // an install doesn't stop for this: with no mappings it would ask on every
-      // Nexus download. The categories editor and Settings stay for who wants them
-      log::debug("Nexus category {} has no mapping; installing without a category.",
-                 category);
-    } else {
-      categoryID = CategoryFactory::instance().getCategoryID(categoryIndex);
+      version                    = meta.version;
+      newestVersion              = meta.newestVersion;
+      category                   = meta.category;
+      unsigned int categoryIndex = CategoryFactory::instance().resolveNexusID(category);
+      if (InstallDecisions::skipsCategory(
+              category, categoryIndex, Settings::instance().nexus().categoryMappings())) {
+        // an install doesn't stop for this: with no mappings it would ask on every
+        // Nexus download. The categories editor and Settings stay for who wants them
+        log::debug("Nexus category {} has no mapping; installing without a category.",
+                   category);
+      } else {
+        categoryID = CategoryFactory::instance().getCategoryID(categoryIndex);
+      }
+      repository     = meta.repository;
+      fileCategoryID = meta.fileCategoryID;
     }
-    if (metaFile.contains("repository")) {
-      repository = metaFile.value("repository").toString();
-    } else if (metaFile.value("modID", 0).toInt() > 0 &&
-               metaFile.value("fileID", 0).toInt() > 0) {
-      // Older MO2 download metadata did not always store the repository name.
-      // A paired Nexus mod/file ID is enough to retain that legacy source.
-      repository = "Nexus";
-    }
-    fileCategoryID = metaFile.value("fileCategory", 1).toInt();
   }
 
   // a file downloaded by hand has no meta file, but Nexus's name says the version
-  if (version.isEmpty()) {
-    QString nameInFile;
-    int idInFile = -1;
-    NexusInterface::parseCurrentNexusFileName(fileInfo.fileName(), nameInFile, idInFile,
-                                              version);
-  }
-
-  if (version.isEmpty()) {
-    QDateTime lastMod = fileInfo.lastModified();
-    version           = "d" + lastMod.toString("yyyy.M.d");
-  }
+  version = InstallDecisions::guessVersion(
+      version, fileInfo.fileName(), fileInfo.lastModified(),
+      [](const QString& name, QString& v) {
+        QString nameInFile;
+        int idInFile = -1;
+        NexusInterface::parseCurrentNexusFileName(name, nameInFile, idInFile, v);
+      });
 
   {  // guess the mod name and mod if from the file name if there was no meta
      // information
@@ -1418,19 +1251,18 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     int guessedModID = modID;
     NexusInterface::interpretNexusFileName(QFileInfo(fileName).fileName(),
                                            guessedModName, guessedModID, false);
-    if ((modID == 0) && (guessedModID != -1)) {
-      modID = guessedModID;
-    } else if (modID != guessedModID) {
+    bool mismatch = false;
+    modID         = InstallDecisions::chooseModID(modID, guessedModID, &mismatch);
+    if (mismatch) {
       log::debug("passed mod id: {}, guessed id: {}", modID, guessedModID);
     }
 
     modName.update(guessedModName, GUESS_GOOD);
   }
 
-  m_CurrentFile = fileInfo.absoluteFilePath();
-  if (fileInfo.dir() == QDir(m_DownloadsDirectory)) {
-    m_CurrentFile = fileInfo.fileName();
-  }
+  m_CurrentFile = InstallDecisions::currentFileName(
+      fileInfo.absoluteFilePath(), fileInfo.fileName(),
+      fileInfo.dir() == QDir(m_DownloadsDirectory));
   log::debug("using mod name \"{}\" (id {}) -> {}", QString(modName), modID,
              m_CurrentFile);
   ArchiveInTitles archiveInTitles(fileInfo.fileName());
@@ -1471,16 +1303,14 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     return m_Password.toStdWString();
   };
 
-  bool archiveOpen = m_ArchiveHandler->open(fileName.toStdWString(), askPassword);
-  // a wrong password keeps the archive from opening
-  // a few tries: a damaged encrypted archive never opens, whatever is typed
-  for (int tries = 1; !archiveOpen && m_PasswordAsked && !m_PasswordCancelled && tries < 5;
-       ++tries) {
-    m_PasswordRejected = true;
-    m_PasswordAsked    = false;
-    m_ArchiveHandler->close();
-    archiveOpen = m_ArchiveHandler->open(fileName.toStdWString(), askPassword);
-  }
+  bool archiveOpen = InstallDecisions::openWithPasswordRetries(
+      m_PasswordAsked, m_PasswordCancelled, m_PasswordRejected,
+      [&] {
+        return m_ArchiveHandler->open(fileName.toStdWString(), askPassword);
+      },
+      [&] {
+        m_ArchiveHandler->close();
+      });
   if (!archiveOpen) {
     log::debug("integrated archiver can't open {}: {} ({})", fileName,
                getErrorString(m_ArchiveHandler->getLastError()),
@@ -1533,12 +1363,11 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
       continue;
     }
 
-    // try only manual installers if that was requested
-    if (installResult.result() == IPluginInstaller::RESULT_MANUALREQUESTED) {
-      if (!installer->isManualInstaller()) {
-        continue;
-      }
-    } else if (installResult.result() != IPluginInstaller::RESULT_NOTATTEMPTED) {
+    const auto step =
+        InstallDecisions::installerStep(installResult.result(), installer->isManualInstaller());
+    if (step == InstallDecisions::InstallerStep::Skip) {
+      continue;
+    } else if (step == InstallDecisions::InstallerStep::Stop) {
       break;
     }
 
@@ -1640,15 +1469,14 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
 
     // act upon the installation result. at this point the files have already been
     // extracted to the correct location
-    switch (installResult.result()) {
-    case IPluginInstaller::RESULT_FAILED: {
+    switch (InstallDecisions::afterInstaller(installResult.result())) {
+    case InstallDecisions::AfterInstaller::Fail: {
       QMessageBox::warning(qApp->activeWindow(), tr("Installation failed"),
                            tr("The mod could not be installed. The log has the details."),
                            QMessageBox::Ok);
       return installResult;
     } break;
-    case IPluginInstaller::RESULT_SUCCESS:
-    case IPluginInstaller::RESULT_SUCCESSCANCEL: {
+    case InstallDecisions::AfterInstaller::Succeed: {
       if (filesTree != nullptr) {
         auto iniTweakEntry = filesTree->find("INI Tweaks", FileTreeEntry::DIRECTORY);
         installResult.m_iniTweaks =
@@ -1657,8 +1485,7 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
       installResult.m_result = IPluginInstaller::RESULT_SUCCESS;
       return installResult;
     } break;
-    case IPluginInstaller::RESULT_NOTATTEMPTED:
-    case IPluginInstaller::RESULT_MANUALREQUESTED: {
+    case InstallDecisions::AfterInstaller::Continue: {
       continue;
     }
     default:
@@ -1791,57 +1618,21 @@ std::optional<InstallationResult> InstallationManager::installScriptExtender(
 
 QString InstallationManager::getErrorString(Archive::Error errorCode)
 {
-  switch (errorCode) {
-  case Archive::Error::ERROR_NONE: {
-    return tr("no error");
-  } break;
-  case Archive::Error::ERROR_LIBRARY_NOT_FOUND: {
-    return tr("7z.dll not found");
-  } break;
-  case Archive::Error::ERROR_LIBRARY_INVALID: {
-    return tr("7z.dll isn't valid");
-  } break;
-  case Archive::Error::ERROR_ARCHIVE_NOT_FOUND: {
-    return tr("archive not found");
-  } break;
-  case Archive::Error::ERROR_FAILED_TO_OPEN_ARCHIVE: {
-    return tr("failed to open archive");
-  } break;
-  case Archive::Error::ERROR_INVALID_ARCHIVE_FORMAT: {
-    return tr("unsupported archive type");
-  } break;
-  case Archive::Error::ERROR_LIBRARY_ERROR: {
-    return tr("internal library error");
-  } break;
-  case Archive::Error::ERROR_ARCHIVE_INVALID: {
-    return tr("archive invalid");
-  } break;
-  case Archive::Error::ERROR_EXTRACT_CANCELLED: {
-    return tr("cancelled");
-  } break;
-  case Archive::Error::ERROR_OUT_OF_MEMORY: {
-    return tr("not enough memory");
-  } break;
-  default: {
-    // this probably means the archiver.dll is newer than this
-    return tr("unknown archive error");
-  } break;
-  }
+  return InstallDecisions::archiveErrorString(errorCode);
 }
 
 QStringList InstallationManager::getSupportedExtensions() const
 {
-  std::set<QString, CaseInsensitive> supportedExtensions(
-      {"zip", "rar", "7z", "fomod", "001"});
+  std::set<QString> pluginExtensions;
   for (auto* installer : m_PluginContainer->plugins<IPluginInstaller>()) {
     if (m_PluginContainer->isEnabled(installer)) {
       if (auto* installerCustom = dynamic_cast<IPluginInstallerCustom*>(installer)) {
         std::set<QString> extensions = installerCustom->supportedExtensions();
-        supportedExtensions.insert(extensions.begin(), extensions.end());
+        pluginExtensions.insert(extensions.begin(), extensions.end());
       }
     }
   }
-  return QStringList(supportedExtensions.begin(), supportedExtensions.end());
+  return InstallDecisions::supportedExtensions(pluginExtensions);
 }
 
 void InstallationManager::notifyInstallationStart(QString const& archive,

@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef DOWNLOADMANAGER_H
 #define DOWNLOADMANAGER_H
 
+#include "downloadmeta.h"
 #include "serverinfo.h"
 #include <QElapsedTimer>
 #include <QFile>
@@ -144,17 +145,8 @@ private:
     static DownloadInfo* createNew(const MOBase::ModRepositoryFileInfo* fileInfo,
                                    const QStringList& URLs);
     // MO2 Revamped: what an archive's .meta holds and when the archive was
-    // made, read without touching anything shared, so a long list reads its
-    // .meta files on several threads at once
-    struct MetaData
-    {
-      bool removed = false, paused = false, uninstalled = false, installed = false;
-      QString url, gameName, name, modName, description, version, newestVersion,
-          repository, sourceList;
-      int modID = 0, fileID = 0, category = 0, fileCategory = 0;
-      QVariantMap userData;
-      QDateTime created;
-    };
+    // made (downloadlogic.cpp)
+    using MetaData = DownloadLogic::MetaData;
     static MetaData readMeta(const QString& filePath);
 
     // meta: what readMeta() read for this file already, if it did
@@ -693,6 +685,9 @@ private:
   // when it is in the downloads folder (by name after that), none outside it;
   // a bare name is looked up by name
   int indexByArchivePath(const QString& path) const;
+
+  // the downloads' files and names, for DownloadLogic's searches
+  std::vector<DownloadLogic::ArchiveEntry> archiveEntries() const;
 
 private:
   static const int AUTOMATIC_RETRIES = 3;
