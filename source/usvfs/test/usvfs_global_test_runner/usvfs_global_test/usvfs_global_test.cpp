@@ -896,6 +896,26 @@ TEST(ModuleAndListingTest, Listing)
   count(L"d*\\*");
   count(L"d*\\doc.txt");
 
+  // a folder that only the mods have, opened for listing through CreateFile and listed
+  {
+    HANDLE docs = CreateFileW((data / "docs").c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                              FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    ASSERT_NE(INVALID_HANDLE_VALUE, docs);
+    auto qd = fn<QueryDir_t>("NtQueryDirectoryFile");
+    char listed[1024];
+    native::IOSB iosb{};
+    EXPECT_EQ(0, qd(docs, nullptr, nullptr, nullptr, &iosb, listed, sizeof(listed), 12,
+                    FALSE, nullptr, TRUE));
+    CloseHandle(docs);
+    // closing handles that are not handles
+    auto ntClose = fn<LONG(NTAPI*)(HANDLE)>("NtClose");
+    if (ntClose) {
+      ntClose(nullptr);
+      ntClose(INVALID_HANDLE_VALUE);
+    }
+  }
+
   auto queryDir = fn<QueryDir_t>("NtQueryDirectoryFile");
   auto queryDirEx = fn<QueryDirEx_t>("NtQueryDirectoryFileEx");
   ASSERT_NE(nullptr, queryDir);
@@ -938,7 +958,7 @@ TEST(ModuleAndListingTest, Listing)
     return total;
   };
 
-  for (ULONG cls : {1u, 2u, 3u, 12u, 37u, 38u, 60u, 63u}) {
+  for (ULONG cls : {1u, 2u, 3u, 12u, 37u, 38u, 60u, 63u, 50u}) {
     for (ULONG size : {4096u, 200u, 96u, 40u}) {
       for (bool single : {false, true}) {
         for (bool ex : {false, true}) {

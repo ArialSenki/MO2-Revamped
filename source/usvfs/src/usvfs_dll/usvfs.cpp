@@ -69,7 +69,7 @@ bool extensionMatchesCI(
 
   // quick check
   if (name.size() < longestExtensionWithDot) {
-    return false;
+    return false;  // cov-exclude: the argument is a full path, which is always longer than the longest extension
   }
 
   // for each extension
@@ -79,7 +79,7 @@ bool extensionMatchesCI(
 
     // check size
     if (name.size() < extensionLengthWithDot) {
-      continue;
+      continue;  // cov-exclude: the argument is a full path, which is always longer than any extension
     }
 
     // check dot
@@ -163,6 +163,7 @@ void InitLoggingInternal(bool toConsole, bool connectExistingSHM)
     // TODO should really report this
     // OutputDebugStringA((boost::format("init exception: %1%\n") %
     // e.what()).str().c_str());
+    // cov-exclude-begin: the shared memory log can't be created or opened
     if (spdlog::get("usvfs").get() == nullptr) {
       spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");
     }
@@ -170,6 +171,7 @@ void InitLoggingInternal(bool toConsole, bool connectExistingSHM)
       spdlog::create<spdlog::sinks::null_sink_mt>("hooks");
     }
   }
+    // cov-exclude-end
 
   spdlog::get("usvfs")->info("usvfs dll {} initialized in process {}",
                              USVFS_VERSION_STRING, GetCurrentProcessId());
@@ -191,11 +193,13 @@ extern "C" DLLEXPORT bool WINAPI usvfsGetLogMessages(LPSTR buffer, size_t size,
     } else {
       return SHMLogger::instance().tryGet(buffer, size);
     }
+  // cov-exclude-begin: the log queue is broken
   } catch (const std::exception& e) {
     _snprintf_s(buffer, size, _TRUNCATE, "Failed to retrieve log messages: %s",
                 e.what());
     return false;
   }
+  // cov-exclude-end
 }
 
 void SetLogLevel(LogLevel level)
@@ -236,7 +240,7 @@ std::wstring generate_minidump_name(const wchar_t* dumpPath)
   DWORD pid = GetCurrentProcessId();
   wchar_t pname[100];
   if (GetModuleBaseName(GetCurrentProcess(), NULL, pname, _countof(pname)) == 0)
-    return std::wstring();
+    return std::wstring();  // cov-exclude: a process that has no module name
 
   // find an available name:
   wchar_t dmpFile[MAX_PATH];
@@ -272,7 +276,7 @@ int createMiniDumpImpl(PEXCEPTION_POINTERS exceptionPtrs, CrashDumpsType type,
   FuncMiniDumpWriteDump funcDump = reinterpret_cast<FuncMiniDumpWriteDump>(
       GetProcAddress(dbgDLL, "MiniDumpWriteDump"));
   if (!funcDump)
-    return 5;
+    return 5;  // cov-exclude: dbghelp.dll without MiniDumpWriteDump
 
   HANDLE dumpFile = winapi::wide::createFile(dmpName)
                         .createAlways()
@@ -299,7 +303,7 @@ int createMiniDumpImpl(PEXCEPTION_POINTERS exceptionPtrs, CrashDumpsType type,
 
     return success ? 0 : 7;
   } else
-    return 6;
+    return 6;  // cov-exclude: the dump file can't be created
 }
 
 int WINAPI usvfsCreateMiniDump(PEXCEPTION_POINTERS exceptionPtrs, CrashDumpsType type,
@@ -323,7 +327,7 @@ int WINAPI usvfsCreateMiniDump(PEXCEPTION_POINTERS exceptionPtrs, CrashDumpsType
 static bool exceptionInUSVFS(PEXCEPTION_POINTERS exceptionPtrs)
 {
   if (!dllModule)  // shouldn't happen, check just in case
-    return true;   // create dump to better understand how this could happen
+    return true;   // create dump to better understand how this could happen  // cov-exclude: dllModule is set when the DLL loads; kept to get a dump if it ever isn't
 
   std::pair<uintptr_t, uintptr_t> range = winapi::ex::getSectionRange(dllModule);
 
@@ -361,6 +365,7 @@ LONG WINAPI VEHandler(PEXCEPTION_POINTERS exceptionPtrs)
     return EXCEPTION_CONTINUE_SEARCH;
 
   // disable our hooking mechanism to increase chances the dump writing won't crash
+  // cov-exclude-begin: an exception raised inside usvfs's own code, which would take usvfs crashing
   HookLib::TrampolinePool& trampPool = HookLib::TrampolinePool::instance();
   if (&trampPool) {  // need to test this in case of crash before TrampolinePool
                      // initialized
@@ -371,6 +376,7 @@ LONG WINAPI VEHandler(PEXCEPTION_POINTERS exceptionPtrs)
   usvfsCreateMiniDump(exceptionPtrs, usvfs_dump_type, usvfs_dump_path.c_str());
 
   return EXCEPTION_CONTINUE_SEARCH;
+  // cov-exclude-end
 }
 
 //
@@ -387,10 +393,12 @@ void __cdecl InitHooks(LPVOID parameters, size_t)
   // to debug code here (from experience... ), should not wait twice since the second
   // will return true immediately
   if (params->debugMode) {
+    // cov-exclude-begin: waits for a debugger to attach, would hang the test
     while (!::IsDebuggerPresent()) {
       // wait for debugger to attach
       ::Sleep(100);
     }
+    // cov-exclude-end
   }
 
   usvfs_dump_type = params->crashDumpsType;
@@ -407,7 +415,7 @@ void __cdecl InitHooks(LPVOID parameters, size_t)
     if (usvfs_dump_type != CrashDumpsType::None)
       exceptionHandler = ::AddVectoredExceptionHandler(0, VEHandler);
   } else {
-    spdlog::get("usvfs")->info("vectored exception handler already active");
+    spdlog::get("usvfs")->info("vectored exception handler already active");  // cov-exclude: InitHooks called twice in one process
     // how did this happen??
   }
 
@@ -442,8 +450,10 @@ void __cdecl InitHooks(LPVOID parameters, size_t)
                                ::GetCurrentProcessId());
 
   } catch (const std::exception& e) {
+    // cov-exclude-begin: the hook manager can't be created
     spdlog::get("usvfs")->debug("failed to initialise hooks: {0}", e.what());
   }
+    // cov-exclude-end
 }
 
 void WINAPI usvfsGetCurrentVFSName(char* buffer, size_t size)
@@ -461,7 +471,7 @@ BOOL WINAPI usvfsConnectVFS(const usvfsParameters* params)
 {
   if (spdlog::get("usvfs").get() == nullptr) {
     // create temporary logger so we don't get null-pointer exceptions
-    spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");
+    spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");  // cov-exclude: the logger already exists by the time a VFS is connected
   }
 
   try {
@@ -482,12 +492,12 @@ void WINAPI usvfsDisconnectVFS()
 {
   if (spdlog::get("usvfs").get() == nullptr) {
     // create temporary logger so we don't get null-pointer exceptions
-    spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");
+    spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");  // cov-exclude: the logger already exists by the time a VFS is left
   }
 
   if (processExiting.load()) {
     // the process already left the vfs on its way out and the hooks must stay
-    return;
+    return;  // cov-exclude: only after usvfsDisconnectForProcessExit, which the hooks call as the process ends
   }
 
   spdlog::get("usvfs")->debug("remove from process {}", GetCurrentProcessId());
@@ -527,18 +537,20 @@ void usvfsDisconnectForProcessExit()
   }
 
   if (spdlog::get("usvfs").get() == nullptr) {
-    spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");
+    spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");  // cov-exclude: the logger already exists when the process ends
   }
 
   try {
     if (manager != nullptr) {
       manager->context()->releaseForProcessExit();
+    // cov-exclude-begin: usvfsDisconnectForProcessExit is called by the hooks, which only run in a process that has a hook manager
     } else if (context != nullptr) {
       context->releaseForProcessExit();
     }
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->debug("failed to leave the vfs on exit: {}", e.what());
   }
+    // cov-exclude-end
 
   // the other threads are killed right after this; none of them may be inside the
   // shared log queue then, see shm_sink::closeForProcessExit()
@@ -550,7 +562,7 @@ bool processStillActive(DWORD pid)
   HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
 
   if (proc == nullptr) {
-    return false;
+    return false;  // cov-exclude: OpenProcess on a process that is already gone
   }
 
   ON_BLOCK_EXIT([&]() {
@@ -560,9 +572,11 @@ bool processStillActive(DWORD pid)
 
   DWORD exitCode;
   if (!GetExitCodeProcess(proc, &exitCode)) {
+    // cov-exclude-begin: GetExitCodeProcess fails on a handle that was just opened
     spdlog::get("usvfs")->warn("failed to query exit code on process {}: {}", pid,
                                ::GetLastError());
     return false;
+    // cov-exclude-end
   } else {
     return exitCode == STILL_ACTIVE;
   }
@@ -664,11 +678,13 @@ void WINAPI usvfsReserveVirtualMappings(size_t directoryLinks)
     if (table.reserve(size)) {
       context->updateParameters();
     }
+  // cov-exclude-begin: out of memory while reserving tree memory
   } catch (const std::exception& e) {
     // the tree grows on demand as before
     spdlog::get("usvfs")->warn("failed to reserve tree memory for {} links: {}",
                                directoryLinks, e.what());
   }
+  // cov-exclude-end
 }
 
 /// ensure the specified path exists. If a physical path of the same name
@@ -793,12 +809,14 @@ BOOL WINAPI usvfsVirtualLinkFile(LPCWSTR source, LPCWSTR destination,
     } else {
       return TRUE;
     }
+  // cov-exclude-begin: out of memory while linking a file
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->error("failed to copy file {}", e.what());
     // TODO: no clue what's wrong
     SetLastError(ERROR_INVALID_DATA);
     return FALSE;
   }
+  // cov-exclude-end
 }
 
 /**
@@ -873,6 +891,7 @@ void listFolder(ListedFolder& folder,
     }
   } catch (const std::exception& e) {
     // out of memory: this folder is linked empty
+    // cov-exclude-begin: out of memory while listing a folder
     folder.entries.clear();
     folder.subfolders.clear();
     try {
@@ -882,6 +901,7 @@ void listFolder(ListedFolder& folder,
     } catch (...) {
     }
   }
+    // cov-exclude-end
 }
 
 // lists a mod folder and its subfolders, several at a time: with warm caches about two
@@ -922,9 +942,11 @@ public:
 
     for (size_t i = 0; i < helpers; ++i) {
       if (!TrySubmitThreadpoolCallback(&FolderLister::helper, this, nullptr)) {
+        // cov-exclude-begin: the thread pool refuses another helper
         std::lock_guard lock(m_mutex);
         m_helpers -= helpers - i;
         break;
+        // cov-exclude-end
       }
     }
 
@@ -1056,8 +1078,10 @@ bool linkListedFolder(const LinkFolderJob& job, const ListedFolder& folder,
 
         linkListedFolder(job, subfolder, subSourceU8, sub);
       } catch (const std::exception& e) {
+        // cov-exclude-begin: an exception while linking a subfolder (out of memory)
         spdlog::get("usvfs")->error("failed to copy file {}", e.what());
       }
+        // cov-exclude-end
     } else {
       const auto nameU8 =
           ush::string_cast<std::string>(file.fileName.c_str(), ush::CodePage::UTF8);
@@ -1143,12 +1167,14 @@ BOOL linkDirectoryStatic(LPCWSTR source, LPCWSTR destination, unsigned int flags
     context->updateParameters();
 
     return result ? TRUE : FALSE;
+  // cov-exclude-begin: an exception while linking a folder (out of memory)
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->error("failed to copy file {}", e.what());
     // TODO: no clue what's wrong
     SetLastError(ERROR_INVALID_DATA);
     return FALSE;
   }
+  // cov-exclude-end
 }
 
 // lists the folders of the links of a batch ahead of the one going into the tree, on
@@ -1308,9 +1334,11 @@ private:
         std::push_heap(m_heap.begin(), m_heap.end(), later);
         m_roots[index].folder  = std::move(folder);
         m_roots[index].pending = 1;
+      // cov-exclude-begin: out of memory while queueing a folder
       } catch (const std::exception&) {
         // out of memory: take() gives null and the link lists itself
       }
+      // cov-exclude-end
     }
   }
 
@@ -1325,8 +1353,10 @@ private:
     for (size_t i = 0; i < MostHelpers; ++i) {
       ++m_helpers;
       if (!TrySubmitThreadpoolCallback(&BatchLister::helper, this, nullptr)) {
+        // cov-exclude-begin: the thread pool refuses another helper
         --m_helpers;
         break;
+        // cov-exclude-end
       }
     }
   }
@@ -1351,6 +1381,7 @@ private:
         try {
           // the only allocation, so the subfolders are queued all or none
           m_heap.reserve(m_heap.size() + item.folder->subfolders.size());
+        // cov-exclude-begin: out of memory while queueing the subfolders of a folder
         } catch (const std::exception& e) {
           // out of memory: this folder is linked empty, as when it can't be read
           item.folder->entries.clear();
@@ -1362,6 +1393,7 @@ private:
           } catch (...) {
           }
         }
+        // cov-exclude-end
         for (auto& sub : item.folder->subfolders) {
           m_heap.push_back(Item{item.link, m_order++, sub.get()});
           std::push_heap(m_heap.begin(), m_heap.end(), later);
@@ -1413,12 +1445,14 @@ BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
     const auto skipFileSuffixes = context->skipFileSuffixes();
     return linkDirectoryStatic(source, destination, flags, skipDirectories,
                                skipFileSuffixes, nullptr);
+  // cov-exclude-begin: an exception while linking a folder (out of memory)
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->error("failed to copy file {}", e.what());
     // TODO: no clue what's wrong
     SetLastError(ERROR_INVALID_DATA);
     return FALSE;
   }
+  // cov-exclude-end
 }
 
 BOOL WINAPI usvfsVirtualLinkDirectoriesStatic(const usvfsDirectoryLink* links,
@@ -1447,12 +1481,14 @@ BOOL WINAPI usvfsVirtualLinkDirectoriesStatic(const usvfsDirectoryLink* links,
     if (manager == nullptr && count > 1) {
       lister.emplace(links, count, skipDirectories);
     }
+  // cov-exclude-begin: an exception while starting a batch (out of memory)
   } catch (const std::exception& e) {
     spdlog::get("usvfs")->error("failed to start linking {} directories: {}", count,
                                 e.what());
     SetLastError(ERROR_INVALID_DATA);
     return FALSE;
   }
+  // cov-exclude-end
 
   for (size_t i = 0; i < count; ++i) {
     const ListedFolder* listed = lister ? lister->take(i) : nullptr;
@@ -1596,7 +1632,7 @@ VOID WINAPI usvfsPrintDebugInfo()
     }
   }
   if (!temp.str().empty()) {
-    spdlog::get("usvfs")->info("{}", temp.str());
+    spdlog::get("usvfs")->info("{}", temp.str());  // cov-exclude: the tree's buffer is a multiple of 16 bytes, there is never a partial last line
   }
   spdlog::get("usvfs")->warn("===== / debug {} =====",
                              context->redirectionTable().shmName());
@@ -1626,8 +1662,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reasonForCall, LPVOID reserved)
     if (reserved != nullptr && manager != nullptr) {
       try {
         manager->removeHooksAtProcessEnd();
+      // cov-exclude-begin: the hooks could not be removed at process end
       } catch (...) {
       }
+      // cov-exclude-end
     }
     if (exceptionHandler)
       ::RemoveVectoredExceptionHandler(exceptionHandler);

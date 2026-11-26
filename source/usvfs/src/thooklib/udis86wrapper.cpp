@@ -57,13 +57,13 @@ intptr_t UDis86Wrapper::jumpOffset()
   case 8:
     return static_cast<intptr_t>(op->lval.sbyte);
   case 16:
-    return static_cast<intptr_t>(op->lval.sword);
+    return static_cast<intptr_t>(op->lval.sword);  // cov-exclude: a jump with a 16-bit offset does not exist in 64-bit code
   case 32:
     return static_cast<intptr_t>(op->lval.sdword);
   case 64:
     return static_cast<intptr_t>(op->lval.sqword);
   default:
-    throw std::runtime_error("unsupported jump size");
+    throw std::runtime_error("unsupported jump size");  // cov-exclude: a jump operand is always 8, 16, 32 or 64 bits
   }
 }
 

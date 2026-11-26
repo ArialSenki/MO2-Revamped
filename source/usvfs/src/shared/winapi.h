@@ -239,7 +239,7 @@ private:
   {
     std::wstring executable;
     if (lpApplicationName != nullptr) {
-      executable = usvfs::shared::string_cast<std::wstring>(lpApplicationName);
+      executable = usvfs::shared::string_cast<std::wstring>(lpApplicationName);  // cov-exclude: the builder never passes an application name, only a command line
     }
 
     std::wstring cmdline;

@@ -291,7 +291,7 @@ public:
                                const_cast<PWSTR>(name.data())};
       return isNameInExpression()(&expression, &candidate, TRUE, nullptr) != FALSE;
     }
-    return fallbackMatch(m_upcased.c_str(), folded(name).c_str());
+    return fallbackMatch(m_upcased.c_str(), folded(name).c_str());  // cov-exclude: without RtlIsNameInExpression, which every Windows has and only Wine lacks
   }
 
 private:
@@ -307,6 +307,7 @@ private:
 
   // '*' and '?' only, both upper case already
   static bool fallbackMatch(const wchar_t* p, const wchar_t* n)
+  // cov-exclude-begin: matching of * and ? by hand, only used where RtlIsNameInExpression is missing (Wine)
   {
     if (*p == L'\0') {
       return *n == L'\0';
@@ -326,6 +327,7 @@ private:
     }
     return (*p == L'?' || *p == *n) && fallbackMatch(p + 1, n + 1);
   }
+  // cov-exclude-end
 
   std::wstring m_upcased;
   bool m_hasPattern = false;
@@ -1021,7 +1023,7 @@ void forgetHandle(HANDLE handle) noexcept
     std::shared_ptr<Listing> listing = listings.take(handle);
     std::shared_ptr<std::wstring> path = searchPaths.take(handle);
   } catch (...) {
-  }
+  }  // cov-exclude: the destructors of the registries do not throw
 }
 
 void forgetListing(HANDLE handle) noexcept
@@ -1029,7 +1031,7 @@ void forgetListing(HANDLE handle) noexcept
   try {
     std::shared_ptr<Listing> listing = listings.take(handle);
   } catch (...) {
-  }
+  }  // cov-exclude: the destructors of the registries do not throw
 }
 
 bool isInternalOpen()

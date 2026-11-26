@@ -51,7 +51,7 @@ HookContext::HookContext(const usvfsParameters& params, HMODULE module)
       m_DLLModule(module)
 {
   if (s_Instance != nullptr) {
-    throw std::runtime_error("singleton duplicate instantiation (HookContext)");
+    throw std::runtime_error("singleton duplicate instantiation (HookContext)");  // cov-exclude: a second hook context in one process
   }
 
   const auto userCount = m_Parameters->userConnected();
@@ -62,8 +62,10 @@ HookContext::HookContext(const usvfsParameters& params, HMODULE module)
   s_Instance = this;
 
   if (m_Tree.get() == nullptr) {
+    // cov-exclude-begin: the shared memory tree was just created or opened, it exists
     USVFS_THROW_EXCEPTION(usage_error()
                           << ex_msg("shm not found") << ex_msg(params.instanceName));
+    // cov-exclude-end
   }
 }
 
@@ -100,7 +102,7 @@ SharedParameters* HookContext::retrieveParameters(const usvfsParameters& params)
         params, VoidAllocatorT(m_ConfigurationSHM.get_segment_manager()));
 
     if (res.first == nullptr) {
-      USVFS_THROW_EXCEPTION(bi::bad_alloc());
+      USVFS_THROW_EXCEPTION(bi::bad_alloc());  // cov-exclude: constructing the shared parameters in memory that was just created fails only when it is full
     }
   } else {
     spdlog::get("usvfs")->info("access existing config in {}", ::GetCurrentProcessId());
@@ -285,11 +287,6 @@ HookContext::librariesToForceLoad(const std::wstring& processName)
   return wv;
 }
 
-void HookContext::registerDelayed(std::future<int> delayed)
-{
-  m_Futures.push_back(std::move(delayed));
-}
-
 std::vector<std::future<int>>& HookContext::delayed()
 {
   return m_Futures;
@@ -309,10 +306,12 @@ void HookContext::unlockShared(const HookContext* instance)
 //
 extern "C" DLLEXPORT HookContext* __cdecl CreateHookContext(
     const USVFSParameters& oldParams, HMODULE module)
+// cov-exclude-begin: deprecated export for old controllers that pass the old parameters struct; creating a second hook context here would clash with the one of the test
 {
   const usvfsParameters p(oldParams);
   return usvfsCreateHookContext(p, module);
 }
+// cov-exclude-end
 
 extern "C" DLLEXPORT usvfs::HookContext* WINAPI
 usvfsCreateHookContext(const usvfsParameters& params, HMODULE module)

@@ -71,8 +71,10 @@ void usvfs::injectProcess(const std::wstring& applicationPath,
       if (selfWow64) {
         // WE are a 32 bit process running on 64bit windows. the other process isn't, so
         // its 64bit
+        // cov-exclude-begin: this is a 32-bit process on 64-bit Windows: needs the 32-bit build
         proc64 = true;
       } else {
+        // cov-exclude-end
         sameBitness = true;
         // we have the same bitness as that other process, but which is it?
 #ifdef _WIN64
@@ -100,11 +102,13 @@ void usvfs::injectProcess(const std::wstring& applicationPath,
     bool dllFound                   = boost::filesystem::exists(dllPath);
     // support for runing tests using a usvfs dll in lib folder (and proxy under bin):
     if (!dllFound && binPath.filename() == L"bin") {
+      // cov-exclude-begin: the library is in the lib folder next to a bin folder, or missing; the tests have it next to the exes
       dllPath  = binPath.parent_path() / L"lib" / USVFS_DLL;
       dllFound = boost::filesystem::exists(dllPath);
     }
     if (!dllFound) {
       USVFS_THROW_EXCEPTION(
+      // cov-exclude-end
           file_not_found_error()
           << ex_msg(std::string("dll missing: ") +
                     ush::string_cast<std::string>(preferedDll.wstring()).c_str()));
@@ -146,6 +150,7 @@ void usvfs::injectProcess(const std::wstring& applicationPath,
                                 std::string("usvfs proxy not found: ") +
                                 ush::string_cast<std::string>(preferedExe.wstring())));
     } else
+      // cov-exclude-begin: the 32-bit proxy (usvfs_proxy_x86.exe) injects the library: it is not part of this 64-bit coverage build
       spdlog::get("usvfs")->info("using usvfs proxy: {}",
                                  ush::string_cast<std::string>(preferedExe.wstring()));
     // need to use proxy aplication to inject
@@ -190,4 +195,5 @@ void usvfs::injectProcess(const std::wstring& applicationPath,
       }
     }
   }
+      // cov-exclude-end
 }

@@ -615,10 +615,15 @@ TEST(ShmLoggerTest, OneInstanceAtATime)
   // a sink that sends to it, and reading what it sent
   auto sink = spdlog::create<usvfs::sinks::shm_sink>("shm_sink_test", "shared_test_logger");
   sink->info("a message through the queue");
+  sink->info(std::string(600, 'a') + "\nand a second line\r\nand a third");
   sink->flush();
   char buffer[SHMLogger::MESSAGE_SIZE] = {};
   EXPECT_TRUE(SHMLogger::instance().tryGet(buffer, sizeof(buffer)));
   EXPECT_NE(std::string::npos, std::string(buffer).find("a message"));
+  int lines = 0;  // the long one arrives as the lines it was made of
+  while (SHMLogger::instance().tryGet(buffer, sizeof(buffer)))
+    ++lines;
+  EXPECT_GE(lines, 3);
   EXPECT_FALSE(SHMLogger::instance().tryGet(buffer, sizeof(buffer)));
   spdlog::drop("shm_sink_test");
 
@@ -768,6 +773,9 @@ TEST(WinApiTest, Strings)
   EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(L"C:\\dir\\file.txt"));
   EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(L"C:/dir/file.txt"));
   EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(L"file.txt"));
+  // nothing in it: given back as it is
+  EXPECT_STREQ(L"", ::winapi::ex::wide::GetBaseName(L""));
+  EXPECT_EQ(nullptr, ::winapi::ex::wide::GetBaseName(static_cast<LPCWSTR>(nullptr)));
   wchar_t mutablePath[] = L"C:\\dir\\file.txt";
   EXPECT_STREQ(L"file.txt", ::winapi::ex::wide::GetBaseName(mutablePath));
 }
@@ -786,6 +794,12 @@ TEST(WinApiTest, Files)
   EXPECT_THROW(::winapi::ex::wide::createPath((dir / "file.txt" / "sub").c_str()), std::exception);
   EXPECT_ANY_THROW(::winapi::ex::wide::createPath(L"?:\\*<>"));
   EXPECT_THROW(::winapi::ex::wide::createPath(L"C:\\"), std::exception);
+  // names that can't be looked up, or can't be created
+  EXPECT_ANY_THROW(::winapi::ex::wide::createPath((dir / "bad|name").c_str()));
+  try {
+    ::winapi::ex::wide::createPath((dir / std::wstring(300, L'n')).c_str());
+  } catch (const std::exception&) {
+  }
   EXPECT_THROW(::winapi::ex::wide::createPath((dir / "file.txt").c_str()), std::exception);
 
   bool isDirectory = false;

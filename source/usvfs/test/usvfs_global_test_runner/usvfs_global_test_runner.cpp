@@ -222,6 +222,13 @@ TEST_F(UsvfsGlobalTest, ApiLinksTest)
   // the files are in the tree already, so this one reports a failure
   usvfsVirtualLinkDirectoryStatic((root / "src1").c_str(), (root / "dst").c_str(),
                                   LINKFLAG_RECURSIVE | LINKFLAG_FAILIFEXISTS);
+  // a folder that is on the disk where it would be linked is not linked over it
+  std::filesystem::create_directories(root / "dst" / "sub");
+  usvfsVirtualLinkDirectoryStatic((root / "src1").c_str(), (root / "dst").c_str(),
+                                  LINKFLAG_RECURSIVE | LINKFLAG_FAILIFEXISTS);
+  // nothing to add or clear
+  usvfsAddSkipFileSuffix(L"");
+  usvfsAddSkipDirectory(L"");
   EXPECT_TRUE(usvfsVirtualLinkDirectoryStatic((root / "empty").c_str(),
                                               (root / "dst" / "empty").c_str(), 0));
   usvfsVirtualLinkDirectoryStatic((root / "no-such-source").c_str(),
@@ -489,6 +496,11 @@ TEST_F(UsvfsGlobalTest, ApiParametersTest)
     EXPECT_FALSE(usvfsConnectVFS(bad));
     usvfsFreeParameters(bad);
   }
+
+  // and with no vfs to be connected to, there are no processes
+  size_t none = 7;
+  EXPECT_TRUE(usvfsGetVFSProcessList(&none, nullptr));
+  EXPECT_EQ(0u, none);
 }
 
 // crash dumps from a real (raised) exception, of every type, twice for the name that

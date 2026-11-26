@@ -72,7 +72,7 @@ public:
   void insert(handle_type handle, const info_type& info)
   {
     if (!valid_handle(handle))
-      return;
+      return;  // cov-exclude: only called with the handle of an open that succeeded
     std::unique_lock<std::shared_mutex> lock(m_mutex);
     m_map[handle] = info;
   }
@@ -93,7 +93,7 @@ public:
       std::unique_lock<std::shared_mutex> lock(m_mutex);
       auto it = m_map.find(handle);
       if (it == m_map.end())
-        return;
+        return;  // cov-exclude: another thread removed the handle between the two locks
       erased = std::move(it->second);
       m_map.erase(it);
     }
@@ -177,7 +177,7 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
       }
       std::replace(reroutePath.begin(), reroutePath.end(), L'/', L'\\');
       if (reroutePath[1] == L'\\')
-        reroutePath[1] = L'?';
+        reroutePath[1] = L'?';  // cov-exclude: a mapping to a UNC path, which needs a network share
       result.path       = LR"(\??\)" + reroutePath;
       result.redirected = true;
     }
@@ -194,7 +194,7 @@ RedirectionInfo applyReroute(const usvfs::CreateRerouter& rerouter)
   std::wstring reroutePath(static_cast<LPCWSTR>(result.path));
   std::replace(reroutePath.begin(), reroutePath.end(), L'/', L'\\');
   if (reroutePath[1] == L'\\')
-    reroutePath[1] = L'?';
+    reroutePath[1] = L'?';  // cov-exclude: a mapping to a UNC path, which needs a network share
   if (!((reroutePath[0] == L'\\') && (reroutePath[1] == L'?') &&
         (reroutePath[2] == L'?') && (reroutePath[3] == L'\\'))) {
     result.path = LR"(\??\)" + reroutePath;
@@ -283,7 +283,7 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFileEx(
   NTSTATUS res = STATUS_NO_MORE_FILES;
   HOOK_START_GROUP(MutExHookGroup::FIND_FILES)
   if (!callContext.active()) {
-    return dirlisting::queryNative(query);
+    return dirlisting::queryNative(query);  // cov-exclude: re-entrancy guard: a hook of the same group is already running on this thread, which the tests cannot nest (HookCallContext is not exported)
   }
   res = dirlisting::query(query);
   HOOK_END
@@ -298,7 +298,7 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryObject(
 
   HOOK_START_GROUP(MutExHookGroup::FILE_ATTRIBUTES)
   if (!callContext.active()) {
-    return ::NtQueryObject(Handle, ObjectInformationClass, ObjectInformation,
+    return ::NtQueryObject(Handle, ObjectInformationClass, ObjectInformation,  // cov-exclude: re-entrancy guard (see NtQueryDirectoryFile)
                            ObjectInformationLength, ReturnLength);
   }
 
@@ -518,10 +518,12 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationByName(
   HOOK_START_GROUP(MutExHookGroup::FILE_ATTRIBUTES)
 
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see NtQueryDirectoryFile)
     res = ::NtQueryInformationByName(ObjectAttributes, IoStatusBlock, FileInformation,
                                      Length, FileInformationClass);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   RedirectionInfo redir =
@@ -637,11 +639,13 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
           .PARAMWRAP(res);
     }
   } catch (const std::exception&) {
+    // cov-exclude-begin: an exception while mapping the name (out of memory)
     PRE_REALCALL
     res = ::NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
                        ShareAccess, OpenOptions);
     POST_REALCALL
   }
+    // cov-exclude-end
   HOOK_END
 
   return res;
@@ -780,8 +784,8 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
         rerouter.insertMapping(WRITE_CONTEXT());
 
       if (rerouter.isDir() && rerouter.wasRerouted() &&
-          ((FileAttributes & FILE_OPEN_FOR_BACKUP_INTENT) ==
-           FILE_OPEN_FOR_BACKUP_INTENT)) {
+          ((CreateOptions & FILE_OPEN_FOR_BACKUP_INTENT) ==
+           FILE_OPEN_FOR_BACKUP_INTENT)) {  // an option of the call, not an attribute
         // store the original search path for use during iteration
         dirlisting::rememberSearchPath(*FileHandle, inPathW);
       }
@@ -914,9 +918,11 @@ NTSTATUS WINAPI usvfs::hook_NtQueryFullAttributesFile(
   UnicodeString inPath;
   try {
     inPath = CreateUnicodeString(ObjectAttributes);
+  // cov-exclude-begin: an exception while building the name (out of memory)
   } catch (const std::exception&) {
     return ::NtQueryFullAttributesFile(ObjectAttributes, FileInformation);
   }
+  // cov-exclude-end
 
   RedirectionInfo redir = applyReroute(READ_CONTEXT(), callContext, inPath);
   unique_ptr_deleter<OBJECT_ATTRIBUTES> adjustedAttributes =

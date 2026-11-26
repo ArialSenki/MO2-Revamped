@@ -40,7 +40,7 @@ std::string getCurrentDirectory()
   std::string result;
   DWORD required = GetCurrentDirectoryA(0, nullptr);
   if (required == 0UL) {
-    throw usvfs::shared::windows_error("failed to determine current working directory");
+    throw usvfs::shared::windows_error("failed to determine current working directory");  // cov-exclude: GetCurrentDirectory fails
   }
   result.resize(required);
   GetCurrentDirectoryA(required, &result[0]);
@@ -129,7 +129,7 @@ std::wstring getCurrentDirectory()
   std::wstring result;
   DWORD required = GetCurrentDirectoryW(0, nullptr);
   if (required == 0UL) {
-    throw usvfs::shared::windows_error("failed to determine current working directory");
+    throw usvfs::shared::windows_error("failed to determine current working directory");  // cov-exclude: GetCurrentDirectory fails
   }
   result.resize(required);
   GetCurrentDirectoryW(required, &result[0]);
@@ -161,7 +161,7 @@ std::pair<uintptr_t, uintptr_t> getSectionRange(HANDLE moduleHandle)
   bool found          = false;
   uintptr_t exeModule = reinterpret_cast<uintptr_t>(moduleHandle);
   if (exeModule == 0) {
-    throw std::runtime_error("failed to determine address range of executable");
+    throw std::runtime_error("failed to determine address range of executable");  // cov-exclude: a null module handle, which the callers never pass
   }
 
   std::pair<uintptr_t, uintptr_t> totalRange{UINT_MAX, 0};
@@ -375,9 +375,11 @@ std::wstring getSectionName(PVOID addressIn, HANDLE process)
       if ((address > range.first) && (address < range.second)) {
         try {
           return winapi::wide::getModuleFileName(modules[i], process);
+        // cov-exclude-begin: an exception while looking up a module name (out of memory)
         } catch (const std::exception&) {
           return std::wstring(L"unknown");
         }
+        // cov-exclude-end
       }
     }
   }
@@ -483,13 +485,13 @@ std::wstring getWindowsBuildLab(bool ex)
                             LR"(SOFTWARE\Microsoft\Windows NT\CurrentVersion)", 0,
                             KEY_READ, &hKey);
   if (res != ERROR_SUCCESS || !hKey)
-    return L"Opening HKLM Windows NT\\CurrentVersion failed?!";
+    return L"Opening HKLM Windows NT\\CurrentVersion failed?!";  // cov-exclude: the registry key of Windows itself can't be opened
   WCHAR buf[200];
   DWORD size = static_cast<DWORD>(sizeof(buf));
   res        = RegQueryValueExW(hKey, ex ? L"BuildLabEx" : L"BuildLab", NULL, NULL,
                                 reinterpret_cast<LPBYTE>(buf), &size);
   if (res != ERROR_SUCCESS || size > sizeof(buf))
-    return ex ? L"BuildLabEx reg value not found?!" : L"BuildLab reg value not found?!";
+    return ex ? L"BuildLabEx reg value not found?!" : L"BuildLab reg value not found?!";  // cov-exclude: the build label is missing from the registry of Windows
   size /= sizeof(buf[0]);
   if (size && !buf[size - 1])
     --size;

@@ -44,7 +44,7 @@ HookManager::HookManager(const usvfsParameters& params, HMODULE module)
     : m_Context(params, module)
 {
   if (s_Instance != nullptr) {
-    throw std::runtime_error("singleton duplicate instantiation (HookManager)");
+    throw std::runtime_error("singleton duplicate instantiation (HookManager)");  // cov-exclude: a second hook manager in one process
   }
 
   s_Instance = this;
@@ -63,10 +63,12 @@ HookManager::HookManager(const usvfsParameters& params, HMODULE module)
   initHooks();
 
   if (params.debugMode) {
+    // cov-exclude-begin: waits for a debugger to attach, would hang the test
     while (!::IsDebuggerPresent()) {
       // wait for debugger to attach
       ::Sleep(100);
     }
+    // cov-exclude-end
   }
 }
 
@@ -75,15 +77,6 @@ HookManager::~HookManager()
   spdlog::get("hooks")->debug("end hook of process {}", GetCurrentProcessId());
   removeHooks();
   m_Context.unregisterCurrentProcess();
-}
-
-HookManager& HookManager::instance()
-{
-  if (s_Instance == nullptr) {
-    throw std::runtime_error("singleton not instantiated");
-  }
-
-  return *s_Instance;
 }
 
 void HookManager::installHook(HMODULE module1, HMODULE module2,
@@ -118,8 +111,10 @@ void HookManager::installHook(HMODULE module1, HMODULE module2,
     *fillFuncAddr = funcAddr;
 
   if (handle == INVALID_HOOK) {
+    // cov-exclude-begin: a system function that does not exist in this Windows (CopyFile2 on old versions)
     spdlog::get("usvfs")->error("failed to hook {0}: {1}", functionName,
                                 GetErrorString(err));
+    // cov-exclude-end
   } else {
     m_Hooks.insert(make_pair(std::string(functionName), handle));
     spdlog::get("usvfs")->info("hooked {0} ({1}) in {2} type {3}", functionName,
@@ -228,9 +223,11 @@ void HookManager::removeHooks()
     try {
       RemoveHook(iter->second);
       spdlog::get("usvfs")->debug("removed hook {}", iter->first);
+    // cov-exclude-begin: RemoveHook throws
     } catch (const std::exception& e) {
       spdlog::get("usvfs")->critical("failed to remove hook: {}", e.what());
     }
+    // cov-exclude-end
 
     // remove either way, otherwise this is an endless loop
     m_Hooks.erase(iter);

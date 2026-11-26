@@ -40,8 +40,10 @@ SHMLogger::SHMLogger(owner_t, const std::string& queueName)
       m_DroppedMessages(0)
 {
   if (s_Instance != nullptr) {
+    // cov-exclude-begin: only reached through create(), which checks first
     throw std::runtime_error("duplicate shm logger instantiation");
   } else {
+    // cov-exclude-end
     s_Instance = this;
   }
 }
@@ -51,8 +53,10 @@ SHMLogger::SHMLogger(client_t, const std::string& queueName)
       m_DroppedMessages(0)
 {
   if (s_Instance != nullptr) {
+    // cov-exclude-begin: only reached through open(), which checks first
     throw std::runtime_error("duplicate shm logger instantiation");
   } else {
+    // cov-exclude-end
     s_Instance = this;
   }
 }
@@ -144,8 +148,10 @@ void usvfs::sinks::shm_sink::closeForProcessExit()
 
   // bounded: a send can block for good on a full queue nobody reads
   for (int i = 0; i < 200 && s_SendsInFlight.load() > 0; ++i) {
+    // cov-exclude-begin: a send blocked for good on a full queue that nobody reads, at the moment the process ends
     ::Sleep(5);
   }
+    // cov-exclude-end
 }
 
 void usvfs::sinks::shm_sink::sink_it_(const spdlog::details::log_msg& msg)
@@ -231,9 +237,9 @@ void __cdecl boost::interprocess::ipcdetail::get_shared_dir(std::string& shared_
     shared_dir = (char*)bPath;
     shared_dir += "\\USVFS";
   } else {
-    shared_dir = "C:\\ProgramData\\USVFS";
+    shared_dir = "C:\\ProgramData\\USVFS";  // cov-exclude: the known folder ProgramData can't be found
   }
   boost::filesystem::path boostPath(shared_dir);
   if (!boost::filesystem::exists(boostPath))
-    boost::filesystem::create_directories(boostPath);
+    boost::filesystem::create_directories(boostPath);  // cov-exclude: creating the shared folder needs rights that the tests don't have when it is missing
 }

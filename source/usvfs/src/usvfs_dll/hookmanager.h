@@ -37,8 +37,6 @@ public:
 
   HookManager& operator=(const HookManager& reference) = delete;
 
-  static HookManager& instance();
-
   HookContext* context() { return &m_Context; }
 
   ///

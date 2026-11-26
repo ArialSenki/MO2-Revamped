@@ -522,10 +522,12 @@ private:
     }
 
     if (!newSHM) {
+      // cov-exclude-begin: the shared memory of the tree could be neither created nor opened
       spdlog::get("usvfs")->error("failed to create or open {} in process {}", SHMName,
                                   ::GetCurrentProcessId());
 
       throw std::exception("no shm instance");
+      // cov-exclude-end
     }
 
     return activateSHM(newSHM, SHMName);
@@ -538,10 +540,12 @@ private:
     try {
       return new SharedMemoryT(bi::create_only, SHMName.c_str(),
                                static_cast<unsigned int>(size));
+    // cov-exclude-begin: another process created the next block first (a race between processes)
     } catch (const bi::interprocess_exception&) {
     }
 
     return nullptr;
+    // cov-exclude-end
   }
 
   // see activateSHM() for return value
@@ -573,7 +577,7 @@ private:
       res.first = m_SHM->construct<TreeMeta>("Meta")(createEmpty(),
                                                      m_SHM->get_segment_manager());
       if (res.first == nullptr) {
-        USVFS_THROW_EXCEPTION(bi::bad_alloc());
+        USVFS_THROW_EXCEPTION(bi::bad_alloc());  // cov-exclude: constructing the tree's meta data fails only when the new block is full
       }
       if (m_TreeMeta != nullptr) {
         copyTree(res.first->tree.get(), m_TreeMeta->tree.get());
@@ -605,7 +609,7 @@ private:
     regex_match(currentName, match, pattern);
 
     if (match.size() != 3) {
-      USVFS_THROW_EXCEPTION(usage_error() << ex_msg("shared memory name invalid"));
+      USVFS_THROW_EXCEPTION(usage_error() << ex_msg("shared memory name invalid"));  // cov-exclude: the name comes from this class's own naming, which always matches
     }
 
     const int count = boost::lexical_cast<int>(match[2]);
@@ -738,8 +742,10 @@ private:
       // memory and created more, so make sure to only stop when finding a block
       // that's not outdated
       if (m_TreeMeta->outdated) {
+        // cov-exclude-begin: another process found the same block outdated at the same moment (a race between processes)
         spdlog::get("usvfs")->info("{0} is also outdated", nextName);
       } else {
+        // cov-exclude-end
         // shm opened correctly, activated and not outdated, done
         spdlog::get("usvfs")->info("{0} not outdated, taking it, size now {1}",
                                    nextName, byte_string(m_SHM->get_size()));
@@ -752,10 +758,12 @@ private:
     // shouldn't happen, but just create a new block to make sure programs can
     // still run
 
+    // cov-exclude-begin: the chain of blocks has no valid block left, which only a broken shared memory can cause
     spdlog::get("usvfs")->error(
         "found no existing tree above {0}, will create a new one", m_SHMName);
 
     return false;
+    // cov-exclude-end
   }
 
   // creates a new block and activates it, throws on failure; the new block is twice
@@ -780,8 +788,10 @@ private:
 
     if (!shm) {
       // this shouldn't happen
+      // cov-exclude-begin: creating the next block fails only when memory is exhausted
       spdlog::get("usvfs")->error("failed to create {0}", nextName);
       throw std::exception("cannot create block");
+      // cov-exclude-end
     }
 
     spdlog::get("usvfs")->info("{0} created, activating", nextName);
