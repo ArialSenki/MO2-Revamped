@@ -218,12 +218,15 @@ static bool shellOp(const QStringList& sourceNames, const QStringList& destinati
   // the window in front: the given widget's window, else the dialog on top,
   // else the main window (with none they opened on the primary monitor and
   // went behind MO2 on a click)
+  // (the widget functions need a QApplication: from a QCoreApplication or no
+  // application at all they crashed)
   QWidget* owner = dialog != nullptr ? dialog->window() : nullptr;
-  if (owner == nullptr && QApplication::activeModalWidget() != nullptr &&
+  const bool widgets = qobject_cast<QApplication*>(QCoreApplication::instance()) != nullptr;
+  if (owner == nullptr && widgets && QApplication::activeModalWidget() != nullptr &&
       QApplication::activeModalWidget()->isVisible()) {
     owner = QApplication::activeModalWidget()->window();
   }
-  if (owner == nullptr) {
+  if (owner == nullptr && widgets) {
     for (QWidget* window : QApplication::topLevelWidgets()) {
       if (window->inherits("QMainWindow") && window->isVisible()) {
         owner = window;

@@ -80,7 +80,9 @@ protected:
 
     if (active) {
       // trying to log from a log callback, ignoring
+      // cov-exclude-begin: the dist_sink in front of this one holds its own mutex while it calls this, so a log call made from the callback never gets here: std::mutex refuses the second lock first ("resource deadlock would occur", seen in the tests)
       return;
+      // cov-exclude-end
     }
 
     if (!m_f) {
@@ -105,8 +107,8 @@ protected:
       if (formatted.size() >= 2) {
         // remove \r\n
         e.formattedMessage.assign(formatted.begin(), formatted.end() - 2);
-      } else {
-        e.formattedMessage = std::string(formatted);
+      } else {  // cov-exclude: every pattern ends in the end-of-line spdlog adds (CR LF), so a formatted entry is never shorter than 2 characters
+        e.formattedMessage = std::string(formatted);  // cov-exclude: see above
       }
 
       (*m_f)(std::move(e));
@@ -182,7 +184,7 @@ spdlog::sink_ptr createFileSink(const File& f)
 
     case File::None:  // fall-through
     default:
-      return {};
+      return {};  // cov-exclude: setFile() never asks for a sink of type None, and the type has no other values
     }
   } catch (spdlog::spdlog_ex& e) {
     std::cerr << "failed to create file log, " << e.what() << "\n";
@@ -235,14 +237,11 @@ void Logger::setFile(const File& f)
   }
 
   if (f.type != File::None) {
-    try {
-      m_file = createFileSink(f);
+    // createFileSink() reports and swallows the errors of making the sink
+    m_file = createFileSink(f);
 
-      if (m_file) {
-        addSink(m_file);
-      }
-    } catch (spdlog::spdlog_ex& e) {
-      error("{}", e.what());
+    if (m_file) {
+      addSink(m_file);
     }
   }
 }
@@ -404,9 +403,9 @@ void doLogImpl(spdlog::logger& lg, Levels lv, const std::string& s) noexcept
       ++p;
       start = p;
     }
-  } catch (...) {
+  } catch (...) {  // cov-exclude: spdlog::logger::log() catches what its sinks throw (it prints "LOG ERROR"); only running out of memory is left
     // eat it
-  }
+  }  // cov-exclude: see above
 }
 
 void ireplace_all(std::string& input, std::string const& search,

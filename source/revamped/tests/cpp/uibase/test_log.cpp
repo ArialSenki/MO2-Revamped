@@ -12,11 +12,35 @@
 #include <QFile>
 
 #include <atomic>
+#include <format>
+#include <stdexcept>
 #include <mutex>
 #include <thread>
 #include <vector>
 
 using namespace MOBase;
+
+// a value whose formatting throws: a standard exception, or something else
+struct Throws
+{
+  int kind;
+};
+
+template <>
+struct std::formatter<Throws>
+{
+  constexpr auto parse(std::format_parse_context& c) { return c.begin(); }
+  auto format(const Throws& t, std::format_context& ctx) const
+  {
+    if (t.kind == 0) {
+      throw std::runtime_error("formatting failed");
+    }
+    if (t.kind == 1) {
+      throw 42;
+    }
+    return std::format_to(ctx.out(), "fine");
+  }
+};
 
 static std::mutex g_mutex;
 static std::vector<log::Entry> g_entries;
@@ -258,6 +282,85 @@ static void threads()
   d.setCallback(nullptr);
 }
 
+static void extras()
+{
+  log::Logger& d    = log::getDefault();
+  const QString dir = uitest::scratchDir("log2");
+  d.setLevel(log::Debug);
+  d.setPattern("%l|%v");
+  d.setCallback(&collect);
+  take();
+
+  // formatting that throws: an error entry says so, nothing propagates
+  log::info("{}", Throws{2});
+  log::info("{}", Throws{0});
+  log::info("{}", Throws{1});
+  auto got = take();
+  CHECK(got.size() == 3);
+  if (got.size() == 3) {
+    CHECK(got[0].message == "fine" && got[0].level == log::Info);
+    CHECK(got[1].message == "exception while formatting for logging");
+    CHECK(got[1].level == log::Error);
+    CHECK(got[2].message == "unknown exception while formatting for logging");
+    CHECK(got[2].level == log::Error);
+  }
+
+  // a callback that throws: logging goes on, the next entries still arrive
+  static int thrown = 0;
+  d.setCallback([](log::Entry) {
+    ++thrown;
+    throw std::runtime_error("callback failed");
+  });
+  log::info("one");
+  d.setCallback([](log::Entry) {
+    ++thrown;
+    throw 7;
+  });
+  log::info("two");
+  CHECK(thrown == 2);
+  d.setCallback(&collect);
+  log::info("three");
+  got = take();
+  CHECK(got.size() == 1 && got[0].message == "three");
+
+  // a daily file: the date goes in the name
+  const QString daily = dir + "/daily.log";
+  d.setFile(log::File::daily(daily.toStdWString(), 0, 0));
+  log::warn("to the daily file");
+  d.setFile(log::File());
+  const auto files = QDir(dir).entryList(QStringList("daily*.log"), QDir::Files);
+  CHECK(files.size() == 1);
+  if (files.size() == 1) {
+    CHECK(fileText(dir + "/" + files[0]).contains("warning|to the daily file"));
+  }
+  // the type and the numbers it was made with
+  const auto f = log::File::daily(L"x.log", 3, 30);
+  CHECK(f.type == log::File::Daily && f.dailyHour == 3 && f.dailyMinute == 30);
+  const auto r = log::File::rotating(L"y.log", 1000, 4);
+  CHECK(r.type == log::File::Rotating && r.maxSize == 1000 && r.maxFiles == 4);
+  CHECK(log::File().type == log::File::None);
+
+  // a blacklist with several entries: adding another, removing one that isn't first
+  take();
+  d.resetBlacklist();
+  d.addToBlacklist("alpha", "A");
+  d.addToBlacklist("beta", "B");
+  d.addToBlacklist("gamma", "G");
+  d.addToBlacklist("BETA", "b2");  // replaces the second
+  log::info("alpha beta gamma");
+  got = take();
+  CHECK(got.size() == 1);
+  CHECK_STR(got.empty() ? QString() : QString::fromStdString(got[0].message), "A b2 G");
+  d.removeFromBlacklist("");        // nothing
+  d.removeFromBlacklist("unknown");  // not there: the others stay
+  d.removeFromBlacklist("beta");
+  log::info("alpha beta gamma");
+  got = take();
+  CHECK(got.size() == 1 && got[0].message == "A beta G");
+  d.resetBlacklist();
+  d.setCallback(nullptr);
+}
+
 int main(int argc, char** argv)
 {
   uitest::redirect(argc, argv);
@@ -265,5 +368,6 @@ int main(int argc, char** argv)
   defaultLogger();
   files();
   threads();
+  extras();
   return uitest::finish("test_log");
 }
