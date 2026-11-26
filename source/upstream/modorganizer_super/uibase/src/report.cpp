@@ -49,6 +49,7 @@ namespace MOBase
 QWidget* topLevelWindow()
 {
   if (!qApp) {
+    // cov-exclude: only reportError() calls this and it checks for the application first
     return nullptr;
   }
 
@@ -481,12 +482,14 @@ void TaskDialog::setDetails()
   });
 }
 
+// cov-exclude-begin: private member with no caller (kept from Mod Organizer 2 for the class's layout and exports)
 QColor TaskDialog::detailsColor() const
 {
   auto b = std::make_unique<QPushButton>();
   m_dialog->style()->polish(b.get());
   return b->palette().color(b->backgroundRole());
 }
+// cov-exclude-end
 
 QPixmap TaskDialog::standardIcon(QMessageBox::Icon icon) const
 {

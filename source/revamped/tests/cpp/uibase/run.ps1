@@ -43,6 +43,7 @@ $tests = [ordered]@{
   'files'       = ''
   'gui'         = ''
   'widgets_small' = ''
+  'report'      = ''
   'lines'       = '/fsanitize=address'
 }
 if ($Only) { $names = @($Only | ForEach-Object { $_ -split ',' }) } else { $names = @($tests.Keys) }
