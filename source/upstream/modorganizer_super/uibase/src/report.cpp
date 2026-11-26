@@ -263,6 +263,7 @@ QVBoxLayout* taskBody(QDialog* dialog)
 {
   auto* content = dialog->findChild<QWidget*>(QStringLiteral("fluentDialogContent"));
   if (content == nullptr || content->layout() == nullptr) {
+    // cov-exclude: setDialog() always builds the content first
     return nullptr;
   }
   // the content's layout: title, text, then the body
@@ -272,6 +273,7 @@ QVBoxLayout* taskBody(QDialog* dialog)
       return body;
     }
   }
+  // cov-exclude: the content built by buildContent() always has its body layout
   return nullptr;
 }
 
@@ -392,6 +394,7 @@ void TaskDialog::setStandardButtons()
 {
   QHBoxLayout* band = taskBand(m_dialog.get());
   if (band == nullptr || band->count() > 0) {
+    // cov-exclude: the band is made by setDialog() and setButtons() runs once
     return;
   }
   // Qt's own word for OK
@@ -413,6 +416,7 @@ void TaskDialog::setCommandButtons()
   QVBoxLayout* body  = taskBody(m_dialog.get());
   QHBoxLayout* band  = taskBand(m_dialog.get());
   if (body == nullptr || band == nullptr || band->count() > 0) {
+    // cov-exclude: the band is made by setDialog() and setButtons() runs once
     return;
   }
 
@@ -507,6 +511,7 @@ QPixmap TaskDialog::standardIcon(QMessageBox::Icon icon) const
     i = s->standardIcon(QStyle::SP_MessageBoxCritical, 0, m_dialog.get());
     break;
   case QMessageBox::Question:
+    // cov-exclude: setWidgets() never asks for the sign of a question
     i = s->standardIcon(QStyle::SP_MessageBoxQuestion, 0, m_dialog.get());
     break;
   case QMessageBox::NoIcon:

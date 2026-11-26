@@ -1,4 +1,4 @@
-﻿// MO2 Revamped: tests for the small uibase widget helpers (not shipped), on the private
+// MO2 Revamped: tests for the small uibase widget helpers (not shipped), on the private
 // desktop: EventFilter, LinkLabel, LineEditClear, ExpanderWidget, setCustomizableColumns
 // (its header menu is driven from a timer) and SortableTreeWidget.
 // Build and run: powershell -File run.ps1 -Only widgets_small   (from this folder)
@@ -23,6 +23,7 @@
 #include <sortabletreewidget.h>
 #include <widgetutility.h>
 
+#include <QDrag>
 #include <QDropEvent>
 #include <QMimeData>
 #include <QTreeWidget>
@@ -244,8 +245,11 @@ static void sortable()
 
   // two selected rows move together (a row's second column is skipped)
   fill(t);
-  t.topLevelItem(0)->setSelected(true);
-  t.topLevelItem(1)->setSelected(true);
+  t.selectionModel()->select(t.model()->index(0, 0),
+                             QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  t.selectionModel()->select(t.model()->index(1, 0),
+                             QItemSelectionModel::Select | QItemSelectionModel::Rows);
+  CHECK(t.selectionModel()->selectedIndexes().size() == 4);
   CHECK(t.drop(nullptr, 4));
   CHECK(order(nullptr, t).contains("a") && order(nullptr, t).contains("b"));
   CHECK(t.topLevelItemCount() == 5);
@@ -308,6 +312,7 @@ static void sortable()
   t.dropEv(&ev);
   CHECK(moved == 0);
   CHECK_STR(order(nullptr, t), "a,b,c,d,g");
+
 }
 
 static QStandardItemModel* columnsModel(QObject* parent)

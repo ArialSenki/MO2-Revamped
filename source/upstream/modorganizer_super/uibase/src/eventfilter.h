@@ -29,7 +29,7 @@ namespace MOBase
 class QDLLEXPORT EventFilter : public QObject
 {
 
-  Q_OBJECT
+  Q_OBJECT  // cov-exclude: the Q_OBJECT macro's qt_check_for_QOBJECT_macro() is never called
 
   typedef std::function<bool(QObject*, QEvent*)> HandlerFunc;
 

@@ -304,6 +304,38 @@ static void control()
   CHECK(target.findChild<QQuickWidget*>("tutorialView") == nullptr);
   tc.resize(QSize(5, 5));
 
+  // the step proxies when the control they waited on is gone: the connection can't be undone
+  {
+    Target t2;
+    t2.show();
+    TutorialControl c2(&t2, "WinTest");
+    c2.startTutorial("x.js");
+    CHECK(c2.waitForButton("goButton"));
+    delete t2.button;
+    QMetaObject::invokeMethod(&c2, "nextTutorialStepProxy");
+    spin(30);
+    CHECK(c2.waitForTabOpen("tabs", "tabTwo"));
+    delete t2.tabs;
+    QMetaObject::invokeMethod(&c2, "tabChangedProxy", Q_ARG(int, 1));
+    spin(30);
+  }
+
+  // no tutorials folder: nothing to resolve a short path for, and the QML can't load
+  {
+    CHECK(QDir().rename(tdir, tdir + "_away"));
+    TutorialControl lost(&target, "WinTest");
+    auto p = whenShown(
+        [](QWidget* w) {
+          return qobject_cast<QMessageBox*>(w) != nullptr;
+        },
+        [&](QWidget* w) {
+          static_cast<QMessageBox*>(w)->button(QMessageBox::Ok)->click();
+        });
+    lost.startTutorial("x.js");
+    CHECK(p->fired);
+    CHECK(QDir().rename(tdir + "_away", tdir));
+  }
+
   // a QML without init(): the error, and the overlay is closed
   {
     TutorialControl bad(&target, "NoInit");

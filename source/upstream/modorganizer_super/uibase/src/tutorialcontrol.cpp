@@ -93,6 +93,7 @@ static QString canonicalPath(const QString& path)
   }
   res = ::GetLongPathNameW(buffer.get(), buffer.get(), 32768);
   if (res == 0) {
+    // cov-exclude: the long name of a path that has a short name; only a race can fail
     return path;
   }
   return QString::fromWCharArray(buffer.get());

@@ -12,6 +12,7 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProxyStyle>
 #include <QPushButton>
 
 #include <map>
@@ -303,7 +304,8 @@ static void taskDialogs()
 
   // plain: OK button, no icon, title as heading, no content hidden
   {
-    TaskDialog d(&parent, "The title");
+    TaskDialog d(&parent, "first");
+    d.title("The title");
     QString heading;
     bool textShown = true;
     bool icon      = true;
@@ -381,6 +383,47 @@ static void taskDialogs()
     });
     CHECK(d.exec() == QB::Ok);
     CHECK(hasIcon == (kind == QB::Information || kind == QB::Critical));
+  }
+
+  // a style with no pictures for the signs: nothing is drawn next to the title
+  {
+    struct NoIcons : QProxyStyle
+    {
+      QIcon standardIcon(StandardPixmap, const QStyleOption*, const QWidget*) const override
+      {
+        return QIcon();
+      }
+    };
+    const QString saved = qApp->style()->name();
+    qApp->setStyle(new NoIcons);
+    TaskDialog d(&parent, "T");
+    d.icon(QB::Critical).content("c");
+    bool hasIcon = true;
+    auto p       = whenNamed("RevampedTaskDialog", [&](QWidget* w) {
+      hasIcon = w->findChild<QLabel*>("taskIcon") != nullptr;
+      buttonText<QPushButton>(w, qtText(QDialogButtonBox::Ok))->click();
+    });
+    CHECK(d.exec() == QB::Ok);
+    CHECK(!hasIcon);
+    qApp->setStyle(saved);
+  }
+
+  // a font given in pixels (no point size): the details text is scaled in pixels
+  {
+    const QFont saved = QApplication::font();
+    QFont f           = saved;
+    f.setPixelSize(15);
+    QApplication::setFont(f);
+    TaskDialog d(&parent, "T");
+    d.details("some details");
+    int pixels = 0;
+    auto p     = whenNamed("RevampedTaskDialog", [&](QWidget* w) {
+      pixels = w->findChild<QPlainTextEdit*>("taskDetails")->font().pixelSize();
+      buttonText<QPushButton>(w, qtText(QDialogButtonBox::Ok))->click();
+    });
+    CHECK(d.exec() == QB::Ok);
+    CHECK(pixels == 14 || pixels == 13);  // 15 * 0.9, rounded
+    QApplication::setFont(saved);
   }
 
   // choices with descriptions are option cards; the answer is the card's button
