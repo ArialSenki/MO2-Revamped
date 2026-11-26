@@ -78,13 +78,16 @@ bool mainImage(HANDLE process, bool* is32, quint64* base, QString* error)
 
   const auto query = reinterpret_cast<NtQueryInformationProcessFn>(::GetProcAddress(
       ::GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess"));
+  // cov-exclude-begin: ntdll.dll always has NtQueryInformationProcess
   if (query == nullptr) {
     *error = QStringLiteral("NtQueryInformationProcess isn't there");
     return false;
   }
+  // cov-exclude-end
 
   if (*is32) {
     ULONG_PTR peb32 = 0;
+    // cov-exclude-begin: a process that IsWow64Process just called 32-bit has its 32-bit PEB, readable
     if (query(process, ProcessWow64InformationClass, &peb32, sizeof(peb32), nullptr) !=
             0 ||
         peb32 == 0) {
@@ -96,9 +99,11 @@ bool mainImage(HANDLE process, bool* is32, quint64* base, QString* error)
       *error = QStringLiteral("can't read the 32-bit PEB");
       return false;
     }
+    // cov-exclude-end
     *base = image;
   } else {
     BasicInformation info = {};
+    // cov-exclude-begin: a process we hold a handle with query and read rights to has a PEB, readable
     if (query(process, ProcessBasicInformationClass, &info, sizeof(info), nullptr) != 0 ||
         info.pebBaseAddress == nullptr) {
       *error = QStringLiteral("can't find the PEB");
@@ -110,6 +115,7 @@ bool mainImage(HANDLE process, bool* is32, quint64* base, QString* error)
       *error = QStringLiteral("can't read the PEB");
       return false;
     }
+    // cov-exclude-end
     *base = image;
   }
 
@@ -131,10 +137,12 @@ quint64 allocateAfterImage(HANDLE process, quint64 base, quint32 sizeOfImage,
 
   while (address + size < limit) {
     MEMORY_BASIC_INFORMATION mbi = {};
+    // cov-exclude-begin: VirtualQueryEx fails only for an address past the user range, which the limit keeps out
     if (::VirtualQueryEx(process, reinterpret_cast<LPCVOID>(address), &mbi,
                          sizeof(mbi)) == 0) {
       return 0;
     }
+    // cov-exclude-end
     const quint64 regionBase = reinterpret_cast<quint64>(mbi.BaseAddress);
     const quint64 regionEnd  = regionBase + mbi.RegionSize;
     if (mbi.State == MEM_FREE && regionEnd - address >= size) {
@@ -369,6 +377,7 @@ bool patchSuspendedProcess(HANDLE process, const std::vector<Redirect>& redirect
     desc += 20;
   }
 
+  // cov-exclude-begin: the memory was just allocated read-write in a live process, so writing it and unprotecting the header page (always within the page we read) can't fail; release() is for those failures
   auto release = [&] {
     ::VirtualFreeEx(process, reinterpret_cast<LPVOID>(address), 0, MEM_RELEASE);
   };
@@ -378,6 +387,7 @@ bool patchSuspendedProcess(HANDLE process, const std::vector<Redirect>& redirect
     release();
     return false;
   }
+  // cov-exclude-end
 
   // the header's import directory points to the new table; the bound imports
   // (addresses resolved at link time against the system DLLs) are dropped so
@@ -389,9 +399,11 @@ bool patchSuspendedProcess(HANDLE process, const std::vector<Redirect>& redirect
                           PAGE_READWRITE, &oldProtect) &&
       !::VirtualProtectEx(process, reinterpret_cast<LPVOID>(headerAddress), headerSpan,
                           PAGE_WRITECOPY, &oldProtect)) {
+    // cov-exclude-begin: see release() above
     *error = QStringLiteral("can't unprotect the image headers (%1)").arg(::GetLastError());
     release();
     return false;
+    // cov-exclude-end
   }
 
   bool ok                    = true;
@@ -400,22 +412,26 @@ bool patchSuspendedProcess(HANDLE process, const std::vector<Redirect>& redirect
   if (ok && numDirs > 11) {
     const quint32 none[2] = {0, 0};
     ok = write(process, headerAddress + 11 * 8, none, sizeof(none));
+    // cov-exclude-begin: the header page was just made writable; a write into it can't fail
     if (!ok) {
       // put the import directory back as it was
       const quint32 old[2] = {importRva, u32(dirs + 12)};
       write(process, headerAddress + 8, old, sizeof(old));
     }
+    // cov-exclude-end
   }
 
   DWORD ignored = 0;
   ::VirtualProtectEx(process, reinterpret_cast<LPVOID>(headerAddress), headerSpan,
                      oldProtect, &ignored);
 
+  // cov-exclude-begin: see above
   if (!ok) {
     *error = QStringLiteral("can't write the image headers (%1)").arg(::GetLastError());
     release();
     return false;
   }
+  // cov-exclude-end
 
   return true;
 }

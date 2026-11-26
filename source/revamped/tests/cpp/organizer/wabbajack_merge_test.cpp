@@ -811,6 +811,35 @@ void testCancelLate(const QString& work)
   }
 }
 
+void testHashFailsLate(const QString& work)
+{
+  // the merged file is locked the moment it appears: it can't be read to be hashed
+  for (int attempt = 0; attempt < 40; ++attempt) {
+    Fixture f = makeFixture(work, "hash-fails");
+    std::atomic_bool done{false};
+    std::atomic<HANDLE> held{INVALID_HANDLE_VALUE};
+    std::thread watcher([&] {
+      while (!done && held == INVALID_HANDLE_VALUE) {
+        if (QFileInfo::exists(f.target)) {
+          HANDLE h = ::CreateFileW(wnative(f.target).c_str(), GENERIC_READ | GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+          if (h != INVALID_HANDLE_VALUE) {
+            ::LockFile(h, 0, 0, 0xFFFFFFFFu, 0x7FFFFFFFu);
+            held = h;
+          }
+        }
+      }
+    });
+    QString why;
+    const bool ok = buildMergedPatch(f.request(), inInstall(f.install), nullptr, &why);
+    done          = true;
+    watcher.join();
+    release(held);
+    CHECK(ok || !why.isEmpty());
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -837,6 +866,7 @@ int main(int argc, char** argv)
   testMergeFailures(work);
   testInstallPath(work);
   testCancelLate(work);
+  testHashFailsLate(work);
   std::printf("wabbajack_merge_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

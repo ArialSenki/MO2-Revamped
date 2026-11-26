@@ -1115,6 +1115,37 @@ void testCraftedPe()
   }
 }
 
+void testMoreFailures()
+{
+  // a source whose bytes are locked can't be hashed: nothing is copied
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), QByteArray(1000, 'a'));
+    const std::wstring path = QDir::toNativeSeparators(e.mod("a.dll")).toStdWString();
+    HANDLE h = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+      ::LockFile(h, 0, 0, 0xFFFFFFFFu, 0x7FFFFFFFu);
+    }
+    const auto r = deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over);
+    closeHandle(h);
+    CHECK(r.copied == 0 && !exists(e.game + "/a.dll"));
+  }
+  // the game's file is gone and the place its copy is made first is taken: it can't go back yet
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "MODA");
+    put(e.game + "/a.dll", "ORIG");
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over).backedUp == 1);
+    QFile::remove(e.game + "/a.dll");
+    QDir().mkpath(e.game + "/.a.dll.mo2r-part");  // where the copy back goes first
+    const auto r = restore(e.state);
+    QDir().rmdir(e.game + "/.a.dll.mo2r-part");
+    CHECK(r.pending == 1 && r.restored == 0);
+    CHECK(restore(e.state).restored == 1 && get(e.game + "/a.dll") == "ORIG");
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1139,6 +1170,7 @@ int main(int argc, char** argv)
   testFailures();
   testSettleAndRestoreFailures();
   testCraftedPe();
+  testMoreFailures();
   std::printf("rootcopy_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

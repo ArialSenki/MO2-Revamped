@@ -1333,4 +1333,4 @@ QStringList instanceStateDirs(const std::vector<QString>& instancePaths,
   return found;
 }
 
-}  // namespace RootCopy  // cov-exclude: the destructors of the file's statics, run when the process exits
+}  // namespace RootCopy

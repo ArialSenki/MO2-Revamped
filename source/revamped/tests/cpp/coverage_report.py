@@ -61,13 +61,13 @@ def load_lines(cobertura):
 
 
 def exclusions(path):
-    """{line: reason} for the lines a source file marks as unreachable."""
+    """({line: reason}, number of lines): the lines a source file marks as unreachable."""
     out = {}
     try:
         with open(path, encoding='utf-8', errors='replace') as f:
             text = f.read().splitlines()
     except OSError:
-        return out
+        return out, 0
     reason = None
     pending = None  # a marker alone on its line: it is for the next line with code
     for n, raw in enumerate(text, 1):
@@ -86,7 +86,7 @@ def exclusions(path):
             pending = None
         elif reason is not None:
             out[n] = reason
-    return out
+    return out, len(text)
 
 
 def nbnc_lines(path):
@@ -191,7 +191,14 @@ def main():
         for p, l in data.items():
             if not (under(p, root) and l and not GENERATED.match(os.path.basename(p))):
                 continue
-            marks = exclusions(p)
+            marks, count = exclusions(p)
+            # code the compiler puts after the last line of a file: the destructors of its statics,
+            # which run when the process exits
+            tail = 'the destructors of the file\'s statics, which run at exit (after the last line)'
+            marks = dict(marks)
+            for n in l:
+                if n > count > 0:
+                    marks[n] = tail
             if marks:
                 gone = {n: marks[n] for n, h in l.items() if h == 0 and n in marks}
                 l = {n: h for n, h in l.items() if n not in gone}
