@@ -6,7 +6,9 @@
 #
 # The logic tests that compile many organizer sources and open Qt widgets (shared_test,
 # categories_test, moshortcut_test, filerenamer_test, executableslist_test,
-# multiprocess_test, env_test, settingsutilities_test, small_test) are built, run on the
+# multiprocess_test, env_test, settingsutilities_test, small_test, downloadmanager_test; the
+# last one takes about 90 s, its server and replies are fake: MO2R_DM_ONLY=testList,testPlain
+# runs some of its scenarios) are built, run on the
 # private desktop and measured by ../coverage.ps1; to run just some of them:
 #   powershell -ExecutionPolicy Bypass -File ..\coverage.ps1 -Only organizer -OnlyTests shared_test,env_test -Out <folder>
 param(

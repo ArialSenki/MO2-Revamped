@@ -25,19 +25,13 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "bbcode.h"
 #include "envfs.h"
 #include "filesystemutilities.h"
+#include "downloadhost.h"
 #include "iplugingame.h"
-#include "messagedialog.h"
-#include "nexusinterface.h"
-#include "nxmaccessmanager.h"
 #include "nxmurl.h"
-#include "organizercore.h"
-#include "modinfo.h"
 #include "collectionmanifest.h"
-#include "plugincontainer.h"
-#include "selectiondialog.h"
 #include "shared/util.h"
-#include "texteditor.h"
 #include "testerevents.h"
+#include "texteditor.h"
 #include "utility.h"
 #include <nxmurl.h>
 #include <report.h>
@@ -51,7 +45,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QFileInfo>
 #include <QHttp2Configuration>
 #include <QPointer>
-#include <QInputDialog>
+#include <QCryptographicHash>
+#include <QProgressDialog>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QTextDocument>
@@ -84,10 +79,10 @@ static bool isLinkRefused(int status)
 }
 
 // the games the plugins of OrganizerCore know, for DownloadLogic's matches
-static DownloadLogic::GameLookup gameLookup(OrganizerCore* core)
+static DownloadLogic::GameLookup gameLookup(IDownloadHost* host)
 {
-  return [core](const QString& game) -> std::optional<DownloadLogic::GameNames> {
-    MOBase::IPluginGame* gamePlugin = core->getGame(game);
+  return [host](const QString& game) -> std::optional<DownloadLogic::GameNames> {
+    MOBase::IPluginGame* gamePlugin = host->game(game);
     if (gamePlugin == nullptr) {
       return std::nullopt;
     }
@@ -95,10 +90,6 @@ static DownloadLogic::GameLookup gameLookup(OrganizerCore* core)
                                     gamePlugin->displayGameName()};
   };
 }
-
-static_assert(DownloadLogic::FileRemoved == NexusInterface::REMOVED &&
-                  DownloadLogic::FileArchived == NexusInterface::ARCHIVED,
-              "DownloadLogic's file categories are Nexus' REMOVED and ARCHIVED");
 
 unsigned int DownloadManager::DownloadInfo::s_NextDownloadID = 1U;
 int DownloadManager::m_DirWatcherDisabler                    = 0;
@@ -272,17 +263,11 @@ QString DownloadManager::DownloadInfo::currentURL()
   return m_Urls[m_CurrentUrl];
 }
 
-DownloadManager::DownloadManager(NexusInterface* nexusInterface, QObject* parent)
-    : m_NexusInterface(nexusInterface), m_DirWatcher(), m_ShowHidden(false),
-      m_ParentWidget(nullptr)
+DownloadManager::DownloadManager(IDownloadHost* host, QObject* parent)
+    : m_Host(host), m_DirWatcher(), m_ShowHidden(false), m_ParentWidget(nullptr)
 {
-  m_OrganizerCore = dynamic_cast<OrganizerCore*>(parent);
   connect(&m_DirWatcher, SIGNAL(directoryChanged(QString)), this,
           SLOT(directoryChanged(QString)));
-  // requests dropped at the rate limit: the pending downloads and the ones
-  // fetching information don't stay that way
-  connect(m_NexusInterface, &NexusInterface::nxmRequestDropped, this,
-          &DownloadManager::nxmRequestFailed);
   m_TimeoutTimer.setSingleShot(false);
   connect(&m_TimeoutTimer, &QTimer::timeout, this, [this] {
     checkStalledDownloads();
@@ -378,7 +363,7 @@ void DownloadManager::setShowHidden(bool showHidden)
 
 void DownloadManager::setPluginContainer(PluginContainer* pluginContainer)
 {
-  m_NexusInterface->setPluginContainer(pluginContainer);
+  m_Host->setPluginContainer(pluginContainer);
 }
 
 void DownloadManager::refreshList()
@@ -403,8 +388,7 @@ void DownloadManager::refreshList()
       }
     }
 
-    const QStringList supportedExtensions =
-        m_OrganizerCore->installationManager()->getSupportedExtensions();
+    const QStringList supportedExtensions = m_Host->supportedExtensions();
     std::vector<std::wstring> nameFilters = DownloadLogic::nameFilters(supportedExtensions);
 
     // find orphaned meta files and delete them (sounds cruel but it's better for
@@ -545,14 +529,7 @@ void DownloadManager::addReadOnlySources(std::set<std::wstring>& seen,
 
   // the archives the mods were installed from show as installed, with the
   // mod's name (Nolvus records the full path in each mod's meta.ini)
-  QHash<QString, QString> installedBy;
-  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
-    const auto mod     = ModInfo::getByIndex(i);
-    const QString file = mod->installationFile();
-    if (!file.isEmpty() && QDir::isAbsolutePath(file)) {
-      installedBy.insert(QDir::fromNativeSeparators(file).toCaseFolded(), mod->name());
-    }
-  }
+  const QHash<QString, QString> installedBy = m_Host->installedArchives();
 
   const QString gameName =
       m_ManagedGame != nullptr ? m_ManagedGame->gameShortName() : QString();
@@ -678,8 +655,8 @@ bool DownloadManager::addDownload(const QStringList& URLs, QString gameName, int
   QUrl preferredUrl = QUrl::fromEncoded(URLs.first().toUtf8());
   log::debug("selected download url: {}", withoutQuery(preferredUrl.toString()));
   QNetworkRequest request = DownloadLogic::downloadRequest(
-      preferredUrl, m_NexusInterface->getAccessManager()->userAgent());
-  return addDownload(m_NexusInterface->getAccessManager()->get(request), URLs, fileName,
+      preferredUrl, m_Host->userAgent());
+  return addDownload(m_Host->get(request), URLs, fileName,
                      gameName, modID, fileID, fileInfo);
 }
 
@@ -742,7 +719,7 @@ void DownloadManager::removePending(QString gameName, int modID, int fileID)
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
   const QString gameShortName =
-      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_OrganizerCore), false)
+      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_Host), false)
           .value_or(gameName);
   emit aboutToUpdate();
   const int pendingAt =
@@ -759,7 +736,7 @@ bool DownloadManager::isPending(QString gameName, int modID, int fileID) const
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
   const QString gameShortName =
-      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_OrganizerCore), false)
+      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_Host), false)
           .value_or(gameName);
   return DownloadLogic::findPending(m_PendingDownloads, gameShortName, modID, fileID) >= 0;
 }
@@ -950,7 +927,7 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
 
   // MO2 Revamped: a collection link opens the collection window
   if (Collections::isCollectionNxmLink(url)) {
-    m_OrganizerCore->requestCollection(url);
+    m_Host->requestCollection(url);
     return;
   }
 
@@ -960,7 +937,7 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
   validGames.append(m_ManagedGame->gameShortName());
   validGames.append(m_ManagedGame->validShortNames());
   const std::optional<QString> foundGame =
-      DownloadLogic::matchLinkGame(nxmInfo.game(), validGames, gameLookup(m_OrganizerCore));
+      DownloadLogic::matchLinkGame(nxmInfo.game(), validGames, gameLookup(m_Host));
   log::debug("add nxm download: {}", withoutQuery(url));
   if (!foundGame) {
     log::debug("download requested for wrong game (game: {}, url: {})",
@@ -968,8 +945,7 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
     // MO2 Revamped: the games by the names people know them by; the link's
     // game from its plugin when there is one
     std::vector<DownloadLogic::GameNames> plugins;
-    for (MOBase::IPluginGame* game :
-         m_OrganizerCore->pluginContainer().plugins<MOBase::IPluginGame>()) {
+    for (MOBase::IPluginGame* game : m_Host->allGames()) {
       if (game != nullptr) {
         plugins.push_back(
             {game->gameShortName(), game->gameNexusName(), game->displayGameName()});
@@ -1026,8 +1002,7 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
   // MO2 Revamped: shown here, once the link was accepted; shown on arrival it
   // came before "Wrong game" or "Already queued"
   if (announce) {
-    MessageDialog::showMessage(tr("Download started"), QApplication::activeWindow(),
-                               false);
+    m_Host->announce(tr("Download started"));
   }
 
   ModRepositoryFileInfo* info = new ModRepositoryFileInfo();
@@ -1037,9 +1012,8 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
   info->nexusDownloadUser = nxmInfo.userId();
 
   QObject* test = info;
-  m_RequestIDs.insert(m_NexusInterface->requestFileInfo(
-      *foundGame, nxmInfo.modId(), nxmInfo.fileId(), this,
-      QVariant::fromValue(test), ""));
+  m_RequestIDs.insert(m_Host->requestFileInfo(
+      *foundGame, nxmInfo.modId(), nxmInfo.fileId(), this, QVariant::fromValue(test)));
 }
 
 bool DownloadManager::removeFile(int index, bool deleteFile)
@@ -1048,7 +1022,7 @@ bool DownloadManager::removeFile(int index, bool deleteFile)
   ScopedDisableDirWatcher scopedDirWatcher(this);
 
   if (index >= m_ActiveDownloads.size()) {
-    throw MyException(tr("remove: invalid download index %1").arg(index));
+    throw MyException(tr("remove: invalid download index %1").arg(index));  // cov-exclude: removeListed() gives the index it has just looked up
   }
 
   DownloadInfo* download = m_ActiveDownloads.at(index);
@@ -1106,11 +1080,6 @@ public:
 private:
   DownloadManager* m_Manager;
 };
-
-bool DownloadManager::ByName(int LHS, int RHS)
-{
-  return m_ActiveDownloads[LHS]->m_FileName < m_ActiveDownloads[RHS]->m_FileName;
-}
 
 void DownloadManager::refreshAlphabeticalTranslation()
 {
@@ -1337,8 +1306,10 @@ void DownloadManager::resumeDownload(int index)
 void DownloadManager::resumeDownloadInt(int index)
 {
   if ((index < 0) || (index >= m_ActiveDownloads.size())) {
+    // cov-exclude-begin: its callers give the index of a download they have just looked up
     reportError(tr("resume (int): invalid download index %1").arg(index));
     return;
+    // cov-exclude-end
   }
   DownloadInfo* info = m_ActiveDownloads[index];
 
@@ -1388,7 +1359,7 @@ void DownloadManager::resumeDownloadInt(int index)
     // MO2 Revamped: as a new download asks (see startDownloadURLs()): never from
     // the cache, and HTTP/2's larger windows
     QNetworkRequest request = DownloadLogic::downloadRequest(
-        plan.url, m_NexusInterface->getAccessManager()->userAgent());
+        plan.url, m_Host->userAgent());
     // MO2 Revamped: an automatic retry after an error goes on from what is there
     // too; an error page never reaches the file (see acceptReplyData()), and a
     // server that ignores the range (200) or refuses it (416) starts it over
@@ -1401,7 +1372,7 @@ void DownloadManager::resumeDownloadInt(int index)
     info->m_DownloadTimeAcc = accumulator_set<qint64, stats<tag::rolling_mean>>(
         tag::rolling_window::window_size = 200);
     log::debug("resume at {} bytes", info->m_ResumePos);
-    startDownload(m_NexusInterface->getAccessManager()->get(request), info, true);
+    startDownload(m_Host->get(request), info, true);
   }
   emit update(index);
 }
@@ -1455,43 +1426,37 @@ void DownloadManager::queryInfo(int index)
 
   if (info->m_FileInfo->modID <= 0) {
     QString fileName = getFileName(index);
-    QString ignore;
     int modID = info->m_FileInfo->modID;
-    NexusInterface::interpretNexusFileName(fileName, ignore, modID, true);
+    m_Host->modIDFromFileName(fileName, modID);
     if (!stillThere()) {
       return;
     }
     info->m_FileInfo->modID = modID;
     if (info->m_FileInfo->modID < 0) {
-      bool ok   = false;
-      int modId = QInputDialog::getInt(m_ParentWidget, tr("Mod ID on Nexus"),
-                                       tr("Mod ID:"), 1, 1,
-                                       std::numeric_limits<int>::max(), 1, &ok);
-      if (!ok || !stillThere()) {
+      const std::optional<int> modId = m_Host->askModID(m_ParentWidget);
+      if (!modId || !stillThere()) {
         return;
       }
-      info->m_FileInfo->modID = modId;
+      info->m_FileInfo->modID = *modId;
     }
   }
 
   if (info->m_FileInfo->gameName.size() == 0) {
-    SelectionDialog selection(
-        tr("Which game is %1 for?").arg(getFileName(index)));
-
-    std::vector<std::pair<QString, QString>> choices =
-        m_NexusInterface->getGameChoices(m_ManagedGame);
+    std::vector<std::pair<QString, QString>> choices = m_Host->gameChoices(m_ManagedGame);
     if (choices.size() == 1) {
       info->m_FileInfo->gameName = choices[0].first;
     } else {
+      std::vector<IDownloadHost::Choice> options;
       for (auto choice : choices) {
-        selection.addChoice(choice.first, choice.second, choice.first);
+        options.push_back({choice.first, choice.second, choice.first});
       }
-      const bool accepted = selection.exec() == QDialog::Accepted;
+      const std::optional<QVariant> chosen =
+          m_Host->choose(tr("Which game is %1 for?").arg(getFileName(index)), options);
       if (!stillThere()) {
         return;
       }
-      if (accepted) {
-        info->m_FileInfo->gameName = selection.getChoiceData().toString();
+      if (chosen) {
+        info->m_FileInfo->gameName = chosen->toString();
       } else {
         info->m_FileInfo->gameName = m_ManagedGame->gameShortName();
       }
@@ -1601,7 +1566,7 @@ void DownloadManager::visitOnNexus(int index)
 
   QString gameName = info->m_FileInfo->gameName;
   if (modID > 0) {
-    shell::Open(QUrl(m_NexusInterface->getModURL(modID, gameName)));
+    m_Host->openUrl(QUrl(m_Host->modURL(modID, gameName)));
   } else {
     emit showMessage(tr("Nexus ID for this Mod is unknown"));
   }
@@ -1615,17 +1580,17 @@ void DownloadManager::openFile(int index)
   }
 
   if (m_ActiveDownloads.at(index)->m_ReadOnly) {
-    shell::Open(getFilePath(index));
+    m_Host->open(getFilePath(index));
     return;
   }
 
   QDir path = QDir(m_OutputDirectory);
   if (path.exists(getFileName(index))) {
-    shell::Open(getFilePath(index));
+    m_Host->open(getFilePath(index));
     return;
   }
 
-  shell::Explore(m_OutputDirectory);
+  m_Host->explore(m_OutputDirectory);
   return;
 }
 
@@ -1642,23 +1607,23 @@ void DownloadManager::openMetaFile(int index)
 
   // a read-only source's archive gets no .meta; its folder opens instead
   if (m_ActiveDownloads.at(index)->m_ReadOnly) {
-    shell::Explore(filePath);
+    m_Host->explore(filePath);
     return;
   }
 
   if (path.exists(metaPath)) {
-    shell::Open(metaPath);
+    m_Host->open(metaPath);
     return;
   } else {
     DownloadLogic::setMetaFlags(metaPath, {{"removed", false}});
   }
 
   if (path.exists(metaPath)) {
-    shell::Open(metaPath);
+    m_Host->open(metaPath);
     return;
   }
 
-  shell::Explore(filePath);
+  m_Host->explore(filePath);  // cov-exclude: the .meta of a download exists after setMetaFlags(), unless its folder can't be written
 }
 
 void DownloadManager::openInDownloadsFolder(int index)
@@ -1671,17 +1636,17 @@ void DownloadManager::openInDownloadsFolder(int index)
   const auto path = getFilePath(index);
 
   if (QFile::exists(path)) {
-    shell::Explore(path);
+    m_Host->explore(path);
     return;
   } else {
     const auto unfinished = path + ".unfinished";
     if (QFile::exists(unfinished)) {
-      shell::Explore(unfinished);
+      m_Host->explore(unfinished);
       return;
     }
   }
 
-  shell::Explore(m_OutputDirectory);
+  m_Host->explore(m_OutputDirectory);
 }
 
 int DownloadManager::numTotalDownloads() const
@@ -1836,7 +1801,7 @@ QString DownloadManager::getDisplayGameName(int index) const
     throw MyException(tr("mod id: invalid download index %1").arg(index));
   }
   QString gameName        = m_ActiveDownloads.at(index)->m_FileInfo->gameName;
-  IPluginGame* gamePlugin = m_OrganizerCore->getGame(gameName);
+  IPluginGame* gamePlugin = m_Host->game(gameName);
   if (gamePlugin) {
     gameName = gamePlugin->gameName();
   }
@@ -2058,20 +2023,19 @@ void DownloadManager::setState(DownloadManager::DownloadInfo* info,
     m_DownloadFailed(row);
   } break;
   case STATE_FETCHINGMODINFO: {
-    m_RequestIDs.insert(m_NexusInterface->requestDescription(
-        info->m_FileInfo->gameName, info->m_FileInfo->modID, this, info->m_DownloadID,
-        QString()));
+    m_RequestIDs.insert(m_Host->requestDescription(
+        info->m_FileInfo->gameName, info->m_FileInfo->modID, this, info->m_DownloadID));
   } break;
   case STATE_FETCHINGFILEINFO: {
-    m_RequestIDs.insert(m_NexusInterface->requestFiles(info->m_FileInfo->gameName,
-                                                       info->m_FileInfo->modID, this,
-                                                       info->m_DownloadID, QString()));
+    m_RequestIDs.insert(m_Host->requestFiles(info->m_FileInfo->gameName,
+                                             info->m_FileInfo->modID, this,
+                                             info->m_DownloadID));
   } break;
   case STATE_FETCHINGMODINFO_MD5: {
     log::debug("Searching {} for MD5 of {}", info->m_GamesToQuery[0],
                QString(info->m_Hash.toHex()));
-    m_RequestIDs.insert(m_NexusInterface->requestInfoFromMd5(
-        info->m_GamesToQuery[0], info->m_Hash, this, info->m_DownloadID, QString()));
+    m_RequestIDs.insert(m_Host->requestInfoFromMd5(
+        info->m_GamesToQuery[0], info->m_Hash, this, info->m_DownloadID));
   } break;
   case STATE_READY: {
     createMetaFile(info);
@@ -2290,19 +2254,21 @@ void DownloadManager::nxmFilesAvailable(QString, int, QVariant userData,
       emit showMessage(tr("No matching file found on Nexus! Maybe this file is no "
                           "longer available or it was renamed?"));
     } else {
-      SelectionDialog selection(tr("No file on Nexus matches the selected file by "
-                                   "name. Please manually choose the correct one."));
+      std::vector<IDownloadHost::Choice> options;
       for (const auto& choice : DownloadLogic::choosableFiles(files)) {
-        selection.addChoice(choice.fileName, "", choice.data);
+        options.push_back({choice.fileName, "", choice.data});
       }
-      const bool accepted = selection.exec() == QDialog::Accepted;
+      const std::optional<QVariant> chosen =
+          m_Host->choose(tr("No file on Nexus matches the selected file by "
+                            "name. Please manually choose the correct one."),
+                         options);
       // MO2 Revamped: the dialog runs events: the download may be gone
       info = downloadInfoByID(userData.toInt());
       if (info == nullptr) {
         return;
       }
-      if (accepted) {
-        DownloadLogic::applyChosenFile(*info->m_FileInfo, selection.getChoiceData().toMap());
+      if (chosen) {
+        DownloadLogic::applyChosenFile(*info->m_FileInfo, chosen->toMap());
       } else {
         emit showMessage(tr("No matching file found on Nexus! Maybe this file is no "
                             "longer available or it was renamed?"));
@@ -2344,7 +2310,7 @@ void DownloadManager::nxmFileInfoAvailable(QString gameName, int modID, int file
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
   if (const auto matchedGame = DownloadLogic::matchGameByNexusName(
-          gameName, games, gameLookup(m_OrganizerCore), true)) {
+          gameName, games, gameLookup(m_Host), true)) {
     info->gameName = *matchedGame;
   }
 
@@ -2353,8 +2319,8 @@ void DownloadManager::nxmFileInfoAvailable(QString gameName, int modID, int file
 
   QObject* test = info;
   m_RequestIDs.insert(
-      m_NexusInterface->requestDownloadURL(info->gameName, info->modID, info->fileID,
-                                           this, QVariant::fromValue(test), QString()));
+      m_Host->requestDownloadURL(info->gameName, info->modID, info->fileID, this,
+                                 QVariant::fromValue(test)));
 }
 
 int DownloadManager::startDownloadURLs(const QStringList& urls)
@@ -2485,7 +2451,7 @@ void DownloadManager::nxmDownloadURLsAvailable(QString gameName, int modID, int 
     return;
   }
 
-  const auto servers = m_OrganizerCore->settings().network().servers();
+  const auto servers = m_Host->servers();
 
   DownloadLogic::sortServers(resultList, servers.getPreferred());
 
@@ -2575,7 +2541,7 @@ void DownloadManager::nxmFileInfoFromMd5Available(QString gameName, QVariant use
   QStringList games(m_ManagedGame->validShortNames());
   games += m_ManagedGame->gameShortName();
   const QString gameShortName =
-      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_OrganizerCore), false)
+      DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_Host), false)
           .value_or(gameName);
 
   const auto applied = DownloadLogic::applyMd5Result(
@@ -2627,10 +2593,12 @@ void DownloadManager::nxmRequestFailed(QString gameName, int modID, int fileID,
     }
 
     if (action != DownloadLogic::RequestFailed::None) {
+      // cov-exclude-begin: Remove is for a download before its information was asked for, and a request is in flight only after that
       if (action == DownloadLogic::RequestFailed::Remove) {
         m_ActiveDownloads.erase(iter);
         delete info;
       } else {
+        // cov-exclude-end
         setState(info, STATE_READY);
       }
       emit update(index);
@@ -2822,12 +2790,14 @@ void DownloadManager::downloadFinished(int index)
     } else if (info->m_State == STATE_PAUSING) {
       // what came on pausing goes to the file only if it is the file's (not a
       // refused link's error page)
+      // cov-exclude-begin: the file was closed at the top of this function; it is open here only if a callback resumed the download, and stillOurs() has returned then
       if (info->m_Output.isOpen() && info->m_Reply->bytesAvailable() > 0) {
         const QByteArray rest = info->m_Reply->readAll();
         if (acceptReplyData(info, info->m_Reply)) {
           info->m_Output.write(rest);
         }
       }
+      // cov-exclude-end
       setState(info, STATE_PAUSED);
     }
     if (!stillOurs()) {
@@ -3002,18 +2972,34 @@ void DownloadManager::metaDataChanged()
       // (the same link started twice) took the same one: the second rename
       // failed with an error box, or, with the first not yet on disk, both
       // wrote one file. The name is still awaited when the rename failed
-      const QString target = getDownloadFileName(newName, true);
+      const QString target          = getDownloadFileName(newName, true);
+      const unsigned int downloadID = info->m_DownloadID;
       startDisableDirWatcher();
       info->setName(target, true);
-      endDisableDirWatcher();
+      // set before the events below run: a second metaDataChanged() in them took the
+      // name just made for a name still awaited, and renamed the file again
       info->m_NameIsFallback =
           info->m_NameIsFallback &&
           info->m_FileName.compare(QFileInfo(target).fileName(), Qt::CaseInsensitive) != 0;
+      // MO2 Revamped: opened again before endDisableDirWatcher() runs events: the
+      // rename closed the file, and a small file from a fast server that arrived
+      // and finished in those events found none to write to. It failed with
+      // nothing written, and the file opened afterwards stayed open under the
+      // failed download (its retry could not open it)
+      const bool reopened = info->m_Output.isOpen() ||
+                            info->m_Output.open(QIODevice::WriteOnly | QIODevice::Append);
+      endDisableDirWatcher();
+      // the events can finish or remove the download
+      info = downloadInfoByID(downloadID);
+      if (info == nullptr) {
+        return;
+      }
       refreshAlphabeticalTranslation();
-      if (!info->m_Output.isOpen() &&
-          !info->m_Output.open(QIODevice::WriteOnly | QIODevice::Append)) {
+      if (!reopened) {
+        // cov-exclude-begin: the file was closed by the rename a moment ago; opening it again fails only if another program takes it in that instant
         reportError(tr("failed to re-open %1").arg(info->m_FileName));
         setState(info, STATE_CANCELING);
+        // cov-exclude-end
       }
     }
   } else {

@@ -2,6 +2,7 @@
 #define ORGANIZERCORE_H
 
 #include "downloadmanager.h"
+#include "organizerdownloadhost.h"
 #include "envdump.h"
 #include "executableinfo.h"
 #include "executableslist.h"
@@ -670,6 +671,7 @@ private:
       std::make_shared<std::atomic<bool>>(true);
   MOBase::MemoizedLocked<std::shared_ptr<const MOBase::IFileTree>> m_VirtualFileTree;
 
+  OrganizerDownloadHost m_DownloadHost;
   DownloadManager m_DownloadManager;
   InstallationManager m_InstallationManager;
 

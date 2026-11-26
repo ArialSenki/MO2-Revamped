@@ -268,6 +268,11 @@ if ($suites -contains 'organizer') {
        Args = @('--out', (Join-Path $runs 'installdecisions_test.log')); Desk = $true },
     @{ Name = 'downloadlogic_test'; Logic = $true; Src = @('downloadlogic.cpp', 'bbcode.cpp', 'serverinfo.cpp'); Libs = $logicLibs;
        Args = @('--out', (Join-Path $runs 'downloadlogic_test.log')); Desk = $true },
+    @{ Name = 'downloadmanager_test'; Logic = $true; Moc = @('downloadmanager.h');
+       Src = @('downloadmanager.cpp', 'downloadlogic.cpp', 'downloadrules.cpp', 'downloadurl.cpp', 'bbcode.cpp', 'serverinfo.cpp',
+         'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+         'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib'); Args = @('--out', (Join-Path $runs 'downloadmanager_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )

@@ -26,13 +26,15 @@ public:
   std::vector<QString> texts;
   std::vector<QString> titles;
   int closed = 0;
+  // false: the boxes are left open (a test that closes one itself)
+  bool enabled = true;
 
   DialogCloser()
   {
     m_timer.setInterval(15);
     QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
       QWidget* w = QApplication::activeModalWidget();
-      if (!w) {
+      if (!w || !enabled) {
         return;
       }
       ++closed;
