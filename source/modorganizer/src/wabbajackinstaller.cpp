@@ -64,19 +64,6 @@ bool isKnownModified(const QString& to)
   return name == u"modlist.txt" || name.endsWith(u"prefs.ini");
 }
 
-// the name a directive type is reported by when it isn't installed
-QString typeName(DirectiveType type)
-{
-  switch (type) {
-  case DirectiveType::ArchiveMeta:
-    return QStringLiteral("ArchiveMeta");
-  case DirectiveType::PropertyFile:
-    return QStringLiteral("PropertyFile");
-  default:
-    return QStringLiteral("Unknown");
-  }
-}
-
 // a path inside an archive, as the list writes it and as archives list it:
 // backslashes, no leading one, lowercase
 QString innerKey(QString path)
@@ -616,7 +603,7 @@ void Installer::installArchives()
         d.type != DirectiveType::TransformedTexture && d.type != DirectiveType::InlineFile &&
         d.type != DirectiveType::RemappedInlineFile && d.type != DirectiveType::CreateBSA &&
         d.type != DirectiveType::MergedPatch) {
-      ++unsupported[typeName(d.type)];
+      ++unsupported[QStringLiteral("Unknown")];
       m_done += d.size;
       continue;
     }
