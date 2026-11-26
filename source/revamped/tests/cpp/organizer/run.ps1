@@ -8,7 +8,7 @@
 # categories_test, moshortcut_test, filerenamer_test, executableslist_test,
 # multiprocess_test, env_test, settingsutilities_test, small_test, installdecisions_test,
 # downloadlogic_test, downloadmanager_test, installationmanager_test, pluginlist_test,
-# modlist_test, settings_test, profile_test and collectionsession_test; settings_test runs settings.cpp on ini files
+# modlist_test, settings_test, profile_test, collectionsession_test and wabbajackinstance_test; settings_test runs settings.cpp on ini files
 # in a temp folder (the global settings' folder, the credentials' names and the shell call
 # that registers nxm links are replaced; widgets on the private desktop) and profile_test
 # runs profile.cpp against ModInfo objects made there, the real Settings, a fake game
@@ -17,6 +17,8 @@
 # collectionsession_test runs collectionsession.cpp against a fake host (collectiontest_host.h), a fake store, real zip
 # archives and replies it drives, needs the archive library and no desktop (MO2R_COL_ONLY=testPremiumRun,testUpdate runs some of its
 # scenarios; about 60 s);
+# wabbajackinstance_test runs wabbajackinstance.cpp against a fake host (wabbajackinstancehost.h)
+# and stand-in Fluent dialogs a timer answers (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

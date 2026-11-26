@@ -224,6 +224,7 @@ if ($suites -contains 'organizer') {
   $bsatkLibs = @("$Deps\zlib-v1.3.1\lib\zlibstatic.lib", "$Deps\lz4-v1.9.4\bin\liblz4.lib")
   $espAll = @(Get-ChildItem (Join-Path $source 'upstream\modorganizer_super\esptk\src') -Filter *.cpp | ForEach-Object FullName)
   Copy-Item "$Deps\lz4-v1.9.4\bin\liblz4.dll" $bin -Force
+  Copy-Item "$Deps\libbsarch-0.0.12-release-x64\libbsarch.dll" $bin -Force
   # archive.dll loads "dlls/7z.dll" (relative to the working folder, which the test sets to its exe's)
   if (Test-Path "$ArchiveDir\bin\dlls\archive.dll") {
     New-Item -ItemType Directory -Force "$bin\dlls" | Out-Null
@@ -314,6 +315,17 @@ if ($suites -contains 'organizer') {
          'envsecurity.cpp', 'envwindows.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'collectionsession_test.log')); Desk = $false },
+    @{ Name = 'wabbajackinstaller_test'; Logic = $true;
+       Src = @('wabbajackinstaller.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'wabbajacklist.cpp', 'collectionfiles.cpp');
+       Flags = @("/I$Deps\libbsarch-0.0.12-release-x64");
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib",
+         "$Deps\DirectXTex\Lib\Release\DirectXTex.lib", 'd3d11.lib', 'dxgi.lib', 'dxguid.lib', 'windowscodecs.lib');
+       Args = @('--out', (Join-Path $runs 'wabbajackinstaller_test.log')); Desk = $false },
+    @{ Name = 'wabbajacklist_test'; Logic = $true; Src = @('wabbajacklist.cpp', 'wabbajackhash.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'wabbajacklist_test.log')); Desk = $false },
+    @{ Name = 'wabbajackinstance_test'; Logic = $true;
+       Src = @('wabbajackinstance.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'collectionfiles.cpp');
+       Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'wabbajackinstance_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
