@@ -173,8 +173,12 @@ QString VersionInfo::displayString(int forcedVersionSegments) const
     const auto month = m_Minor;
     const auto day   = m_SubMinor;
 
-    return QLocale::system().toString(QDate(year, month, day),
-                                      QLocale::FormatType::ShortFormat);
+    const QDate date(year, month, day);
+    if (date.isValid()) {
+      return QLocale::system().toString(date, QLocale::FormatType::ShortFormat);
+    }
+    // not a date ("d2023.13.40"): the numbers, not an empty string
+    result = QString("%1.%2.%3").arg(year).arg(month).arg(day);
   }
   switch (m_ReleaseType) {
   case RELEASE_PREALPHA: {
@@ -381,6 +385,50 @@ void VersionInfo::parse(const QString& versionString, VersionScheme scheme,
   m_Valid = true;
 }
 
+// text order, with each run of digits compared as a number (leading zeros ignored)
+static int compareRest(const QString& a, const QString& b)
+{
+  const auto isDigit = [](QChar c) {
+    return c >= u'0' && c <= u'9';
+  };
+  qsizetype i = 0, j = 0;
+  while (i < a.size() && j < b.size()) {
+    if (isDigit(a[i]) && isDigit(b[j])) {
+      const qsizetype si = i, sj = j;
+      while (i < a.size() && isDigit(a[i])) {
+        ++i;
+      }
+      while (j < b.size() && isDigit(b[j])) {
+        ++j;
+      }
+      QStringView na = QStringView(a).sliced(si, i - si);
+      QStringView nb = QStringView(b).sliced(sj, j - sj);
+      while (na.size() > 1 && na[0] == u'0') {
+        na = na.sliced(1);
+      }
+      while (nb.size() > 1 && nb[0] == u'0') {
+        nb = nb.sliced(1);
+      }
+      if (na.size() != nb.size()) {
+        return na.size() < nb.size() ? -1 : 1;
+      }
+      if (const int c = na.compare(nb); c != 0) {
+        return c < 0 ? -1 : 1;
+      }
+      continue;
+    }
+    if (a[i] != b[j]) {
+      return a[i] < b[j] ? -1 : 1;
+    }
+    ++i;
+    ++j;
+  }
+  if (i < a.size()) {
+    return 1;
+  }
+  return j < b.size() ? -1 : 0;
+}
+
 QDLLEXPORT bool operator<(const VersionInfo& LHS, const VersionInfo& RHS)
 {
   if (!LHS.isValid() && RHS.isValid())
@@ -454,8 +502,9 @@ QDLLEXPORT bool operator<(const VersionInfo& LHS, const VersionInfo& RHS)
     return LHS_int < RHS_int;
   }
 
-  // give up and compare lexically
-  return LHS.m_Rest < RHS.m_Rest;
+  // give up and compare lexically, but numbers inside the text as numbers:
+  // "-dev.3" is before "-dev.10", as "-beta.9" is before "-beta.10"
+  return compareRest(LHS.m_Rest, RHS.m_Rest) < 0;
 }
 
 QDLLEXPORT bool operator>(const VersionInfo& LHS, const VersionInfo& RHS)

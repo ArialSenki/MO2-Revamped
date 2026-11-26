@@ -39,6 +39,7 @@ $tests = [ordered]@{
   'ifiletree'   = ''
   'shell'       = ''
   'json'        = ''
+  'logic'       = ''
   'lines'       = '/fsanitize=address'
 }
 if ($Only) { $names = @($Only | ForEach-Object { $_ -split ',' }) } else { $names = @($tests.Keys) }
@@ -47,8 +48,8 @@ $common = @(
   '/nologo', '/std:c++20', '/EHsc', '/permissive-', '/Zc:__cplusplus', '/utf-8', '/MD', '/Zi', '/O1',
   '/W3', '/wd4996',
   '/DUNICODE', '/D_UNICODE', '/DNOMINMAX', '/DWIN32', '/D_WINDOWS', '/DNDEBUG', '/DQT_NO_DEBUG',
-  "/I`"$here`"", "/I`"$uibase`"",
-  "/I`"$Qt\include`"", "/I`"$Qt\include\QtCore`"", "/I`"$Qt\include\QtGui`"", "/I`"$Qt\include\QtWidgets`""
+  "/I`"$here`"", "/I`"$uibase`"", "/I`"$uibase\game_features`"",
+  "/I`"$Qt\include`"", "/I`"$Qt\include\QtCore`"", "/I`"$Qt\include\QtGui`"", "/I`"$Qt\include\QtWidgets`"", "/I`"$Qt\include\QtNetwork`""
 ) -join ' '
 $libs = "`"$libDir\uibase.lib`" `"$Qt\lib\Qt6Core.lib`" `"$Qt\lib\Qt6Gui.lib`" `"$Qt\lib\Qt6Widgets.lib`" version.lib shell32.lib ole32.lib user32.lib"
 

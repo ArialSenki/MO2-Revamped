@@ -2350,7 +2350,8 @@ const wchar_t* errorCodeName(DWORD code)
                                  return (a.code < b.code);
                                });
 
-  if (itor != std::end(g_codes)) {
+  // lower_bound finds the first code that is not below this one: it has to be this one
+  if (itor != std::end(g_codes) && itor->code == code) {
     return itor->name;
   }
 

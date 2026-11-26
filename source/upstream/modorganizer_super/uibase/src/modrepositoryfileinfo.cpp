@@ -5,17 +5,22 @@ MOBase::ModRepositoryFileInfo::ModRepositoryFileInfo(
     const ModRepositoryFileInfo& reference)
     : QObject(reference.parent()), name(reference.name), uri(reference.uri),
       description(reference.description), version(reference.version),
-      categoryID(reference.categoryID), modName(reference.modName),
-      gameName(reference.gameName), modID(reference.modID), fileID(reference.fileID),
-      fileSize(reference.fileSize), fileCategory(reference.fileCategory),
-      repository(reference.repository), userData(reference.userData)
+      newestVersion(reference.newestVersion), categoryID(reference.categoryID),
+      modName(reference.modName), gameName(reference.gameName),
+      nexusKey(reference.nexusKey), modID(reference.modID), fileID(reference.fileID),
+      nexusExpires(reference.nexusExpires),
+      nexusDownloadUser(reference.nexusDownloadUser), fileSize(reference.fileSize),
+      fileName(reference.fileName), fileCategory(reference.fileCategory),
+      fileTime(reference.fileTime), repository(reference.repository),
+      userData(reference.userData)
 {}
 
 MOBase::ModRepositoryFileInfo::ModRepositoryFileInfo(QString gameName, int modID,
                                                      int fileID)
-    : name(), uri(), description(), version(), categoryID(0), modName(),
-      gameName(gameName), modID(modID), fileID(fileID), fileSize(0),
-      fileCategory(TYPE_UNKNOWN), repository(), userData()
+    : name(), uri(), description(), version(), newestVersion(), categoryID(0),
+      modName(), gameName(gameName), nexusKey(), modID(modID), fileID(fileID),
+      nexusExpires(0), nexusDownloadUser(0), fileSize(0), fileName(),
+      fileCategory(TYPE_UNKNOWN), fileTime(), repository(), userData()
 
 {}
 
