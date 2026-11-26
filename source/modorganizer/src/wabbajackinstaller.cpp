@@ -224,7 +224,7 @@ bool transformTexture(const QString& source, const QString& target, const QJsonO
     }
   } else if (mipped.GetMetadata().format != format) {
     hr = Convert(mipped.GetImages(), mipped.GetImageCount(), mipped.GetMetadata(), format,
-                 TEX_FILTER_DEFAULT, TEX_THRESHOLD_DEFAULT, done);
+                 TEX_FILTER_DEFAULT | TEX_FILTER_FORCE_NON_WIC, TEX_THRESHOLD_DEFAULT, done);
   } else {
     done = std::move(mipped);
     hr   = S_OK;
