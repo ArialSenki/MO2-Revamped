@@ -217,6 +217,19 @@ if ($suites -contains 'organizer') {
     if ($LASTEXITCODE -ne 0) { throw 'skyrim.exe didn''t build' }
     & cl.exe /nologo /MD "$dir\fixtures\fake_tool.cpp" skyrim_fileonly.res /Fe:skyrim_fileonly.exe | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'skyrim_fileonly.exe didn''t build' }
+    # stand-ins for WinRAR.exe (winrarfallback_test): version 7.13, 7.01 and no version resource
+    foreach ($wr in @(@('new', ''), @('old', '/DOLD'), @('none', $null))) {
+      New-Item -ItemType Directory -Force "winrar-$($wr[0])" | Out-Null
+      $resFile = @()
+      if ($null -ne $wr[1]) {
+        $rcArgs = @('/nologo') + $(if ($wr[1]) { @($wr[1]) } else { @() }) + @('/fo', "winrar-$($wr[0]).res", "$dir\fixtures\fake_winrar.rc")
+        & rc.exe @rcArgs | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'fake_winrar.rc didn''t build' }
+        $resFile = @("winrar-$($wr[0]).res")
+      }
+      & cl.exe /nologo /MD "$dir\fixtures\fake_winrar.cpp" @resFile "/Fewinrar-$($wr[0])\WinRAR.exe" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "fake_winrar ($($wr[0])) didn't build" }
+    }
     & cl.exe /nologo /MD "$dir\fixtures\fake_admin.cpp" /Fe:admin.exe /link /MANIFEST:EMBED /MANIFESTUAC:NO "/MANIFESTINPUT:$dir\fixtures\admin.manifest" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_admin didn''t build' }
     # the 32-bit stand-ins of importpatch_test (the x86 toolchain, in a shell of its own)
@@ -375,6 +388,8 @@ if ($suites -contains 'organizer') {
          'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'nolvus_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'winrarfallback_test'; Logic = $true; Src = @('winrarfallback.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'winrarfallback_test.log'), $fixtures); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )

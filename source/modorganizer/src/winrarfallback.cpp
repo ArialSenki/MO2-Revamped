@@ -179,7 +179,7 @@ bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
 
   while (!process.waitForFinished(100)) {
     if (process.state() == QProcess::NotRunning) {
-      break;
+      break;  // cov-exclude: a race, WinRAR ending between the wait that timed out and this look
     }
     QCoreApplication::processEvents();
     if (progress.wasCanceled()) {
@@ -256,7 +256,7 @@ bool FolderArchive::open(std::wstring const& folderPath, PasswordCallback)
     }
     if (canonical.isEmpty() ||
         !canonical.startsWith(canonicalRoot + "/", Qt::CaseInsensitive)) {
-      continue;
+      continue;  // cov-exclude: links and what is below them are left out above; a real entry is below the folder
     }
     const QString relative =
         QDir::toNativeSeparators(rootDir.relativeFilePath(info.absoluteFilePath()));
