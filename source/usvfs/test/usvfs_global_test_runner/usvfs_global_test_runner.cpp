@@ -81,6 +81,43 @@ TEST_F(UsvfsGlobalTest, CrossDriveTest)
   ASSERT_EQ(0, result);
 }
 
+// what a hooked process does when it starts: crash dumps switched on (the vectored
+// exception handler), a delay, and libraries to load first (a good one, a file that is
+// not a library and one that is not there)
+TEST_F(UsvfsGlobalTest, InitOptionsTest)
+{
+  const auto root = ActualFolder();
+  std::filesystem::create_directories(root / "libs");
+  std::filesystem::copy_file("C:\\Windows\\System32\\version.dll", root / "libs" / "forced.dll");
+  std::ofstream(root / "libs" / "broken.dll") << "not a library";
+  for (const char* lib : {"forced.dll", "broken.dll", "absent.dll"}) {
+    usvfsForceLoadLibrary(L"usvfs_global_test_x64.exe", (root / "libs" / lib).c_str());
+  }
+
+  {
+    std::unique_ptr<usvfsParameters, decltype(&usvfsFreeParameters)> p(
+        usvfsCreateParameters(), &usvfsFreeParameters);
+    usvfsSetLogLevel(p.get(), LogLevel::Debug);
+    usvfsSetCrashDumpType(p.get(), CrashDumpsType::Mini);
+    usvfsSetCrashDumpPath(p.get(), (root / "dumps").string().c_str());
+    usvfsSetProcessDelay(p.get(), 50);
+    usvfsUpdateParameters(p.get());
+  }
+
+  SetUpOverwrite(true);
+  const int result = Run();
+
+  usvfsClearLibraryForceLoads();
+  {
+    std::unique_ptr<usvfsParameters, decltype(&usvfsFreeParameters)> p(
+        usvfsCreateParameters(), &usvfsFreeParameters);
+    usvfsSetCrashDumpType(p.get(), CrashDumpsType::None);
+    usvfsSetCrashDumpPath(p.get(), "");
+    usvfsUpdateParameters(p.get());
+  }
+  ASSERT_EQ(0, result);
+}
+
 // names that are not ASCII and a DLL in a mod: listed, matched against patterns and
 // loaded by the hooked process, which asks the DLL for its name
 TEST_F(UsvfsGlobalTest, ModuleAndListingTest)
@@ -201,6 +238,46 @@ TEST_F(UsvfsGlobalTest, ApiLinksTest)
   char tiny[4] = {};
   EXPECT_FALSE(usvfsCreateVFSDump(tiny, &smallSize));
 
+  // names of files that are close to the ones that go into the inverse tree
+  for (const char* name : {"a", "ab", "x.e", "x.ex", "x.exe", "x.EXE", "x.dll", "x.DLL",
+                           "x.dl", "x.dlx", "x.exf", "exe", ".exe", "long-name.dll"}) {
+    touch(root / "ext" / name);
+    usvfsVirtualLinkFile((root / "ext" / name).c_str(), (root / "dst" / name).c_str(), 0);
+  }
+
+  // a folder whose path is longer than MAX_PATH
+  {
+    std::filesystem::path deepPath = root;
+    for (int i = 0; i < 30; ++i)
+      deepPath /= L"deep-folder-" + std::to_wstring(i);
+    const std::wstring deep = deepPath.native();
+    const std::wstring longPrefix = L"\\\\?\\";
+    std::filesystem::create_directories(longPrefix + deep);
+    std::ofstream(longPrefix + deep + L"\\in-the-deep.txt") << "x";
+    // linked from the folder that sits at the start of it
+    usvfsVirtualLinkDirectoryStatic((root / L"deep-folder-0").c_str(),
+                                    (root / "dst").c_str(), LINKFLAG_RECURSIVE);
+    // and from a path that is already long
+    const std::wstring longSource = deepPath.parent_path().native();
+    usvfsVirtualLinkDirectoryStatic(longSource.c_str(), (root / "dst").c_str(),
+                                    LINKFLAG_RECURSIVE);
+    std::filesystem::remove_all(longPrefix + (root / "deep-folder-0").native());
+  }
+
+  // the batch with a skipped file, a skipped folder and a failure on skip
+  usvfsAddSkipFileSuffix(L".skip");
+  usvfsAddSkipDirectory(L"skipdir");
+  touch(root / "src2" / "again.skip");
+  touch(root / "src2" / "skipdir" / "no.txt");
+  const usvfsDirectoryLink skipLinks[] = {
+      {s2.c_str(), d.c_str(), LINKFLAG_RECURSIVE | LINKFLAG_FAILIFSKIPPED},
+      {s3.c_str(), d.c_str(), LINKFLAG_RECURSIVE | LINKFLAG_FAILIFEXISTS},
+      {s2.c_str(), d.c_str(), LINKFLAG_RECURSIVE},
+  };
+  usvfsVirtualLinkDirectoriesStatic(skipLinks, 3, results, nullptr, nullptr);
+  usvfsClearSkipFileSuffixes();
+  usvfsClearSkipDirectories();
+
   usvfsReserveVirtualMappings(50);
   usvfsReserveVirtualMappings(0);
   usvfsClearVirtualMappings();
@@ -269,6 +346,31 @@ TEST_F(UsvfsGlobalTest, ApiStateTest)
     PROCESS_INFORMATION pi3{};
     EXPECT_FALSE(usvfsCreateProcessHooked(nullptr, bad.data(), nullptr, nullptr, FALSE,
                                           0, nullptr, nullptr, &si, &pi3));
+  }
+
+  // lists of processes while a hooked one runs
+  {
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring ping = L"C:\\Windows\\System32\\ping.exe -n 3 127.0.0.1";
+    ASSERT_TRUE(usvfsCreateProcessHooked(nullptr, ping.data(), nullptr, nullptr, FALSE,
+                                         CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+    ::Sleep(700);
+    size_t running = 0;
+    DWORD ids[8]   = {};
+    EXPECT_TRUE(usvfsGetVFSProcessList(&running, nullptr));
+    running = 8;
+    EXPECT_TRUE(usvfsGetVFSProcessList(&running, ids));
+    size_t none = 0;
+    EXPECT_TRUE(usvfsGetVFSProcessList(&none, ids));  // room for none of them
+    DWORD* alive = nullptr;
+    size_t aliveCount = 0;
+    EXPECT_TRUE(usvfsGetVFSProcessList2(&aliveCount, &alive));
+    std::free(alive);
+    WaitForSingleObject(pi.hProcess, 30000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
   }
 
   // forced libraries, names, version, debug dump, log queue
@@ -344,6 +446,14 @@ TEST_F(UsvfsGlobalTest, ApiParametersTest)
   usvfsFreeParameters(dupe);
   usvfsFreeParameters(copy);
   usvfsFreeParameters(nullptr);
+
+  // a connection that can't be made: a name no shared memory can have
+  {
+    auto* bad = usvfsCreateParameters();
+    usvfsSetInstanceName(bad, "no\\such\\place\\for\\shared\\memory");
+    EXPECT_FALSE(usvfsConnectVFS(bad));
+    usvfsFreeParameters(bad);
+  }
 }
 
 // crash dumps from a real (raised) exception, of every type, twice for the name that
@@ -373,6 +483,22 @@ TEST_F(UsvfsGlobalTest, ApiMiniDumpTest)
   touch(ActualFolder() / "afile");
   EXPECT_NE(0, dump(CrashDumpsType::Mini, (ActualFolder() / "afile" / "x").c_str()));
   EXPECT_NE(0, dump(CrashDumpsType::Mini, L"?:*<>"));
+
+  // every name that a dump of this process could take is used already
+  {
+    const auto crowded = ActualFolder() / "crowded";
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::wstring base = std::filesystem::path(exe).filename().native();
+    const std::wstring pid  = std::to_wstring(GetCurrentProcessId());
+    touch(crowded / (base + L"-" + pid + L".dmp"));
+    for (int i = 1; i <= 99; ++i) {
+      wchar_t suffix[16];
+      swprintf(suffix, 16, L"_%02d", i);
+      touch(crowded / (base + L"-" + pid + suffix + L".dmp"));
+    }
+    EXPECT_EQ(4, dump(CrashDumpsType::Mini, crowded.c_str()));
+  }
 }
 
 // A process that ended while some of its threads were writing to usvfs's shared log

@@ -690,6 +690,39 @@ TEST(ApiSurfaceTest, OpenDispositions)
   EXPECT_TRUE(open(L"\\\\.\\NUL", GENERIC_READ, OPEN_EXISTING));
 }
 
+// started with crash dumps on, a delay and libraries to load; see InitOptionsTest in
+// usvfs_global_test_runner.cpp
+TEST(InitOptionsTest, Exceptions)
+{
+  // the libraries that could be loaded are there
+  EXPECT_NE(nullptr, GetModuleHandleW(L"forced.dll"));
+  EXPECT_EQ(nullptr, GetModuleHandleW(L"broken.dll"));
+
+  auto raise = [](DWORD code) {
+    __try {
+      RaiseException(code, 0, 0, nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+  };
+  raise(0x00001234);   // not a critical one
+  raise(0xC0000005);   // critical, but not in usvfs
+  raise(0xE06D7363);   // a C++ exception
+  try {
+    throw std::runtime_error("thrown and caught");
+  } catch (const std::exception&) {
+  }
+}
+
+// leaving the vfs by hand, twice
+TEST(InitOptionsTest, Disconnect)
+{
+  auto disconnect = reinterpret_cast<void(WINAPI*)()>(
+      GetProcAddress(GetModuleHandleW(L"usvfs_x64.dll"), "usvfsDisconnectVFS"));
+  ASSERT_NE(nullptr, disconnect);
+  disconnect();
+  disconnect();
+}
+
 // NtCreateFile with every disposition and kind of access, and an invalid one
 TEST(ApiSurfaceTest, NativeCreate)
 {
