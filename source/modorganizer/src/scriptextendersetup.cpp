@@ -31,7 +31,21 @@ constexpr char16_t RegularModGlyph = 0xE7B8;  // Package
 
 const QString RecordGroup = QStringLiteral("scriptExtender");
 
+// sends a file to the Recycle Bin; the tests replace it (nothing of a test goes
+// to the user's bin)
+std::function<bool(const QString&)> g_trash;
+
+bool trash(const QString& path)
+{
+  return g_trash ? g_trash(path) : QFile::moveToTrash(path);
+}
+
 }  // namespace
+
+void ScriptExtenderSetup::setTrashForTest(std::function<bool(const QString&)> trashFile)
+{
+  g_trash = std::move(trashFile);
+}
 
 // at the height its wrapped texts take at that width: the size hint measures
 // them narrower, and the room left over spread between them
@@ -376,7 +390,7 @@ QString ScriptExtenderSetup::copyToGame(const QList<QPair<QString, QString>>& fi
     placed.append(target);
   }
   for (const QString& target : setAside) {
-    if (!QFile::moveToTrash(target + oldSuffix) && !QFile::remove(target + oldSuffix)) {
+    if (!trash(target + oldSuffix) && !QFile::remove(target + oldSuffix)) {
       log::warn("script extender: {} couldn't be removed; delete it by hand",
                 target + oldSuffix);
     }
@@ -390,7 +404,7 @@ QString ScriptExtenderSetup::copyToGame(const QList<QPair<QString, QString>>& fi
     if (newNames.contains(old.toLower())) {
       continue;
     }
-    if (QFile::moveToTrash(gameDir.absoluteFilePath(old))) {
+    if (trash(gameDir.absoluteFilePath(old))) {
       log::info("script extender: {} of an older version went to the Recycle Bin", old);
       if (removed != nullptr) {
         removed->append(old);
@@ -533,7 +547,7 @@ QStringList ScriptExtenderSetup::removeFiles(const QStringList& paths)
 {
   QStringList failed;
   for (const QString& path : paths) {
-    if (QFile::moveToTrash(path)) {
+    if (trash(path)) {
       log::info("script extender: {} went to the Recycle Bin", path);
     } else {
       log::warn("script extender: {} couldn't be removed", path);
