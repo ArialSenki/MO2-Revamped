@@ -55,6 +55,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/util.h"
 #include "startupdiagnostics.h"
 #include "testerevents.h"
+#include "testeruitrace.h"
 #include "thread_utils.h"
 #include "tutorialmanager.h"
 #include "usertheme.h"
@@ -781,6 +782,7 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   TesterEvents::setActive(GlobalSettings::testerMode());
   setProperty("revampedTesterDir", TesterEvents::directory());
   setProperty("revampedTesterMode", GlobalSettings::testerMode());
+  TesterUiTrace::install();
 
   OrganizerCore::setGlobalCoreDumpType(m_settings->diagnostics().coreDumpType());
   writeStartupDiagnosticEvent("application.setup.settings.ready");

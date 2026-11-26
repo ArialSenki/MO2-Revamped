@@ -1,0 +1,7118 @@
+{
+ "AboutDialog": {
+  "cls": "AboutDialog",
+  "kind": "dialog",
+  "files": [
+   "aboutdialog.ui",
+   "aboutdialog.cpp"
+  ],
+  "title": "About",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::about"
+  ],
+  "items": [
+   {
+    "kind": "tab",
+    "text": "About",
+    "name": "about",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Used Software",
+    "name": "software",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Thanks",
+    "name": "credits",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Copyright and warranty",
+    "name": "legalGroup",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "creditsList",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Lead Developers & Maintainers",
+    "name": "groupBox",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "listWidget_2",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "MO2 Developers & Contributors",
+    "name": "groupBox_2",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "listWidget_3",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Translators",
+    "name": "groupBox_3",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "listWidget_4",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Other Supporters & Contributors",
+    "name": "groupBox_4",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "listWidget",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "closeButton",
+    "file": "modorganizer/src/aboutdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Copy for a bug report",
+    "name": "",
+    "file": "modorganizer/src/aboutdialog.cpp",
+    "line": 198,
+    "function": "AboutDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "MO2 Revamped on GitHub",
+    "name": "",
+    "file": "modorganizer/src/aboutdialog.cpp",
+    "line": 210,
+    "function": "AboutDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "MO2 Revamped on Nexus Mods",
+    "name": "",
+    "file": "modorganizer/src/aboutdialog.cpp",
+    "line": 216,
+    "function": "AboutDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Report a problem",
+    "name": "",
+    "file": "modorganizer/src/aboutdialog.cpp",
+    "line": 222,
+    "function": "AboutDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/aboutdialog.cpp",
+    "line": 273,
+    "function": "AboutDialog::showAboutQt"
+   }
+  ]
+ },
+ "ActivateModsDialog": {
+  "cls": "ActivateModsDialog",
+  "kind": "dialog",
+  "files": [
+   "activatemodsdialog.ui",
+   "activatemodsdialog.cpp"
+  ],
+  "title": "Activate required mods",
+  "opened_from": [
+   "savestab.cpp: SavesTab::fixMods"
+  ],
+  "items": [
+   {
+    "kind": "list",
+    "text": "The plugins that were active when this save was made.",
+    "name": "modsTable",
+    "file": "modorganizer/src/activatemodsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Overwrite",
+    "name": "",
+    "file": "modorganizer/src/activatemodsdialog.cpp",
+    "line": 59,
+    "function": "ActivateModsDialog::ActivateModsDialog"
+   },
+   {
+    "kind": "choice",
+    "text": "Game folder",
+    "name": "",
+    "file": "modorganizer/src/activatemodsdialog.cpp",
+    "line": 61,
+    "function": "ActivateModsDialog::ActivateModsDialog"
+   }
+  ]
+ },
+ "CategoriesDialog": {
+  "cls": "CategoriesDialog",
+  "kind": "dialog",
+  "files": [
+   "categoriesdialog.ui",
+   "categoriesdialog.cpp"
+  ],
+  "title": "Manage Categories",
+  "opened_from": [
+   "filterlist.cpp: FilterList::editCategories",
+   "organizercore.cpp: OrganizerCore::doInstall",
+   "settingsdialogmodlist.cpp: ModListSettingsTab::ModListSettingsTab"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "MO2 categories",
+    "name": "localCategoriesCard",
+    "file": "modorganizer/src/categoriesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Add category",
+    "name": "addCategoryButton",
+    "file": "modorganizer/src/categoriesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Remove",
+    "name": "removeCategoryButton",
+    "file": "modorganizer/src/categoriesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Nexus categories",
+    "name": "nexusCategoriesCard",
+    "file": "modorganizer/src/categoriesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "nexusCategoryList",
+    "file": "modorganizer/src/categoriesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Import from Nexus...",
+    "name": "nexusImportButton",
+    "file": "modorganizer/src/categoriesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Refresh list",
+    "name": "nexusRefresh",
+    "file": "modorganizer/src/categoriesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "action",
+    "text": "Add category",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1046,
+    "function": "CategoriesDialog::on_categoriesTable_customContextMenuRequested"
+   },
+   {
+    "kind": "action",
+    "text": "Remove Nexus mappings",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1058,
+    "function": "CategoriesDialog::on_categoriesTable_customContextMenuRequested"
+   },
+   {
+    "kind": "action",
+    "text": "Remove category",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1065,
+    "function": "CategoriesDialog::on_categoriesTable_customContextMenuRequested"
+   },
+   {
+    "kind": "button",
+    "text": "New category",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1227,
+    "function": "CategoriesDialog::createFluentList"
+   },
+   {
+    "kind": "button",
+    "text": "New subcategory",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1414,
+    "function": "CategoriesDialog::createFluentDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Remove",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1417,
+    "function": "CategoriesDialog::createFluentDetails"
+   },
+   {
+    "kind": "choice",
+    "text": "Nothing (top level)",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1648,
+    "function": "CategoriesDialog::refreshFluentDetails"
+   },
+   {
+    "kind": "choice",
+    "text": "Load the list from Nexus first",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1720,
+    "function": "CategoriesDialog::refreshFluentDetails"
+   },
+   {
+    "kind": "choice",
+    "text": "Choose a Nexus category",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1721,
+    "function": "CategoriesDialog::refreshFluentDetails"
+   },
+   {
+    "kind": "choice",
+    "text": "%1 (now in %2)",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1726,
+    "function": "CategoriesDialog::refreshFluentDetails"
+   },
+   {
+    "kind": "action",
+    "text": "New category",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1854,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Sort A to Z",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1861,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "New subcategory",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1873,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Rename",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1877,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Move up",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1888,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Move down",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1891,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Sort A to Z",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1894,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Remove Nexus mappings",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1903,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Remove",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1911,
+    "function": "CategoriesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/categoriesdialog.cpp",
+    "line": 1931,
+    "function": "CategoriesDialog::showFluentHelp"
+   }
+  ]
+ },
+ "CategoryImportDialog": {
+  "cls": "CategoryImportDialog",
+  "kind": "dialog",
+  "files": [
+   "categoryimportdialog.ui"
+  ],
+  "title": "Import Nexus categories",
+  "opened_from": [
+   "categoriesdialog.cpp: CategoriesDialog::nexusImport_clicked"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "MO2 category list",
+    "name": "strategyBox",
+    "file": "modorganizer/src/categoryimportdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "option",
+    "text": "Add missing categories",
+    "name": "mergeOption",
+    "file": "modorganizer/src/categoryimportdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "option",
+    "text": "Replace existing categories",
+    "name": "replaceOption",
+    "file": "modorganizer/src/categoryimportdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Nexus mappings",
+    "name": "mappingBox",
+    "file": "modorganizer/src/categoryimportdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Link matching categories to Nexus IDs",
+    "name": "assignOption",
+    "file": "modorganizer/src/categoryimportdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Replace existing mappings",
+    "name": "remapOption",
+    "file": "modorganizer/src/categoryimportdialog.ui",
+    "line": 0,
+    "function": ""
+   }
+  ]
+ },
+ "CollectionBrowser": {
+  "cls": "CollectionBrowser",
+  "kind": "dialog",
+  "files": [
+   "collectionbrowser.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::browseCollections"
+  ],
+  "items": [
+   {
+    "kind": "choice",
+    "text": "Most endorsed",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 236,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "choice",
+    "text": "Most downloaded",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 237,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "choice",
+    "text": "Recently updated",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 238,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "check box",
+    "text": "Adult content",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 241,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "button",
+    "text": "Collection page",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 282,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "button",
+    "text": "Refresh",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 297,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "button",
+    "text": "Load more",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 299,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "button",
+    "text": "Open the collection",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 302,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 305,
+    "function": "CollectionBrowser::CollectionBrowser"
+   },
+   {
+    "kind": "choice",
+    "text": "All games",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 854,
+    "function": "CollectionBrowser::fillGames"
+   },
+   {
+    "kind": "choice",
+    "text": "All games (%1)",
+    "name": "",
+    "file": "modorganizer/src/collectionbrowser.cpp",
+    "line": 855,
+    "function": "CollectionBrowser::fillGames"
+   }
+  ]
+ },
+ "CollectionDialog": {
+  "cls": "CollectionDialog",
+  "kind": "dialog",
+  "files": [
+   "collectiondialog.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::openCollection"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Pause and go on",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 348,
+    "function": "CollectionDialog::askToPause"
+   },
+   {
+    "kind": "button",
+    "text": "Keep installing",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 349,
+    "function": "CollectionDialog::askToPause"
+   },
+   {
+    "kind": "button",
+    "text": "Open",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 387,
+    "function": "CollectionDialog::askLink"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 388,
+    "function": "CollectionDialog::askLink"
+   },
+   {
+    "kind": "button",
+    "text": "Open next on Nexus",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 464,
+    "function": "CollectionDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Start",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 469,
+    "function": "CollectionDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 474,
+    "function": "CollectionDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Retry failed",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 495,
+    "function": "CollectionDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Collection page",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 565,
+    "function": "CollectionDialog::createHeader"
+   },
+   {
+    "kind": "button",
+    "text": "Open",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 750,
+    "function": "CollectionDialog::createMods"
+   },
+   {
+    "kind": "button",
+    "text": "Choose file…",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 751,
+    "function": "CollectionDialog::createMods"
+   },
+   {
+    "kind": "button",
+    "text": "Mark as done",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 752,
+    "function": "CollectionDialog::createMods"
+   },
+   {
+    "kind": "choice",
+    "text": "New instance",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 810,
+    "function": "CollectionDialog::createOptions"
+   },
+   {
+    "kind": "choice",
+    "text": "New profile",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 812,
+    "function": "CollectionDialog::createOptions"
+   },
+   {
+    "kind": "choice",
+    "text": "Current profile",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 814,
+    "function": "CollectionDialog::createOptions"
+   },
+   {
+    "kind": "check box",
+    "text": "Separators by category",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 828,
+    "function": "CollectionDialog::createOptions"
+   },
+   {
+    "kind": "choice",
+    "text": "Automatic (Premium)",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 841,
+    "function": "CollectionDialog::createOptions"
+   },
+   {
+    "kind": "choice",
+    "text": "Page by page on Nexus",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 842,
+    "function": "CollectionDialog::createOptions"
+   },
+   {
+    "kind": "check box",
+    "text": "Open the next page automatically",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 843,
+    "function": "CollectionDialog::createOptions"
+   },
+   {
+    "kind": "button",
+    "text": "Sort plugins with LOOT",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 895,
+    "function": "CollectionDialog::createSummary"
+   },
+   {
+    "kind": "action",
+    "text": "Open on Nexus",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 1704,
+    "function": "CollectionDialog::showMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 1708,
+    "function": "CollectionDialog::showMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Choose file…",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 1713,
+    "function": "CollectionDialog::showMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Mark as done",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 1718,
+    "function": "CollectionDialog::showMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Try again",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 1723,
+    "function": "CollectionDialog::showMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Skip",
+    "name": "",
+    "file": "modorganizer/src/collectiondialog.cpp",
+    "line": 1727,
+    "function": "CollectionDialog::showMenu"
+   }
+  ]
+ },
+ "ConflictsTab": {
+  "cls": "ConflictsTab",
+  "kind": "mod info tab",
+  "files": [
+   "modinfodialogconflicts.cpp"
+  ],
+  "title": "",
+  "opened_from": [],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Execute",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 545,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "action",
+    "text": "Execute with VFS",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 547,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "action",
+    "text": "Open",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 549,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "action",
+    "text": "Open with VFS",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 551,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "action",
+    "text": "Preview",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 558,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "menu",
+    "text": "Go to",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 561,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 564,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "action",
+    "text": "Hide",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 568,
+    "function": "ConflictsTab::createMenuActions"
+   },
+   {
+    "kind": "action",
+    "text": "Un-hide",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogconflicts.cpp",
+    "line": 574,
+    "function": "ConflictsTab::createMenuActions"
+   }
+  ]
+ },
+ "CreateInstanceDialog": {
+  "cls": "CreateInstanceDialog",
+  "kind": "dialog",
+  "files": [
+   "createinstancedialogui.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "fluentmainwindow.cpp: MainWindow::fillInstanceSwitchMenu",
+   "instancemanager.cpp: InstanceManager::makeUniqueName",
+   "instancemanagerdialog.cpp: InstanceManagerDialog::createNew"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Browse…",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogui.cpp",
+    "line": 532,
+    "function": "CreateInstanceDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Connect to Nexus",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogui.cpp",
+    "line": 839,
+    "function": "CreateInstanceDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Enter API Key Manually",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogui.cpp",
+    "line": 842,
+    "function": "CreateInstanceDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Back",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogui.cpp",
+    "line": 901,
+    "function": "CreateInstanceDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Next",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogui.cpp",
+    "line": 903,
+    "function": "CreateInstanceDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogui.cpp",
+    "line": 905,
+    "function": "CreateInstanceDialog::setupUi"
+   }
+  ]
+ },
+ "DeveloperSettingsTab": {
+  "cls": "DeveloperSettingsTab",
+  "kind": "settings tab",
+  "files": [
+   "settingsdialogdeveloper.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "settingsdialog.cpp: SettingsDialog::SettingsDialog"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "Developer mode",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdeveloper.cpp",
+    "line": 40,
+    "function": "DeveloperSettingsTab::DeveloperSettingsTab"
+   }
+  ]
+ },
+ "DiagnosticsSettingsTab": {
+  "cls": "DiagnosticsSettingsTab",
+  "kind": "settings tab",
+  "files": [
+   "settingsdialogdiagnostics.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "settingsdialog.cpp: SettingsDialog::SettingsDialog"
+  ],
+  "items": [
+   {
+    "kind": "choice",
+    "text": "Debug",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 118,
+    "function": "DiagnosticsSettingsTab::setLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Info (recommended)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 119,
+    "function": "DiagnosticsSettingsTab::setLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Warning",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 120,
+    "function": "DiagnosticsSettingsTab::setLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Error",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 121,
+    "function": "DiagnosticsSettingsTab::setLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Trace",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 143,
+    "function": "DiagnosticsSettingsTab::setLootLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Debug",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 144,
+    "function": "DiagnosticsSettingsTab::setLootLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Info (recommended)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 145,
+    "function": "DiagnosticsSettingsTab::setLootLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Warning",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 146,
+    "function": "DiagnosticsSettingsTab::setLootLogLevel"
+   },
+   {
+    "kind": "choice",
+    "text": "Error",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogdiagnostics.cpp",
+    "line": 147,
+    "function": "DiagnosticsSettingsTab::setLootLogLevel"
+   }
+  ]
+ },
+ "DisableProxyPluginDialog": {
+  "cls": "DisableProxyPluginDialog",
+  "kind": "dialog",
+  "files": [
+   "disableproxyplugindialog.ui"
+  ],
+  "title": "Really disable plugin?",
+  "opened_from": [
+   "settingsdialogplugins.cpp: PluginsSettingsTab::on_checkboxEnabled_clicked"
+  ],
+  "items": [
+   {
+    "kind": "list",
+    "text": "",
+    "name": "requiredPlugins",
+    "file": "modorganizer/src/disableproxyplugindialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Disable plugin",
+    "name": "yesBtn",
+    "file": "modorganizer/src/disableproxyplugindialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Keep plugin enabled",
+    "name": "noBtn",
+    "file": "modorganizer/src/disableproxyplugindialog.ui",
+    "line": 0,
+    "function": ""
+   }
+  ]
+ },
+ "DownloadListView": {
+  "cls": "DownloadListView",
+  "kind": "panel",
+  "files": [
+   "downloadlistview.cpp"
+  ],
+  "title": "",
+  "opened_from": [],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Visit on Nexus",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 487,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 490,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 492,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Query info",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 499,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Visit on Nexus",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 502,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 505,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 508,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open meta file",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 509,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Un-hide",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 515,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Hide",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 518,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Pause",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 523,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 524,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 526,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Resume",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 533,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 535,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open downloads folder",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 551,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Hide downloads",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 557,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Installed…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 558,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Uninstalled…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 561,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "All…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 564,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Un-hide all",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 568,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Delete downloads",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 575,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Installed…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 576,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Uninstalled…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 579,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "All…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 582,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Delete...",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 588,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Remove",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 591,
+    "function": "DownloadListView::onCustomContextMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Move to category",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1196,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "New category…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1209,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Back to where it came from",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1214,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Rename category…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1224,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Remove category",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1236,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "New category…",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1241,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Group by origin",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1246,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Expand all groups",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1253,
+    "function": "DownloadListView::addGroupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Collapse all groups",
+    "name": "",
+    "file": "modorganizer/src/downloadlistview.cpp",
+    "line": 1256,
+    "function": "DownloadListView::addGroupActions"
+   }
+  ]
+ },
+ "EditExecutablesDialog": {
+  "cls": "EditExecutablesDialog",
+  "kind": "dialog",
+  "files": [
+   "editexecutablesdialog.ui",
+   "editexecutablesdialog.cpp"
+  ],
+  "title": "Modify Executables",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::modifyExecutablesDialog"
+  ],
+  "items": [
+   {
+    "kind": "list",
+    "text": "List of configured executables",
+    "name": "list",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Add",
+    "name": "add",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 939,
+    "function": "EditExecutablesDialog::on_add_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Remove",
+    "name": "remove",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 944,
+    "function": "EditExecutablesDialog::on_remove_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Up",
+    "name": "up",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 982,
+    "function": "EditExecutablesDialog::on_up_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Down",
+    "name": "down",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 992,
+    "function": "EditExecutablesDialog::on_down_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Defaults",
+    "name": "reset",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 914,
+    "function": "EditExecutablesDialog::on_reset_clicked"
+   },
+   {
+    "kind": "group",
+    "text": "Program",
+    "name": "launchGroup",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Name of the executable. This is only for display purposes.",
+    "name": "title",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1016,
+    "function": "EditExecutablesDialog::on_title_textChanged"
+   },
+   {
+    "kind": "field",
+    "text": "Binary to run",
+    "name": "binary",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Browse…",
+    "name": "browseBinary",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1088,
+    "function": "EditExecutablesDialog::on_browseBinary_clicked"
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "workingDirectory",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Browse…",
+    "name": "browseWorkingDirectory",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1178,
+    "function": "EditExecutablesDialog::on_browseWorkingDirectory_clicked"
+   },
+   {
+    "kind": "field",
+    "text": "Arguments to pass to the application",
+    "name": "arguments",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Optional launch behaviour",
+    "name": "optionsGroup",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Overwrite Steam AppID",
+    "name": "overwriteSteamAppID",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1053,
+    "function": "EditExecutablesDialog::on_overwriteSteamAppID_toggled"
+   },
+   {
+    "kind": "field",
+    "text": "Steam AppID to use for this executable.",
+    "name": "steamAppID",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Create files in mod instead of overwrite (*)",
+    "name": "createFilesInMod",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1063,
+    "function": "EditExecutablesDialog::on_createFilesInMod_toggled"
+   },
+   {
+    "kind": "choice",
+    "text": "",
+    "name": "mods",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Force load libraries (*)",
+    "name": "forceLoadLibraries",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1078,
+    "function": "EditExecutablesDialog::on_forceLoadLibraries_toggled"
+   },
+   {
+    "kind": "button",
+    "text": "Configure libraries",
+    "name": "configureLibraries",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1193,
+    "function": "EditExecutablesDialog::on_configureLibraries_clicked"
+   },
+   {
+    "kind": "check box",
+    "text": "Use application's icon for desktop shortcuts",
+    "name": "useApplicationIcon",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Hide in user interface",
+    "name": "hide",
+    "file": "modorganizer/src/editexecutablesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "action",
+    "text": "Add from file...",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 263,
+    "function": "EditExecutablesDialog::EditExecutablesDialog"
+   },
+   {
+    "kind": "action",
+    "text": "Add empty",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 264,
+    "function": "EditExecutablesDialog::EditExecutablesDialog"
+   },
+   {
+    "kind": "action",
+    "text": "Clone selected",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 265,
+    "function": "EditExecutablesDialog::EditExecutablesDialog"
+   },
+   {
+    "kind": "button",
+    "text": "Add program",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1381,
+    "function": "EditExecutablesDialog::createFluentListCard"
+   },
+   {
+    "kind": "action",
+    "text": "Restore the game's programs…",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1394,
+    "function": "EditExecutablesDialog::createFluentListCard"
+   },
+   {
+    "kind": "button",
+    "text": "Duplicate",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1498,
+    "function": "EditExecutablesDialog::createFluentDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Remove",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1501,
+    "function": "EditExecutablesDialog::createFluentDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Desktop shortcut",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1504,
+    "function": "EditExecutablesDialog::createFluentDetails"
+   },
+   {
+    "kind": "action",
+    "text": "Add from file...",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1610,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Add empty",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1612,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Restore the game's programs…",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1615,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Duplicate",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1628,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Move up",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1629,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Move down",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1632,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1637,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Remove",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1646,
+    "function": "EditExecutablesDialog::showFluentListMenu"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/editexecutablesdialog.cpp",
+    "line": 1662,
+    "function": "EditExecutablesDialog::showFluentHelp"
+   }
+  ]
+ },
+ "FileTreeTab": {
+  "cls": "FileTreeTab",
+  "kind": "mod info tab",
+  "files": [
+   "modinfodialogfiletree.cpp"
+  ],
+  "title": "",
+  "opened_from": [],
+  "items": [
+   {
+    "kind": "action",
+    "text": "New folder",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 160,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Open/Execute",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 161,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Open with VFS",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 162,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Preview",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 163,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 164,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Rename",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 165,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Delete…",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 166,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Hide",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 167,
+    "function": "FileTreeTab::FileTreeTab"
+   },
+   {
+    "kind": "action",
+    "text": "Un-hide",
+    "name": "",
+    "file": "modorganizer/src/modinfodialogfiletree.cpp",
+    "line": 168,
+    "function": "FileTreeTab::FileTreeTab"
+   }
+  ]
+ },
+ "FluentDashboard": {
+  "cls": "FluentDashboard",
+  "kind": "panel",
+  "files": [
+   "fluentdashboard.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "fluentmainwindow.cpp: MainWindow::setupFluentLayout"
+  ],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Show",
+    "name": "",
+    "file": "modorganizer/src/fluentdashboard.cpp",
+    "line": 380,
+    "function": "FluentDashboard::setupStats"
+   },
+   {
+    "kind": "action",
+    "text": "Manage",
+    "name": "",
+    "file": "modorganizer/src/fluentdashboard.cpp",
+    "line": 387,
+    "function": "FluentDashboard::setupStats"
+   },
+   {
+    "kind": "action",
+    "text": "Show",
+    "name": "",
+    "file": "modorganizer/src/fluentdashboard.cpp",
+    "line": 395,
+    "function": "FluentDashboard::setupStats"
+   }
+  ]
+ },
+ "ForcedLoadDialog": {
+  "cls": "ForcedLoadDialog",
+  "kind": "dialog",
+  "files": [
+   "forcedloaddialog.ui",
+   "forcedloaddialog.cpp"
+  ],
+  "title": "Force load libraries",
+  "opened_from": [
+   "editexecutablesdialog.cpp: EditExecutablesDialog::on_configureLibraries_clicked"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "Process and library rules",
+    "name": "rulesGroup",
+    "file": "modorganizer/src/forcedloaddialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "tableWidget",
+    "file": "modorganizer/src/forcedloaddialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Add library",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 214,
+    "function": "ForcedLoadDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Duplicate",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 319,
+    "function": "ForcedLoadDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Remove",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 322,
+    "function": "ForcedLoadDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 404,
+    "function": "ForcedLoadDialog::buildFluentLayout"
+   },
+   {
+    "kind": "action",
+    "text": "Add library",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 520,
+    "function": "ForcedLoadDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Duplicate",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 531,
+    "function": "ForcedLoadDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Turn off",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 533,
+    "function": "ForcedLoadDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Turn on",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 533,
+    "function": "ForcedLoadDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 539,
+    "function": "ForcedLoadDialog::showFluentListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Remove",
+    "name": "",
+    "file": "modorganizer/src/forcedloaddialog.cpp",
+    "line": 549,
+    "function": "ForcedLoadDialog::showFluentListMenu"
+   }
+  ]
+ },
+ "ForcedLoadDialogWidget": {
+  "cls": "ForcedLoadDialogWidget",
+  "kind": "dialog",
+  "files": [
+   "forcedloaddialogwidget.ui"
+  ],
+  "title": "",
+  "opened_from": [
+   "forcedloaddialog.cpp: ForcedLoadDialog::addRule",
+   "forcedloaddialog.cpp: ForcedLoadDialog::setValues"
+  ],
+  "items": [
+   {
+    "kind": "check box",
+    "text": "Load this library for the selected process.",
+    "name": "enabledBox",
+    "file": "modorganizer/src/forcedloaddialogwidget.cpp",
+    "line": 95,
+    "function": "ForcedLoadDialogWidget::on_enabledBox_toggled"
+   },
+   {
+    "kind": "field",
+    "text": "The name of the process that should load this library.",
+    "name": "processEdit",
+    "file": "modorganizer/src/forcedloaddialogwidget.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "…",
+    "name": "processBrowseButton",
+    "file": "modorganizer/src/forcedloaddialogwidget.cpp",
+    "line": 123,
+    "function": "ForcedLoadDialogWidget::on_processBrowseButton_clicked"
+   },
+   {
+    "kind": "field",
+    "text": "Path to the library. Relative paths are resolved from the managed game's folder.",
+    "name": "libraryPathEdit",
+    "file": "modorganizer/src/forcedloaddialogwidget.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "…",
+    "name": "libraryPathBrowseButton",
+    "file": "modorganizer/src/forcedloaddialogwidget.cpp",
+    "line": 100,
+    "function": "ForcedLoadDialogWidget::on_libraryPathBrowseButton_clicked"
+   }
+  ]
+ },
+ "GeneralSettingsTab": {
+  "cls": "GeneralSettingsTab",
+  "kind": "settings tab",
+  "files": [
+   "settingsdialoggeneral.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "settingsdialog.cpp: SettingsDialog::SettingsDialog"
+  ],
+  "items": [
+   {
+    "kind": "choice",
+    "text": "Stable releases",
+    "name": "",
+    "file": "modorganizer/src/settingsdialoggeneral.cpp",
+    "line": 132,
+    "function": "GeneralSettingsTab::GeneralSettingsTab"
+   },
+   {
+    "kind": "choice",
+    "text": "Stable and beta",
+    "name": "",
+    "file": "modorganizer/src/settingsdialoggeneral.cpp",
+    "line": 133,
+    "function": "GeneralSettingsTab::GeneralSettingsTab"
+   },
+   {
+    "kind": "choice",
+    "text": "Stable, beta and development builds",
+    "name": "",
+    "file": "modorganizer/src/settingsdialoggeneral.cpp",
+    "line": 134,
+    "function": "GeneralSettingsTab::GeneralSettingsTab"
+   },
+   {
+    "kind": "check box",
+    "text": "Notices: sound only, without the card",
+    "name": "",
+    "file": "modorganizer/src/settingsdialoggeneral.cpp",
+    "line": 159,
+    "function": "GeneralSettingsTab::GeneralSettingsTab"
+   }
+  ]
+ },
+ "InstanceManagerDialog": {
+  "cls": "InstanceManagerDialog",
+  "kind": "dialog",
+  "files": [
+   "instancemanagerdialog.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "instancemanager.cpp: InstanceManager::makeUniqueName",
+   "mainwindow.cpp: MainWindow::on_actionChange_Game_triggered"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 545,
+    "function": "InstanceManagerDialog::setupUi"
+   },
+   {
+    "kind": "action",
+    "text": "Find Nolvus instances in a folder…",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 696,
+    "function": "InstanceManagerDialog::createListCard"
+   },
+   {
+    "kind": "button",
+    "text": "New instance",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 739,
+    "function": "InstanceManagerDialog::createListCard"
+   },
+   {
+    "kind": "button",
+    "text": "Duplicate",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 857,
+    "function": "InstanceManagerDialog::createDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Desktop shortcut",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 861,
+    "function": "InstanceManagerDialog::createDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Delete instance",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 865,
+    "function": "InstanceManagerDialog::createDetails"
+   },
+   {
+    "kind": "menu",
+    "text": "Open folder",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 955,
+    "function": "InstanceManagerDialog::showRowMenu"
+   },
+   {
+    "kind": "action",
+    "text": "ModOrganizer.ini",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 972,
+    "function": "InstanceManagerDialog::showRowMenu"
+   },
+   {
+    "kind": "button",
+    "text": "Open in MO2 Revamped…",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 1115,
+    "function": "InstanceManagerDialog::updateNolvus"
+   },
+   {
+    "kind": "button",
+    "text": "Transfer to MO2 Revamped…",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 1126,
+    "function": "InstanceManagerDialog::updateNolvus"
+   },
+   {
+    "kind": "button",
+    "text": "Put everything back…",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 1146,
+    "function": "InstanceManagerDialog::updateNolvus"
+   },
+   {
+    "kind": "check box",
+    "text": "Don't ask me again",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 1689,
+    "function": "InstanceManagerDialog::confirmSwitch"
+   },
+   {
+    "kind": "button",
+    "text": "Restart",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 1693,
+    "function": "InstanceManagerDialog::confirmSwitch"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 1694,
+    "function": "InstanceManagerDialog::confirmSwitch"
+   },
+   {
+    "kind": "button",
+    "text": "Move to Recycle Bin",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2017,
+    "function": "InstanceManagerDialog::deleteInstance"
+   },
+   {
+    "kind": "button",
+    "text": "Delete permanently",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2018,
+    "function": "InstanceManagerDialog::deleteInstance"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2019,
+    "function": "InstanceManagerDialog::deleteInstance"
+   },
+   {
+    "kind": "button",
+    "text": "Move",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2661,
+    "function": "InstanceManagerDialog::changeGroup"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2662,
+    "function": "InstanceManagerDialog::changeGroup"
+   },
+   {
+    "kind": "button",
+    "text": "Save",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2700,
+    "function": "InstanceManagerDialog::editNotes"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2701,
+    "function": "InstanceManagerDialog::editNotes"
+   },
+   {
+    "kind": "action",
+    "text": "Rename group…",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2723,
+    "function": "InstanceManagerDialog::showGroupMenu"
+   },
+   {
+    "kind": "button",
+    "text": "Rename",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2735,
+    "function": "InstanceManagerDialog::showGroupMenu"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2736,
+    "function": "InstanceManagerDialog::showGroupMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Remove group",
+    "name": "",
+    "file": "modorganizer/src/instancemanagerdialog.cpp",
+    "line": 2753,
+    "function": "InstanceManagerDialog::showGroupMenu"
+   }
+  ]
+ },
+ "ListBrowser": {
+  "cls": "ListBrowser",
+  "kind": "dialog",
+  "files": [
+   "wabbajackbrowser.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::browseWabbajackLists"
+  ],
+  "items": [
+   {
+    "kind": "check box",
+    "text": "Unofficial lists",
+    "name": "",
+    "file": "modorganizer/src/wabbajackbrowser.cpp",
+    "line": 271,
+    "function": "ListBrowser::setupUi"
+   },
+   {
+    "kind": "check box",
+    "text": "Adult lists",
+    "name": "",
+    "file": "modorganizer/src/wabbajackbrowser.cpp",
+    "line": 275,
+    "function": "ListBrowser::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Refresh",
+    "name": "",
+    "file": "modorganizer/src/wabbajackbrowser.cpp",
+    "line": 335,
+    "function": "ListBrowser::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Open the list",
+    "name": "",
+    "file": "modorganizer/src/wabbajackbrowser.cpp",
+    "line": 337,
+    "function": "ListBrowser::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/wabbajackbrowser.cpp",
+    "line": 342,
+    "function": "ListBrowser::setupUi"
+   },
+   {
+    "kind": "choice",
+    "text": "All games",
+    "name": "",
+    "file": "modorganizer/src/wabbajackbrowser.cpp",
+    "line": 597,
+    "function": "ListBrowser::fillGames"
+   }
+  ]
+ },
+ "ListDialog": {
+  "cls": "ListDialog",
+  "kind": "dialog",
+  "files": [
+   "listdialog.ui"
+  ],
+  "title": "Choose an item",
+  "opened_from": [
+   "modlistviewactions.cpp: ModListViewActions::moveOverwriteContentToExistingMod",
+   "modlistviewactions.cpp: ModListViewActions::sendModsToSeparator"
+  ],
+  "items": [
+   {
+    "kind": "list",
+    "text": "",
+    "name": "choiceList",
+    "file": "modorganizer/src/listdialog.ui",
+    "line": 0,
+    "function": ""
+   }
+  ]
+ },
+ "LogList": {
+  "cls": "LogList",
+  "kind": "panel",
+  "files": [
+   "loglist.cpp"
+  ],
+  "title": "",
+  "opened_from": [],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Copy",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 295,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Copy all",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 298,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open logs folder",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 302,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Level",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 307,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Debug",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 329,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Info",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 330,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Warnings",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 331,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Errors",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 333,
+    "function": "LogList::createMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Clear all",
+    "name": "",
+    "file": "modorganizer/src/loglist.cpp",
+    "line": 336,
+    "function": "LogList::createMenu"
+   }
+  ]
+ },
+ "LootDialog": {
+  "cls": "LootDialog",
+  "kind": "dialog",
+  "files": [
+   "lootdialog.ui"
+  ],
+  "title": "LOOT",
+  "opened_from": [
+   "loot.cpp: Loot::reportStringArray"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Technical details",
+    "name": "details",
+    "file": "modorganizer/src/lootdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open JSON report",
+    "name": "openJsonReport",
+    "file": "modorganizer/src/lootdialog.ui",
+    "line": 0,
+    "function": ""
+   }
+  ]
+ },
+ "MainWindow": {
+  "cls": "MainWindow",
+  "kind": "main window",
+  "files": [
+   "mainwindow.ui",
+   "fluentmainwindow.cpp",
+   "mainwindow.cpp"
+  ],
+  "title": "Mod Organizer",
+  "opened_from": [
+   "moapplication.cpp: MOApplication::run"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "Filters",
+    "name": "categoriesGroup",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "filters",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Clear filters",
+    "name": "filtersClear",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Manage categories",
+    "name": "filtersEdit",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "option",
+    "text": "All",
+    "name": "filtersAnd",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "option",
+    "text": "Any",
+    "name": "filtersOr",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Follow filters: only show separators that match the current filters Always show: keep separators visible Always hide: never show separators",
+    "name": "filtersSeparators",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Select a profile",
+    "name": "profileBox",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 4056,
+    "function": "MainWindow::on_profileBox_currentIndexChanged"
+   },
+   {
+    "kind": "button",
+    "text": "List and profile backup actions...",
+    "name": "listOptionsBtn",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Choose a game or MO2 folder to open...",
+    "name": "openFolderMenu",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "x",
+    "name": "displayCategoriesBtn",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7467,
+    "function": "MainWindow::on_displayCategoriesBtn_toggled"
+   },
+   {
+    "kind": "button",
+    "text": "Clear filters",
+    "name": "clearFiltersButton",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Group the mod list by category or Nexus ID. (No groups, Categories, Nexus IDs)",
+    "name": "groupCombo",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Pick a program to run.",
+    "name": "executablesListBox",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 4843,
+    "function": "MainWindow::on_executablesListBox_currentIndexChanged"
+   },
+   {
+    "kind": "button",
+    "text": "Sort",
+    "name": "sortButton",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Refresh",
+    "name": "dataTabRefresh",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "dataTree",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Conflicts only",
+    "name": "dataTabShowOnlyConflicts",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show archive files",
+    "name": "dataTabShowFromArchives",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Filter the Data tree.",
+    "name": "dataTabFilter",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "savegameList",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Refresh",
+    "name": "btnRefreshDownloads",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show hidden downloads",
+    "name": "showHiddenBox",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7538,
+    "function": "MainWindow::on_showHiddenBox_toggled"
+   },
+   {
+    "kind": "field",
+    "text": "Filter the list of downloads.",
+    "name": "downloadFilterEdit",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "action",
+    "text": "Install Mod...",
+    "name": "actionInstallMod",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5162,
+    "function": "MainWindow::on_actionInstallMod_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Profiles...",
+    "name": "actionAdd_Profile",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5172,
+    "function": "MainWindow::on_actionAdd_Profile_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Executables...",
+    "name": "actionModify_Executables",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5219,
+    "function": "MainWindow::on_actionModify_Executables_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Tool Plugins",
+    "name": "actionTool",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "action",
+    "text": "Settings...",
+    "name": "actionSettings",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5718,
+    "function": "MainWindow::on_actionSettings_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Visit Nexus",
+    "name": "actionNexus",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 6362,
+    "function": "MainWindow::on_actionNexus_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Browse Mod Page",
+    "name": "actionModPage",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "action",
+    "text": "MO2 Revamped on GitHub",
+    "name": "actionUpdate",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 6603,
+    "function": "MainWindow::on_actionUpdate_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Notifications...",
+    "name": "actionNotifications",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7445,
+    "function": "MainWindow::on_actionNotifications_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Help",
+    "name": "actionHelp",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "action",
+    "text": "Endorse MO2 Revamped",
+    "name": "actionEndorseMO",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "action",
+    "text": "Manage Instances...",
+    "name": "actionChange_Game",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7461,
+    "function": "MainWindow::on_actionChange_Game_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Small icons",
+    "name": "actionToolBarSmallIcons",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2815,
+    "function": "MainWindow::on_actionToolBarSmallIcons_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Large icons",
+    "name": "actionToolBarLargeIcons",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2825,
+    "function": "MainWindow::on_actionToolBarLargeIcons_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Icons only",
+    "name": "actionToolBarIconsOnly",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2830,
+    "function": "MainWindow::on_actionToolBarIconsOnly_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Text only",
+    "name": "actionToolBarTextOnly",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2835,
+    "function": "MainWindow::on_actionToolBarTextOnly_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Icons and text",
+    "name": "actionToolBarIconsAndText",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2840,
+    "function": "MainWindow::on_actionToolBarIconsAndText_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Medium icons",
+    "name": "actionToolBarMediumIcons",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2820,
+    "function": "MainWindow::on_actionToolBarMediumIcons_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Status bar",
+    "name": "actionStatusBarToggle",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2810,
+    "function": "MainWindow::on_actionStatusBarToggle_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Log",
+    "name": "actionViewLog",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2845,
+    "function": "MainWindow::on_actionViewLog_triggered"
+   },
+   {
+    "kind": "action",
+    "text": "Refresh",
+    "name": "action_Refresh",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5167,
+    "function": "MainWindow::on_action_Refresh_triggered"
+   },
+   {
+    "kind": "menu",
+    "text": "File",
+    "name": "menuFile",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "menu",
+    "text": "Tools",
+    "name": "menuTools",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "menu",
+    "text": "Help",
+    "name": "menuHelp",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "menu",
+    "text": "View",
+    "name": "menuView",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "menu",
+    "text": "Toolbars",
+    "name": "menuToolbars",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "menu",
+    "text": "Run",
+    "name": "menuRun",
+    "file": "modorganizer/src/mainwindow.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Open folder",
+    "name": "",
+    "file": "modorganizer/src/fluentmainwindow.cpp",
+    "line": 208,
+    "function": "MainWindow::updateMoreActionsMenu"
+   },
+   {
+    "kind": "action",
+    "text": "More",
+    "name": "",
+    "file": "modorganizer/src/fluentmainwindow.cpp",
+    "line": 312,
+    "function": "MainWindow::setupFluentCommandBar"
+   },
+   {
+    "kind": "action",
+    "text": "Endorse",
+    "name": "",
+    "file": "modorganizer/src/fluentmainwindow.cpp",
+    "line": 323,
+    "function": "MainWindow::setupFluentCommandBar"
+   },
+   {
+    "kind": "action",
+    "text": "New instance\\u2026",
+    "name": "",
+    "file": "modorganizer/src/fluentmainwindow.cpp",
+    "line": 470,
+    "function": "MainWindow::fillInstanceSwitchMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Manage instances\\u2026",
+    "name": "",
+    "file": "modorganizer/src/fluentmainwindow.cpp",
+    "line": 474,
+    "function": "MainWindow::fillInstanceSwitchMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Toolbar and Menu",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2192,
+    "function": "MainWindow::MainWindow"
+   },
+   {
+    "kind": "action",
+    "text": "Desktop",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2194,
+    "function": "MainWindow::MainWindow"
+   },
+   {
+    "kind": "action",
+    "text": "Start Menu",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2196,
+    "function": "MainWindow::MainWindow"
+   },
+   {
+    "kind": "action",
+    "text": "Borderless window",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2737,
+    "function": "MainWindow::updatePinnedExecutables"
+   },
+   {
+    "kind": "menu",
+    "text": "Icon size",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2793,
+    "function": "MainWindow::createPopupMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Labels",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 2798,
+    "function": "MainWindow::createPopupMenu"
+   },
+   {
+    "kind": "action",
+    "text": "MO2 Revamped guide",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3143,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Help for %1",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3189,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Mod Organizer 2 documentation",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3214,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Mod Organizer 2 on GitHub",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3224,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Help on the interface",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3234,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Game support wiki",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3255,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Report a problem",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3267,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Create bug report",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3277,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Help test MO2 Revamped…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3298,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "About MO2 Revamped",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3323,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "About Qt",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3330,
+    "function": "MainWindow::createHelpMenu"
+   },
+   {
+    "kind": "action",
+    "text": "No tools for this game",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3817,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Nexus collections",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3823,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Download a Nexus collection…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3825,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Browse collections…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3829,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Wabbajack lists",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3835,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open a Wabbajack list…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3837,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Browse Wabbajack lists…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3842,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Manual steps of this list…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3853,
+    "function": "MainWindow::updateToolMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Visit %1 on Nexus",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3901,
+    "function": "MainWindow::registerNexusPage"
+   },
+   {
+    "kind": "action",
+    "text": "Download a Nexus collection…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3973,
+    "function": "MainWindow::updateModPageMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Browse collections…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 3978,
+    "function": "MainWindow::updateModPageMenu"
+   },
+   {
+    "kind": "choice",
+    "text": "Manage profiles…",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 4177,
+    "function": "MainWindow::refreshProfiles"
+   },
+   {
+    "kind": "action",
+    "text": "Logs",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5589,
+    "function": "MainWindow::openFolderMenu"
+   },
+   {
+    "kind": "button",
+    "text": "Continue",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5961,
+    "function": "MainWindow::openPendingCollection"
+   },
+   {
+    "kind": "button",
+    "text": "Not now",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5962,
+    "function": "MainWindow::openPendingCollection"
+   },
+   {
+    "kind": "button",
+    "text": "Don't ask again",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 5963,
+    "function": "MainWindow::openPendingCollection"
+   },
+   {
+    "kind": "button",
+    "text": "Create bug report",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 6041,
+    "function": "MainWindow::noticeLastCrash"
+   },
+   {
+    "kind": "button",
+    "text": "Open the folder",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 6047,
+    "function": "MainWindow::noticeLastCrash"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 6048,
+    "function": "MainWindow::noticeLastCrash"
+   },
+   {
+    "kind": "button",
+    "text": "Show the first steps",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 6106,
+    "function": "MainWindow::offerFirstSteps"
+   },
+   {
+    "kind": "button",
+    "text": "Not now",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 6107,
+    "function": "MainWindow::offerFirstSteps"
+   },
+   {
+    "kind": "action",
+    "text": "Extract...",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7431,
+    "function": "MainWindow::on_bsaList_customContextMenuRequested"
+   },
+   {
+    "kind": "action",
+    "text": "Remove '%1' from the toolbar",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7511,
+    "function": "MainWindow::toolBar_customContextMenuRequested"
+   },
+   {
+    "kind": "button",
+    "text": "Use %1",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7619,
+    "function": "MainWindow::offerScriptExtenderLaunch"
+   },
+   {
+    "kind": "button",
+    "text": "Not now",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7620,
+    "function": "MainWindow::offerScriptExtenderLaunch"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7673,
+    "function": "MainWindow::askFirstStartQuestions"
+   },
+   {
+    "kind": "check box",
+    "text": "Don't show this again",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7720,
+    "function": "MainWindow::askFirstStartQuestions"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7723,
+    "function": "MainWindow::askFirstStartQuestions"
+   },
+   {
+    "kind": "button",
+    "text": "Finish",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7776,
+    "function": "MainWindow::offerMergeRecovery"
+   },
+   {
+    "kind": "button",
+    "text": "Undo",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7777,
+    "function": "MainWindow::offerMergeRecovery"
+   },
+   {
+    "kind": "button",
+    "text": "Later",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7778,
+    "function": "MainWindow::offerMergeRecovery"
+   },
+   {
+    "kind": "button",
+    "text": "Restore",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7861,
+    "function": "MainWindow::offerReplacedModsRecovery"
+   },
+   {
+    "kind": "button",
+    "text": "Discard",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7862,
+    "function": "MainWindow::offerReplacedModsRecovery"
+   },
+   {
+    "kind": "button",
+    "text": "Later",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 7863,
+    "function": "MainWindow::offerReplacedModsRecovery"
+   },
+   {
+    "kind": "button",
+    "text": "Overwrite",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 8595,
+    "function": "MainWindow::dropLocalFile"
+   },
+   {
+    "kind": "button",
+    "text": "Rename new file",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 8596,
+    "function": "MainWindow::dropLocalFile"
+   },
+   {
+    "kind": "button",
+    "text": "Ignore file",
+    "name": "",
+    "file": "modorganizer/src/mainwindow.cpp",
+    "line": 8597,
+    "function": "MainWindow::dropLocalFile"
+   }
+  ]
+ },
+ "ModInfoDialog": {
+  "cls": "ModInfoDialog",
+  "kind": "dialog",
+  "files": [
+   "modinfodialog.ui",
+   "modinfodialog.cpp"
+  ],
+  "title": "Mod Info",
+  "opened_from": [
+   "modlistviewactions.cpp: ModListViewActions::displayModInformation"
+  ],
+  "items": [
+   {
+    "kind": "tab",
+    "text": "Text files",
+    "name": "tabText",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "INI files",
+    "name": "tabIni",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Images",
+    "name": "tabImages",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Optional ESPs",
+    "name": "tabESPs",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Conflicts",
+    "name": "tabConflicts",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Categories",
+    "name": "tabCategories",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Nexus info",
+    "name": "tabNexus",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Notes",
+    "name": "tabNotes",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "File tree",
+    "name": "tabFiles",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "A list of text-files in the mod directory.",
+    "name": "textFileList",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "textFileFilter",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "This is a list of .ini files in the mod.",
+    "name": "iniFileList",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "iniFileFilter",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show .dds files",
+    "name": "imagesShowDDS",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "imagesFilter",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open with preview plugin",
+    "name": "previewPluginButton",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open in Explorer",
+    "name": "imagesExplore",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "imagesPath",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "List of esps, esms, and esls that can not be loaded by the game.",
+    "name": "inactiveESPList",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Move a file to the data directory.",
+    "name": "activateESP",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Make the selected mod in the right list unavailable.",
+    "name": "deactivateESP",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "ESPs in the data directory and thus visible to the game.",
+    "name": "activeESPList",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "General",
+    "name": "tab",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Advanced",
+    "name": "tab_2",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Winning file conflicts:",
+    "name": "overwriteExpander",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "overwriteLineEdit",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Files that exist in other mods but are overwritten by this mod",
+    "name": "overwriteTree",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Losing file conflicts:",
+    "name": "overwrittenExpander",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "overwrittenLineEdit",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Files that are unused because they are overwritten by other mods",
+    "name": "overwrittenTree",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "The following files have no conflicts",
+    "name": "noConflictExpander",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "noConflictLineEdit",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Files that have no conflicts",
+    "name": "noConflictTree",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "conflictsAdvancedList",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show files that have no conflicts",
+    "name": "conflictsAdvancedShowNoConflict",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "option",
+    "text": "Show all conflicting mods",
+    "name": "conflictsAdvancedShowAll",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "option",
+    "text": "Show nearest conflicting mod",
+    "name": "conflictsAdvancedShowNearest",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Filter",
+    "name": "conflictsAdvancedFilter",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "categories",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "",
+    "name": "primaryCategories",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Source game for this mod.",
+    "name": "sourceGame",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "version",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "category",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Description",
+    "name": "showDescription",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Refresh",
+    "name": "refresh",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open in browser",
+    "name": "visitNexus",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Endorse",
+    "name": "endorse",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Track",
+    "name": "track",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Use Custom URL",
+    "name": "hasCustomURL",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "customURL",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open in browser",
+    "name": "visitCustomURL",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Enter comments about the mod here. These are displayed in the notes column of the mod list.",
+    "name": "comments",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Set color",
+    "name": "setColorButton",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Reset color",
+    "name": "resetColorButton",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open mod in Explorer",
+    "name": "openInExplorer",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Preview appears only for file types supported by an enabled MO2 preview plugin. Open/Execute uses the app associated with the file type in Windows.",
+    "name": "filetree",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Previous",
+    "name": "previousMod",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Next",
+    "name": "nextMod",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "close",
+    "file": "modorganizer/src/modinfodialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open the mod's folder",
+    "name": "",
+    "file": "modorganizer/src/modinfodialog.cpp",
+    "line": 1165,
+    "function": "ModInfoDialog::buildFluentPages"
+   },
+   {
+    "kind": "button",
+    "text": "Open the mod's page",
+    "name": "",
+    "file": "modorganizer/src/modinfodialog.cpp",
+    "line": 1169,
+    "function": "ModInfoDialog::buildFluentPages"
+   },
+   {
+    "kind": "button",
+    "text": "Copy the mod's name",
+    "name": "",
+    "file": "modorganizer/src/modinfodialog.cpp",
+    "line": 1179,
+    "function": "ModInfoDialog::buildFluentPages"
+   }
+  ]
+ },
+ "ModListChangeCategoryMenu": {
+  "cls": "ModListChangeCategoryMenu",
+  "kind": "menu",
+  "files": [
+   "modlistcontextmenu.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "modlistcontextmenu.cpp: ModListContextMenu::addCategoryContextMenus"
+  ],
+  "items": [
+   {
+    "kind": "menu",
+    "text": "Change Categories",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 283,
+    "function": "ModListChangeCategoryMenu::ModListChangeCategoryMenu"
+   }
+  ]
+ },
+ "ModListContextMenu": {
+  "cls": "ModListContextMenu",
+  "kind": "menu",
+  "files": [
+   "modlistcontextmenu.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "modlistview.cpp: ModListView::onCustomContextMenuRequested"
+  ],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Information...",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 414,
+    "function": "ModListContextMenu::ModListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Expand all",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 439,
+    "function": "ModListContextMenu::ModListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Collapse all",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 441,
+    "function": "ModListContextMenu::ModListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Collapse others",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 443,
+    "function": "ModListContextMenu::ModListContextMenu"
+   },
+   {
+    "kind": "menu",
+    "text": "Add to list",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 454,
+    "function": "ModListContextMenu::ModListContextMenu"
+   },
+   {
+    "kind": "group",
+    "text": "All mods",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 462,
+    "function": "ModListContextMenu::ModListContextMenu"
+   },
+   {
+    "kind": "group",
+    "text": "Send to",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 502,
+    "function": "ModListContextMenu::addSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Lowest priority",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 504,
+    "function": "ModListContextMenu::addSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Highest priority",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 507,
+    "function": "ModListContextMenu::addSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Priority...",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 510,
+    "function": "ModListContextMenu::addSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Separator...",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 518,
+    "function": "ModListContextMenu::addSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "First conflict",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 523,
+    "function": "ModListContextMenu::addSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Last conflict",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 528,
+    "function": "ModListContextMenu::addSendToContextMenu"
+   },
+   {
+    "kind": "group",
+    "text": "Categories",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 541,
+    "function": "ModListContextMenu::addCategoryContextMenus"
+   },
+   {
+    "kind": "group",
+    "text": "Primary category",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 613,
+    "function": "ModListContextMenu::addCategoryContextMenus"
+   },
+   {
+    "kind": "action",
+    "text": "Enable selected",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 666,
+    "function": "ModListContextMenu::addEnableActions"
+   },
+   {
+    "kind": "action",
+    "text": "Enable",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 666,
+    "function": "ModListContextMenu::addEnableActions"
+   },
+   {
+    "kind": "action",
+    "text": "Disable selected",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 672,
+    "function": "ModListContextMenu::addEnableActions"
+   },
+   {
+    "kind": "action",
+    "text": "Disable",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 672,
+    "function": "ModListContextMenu::addEnableActions"
+   },
+   {
+    "kind": "action",
+    "text": "Visit on Nexus",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 681,
+    "function": "ModListContextMenu::addVisitActions"
+   },
+   {
+    "kind": "action",
+    "text": "Visit on %1",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 690,
+    "function": "ModListContextMenu::addVisitActions"
+   },
+   {
+    "kind": "action",
+    "text": "Select color…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 698,
+    "function": "ModListContextMenu::addColorActions"
+   },
+   {
+    "kind": "action",
+    "text": "Reset color",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 702,
+    "function": "ModListContextMenu::addColorActions"
+   },
+   {
+    "kind": "action",
+    "text": "Folders of the %1 selected mods",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 732,
+    "function": "ModListContextMenu::addFolderActions"
+   },
+   {
+    "kind": "action",
+    "text": "Review and manage files…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 755,
+    "function": "ModListContextMenu::addOverwriteActions"
+   },
+   {
+    "kind": "action",
+    "text": "Sync to mods…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 770,
+    "function": "ModListContextMenu::addOverwriteActions"
+   },
+   {
+    "kind": "action",
+    "text": "Create mod from Overwrite…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 779,
+    "function": "ModListContextMenu::addOverwriteActions"
+   },
+   {
+    "kind": "action",
+    "text": "Move files to an existing mod…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 786,
+    "function": "ModListContextMenu::addOverwriteActions"
+   },
+   {
+    "kind": "action",
+    "text": "Clear Overwrite...",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 792,
+    "function": "ModListContextMenu::addOverwriteActions"
+   },
+   {
+    "kind": "action",
+    "text": "Open folder",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 802,
+    "function": "ModListContextMenu::addOverwriteActions"
+   },
+   {
+    "kind": "action",
+    "text": "Enable its mods",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 864,
+    "function": "ModListContextMenu::addSeparatorActions"
+   },
+   {
+    "kind": "action",
+    "text": "Disable its mods",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 870,
+    "function": "ModListContextMenu::addSeparatorActions"
+   },
+   {
+    "kind": "action",
+    "text": "Rename",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 877,
+    "function": "ModListContextMenu::addSeparatorActions"
+   },
+   {
+    "kind": "action",
+    "text": "Remove separators…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 900,
+    "function": "ModListContextMenu::addSeparatorActions"
+   },
+   {
+    "kind": "action",
+    "text": "Remove separator…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 901,
+    "function": "ModListContextMenu::addSeparatorActions"
+   },
+   {
+    "kind": "action",
+    "text": "Restore backup",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 924,
+    "function": "ModListContextMenu::addBackupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Ignore missing data",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 929,
+    "function": "ModListContextMenu::addBackupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Mark as converted/working",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 935,
+    "function": "ModListContextMenu::addBackupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Remove backup…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 952,
+    "function": "ModListContextMenu::addBackupActions"
+   },
+   {
+    "kind": "action",
+    "text": "Rename",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 975,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Reinstall",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 978,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Create backup",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 982,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Restore hidden files",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 989,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Check for updates",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 999,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Un-ignore update",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1004,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Ignore update",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1008,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Change versioning scheme",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1013,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Ignore missing data",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1023,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Mark as converted/working",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1030,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Remove mods…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1040,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "action",
+    "text": "Remove…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1040,
+    "function": "ModListContextMenu::addRegularActions"
+   },
+   {
+    "kind": "menu",
+    "text": "Nexus",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1052,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Un-endorse",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1059,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Endorse",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1065,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Won't endorse",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1069,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Endorse",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1075,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Endorsement state unknown",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1080,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Start tracking",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1089,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Stop tracking",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1095,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Tracked state unknown",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1100,
+    "function": "ModListContextMenu::addNexusMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Use the Nexus category",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 1107,
+    "function": "ModListContextMenu::addNexusMenu"
+   }
+  ]
+ },
+ "ModListGlobalContextMenu": {
+  "cls": "ModListGlobalContextMenu",
+  "kind": "menu",
+  "files": [
+   "modlistcontextmenu.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::createModListOptionsMenu",
+   "modlistcontextmenu.cpp: ModListContextMenu::ModListContextMenu",
+   "modlistview.cpp: ModListView::onCustomContextMenuRequested"
+  ],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Create separator above",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 139,
+    "function": "ModListGlobalContextMenu::addInsertActions"
+   },
+   {
+    "kind": "action",
+    "text": "Install mod...",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 159,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Create empty mod",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 163,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Create separator",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 167,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Expand all",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 175,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Collapse all",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 177,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Check for updates",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 200,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Auto assign categories",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 204,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Refresh",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 210,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Export to CSV…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 214,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Create mod list backup",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 223,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Restore mod list backup…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 232,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Delete mod list backup…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 240,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Create plugin order backup",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 253,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Restore plugin order backup…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 262,
+    "function": "ModListGlobalContextMenu::populate"
+   },
+   {
+    "kind": "action",
+    "text": "Delete plugin order backup…",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 271,
+    "function": "ModListGlobalContextMenu::populate"
+   }
+  ]
+ },
+ "ModListPrimaryCategoryMenu": {
+  "cls": "ModListPrimaryCategoryMenu",
+  "kind": "menu",
+  "files": [
+   "modlistcontextmenu.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "modlistcontextmenu.cpp: ModListContextMenu::addCategoryContextMenus"
+  ],
+  "items": [
+   {
+    "kind": "menu",
+    "text": "Primary Category",
+    "name": "",
+    "file": "modorganizer/src/modlistcontextmenu.cpp",
+    "line": 352,
+    "function": "ModListPrimaryCategoryMenu::ModListPrimaryCategoryMenu"
+   }
+  ]
+ },
+ "ModListViewActions": {
+  "cls": "ModListViewActions",
+  "kind": "panel",
+  "files": [
+   "modlistviewactions.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "modlistview.cpp: ModListView::setup"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "All installed mods",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 655,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "button",
+    "text": "Active mods from the current profile",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 658,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "button",
+    "text": "Currently visible mods",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 660,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Priority",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 684,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Mod name",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 687,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Notes",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 690,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Status",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 692,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Primary category",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 695,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Nexus ID",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 697,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Nexus URL",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 699,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Version",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 701,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Install date",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 703,
+    "function": "ModListViewActions::exportModListCSV"
+   },
+   {
+    "kind": "check box",
+    "text": "Download file name",
+    "name": "",
+    "file": "modorganizer/src/modlistviewactions.cpp",
+    "line": 705,
+    "function": "ModListViewActions::exportModListCSV"
+   }
+  ]
+ },
+ "NexusManualKeyDialog": {
+  "cls": "NexusManualKeyDialog",
+  "kind": "dialog",
+  "files": [
+   "nexusmanualkey.ui"
+  ],
+  "title": "Connect to Nexus Mods",
+  "opened_from": [
+   "settingsdialognexus.cpp: NexusConnectionUI::manual"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "Get your API key",
+    "name": "keyInstructions",
+    "file": "modorganizer/src/nexusmanualkey.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Open Nexus API page",
+    "name": "openBrowser",
+    "file": "modorganizer/src/nexusmanualkey.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Enter your personal API key",
+    "name": "keyEntry",
+    "file": "modorganizer/src/nexusmanualkey.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Paste",
+    "name": "paste",
+    "file": "modorganizer/src/nexusmanualkey.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Clear",
+    "name": "clear",
+    "file": "modorganizer/src/nexusmanualkey.ui",
+    "line": 0,
+    "function": ""
+   }
+  ]
+ },
+ "NexusTab": {
+  "cls": "NexusTab",
+  "kind": "mod info tab",
+  "files": [
+   "modinfodialognexus.cpp"
+  ],
+  "title": "",
+  "opened_from": [],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Refresh",
+    "name": "",
+    "file": "modorganizer/src/modinfodialognexus.cpp",
+    "line": 125,
+    "function": "NexusTab::showDescription"
+   },
+   {
+    "kind": "button",
+    "text": "Open in browser",
+    "name": "",
+    "file": "modorganizer/src/modinfodialognexus.cpp",
+    "line": 128,
+    "function": "NexusTab::showDescription"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/modinfodialognexus.cpp",
+    "line": 132,
+    "function": "NexusTab::showDescription"
+   }
+  ]
+ },
+ "OverwriteInfoDialog": {
+  "cls": "OverwriteInfoDialog",
+  "kind": "dialog",
+  "files": [
+   "overwriteinfodialog.ui",
+   "overwriteinfodialog.cpp"
+  ],
+  "title": "Manage Overwrite",
+  "opened_from": [
+   "modlistviewactions.cpp: ModListViewActions::displayModInformation"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Open folder",
+    "name": "explorerButton",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 589,
+    "function": "OverwriteInfoDialog::on_explorerButton_clicked"
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "filesView",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 594,
+    "function": "OverwriteInfoDialog::on_filesView_customContextMenuRequested"
+   },
+   {
+    "kind": "action",
+    "text": "Delete…",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 170,
+    "function": "OverwriteInfoDialog::OverwriteInfoDialog"
+   },
+   {
+    "kind": "action",
+    "text": "Rename",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 171,
+    "function": "OverwriteInfoDialog::OverwriteInfoDialog"
+   },
+   {
+    "kind": "action",
+    "text": "Open file",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 172,
+    "function": "OverwriteInfoDialog::OverwriteInfoDialog"
+   },
+   {
+    "kind": "action",
+    "text": "New folder",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 173,
+    "function": "OverwriteInfoDialog::OverwriteInfoDialog"
+   },
+   {
+    "kind": "button",
+    "text": "Create mod…",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 232,
+    "function": "OverwriteInfoDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Move to a mod…",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 235,
+    "function": "OverwriteInfoDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Expand all",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 263,
+    "function": "OverwriteInfoDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Collapse all",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 264,
+    "function": "OverwriteInfoDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Empty to Recycle Bin…",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 269,
+    "function": "OverwriteInfoDialog::buildFluentLayout"
+   },
+   {
+    "kind": "button",
+    "text": "Move to Recycle Bin",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 427,
+    "function": "OverwriteInfoDialog::emptyOverwrite"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 428,
+    "function": "OverwriteInfoDialog::emptyOverwrite"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/overwriteinfodialog.cpp",
+    "line": 626,
+    "function": "OverwriteInfoDialog::on_filesView_customContextMenuRequested"
+   }
+  ]
+ },
+ "PathsPage": {
+  "cls": "PathsPage",
+  "kind": "wizard page",
+  "files": [
+   "createinstancedialogpages.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "createinstancedialog.cpp: CreateInstanceDialog::CreateInstanceDialog"
+  ],
+  "items": [
+   {
+    "kind": "choice",
+    "text": "This instance's own folder",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogpages.cpp",
+    "line": 2182,
+    "function": "PathsPage::doActivated"
+   },
+   {
+    "kind": "choice",
+    "text": "Shared with %1",
+    "name": "",
+    "file": "modorganizer/src/createinstancedialogpages.cpp",
+    "line": 2187,
+    "function": "PathsPage::doActivated"
+   }
+  ]
+ },
+ "PathsSettingsTab": {
+  "cls": "PathsSettingsTab",
+  "kind": "settings tab",
+  "files": [
+   "settingsdialogpaths.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "settingsdialog.cpp: SettingsDialog::SettingsDialog"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "Instance storage",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogpaths.cpp",
+    "line": 136,
+    "function": "PathsSettingsTab::PathsSettingsTab"
+   },
+   {
+    "kind": "group",
+    "text": "Managed game",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogpaths.cpp",
+    "line": 170,
+    "function": "PathsSettingsTab::PathsSettingsTab"
+   }
+  ]
+ },
+ "PluginListContextMenu": {
+  "cls": "PluginListContextMenu",
+  "kind": "menu",
+  "files": [
+   "pluginlistcontextmenu.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "pluginlistview.cpp: PluginListView::onCustomContextMenuRequested"
+  ],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Origin information…",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 51,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Enable selected",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 62,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Disable selected",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 66,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Unlock load order",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 87,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Lock load order",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 93,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open origin folder",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 103,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Enable all",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 120,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Disable all",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 128,
+    "function": "PluginListContextMenu::PluginListContextMenu"
+   },
+   {
+    "kind": "group",
+    "text": "Send to",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 141,
+    "function": "PluginListContextMenu::createSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Top",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 143,
+    "function": "PluginListContextMenu::createSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Bottom",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 146,
+    "function": "PluginListContextMenu::createSendToContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Priority...",
+    "name": "",
+    "file": "modorganizer/src/pluginlistcontextmenu.cpp",
+    "line": 149,
+    "function": "PluginListContextMenu::createSendToContextMenu"
+   }
+  ]
+ },
+ "PluginListView": {
+  "cls": "PluginListView",
+  "kind": "panel",
+  "files": [
+   "pluginlistview.cpp"
+  ],
+  "title": "",
+  "opened_from": [],
+  "items": [
+   {
+    "kind": "menu",
+    "text": "Plugin order backups",
+    "name": "",
+    "file": "modorganizer/src/pluginlistview.cpp",
+    "line": 413,
+    "function": "PluginListView::onCustomContextMenuRequested"
+   },
+   {
+    "kind": "action",
+    "text": "Create plugin order backup",
+    "name": "",
+    "file": "modorganizer/src/pluginlistview.cpp",
+    "line": 414,
+    "function": "PluginListView::onCustomContextMenuRequested"
+   },
+   {
+    "kind": "action",
+    "text": "Restore plugin order backup…",
+    "name": "",
+    "file": "modorganizer/src/pluginlistview.cpp",
+    "line": 417,
+    "function": "PluginListView::onCustomContextMenuRequested"
+   }
+  ]
+ },
+ "PreviewDialog": {
+  "cls": "PreviewDialog",
+  "kind": "dialog",
+  "files": [
+   "previewdialog.ui"
+  ],
+  "title": "File preview",
+  "opened_from": [
+   "organizercore.cpp: OrganizerCore::previewFile",
+   "organizercore.cpp: OrganizerCore::previewFileWithAlternatives"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Show the previous mod's version of this file",
+    "name": "previousButton",
+    "file": "modorganizer/src/previewdialog.cpp",
+    "line": 61,
+    "function": "PreviewDialog::on_previousButton_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Show the next mod's version of this file",
+    "name": "nextButton",
+    "file": "modorganizer/src/previewdialog.cpp",
+    "line": 70,
+    "function": "PreviewDialog::on_nextButton_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "closeButton",
+    "file": "modorganizer/src/previewdialog.cpp",
+    "line": 56,
+    "function": "PreviewDialog::on_closeButton_clicked"
+   }
+  ]
+ },
+ "ProblemsDialog": {
+  "cls": "ProblemsDialog",
+  "kind": "dialog",
+  "files": [
+   "problemsdialog.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::on_actionNotifications_triggered"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/problemsdialog.cpp",
+    "line": 88,
+    "function": "ProblemsDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Fix it",
+    "name": "",
+    "file": "modorganizer/src/problemsdialog.cpp",
+    "line": 230,
+    "function": "ProblemsDialog::createDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Manage Overwrite",
+    "name": "",
+    "file": "modorganizer/src/problemsdialog.cpp",
+    "line": 238,
+    "function": "ProblemsDialog::createDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Copy text",
+    "name": "",
+    "file": "modorganizer/src/problemsdialog.cpp",
+    "line": 242,
+    "function": "ProblemsDialog::createDetails"
+   }
+  ]
+ },
+ "ProfileInputDialog": {
+  "cls": "ProfileInputDialog",
+  "kind": "dialog",
+  "files": [
+   "profileinputdialog.ui"
+  ],
+  "title": "Create Profile",
+  "opened_from": [
+   "profilesdialog.cpp: ProfilesDialog::addProfile",
+   "profilesdialog.cpp: ProfilesDialog::copyProfile",
+   "profilesdialog.cpp: ProfilesDialog::renameProfile"
+  ],
+  "items": [
+   {
+    "kind": "field",
+    "text": "For example: Default, Challenge Run, or Mod Test",
+    "name": "nameEdit",
+    "file": "modorganizer/src/profileinputdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Use the game's default INI settings",
+    "name": "defaultSettingsBox",
+    "file": "modorganizer/src/profileinputdialog.ui",
+    "line": 0,
+    "function": ""
+   }
+  ]
+ },
+ "ProfilesDialog": {
+  "cls": "ProfilesDialog",
+  "kind": "dialog",
+  "files": [
+   "profilesdialog.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::on_actionAdd_Profile_triggered",
+   "mainwindow.cpp: MainWindow::on_profileBox_currentIndexChanged"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 282,
+    "function": "ProfilesDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "New profile",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 346,
+    "function": "ProfilesDialog::createListCard"
+   },
+   {
+    "kind": "button",
+    "text": "Rename",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 400,
+    "function": "ProfilesDialog::createDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Duplicate",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 478,
+    "function": "ProfilesDialog::createDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Transfer saves…",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 483,
+    "function": "ProfilesDialog::createDetails"
+   },
+   {
+    "kind": "button",
+    "text": "Delete profile",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 489,
+    "function": "ProfilesDialog::createDetails"
+   },
+   {
+    "kind": "action",
+    "text": "New profile…",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 738,
+    "function": "ProfilesDialog::showListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open profiles folder",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 740,
+    "function": "ProfilesDialog::showListMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Open folder",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 780,
+    "function": "ProfilesDialog::showListMenu"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/profilesdialog.cpp",
+    "line": 799,
+    "function": "ProfilesDialog::showHelp"
+   }
+  ]
+ },
+ "QueryOverwriteDialog": {
+  "cls": "QueryOverwriteDialog",
+  "kind": "dialog",
+  "files": [
+   "queryoverwritedialog.ui"
+  ],
+  "title": "Mod exists",
+  "opened_from": [
+   "installationmanager.cpp: InstallationManager::testOverwrite"
+  ],
+  "items": [
+   {
+    "kind": "check box",
+    "text": "Keep a backup of the current mod",
+    "name": "backupBox",
+    "file": "modorganizer/src/queryoverwritedialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Merge",
+    "name": "mergeBtn",
+    "file": "modorganizer/src/queryoverwritedialog.cpp",
+    "line": 166,
+    "function": "QueryOverwriteDialog::on_mergeBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Replace",
+    "name": "replaceBtn",
+    "file": "modorganizer/src/queryoverwritedialog.cpp",
+    "line": 172,
+    "function": "QueryOverwriteDialog::on_replaceBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Rename",
+    "name": "renameBtn",
+    "file": "modorganizer/src/queryoverwritedialog.cpp",
+    "line": 178,
+    "function": "QueryOverwriteDialog::on_renameBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "cancelBtn",
+    "file": "modorganizer/src/queryoverwritedialog.cpp",
+    "line": 184,
+    "function": "QueryOverwriteDialog::on_cancelBtn_clicked"
+   }
+  ]
+ },
+ "SaveTextAsDialog": {
+  "cls": "SaveTextAsDialog",
+  "kind": "dialog",
+  "files": [
+   "savetextasdialog.ui"
+  ],
+  "title": "Text output",
+  "opened_from": [
+   "modlistviewactions.cpp: ModListViewActions::exportModListCSV"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Copy text",
+    "name": "clipboardBtn",
+    "file": "modorganizer/src/savetextasdialog.cpp",
+    "line": 47,
+    "function": "SaveTextAsDialog::on_clipboardBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Save to file...",
+    "name": "saveAsBtn",
+    "file": "modorganizer/src/savetextasdialog.cpp",
+    "line": 54,
+    "function": "SaveTextAsDialog::on_saveAsBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "closeBtn",
+    "file": "modorganizer/src/savetextasdialog.cpp",
+    "line": 42,
+    "function": "SaveTextAsDialog::on_closeBtn_clicked"
+   }
+  ]
+ },
+ "SavesTab": {
+  "cls": "SavesTab",
+  "kind": "panel",
+  "files": [
+   "savestab.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::MainWindow"
+  ],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Restore required plugins…",
+    "name": "",
+    "file": "modorganizer/src/savestab.cpp",
+    "line": 543,
+    "function": "SavesTab::onContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Show in folder",
+    "name": "",
+    "file": "modorganizer/src/savestab.cpp",
+    "line": 555,
+    "function": "SavesTab::onContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Delete…",
+    "name": "",
+    "file": "modorganizer/src/savestab.cpp",
+    "line": 566,
+    "function": "SavesTab::onContextMenu"
+   },
+   {
+    "kind": "action",
+    "text": "Delete %1 saves…",
+    "name": "",
+    "file": "modorganizer/src/savestab.cpp",
+    "line": 567,
+    "function": "SavesTab::onContextMenu"
+   }
+  ]
+ },
+ "SelectionDialog": {
+  "cls": "SelectionDialog",
+  "kind": "dialog",
+  "files": [
+   "selectiondialog.ui"
+  ],
+  "title": "Choose an option",
+  "opened_from": [
+   "downloadmanager.cpp: DownloadManager::nxmFilesAvailable",
+   "downloadmanager.cpp: DownloadManager::queryInfo",
+   "mainwindow.cpp: MainWindow::deleteProfileLoadOrderBackup",
+   "mainwindow.cpp: MainWindow::deleteProfileModListBackup",
+   "mainwindow.cpp: MainWindow::queryRestore",
+   "nexusinterface.cpp: NexusInterface::interpretNexusFileName"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "cancelButton",
+    "file": "modorganizer/src/selectiondialog.cpp",
+    "line": 83,
+    "function": "SelectionDialog::on_cancelButton_clicked"
+   }
+  ]
+ },
+ "SettingsDialog": {
+  "cls": "SettingsDialog",
+  "kind": "dialog",
+  "files": [
+   "settingsdialog.ui",
+   "settingsdialog.cpp"
+  ],
+  "title": "Settings",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::on_actionSettings_triggered"
+  ],
+  "items": [
+   {
+    "kind": "tab",
+    "text": "General",
+    "name": "generalTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Appearance",
+    "name": "themeTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Mod list",
+    "name": "uiTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Paths",
+    "name": "pathsTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Nexus",
+    "name": "nexusTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Plugins",
+    "name": "pluginsTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Workarounds",
+    "name": "workaroundTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Diagnostics",
+    "name": "diagnosticsTab",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Language",
+    "name": "groupBox_61",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "The language of the user interface.",
+    "name": "languageBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Download list",
+    "name": "groupBox_5",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show meta information",
+    "name": "showMetaBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Compact list",
+    "name": "compactBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Hide downloads after installation",
+    "name": "hideDownloadInstallBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Updates",
+    "name": "groupBox_6",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Tell me when a new MO2 Revamped version is out",
+    "name": "checkForUpdates",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Stable releases are for everyone. Betas come before each stable release. Development builds are early tests, only for those who help try them. Until you choose, this follows the version you use.",
+    "name": "updateChannelBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Profile defaults",
+    "name": "groupBox_8",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Local INIs",
+    "name": "localINIs",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Local saves",
+    "name": "localSaves",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Automatic archive invalidation",
+    "name": "automaticArchiveInvalidation",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Windows and dialogs",
+    "name": "groupBox_9",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Always center dialogs",
+    "name": "centerDialogs",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Ask before switching instances",
+    "name": "changeGameConfirmation",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Open previews on double-click",
+    "name": "doubleClickPreviews",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Reset dialog choices",
+    "name": "resetDialogsButton",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Interface theme",
+    "name": "themeStyleGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Visual theme of the user interface.",
+    "name": "styleBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Toolbar and panels",
+    "name": "toolbarViewGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Choose the size of toolbar icons.",
+    "name": "toolbarIconSizeCombo",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Choose whether toolbar buttons show icons, text, or both.",
+    "name": "toolbarButtonStyleCombo",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show status bar",
+    "name": "statusBarVisibleBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show log panel",
+    "name": "logPanelVisibleBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Mod and plugin highlight colors",
+    "name": "themeColorsGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Restore default colors",
+    "name": "resetColorsBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Display and filters",
+    "name": "modListDisplayGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Show separator colors in scrollbar",
+    "name": "colorSeparatorsBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "What color a separator gets when you create it. A random color avoids the ones your other separators use. (A random color, Choose it each time, The last color used, No color)",
+    "name": "newSeparatorColorBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Display mods installed outside MO2",
+    "name": "displayForeignBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Remember filters after restart",
+    "name": "saveFiltersBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Installation and drag",
+    "name": "modListWorkflowGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Check for updates after installing",
+    "name": "checkUpdateInstallBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Auto-collapse items while dragging",
+    "name": "autoCollapseDelayBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Collapsible separators",
+    "name": "collapsibleSeparatorsWidget",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Color separator from contents",
+    "name": "collapsibleSeparatorsHighlightToBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Highlight contents when selected",
+    "name": "collapsibleSeparatorsHighlightFromBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Ascending priority",
+    "name": "collapsibleSeparatorsAscBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Descending priority",
+    "name": "collapsibleSeparatorsDscBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Conflicts",
+    "name": "collapsibleSeparatorsIconsConflictsBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Flags",
+    "name": "collapsibleSeparatorsIconsFlagsBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Contents",
+    "name": "collapsibleSeparatorsIconsContentsBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Version",
+    "name": "collapsibleSeparatorsIconsVersionBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Keep separator collapse state per profile",
+    "name": "collapsibleSeparatorsPerProfileBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Categories",
+    "name": "modListCategoriesGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Manage categories",
+    "name": "categoriesBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "...",
+    "name": "browseOverwriteDirBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "...",
+    "name": "browseModDirBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "overwriteDirEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "...",
+    "name": "browseBaseDirBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "baseDirEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Directory where downloads are stored.",
+    "name": "downloadDirEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "cacheDirEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "...",
+    "name": "browseCacheDirBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "...",
+    "name": "browseDownloadDirBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "profilesDirEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Directory where mods are stored.",
+    "name": "modDirEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "...",
+    "name": "browseProfilesDirBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "",
+    "name": "managedGameDirEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "...",
+    "name": "browseGameDirBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Linked account",
+    "name": "nexusAccountGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "API request usage",
+    "name": "nexusUsageGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Account connection",
+    "name": "nexusConnectionGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Connect to Nexus",
+    "name": "nexusConnect",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Enter API key manually",
+    "name": "nexusManualKey",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Disconnect from Nexus",
+    "name": "nexusDisconnect",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "nexusLog",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "MO2 integration and tools",
+    "name": "nexusOptionsGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Enable endorsement actions",
+    "name": "endorsementBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Enable tracked-mod actions",
+    "name": "trackedBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Use Nexus category mappings",
+    "name": "categoryMappingsBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Hide API request counter",
+    "name": "hideAPICounterBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Register MO2 for Nexus download links",
+    "name": "associateButton",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Clear Nexus cache",
+    "name": "clearCacheButton",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Download server priority",
+    "name": "nexusServersGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Servers MO2 has learned from Nexus downloads. Drag one into the preferred list to use it.",
+    "name": "knownServersList",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "MO2 tries these servers in order. Drag items to change their priority.",
+    "name": "preferredServersList",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Installed plugins",
+    "name": "pluginBrowserGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Search plugins...",
+    "name": "pluginFilterEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "pluginsList",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Plugin details and options",
+    "name": "pluginDetailsGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Enable plugin",
+    "name": "enabledCheckbox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "pluginSettingsList",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Plugin blacklist",
+    "name": "verticalGroupBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "",
+    "name": "pluginBlacklist",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "MO2 behavior and archive handling",
+    "name": "workaroundsOptionsBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Keep core game files enabled",
+    "name": "forceEnableBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Check archive contents for conflicts (experimental)",
+    "name": "enableArchiveParsingBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Keep MO2 locked while a program runs",
+    "name": "lockGUIBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Steam launch settings",
+    "name": "steamSettingsGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Optional Steam username for launch configurations that use MO2's Steam login settings.",
+    "name": "steamUserEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Optional Steam password. It remains masked while entered.",
+    "name": "steamPassEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Optional override for direct Steam launch. Leave empty to use the game's default Steam App ID.",
+    "name": "appIDEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Network and browser",
+    "name": "networkSettingsGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Use offline mode",
+    "name": "offlineBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Use system HTTP proxy",
+    "name": "proxyBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "check box",
+    "text": "Use custom browser",
+    "name": "useCustomBrowser",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Browser command with %1 in place of the target URL.",
+    "name": "browserCommand",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Browse",
+    "name": "browseCustomBrowser",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Maintenance tools",
+    "name": "maintenanceActionsGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Reset window geometry",
+    "name": "resetGeometryBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Back-date BSA archives",
+    "name": "bsaDateBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Virtual file system exclusions",
+    "name": "virtualFilesystemGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Executables",
+    "name": "execBlacklistBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "File suffixes",
+    "name": "skipFileSuffixBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Directories",
+    "name": "skipDirectoriesBtn",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "MO2 logging and crash dumps",
+    "name": "diagnosticsLogGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Choose how much detail MO2 writes to ModOrganizer.log. Info is recommended for everyday use; Debug can help troubleshoot issues.",
+    "name": "logLevelBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Choose the amount of process data saved when an injected program crashes. Mini is recommended for routine troubleshooting.",
+    "name": "dumpsTypeBox",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "field",
+    "text": "Limit how many crash dumps remain on disk. Set to 0 to keep every dump.",
+    "name": "dumpsMaxEdit",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "LOOT diagnostics",
+    "name": "diagnosticsLootGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "",
+    "name": "lootLogLevel",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "group",
+    "text": "Diagnostic file locations",
+    "name": "diagnosticsFilesGroup",
+    "file": "modorganizer/src/settingsdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "tab",
+    "text": "Developer",
+    "name": "",
+    "file": "modorganizer/src/settingsdialog.cpp",
+    "line": 91,
+    "function": "SettingsDialog::SettingsDialog"
+   },
+   {
+    "kind": "button",
+    "text": "Help",
+    "name": "",
+    "file": "modorganizer/src/settingsdialog.cpp",
+    "line": 121,
+    "function": "SettingsDialog::SettingsDialog"
+   },
+   {
+    "kind": "group",
+    "text": "MO2 behavior",
+    "name": "",
+    "file": "modorganizer/src/settingsdialog.cpp",
+    "line": 256,
+    "function": "SettingsDialog::hideUnsupportedOptions"
+   }
+  ]
+ },
+ "SyncOverwriteDialog": {
+  "cls": "SyncOverwriteDialog",
+  "kind": "dialog",
+  "files": [
+   "syncoverwritedialog.ui",
+   "syncoverwritedialog.cpp"
+  ],
+  "title": "Sync Overwrite",
+  "opened_from": [
+   "organizercore.cpp: OrganizerCore::syncOverwrite"
+  ],
+  "items": [
+   {
+    "kind": "list",
+    "text": "",
+    "name": "syncTree",
+    "file": "modorganizer/src/syncoverwritedialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "choice",
+    "text": "Don't sync",
+    "name": "",
+    "file": "modorganizer/src/syncoverwritedialog.cpp",
+    "line": 102,
+    "function": "SyncOverwriteDialog::readTree"
+   }
+  ]
+ },
+ "TextEditorToolbar": {
+  "cls": "TextEditorToolbar",
+  "kind": "panel",
+  "files": [
+   "texteditor.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "texteditor.cpp: TextEditor::TextEditor"
+  ],
+  "items": [
+   {
+    "kind": "action",
+    "text": "Save",
+    "name": "",
+    "file": "modorganizer/src/texteditor.cpp",
+    "line": 506,
+    "function": "TextEditorToolbar::TextEditorToolbar"
+   },
+   {
+    "kind": "action",
+    "text": "Word wrap",
+    "name": "",
+    "file": "modorganizer/src/texteditor.cpp",
+    "line": 513,
+    "function": "TextEditorToolbar::TextEditorToolbar"
+   },
+   {
+    "kind": "action",
+    "text": "Open in Explorer",
+    "name": "",
+    "file": "modorganizer/src/texteditor.cpp",
+    "line": 517,
+    "function": "TextEditorToolbar::TextEditorToolbar"
+   }
+  ]
+ },
+ "ThemeEditorDialog": {
+  "cls": "ThemeEditorDialog",
+  "kind": "dialog",
+  "files": [
+   "themeeditordialog.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "settingsdialogtheme.cpp: ThemeSettingsTab::addThemeButtons"
+  ],
+  "items": [
+   {
+    "kind": "choice",
+    "text": "Dark",
+    "name": "",
+    "file": "modorganizer/src/themeeditordialog.cpp",
+    "line": 107,
+    "function": "ThemeEditorDialog::ThemeEditorDialog"
+   },
+   {
+    "kind": "choice",
+    "text": "Light",
+    "name": "",
+    "file": "modorganizer/src/themeeditordialog.cpp",
+    "line": 108,
+    "function": "ThemeEditorDialog::ThemeEditorDialog"
+   },
+   {
+    "kind": "button",
+    "text": "Save",
+    "name": "",
+    "file": "modorganizer/src/themeeditordialog.cpp",
+    "line": 168,
+    "function": "ThemeEditorDialog::ThemeEditorDialog"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/themeeditordialog.cpp",
+    "line": 169,
+    "function": "ThemeEditorDialog::ThemeEditorDialog"
+   }
+  ]
+ },
+ "ThemeSettingsTab": {
+  "cls": "ThemeSettingsTab",
+  "kind": "settings tab",
+  "files": [
+   "settingsdialogtheme.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "settingsdialog.cpp: SettingsDialog::SettingsDialog"
+  ],
+  "items": [
+   {
+    "kind": "choice",
+    "text": "OLED Black",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 170,
+    "function": "ThemeSettingsTab::addStyles"
+   },
+   {
+    "kind": "choice",
+    "text": "%1 (on %2)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 185,
+    "function": "ThemeSettingsTab::addStyles"
+   },
+   {
+    "kind": "choice",
+    "text": "Dark",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 186,
+    "function": "ThemeSettingsTab::addStyles"
+   },
+   {
+    "kind": "choice",
+    "text": "Light",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 186,
+    "function": "ThemeSettingsTab::addStyles"
+   },
+   {
+    "kind": "button",
+    "text": "New theme…",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 253,
+    "function": "ThemeSettingsTab::addThemeButtons"
+   },
+   {
+    "kind": "button",
+    "text": "Edit theme…",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 254,
+    "function": "ThemeSettingsTab::addThemeButtons"
+   },
+   {
+    "kind": "button",
+    "text": "Open themes folder",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 255,
+    "function": "ThemeSettingsTab::addThemeButtons"
+   },
+   {
+    "kind": "group",
+    "text": "Display",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 317,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "%1% (normal)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 331,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "%1%",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 332,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "check box",
+    "text": "Smooth text in grey (OLED screens)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 356,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "check box",
+    "text": "Use the new interface (Qt Quick) where available",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 367,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Off",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 389,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Saver (30 Hz)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 390,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Standard (60 Hz)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 392,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Monitor (%1 Hz)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 394,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Monitor",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 395,
+    "function": "ThemeSettingsTab::addDisplayCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Small",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 441,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Medium",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 444,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Large",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 447,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Icons only",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 451,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Text only",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 453,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Icons and text",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 455,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Current (%1 × %2)",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 466,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   },
+   {
+    "kind": "choice",
+    "text": "Current custom style",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogtheme.cpp",
+    "line": 477,
+    "function": "ThemeSettingsTab::loadToolbarCard"
+   }
+  ]
+ },
+ "TransferSavesDialog": {
+  "cls": "TransferSavesDialog",
+  "kind": "dialog",
+  "files": [
+   "transfersavesdialog.ui"
+  ],
+  "title": "Transfer save games",
+  "opened_from": [
+   "profilesdialog.cpp: ProfilesDialog::transferSaves"
+  ],
+  "items": [
+   {
+    "kind": "group",
+    "text": "",
+    "name": "globalSavesPanel",
+    "file": "modorganizer/src/transfersavesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Select a character to see its save files.",
+    "name": "globalCharacterList",
+    "file": "modorganizer/src/transfersavesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Save files for the character selected above.",
+    "name": "globalSavesList",
+    "file": "modorganizer/src/transfersavesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Move to Profile →",
+    "name": "moveToLocalBtn",
+    "file": "modorganizer/src/transfersavesdialog.cpp",
+    "line": 182,
+    "function": "TransferSavesDialog::on_moveToLocalBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Copy to Profile →",
+    "name": "copyToLocalBtn",
+    "file": "modorganizer/src/transfersavesdialog.cpp",
+    "line": 199,
+    "function": "TransferSavesDialog::on_copyToLocalBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "← Copy to Game",
+    "name": "copyToGlobalBtn",
+    "file": "modorganizer/src/transfersavesdialog.cpp",
+    "line": 234,
+    "function": "TransferSavesDialog::on_copyToGlobalBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "← Move to Game",
+    "name": "moveToGlobalBtn",
+    "file": "modorganizer/src/transfersavesdialog.cpp",
+    "line": 214,
+    "function": "TransferSavesDialog::on_moveToGlobalBtn_clicked"
+   },
+   {
+    "kind": "group",
+    "text": "",
+    "name": "profileSavesPanel",
+    "file": "modorganizer/src/transfersavesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Select a character to see its save files.",
+    "name": "localCharacterList",
+    "file": "modorganizer/src/transfersavesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "list",
+    "text": "Save files for the character selected above.",
+    "name": "localSavesList",
+    "file": "modorganizer/src/transfersavesdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "doneButton",
+    "file": "modorganizer/src/transfersavesdialog.cpp",
+    "line": 252,
+    "function": "TransferSavesDialog::on_doneButton_clicked"
+   }
+  ]
+ },
+ "UpdateNoticeDialog": {
+  "cls": "UpdateNoticeDialog",
+  "kind": "dialog",
+  "files": [
+   "updatenoticedialog.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::showUpdateNotice"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Remind me later",
+    "name": "",
+    "file": "modorganizer/src/updatenoticedialog.cpp",
+    "line": 270,
+    "function": "UpdateNoticeDialog::UpdateNoticeDialog"
+   },
+   {
+    "kind": "button",
+    "text": "Open on GitHub",
+    "name": "",
+    "file": "modorganizer/src/updatenoticedialog.cpp",
+    "line": 425,
+    "function": "UpdateNoticeDialog::createDetailsCard"
+   },
+   {
+    "kind": "button",
+    "text": "Open on Nexus",
+    "name": "",
+    "file": "modorganizer/src/updatenoticedialog.cpp",
+    "line": 430,
+    "function": "UpdateNoticeDialog::createDetailsCard"
+   },
+   {
+    "kind": "button",
+    "text": "Skip this version",
+    "name": "",
+    "file": "modorganizer/src/updatenoticedialog.cpp",
+    "line": 437,
+    "function": "UpdateNoticeDialog::createDetailsCard"
+   }
+  ]
+ },
+ "ValidationProgressDialog": {
+  "cls": "ValidationProgressDialog",
+  "kind": "dialog",
+  "files": [
+   "validationprogressdialog.ui"
+  ],
+  "title": "Validating Nexus connection",
+  "opened_from": [
+   "nxmaccessmanager.cpp: NXMAccessManager::startProgress"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Hide",
+    "name": "hide",
+    "file": "modorganizer/src/validationprogressdialog.ui",
+    "line": 0,
+    "function": ""
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "cancel",
+    "file": "modorganizer/src/validationprogressdialog.ui",
+    "line": 0,
+    "function": ""
+   }
+  ]
+ },
+ "WabbajackDialog": {
+  "cls": "WabbajackDialog",
+  "kind": "dialog",
+  "files": [
+   "wabbajackdialog.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "mainwindow.cpp: MainWindow::openWabbajackList"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Retry failed",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 356,
+    "function": "WabbajackDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Open next on Nexus",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 361,
+    "function": "WabbajackDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Download",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 368,
+    "function": "WabbajackDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Install",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 379,
+    "function": "WabbajackDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Close",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 394,
+    "function": "WabbajackDialog::setupUi"
+   },
+   {
+    "kind": "button",
+    "text": "Choose…",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 560,
+    "function": "WabbajackDialog::createArchives"
+   },
+   {
+    "kind": "button",
+    "text": "Check by hash",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 562,
+    "function": "WabbajackDialog::createArchives"
+   },
+   {
+    "kind": "action",
+    "text": "Open its page",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 657,
+    "function": "WabbajackDialog::createArchives"
+   },
+   {
+    "kind": "action",
+    "text": "Choose the downloaded file…",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 660,
+    "function": "WabbajackDialog::createArchives"
+   },
+   {
+    "kind": "button",
+    "text": "Choose…",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 1312,
+    "function": "WabbajackDialog::startInstall"
+   },
+   {
+    "kind": "button",
+    "text": "Restart in the new instance",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 2124,
+    "function": "WabbajackDialog::onInstalled"
+   },
+   {
+    "kind": "button",
+    "text": "Later",
+    "name": "",
+    "file": "modorganizer/src/wabbajackdialog.cpp",
+    "line": 2125,
+    "function": "WabbajackDialog::onInstalled"
+   }
+  ]
+ },
+ "WorkaroundsSettingsTab": {
+  "cls": "WorkaroundsSettingsTab",
+  "kind": "settings tab",
+  "files": [
+   "settingsdialogworkarounds.cpp"
+  ],
+  "title": "",
+  "opened_from": [
+   "settingsdialog.cpp: SettingsDialog::SettingsDialog"
+  ],
+  "items": [
+   {
+    "kind": "button",
+    "text": "Restart Mod Organizer",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogworkarounds.cpp",
+    "line": 421,
+    "function": "WorkaroundsSettingsTab::on_resetGeometryBtn_clicked"
+   },
+   {
+    "kind": "button",
+    "text": "Cancel",
+    "name": "",
+    "file": "modorganizer/src/settingsdialogworkarounds.cpp",
+    "line": 422,
+    "function": "WorkaroundsSettingsTab::on_resetGeometryBtn_clicked"
+   }
+  ]
+ }
+}
