@@ -701,7 +701,10 @@ private:
     QByteArray m_Body;
     QString m_Path;
     QMap<QNetworkReply::NetworkError, QList<int>> m_AllowedErrors;
-    bool m_IgnoreGenericErrorHandler;
+    // (MO2 Revamped: false until a request says otherwise; no constructor
+    // set it, so the log of a request's error came and went with whatever
+    // the memory held)
+    bool m_IgnoreGenericErrorHandler = false;
     // MO2 Revamped: how many times Nexus answered 429 to this request
     int m_RateLimited = 0;
     // MO2 Revamped: sent again once after Nexus refused the sign-in's token
