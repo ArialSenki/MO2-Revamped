@@ -239,6 +239,10 @@ public:
 
   static QString statePath(const QString& slug, int revision);
 
+  // pairs of mods (indexes of mods[]) that have a file in common; public for the tests
+  static std::vector<std::pair<int, int>>
+  sharedFilePairs(const std::vector<std::pair<int, QString>>& folders);
+
   // the notices of the host (see ICollectionHost::attach)
   void onApiResult(QVariant userData, QVariant result, int id);
   void onApiFailed(QString, int, int, QVariant, int id, int code, const QString& error);
@@ -388,9 +392,6 @@ private:
   void flushState() const;
   void writeState() const;
   std::vector<QStringList> otherProfileModLists() const;
-  // pairs of mods (indexes of mods[]) that have a file in common
-  static std::vector<std::pair<int, int>>
-  sharedFilePairs(const std::vector<std::pair<int, QString>>& folders);
   QJsonObject stateObject() const;
 
   void scanDownloads();
