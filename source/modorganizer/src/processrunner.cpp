@@ -73,7 +73,7 @@ void adjustForVirtualized(const IPluginGame* game, spawn::SpawnParameters& sp,
 std::optional<ProcessRunner::Results> singleWait(HANDLE handle, DWORD pid)
 {
   if (handle == INVALID_HANDLE_VALUE) {
-    return ProcessRunner::Error;
+    return ProcessRunner::Error;  // cov-exclude: waitForProcesses() turns invalid handles away before the wait starts
   }
 
   const auto res = WaitForSingleObject(handle, 50);
@@ -412,6 +412,16 @@ ProcessRunner::Results waitForProcesses(const std::vector<HANDLE>& initialProces
   if (initialProcesses.empty()) {
     // nothing to wait for
     return ProcessRunner::Completed;
+  }
+
+  // INVALID_HANDLE_VALUE is -1, the pseudo handle of this very process: assigned
+  // to the job, MO2 would wait for itself for good. A plugin that waits on what
+  // startApplication() returned for a program that didn't start gets there
+  for (auto&& h : initialProcesses) {
+    if (h == INVALID_HANDLE_VALUE || h == nullptr) {
+      log::error("can't wait for a process, the handle is invalid");
+      return ProcessRunner::Error;
+    }
   }
 
   // using a job so any child process started by any of those processes can also
