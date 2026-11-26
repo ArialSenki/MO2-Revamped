@@ -1382,7 +1382,13 @@ NexusInterface::resumeTimeAfter429(const QList<QNetworkReply::RawHeaderPair>& he
       if (number) {
         until = now.addSecs(seconds);
       } else {
-        const QDateTime date = QDateTime::fromString(value, Qt::RFC2822Date);
+        // an HTTP date ends in "GMT", which Qt's RFC 2822 reader doesn't take
+        // (only a numeric offset): it read none and the wait fell back to 15 s
+        QString text = value;
+        if (text.endsWith(QLatin1String(" GMT"), Qt::CaseInsensitive)) {
+          text = text.chopped(4) + QLatin1String(" +0000");
+        }
+        const QDateTime date = QDateTime::fromString(text, Qt::RFC2822Date);
         if (date.isValid()) {
           until = date.toUTC();
         }
