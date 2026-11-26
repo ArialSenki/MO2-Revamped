@@ -210,6 +210,15 @@ void credentials()
   CHECK(!setWindowsCredential(key, QString(3000, QChar('x'))));
   CHECK(kit::logHas("failed to add windows credential"));
   CHECK(getWindowsCredential(key).isEmpty());
+
+  // a name longer than Windows takes: neither read, written nor deleted
+  const QString huge(40000, QChar('k'));
+  CHECK(getWindowsCredential(huge).isEmpty());
+  CHECK(kit::logHas("failed to retrieve windows credential"));
+  CHECK(!setWindowsCredential(huge, "x"));
+  kit::logHas("", true);
+  CHECK(!setWindowsCredential(huge, ""));
+  CHECK(kit::logHas("failed to delete windows credential"));
 }
 }  // namespace
 

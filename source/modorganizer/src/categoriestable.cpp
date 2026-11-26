@@ -70,7 +70,7 @@ bool CategoriesTable::assignNexusCategories(const QListWidget* source, int row)
   QSet<int> draggedIDs;
   for (const QListWidgetItem* draggedItem : source->selectedItems()) {
     if (!draggedItem) {
-      continue;
+      continue;  // cov-exclude: selectedItems() never holds a null item
     }
 
     const QString name = draggedItem->data(Qt::DisplayRole).toString().trimmed();
@@ -135,7 +135,7 @@ bool CategoriesTable::assignNexusCategories(const QListWidget* source, int row)
   for (const QVariant& entry : mappings) {
     const QVariantList mapping = entry.toList();
     if (mapping.size() < 2) {
-      continue;
+      continue;  // cov-exclude: the loop over all the rows above already cleaned this one
     }
     bool idValid         = false;
     const int nexusID    = mapping.at(1).toInt(&idValid);
@@ -151,7 +151,7 @@ bool CategoriesTable::assignNexusCategories(const QListWidget* source, int row)
     const QVariantList mapping = entry.toList();
     const int nexusID          = mapping.at(1).toInt();
     if (targetIDs.contains(nexusID)) {
-      continue;
+      continue;  // cov-exclude: the loop over all the rows above took the dragged ones out of this row
     }
     targetIDs.insert(nexusID);
     mappings.append(entry);
