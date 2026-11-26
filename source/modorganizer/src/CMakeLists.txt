@@ -155,9 +155,11 @@ mo2_add_filter(NAME src/collections GROUPS
 	collectionbrowser
 	collectiondialog
 	collectionfiles
+	collectionhost
 	collectionmanifest
 	collectionnames
 	collectionsession
+	organizercollectionhost
 	screenfitter
 	wabbajackbrowser
 	wabbajackdialog

@@ -308,6 +308,12 @@ if ($suites -contains 'organizer') {
          'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'profile_test.log')); Desk = $true },
+    @{ Name = 'collectionsession_test'; Logic = $true; Moc = @('collectionsession.h');
+       Src = @('collectionsession.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'collectionnames.cpp', 'testerevents.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+         'envsecurity.cpp', 'envwindows.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'collectionsession_test.log')); Desk = $false },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )

@@ -8,6 +8,7 @@
 // them. Its progress is kept in <instance>/collections/<slug>-<rev>.json, so
 // the user can close MO2 and continue later.
 
+#include "collectionhost.h"
 #include "collectionmanifest.h"
 
 #include <QElapsedTimer>
@@ -20,8 +21,8 @@
 
 class QThread;
 #include <QTimer>
-#include <boost/signals2/connection.hpp>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <map>
 #include <vector>
@@ -104,9 +105,16 @@ public:
     QElapsedTimer queuedAt;
   };
 
+  // the running program's host is made here, and goes with the session
   CollectionSession(OrganizerCore& core, const Collections::CollectionLink& link,
                     QObject* parent = nullptr);
+  // the host outlives the session
+  CollectionSession(ICollectionHost& host, const Collections::CollectionLink& link,
+                    QObject* parent = nullptr);
   ~CollectionSession() override;
+
+  // for the tests only: the waits and the size limits divided by this
+  static void setScaleForTest(int divisor);
 
   // the main window switches profiles and runs LOOT
   void setSwitchProfile(std::function<bool(const QString&)> f);
@@ -231,18 +239,38 @@ public:
 
   static QString statePath(const QString& slug, int revision);
 
+  // pairs of mods (indexes of mods[]) that have a file in common; public for the tests
+  static std::vector<std::pair<int, int>>
+  sharedFilePairs(const std::vector<std::pair<int, QString>>& folders);
+
+  // the notices of the host (see ICollectionHost::attach)
+  void onApiResult(QVariant userData, QVariant result, int id);
+  void onApiFailed(QString, int, int, QVariant, int id, int code, const QString& error);
+  // the Nexus account became known
+  void onCredentialsReceived();
+  // how far the extraction of the mod being installed is, in percent
+  void onExtractionProgress(int percent);
+  // a download changed: a running one's progress, or anything else
+  void onDownloadUpdate(int index);
+  // looks at the downloads soon, once for many changes
+  void scheduleScan();
+
 signals:
   void changed();
   void entryChanged(int row);
   void finished();
 
 private:
+  CollectionSession(std::unique_ptr<ICollectionHost> host,
+                    const Collections::CollectionLink& link, QObject* parent);
+
   // mutable: a const step (extractArchiveFiles) waits on a worker too
   mutable int m_waiting = 0;
   // the worker reading the mods' folders for the grouping (finalize): told to
   // stop and waited for when the session goes (MO2 closing meanwhile)
   QPointer<QThread> m_conflictWorker;
-  OrganizerCore& m_core;
+  std::unique_ptr<ICollectionHost> m_ownedHost;
+  ICollectionHost& m_host;
   Collections::CollectionLink m_link;
   int m_revision = -1;
   Stage m_stage  = Stage::Loading;
@@ -340,7 +368,6 @@ private:
   QTimer m_scanTimer;
   QTimer m_watchdog;
   std::function<bool(const QString&)> m_switchProfile;
-  std::vector<boost::signals2::connection> m_connections;
 
   void setStage(Stage s);
   void fail(const QString& message);
@@ -348,8 +375,6 @@ private:
 
   void requestMetadata();
   void requestFiles();
-  void onApiResult(QVariant userData, QVariant result, int id);
-  void onApiFailed(QString, int, int, QVariant, int id, int code, const QString& error);
   bool checkGame(const QString& domain);
   bool gameMatches(const QString& domain) const;
   QString folderFingerprint(const QString& modName) const;
@@ -366,14 +391,9 @@ private:
   void saveState() const;
   void flushState() const;
   void writeState() const;
-  void onDownloadUpdate(int index);
   std::vector<QStringList> otherProfileModLists() const;
-  // pairs of mods (indexes of mods[]) that have a file in common
-  static std::vector<std::pair<int, int>>
-  sharedFilePairs(const std::vector<std::pair<int, QString>>& folders);
   QJsonObject stateObject() const;
 
-  void scheduleScan();
   void scanDownloads();
   void pumpDownloads();
   void handleStalled(int row, int download);

@@ -2,48 +2,23 @@
 #include "testerevents.h"
 #include "collectionnames.h"
 
-#include "createinstancedialog.h"
-#include "instancemanager.h"
 #include "shared/appconfig.h"
 #include "shared/util.h"
 
-#include "downloadmanager.h"
-#include "fluentdialogs.h"
-#include "installationmanager.h"
-#include "messagedialog.h"
-#include "modinfo.h"
-#include "categories.h"
-#include "modlist.h"
-#include "nexusinterface.h"
-#include "nxmaccessmanager.h"
-#include "organizercore.h"
-#include "game_features.h"
-#include "plugincontainer.h"
-#include "pluginlist.h"
-#include "profile.h"
-#include "settings.h"
-
 #include <archive.h>
 #include <filesystemutilities.h>
-#include <gameplugins.h>
-#include <guessedvalue.h>
-#include <imodinterface.h>
 #include <iplugingame.h>
 #include <log.h>
 #include <scriptextender.h>
 #include <utility.h>
 
-#include <QApplication>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLabel>
-#include <QListWidget>
-#include <QMessageBox>
 #include <QNetworkReply>
-#include <QPushButton>
 #include <QRegularExpression>
 #include <QCryptographicHash>
 #include <QEventLoop>
@@ -56,7 +31,6 @@
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QUrl>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <climits>
@@ -69,8 +43,23 @@ using namespace Collections;
 namespace
 {
 
+// the settings and folders of the program, which the static functions use as well
+ICollectionStore& store()
+{
+  return defaultCollectionStore();
+}
+
 // runs job on a worker thread while events (not the user's) go on; below
 void runOnWorker(int& waiting, std::function<void()> job);
+
+// the waits and limits below, divided by this in the tests (1 in the program), so a test
+// doesn't wait a minute for a retry or write gigabytes for an archive that is too large
+int g_scale = 1;
+
+qint64 scaled(qint64 value)
+{
+  return std::max<qint64>(1, value / g_scale);
+}
 
 // how many Premium downloads run at once
 constexpr int PremiumParallel = 3;
@@ -119,7 +108,7 @@ std::optional<CollectionSession::Target> targetFromString(const QString& s)
 
 QString pendingPath()
 {
-  return QDir(Settings::instance().paths().base()).filePath("collections/pending.json");
+  return QDir(store().basePath()).filePath("collections/pending.json");
 }
 
 const char* QuietProperty = "mo2r.collectionQuiet";
@@ -147,7 +136,7 @@ QString statusToString(CollectionSession::Status s)
   case CollectionSession::Status::Failed:
     return QStringLiteral("failed");
   }
-  return QStringLiteral("pending");
+  return QStringLiteral("pending");  // cov-exclude: every status is handled above; the compiler wants a return
 }
 
 CollectionSession::Status statusFromString(const QString& s)
@@ -228,9 +217,9 @@ const char* FilesQuery = R"(query ($slug: String!, $revision: Int) {
 
 }  // namespace
 
-CollectionSession::CollectionSession(OrganizerCore& core, const CollectionLink& link,
+CollectionSession::CollectionSession(ICollectionHost& host, const CollectionLink& link,
                                      QObject* parent)
-    : QObject(parent), m_core(core), m_link(link), m_revision(link.revision)
+    : QObject(parent), m_host(host), m_link(link), m_revision(link.revision)
 {
   m_target       = lastTarget();
   m_autoDownload = lastAutoDownload();
@@ -240,63 +229,19 @@ CollectionSession::CollectionSession(OrganizerCore& core, const CollectionLink& 
   }
 
   m_saveTimer.setSingleShot(true);
-  m_saveTimer.setInterval(3000);
+  m_saveTimer.setInterval(static_cast<int>(scaled(3000)));
   connect(&m_saveTimer, &QTimer::timeout, this, [this] {
     flushState();
   });
 
   m_scanTimer.setSingleShot(true);
-  m_scanTimer.setInterval(250);
+  m_scanTimer.setInterval(static_cast<int>(scaled(250)));
   connect(&m_scanTimer, &QTimer::timeout, this, &CollectionSession::scanDownloads);
 
-  m_watchdog.setInterval(5000);
+  m_watchdog.setInterval(static_cast<int>(scaled(5000)));
   connect(&m_watchdog, &QTimer::timeout, this, &CollectionSession::scheduleScan);
 
-  auto& nexus = NexusInterface::instance();
-  connect(&nexus, &NexusInterface::nxmApiV2Available, this,
-          &CollectionSession::onApiResult);
-  // once the account is known: page by page needs its first page opened
-  connect(nexus.getAccessManager(), &NXMAccessManager::credentialsReceived, this,
-          [this](const APIUserAccount&) {
-            QTimer::singleShot(0, this, [this] {
-              emit changed();
-              if (m_stage != Stage::Running || downloadsAutomatically() || !m_autoOpen) {
-                return;
-              }
-              for (const auto& e : m_entries) {
-                if (e.status == Status::WaitingForClick) {
-                  return;
-                }
-              }
-              openNext();
-            });
-          });
-  connect(&nexus, &NexusInterface::nxmRequestFailed, this,
-          &CollectionSession::onApiFailed);
-
-  // the extraction of the mod being installed, shown on its row
-  connect(m_core.installationManager(), &InstallationManager::extractionProgress, this,
-          [this](int percent) {
-            if (m_installRow < 0 || percent == m_installPercent) {
-              return;
-            }
-            m_installPercent = percent;
-            emit entryChanged(m_installRow);
-          });
-
-  DownloadManager* dm = m_core.downloadManager();
-  connect(dm, &DownloadManager::update, this, &CollectionSession::onDownloadUpdate);
-  connect(dm, &DownloadManager::stateChanged, this, &CollectionSession::scheduleScan);
-  connect(dm, &DownloadManager::downloadAdded, this, &CollectionSession::scheduleScan);
-  m_connections.push_back(dm->onDownloadComplete([this](int) {
-    scheduleScan();
-  }));
-  m_connections.push_back(dm->onDownloadFailed([this](int) {
-    scheduleScan();
-  }));
-  m_connections.push_back(dm->onDownloadRemoved([this](int) {
-    scheduleScan();
-  }));
+  m_host.attach(this);
 }
 
 CollectionSession::~CollectionSession()
@@ -310,13 +255,11 @@ CollectionSession::~CollectionSession()
     worker->wait();
   }
   if (m_stage == Stage::Running) {
-    qApp->setProperty(QuietProperty, QVariant());
-    qApp->setProperty("mo2r.collectionQuietHidden", QVariant());
-    m_core.setDirectoryRefreshDeferred(false);
+    QCoreApplication::instance()->setProperty(QuietProperty, QVariant());
+    QCoreApplication::instance()->setProperty("mo2r.collectionQuietHidden", QVariant());
+    m_host.setDirectoryRefreshDeferred(false);
   }
-  for (auto& c : m_connections) {
-    c.disconnect();
-  }
+  m_host.detach();
   if (m_archiveReply) {
     m_archiveReply->disconnect(this);
     m_archiveReply->abort();
@@ -330,6 +273,39 @@ CollectionSession::~CollectionSession()
   flushState();
 }
 
+// ---------------------------------------------------------------------------
+// notices of the host
+
+void CollectionSession::onCredentialsReceived()
+{
+  QTimer::singleShot(0, this, [this] {
+    emit changed();
+    if (m_stage != Stage::Running || downloadsAutomatically() || !m_autoOpen) {
+      return;
+    }
+    for (const auto& e : m_entries) {
+      if (e.status == Status::WaitingForClick) {
+        return;
+      }
+    }
+    openNext();
+  });
+}
+
+void CollectionSession::onExtractionProgress(int percent)
+{
+  if (m_installRow < 0 || percent == m_installPercent) {
+    return;
+  }
+  m_installPercent = percent;
+  emit entryChanged(m_installRow);
+}
+
+void CollectionSession::setScaleForTest(int divisor)
+{
+  g_scale = std::max(1, divisor);
+}
+
 void CollectionSession::setSwitchProfile(std::function<bool(const QString&)> f)
 {
   m_switchProfile = std::move(f);
@@ -341,7 +317,7 @@ QString CollectionSession::statePath(const QString& slug, int revision)
   if (!isValidSlug(slug) || revision < 0) {
     return {};
   }
-  return QDir(Settings::instance().paths().base())
+  return QDir(store().basePath())
       .filePath(QStringLiteral("collections/%1-%2.json").arg(slug).arg(revision));
 }
 
@@ -367,7 +343,7 @@ QString CollectionSession::author() const
 QString CollectionSession::gameName() const
 {
   const QString domain = !m_domain.isEmpty() ? m_domain : m_link.game;
-  for (IPluginGame* game : m_core.pluginContainer().plugins<IPluginGame>()) {
+  for (IPluginGame* game : m_host.allGames()) {
     if (game != nullptr && sameName(game->gameNexusName(), domain)) {
       return game->displayGameName();
     }
@@ -377,13 +353,12 @@ QString CollectionSession::gameName() const
 
 bool CollectionSession::isPremium() const
 {
-  return NexusInterface::instance().getAPIUserAccount().type() ==
-         APIUserAccountTypes::Premium;
+  return m_host.accountPremium();
 }
 
 bool CollectionSession::isBethesda() const
 {
-  return m_core.gameFeatures().gameFeature<GamePlugins>() != nullptr;
+  return m_host.isBethesda();
 }
 
 const CollectionMod& CollectionSession::modOf(const Entry& e) const
@@ -456,20 +431,20 @@ void CollectionSession::setTarget(Target t)
     return;
   }
   m_target = t;
-  Settings::instance().setInstanceValue(TargetInstanceSetting, targetToString(t));
+  store().setInstanceValue(TargetInstanceSetting, targetToString(t));
   saveState();
 }
 
 CollectionSession::Target CollectionSession::lastTarget()
 {
-  return targetFromString(Settings::instance().instanceValue(TargetInstanceSetting, TargetSetting).toString())
+  return targetFromString(store().instanceValue(TargetInstanceSetting, TargetSetting).toString())
       .value_or(Target::NewInstance);
 }
 
 void CollectionSession::setAutoDownload(bool b)
 {
   m_autoDownload = b;
-  GlobalSettings::setValue(AutoDownloadSetting, b);
+  store().setGlobalValue(AutoDownloadSetting, b);
   saveState();
   emit changed();
   scheduleScan();
@@ -478,18 +453,18 @@ void CollectionSession::setAutoDownload(bool b)
 void CollectionSession::setCategorySeparators(bool b)
 {
   m_categorySeparators = b;
-  GlobalSettings::setValue(CategorySeparatorsSetting, b);
+  store().setGlobalValue(CategorySeparatorsSetting, b);
   saveState();
 }
 
 bool CollectionSession::lastCategorySeparators()
 {
-  return GlobalSettings::value(CategorySeparatorsSetting, true).toBool();
+  return store().globalValue(CategorySeparatorsSetting, true).toBool();
 }
 
 bool CollectionSession::lastAutoDownload()
 {
-  return GlobalSettings::value(AutoDownloadSetting, true).toBool();
+  return store().globalValue(AutoDownloadSetting, true).toBool();
 }
 
 bool CollectionSession::downloadsAutomatically() const
@@ -497,13 +472,12 @@ bool CollectionSession::downloadsAutomatically() const
   if (!m_autoDownload) {
     return false;
   }
-  const auto account = NexusInterface::instance().getAPIUserAccount();
-  return !account.isValid() || account.type() == APIUserAccountTypes::Premium;
+  return !m_host.accountKnown() || m_host.accountPremium();
 }
 
 bool CollectionSession::canMakeInstance() const
 {
-  return InstanceManager::singleton().allowedToChangeInstance();
+  return m_host.canChangeInstance();
 }
 
 void CollectionSession::setInstanceName(const QString& name)
@@ -523,11 +497,10 @@ QString CollectionSession::instanceNameProblem(const QString& name) const
   }
 
   // a folder with that name, in any case
-  const auto& instances = InstanceManager::singleton();
-  if (QFileInfo::exists(instances.instancePath(trimmed))) {
+  if (QFileInfo::exists(m_host.instancePath(trimmed))) {
     return tr("An instance with this name already exists.");
   }
-  for (const QString& path : instances.globalInstancePaths()) {
+  for (const QString& path : m_host.globalInstancePaths()) {
     if (QFileInfo(path).fileName().compare(trimmed, Qt::CaseInsensitive) == 0) {
       return tr("An instance with this name already exists.");
     }
@@ -577,7 +550,7 @@ QString CollectionSession::takePendingCollection()
 
 std::optional<CollectionSession::Unfinished> CollectionSession::findUnfinished()
 {
-  const QDir dir(QDir(Settings::instance().paths().base()).filePath("collections"));
+  const QDir dir(QDir(store().basePath()).filePath("collections"));
   if (!dir.exists()) {
     return {};
   }
@@ -695,7 +668,8 @@ void CollectionSession::setStage(Stage s)
   m_stage = s;
   // the per-file notices (and their sound) stay quiet while it runs: the
   // window shows the progress
-  qApp->setProperty(QuietProperty, s == Stage::Running ? QVariant(true) : QVariant());
+  QCoreApplication::instance()->setProperty(QuietProperty,
+                                            s == Stage::Running ? QVariant(true) : QVariant());
 
   // MO2 Revamped: one notice when it starts or goes on (a resume at start,
   // Continue, Retry failed) and one when it stops, with what came of it;
@@ -711,8 +685,8 @@ void CollectionSession::setStage(Stage s)
     skipped += e.status == Status::Skipped ? 1 : 0;
   }
   if (!wasRunning && s == Stage::Running) {
-    qApp->setProperty("mo2r.collectionQuietHidden", QVariant());
-    MessageDialog::showStatus(
+    QCoreApplication::instance()->setProperty("mo2r.collectionQuietHidden", QVariant());
+    m_host.status(
         installed > 0
             ? tr("Continuing the collection \"%1\": %2 of %3 mods are done. Its "
                  "window shows the progress.")
@@ -724,8 +698,9 @@ void CollectionSession::setStage(Stage s)
                   .arg(displayName())
                   .arg(mods));
   } else if (wasRunning && s != Stage::Running) {
-    const int hidden = qApp->property("mo2r.collectionQuietHidden").toInt();
-    qApp->setProperty("mo2r.collectionQuietHidden", QVariant());
+    const int hidden =
+        QCoreApplication::instance()->property("mo2r.collectionQuietHidden").toInt();
+    QCoreApplication::instance()->setProperty("mo2r.collectionQuietHidden", QVariant());
     log::info("collection {}: {} notices weren't shown while it ran", m_link.slug,
               hidden);
     // MO2 Revamped: Tester mode: how the collection's install ended
@@ -743,7 +718,7 @@ void CollectionSession::setStage(Stage s)
               .arg(s == Stage::Error ? ": " + m_error : QString()));
     }
     if (s == Stage::Done) {
-      MessageDialog::showStatus(
+      m_host.status(
           tr("The collection \"%1\" is finished: %2 installed, %3 failed, %4 "
              "skipped.")
               .arg(displayName())
@@ -751,7 +726,7 @@ void CollectionSession::setStage(Stage s)
               .arg(failed)
               .arg(skipped));
     } else if (s == Stage::Paused) {
-      MessageDialog::showStatus(tr("The collection \"%1\" is paused: %2 of %3 mods "
+      m_host.status(tr("The collection \"%1\" is paused: %2 of %3 mods "
                                    "are done.")
                                     .arg(displayName())
                                     .arg(installed)
@@ -766,7 +741,7 @@ void CollectionSession::setStage(Stage s)
   // each installed mod's refresh would rebuild every mod's files into the
   // virtual structure again: while it runs, that happens once, when it pauses,
   // finishes or before a program starts (see finalize() for the end)
-  m_core.setDirectoryRefreshDeferred(s == Stage::Running && !m_finalizing);
+  m_host.setDirectoryRefreshDeferred(s == Stage::Running && !m_finalizing);
   emit changed();
 }
 
@@ -804,10 +779,10 @@ void CollectionSession::load()
 
   // requests wait for the Nexus sign-in; without one they wait for good
   QPointer<CollectionSession> self(this);
-  QTimer::singleShot(15000, this, [self] {
+  QTimer::singleShot(static_cast<int>(scaled(15000)), this, [self] {
     if (self && self->m_stage == Stage::Loading &&
         (self->m_metaRequest >= 0 || self->m_filesRequest >= 0) &&
-        !NexusInterface::instance().getAPIUserAccount().isValid()) {
+        !self->m_host.accountKnown()) {
       self->setLoading(tr("Waiting for the Nexus sign-in. If Mod Organizer isn't "
                           "signed in, sign in under Settings > Nexus."));
     }
@@ -816,7 +791,7 @@ void CollectionSession::load()
 
 bool CollectionSession::gameMatches(const QString& domain) const
 {
-  const IPluginGame* game = m_core.managedGame();
+  const IPluginGame* game = m_host.managedGame();
   if (game == nullptr) {
     return false;
   }
@@ -827,7 +802,7 @@ bool CollectionSession::gameMatches(const QString& domain) const
     return true;
   }
   for (const QString& name : game->validShortNames()) {
-    if (const IPluginGame* other = m_core.getGame(name)) {
+    if (const IPluginGame* other = m_host.game(name)) {
       if (sameName(domain, other->gameNexusName()) ||
           sameName(domain, other->gameShortName())) {
         return true;
@@ -839,13 +814,13 @@ bool CollectionSession::gameMatches(const QString& domain) const
 
 bool CollectionSession::checkGame(const QString& domain)
 {
-  const IPluginGame* game = m_core.managedGame();
+  const IPluginGame* game = m_host.managedGame();
   if (game == nullptr || domain.isEmpty() || gameMatches(domain)) {
     return true;
   }
 
   QString linkGame = domain;
-  for (IPluginGame* g : m_core.pluginContainer().plugins<IPluginGame>()) {
+  for (IPluginGame* g : m_host.allGames()) {
     if (g != nullptr && sameName(domain, g->gameNexusName())) {
       linkGame = g->displayGameName();
       break;
@@ -863,8 +838,7 @@ void CollectionSession::requestMetadata()
   setLoading(tr("Asking Nexus about the collection…"));
   QJsonObject vars;
   vars.insert("slug", m_link.slug);
-  m_metaRequest = NexusInterface::instance().requestGraphQL(
-      QString::fromUtf8(MetaQuery), vars, QVariant(), QStringLiteral("collections"));
+  m_metaRequest = m_host.requestGraphQL(QString::fromUtf8(MetaQuery), vars);
   if (m_metaRequest < 0) {
     fail(tr("Nexus can't be reached right now: the request limit was reached. "
             "Try again later."));
@@ -877,8 +851,7 @@ void CollectionSession::requestFiles()
   QJsonObject vars;
   vars.insert("slug", m_link.slug);
   vars.insert("revision", m_revision);
-  m_filesRequest = NexusInterface::instance().requestGraphQL(
-      QString::fromUtf8(FilesQuery), vars, QVariant(), QStringLiteral("collections"));
+  m_filesRequest = m_host.requestGraphQL(QString::fromUtf8(FilesQuery), vars);
   if (m_filesRequest < 0) {
     fail(tr("Nexus can't be reached right now: the request limit was reached. "
             "Try again later."));
@@ -894,7 +867,7 @@ void CollectionSession::onApiFailed(QString, int, int, QVariant, int id, int cod
   m_metaRequest = m_filesRequest = m_linkRequest = -1;
 
   if (code == 401 || code == 403 ||
-      !NexusInterface::instance().getAPIUserAccount().isValid()) {
+      !m_host.accountKnown()) {
     fail(tr("Nexus refused the request (%1). Sign in to Nexus in Settings, then open "
             "the collection again.")
              .arg(error));
@@ -1013,7 +986,7 @@ void CollectionSession::findOrFetchArchive()
 {
   const QString base =
       QStringLiteral("%1-%2").arg(m_link.slug).arg(m_revision);
-  QDir dir(QDir(m_core.downloadManager()->getOutputDirectory()).filePath("collections"));
+  QDir dir(QDir(m_host.downloadOutputDirectory()).filePath("collections"));
 
   // an archive fetched before
   if (dir.exists()) {
@@ -1033,8 +1006,7 @@ void CollectionSession::findOrFetchArchive()
   }
 
   setLoading(tr("Asking Nexus for the collection's archive…"));
-  m_linkRequest = NexusInterface::instance().requestApiPath(
-      m_downloadLink, QVariant(), QStringLiteral("collections"));
+  m_linkRequest = m_host.requestApiPath(m_downloadLink);
   if (m_linkRequest < 0) {
     fail(tr("Nexus can't be reached right now: the request limit was reached. "
             "Try again later."));
@@ -1054,7 +1026,7 @@ void CollectionSession::downloadArchive(const QString& link)
     ext = QStringLiteral("7z");
   }
 
-  QDir dir(QDir(m_core.downloadManager()->getOutputDirectory()).filePath("collections"));
+  QDir dir(QDir(m_host.downloadOutputDirectory()).filePath("collections"));
   if (!dir.mkpath(".")) {
     fail(tr("The folder %1 couldn't be created.").arg(QDir::toNativeSeparators(dir.path())));
     return;
@@ -1068,12 +1040,11 @@ void CollectionSession::downloadArchive(const QString& link)
   }
 
   setLoading(tr("Downloading the collection…"));
-  auto* am = NexusInterface::instance().getAccessManager();
   QNetworkRequest request(url);
-  request.setHeader(QNetworkRequest::UserAgentHeader, am->userAgent("collections"));
+  request.setHeader(QNetworkRequest::UserAgentHeader, m_host.userAgent());
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                        QNetworkRequest::NoLessSafeRedirectPolicy);
-  m_archiveReply = am->get(request);
+  m_archiveReply = m_host.get(request);
 
   connect(m_archiveReply, &QNetworkReply::readyRead, this, [this] {
     if (!m_archiveReply) {
@@ -1081,10 +1052,12 @@ void CollectionSession::downloadArchive(const QString& link)
     }
     const QByteArray data = m_archiveReply->readAll();
     if (m_archiveFile.write(data) != data.size()) {
+      // cov-exclude-begin: a write that fails needs a full disk or a failing drive
       m_archiveProblem = tr("%1 couldn't be written.")
                              .arg(QDir::toNativeSeparators(m_archivePath));
       m_archiveReply->abort();
-    } else if (m_archiveFile.size() > MaxArchiveSize) {
+      // cov-exclude-end
+    } else if (m_archiveFile.size() > scaled(MaxArchiveSize)) {
       m_archiveProblem = tr("The collection's archive is too large.");
       m_archiveReply->abort();
     }
@@ -1111,8 +1084,10 @@ void CollectionSession::archiveDownloaded()
 
   const QByteArray rest = reply->readAll();
   if (m_archiveProblem.isEmpty() && m_archiveFile.write(rest) != rest.size()) {
+    // cov-exclude-begin: a write that fails needs a full disk or a failing drive
     m_archiveProblem =
         tr("%1 couldn't be written.").arg(QDir::toNativeSeparators(m_archivePath));
+    // cov-exclude-end
   }
   const qint64 written = m_archiveFile.size();
   m_archiveFile.close();
@@ -1161,8 +1136,10 @@ void CollectionSession::readManifest()
   runOnWorker(m_waiting, [&problem, &manifestData, archivePath] {
     std::unique_ptr<Archive> archive = CreateArchive();
     if (!archive->isValid()) {
+      // cov-exclude-begin: the archive library is next to the program, or nothing runs
       problem = tr("the archive library couldn't be loaded");
       return;
+      // cov-exclude-end
     }
     if (!archive->open(archivePath.toStdWString(), {})) {
       problem = tr("the archive couldn't be opened");
@@ -1179,23 +1156,23 @@ void CollectionSession::readManifest()
     QTemporaryDir temp;
     if (manifestFile == nullptr) {
       problem = tr("it has no collection.json");
-    } else if (manifestFile->getSize() > uint64_t(MaxManifestSize)) {
+    } else if (manifestFile->getSize() > uint64_t(scaled(MaxManifestSize))) {
       // MO2 Revamped: before it is written out, not after
       problem = tr("collection.json is too large");
     } else if (!temp.isValid()) {
-      problem = tr("no temporary folder");
-    } else {
+      problem = tr("no temporary folder");  // cov-exclude: the system's temporary folder can't be taken away from a test
+    } else {  // cov-exclude: the jump past the branch above, which can't be made
       manifestFile->addOutputFilePath(L"collection.json");
       if (!archive->extract(QDir::toNativeSeparators(temp.path()).toStdWString(), {}, {},
                             {})) {
-        problem = tr("collection.json couldn't be extracted");
-      } else {
+        problem = tr("collection.json couldn't be extracted");  // cov-exclude: the archive library returns true for every damaged archive a test can make; it fails on a read error of the drive
+      } else {  // cov-exclude: the jump past the branch above, which can't be made
         QFile f(QDir(temp.path()).filePath("collection.json"));
         if (!f.open(QIODevice::ReadOnly)) {
-          problem = tr("collection.json couldn't be read");
-        } else if (f.size() > MaxManifestSize) {
-          problem = tr("collection.json is too large");
-        } else {
+          problem = tr("collection.json couldn't be read");  // cov-exclude: the file was just extracted into the temporary folder
+        } else if (f.size() > scaled(MaxManifestSize)) {
+          problem = tr("collection.json is too large");  // cov-exclude: the size was checked before it was extracted
+        } else {  // cov-exclude: the jump past the branches above, which can't be made
           manifestData = f.readAll();
         }
       }
@@ -1417,7 +1394,7 @@ void CollectionSession::loadState()
 {
   const QString path = statePath(m_link.slug, m_revision);
   if (path.isEmpty()) {
-    return;
+    return;  // cov-exclude: load() has checked the slug, and the revision is known by now
   }
   QFile f(path);
   if (!f.open(QIODevice::ReadOnly)) {
@@ -1485,7 +1462,7 @@ void CollectionSession::writeState() const
 
   const QString path = statePath(m_link.slug, m_revision);
   if (path.isEmpty()) {
-    return;
+    return;  // cov-exclude: load() has checked the slug, and the revision is known by now
   }
   QDir().mkpath(QFileInfo(path).absolutePath());
   QSaveFile f(path);
@@ -1568,30 +1545,27 @@ void CollectionSession::setStatus(int row, Status s, const QString& reason)
 void CollectionSession::onDownloadUpdate(int index)
 {
   // a running download's progress: only its row; anything else is a scan
-  DownloadManager* dm = m_core.downloadManager();
-  if (index < 0 || index >= dm->numTotalDownloads()) {
+  if (index < 0 || index >= m_host.downloadCount()) {
     scheduleScan();
     return;
   }
-  const auto state = dm->getState(index);
-  const ModRepositoryFileInfo* info = dm->getFileInfo(index);
-  if (info == nullptr || (state != DownloadManager::STATE_STARTED &&
-                          state != DownloadManager::STATE_DOWNLOADING)) {
+  const auto d = m_host.download(index);
+  if (!d.known || (d.state != DownloadManager::STATE_STARTED &&
+                   d.state != DownloadManager::STATE_DOWNLOADING)) {
     scheduleScan();
     return;
   }
-  const auto row = m_rowByFileId.constFind(info->fileID);
+  const auto row = m_rowByFileId.constFind(d.fileId);
   if (row == m_rowByFileId.constEnd()) {
     return;  // not one of the collection's
   }
   Entry& e = m_entries[row.value()];
-  if (e.status != Status::Downloading || modOf(e).modId != info->modID) {
+  if (e.status != Status::Downloading || modOf(e).modId != d.modId) {
     scheduleScan();
     return;
   }
-  const int progress = dm->getProgress(index).first;
-  if (e.progress != progress) {
-    e.progress = progress;
+  if (e.progress != d.progress) {
+    e.progress = d.progress;
     emit entryChanged(row.value());
   }
 }
@@ -1620,29 +1594,29 @@ void CollectionSession::scanDownloads()
     m_scanning = false;
   });
 
-  DownloadManager* dm = m_core.downloadManager();
-  const int total     = dm->numTotalDownloads();
-  bool arrived        = false;
-  bool changedAny     = false;
+  const int total = m_host.downloadCount();
+  bool arrived    = false;
+  bool changedAny = false;
 
-  // the downloads by file id and by name and size, and the links being
-  // fetched: once per scan, so a scan is linear in files and downloads
+  // the downloads as they are now, by file id and by name and size, and the
+  // links being fetched: once per scan, so a scan is linear in files and downloads
+  std::vector<ICollectionHost::DownloadInfo> downloads;
+  downloads.reserve(total);
   QHash<int, std::vector<int>> byFileId;
   QHash<QString, std::vector<int>> byNameSize;
   byFileId.reserve(total);
   for (int i = 0; i < total; ++i) {
-    if (const ModRepositoryFileInfo* info = dm->getFileInfo(i)) {
-      byFileId[info->fileID].push_back(i);
+    downloads.push_back(m_host.download(i));
+    const auto& d = downloads.back();
+    if (d.known) {
+      byFileId[d.fileId].push_back(i);
     }
-    byNameSize[QStringLiteral("%1|%2")
-                   .arg(dm->getFileName(i).toCaseFolded())
-                   .arg(dm->getFileSize(i))]
+    byNameSize[QStringLiteral("%1|%2").arg(d.fileName.toCaseFolded()).arg(d.size)]
         .push_back(i);
   }
   QSet<quint64> pendingFiles;
-  for (int i = 0; i < dm->numPendingDownloads(); ++i) {
-    const auto p = dm->getPendingDownload(i);
-    pendingFiles.insert((quint64(quint32(std::get<1>(p))) << 32) | quint32(std::get<2>(p)));
+  for (const auto& [modId, fileId] : m_host.pendingDownloads()) {
+    pendingFiles.insert((quint64(quint32(modId)) << 32) | quint32(fileId));
   }
 
   for (int row = 0; row < static_cast<int>(m_entries.size()); ++row) {
@@ -1677,22 +1651,21 @@ void CollectionSession::scanDownloads()
       if (complete >= 0) {
         break;
       }
-      const ModRepositoryFileInfo* info = dm->getFileInfo(i);
-      const bool byId = info != nullptr && mod.fileId > 0 && info->fileID == mod.fileId &&
-                        (mod.modId <= 0 || info->modID == mod.modId);
+      const auto& d   = downloads[i];
+      const bool byId = d.known && mod.fileId > 0 && d.fileId == mod.fileId &&
+                        (mod.modId <= 0 || d.modId == mod.modId);
       const bool byName = !byId && !e.fileName.isEmpty() && e.size > 0 &&
-                          dm->getFileName(i).compare(e.fileName, Qt::CaseInsensitive) ==
-                              0 &&
-                          dm->getFileSize(i) == e.size;
+                          d.fileName.compare(e.fileName, Qt::CaseInsensitive) == 0 &&
+                          d.size == e.size;
       if (!byId && !byName) {
         continue;
       }
-      const auto state = dm->getState(i);
+      const auto state = d.state;
       if (isDownloadComplete(state)) {
         complete = i;
       } else if (byId && (state == DownloadManager::STATE_ERROR ||
                           (state == DownloadManager::STATE_PAUSED &&
-                           !dm->getLastError(i).isEmpty()))) {
+                           !d.lastError.isEmpty()))) {
         // stopped by a failure (the download manager pauses one that is out
         // of its own retries), not by the user
         stalled = i;
@@ -1709,12 +1682,12 @@ void CollectionSession::scanDownloads()
       e.errorSeen.invalidate();
     }
     if (complete >= 0) {
-      e.archive = dm->getFilePath(complete);
+      e.archive = downloads[complete].path;
       setStatus(row, Status::Downloaded);
     } else if (running >= 0 || pending) {
       e.awaitingClick = false;
       e.retryAt.invalidate();
-      const int progress = running >= 0 ? dm->getProgress(running).first : -1;
+      const int progress = running >= 0 ? downloads[running].progress : -1;
       const bool queued  = e.queuedByUs;
       setStatus(row, Status::Downloading);
       e.queuedByUs = queued;
@@ -1726,7 +1699,7 @@ void CollectionSession::scanDownloads()
                                 e.status == Status::WaitingForClick)) {
       handleStalled(row, stalled);
     } else if (e.status == Status::Downloading) {
-      if (e.queuedByUs && e.queuedAt.isValid() && e.queuedAt.elapsed() < QueueTimeoutMs) {
+      if (e.queuedByUs && e.queuedAt.isValid() && e.queuedAt.elapsed() < scaled(QueueTimeoutMs)) {
         // queued, not in the list yet
       } else if (e.queuedByUs) {
         setStatus(row, Status::Failed, tr("The download didn't start."));
@@ -1815,11 +1788,10 @@ void CollectionSession::pumpDownloads()
     e.queuedByUs = true;
     e.queuedAt.start();
     ++active;
-    m_core.downloadManager()->addNXMDownload(QStringLiteral("nxm://%1/mods/%2/files/%3")
-                                                 .arg(domainOf(e))
-                                                 .arg(mod.modId)
-                                                 .arg(mod.fileId),
-                                             false);
+    m_host.queueNxmDownload(QStringLiteral("nxm://%1/mods/%2/files/%3")
+                                .arg(domainOf(e))
+                                .arg(mod.modId)
+                                .arg(mod.fileId));
   }
 }
 
@@ -1829,9 +1801,9 @@ void CollectionSession::handleStalled(int row, int download)
   if (m_stage != Stage::Running) {
     return;
   }
-  Entry& e            = m_entries[row];
-  DownloadManager* dm = m_core.downloadManager();
-  const QString why   = dm->getLastError(download);
+  Entry& e          = m_entries[row];
+  const auto info   = m_host.download(download);
+  const QString why = info.lastError;
 
   // a free account's file waits for the user's new click: the stopped
   // download stays as it is until that click resumes it
@@ -1841,18 +1813,18 @@ void CollectionSession::handleStalled(int row, int download)
 
   // a download in the error state is still in the download manager's own
   // retries (2, 10 and 30 seconds): they come first
-  if (dm->getState(download) == DownloadManager::STATE_ERROR) {
+  if (info.state == DownloadManager::STATE_ERROR) {
     if (!e.errorSeen.isValid()) {
       e.errorSeen.start();
     }
-    if (e.errorSeen.elapsed() < 50000) {
+    if (e.errorSeen.elapsed() < scaled(50000)) {
       return;
     }
   }
 
   // one retry at a time per file; a retry just sent gets a moment to fetch
   // its new link before the stop counts again
-  if (e.retryPending || (e.retryAt.isValid() && e.retryAt.elapsed() < 15000)) {
+  if (e.retryPending || (e.retryAt.isValid() && e.retryAt.elapsed() < scaled(15000))) {
     return;
   }
   if (e.retries >= MaxRetries) {
@@ -1876,7 +1848,7 @@ void CollectionSession::handleStalled(int row, int download)
                 .arg(MaxRetries));
   QPointer<CollectionSession> self(this);
   const int fileId = modOf(e).fileId;
-  QTimer::singleShot(delay * 1000, this, [self, row, fileId] {
+  QTimer::singleShot(static_cast<int>(scaled(delay * 1000)), this, [self, row, fileId] {
     if (self) {
       self->retryDownload(row, fileId);
     }
@@ -1887,23 +1859,19 @@ int CollectionSession::stalledDownload(const Entry& e) const
 {
   // the file's download, when it is stopped by a failure and nothing is
   // already fetching a link for it
-  DownloadManager* dm = m_core.downloadManager();
-  const auto& mod     = modOf(e);
-  for (int i = 0; i < dm->numPendingDownloads(); ++i) {
-    const auto p = dm->getPendingDownload(i);
-    if (std::get<1>(p) == mod.modId && std::get<2>(p) == mod.fileId) {
+  const auto& mod = modOf(e);
+  for (const auto& [modId, fileId] : m_host.pendingDownloads()) {
+    if (modId == mod.modId && fileId == mod.fileId) {
       return -1;
     }
   }
-  for (int i = 0; i < dm->numTotalDownloads(); ++i) {
-    const ModRepositoryFileInfo* info = dm->getFileInfo(i);
-    if (info == nullptr || info->fileID != mod.fileId ||
-        (mod.modId > 0 && info->modID != mod.modId)) {
+  for (int i = 0; i < m_host.downloadCount(); ++i) {
+    const auto d = m_host.download(i);
+    if (!d.known || d.fileId != mod.fileId || (mod.modId > 0 && d.modId != mod.modId)) {
       continue;
     }
-    const auto state = dm->getState(i);
-    if (state == DownloadManager::STATE_ERROR ||
-        (state == DownloadManager::STATE_PAUSED && !dm->getLastError(i).isEmpty())) {
+    if (d.state == DownloadManager::STATE_ERROR ||
+        (d.state == DownloadManager::STATE_PAUSED && !d.lastError.isEmpty())) {
       return i;
     }
   }
@@ -1913,12 +1881,12 @@ int CollectionSession::stalledDownload(const Entry& e) const
 void CollectionSession::retryDownload(int row, int fileId)
 {
   if (row < 0 || row >= static_cast<int>(m_entries.size())) {
-    return;
+    return;  // cov-exclude: the entries are made once, and the timer is for one of them
   }
   Entry& e        = m_entries[row];
   const auto& mod = modOf(e);
   if (mod.fileId != fileId) {
-    return;
+    return;  // cov-exclude: the entries are made once, and the timer is for one of them
   }
   e.retryPending = false;
   if (m_stage != Stage::Running) {
@@ -1941,11 +1909,10 @@ void CollectionSession::retryDownload(int row, int fileId)
     // a fresh link from Nexus; the download manager resumes the stopped file
     // with it (one request for the file, within the API limits)
     log::debug("collection {}: retrying the download of file {}", m_link.slug, fileId);
-    m_core.downloadManager()->addNXMDownload(QStringLiteral("nxm://%1/mods/%2/files/%3")
-                                                 .arg(domainOf(e))
-                                                 .arg(mod.modId)
-                                                 .arg(mod.fileId),
-                                             false);
+    m_host.queueNxmDownload(QStringLiteral("nxm://%1/mods/%2/files/%3")
+                                .arg(domainOf(e))
+                                .arg(mod.modId)
+                                .arg(mod.fileId));
   } else {
     // a free account's link comes only from a click on the page
     e.awaitingClick = true;
@@ -2003,7 +1970,7 @@ void CollectionSession::openPage(int row)
     if (mod.modId <= 0 || mod.fileId <= 0) {
       return;
     }
-    shell::Open(QUrl(nexusPage(e)));
+    m_host.openUrl(QUrl(nexusPage(e)));
     // a free account's click on the page brings the file; Premium queues it
     if (e.status == Status::Pending && !e.byHand && !downloadsAutomatically()) {
       setStatus(row, Status::WaitingForClick);
@@ -2013,7 +1980,7 @@ void CollectionSession::openPage(int row)
   } else if (!mod.url.isEmpty()) {
     const QUrl url(mod.url);
     if (url.scheme() == "https" || url.scheme() == "http") {
-      shell::Open(url);
+      m_host.openUrl(url);
     }
   }
 }
@@ -2089,27 +2056,27 @@ void CollectionSession::pause()
 
 bool CollectionSession::prepareProfile()
 {
-  const Profile* current = m_core.currentProfile();
+  const QString current = m_host.currentProfileName();
 
   if (m_target == Target::CurrentProfile) {
     if (!m_profileMade) {
-      m_profileName = current != nullptr ? current->name() : QString();
+      m_profileName = current;
       m_profileMade = true;
     }
   } else if (!m_profileMade) {
     QString name = m_profileName.trimmed();
     if (!fixDirectoryName(name) || name.isEmpty()) {
-      QMessageBox::warning(qApp->activeWindow(), tr("Profile"),
-                           tr("\"%1\" can't be used as a profile name.").arg(m_profileName));
+      m_host.warn(tr("Profile"),
+                  tr("\"%1\" can't be used as a profile name.").arg(m_profileName));
       return false;
     }
 
-    QDir profiles(m_core.settings().paths().profiles());
+    QDir profiles(store().profilesPath());
     if (profiles.exists(name)) {
-      if (QMessageBox::question(qApp->activeWindow(), tr("Profile"),
-                                tr("A profile named \"%1\" already exists. Install the "
-                                   "collection into it?")
-                                    .arg(name)) != QMessageBox::Yes) {
+      if (!m_host.confirm(tr("Profile"),
+                          tr("A profile named \"%1\" already exists. Install the "
+                             "collection into it?")
+                              .arg(name))) {
         return false;
       }
       // the folder's own name, as Windows ignores case
@@ -2120,37 +2087,30 @@ bool CollectionSession::prepareProfile()
         }
       }
     } else {
-      try {
-        Profile profile(name, m_core.managedGame(), m_core.gameFeatures(), false);
-        m_profileCreatedHere = true;
-        m_core.profileCreated(&profile);
-      } catch (const std::exception& e) {
-        QMessageBox::warning(qApp->activeWindow(), tr("Profile"),
-                             tr("The profile couldn't be created: %1")
-                                 .arg(QString::fromUtf8(e.what())));
+      QString problem;
+      if (!m_host.createProfile(name, &problem)) {
+        m_host.warn(tr("Profile"), tr("The profile couldn't be created: %1").arg(problem));
         return false;
       }
+      m_profileCreatedHere = true;
     }
     m_profileName = name;
     m_profileMade = true;
     saveState();
   }
 
-  current = m_core.currentProfile();
-  if (current == nullptr ||
-      current->name().compare(m_profileName, Qt::CaseInsensitive) != 0) {
+  if (m_host.currentProfileName().isEmpty() ||
+      m_host.currentProfileName().compare(m_profileName, Qt::CaseInsensitive) != 0) {
     // a profile made for this collection is switched to; any other only when asked
-    if (m_started && QMessageBox::question(
-                         qApp->activeWindow(), tr("Profile"),
-                         tr("This collection is being installed into the profile "
-                            "\"%1\". Switch to it?")
-                             .arg(m_profileName)) != QMessageBox::Yes) {
+    if (m_started && !m_host.confirm(tr("Profile"),
+                                     tr("This collection is being installed into the "
+                                        "profile \"%1\". Switch to it?")
+                                         .arg(m_profileName))) {
       return false;
     }
     if (!m_switchProfile || !m_switchProfile(m_profileName)) {
-      QMessageBox::warning(qApp->activeWindow(), tr("Profile"),
-                           tr("The profile \"%1\" couldn't be selected.")
-                               .arg(m_profileName));
+      m_host.warn(tr("Profile"),
+                  tr("The profile \"%1\" couldn't be selected.").arg(m_profileName));
       return false;
     }
   }
@@ -2161,7 +2121,7 @@ QString CollectionSession::folderFingerprint(const QString& modName) const
 {
   // what tells this folder from another one put under the same name later:
   // when it was made, and what its meta.ini says it is
-  const QDir mods(m_core.settings().paths().mods());
+  const QDir mods(store().modsPath());
   const QFileInfo fi(mods.filePath(modName));
   if (!fi.isDir()) {
     return {};
@@ -2191,7 +2151,7 @@ QStringList CollectionSession::approvedFor(const QString& modName) const
 
 bool CollectionSession::askAboutExisting()
 {
-  const QDir mods(m_core.settings().paths().mods());
+  const QDir mods(store().modsPath());
   std::vector<int> rows;
   QStringList names;
   for (int row = 0; row < static_cast<int>(m_entries.size()); ++row) {
@@ -2212,41 +2172,18 @@ bool CollectionSession::askAboutExisting()
     return true;
   }
 
-  FluentContentDialog dlg(
-      qApp->activeWindow(), QStringLiteral("CollectionExistingDialog"),
-      tr("Mods already installed"),
-      tr("%n mod(s) of this collection are already installed under the same name. "
-         "What should happen to them?",
-         "", static_cast<int>(rows.size())));
-  auto* list = new QListWidget(&dlg);
-  list->addItems(names);
-  list->setSelectionMode(QAbstractItemView::NoSelection);
-  list->setMaximumHeight(180);
-  dlg.body()->addWidget(list);
-  auto* replace = dlg.addButton(tr("Replace them"), true);
-  auto* keep    = dlg.addButton(tr("Keep the installed ones"));
-  auto* cancel  = dlg.addButton(tr("Cancel"));
-  QPushButton* clicked = nullptr;
-  for (auto* b : {replace, keep, cancel}) {
-    connect(b, &QPushButton::clicked, &dlg, [&dlg, &clicked, b] {
-      clicked = b;
-      dlg.accept();
-    });
-  }
-  dlg.askFirst(cancel);
-  dlg.exec();
-
-  if (clicked == replace) {
+  const auto choice = m_host.askExisting(names, static_cast<int>(rows.size()));
+  if (choice == ICollectionHost::ExistingChoice::Replace) {
     // these folders exactly, as they are now
     for (int row : rows) {
       const QString& name = m_entries[row].modName;
       m_approved.insert(name.toLower(), folderFingerprint(name));
     }
-  } else if (clicked == keep) {
+  } else if (choice == ICollectionHost::ExistingChoice::Keep) {
     for (int row : rows) {
       m_entries[row].keptExisting = true;
       setStatus(row, Status::Installed, tr("Kept the installed mod"));
-      m_core.modList()->setActive(m_entries[row].modName, true);
+      m_host.setModActive(m_entries[row].modName, true);
     }
   } else {
     return false;
@@ -2259,38 +2196,24 @@ void CollectionSession::startInNewInstance()
 {
   const QString problem = instanceNameProblem(m_instanceName);
   if (!problem.isEmpty()) {
-    QMessageBox::warning(qApp->activeWindow(), tr("New instance"), problem);
+    m_host.warn(tr("New instance"), problem);
     return;
   }
   const QString name = m_instanceName.trimmed();
 
-  // the same game, folder and edition as this instance
-  const IPluginGame* managed = m_core.managedGame();
-  IPluginGame* game = managed != nullptr ? m_core.getGame(managed->gameShortName()) : nullptr;
-  if (game == nullptr) {
-    QMessageBox::warning(qApp->activeWindow(), tr("New instance"),
-                         tr("The instance couldn't be created: no game plugin."));
-    return;
-  }
-  const Settings& settings = m_core.settings();
-  CreateInstanceDialog::ProfileSettings profiles;
-  profiles.localInis           = settings.profileLocalInis();
-  profiles.localSaves          = settings.profileLocalSaves();
-  profiles.archiveInvalidation = settings.profileArchiveInvalidation();
-  profiles.eldenRingSaveMode   = settings.eldenRingDefaultSaveMode();
-
-  const auto ci = CreateInstanceDialog::globalCreationInfo(
-      name, game, QDir::toNativeSeparators(game->gameDirectory().absolutePath()),
-      settings.game().edition().value_or(QString()), profiles);
-
+  ICollectionHost::NewInstance ci;
   QStringList lines;
-  if (!CreateInstanceDialog::createInstance(ci, [&lines](QString line) {
-        lines.append(line);
-      })) {
-    QMessageBox::warning(qApp->activeWindow(), tr("New instance"),
-                         tr("The instance couldn't be created.") + "\n\n" +
-                             lines.join('\n'));
+  switch (m_host.createInstance(name, ci, lines)) {
+  case ICollectionHost::InstanceResult::NoGame:
+    m_host.warn(tr("New instance"),
+                tr("The instance couldn't be created: no game plugin."));
     return;
+  case ICollectionHost::InstanceResult::Failed:
+    m_host.warn(tr("New instance"),
+                tr("The instance couldn't be created.") + "\n\n" + lines.join('\n'));
+    return;
+  case ICollectionHost::InstanceResult::Created:
+    break;
   }
   log::info("collection {}: instance '{}' created", m_link.slug, name);
 
@@ -2298,7 +2221,7 @@ void CollectionSession::startInNewInstance()
   // in the middle of the collection: its theme, its categories (the Nexus
   // ones, imported once) and the first-steps offer
   {
-    const QDir from = QFileInfo(settings.filename()).absoluteDir();
+    const QDir from = m_host.instanceDir();
     const QDir to(ci.dataPath);
     bool categories = true;
     for (const QString& f : {QStringLiteral("categories.dat"),
@@ -2310,8 +2233,8 @@ void CollectionSession::startInNewInstance()
       }
     }
     QSettings ini(ci.iniPath, QSettings::IniFormat);
-    if (settings.interface().themeChoicePromptCompleted()) {
-      if (const auto style = settings.interface().styleName()) {
+    if (m_host.themeChoiceCompleted()) {
+      if (const auto style = m_host.styleName()) {
         ini.setValue("Settings/style", *style);
       }
       ini.setValue("Settings/revamped_theme_choice_prompt_completed", true);
@@ -2322,7 +2245,7 @@ void CollectionSession::startInNewInstance()
       // top-level keys, which QSettings keeps in [General] (a "General/" group
       // would be its own [%General])
       ini.setValue("first_start", false);
-      ini.setValue("version", m_core.getVersion().asQVersionNumber().toString());
+      ini.setValue("version", m_host.version());
     }
     ini.setValue("Settings/revamped_first_steps_offered", true);
     ini.sync();
@@ -2406,22 +2329,18 @@ void CollectionSession::startInNewInstance()
               : tr("The instance \"%1\" was created. Mod Organizer now restarts in it; "
                    "open the collection there again.")
                     .arg(name);
-  if (QMessageBox::information(qApp->activeWindow(), tr("New instance"), text,
-                               QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {
-    QMessageBox::information(qApp->activeWindow(), tr("New instance"),
-                             tr("The collection goes on when you open the instance "
-                                "\"%1\" from Manage instances.")
-                                 .arg(name));
+  if (!m_host.confirmRestart(tr("New instance"), text)) {
+    m_host.inform(tr("New instance"),
+                  tr("The collection goes on when you open the instance "
+                     "\"%1\" from Manage instances.")
+                      .arg(name));
     return;
   }
-  if (ExitModOrganizer(Exit::Restart)) {
-    // only once closing is certain, as the instance manager does
-    InstanceManager::singleton().setCurrentInstance(Instance(ci.dataPath, false));
-  } else {
-    QMessageBox::information(qApp->activeWindow(), tr("New instance"),
-                             tr("Mod Organizer can't close right now. The collection "
-                                "goes on when you open the instance \"%1\".")
-                                 .arg(name));
+  if (!m_host.restartInto(ci)) {
+    m_host.inform(tr("New instance"),
+                  tr("Mod Organizer can't close right now. The collection "
+                     "goes on when you open the instance \"%1\".")
+                      .arg(name));
   }
 }
 
@@ -2446,11 +2365,10 @@ bool CollectionSession::confirmSpace()
 
   // per drive: the downloads and the mods may be on different ones; a new
   // instance goes where the instances are
-  const QString downloads = m_core.settings().paths().downloads();
+  const QString downloads = store().downloadsPath();
   const QString mods =
-      m_target == Target::NewInstance && !m_profileMade
-          ? InstanceManager::singleton().globalInstancesRootPath()
-          : m_core.settings().paths().mods();
+      m_target == Target::NewInstance && !m_profileMade ? m_host.globalInstancesRootPath()
+                                                        : store().modsPath();
   struct Need
   {
     QString root;
@@ -2498,19 +2416,7 @@ bool CollectionSession::confirmSpace()
   }
 
   log::warn("collection {}: not enough space? {}", m_link.slug, shortOn.join("; "));
-  FluentContentDialog dialog(
-      qApp->activeWindow(), QStringLiteral("CollectionSpaceDialog"),
-      tr("Not enough free space"),
-      tr("This collection may not fit:\n%1\n\nThe sizes are estimates. If the space "
-         "runs out midway, downloads and installs fail and have to be retried. Free "
-         "some space, or change the downloads or mods folder in Settings > Paths.")
-          .arg(shortOn.join(QStringLiteral("\n"))));
-  auto* go     = dialog.addButton(tr("Start anyway"), true);
-  auto* cancel = dialog.addButton(tr("Cancel"));
-  QObject::connect(go, &QPushButton::clicked, &dialog, &QDialog::accept);
-  QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
-  dialog.askFirst(cancel);
-  return dialog.exec() == QDialog::Accepted;
+  return m_host.confirmLowSpace(shortOn);
 }
 
 namespace
@@ -2552,7 +2458,7 @@ QString shortList(const QStringList& names, int max = 8)
 QStringList CollectionSession::preflightIssues() const
 {
   QStringList issues;
-  const IPluginGame* game = m_core.managedGame();
+  const IPluginGame* game = m_host.managedGame();
   if (game == nullptr) {
     return issues;
   }
@@ -2588,7 +2494,7 @@ QStringList CollectionSession::preflightIssues() const
   }
 
   // the script extender, and the store the game comes from
-  const auto extender = m_core.gameFeatures().gameFeature<ScriptExtender>();
+  const auto extender = m_host.scriptExtender();
   if (extender != nullptr) {
     const QString edition = storeEdition(game->gameDirectory());
     if (!edition.isEmpty()) {
@@ -2625,7 +2531,7 @@ QStringList CollectionSession::preflightIssues() const
 
     if (mentioned && !shipped && !extender->isInstalled()) {
       bool inRoot = false;
-      const QDir mods(m_core.settings().paths().mods());
+      const QDir mods(store().modsPath());
       for (const QString& folder : mods.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         if (QFileInfo::exists(
                 mods.filePath(folder + QStringLiteral("/Root/") + extender->loaderName()))) {
@@ -2708,7 +2614,7 @@ QStringList CollectionSession::preflightIssues() const
 
   // a free account clicks every file
   constexpr int ManyClicks = 50;
-  if (!isPremium() && NexusInterface::instance().getAPIUserAccount().isValid() &&
+  if (!isPremium() && m_host.accountKnown() &&
       byClick >= ManyClicks) {
     issues.append(
         tr("Free Nexus account: each of the %n file(s) to download needs a click on "
@@ -2719,16 +2625,15 @@ QStringList CollectionSession::preflightIssues() const
 
   // a profile that already has mods: its order and plugins get mixed
   if (m_target == Target::CurrentProfile && !m_profileMade) {
-    if (Profile* current = m_core.currentProfile()) {
+    if (!m_host.currentProfileName().isEmpty()) {
       QSet<QString> ours;
       for (const auto& e : m_entries) {
         ours.insert(e.modName.toLower());
       }
       int active = 0;
-      for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
-        const auto info = ModInfo::getByIndex(i);
-        if (info && info->isRegular() && !info->isSeparator() &&
-            !ours.contains(info->name().toLower()) && current->modEnabled(i)) {
+      for (const auto& row : m_host.modRows()) {
+        if (row.regular && !row.separator && !ours.contains(row.name.toLower()) &&
+            row.enabled) {
           ++active;
         }
       }
@@ -2755,24 +2660,7 @@ bool CollectionSession::preflight()
     log::warn("collection {}: before the start: {}", m_link.slug, i);
   }
 
-  FluentContentDialog dialog(
-      qApp->activeWindow(), QStringLiteral("CollectionPreflightDialog"),
-      tr("Before installing"),
-      tr("A few things may get in the way of this collection here. You can start "
-         "anyway and fix them later."));
-  for (const QString& i : issues) {
-    auto* label = new QLabel(QStringLiteral("• ") + i, &dialog);
-    label->setWordWrap(true);
-    label->setTextFormat(Qt::PlainText);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    dialog.body()->addWidget(label);
-  }
-  auto* go     = dialog.addButton(tr("Start anyway"), true);
-  auto* cancel = dialog.addButton(tr("Cancel"));
-  QObject::connect(go, &QPushButton::clicked, &dialog, &QDialog::accept);
-  QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
-  dialog.askFirst(cancel);
-  return dialog.exec() == QDialog::Accepted;
+  return m_host.confirmIssues(issues);
 }
 
 void CollectionSession::start()
@@ -2780,10 +2668,10 @@ void CollectionSession::start()
   if (m_stage != Stage::Ready && m_stage != Stage::Paused && m_stage != Stage::Done) {
     return;
   }
-  if (m_core.installationManager()->isRunning()) {
-    QMessageBox::information(qApp->activeWindow(), tr("Collection"),
-                             tr("Another installation is in progress. Try again when "
-                                "it has finished."));
+  if (m_host.installRunning()) {
+    m_host.inform(tr("Collection"),
+                  tr("Another installation is in progress. Try again when "
+                     "it has finished."));
     return;
   }
 
@@ -2824,13 +2712,10 @@ void CollectionSession::start()
   QString separator = m_separatorName.trimmed();
   if (fixDirectoryName(separator) && !separator.isEmpty()) {
     const QString internal = separator + "_separator";
-    if (m_core.modList()->getMod(internal) == nullptr) {
-      GuessedValue<QString> name(internal, GUESS_USER);
-      if (m_core.createMod(name) != nullptr) {
-        m_core.refresh();
-        if (Profile* profile = m_core.currentProfile()) {
-          profile->writeModlistNow();
-        }
+    if (!m_host.modExists(internal)) {
+      if (m_host.createMod(internal, {}, true)) {
+        m_host.refresh();
+        m_host.writeModlistNow();
       }
     }
   }
@@ -2859,7 +2744,7 @@ void CollectionSession::pumpInstall()
   if (m_stage != Stage::Running || m_installing || m_finalizing) {
     return;
   }
-  if (m_core.installationManager()->isRunning()) {
+  if (m_host.installRunning()) {
     return;  // the watchdog comes back
   }
 
@@ -2887,7 +2772,7 @@ void CollectionSession::pumpInstall()
       QPointer<CollectionSession> self(this);
       QTimer::singleShot(0, this, [self, row] {
         if (!self) {
-          return;
+          return;  // cov-exclude: the timer's context is the session, so it doesn't fire after the session is gone
         }
         self->m_installRow     = row;
         self->m_installPercent = -1;
@@ -2927,14 +2812,13 @@ void CollectionSession::pumpInstall()
 
 bool CollectionSession::installEntry(int row)
 {
-  const Profile* current = m_core.currentProfile();
-  if (current == nullptr ||
-      current->name().compare(m_profileName, Qt::CaseInsensitive) != 0) {
+  const QString current = m_host.currentProfileName();
+  if (current.isEmpty() || current.compare(m_profileName, Qt::CaseInsensitive) != 0) {
     pause();
-    QMessageBox::information(qApp->activeWindow(), tr("Collection"),
-                             tr("Another profile was selected. The collection is paused; "
-                                "press Continue to resume it in \"%1\".")
-                                 .arg(m_profileName));
+    m_host.inform(tr("Collection"),
+                  tr("Another profile was selected. The collection is paused; "
+                     "press Continue to resume it in \"%1\".")
+                      .arg(m_profileName));
     return false;
   }
 
@@ -2962,36 +2846,34 @@ bool CollectionSession::installEntry(int row)
     }
   }
 
-  InstallationManager* im = m_core.installationManager();
-  const QString choices   = mod.choicesJson();
+  const QString choices = mod.choicesJson();
 
   // the approved folder and the preset are for this install only, whatever
   // way it ends. Read once, before the folder changes: only the folder this
   // install writes to
   const QStringList approvedBefore = approvedFor(e.modName);
-  im->setApprovedReplacements(approvedBefore);
-  qApp->setProperty(PresetResultProperty, QVariant());
-  qApp->setProperty(PresetProperty, choices.isEmpty() ? QVariant() : QVariant(choices));
+  QObject* app                     = QCoreApplication::instance();
+  app->setProperty(PresetResultProperty, QVariant());
+  app->setProperty(PresetProperty, choices.isEmpty() ? QVariant() : QVariant(choices));
   // installers that only ask for the mod's name take the collection's
-  qApp->setProperty("mo2r.collectionInstall", true);
-  const auto reset = qScopeGuard([im] {
-    im->setApprovedReplacements({});
-    qApp->setProperty("mo2r.collectionInstall", QVariant());
-    qApp->setProperty(PresetProperty, QVariant());
-    qApp->setProperty(PresetResultProperty, QVariant());
+  app->setProperty("mo2r.collectionInstall", true);
+  const auto reset = qScopeGuard([app] {
+    app->setProperty("mo2r.collectionInstall", QVariant());
+    app->setProperty(PresetProperty, QVariant());
+    app->setProperty(PresetResultProperty, QVariant());
   });
 
   log::debug("collection {}: installing '{}'", m_link.slug, e.modName);
   QPointer<CollectionSession> self(this);
-  ModInfo::Ptr installed;
+  QString installedName;
   QString error;
   QSet<QString> existingBefore;
   try {
     // which folders were there (read once, then kept as installs add to it),
     // and which the user said may be replaced
     if (!m_modFoldersRead) {
-      for (const QString& folder : QDir(m_core.settings().paths().mods())
-                                       .entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      for (const QString& folder :
+           QDir(store().modsPath()).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         m_modFolders.insert(folder.toLower());
       }
       m_modFoldersRead = true;
@@ -2999,7 +2881,7 @@ bool CollectionSession::installEntry(int row)
     existingBefore = m_modFolders;
     // installs resumed after the final step (files put back): deferred again
     if (m_stage == Stage::Running && !m_finalizing) {
-      m_core.setDirectoryRefreshDeferred(true);
+      m_host.setDirectoryRefreshDeferred(true);
     }
     // MO2 Revamped: the install runs events with no window of its own in
     // front (its progress is this window's); closing the window waits for it
@@ -3009,11 +2891,11 @@ bool CollectionSession::installEntry(int row)
         --self->m_waiting;
       }
     });
-    installed = m_core.installArchive(e.archive, -1, false, nullptr, e.modName);
+    installedName = m_host.installArchive(e.archive, e.modName, approvedBefore);
   } catch (const std::exception& ex) {
     error = QString::fromUtf8(ex.what());
   }
-  const QString preset = qApp->property(PresetResultProperty).toString();
+  const QString preset = app->property(PresetResultProperty).toString();
 
   if (!self) {
     return false;
@@ -3023,15 +2905,15 @@ bool CollectionSession::installEntry(int row)
     setStatus(row, Status::Failed, tr("Not installed: %1").arg(error));
     return false;
   }
-  if (installed == nullptr) {
+  if (installedName.isEmpty()) {
     setStatus(row, Status::Failed,
               tr("Not installed: the installation was cancelled or failed."));
     return false;
   }
 
-  e.modName      = installed->name();
+  e.modName      = installedName;
   e.presetResult = choices.isEmpty() ? QString() : (preset.isEmpty() ? "none" : preset);
-  m_core.modList()->setActive(e.modName, true);
+  m_host.setModActive(e.modName, true);
   // into a folder that was there: only one the user said may be replaced gets
   // the collection's patches and file list (a Merge keeps the user's files)
   const QString folder = e.modName.toLower();
@@ -3127,23 +3009,14 @@ bool CollectionSession::installBundle(int row)
   }
 
   // an installed mod set aside by Replace comes back if this fails
-  GuessedValue<QString> name(e.modName, GUESS_USER);
-  IModInterface* created = nullptr;
-  {
-    InstallationManager* im = m_core.installationManager();
-    im->setApprovedReplacements(approvedFor(e.modName));
-    const auto reset = qScopeGuard([im] {
-      im->setApprovedReplacements({});
-    });
-    created = m_core.createMod(name, false);
-  }
-  if (created == nullptr) {
+  const auto created = m_host.createMod(e.modName, approvedFor(e.modName), false);
+  if (!created) {
     setStatus(row, Status::Failed, tr("Not installed: the mod couldn't be created."));
     return false;
   }
-  const bool isNew = m_core.createdModIsNew();
+  const bool isNew = created->isNew;
 
-  const QString target = QDir::toNativeSeparators(created->absolutePath());
+  const QString target = QDir::toNativeSeparators(created->path);
   const std::filesystem::path base(target.toStdWString());
   bool ok = true;
   QString error;
@@ -3165,14 +3038,15 @@ bool CollectionSession::installBundle(int row)
                               [&error](const std::wstring& message) {
                                 error = QString::fromStdWString(message);
                               });
-      } catch (const std::exception& ex) {
-        ok    = false;
-        error = QString::fromUtf8(ex.what());
-      }
+      } catch (const std::exception& ex) {  // cov-exclude: the archive library reports its errors through the callback, not by throwing
+        ok    = false;  // cov-exclude: as above
+        error = QString::fromUtf8(ex.what());  // cov-exclude: as above
+      }  // cov-exclude: as above
     });
   }
 
   // what was written stays in the folder
+  // cov-exclude-begin: the paths written are the ones checked above, and the archive library gives none back
   if (ok) {
     for (const auto& [f, relative] : files) {
       for (const auto& written : f->getOutputFilePaths()) {
@@ -3183,28 +3057,27 @@ bool CollectionSession::installBundle(int row)
       }
     }
   }
+  // cov-exclude-end
 
   if (!ok) {
     // the old version back, or the new folder gone
-    m_core.finishCreatedMod(false);
+    m_host.finishCreatedMod(false);
     if (isNew) {
       QDir(target).removeRecursively();
     }
-    m_core.refresh();
+    m_host.refresh();
     setStatus(row, Status::Failed,
               error.isEmpty() ? tr("The mod's files couldn't be extracted.")
                               : tr("The mod's files couldn't be extracted: %1").arg(error));
     return false;
   }
 
-  m_core.finishCreatedMod(true);
-  m_core.refreshInstalledMod(static_cast<const QString&>(name));
+  m_host.finishCreatedMod(true);
+  m_host.refreshInstalledMod(created->name);
 
-  e.modName = static_cast<const QString&>(name);
-  if (ModInfo::getIndex(e.modName) != UINT_MAX) {
-    ModInfo::getByIndex(ModInfo::getIndex(e.modName))->setVersion(VersionInfo(mod.version));
-  }
-  m_core.modList()->setActive(e.modName, true);
+  e.modName = created->name;
+  m_host.setModVersion(e.modName, mod.version);
+  m_host.setModActive(e.modName, true);
   setStatus(row, Status::Installed);
   return true;
 }
@@ -3215,7 +3088,7 @@ QString CollectionSession::rootLayoutData(const CollectionMod& mod) const
   if (!isGameRootType(mod.deployType) || !mod.choicesJson().isEmpty()) {
     return {};
   }
-  const IPluginGame* game = m_core.managedGame();
+  const IPluginGame* game = m_host.managedGame();
   if (game == nullptr) {
     return {};
   }
@@ -3282,32 +3155,23 @@ bool CollectionSession::installRootMod(int row, bool* handled)
     files.emplace_back(f, target);
   }
   if (files.empty()) {
-    return false;
+    return false;  // cov-exclude: the base is the folder of one of the files
   }
   *handled = true;
 
   // an installed mod set aside by Replace comes back if this fails; the
   // folders the user said may be replaced, before this one changes
   const QStringList approvedBefore = approvedFor(e.modName);
-  GuessedValue<QString> name(e.modName, GUESS_USER);
-  IModInterface* created = nullptr;
-  {
-    InstallationManager* im = m_core.installationManager();
-    im->setApprovedReplacements(approvedBefore);
-    const auto reset = qScopeGuard([im] {
-      im->setApprovedReplacements({});
-    });
-    created = m_core.createMod(name, false);
-  }
-  if (created == nullptr) {
+  const auto created               = m_host.createMod(e.modName, approvedBefore, false);
+  if (!created) {
     setStatus(row, Status::Failed, tr("Not installed: the mod couldn't be created."));
     return false;
   }
-  const bool isNew = m_core.createdModIsNew();
-  const QString folder = static_cast<const QString&>(name);
+  const bool isNew     = created->isNew;
+  const QString folder = created->name;
   const bool replaced  = approvedBefore.contains(folder, Qt::CaseInsensitive);
 
-  const QString target = QDir::toNativeSeparators(created->absolutePath());
+  const QString target = QDir::toNativeSeparators(created->path);
   const std::filesystem::path out(target.toStdWString());
   bool ok = true;
   QString error;
@@ -3327,13 +3191,14 @@ bool CollectionSession::installRootMod(int row, bool* handled)
                               [&error](const std::wstring& message) {
                                 error = QString::fromStdWString(message);
                               });
-      } catch (const std::exception& ex) {
-        ok    = false;
-        error = QString::fromUtf8(ex.what());
-      }
+      } catch (const std::exception& ex) {  // cov-exclude: the archive library reports its errors through the callback, not by throwing
+        ok    = false;  // cov-exclude: as above
+        error = QString::fromUtf8(ex.what());  // cov-exclude: as above
+      }  // cov-exclude: as above
     });
   }
   // what was written stays in the folder
+  // cov-exclude-begin: the paths written are the ones checked above, and the archive library gives none back
   if (ok) {
     for (const auto& [f, relative] : files) {
       for (const auto& written : f->getOutputFilePaths()) {
@@ -3344,26 +3209,25 @@ bool CollectionSession::installRootMod(int row, bool* handled)
       }
     }
   }
+  // cov-exclude-end
   if (!ok) {
-    m_core.finishCreatedMod(false);
+    m_host.finishCreatedMod(false);
     if (isNew) {
       QDir(target).removeRecursively();
     }
-    m_core.refresh();
+    m_host.refresh();
     setStatus(row, Status::Failed,
               error.isEmpty() ? tr("The mod's files couldn't be extracted.")
                               : tr("The mod's files couldn't be extracted: %1").arg(error));
     return false;
   }
 
-  m_core.finishCreatedMod(true);
-  m_core.refreshInstalledMod(folder);
+  m_host.finishCreatedMod(true);
+  m_host.refreshInstalledMod(folder);
 
   e.modName = folder;
-  if (ModInfo::getIndex(e.modName) != UINT_MAX) {
-    ModInfo::getByIndex(ModInfo::getIndex(e.modName))->setVersion(VersionInfo(mod.version));
-  }
-  m_core.modList()->setActive(e.modName, true);
+  m_host.setModVersion(e.modName, mod.version);
+  m_host.setModActive(e.modName, true);
   e.rootLayout = true;
   log::info("collection {}: '{}' installed for the game's folder ({} files, from '{}')",
             m_link.slug, e.modName, files.size(), base);
@@ -3428,12 +3292,12 @@ void CollectionSession::postInstall(int row)
 {
   Entry& e        = m_entries[row];
   const auto& mod = modOf(e);
-  const unsigned int index = ModInfo::getIndex(e.modName);
-  if (index == UINT_MAX || (mod.patches.empty() && mod.hashes.empty())) {
+  const QString modFolder = m_host.modPath(e.modName);
+  if (modFolder.isEmpty() || (mod.patches.empty() && mod.hashes.empty())) {
     return;
   }
   e.notes.clear();
-  const QDir dir(ModInfo::getByIndex(index)->absolutePath());
+  const QDir dir(modFolder);
   // a mod installed for the game's folder: the collection's paths are the
   // game folder's, the mod's are MO2's (Root/...)
   const QString rootData = e.rootLayout ? rootLayoutData(mod) : QString();
@@ -3680,14 +3544,13 @@ void CollectionSession::postInstall(int row)
 void CollectionSession::applyFileOverrides()
 {
   m_overrideNotes.clear();
-  ModList* list = m_core.modList();
 
   // only the mods this collection installed: the user's own are left alone
   std::vector<int> ours;
   for (int row = 0; row < static_cast<int>(m_entries.size()); ++row) {
     const Entry& e = m_entries[row];
     if (e.status == Status::Installed && !e.keptExisting && e.reason.isEmpty() &&
-        ModInfo::getIndex(e.modName) != UINT_MAX) {
+        m_host.modExists(e.modName)) {
       ours.push_back(row);
     }
   }
@@ -3696,8 +3559,7 @@ void CollectionSession::applyFileOverrides()
   std::vector<std::pair<int, QDir>> placeOf(m_entries.size());
   for (int row : ours) {
     const Entry& e = m_entries[row];
-    placeOf[row]   = {list->priority(e.modName),
-                      QDir(ModInfo::getByIndex(ModInfo::getIndex(e.modName))->absolutePath())};
+    placeOf[row]   = {m_host.modPriority(e.modName), QDir(m_host.modPath(e.modName))};
   }
 
   // whether a file is in a mod: asked on disk, until a mod has been asked
@@ -3782,9 +3644,8 @@ void CollectionSession::applyFileOverrides()
 void CollectionSession::applyIniTweaks()
 {
   m_iniNotes.clear();
-  Profile* profile = m_core.currentProfile();
-  if (profile == nullptr) {
-    return;
+  if (m_host.currentProfileName().isEmpty()) {
+    return;  // cov-exclude: finalizeCanGoOn() has just checked that the profile is the collection's
   }
 
   // "INI Tweaks/<name> [<target ini>].ini" in the collection's archive
@@ -3803,19 +3664,19 @@ void CollectionSession::applyIniTweaks()
 
   // a profile made for the collection keeps its own INI files; one of the
   // user's own isn't changed that way without asking
-  if (!profile->localSettingsEnabled()) {
+  if (!m_host.profileLocalSettings()) {
     if (m_profileCreatedHere ||
-        QMessageBox::question(qApp->activeWindow(), tr("INI tweaks"),
-                              tr("The collection changes game settings. Give the profile "
-                                 "\"%1\" its own copy of the game's INI files for "
-                                 "them?")
-                                  .arg(profile->name())) == QMessageBox::Yes) {
-      profile->enableLocalSettings(true);
+        m_host.confirm(tr("INI tweaks"),
+                       tr("The collection changes game settings. Give the profile "
+                          "\"%1\" its own copy of the game's INI files for "
+                          "them?")
+                           .arg(m_host.currentProfileName()))) {
+      m_host.enableProfileLocalSettings();
     }
   }
-  const IPluginGame* game = m_core.managedGame();
+  const IPluginGame* game = m_host.managedGame();
   const QStringList gameInis = game != nullptr ? game->iniFiles() : QStringList();
-  const QString profileDir = QDir::cleanPath(profile->absolutePath());
+  const QString profileDir = QDir::cleanPath(m_host.profilePath());
 
   bool asked      = false;
   bool documentsOk = false;
@@ -3833,16 +3694,16 @@ void CollectionSession::applyIniTweaks()
               .arg(target, name));
       continue;
     }
-    const QString file = QDir::cleanPath(profile->absoluteIniFilePath(target));
+    const QString file = QDir::cleanPath(m_host.profileIniPath(target));
     if (!file.startsWith(profileDir + "/", Qt::CaseInsensitive)) {
       // the game's own INI files in Documents: only when the user says so
       if (!asked) {
         asked       = true;
-        documentsOk = QMessageBox::question(
-                          qApp->activeWindow(), tr("INI tweaks"),
-                          tr("The collection changes settings in the game's own INI "
-                             "files in Documents: %1. Change them?")
-                              .arg(gameInis.join(", "))) == QMessageBox::Yes;
+        documentsOk = m_host.confirm(
+            tr("INI tweaks"),
+            tr("The collection changes settings in the game's own INI "
+               "files in Documents: %1. Change them?")
+                .arg(gameInis.join(", ")));
       }
       if (!documentsOk) {
         m_iniNotes.append(tr("INI tweak not applied: %1").arg(name));
@@ -3853,10 +3714,10 @@ void CollectionSession::applyIniTweaks()
     QFile in(extracted);
     QFile current(file);
     if (!in.open(QIODevice::ReadOnly)) {
-      continue;
+      continue;  // cov-exclude: the file was just extracted into the temporary folder
     }
     // MO2 Revamped: an INI tweak is a few lines; a huge one isn't merged
-    if (in.size() > MaxIniTweakSize) {
+    if (in.size() > scaled(MaxIniTweakSize)) {
       m_iniNotes.append(tr("INI tweak not applied: %1").arg(name));
       continue;
     }
@@ -3969,7 +3830,7 @@ void CollectionSession::prepareUpdate()
     if (!olds[b].fingerprint.isEmpty() &&
         olds[b].fingerprint == folderFingerprint(olds[b].modName)) {
       m_toRemove.append(olds[b].modName);
-    } else if (ModInfo::getIndex(olds[b].modName) != UINT_MAX) {
+    } else if (m_host.modExists(olds[b].modName)) {
       m_keptNotes.append(olds[b].modName);
     }
   }
@@ -3990,7 +3851,7 @@ bool CollectionSession::removeDropped()
 {
   QStringList present;
   for (const QString& name : m_toRemove) {
-    if (ModInfo::getIndex(name) != UINT_MAX) {
+    if (m_host.modExists(name)) {
       present.append(name);
     }
   }
@@ -4001,10 +3862,10 @@ bool CollectionSession::removeDropped()
 
   // the mods folder is the instance's: other profiles may use them
   QStringList elsewhere;
-  const QDir profiles(m_core.settings().paths().profiles());
-  const Profile* current = m_core.currentProfile();
+  const QDir profiles(store().profilesPath());
+  const QString current = m_host.currentProfileName();
   for (const QString& p : profiles.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-    if (current != nullptr && p.compare(current->name(), Qt::CaseInsensitive) == 0) {
+    if (!current.isEmpty() && p.compare(current, Qt::CaseInsensitive) == 0) {
       continue;
     }
     QFile list(profiles.filePath(p + "/modlist.txt"));
@@ -4033,18 +3894,16 @@ bool CollectionSession::removeDropped()
   if (!elsewhere.isEmpty()) {
     text += "\n\n" + tr("Other profiles use some of them: %1").arg(elsewhere.join(", "));
   }
-  const auto answer = QMessageBox::question(
-      qApp->activeWindow(), tr("Update the collection"), text,
-      QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
-  if (answer == QMessageBox::Cancel) {
+  const auto answer = m_host.askYesNoCancel(tr("Update the collection"), text);
+  if (answer == ICollectionHost::Answer::Cancel) {
     m_toRemove = present;
     return false;
   }
-  if (answer == QMessageBox::Yes) {
+  if (answer == ICollectionHost::Answer::Yes) {
     // the Recycle Bin, never deleted for good
-    m_core.modList()->removeModsForce(present);
+    m_host.removeMods(present);
     m_removedNotes = present;
-    m_core.refresh();
+    m_host.refresh();
   } else {
     m_keptNotes += present;
   }
@@ -4065,10 +3924,9 @@ bool CollectionSession::finalizeCanGoOn()
 {
   // as installEntry(): still running, and still in the collection's profile.
   // Otherwise nothing is applied; it pauses, and Continue does the ordering again
-  const Profile* current = m_core.currentProfile();
+  const QString current = m_host.currentProfileName();
   const bool otherProfile =
-      current == nullptr ||
-      current->name().compare(m_profileName, Qt::CaseInsensitive) != 0;
+      current.isEmpty() || current.compare(m_profileName, Qt::CaseInsensitive) != 0;
   if (m_stage == Stage::Running && !otherProfile) {
     return true;
   }
@@ -4090,11 +3948,10 @@ bool CollectionSession::finalizeCanGoOn()
     QPointer<CollectionSession> self(this);
     QTimer::singleShot(0, this, [self] {
       if (self) {
-        QMessageBox::information(
-            qApp->activeWindow(), tr("Collection"),
-            tr("Another profile was selected. The collection is paused; "
-               "press Continue to resume it in \"%1\".")
-                .arg(self->m_profileName));
+        self->m_host.inform(tr("Collection"),
+                            tr("Another profile was selected. The collection is paused; "
+                               "press Continue to resume it in \"%1\".")
+                                .arg(self->m_profileName));
       }
     });
   }
@@ -4104,7 +3961,7 @@ bool CollectionSession::finalizeCanGoOn()
 void CollectionSession::finalize()
 {
   if (m_finalizing) {
-    return;
+    return;  // cov-exclude: pumpInstall() doesn't call it while finalizing, and the reading of the folders clears the flag first
   }
   m_finalizing = true;
   setLoading(tr("Ordering the mods…"));
@@ -4117,9 +3974,9 @@ void CollectionSession::finalize()
       if (e.status != Status::Installed || e.modName.isEmpty()) {
         continue;
       }
-      const unsigned int index = ModInfo::getIndex(e.modName);
-      if (index != UINT_MAX) {
-        folders.emplace_back(e.mod, ModInfo::getByIndex(index)->absolutePath());
+      const QString folder = m_host.modPath(e.modName);
+      if (!folder.isEmpty()) {
+        folders.emplace_back(e.mod, folder);
       }
     }
     auto pairs = std::make_shared<std::vector<std::pair<int, int>>>();
@@ -4147,11 +4004,11 @@ void CollectionSession::finalize()
 
   // the order and the plugins need the whole structure: the deferred rebuild
   // runs with this refresh
-  m_core.setDirectoryRefreshDeferred(false);
+  m_host.setDirectoryRefreshDeferred(false);
   try {
     applyModOrder();
     applyFileOverrides();
-    m_core.refresh();
+    m_host.refresh();
   } catch (const std::exception& ex) {
     m_conflictPairs.clear();
     finalizeFailed(QString::fromUtf8(ex.what()));
@@ -4161,7 +4018,7 @@ void CollectionSession::finalize()
   m_conflictPairs.shrink_to_fit();
 
   QPointer<CollectionSession> self(this);
-  m_core.onNextRefresh(
+  m_host.onNextRefresh(
       [self] {
         if (!self || !self->finalizeCanGoOn()) {
           return;
@@ -4198,11 +4055,9 @@ void CollectionSession::finalize()
           }
         }
         // once, at the end
-        QApplication::beep();
+        self->m_host.beep();
         emit self->finished();
-      },
-      OrganizerCore::RefreshCallbackGroup::EXTERNAL,
-      OrganizerCore::RefreshCallbackMode::RUN_NOW_IF_POSSIBLE);
+      });
 }
 
 std::vector<std::pair<int, int>>
@@ -4229,7 +4084,7 @@ CollectionSession::sharedFilePairs(const std::vector<std::pair<int, QString>>& f
       }
       const quint64 key = static_cast<quint64>(qHash(relative, 0x9E3779B97F4A7C15ull));
       if (own.contains(key)) {
-        continue;
+        continue;  // cov-exclude: a folder has each path once; only a hash collision repeats a key
       }
       own.insert(key);
       const auto it = first.constFind(key);
@@ -4254,7 +4109,7 @@ CollectionSession::sharedFilePairs(const std::vector<std::pair<int, QString>>& f
         const int x = std::min(owners[a], owners[b]);
         const int y = std::max(owners[a], owners[b]);
         if (x == y) {
-          continue;
+          continue;  // cov-exclude: a mod is an owner once (its own repeats were dropped)
         }
         const quint64 key = (quint64(quint32(x)) << 32) | quint32(y);
         if (!seen.contains(key)) {
@@ -4276,7 +4131,6 @@ QString CollectionSession::categoryName(const Entry& e) const
 
 int CollectionSession::categoryFor(const Entry& e) const
 {
-  auto& factory      = CategoryFactory::instance();
   const QString name = categoryName(e);
 
   // the Nexus category, through the mapping MO2 keeps (categories.dat); only
@@ -4286,9 +4140,8 @@ int CollectionSession::categoryFor(const Entry& e) const
       (modOf(e).category.isEmpty() ||
        modOf(e).category.compare(e.category, Qt::CaseInsensitive) == 0);
   if (nexusSame) {
-    const unsigned int index = factory.resolveNexusID(e.categoryId);
-    if (index > 0 && index < factory.numCategories()) {
-      return factory.getCategoryID(index);
+    if (const int id = m_host.categoryOfNexus(e.categoryId); id != 0) {
+      return id;
     }
   }
   if (name.isEmpty()) {
@@ -4296,18 +4149,12 @@ int CollectionSession::categoryFor(const Entry& e) const
   }
 
   // one of the user's categories with that name
-  for (unsigned int i = 1; i < factory.numCategories(); ++i) {
-    if (factory.getCategoryName(i).compare(name, Qt::CaseInsensitive) == 0) {
-      return factory.getCategoryID(i);
-    }
+  if (const int id = m_host.categoryByName(name); id != 0) {
+    return id;
   }
 
   // a new one, tied to its Nexus category when there is one
-  std::vector<CategoryFactory::NexusCategory> nexus;
-  if (nexusSame) {
-    nexus.emplace_back(e.category, e.categoryId);
-  }
-  const int id = factory.addCategory(name, nexus, 0);
+  const int id = m_host.addCategory(name, e.category, nexusSame ? e.categoryId : 0);
   if (id > 0 && !m_createdCategories.contains(name)) {
     m_createdCategories.append(name);
   }
@@ -4316,29 +4163,26 @@ int CollectionSession::categoryFor(const Entry& e) const
 
 QString CollectionSession::categorySeparator(const QString& category)
 {
-  ModList* list = m_core.modList();
-
   // the one made for this collection before
   const QString known = m_categorySeparatorNames.value(category.toLower()).toString();
-  if (!known.isEmpty() && list->getMod(known + "_separator") != nullptr) {
+  if (!known.isEmpty() && m_host.modExists(known + "_separator")) {
     return known;
   }
 
   // its name, or with the collection's in front when the user has one already
   QString name = category;
   fixDirectoryName(name);
-  if (name.isEmpty() || list->getMod(name + "_separator") != nullptr ||
-      list->getMod(name) != nullptr) {
+  if (name.isEmpty() || m_host.modExists(name + "_separator") ||
+      m_host.modExists(name)) {
     QString prefixed = QStringLiteral("%1 - %2").arg(m_separatorName.trimmed(), category);
     fixDirectoryName(prefixed);
     name = prefixed;
-    for (int n = 2; list->getMod(name + "_separator") != nullptr; ++n) {
+    for (int n = 2; m_host.modExists(name + "_separator"); ++n) {
       name = QStringLiteral("%1 (%2)").arg(prefixed).arg(n);
     }
   }
 
-  GuessedValue<QString> internal(name + "_separator", GUESS_USER);
-  if (m_core.createMod(internal) == nullptr) {
+  if (!m_host.createMod(name + "_separator", {}, true)) {
     return {};
   }
   m_categorySeparatorNames.insert(category.toLower(), name);
@@ -4349,10 +4193,10 @@ std::vector<QStringList> CollectionSession::otherProfileModLists() const
 {
   // every other profile's modlist.txt, names only, highest priority first
   std::vector<QStringList> result;
-  const Profile* current = m_core.currentProfile();
-  const QDir profiles(m_core.settings().paths().profiles());
+  const QString current = m_host.currentProfileName();
+  const QDir profiles(store().profilesPath());
   for (const QString& p : profiles.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-    if (current != nullptr && p.compare(current->name(), Qt::CaseInsensitive) == 0) {
+    if (!current.isEmpty() && p.compare(current, Qt::CaseInsensitive) == 0) {
       continue;
     }
     QFile file(profiles.filePath(p + "/modlist.txt"));
@@ -4375,26 +4219,26 @@ bool CollectionSession::separatorEmptyEverywhere(
     const QString& internalName, const std::vector<QStringList>& otherProfiles) const
 {
   // in this profile: no mod between it and the next separator by priority
-  const Profile* current = m_core.currentProfile();
-  const unsigned int self = ModInfo::getIndex(internalName);
-  if (current == nullptr || self == UINT_MAX) {
-    return false;
+  const auto rows = m_host.modRows();
+  const auto self = std::find_if(rows.begin(), rows.end(), [&internalName](const auto& r) {
+    return r.name.compare(internalName, Qt::CaseInsensitive) == 0;
+  });
+  if (m_host.currentProfileName().isEmpty() || self == rows.end()) {
+    return false;  // cov-exclude: the caller has checked that the separator is there, and the profile is the collection's
   }
-  const int from = current->getModPriority(self);
+  const int from = self->priority;
   int until      = INT_MAX;
   std::vector<int> modPriorities;
-  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
-    ModInfo::Ptr info = ModInfo::getByIndex(i);
-    if (i == self || info->hasAutomaticPriority()) {
+  for (auto it = rows.begin(); it != rows.end(); ++it) {
+    if (it == self || it->automaticPriority) {
       continue;
     }
-    const int p = current->getModPriority(i);
-    if (info->isSeparator()) {
-      if (p > from) {
-        until = std::min(until, p);
+    if (it->separator) {
+      if (it->priority > from) {
+        until = std::min(until, it->priority);
       }
     } else {
-      modPriorities.push_back(p);
+      modPriorities.push_back(it->priority);
     }
   }
   for (int p : modPriorities) {
@@ -4433,7 +4277,7 @@ void CollectionSession::applyModOrder()
   for (int row = 0; row < static_cast<int>(m_entries.size()); ++row) {
     const Entry& e = m_entries[row];
     if (e.status == Status::Installed && !e.modName.isEmpty() &&
-        ModInfo::getIndex(e.modName) != UINT_MAX) {
+        m_host.modExists(e.modName)) {
       mods.push_back(e.mod);
       rowOfMod[e.mod] = row;
     }
@@ -4450,22 +4294,17 @@ void CollectionSession::applyModOrder()
   // they were, or marked as done) keep theirs. Not part of the order
   std::map<int, QString> groupOf;
   for (int mod : sorted.order) {
-    const Entry& e   = m_entries[rowOfMod[mod]];
-    const int index  = static_cast<int>(ModInfo::getIndex(e.modName));
-    ModInfo::Ptr info = ModInfo::getByIndex(index);
-    int category      = 0;
-    if (!e.keptExisting && e.reason.isEmpty() && info != nullptr) {
+    const Entry& e = m_entries[rowOfMod[mod]];
+    int category   = 0;
+    if (!e.keptExisting && e.reason.isEmpty()) {
       category = categoryFor(e);
       if (category > 0) {
-        info->setCategory(category, true);
-        info->setPrimaryCategory(category);
-        info->saveMeta();
+        m_host.setModCategory(e.modName, category);
       }
-    } else if (info != nullptr) {
-      category = info->primaryCategory();
+    } else {
+      category = m_host.modPrimaryCategory(e.modName);
     }
-    const QString name =
-        category > 0 ? CategoryFactory::instance().getCategoryNameByID(category) : QString();
+    const QString name = category > 0 ? m_host.categoryName(category) : QString();
     groupOf[mod] = name;
   }
 
@@ -4508,7 +4347,7 @@ void CollectionSession::applyModOrder()
     for (const auto& section : sections) {
       usedSeparators.insert(section.first.toLower());
     }
-    m_core.refresh();
+    m_host.refresh();
   } else {
     sections.push_back({QString(), grouped.order});
   }
@@ -4526,7 +4365,7 @@ void CollectionSession::applyModOrder()
         ++it;
         continue;
       }
-      if (ModInfo::getIndex(name + "_separator") == UINT_MAX) {
+      if (!m_host.modExists(name + "_separator")) {
         it = m_categorySeparatorNames.erase(it);  // gone already
         continue;
       }
@@ -4546,29 +4385,27 @@ void CollectionSession::applyModOrder()
     // below reads; finalize() refreshes once the order is in place. The
     // directory structure is already being refreshed (the one above)
     if (!unused.isEmpty()) {
-      m_core.modList()->removeModsForce(unused);
+      m_host.removeMods(unused);
     }
   }
 
   // the final order, each moved to the end in turn: the collection's
   // separator, then each section's separator and mods
-  ModList* list     = m_core.modList();
   QString separator = m_separatorName.trimmed();
-  std::vector<unsigned int> moving;
-  auto add = [&moving](const QString& name) {
-    const unsigned int index = ModInfo::getIndex(name);
-    if (index != UINT_MAX) {
-      moving.push_back(index);
+  QStringList moving;
+  auto add = [this, &moving](const QString& name) {
+    if (m_host.modExists(name)) {
+      moving.append(name);
     }
   };
   if (fixDirectoryName(separator) && !separator.isEmpty() &&
-      list->getMod(separator + "_separator") != nullptr) {
+      m_host.modExists(separator + "_separator")) {
     add(separator + "_separator");
   }
 
   QStringList names;
   for (const auto& [section, members] : sections) {
-    if (!section.isEmpty() && list->getMod(section + "_separator") != nullptr) {
+    if (!section.isEmpty() && m_host.modExists(section + "_separator")) {
       add(section + "_separator");
     }
     for (int mod : members) {
@@ -4577,17 +4414,12 @@ void CollectionSession::applyModOrder()
       names.append(name);
     }
   }
-  if (Profile* profile = m_core.currentProfile(); profile != nullptr && !moving.empty()) {
-    // one change for the view, not one per mod
-    emit list->layoutAboutToBeChanged();
-    profile->moveModsToEnd(moving);
-    emit list->layoutChanged();
+  if (!moving.isEmpty()) {
+    m_host.moveModsToEnd(moving);
   }
-  list->setActive(names, true);
+  m_host.setModsActive(names, true);
   // in the profile's modlist.txt now, not only when the list is next written
-  if (Profile* profile = m_core.currentProfile()) {
-    profile->writeModlistNow();
-  }
+  m_host.writeModlistNow();
 
   // the user's own mods in the collection's order: said in the summary
   m_movedOwn.clear();
@@ -4607,32 +4439,29 @@ void CollectionSession::applyPlugins()
     return;
   }
 
-  PluginList* plugins = m_core.pluginList();
   for (const auto& p : m_manifest.plugins) {
-    if (plugins->state(p.name) != IPluginList::STATE_MISSING) {
-      plugins->setState(p.name,
-                        p.enabled ? IPluginList::STATE_ACTIVE : IPluginList::STATE_INACTIVE);
+    if (!m_host.pluginMissing(p.name)) {
+      m_host.setPluginEnabled(p.name, p.enabled);
     }
   }
 
   if (!m_manifest.pluginRules.empty() && !m_manifest.excludePluginRules) {
-    QStringList all = plugins->pluginNames();
-    std::stable_sort(all.begin(), all.end(), [plugins](const QString& a, const QString& b) {
-      return plugins->priority(a) < plugins->priority(b);
+    QStringList all = m_host.pluginNames();
+    std::stable_sort(all.begin(), all.end(), [this](const QString& a, const QString& b) {
+      return m_host.pluginPriority(a) < m_host.pluginPriority(b);
     });
     QStringList masters, others;
     for (const QString& p : all) {
-      (plugins->isMasterFlagged(p) ? masters : others).append(p);
+      (m_host.pluginIsMaster(p) ? masters : others).append(p);
     }
     QStringList order = sortPluginsByRules(masters, m_manifest.pluginRules, &m_pluginCycles);
     order += sortPluginsByRules(others, m_manifest.pluginRules, &m_pluginCycles);
-    plugins->setLoadOrder(order);
-    plugins->refreshLoadOrder();
+    m_host.setPluginOrder(order);
   } else {
     m_offerLoot = true;
   }
 
-  m_core.savePluginList();
+  m_host.savePluginList();
 }
 
 QString CollectionSession::summary() const
