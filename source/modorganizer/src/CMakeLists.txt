@@ -315,6 +315,8 @@ mo2_add_filter(NAME src/modinfo/dialog/widgets GROUPS
 mo2_add_filter(NAME src/modlist GROUPS
 	modlist
 	modlistdropinfo
+	modlisthost
+	organizermodlisthost
 	modrules
 	modlistsortproxy
 	modlistbypriorityproxy

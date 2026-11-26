@@ -107,10 +107,16 @@ public:
   Qt::ItemFlags flags(const QModelIndex& idx) const override;
   QMimeData* mimeData(const QModelIndexList& indexes) const override;
   // the file names of downloads dragged inside the list, one per line
-  static QString namesMimeType();
+  static QString namesMimeType()
+  {
+    return QStringLiteral("application/x-mo2revamped-download-names");
+  }
   // their archives' paths, one per line, in the same order (DownloadManager::
   // getArchivePath()): what the mod list installs when they are dropped there
-  static QString archivesMimeType();
+  static QString archivesMimeType()
+  {
+    return QStringLiteral("application/x-mo2revamped-download-archives");
+  }
   QStringList mimeTypes() const override;
 
   virtual QVariant headerData(int section, Qt::Orientation orientation, int role) const;

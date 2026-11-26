@@ -107,7 +107,8 @@ static std::optional<bool> vfsProgramsRunning();
 OrganizerCore::OrganizerCore(Settings& settings)
     : m_UserInterface(nullptr), m_PluginContainer(nullptr), m_GamePlugin(nullptr),
       m_CurrentProfile(nullptr), m_Settings(settings),
-      m_Updater(&NexusInterface::instance()), m_ModList(m_PluginContainer, this),
+      m_Updater(&NexusInterface::instance()), m_ModListHost(*this),
+      m_ModList(m_ModListHost, this),
       m_PluginListHost(*this), m_PluginList(m_PluginListHost, this),
       m_DirectoryRefresher(new DirectoryRefresher(this, settings.refreshThreadCount())),
       m_DirectoryStructure(new DirectoryEntry(L"data", nullptr, 0)),
@@ -231,7 +232,7 @@ OrganizerCore::~OrganizerCore()
   log::debug("exit: core: profile saved");
 
   ModInfo::clear();
-  m_ModList.setProfile(nullptr);
+  m_ModListHost.setProfile(nullptr);
   //  NexusInterface::instance()->cleanup();
   log::debug("exit: core: mods cleared");
 
@@ -367,7 +368,7 @@ void OrganizerCore::connectPlugins(PluginContainer* container)
   m_Updater.setPluginContainer(m_PluginContainer);
   m_InstallHost.setPluginContainer(m_PluginContainer);
   m_DownloadManager.setPluginContainer(m_PluginContainer);
-  m_ModList.setPluginContainer(m_PluginContainer);
+  m_ModListHost.setPluginContainer(m_PluginContainer);
 
   if (!m_GameName.isEmpty()) {
     m_GamePlugin = m_PluginContainer->game(m_GameName);
@@ -802,7 +803,7 @@ void OrganizerCore::setCurrentProfile(const QString& profileName, bool reload)
   m_CurrentProfile->storeSetting(QString(), QStringLiteral("LastUsed"),
                                  QDateTime::currentDateTime());
 
-  m_ModList.setProfile(m_CurrentProfile.get());
+  m_ModListHost.setProfile(m_CurrentProfile.get());
 
   if (m_CurrentProfile->invalidationActive(nullptr)) {
     m_CurrentProfile->activateInvalidation();

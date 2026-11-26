@@ -1,6 +1,7 @@
 #ifndef MODLISTDROPINFO_H
 #define MODLISTDROPINFO_H
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -29,7 +30,20 @@ public:
     const QString originName;
   };
 
+  // MO2 Revamped: what a drop needs from the rest of the program, called when it is wanted
+  struct Environment
+  {
+    // the extensions of the archives MO2 installs
+    std::function<QStringList()> supportedExtensions;
+    // the folder of the mods and the one of Overwrite, and the name of the Overwrite mod
+    std::function<QString()> modsPath;
+    std::function<QString()> overwritePath;
+    std::function<QString()> overwriteName;
+  };
+
 public:
+  ModListDropInfo(const QMimeData* mimeData, const Environment& environment);
+  // from OrganizerCore and the settings, defined in organizermodlisthost.cpp
   ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core);
 
   // returns true if this drop is valid
@@ -81,6 +95,8 @@ private:
   std::optional<RelativeUrl> relativeUrl(const QUrl&) const;
 
 private:
+  Environment m_environment;
+
   // rows for drag&drop between views
   std::vector<int> m_rows;
   int m_download;  // -1 if invalid

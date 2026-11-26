@@ -358,16 +358,6 @@ QStringList DownloadList::mimeTypes() const
           QStringLiteral("text/plain"), namesMimeType()};
 }
 
-QString DownloadList::archivesMimeType()
-{
-  return QStringLiteral("application/x-mo2revamped-download-archives");
-}
-
-QString DownloadList::namesMimeType()
-{
-  return QStringLiteral("application/x-mo2revamped-download-names");
-}
-
 QVariant DownloadList::groupData(const Group& group, const QModelIndex& index,
                                  int role) const
 {
