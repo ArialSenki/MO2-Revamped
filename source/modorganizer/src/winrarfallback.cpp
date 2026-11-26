@@ -3,6 +3,8 @@
 #include <log.h>
 #include <utility.h>
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QDateTime>
@@ -68,8 +70,6 @@ bool insideFolder(const QString& folder, const QString& path)
 namespace WinRARFallback
 {
 
-QString findWinRAR()
-{
 static QStringList g_testKeys;
 
 void setRegistryKeysForTest(const QStringList& keys)
@@ -77,6 +77,8 @@ void setRegistryKeysForTest(const QStringList& keys)
   g_testKeys = keys;
 }
 
+QString findWinRAR()
+{
   // WinRAR's own key, then the App Paths entry its setup registers
   const QStringList keys =
       !g_testKeys.isEmpty()
@@ -231,13 +233,28 @@ bool FolderArchive::open(std::wstring const& folderPath, PasswordCallback)
                   QDir::Files | QDir::Dirs | QDir::Hidden | QDir::System |
                       QDir::NoDotAndDotDot,
                   QDirIterator::Subdirectories);
+  // the links found so far: the iterator walks into a junction, and Qt's
+  // canonicalFilePath() doesn't resolve it for what is below, so nothing below
+  // a link is taken
+  QStringList links;
   while (it.hasNext()) {
     it.next();
     const QFileInfo info = it.fileInfo();
-    // links could point outside the extracted folder, and the iterator may
-    // still walk into a junction: only what really is below the folder
+    const QString path   = info.absoluteFilePath();
+    const bool belowLink = std::any_of(links.begin(), links.end(), [&](const QString& link) {
+      return path.startsWith(link + "/", Qt::CaseInsensitive);
+    });
+    if (belowLink) {
+      continue;
+    }
+    // links could point outside the extracted folder: only what really is
+    // below the folder
     const QString canonical = info.canonicalFilePath();
-    if (info.isSymLink() || info.isJunction() || canonical.isEmpty() ||
+    if (info.isSymLink() || info.isJunction()) {
+      links.push_back(path);
+      continue;
+    }
+    if (canonical.isEmpty() ||
         !canonical.startsWith(canonicalRoot + "/", Qt::CaseInsensitive)) {
       continue;
     }
