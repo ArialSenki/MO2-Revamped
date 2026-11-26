@@ -429,7 +429,7 @@ void ValidationAttempt::start(NXMAccessManager& m, const QString& key, bool bear
 {
   m_bearer = bearer;
   if (!sendRequest(m, key)) {
-    return;
+    return;  // cov-exclude: sendRequest() fails only when get() gives no reply, which Qt's never does
   }
 
   m_elapsed.start();
@@ -465,10 +465,12 @@ bool ValidationAttempt::sendRequest(NXMAccessManager& m, const QString& key)
 
   m_reply = m.get(request);
 
+  // cov-exclude-begin: QNetworkAccessManager::get() never returns no reply (it would crash inside Qt)
   if (!m_reply) {
     setFailure(SoftError, QObject::tr("Failed to request %1").arg(requestUrl));
     return false;
   }
+  // cov-exclude-end
 
   QObject::connect(m_reply, &QNetworkReply::finished, [&] {
     onFinished();
@@ -488,13 +490,9 @@ void ValidationAttempt::cancel()
     return;
   }
 
+  // setFailure() drops the reply (disconnects it, deleteLater()), which ends
+  // its request: an abort() after it had no reply left to abort
   setFailure(Cancelled, QObject::tr("Cancelled"));
-
-  if (m_reply) {
-    m_reply->abort();
-  }
-
-  cleanup();
 }
 
 bool ValidationAttempt::done() const
@@ -530,18 +528,16 @@ QElapsedTimer ValidationAttempt::elapsed() const
 
 void ValidationAttempt::onFinished()
 {
-  if (m_result == Cancelled) {
-    return;
-  }
-
   log::debug("nexus: request has finished");
 
+  // cov-exclude-begin: onFinished() is only connected to the reply it is called for, and cleanup() disconnects it first
   if (!m_reply) {
     // shouldn't happen
     log::error("nexus: reply is null");
     setFailure(HardError, QObject::tr("Internal error"));
     return;
   }
+  // cov-exclude-end
 
   const auto code =
       m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -587,9 +583,11 @@ void ValidationAttempt::onFinished()
       s += nexusMessage;
     }
 
+    // cov-exclude-begin: errorString() is never empty (Qt says "Unknown error"), so the first branch isn't taken
     if (s.isEmpty()) {
       s = QObject::tr("HTTP code %1").arg(code);
     } else {
+      // cov-exclude-end
       s += QString(" (%1)").arg(code);
     }
 
@@ -645,9 +643,11 @@ void ValidationAttempt::onBearerFinished(int code, const QJsonDocument& doc,
 
   if (code != 200) {
     QString s = NexusOAuthCore::redactSecrets(m_reply->errorString());
+    // cov-exclude-begin: errorString() is never empty (Qt says "Unknown error"), so the first branch isn't taken
     if (s.isEmpty()) {
       s = QObject::tr("HTTP code %1").arg(code);
     } else {
+      // cov-exclude-end
       s += QString(" (%1)").arg(code);
     }
     setFailure(SoftError, s);
@@ -1201,10 +1201,11 @@ QString NXMAccessManager::userAgent(const QString& subModule) const
   if (QSysInfo::productType() == "windows")
     comments << ((QSysInfo::kernelType() == "winnt") ? "Windows_NT " : "Windows ") +
                     QSysInfo::kernelVersion();
-  else
+  else  // cov-exclude-begin: Mod Organizer runs on Windows only
     comments << QSysInfo::kernelType().left(1).toUpper() + QSysInfo::kernelType().mid(1)
              << QSysInfo::productType().left(1).toUpper() +
                     QSysInfo::kernelType().mid(1) + " " + QSysInfo::productVersion();
+  // cov-exclude-end
   if (!subModule.isEmpty()) {
     comments << "module: " + subModule;
   }

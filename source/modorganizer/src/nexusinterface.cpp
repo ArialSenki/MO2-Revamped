@@ -569,7 +569,7 @@ std::vector<MOBase::IPluginGame*> NexusInterface::gamePlugins() const
   if (m_GamePluginSource) {
     return m_GamePluginSource();
   }
-  return m_PluginContainer->plugins<IPluginGame>();
+  return m_PluginContainer->plugins<IPluginGame>();  // cov-exclude: needs a PluginContainer, which comes with OrganizerCore; the tests give a plugin source
 }
 
 int NexusInterface::requestDescription(QString gameName, int modID, QObject* receiver,
@@ -1262,7 +1262,7 @@ void NexusInterface::nextRequest()
     } break;
     }
   } else {
-    url = info.m_URL;
+    url = info.m_URL;  // cov-exclude: only after the 301 below, which doesn't come
   }
   QNetworkRequest request(url);
   request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
@@ -1543,6 +1543,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
                           iter->m_UserData, iter->m_ID, statusCode, errorMsg);
   } else {
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    // cov-exclude-begin: Qt follows a redirect within the API itself (RedirectPolicyAttribute) and ends one to another address with an error, so no reply comes back finished with 301 and no error
     if (statusCode == 301) {
       // redirect request, return request to queue
       const QUrl target = reply->url().resolved(
@@ -1563,6 +1564,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
       // nextRequest();
       return;
     }
+    // cov-exclude-end
     QByteArray data = reply->readAll();
     if (data.isNull() || data.isEmpty() || (strcmp(data.constData(), "null") == 0)) {
       QString nexusError(reply->rawHeader("NexusErrorInfo"));

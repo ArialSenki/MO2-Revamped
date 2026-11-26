@@ -191,7 +191,7 @@ void NexusOAuth::invalidateAccessToken(quint64 generation)
 void NexusOAuth::scheduleRefresh()
 {
   if (!m_accessExpires.isValid()) {
-    return;
+    return;  // cov-exclude: every caller has just set an expiry (expiryOf() always gives one)
   }
   // a fifth of what is left, at most RefreshMarginSeconds, before it expires
   const qint64 left   = qMax<qint64>(0, nowUtc().secsTo(m_accessExpires));
@@ -220,6 +220,7 @@ void NexusOAuth::signIn()
   // picks (RFC 8252 section 7.3)
   m_server = new QTcpServer(this);
   m_server->setMaxPendingConnections(static_cast<int>(MaxConnections));
+  // cov-exclude-begin: listening on 127.0.0.1 with the port left to the system fails only with no loopback interface
   if (!m_server->listen(QHostAddress(QHostAddress::LocalHost), 0)) {
     const QString error = m_server->errorString();
     log::error("nexus: the sign-in couldn't listen on 127.0.0.1: {}", error);
@@ -227,6 +228,7 @@ void NexusOAuth::signIn()
                             .arg(error));
     return;
   }
+  // cov-exclude-end
   connect(m_server, &QTcpServer::newConnection, this, &NexusOAuth::onNewConnection);
 
   m_redirectUri = core::redirectUri(m_server->serverPort());
@@ -264,7 +266,7 @@ void NexusOAuth::onNewConnection()
   while (m_server && m_server->hasPendingConnections()) {
     QTcpSocket* socket = m_server->nextPendingConnection();
     if (!socket) {
-      break;
+      break;  // cov-exclude: hasPendingConnections() was just true
     }
     // owned here, so an answer still being sent survives the server closing
     socket->setParent(this);
@@ -299,11 +301,11 @@ void NexusOAuth::onSocketData(QTcpSocket* socket)
 {
   auto it = m_heads.find(socket);
   if (it == m_heads.end()) {
-    return;
+    return;  // cov-exclude: answer() and stopListening() disconnect the socket's readyRead as they drop it from m_heads
   }
   it->second += socket->readAll();
   if (!m_server) {
-    return;
+    return;  // cov-exclude: stopListening() drops every head, so no socket is read after it
   }
 
   // the request's line and headers hold the code: they never go to the log.
@@ -416,7 +418,7 @@ void NexusOAuth::onExchangeFinished(QNetworkReply* reply)
 {
   reply->deleteLater();
   if (m_exchange != reply) {
-    return;
+    return;  // cov-exclude: cancelSignIn() disconnects the reply before it drops it
   }
   m_exchange = nullptr;
 
@@ -514,7 +516,7 @@ void NexusOAuth::onRefreshFinished(QNetworkReply* reply)
 {
   reply->deleteLater();
   if (m_refresh != reply) {
-    return;
+    return;  // cov-exclude: signOut() disconnects the reply before it drops it
   }
   m_refresh = nullptr;
 
