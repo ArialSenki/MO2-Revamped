@@ -6,12 +6,16 @@
 #include "envmodule.h"
 #include "instancemanager.h"
 #include "iuserinterface.h"
-#include "organizercore.h"
+#include "processhost.h"
+#include "moshortcut.h"
+#include "usvfsconnector.h"
+#include "game_features.h"
+#include "executableslist.h"
+#include "settings.h"
 #include "profile.h"
 #include "scriptextendersetup.h"
 #include "testerevents.h"
 #include "borderlesswindow.h"
-#include "wabbajackinstance.h"
 #include <iplugingame.h>
 #include <scriptextender.h>
 #include <log.h>
@@ -495,11 +499,19 @@ ProcessRunner::Results waitForProcess(HANDLE initialProcess, LPDWORD exitCode,
   return r;
 }
 
-ProcessRunner::ProcessRunner(OrganizerCore& core, IUserInterface* ui)
-    : m_core(core), m_ui(ui), m_lockReason(UILocker::NoReason), m_waitFlags(NoFlags),
+ProcessRunner::ProcessRunner(std::unique_ptr<IProcessHost> host, IUserInterface* ui)
+    : m_ownedHost(std::move(host)), m_core(*m_ownedHost), m_ui(ui),
+      m_lockReason(UILocker::NoReason), m_waitFlags(NoFlags),
       m_handle(INVALID_HANDLE_VALUE), m_exitCode(-1)
 {
   // all processes started in ProcessRunner are hooked by default
+  setHooked(true);
+}
+
+ProcessRunner::ProcessRunner(IProcessHost& host, IUserInterface* ui)
+    : m_core(host), m_ui(ui), m_lockReason(UILocker::NoReason), m_waitFlags(NoFlags),
+      m_handle(INVALID_HANDLE_VALUE), m_exitCode(-1)
+{
   setHooked(true);
 }
 
@@ -1021,7 +1033,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
 
   // MO2 Revamped: an instance made from a Wabbajack list, with the game
   // updated since (its script extender refuses the new version)
-  if (!Wabbajack::confirmGameVersion(parent, m_core, m_sp.binary)) {
+  if (!m_core.confirmGameVersion(parent, m_sp.binary)) {
     return Error;
   }
 
@@ -1055,7 +1067,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   }
 
   // MO2 Revamped: the display settings of the Run menu's borderless window
-  const bool watchWindow = BorderlessWindow::prepareLaunch(m_core, m_sp.binary);
+  const bool watchWindow = m_core.prepareBorderless(m_sp.binary);
 
   // start steam if needed
   if (!checkSteam(parent, m_sp, game->gameDirectory(), m_sp.steamAppID, settings)) {

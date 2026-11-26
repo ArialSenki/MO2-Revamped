@@ -2,11 +2,15 @@
 #define PROCESSRUNNER_H
 
 #include "envmodule.h"
+#include "processhost.h"
 #include "spawn.h"
 #include "uilocker.h"
 #include <executableinfo.h>
+#include <memory>
+#include <optional>
 
 class OrganizerCore;
+class IProcessHost;
 class IUserInterface;
 class Executable;
 class MOShortcut;
@@ -70,6 +74,13 @@ public:
   using ForcedLibraries = QList<MOBase::ExecutableForcedLoadSetting>;
 
   ProcessRunner(OrganizerCore& core, IUserInterface* ui);
+
+  // a runner that asks `host` (processhost.h) for what it needs from the core;
+  // the runner owns it
+  ProcessRunner(std::unique_ptr<IProcessHost> host, IUserInterface* ui);
+
+  // a runner whose host is owned by the caller and outlives it
+  ProcessRunner(IProcessHost& host, IUserInterface* ui);
 
   // move only
   ProcessRunner(ProcessRunner&&)                 = default;
@@ -148,7 +159,8 @@ public:
   Results waitForAllUSVFSProcessesWithLock(UILocker::Reasons reason);
 
 private:
-  OrganizerCore& m_core;
+  std::unique_ptr<IProcessHost> m_ownedHost;
+  IProcessHost& m_core;
   IUserInterface* m_ui;
   spawn::SpawnParameters m_sp;
   QString m_customOverwrite;
