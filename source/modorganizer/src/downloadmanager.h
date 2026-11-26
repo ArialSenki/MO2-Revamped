@@ -653,8 +653,6 @@ private:
 
   void refreshAlphabeticalTranslation();
 
-  bool ByName(int LHS, int RHS);
-
   QString getFileNameFromNetworkReply(QNetworkReply* reply);
 
   void setState(DownloadInfo* info, DownloadManager::DownloadState state);

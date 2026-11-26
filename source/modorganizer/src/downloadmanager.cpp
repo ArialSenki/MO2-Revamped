@@ -1081,11 +1081,6 @@ private:
   DownloadManager* m_Manager;
 };
 
-bool DownloadManager::ByName(int LHS, int RHS)
-{
-  return m_ActiveDownloads[LHS]->m_FileName < m_ActiveDownloads[RHS]->m_FileName;
-}
-
 void DownloadManager::refreshAlphabeticalTranslation()
 {
   m_AlphabeticalTranslation.clear();
