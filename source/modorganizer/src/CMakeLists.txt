@@ -255,6 +255,7 @@ mo2_add_filter(NAME src/instances GROUPS
 	createinstancedialogpages
 	createinstancedialogui
 	instancemanager
+	instancesetup
 	instancemanagerdialog
 	nolvus
 	nolvustransfer

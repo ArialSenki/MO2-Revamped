@@ -27,6 +27,9 @@
 # exe and the shell's helper.exe stood in for (private desktop; the dialogs are pressed by text, testdialogs.h);
 # loot_test runs loot.cpp against a fake host (loothost.h) whose lootcli is tool.exe printing what lootcli prints through
 # the real named pipe, with the report files it writes itself; no LOOT, game or desktop is needed;
+# instancemanager_test runs instancemanager.cpp (the instance's data and the manager's paths, not the windows that
+# moved to instancesetup.cpp) with the real settings.cpp, fake game plugins and a program folder (the seam
+# InstanceManager::setApplicationDirectory) and global settings in the temp folder (private desktop);
 # nexus_test runs nexusinterface.cpp, nxmaccessmanager.cpp and nexusoauth.cpp against a server on 127.0.0.1
 # that stands in for Nexus' API and OAuth endpoints (NexusOAuthCore::setTestServer, nexustest_net.h), a function
 # that plays the browser and a WebSocket server for the SSO sign-in; its credentials use a prefix of their own, it

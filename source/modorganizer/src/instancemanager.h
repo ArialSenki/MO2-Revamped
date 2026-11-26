@@ -4,6 +4,8 @@
 #include <QSettings>
 #include <QString>
 
+#include <vector>
+
 namespace MOBase
 {
 class IPluginGame;
@@ -112,6 +114,9 @@ public:
   //
   SetupResults setup(PluginContainer& plugins);
 
+  // the same with the game plugins listed
+  SetupResults setup(const std::vector<MOBase::IPluginGame*>& games);
+
   // overrides the game name and directory
   //
   void setGame(const QString& name, const QString& dir,
@@ -216,7 +221,7 @@ private:
 
   // figures out the game plugin for this instance
   //
-  SetupResults getGamePlugin(PluginContainer& plugins);
+  SetupResults getGamePlugin(const std::vector<MOBase::IPluginGame*>& games);
 
   // figures out the profile name for this instance
   //
@@ -236,6 +241,10 @@ public:
   // confusing
   //
   static InstanceManager& singleton();
+
+  // the folder the program's own instances (portablePath() and what is under it) are
+  // in, instead of the program's folder; only the tests set it
+  static void setApplicationDirectory(const QString& directory);
 
   // overrides instance name found in registry
   //
@@ -270,6 +279,11 @@ public:
 
   MOBase::IPluginGame* gamePluginForDirectory(const QString& dir,
                                               PluginContainer& plugins) const;
+
+  // the same with the game plugins listed
+  const MOBase::IPluginGame*
+  gamePluginForDirectory(const QString& dir,
+                         const std::vector<MOBase::IPluginGame*>& games) const;
 
   // clears the instance name from the registry; on restart, this will make MO
   // either select the portable instance if it exists, or display the instance
