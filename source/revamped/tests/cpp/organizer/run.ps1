@@ -22,6 +22,10 @@
 # wabbajacklist_test and wabbajackinstaller_test read and install .wabbajack files made by wabbajack_testkit.h
 # with the real archive library (and, for the installer, libbsarch and DirectXTex; libbsarch.dll is copied next
 # to the exe), no desktop; MO2R_WI_ONLY=testZip,testInline runs some scenarios of the installer's;
+# wabbajackdownloads_test runs wabbajackdownloads.cpp (the queue that downloads a list's archives) against a fake
+# host (wabbajackdownloadhost.h: Nexus' API, the network, the browser, the waits shortened), a server on
+# 127.0.0.1 and ManualReply replies it drives; it makes sparse files of a few GB (no disk space) and a folder
+# junction, takes about 60 s and needs no desktop (MO2R_WD_ONLY=testCdn,testAdopt runs some scenarios);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

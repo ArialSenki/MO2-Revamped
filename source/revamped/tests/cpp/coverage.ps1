@@ -323,6 +323,11 @@ if ($suites -contains 'organizer') {
        Args = @('--out', (Join-Path $runs 'wabbajackinstaller_test.log')); Desk = $false },
     @{ Name = 'wabbajacklist_test'; Logic = $true; Src = @('wabbajacklist.cpp', 'wabbajackhash.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'wabbajacklist_test.log')); Desk = $false },
+    @{ Name = 'wabbajackdownloads_test'; Logic = $true; Moc = @('wabbajackdownloads.h');
+       Src = @('wabbajackdownloads.cpp', 'wabbajackhash.cpp', 'wabbajacklist.cpp');
+       Flags = @("/I$Qt\include\QtConcurrent");
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Deps\zlib-v1.3.1\lib\zlibstatic.lib", "$Qt\lib\Qt6Test.lib");
+       Args = @('--out', (Join-Path $runs 'wabbajackdownloads_test.log')); Desk = $false },
     @{ Name = 'wabbajackinstance_test'; Logic = $true;
        Src = @('wabbajackinstance.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'collectionfiles.cpp');
        Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'wabbajackinstance_test.log')); Desk = $true },

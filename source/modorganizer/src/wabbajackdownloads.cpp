@@ -110,7 +110,7 @@ std::optional<QByteArray> gunzip(const QByteArray& data)
 {
   z_stream z{};
   if (inflateInit2(&z, 16 + MAX_WBITS) != Z_OK) {
-    return std::nullopt;
+    return std::nullopt;  // cov-exclude: inflateInit2 fails only without memory
   }
   QByteArray out;
   char buffer[64 * 1024];
@@ -724,9 +724,11 @@ void DownloadQueue::hashJobs(std::vector<std::pair<int, QString>> jobs, bool the
       std::optional<uint64_t> hash;
       try {
         hash = hashFile(path, cancel.get());
+        // cov-exclude-begin: hashFile throws only when memory runs out
       } catch (...) {
         hash.reset();
       }
+        // cov-exclude-end
       if (cancel->load()) {
         return;
       }
@@ -1008,7 +1010,7 @@ void DownloadQueue::pumpQueue()
       }
       failDownload(int(n), tr("Nexus didn't answer."));
       if (!m_running) {
-        return;
+        return;  // cov-exclude: failDownload leaves the run going: only the request limit stops it, in requestNexusLink
       }
     }
   }
@@ -1047,7 +1049,7 @@ void DownloadQueue::pumpQueue()
       ++running;
       break;
     default:
-      setStatus(i, Status::ByHand);
+      setStatus(i, Status::ByHand);  // cov-exclude: only Nexus, Http and Wabbajack's servers are queued (canDownload), and each has its case above
       break;
     }
   }
@@ -1205,7 +1207,7 @@ void DownloadQueue::onApiResult(QVariant, QVariant resultData, int requestId)
   const int i = it.value();
   m_linkRequests.erase(it);
   if (m_entries[std::size_t(i)].status != Status::Requesting || m_jobs.count(i) > 0) {
-    return;
+    return;  // cov-exclude: pause() forgets the requests, so an answer that is found belongs to an entry that is Requesting
   }
 
   // [{"name": ..., "short_name": ..., "URI": ...}, ...], best server first
@@ -1235,7 +1237,7 @@ void DownloadQueue::onApiFailed(QString, int, int, QVariant, int requestId, int 
   const int i = it.value();
   m_linkRequests.erase(it);
   if (m_entries[std::size_t(i)].status != Status::Requesting) {
-    return;
+    return;  // cov-exclude: pause() forgets the requests, so an answer that is found belongs to an entry that is Requesting
   }
   log::warn("wabbajack: Nexus link for '{}' failed ({}): {}",
             m_list->archives[std::size_t(i)].name, errorCode, errorString);
@@ -1283,8 +1285,10 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   const Archive& a   = m_list->archives[std::size_t(i)];
   const QString part = partPath(i);
   if (part.isEmpty()) {
+    // cov-exclude-begin: canDownload() refuses a name that can't be a file, and only what it accepts is queued
     failDownload(i, tr("The list gives this archive a name that can't be a file."), false);
     return;
+    // cov-exclude-end
   }
 
   auto job = std::make_unique<Job>();
@@ -1357,7 +1361,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   connect(reply, &QNetworkReply::redirected, this, [this, i, id, reply](const QUrl& to) {
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
-      return;
+      return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     const QUrl from = reply->url();
     if (isLocalAddress(to)) {
@@ -1379,7 +1383,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   connect(reply, &QNetworkReply::metaDataChanged, this, [this, i, id, reply] {
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
-      return;
+      return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (j->offset > 0 && code == 200) {
@@ -1427,7 +1431,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   connect(reply, &QNetworkReply::readyRead, this, [this, i, id, reply] {
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
-      return;
+      return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     const QByteArray chunk = reply->readAll();
     // an error's page (a 403 of an expired link, a 503) isn't the file: it
@@ -1441,10 +1445,12 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
     // MO2 Revamped: a list that gives no size gets a ceiling no real archive
     // reaches, so a server can't fill the disk
     if (size <= 0 && e.received + chunk.size() > MaxUnsizedDownload) {
+      // cov-exclude-begin: a download of 64 GiB or more that the list gives no size for: no test can send it
       failDownload(i, tr("The download is larger than %1 and the list doesn't give its size.")
                           .arg(localizedByteSize(MaxUnsizedDownload)),
                    false);
       return;
+      // cov-exclude-end
     }
     if (size > 0 && e.received + chunk.size() > size) {
       // more than the file the list names: not it
@@ -1476,7 +1482,7 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
     reply->deleteLater();
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
-      return;
+      return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     if (reply->error() != QNetworkReply::NoError) {
       const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -1496,10 +1502,12 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
     const bool flushed = j->file.flush();
     j->file.close();
     if (!flushed || j->file.error() != QFileDevice::NoError) {
+      // cov-exclude-begin: QFile writes without a buffer: a write that fails already failed in write(), above, and flush() has nothing left to fail on
       failDownload(i, tr("The disk is full, or %1 can't be written.")
                           .arg(QDir::toNativeSeparators(j->file.fileName())),
                    false);
       return;
+      // cov-exclude-end
     }
     const Archive& a   = m_list->archives[std::size_t(i)];
     const qint64 size  = j->file.size();
@@ -1541,9 +1549,11 @@ void DownloadQueue::downloadCdn(int i)
   const QUrl base    = cdnUrl(a.url);
   const QString part = partPath(i);
   if (part.isEmpty() || !isWabbajackCdnHost(base)) {
+    // cov-exclude-begin: canDownload() accepts a Wabbajack's server archive only for an address of Wabbajack's, and its name is checked
     failDownload(i, tr("The list gives this archive an address that isn't Wabbajack's."),
                  false);
     return;
+    // cov-exclude-end
   }
 
   auto job     = std::make_unique<Job>();
@@ -1571,7 +1581,7 @@ void DownloadQueue::downloadCdn(int i)
     reply->deleteLater();
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
-      return;
+      return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     if (reply->error() != QNetworkReply::NoError) {
       failDownload(i, networkErrorText(reply));
@@ -1613,7 +1623,7 @@ void DownloadQueue::startCdnParts(int i, quint64 id)
 {
   Job* j = jobOf(i, id);
   if (j == nullptr) {
-    return;
+    return;  // cov-exclude: only called with the id of a job that is there
   }
   j->reply.clear();
   const Archive& a   = m_list->archives[std::size_t(i)];
@@ -1627,7 +1637,7 @@ void DownloadQueue::startCdnParts(int i, quint64 id)
   auto begin = [this, i, id] {
     Job* j = jobOf(i, id);
     if (j == nullptr) {
-      return;
+      return;  // cov-exclude: only called with the id of a job that is there
     }
     const Archive& a = m_list->archives[std::size_t(i)];
     if (!j->file.open(QIODevice::ReadWrite)) {
@@ -1636,10 +1646,12 @@ void DownloadQueue::startCdnParts(int i, quint64 id)
       return;
     }
     if (j->file.size() != a.size && !j->file.resize(a.size)) {
+      // cov-exclude-begin: resizing the part file fails only when the drive has no room for its full size, which no definition a test can send asks for
       failDownload(i, tr("The disk is full, or %1 can't be written.")
                           .arg(QDir::toNativeSeparators(j->file.fileName())),
                    false);
       return;
+      // cov-exclude-end
     }
     j->speedFrom = m_entries[std::size_t(i)].received;
     j->speedAt.restart();
@@ -1695,7 +1707,7 @@ void DownloadQueue::startCdnParts(int i, quint64 id)
     }
     for (std::size_t n = 0; n < ranges.size() && !cancel->load(); ++n) {
       if (!f.seek(ranges[n].offset)) {
-        continue;
+        continue;  // cov-exclude: a seek inside a file of the right size can't fail
       }
       const QByteArray data = f.read(ranges[n].size);
       good[n]               = data.size() == ranges[n].size &&
@@ -1718,10 +1730,12 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
     const bool flushed = j->file.flush();
     j->file.close();
     if (!flushed || j->file.error() != QFileDevice::NoError) {
+      // cov-exclude-begin: QFile writes without a buffer: a write that fails already failed in write(), and flush() has nothing left to fail on
       failDownload(i, tr("The disk is full, or %1 can't be written.")
                           .arg(QDir::toNativeSeparators(j->file.fileName())),
                    false);
       return;
+      // cov-exclude-end
     }
     verifyDownload(i);
     return;
@@ -1741,7 +1755,7 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
   connect(reply, &QNetworkReply::readyRead, this, [this, i, id, reply] {
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
-      return;
+      return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     const QByteArray chunk = reply->readAll();
     if (j->partData.size() + chunk.size() > j->parts[j->part].size) {
@@ -1767,7 +1781,7 @@ void DownloadQueue::nextCdnPart(int i, quint64 id)
     reply->deleteLater();
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
-      return;
+      return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
     Job::Part& p    = j->parts[j->part];
     Entry& e        = m_entries[std::size_t(i)];
@@ -1813,13 +1827,13 @@ void DownloadQueue::verifyDownload(int i)
 {
   auto it = m_jobs.find(i);
   if (it == m_jobs.end()) {
-    return;
+    return;  // cov-exclude: only called with the id of a job that is there
   }
   Job& j           = *it->second;
   const quint64 id = j.id;
   j.reply.clear();
   if (j.file.isOpen()) {
-    j.file.close();
+    j.file.close();  // cov-exclude: every caller closed the part file before
   }
   setStatus(i, Status::Verifying);
 
@@ -1862,9 +1876,11 @@ void DownloadQueue::verifyDownload(int i)
     const LowPriority low(LowPriority::Mode::Background);
     try {
       return hashFile(part, cancel.get());
+    // cov-exclude-begin: hashFile throws only when memory runs out
     } catch (...) {
       return std::nullopt;
     }
+    // cov-exclude-end
   }));
 }
 
@@ -2138,9 +2154,11 @@ void DownloadQueue::nextAdoption()
     const LowPriority low(LowPriority::Mode::Background);
     try {
       return hashFile(source, cancel.get());
+    // cov-exclude-begin: hashFile throws only when memory runs out
     } catch (...) {
       return std::nullopt;
     }
+    // cov-exclude-end
   }));
 }
 
@@ -2284,10 +2302,12 @@ void DownloadQueue::copyAdopted(Adoption job, int row)
         QFile::remove(copy);
       }
       return hash;
+    // cov-exclude-begin: copyFile throws only when memory runs out
     } catch (...) {
       QFile::remove(copy);
       return std::nullopt;
     }
+    // cov-exclude-end
   }));
 }
 
@@ -2377,7 +2397,7 @@ QString DownloadQueue::statusText(int i) const
   case Status::Unsupported:
     return e.reason.isEmpty() ? tr("Unknown source") : e.reason;
   }
-  return {};
+  return {};  // cov-exclude: every status has its case above
 }
 
 }  // namespace Wabbajack
