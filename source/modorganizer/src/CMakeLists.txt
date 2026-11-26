@@ -351,6 +351,7 @@ mo2_add_filter(NAME src/previews GROUPS
 mo2_add_filter(NAME src/profiles GROUPS
 	eldenringsavesettings
 	profile
+	profilehost
 	profileinputdialog
 	profilesdialog
 )

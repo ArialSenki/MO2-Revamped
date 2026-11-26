@@ -112,6 +112,10 @@ public:  // Type definitions:
     MOD_CC
   };
 
+  // what kind of foreign mod this is (a DLC, a Creation Club entry, or other
+  // unmanaged files); MOD_DEFAULT for every other mod
+  virtual EModType modType() const { return MOD_DEFAULT; }
+
 public:  // Static functions:
   /**
    * @brief Read the mod directory and Mod ModInfo objects for all subdirectories.

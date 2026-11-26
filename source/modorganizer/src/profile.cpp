@@ -24,7 +24,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "game_features.h"
 #include "eldenringsavesettings.h"
 #include "modinfo.h"
-#include "modinfoforeign.h"
+#include "profilehost.h"
 #include "registry.h"
 #include "settings.h"
 #include "shared/appconfig.h"
@@ -40,8 +40,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QMetaObject>
 #include <QMutex>
 #include <QSet>
-#include "fluentdialogs.h"
-#include <QPushButton>
 #include <QBuffer>
 #include <QDirIterator>
 #include <QFile>      // for QFile
@@ -144,7 +142,7 @@ Profile::Profile(const QString& name, IPluginGame const* gamePlugin,
     // clean up in case of an error
     shellDelete(QStringList(profileBase.absoluteFilePath(fixedName)));
     throw;
-  }
+  }  // cov-exclude: the compiler gives the brace after a rethrow a line of its own that never runs
   refreshModStatus();
 }
 
@@ -410,7 +408,7 @@ void Profile::createTweakedIniFile()
 static void makeIniCopiesWritable(const IPluginGame* game, const QDir& directory)
 {
   if (game == nullptr) {
-    return;
+    return;  // cov-exclude: both callers pass the profile's game plugin, which the constructors assert is there
   }
   for (const QString& file : game->iniFiles()) {
     const QString path = directory.filePath(QFileInfo(file).fileName());
@@ -498,9 +496,11 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
     QByteArray line = modList.readLine();
 
     if (line.length() == 0) {
+      // cov-exclude-begin: readLine() gives an empty line only for a read error, atEnd() was false
       // ignore empty lines
       log::warn("mod list contained invalid data: empty line");
       continue;
+      // cov-exclude-end
     }
 
     char spec = line.at(0);
@@ -535,8 +535,10 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
     try {
       SafeWriteFile file(modList.fileName());
       if (file->write(outBuffer.buffer()) != outBuffer.buffer().size()) {
+        // cov-exclude-begin: a short write to the temporary file means a full disk
         reportError(tr("failed to write mod list: %1").arg(modList.fileName()));
         return;
+        // cov-exclude-end
       }
       file.commit();
     } catch (const std::exception& e) {
@@ -676,6 +678,7 @@ void Profile::refreshModStatus()
       m_ModStatus[modIndex].m_Enabled = enabled;
       if (m_ModStatus[modIndex].m_Priority == -1) {
         if (static_cast<size_t>(index) >= m_ModStatus.size()) {
+          // cov-exclude: index counts the mods given a place so far, fewer than the mods there are
           throw Exception(tr("invalid mod index: %1").arg(index));
         }
         m_ModStatus[modIndex].m_Priority = index++;
@@ -714,6 +717,7 @@ void Profile::refreshModStatus()
       ++m_NumRegularMods;
     } else {
       if (static_cast<size_t>(index) >= m_ModStatus.size()) {
+        // cov-exclude: index counts the mods given a place so far, fewer than the mods there are
         throw Exception(tr("invalid mod index: %1").arg(index));
       }
 
@@ -1132,8 +1136,8 @@ bool Profile::enableLocalSaves(bool enable)
     if (res == QMessageBox::Yes) {
       // to the Recycle Bin, as the INI files and whole profiles go; Windows asks
       // first where there is no bin, and a save it skipped counts as a failure
-      if (!MOShared::shellRemove({m_Directory.absoluteFilePath("saves")}, true,
-                                 QApplication::activeModalWidget())
+      if (!profileHost()
+               .removeToRecycleBin({m_Directory.absoluteFilePath("saves")})
                .removed()) {
         reportError(tr("The profile's saves could not be deleted. Close any program "
                        "using them and try again."));
@@ -1192,14 +1196,7 @@ bool Profile::localSettingsEnabled() const
         QMetaObject::invokeMethod(
             qApp,
             [title, text] {
-              QWidget* parent = QApplication::activeModalWidget() != nullptr
-                                    ? QApplication::activeModalWidget()
-                                    : QApplication::activeWindow();
-              FluentContentDialog notice(parent, QStringLiteral("ProfileIniRestoredDialog"),
-                                         title, text);
-              auto* ok = notice.addButton(tr("OK"), true);
-              QObject::connect(ok, &QPushButton::clicked, &notice, &QDialog::accept);
-              notice.exec();
+              profileHost().showIniRestoredNotice(title, text);
             },
             Qt::QueuedConnection);
       }
@@ -1231,8 +1228,7 @@ bool Profile::enableLocalSettings(bool enable)
       }
       // MO2 Revamped: as the saves: Windows asks first where there is no
       // Recycle Bin, and a file that stays is reported
-      if (!MOShared::shellRemove(filesToDelete, true, QApplication::activeModalWidget())
-               .removed()) {
+      if (!profileHost().removeToRecycleBin(filesToDelete).removed()) {
         reportError(tr("The profile's game settings files could not be deleted. Close any "
                        "program using them and try again."));
         return false;
@@ -1281,6 +1277,20 @@ QString Profile::getIniFileName() const
     return m_Directory.absoluteFilePath(QFileInfo(iniFiles[0]).fileName());
 }
 
+// whether two files are the same one; QFileInfo's == calls any two files that don't exist the
+// same one (neither has a canonical path), so a game's INI that isn't in Documents yet made
+// every other missing INI count as the game's
+static bool sameFile(const QFileInfo& a, const QFileInfo& b)
+{
+  const QString canonicalA = a.canonicalFilePath();
+  const QString canonicalB = b.canonicalFilePath();
+  if (!canonicalA.isEmpty() && !canonicalB.isEmpty()) {
+    return canonicalA.compare(canonicalB, Qt::CaseInsensitive) == 0;
+  }
+  return QDir::cleanPath(a.absoluteFilePath())
+             .compare(QDir::cleanPath(b.absoluteFilePath()), Qt::CaseInsensitive) == 0;
+}
+
 QString Profile::absoluteIniFilePath(QString iniFile) const
 {
   // This is the file to which the given iniFile would be mapped, as
@@ -1290,7 +1300,7 @@ QString Profile::absoluteIniFilePath(QString iniFile) const
   bool isGameIni = false;
   for (auto gameIni : m_GamePlugin->iniFiles()) {
     // We compare the target file, not the actual ones:
-    if (QFileInfo(m_GamePlugin->documentsDirectory(), gameIni) == targetIniFile) {
+    if (sameFile(QFileInfo(m_GamePlugin->documentsDirectory(), gameIni), targetIniFile)) {
       isGameIni = true;
       break;
     }
@@ -1539,15 +1549,19 @@ void Profile::debugDump() const
   for (const auto& status : m_ModStatus) {
     auto index = m_ModIndexByPriority.find(status.m_Priority);
     if (index == m_ModIndexByPriority.end()) {
+      // cov-exclude-begin: updateIndices() maps the priority of every status, and both change together
       log::error("mod with priority {} not in priority map", status.m_Priority);
       continue;
+      // cov-exclude-end
     }
 
     auto m = ModInfo::getByIndex(index->second);
     if (!m) {
+      // cov-exclude-begin: getByIndex throws for an index that isn't there, it never gives none
       log::error("mod index {} with priority {} not found", index->second,
                  status.m_Priority);
       continue;
+      // cov-exclude-end
     }
 
     if (m->isOverwrite()) {
@@ -1565,20 +1579,18 @@ void Profile::debugDump() const
     }
 
     if (m->isForeign()) {
-      if (auto* f = dynamic_cast<ModInfoForeign*>(m.get())) {
-        switch (f->modType()) {
-        case ModInfo::MOD_DLC:
-          add(dlc, status);
-          break;
+      switch (m->modType()) {
+      case ModInfo::MOD_DLC:
+        add(dlc, status);
+        break;
 
-        case ModInfo::MOD_CC:
-          add(cc, status);
-          break;
+      case ModInfo::MOD_CC:
+        add(cc, status);
+        break;
 
-        default:
-          add(unmanaged, status);
-          break;
-        }
+      default:
+        add(unmanaged, status);
+        break;
       }
     }
 

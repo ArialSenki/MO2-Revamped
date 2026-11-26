@@ -205,9 +205,17 @@ void warnIfNotCheckable(const QAbstractButton* b)
   }
 }
 
+// the tests keep their credentials apart from the user's real ones
+static QString s_credentialPrefix = "ModOrganizer2_";
+
+void setCredentialPrefix(const QString& prefix)
+{
+  s_credentialPrefix = prefix;
+}
+
 QString credentialName(const QString& key)
 {
-  return "ModOrganizer2_" + key;
+  return s_credentialPrefix + key;
 }
 
 bool deleteWindowsCredential(const QString& key)

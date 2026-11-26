@@ -216,6 +216,7 @@ if ($suites -contains 'organizer') {
     "/I$dir", "/I$here\uibase", "/I$orgSrc", "/I$uibaseSrc", "/I$uibaseSrc\game_features", "/I$bsatkSrc", "/I$boost", "/I$Deps\spdlog-v1.14.1\include",
     "/I$Deps\DirectXTex\Include", "/I$Deps\zlib-v1.3.1\include", "/I$Deps\lz4-v1.9.4\lib", "/I$source\upstream\modorganizer_super\lootcli\include",
     "/I$source\upstream\modorganizer_super\archive\src", "/I$source\upstream\modorganizer_super\esptk\src",
+    "/I$source\usvfs\include\usvfs", "/I$source\upstream\modorganizer_super\githubpp\src",
     "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$Qt\include\QtWidgets", "/I$Qt\include\QtNetwork", "/I$Qt\include\QtTest")
   $logicLibs = @("/LIBPATH:$boost\lib64-msvc-14.3\lib", "$Qt\lib\Qt6Core.lib", "$Qt\lib\Qt6Gui.lib", "$Qt\lib\Qt6Widgets.lib", "$Qt\lib\Qt6Network.lib", $uibaseLib,
     'advapi32.lib', 'user32.lib', 'shell32.lib', 'ole32.lib', 'oleaut32.lib', 'version.lib', 'dbghelp.lib', 'shlwapi.lib', 'gdi32.lib')
@@ -295,6 +296,18 @@ if ($suites -contains 'organizer') {
        Src = @('modlist.cpp', 'modrules.cpp', 'modlistdropinfo.cpp', 'categories.cpp', 'fluenticons.cpp', 'usertheme.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'modlist_test.log')); Desk = $true },
+    @{ Name = 'settings_test'; Logic = $true; Moc = @('settings.h');
+       Src = @('settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp',
+         'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'settings_test.log')); Desk = $true },
+    @{ Name = 'profile_test'; Logic = $true; Moc = @('settings.h', 'profile.h', 'modinfo.h', 'game_features.h');
+       Src = @('profile.cpp', 'modrules.cpp', 'testerevents.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+         'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'profile_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
