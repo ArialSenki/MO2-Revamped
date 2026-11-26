@@ -25,22 +25,45 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 CategoriesTable::CategoriesTable(QWidget* parent) : QTableWidget(parent) {}
 
-void CategoriesTable::dropEvent(QDropEvent* event)
+QListWidget* CategoriesTable::nexusCategoryList(QObject* dragSource)
 {
-  QWidget* sourceWidget = qobject_cast<QWidget*>(event->source());
+  QWidget* sourceWidget = qobject_cast<QWidget*>(dragSource);
   while (sourceWidget && !qobject_cast<QListWidget*>(sourceWidget)) {
     sourceWidget = sourceWidget->parentWidget();
   }
   auto* source = qobject_cast<QListWidget*>(sourceWidget);
   if (!source || source->objectName() != QStringLiteral("nexusCategoryList")) {
+    return nullptr;
+  }
+  return source;
+}
+
+void CategoriesTable::dropEvent(QDropEvent* event)
+{
+  auto* source = nexusCategoryList(event->source());
+  if (!source) {
     event->ignore();
     return;
   }
 
+  // cov-exclude-begin: a drop's source exists only during a real drag, which no test can start; assignNexusCategories() has the logic
   const int row = rowAt(event->position().toPoint().y());
-  if (row < 0 || row >= rowCount()) {
+  if (row < 0 || row >= rowCount() || !assignNexusCategories(source, row)) {
     event->ignore();
     return;
+  }
+
+  if (event->possibleActions() & Qt::CopyAction) {
+    event->setDropAction(Qt::CopyAction);
+  }
+  event->accept();
+  // cov-exclude-end
+}
+
+bool CategoriesTable::assignNexusCategories(const QListWidget* source, int row)
+{
+  if (row < 0 || row >= rowCount()) {
+    return false;
   }
 
   QVariantList draggedMappings;
@@ -65,10 +88,8 @@ void CategoriesTable::dropEvent(QDropEvent* event)
   }
 
   if (draggedMappings.isEmpty()) {
-    event->ignore();
-    return;
+    return false;
   }
-
   const bool wasSorting = isSortingEnabled();
   setSortingEnabled(false);
 
@@ -140,9 +161,5 @@ void CategoriesTable::dropEvent(QDropEvent* event)
   targetItem->setData(Qt::UserRole, mappings);
   targetItem->setData(Qt::DisplayRole, names.join(", "));
   setSortingEnabled(wasSorting);
-
-  if (event->possibleActions() & Qt::CopyAction) {
-    event->setDropAction(Qt::CopyAction);
-  }
-  event->accept();
+  return true;
 }

@@ -56,10 +56,6 @@ public:
   //
   const QDateTime& timestamp() const;
 
-  // returns the md5 of the file, may be empty for system files
-  //
-  const QString& md5() const;
-
   // returns false for modules in the Windows root directory
   //
   bool interesting() const;
@@ -82,7 +78,6 @@ private:
   QString m_version;
   QDateTime m_timestamp;
   QString m_versionString;
-  QString m_md5;
 
   // returns information from the version resource
   //
@@ -96,10 +91,6 @@ private:
   // creation date on the file
   //
   QDateTime getTimestamp(const VS_FIXEDFILEINFO& fi) const;
-
-  // returns the md5 hash unless the path contains "\windows\"
-  //
-  QString getMD5() const;
 
   // gets VS_FIXEDFILEINFO from the file version info buffer
   //

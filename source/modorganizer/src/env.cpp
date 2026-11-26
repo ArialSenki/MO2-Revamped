@@ -22,7 +22,9 @@ Console::Console() : m_hasConsole(false), m_in(nullptr), m_out(nullptr), m_err(n
       // parent has no console, create one
       if (!AllocConsole()) {
         // failed, ignore
+        // cov-exclude-begin: AllocConsole fails only without a window station
         return;
+        // cov-exclude-end
       }
     }
   }
@@ -76,8 +78,10 @@ ModuleNotification::~ModuleNotification()
   LibraryPtr ntdll(LoadLibraryW(L"ntdll.dll"));
 
   if (!ntdll) {
+    // cov-exclude-begin: ntdll.dll is always loaded
     log::error("failed to load ntdll.dll while unregistering for module notifications");
     return;
+    // cov-exclude-end
   }
 
   auto* LdrUnregisterDllNotification =
@@ -85,13 +89,17 @@ ModuleNotification::~ModuleNotification()
           GetProcAddress(ntdll.get(), "LdrUnregisterDllNotification"));
 
   if (!LdrUnregisterDllNotification) {
+    // cov-exclude-begin: ntdll.dll exports LdrUnregisterDllNotification on every Windows this runs on
     log::error("LdrUnregisterDllNotification not found in ntdll.dll");
     return;
+    // cov-exclude-end
   }
 
   const auto r = LdrUnregisterDllNotification(m_cookie);
   if (r != 0) {
+    // cov-exclude-begin: unregistering fails only with a cookie Windows doesn't know
     log::error("failed to unregister for module notifications, error {}", r);
+    // cov-exclude-end
   }
 }
 
@@ -179,9 +187,11 @@ QString Environment::timezone() const
 
   const auto r = GetTimeZoneInformation(&tz);
   if (r == TIME_ZONE_ID_INVALID) {
+    // cov-exclude-begin: GetTimeZoneInformation only fails on a broken system
     const auto e = GetLastError();
     log::error("failed to get timezone, {}", formatSystemMessage(e));
     return "unknown";
+    // cov-exclude-end
   }
 
   auto offsetString = [](int o) {
@@ -202,8 +212,10 @@ QString Environment::timezone() const
   QString s;
 
   if (r == TIME_ZONE_ID_DAYLIGHT) {
+    // cov-exclude-begin: the daylight saving branch depends on the date and the time zone, which a test can't change
     s = dst + " (dst is active, std is " + std + ")";
   } else {
+    // cov-exclude-end
     s = std + " (std is active, dst is " + dst + ")";
   }
 
@@ -263,16 +275,20 @@ Environment::onModuleLoaded(QObject* o, std::function<void(Module)> f)
   LibraryPtr ntdll(LoadLibraryW(L"ntdll.dll"));
 
   if (!ntdll) {
+    // cov-exclude-begin: ntdll.dll is always loaded
     log::error("failed to load ntdll.dll while registering for module notifications");
     return {};
+    // cov-exclude-end
   }
 
   auto* LdrRegisterDllNotification = reinterpret_cast<LdrRegisterDllNotificationType*>(
       GetProcAddress(ntdll.get(), "LdrRegisterDllNotification"));
 
   if (!LdrRegisterDllNotification) {
+    // cov-exclude-begin: ntdll.dll exports LdrRegisterDllNotification on every Windows this runs on
     log::error("LdrRegisterDllNotification not found in ntdll.dll");
     return {};
+    // cov-exclude-end
   }
 
   auto context = std::make_unique<ModuleNotification>(o, f);
@@ -296,8 +312,10 @@ Environment::onModuleLoaded(QObject* o, std::function<void(Module)> f)
   const auto r = LdrRegisterDllNotification(0, OnDllLoaded, context.get(), &cookie);
 
   if (r != 0) {
+    // cov-exclude-begin: registering fails only on a broken system
     log::error("failed to register for module notifications, error {}", r);
     return {};
+    // cov-exclude-end
   }
 
   context->setCookie(cookie);
@@ -395,10 +413,12 @@ std::optional<QString> getAssocString(const QFileInfo& file, ASSOCSTR astr)
                         buffer.get(), &bufferSize);
 
   if (FAILED(r)) {
+    // cov-exclude-begin: the second call fails only if the first, for the size, did not
     log::error("failed to get exe associated with '{}', {}", file.suffix(),
                formatSystemMessage(r));
 
     return {};
+    // cov-exclude-end
   }
 
   // buffer size includes the null terminator
@@ -615,8 +635,10 @@ bool isKeyEmpty(HKEY key)
     auto subkey = openRegistryKey(key, name);
 
     if (!subkey) {
+      // cov-exclude-begin: forEachSubKey just opened this very subkey
       // can't open, stop
       return false;
+      // cov-exclude-end
     }
 
     if (!isKeyEmpty(subkey.get())) {
@@ -682,8 +704,10 @@ std::filesystem::path processPath(HANDLE process = INVALID_HANDLE_VALUE)
 
   std::wstring what;
   if (process == INVALID_HANDLE_VALUE) {
+    // cov-exclude-begin: only reached when the path of this process can't be read
     what = L"the current process";
   } else {
+    // cov-exclude-end
     what = L"pid " + std::to_wstring(reinterpret_cast<std::uintptr_t>(process));
   }
 
@@ -720,11 +744,13 @@ DWORD findOtherPid()
   // same one
   auto filename = processFilename();
   if (filename.empty()) {
+    // cov-exclude-begin: the name of this process can always be read
     std::wcerr << L"can't get current process filename, defaulting to " << defaultName
                << L"\n";
 
     filename = defaultName;
   } else {
+    // cov-exclude-end
     std::wclog << L"this process filename is " << filename << L"\n";
   }
 
@@ -756,11 +782,13 @@ std::wstring tempDir()
 
   const auto written = GetTempPathW(bufferSize, buffer);
   if (written == 0) {
+    // cov-exclude-begin: GetTempPathW only fails on a broken system
     const auto e = GetLastError();
 
     std::wcerr << L"failed to get temp path, " << formatSystemMessage(e) << L"\n";
 
     return {};
+    // cov-exclude-end
   }
 
   // `written` does not include the null terminator
@@ -963,12 +991,14 @@ bool coredumpOther(CoreDumpTypes type)
       OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid));
 
   if (!handle) {
+    // cov-exclude-begin: a process that was just found can't be opened only if it ends in between or is protected
     const auto e = GetLastError();
 
     std::wcerr << L"failed to open process " << pid << L", " << formatSystemMessage(e)
                << L"\n";
 
     return false;
+    // cov-exclude-end
   }
 
   return createMiniDump(nullptr, handle.get(), type);

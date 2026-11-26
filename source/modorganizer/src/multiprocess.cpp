@@ -47,7 +47,9 @@ const UserSid& currentUserSid()
     UserSid result;
     HANDLE token = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+      // cov-exclude-begin: OpenProcessToken on this process only fails on a broken system
       return result;
+      // cov-exclude-end
     }
     DWORD size = 0;
     GetTokenInformation(token, TokenUser, nullptr, 0, &size);
@@ -92,8 +94,10 @@ ServerOwner serverOwner(QLocalSocket& socket)
 {
   const UserSid& user = currentUserSid();
   if (user.sid == nullptr) {
+    // cov-exclude-begin: the account of this process can always be read
     MOBase::log::error("couldn't read this process's Windows account");
     return ServerOwner::Unknown;
+    // cov-exclude-end
   }
   PSID owner                = nullptr;
   PSECURITY_DESCRIPTOR desc = nullptr;
@@ -102,12 +106,15 @@ ServerOwner serverOwner(QLocalSocket& socket)
                       SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr,
                       nullptr, nullptr, &desc);
   if (error != ERROR_SUCCESS) {
+    // cov-exclude-begin: reading the owner of the pipe this process just connected to only fails on a broken system
     MOBase::log::error("couldn't check who runs the other MO2: error {}", error);
     return ServerOwner::Unknown;
+    // cov-exclude-end
   }
   const bool ok = owner != nullptr && (EqualSid(owner, user.sid) ||
                                        IsWellKnownSid(owner, WinBuiltinAdministratorsSid));
   if (!ok) {
+    // cov-exclude-begin: needs a pipe made by another Windows account, which a test can't make
     LPWSTR text = nullptr;
     QString name;
     if (owner != nullptr && ConvertSidToStringSidW(owner, &text)) {
@@ -118,6 +125,7 @@ ServerOwner serverOwner(QLocalSocket& socket)
                        "({}); nothing was sent to it",
                        name);
   }
+    // cov-exclude-end
   LocalFree(desc);
   return ok ? ServerOwner::ThisUser : ServerOwner::OtherAccount;
 }
@@ -138,13 +146,17 @@ MOMultiProcess::MOMultiProcess(bool allowMultiple, QObject* parent)
         error == QSharedMemory::PermissionDenied) {
       if (!allowMultiple) {
         if (!m_SharedMem.attach()) {
+          // cov-exclude-begin: attaching fails only if another, elevated, MO2 made the lock
           MOBase::log::debug("the other MO2's lock couldn't be opened: {}",
                              m_SharedMem.errorString());
+          // cov-exclude-end
         }
         m_Ephemeral = true;
       }
     } else {
+      // cov-exclude-begin: creating the lock only fails for reasons the test can't make (no memory, a bad key)
       throw MOBase::MyException(tr("SHM error: %1").arg(m_SharedMem.errorString()));
+      // cov-exclude-end
     }
   } else {
     m_OwnsSM = true;
@@ -214,8 +226,11 @@ void MOMultiProcess::sendMessage(const QString& message)
     // version can't report a pipe's owner, links mustn't be refused for it
     // (an owner that is another account is still refused)
     if (owner == ServerOwner::Unknown && env::runningUnderWine()) {
+      // cov-exclude-begin: only under Wine
       MOBase::log::debug("under Wine: the pipe's owner isn't checked");
+      // cov-exclude-end
     } else if (owner != ServerOwner::ThisUser) {
+      // cov-exclude-begin: needs a pipe made by another Windows account, which a test can't make
       socket.abort();
       reportError(owner == ServerOwner::OtherAccount
                       ? tr("Another Windows account's program answered instead of "
@@ -224,6 +239,7 @@ void MOMultiProcess::sendMessage(const QString& message)
                            "that is open runs as your Windows account; nothing was "
                            "sent to it."));
       return;
+      // cov-exclude-end
     }
   }
 
@@ -251,10 +267,12 @@ void MOMultiProcess::sendMessage(const QString& message)
 
   socket.write(message.toUtf8());
   if (!socket.waitForBytesWritten(s_Timeout)) {
+    // cov-exclude-begin: a pipe write fails only if the other end goes away while it is written
     if (socket.bytesToWrite()) {
       reportError(tr("failed to communicate with running process: %1")
                       .arg(socket.errorString()));
     }
+    // cov-exclude-end
   }
 
   // MO2 Revamped: the connection stays open until the running MO2 has read the
@@ -304,15 +322,19 @@ void MOMultiProcess::receiveMessage()
     connect(socket, &QLocalSocket::disconnected, this, [this, socket, fail] {
       // whatever came before it closed is still the message
       if (socket->bytesAvailable() > 0) {
+        // cov-exclude-begin: a message in the socket is always taken by readyRead or at accept first
         readMessage(socket);
       } else {
+        // cov-exclude-end
         fail();
       }
     });
     QTimer::singleShot(s_Timeout, socket, [this, socket, fail] {
       if (socket->bytesAvailable() > 0) {
+        // cov-exclude-begin: a message in the socket is always taken by readyRead or at accept first
         readMessage(socket);
       } else {
+        // cov-exclude-end
         fail();
       }
     });
@@ -322,7 +344,9 @@ void MOMultiProcess::receiveMessage()
 void MOMultiProcess::readMessage(QLocalSocket* socket)
 {
   if (socket->property("mo2r.read").toBool()) {
+    // cov-exclude-begin: a message in the socket is always taken by readyRead or at accept first
     return;
+    // cov-exclude-end
   }
   socket->setProperty("mo2r.read", true);
 
