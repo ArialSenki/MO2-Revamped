@@ -807,10 +807,9 @@ void Installer::processArchive(const QString& path, std::vector<Item> items, int
         if (leaf->d->hash == 0 || *content == leaf->d->hash) {
           leaf->verified = true;
         } else {
-          // the extracted one stays as before; a bad copy goes
-          if (i > 0) {
-            QFile::remove(leaf->out);
-          }
+          // the copies of it were made above: a wrong file doesn't stay as
+          // if installed (verify() removes one too)
+          QFile::remove(leaf->out);
           fail(*leaf->d, tr("its hash isn't the list's"));
           m_done += leaf->d->size;
           leaf->done = true;
