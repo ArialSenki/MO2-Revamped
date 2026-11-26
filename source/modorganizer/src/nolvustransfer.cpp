@@ -897,6 +897,16 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
   if (!data.isEmpty() && !makeFolder(data)) {
     return;
   }
+  // the folder the profiles go into is made here too, so the record has it: a copy or a
+  // move made it without a record, and a failed or cancelled transfer left it (an empty
+  // "profiles" folder) in the new instance's folder, which then couldn't be removed
+  if (std::any_of(items.begin(), items.end(),
+                  [&](const auto& item) {
+                    return item.second.startsWith(data + QStringLiteral("/profiles/"));
+                  }) &&
+      !makeFolder(data + QStringLiteral("/profiles"))) {
+    return;
+  }
 
   QString error;
   if (options.mode == Mode::Move) {
