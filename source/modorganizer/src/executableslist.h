@@ -23,11 +23,14 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "executableinfo.h"
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <vector>
 
 #include <QFileInfo>
 #include <QMetaType>
+#include <QStringList>
+#include <QVariant>
 
 namespace MOBase
 {
@@ -114,6 +117,15 @@ public:
   void load(const MOBase::IPluginGame* game, const Settings& settings);
 
   /**
+   * @brief the same, with what load() reads from the settings handed over: the
+   *        saved executables, the plugin executables the user removed or renamed
+   *        and the mods folder
+   **/
+  void loadFrom(const MOBase::IPluginGame* game,
+                const std::vector<std::map<QString, QVariant>>& saved,
+                const QStringList& removedPluginExecutables, const QString& modsPath);
+
+  /**
    * @brief re-adds all the executables from the plugin and renames existing
    *        executables that are in the way
    **/
@@ -155,6 +167,11 @@ public:
    * @brief writes the current list to the settings
    */
   void store(Settings& settings);
+
+  /**
+   * @brief what store() writes to the settings
+   */
+  std::vector<std::map<QString, QVariant>> toSaved() const;
 
   /**
    * @brief get an executable by name

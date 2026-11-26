@@ -705,8 +705,10 @@ void DirectoryEntry::removeDirectoryFromList(SubDirectories::iterator itor)
                               });
 
     if (itor2 == m_SubDirectoriesLookup.end()) {
-      log::error("entry {} not in sub directories map", entry->getName());  // cov-exclude: the lookup is filled with the set
+      // cov-exclude-begin: the lookup is filled with the set
+      log::error("entry {} not in sub directories map", entry->getName());
     } else {
+      // cov-exclude-end
       m_SubDirectoriesLookup.erase(itor2);
     }
   }

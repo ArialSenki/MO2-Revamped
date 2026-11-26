@@ -20,8 +20,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "executableslist.h"
 
 #include "iplugingame.h"
-#include "settings.h"
-#include "spawn.h"
 #include "utility.h"
 #include <log.h>
 
@@ -64,7 +62,9 @@ bool ExecutablesList::empty() const
   return m_Executables.empty();
 }
 
-void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
+void ExecutablesList::loadFrom(const MOBase::IPluginGame* game,
+                               const std::vector<std::map<QString, QVariant>>& saved,
+                               const QStringList& removed, const QString& modsPath)
 {
   log::debug("loading executables");
 
@@ -74,16 +74,22 @@ void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
   // executables from 2.2.0, see upgradeFromCustom()
   bool needsUpgrade = false;
 
-  for (auto& map : s.executables()) {
+  for (auto& map : saved) {
     Executable::Flags flags;
 
-    if (map["toolbar"].toBool())
+    // a key that isn't saved reads as nothing, as a map's operator[] gives
+    auto value = [&](const char* key) {
+      const auto itor = map.find(key);
+      return itor == map.end() ? QVariant() : itor->second;
+    };
+
+    if (value("toolbar").toBool())
       flags |= Executable::ShowInToolbar;
 
-    if (map["ownicon"].toBool())
+    if (value("ownicon").toBool())
       flags |= Executable::UseApplicationIcon;
 
-    if (map["hide"].toBool())
+    if (value("hide").toBool())
       flags |= Executable::Hide;
 
     if (map.contains("custom")) {
@@ -92,23 +98,22 @@ void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
     }
 
     setExecutable(Executable()
-                      .title(map["title"].toString())
-                      .binaryInfo(QFileInfo(map["binary"].toString()))
-                      .arguments(map["arguments"].toString())
-                      .steamAppID(map["steamAppID"].toString())
-                      .workingDirectory(map["workingDirectory"].toString())
+                      .title(value("title").toString())
+                      .binaryInfo(QFileInfo(value("binary").toString()))
+                      .arguments(value("arguments").toString())
+                      .steamAppID(value("steamAppID").toString())
+                      .workingDirectory(value("workingDirectory").toString())
                       .flags(flags));
   }
 
   // MO2 Revamped: the plugin's executables the user removed or renamed in Edit
   // programs aren't added back
-  const QStringList removed = s.removedPluginExecutables();
   for (const auto& exe : getPluginExecutables(game)) {
     if (!removed.contains(exe.title(), Qt::CaseInsensitive)) {
       setExecutable(exe, IgnoreExisting);
     }
   }
-  addFromModRoots(game, removed, s.paths().mods());
+  addFromModRoots(game, removed, modsPath);
 
   if (needsUpgrade)
     upgradeFromCustom(game);
@@ -116,7 +121,7 @@ void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
   dump();
 }
 
-void ExecutablesList::store(Settings& s)
+std::vector<std::map<QString, QVariant>> ExecutablesList::toSaved() const
 {
   std::vector<std::map<QString, QVariant>> v;
 
@@ -135,7 +140,7 @@ void ExecutablesList::store(Settings& s)
     v.push_back(std::move(map));
   }
 
-  s.setExecutables(v);
+  return v;
 }
 
 std::vector<Executable>
