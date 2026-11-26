@@ -155,6 +155,48 @@ QString apiBaseOverride(const QString& value, bool devBuild)
   return v.endsWith(QLatin1Char('/')) ? v.chopped(1) : v;
 }
 
+namespace
+{
+QString s_testServer;
+}
+
+bool setTestServer(const QString& base)
+{
+  if (base.trimmed().isEmpty()) {
+    s_testServer.clear();
+    return true;
+  }
+  const QString checked = apiBaseOverride(base, true);
+  if (checked.isEmpty()) {
+    return false;
+  }
+  s_testServer = checked;
+  return true;
+}
+
+QString testServer()
+{
+  return s_testServer;
+}
+
+QString tokenUrl()
+{
+  return s_testServer.isEmpty() ? QString::fromLatin1(TokenUrl)
+                                : s_testServer + QStringLiteral("/oauth/token");
+}
+
+QString revokeUrl()
+{
+  return s_testServer.isEmpty() ? QString::fromLatin1(RevokeUrl)
+                                : s_testServer + QStringLiteral("/oauth/revoke");
+}
+
+QString userInfoUrl()
+{
+  return s_testServer.isEmpty() ? QString::fromLatin1(UserInfoUrl)
+                                : s_testServer + QStringLiteral("/oauth/userinfo");
+}
+
 QString redirectHost(quint16 port)
 {
   return QStringLiteral("127.0.0.1:%1").arg(port);

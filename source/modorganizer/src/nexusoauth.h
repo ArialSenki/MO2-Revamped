@@ -29,6 +29,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <vector>
 
 class NXMAccessManager;
@@ -49,6 +50,9 @@ public:
   // whether this build has an OAuth client id
   static bool available();
   static QString clientId();
+  // tests only: a client id in place of the build's own (the build has none
+  // until Nexus issues one); nullopt goes back to the build's
+  static void setClientIdForTest(const std::optional<QString>& id);
 
   // a refresh token is stored (and the build has a client id)
   bool hasSession() const;
@@ -144,7 +148,7 @@ private:
   void onRefreshFinished(QNetworkReply* reply);
   void finishWaiting(bool ok, const QString& message);
 
-  QNetworkReply* postForm(const char* url, const QByteArray& body);
+  QNetworkReply* postForm(const QString& url, const QByteArray& body);
   bool acceptTokens(const QByteArray& json, QString& error);
 };
 

@@ -61,6 +61,11 @@ public:
 
   static QString stateToString(States s, const QString& e);
 
+  // tests only: the sign-in's WebSocket and page addresses and the application's
+  // slug, in place of Nexus' own (an empty value restores Nexus' own)
+  static void setTestEndpoints(const QString& socketUrl, const QString& pageUrl,
+                               const QString& slug);
+
   NexusSSOLogin();
 
   void start();
@@ -71,7 +76,6 @@ public:
 private:
   QWebSocket m_socket;
   QString m_guid;
-  bool m_keyReceived;
   bool m_active;
   QTimer m_timeout;
 

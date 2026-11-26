@@ -49,8 +49,32 @@ const QString NexusBaseUrl("https://api.nexusmods.com/v1");
 const QString NexusSSO("wss://sso.nexusmods.com");
 // MO2 Revamped: the application Nexus registered (see revampedversion.h); while
 // there is none, Settings doesn't offer this sign-in
-const QString NexusSSOPage("https://www.nexusmods.com/sso?id=%1&application=" +
-                           QStringLiteral(MO2R_NEXUS_SSO_SLUG));
+const QString NexusSSOPage("https://www.nexusmods.com/sso");
+
+namespace
+{
+// the sign-in's addresses and slug, Nexus' own unless a test sets others
+struct SsoEndpoints
+{
+  QString socket = NexusSSO;
+  QString page   = NexusSSOPage;
+  QString slug   = QStringLiteral(MO2R_NEXUS_SSO_SLUG);
+};
+
+SsoEndpoints& ssoEndpoints()
+{
+  static SsoEndpoints endpoints;
+  return endpoints;
+}
+
+// the API's address for the key check: Nexus' own, or the test server's
+QString validateUrl()
+{
+  const QString test = NexusOAuthCore::testServer();
+  return (test.isEmpty() ? NexusBaseUrl : test + QStringLiteral("/v1")) +
+         QStringLiteral("/users/validate");
+}
+}  // namespace
 
 // MO2 Revamped: an SSL error on Nexus' own servers almost always means
 // something in between answered instead of them
@@ -166,7 +190,16 @@ void ValidationProgressDialog::updateProgress()
   }
 }
 
-NexusSSOLogin::NexusSSOLogin() : m_keyReceived(false), m_active(false)
+void NexusSSOLogin::setTestEndpoints(const QString& socketUrl, const QString& pageUrl,
+                                     const QString& slug)
+{
+  auto& e = ssoEndpoints();
+  e.socket = socketUrl.isEmpty() ? NexusSSO : socketUrl;
+  e.page   = pageUrl.isEmpty() ? NexusSSOPage : pageUrl;
+  e.slug   = slug.isEmpty() ? QStringLiteral(MO2R_NEXUS_SSO_SLUG) : slug;
+}
+
+NexusSSOLogin::NexusSSOLogin() : m_active(false)
 {
   m_timeout.setInterval(10s);
   m_timeout.setSingleShot(true);
@@ -175,11 +208,12 @@ NexusSSOLogin::NexusSSOLogin() : m_keyReceived(false), m_active(false)
     onConnected();
   });
 
-  QObject::connect(&m_socket,
-                   qOverload<QAbstractSocket::SocketError>(&QWebSocket::error),
-                   [&](auto&& e) {
-                     onError(e);
-                   });
+  // MO2 Revamped: errorOccurred, the signal Qt 6 sends; QWebSocket::error is
+  // deprecated and isn't sent, so a refused connection showed nothing until the
+  // 10 s wait ended
+  QObject::connect(&m_socket, &QWebSocket::errorOccurred, [&](auto&& e) {
+    onError(e);
+  });
 
   QObject::connect(&m_socket, &QWebSocket::sslErrors, [&](auto&& errors) {
     onSslErrors(errors);
@@ -240,7 +274,7 @@ void NexusSSOLogin::start()
 {
   // MO2 Revamped: without a slug Nexus registered for MO2 Revamped, its SSO
   // page would ask in no application's name (or another's): never opened
-  if (QStringLiteral(MO2R_NEXUS_SSO_SLUG).isEmpty()) {
+  if (ssoEndpoints().slug.isEmpty()) {
     setState(Error, QObject::tr("This build of MO2 Revamped has no Nexus SSO "
                                 "registration; use the API key or sign in."));
     return;
@@ -249,7 +283,7 @@ void NexusSSOLogin::start()
   m_active = true;
   setState(ConnectingToSSO);
   m_timeout.start();
-  m_socket.open(NexusSSO);
+  m_socket.open(QUrl(ssoEndpoints().socket));
 }
 
 void NexusSSOLogin::cancel()
@@ -292,8 +326,6 @@ void NexusSSOLogin::onConnected()
 {
   setState(WaitingForToken);
 
-  m_keyReceived = false;
-
   boost::uuids::random_generator generator;
   boost::uuids::uuid sessionId = generator();
   m_guid                       = boost::uuids::to_string(sessionId).c_str();
@@ -326,7 +358,8 @@ void NexusSSOLogin::onMessage(const QString& s)
     // first answer
 
     // open browser
-    const QUrl url = NexusSSOPage.arg(m_guid);
+    const QUrl url(ssoEndpoints().page + QStringLiteral("?id=") + m_guid +
+                   QStringLiteral("&application=") + ssoEndpoints().slug);
     shell::Open(url);
 
     m_timeout.stop();
@@ -346,13 +379,11 @@ void NexusSSOLogin::onMessage(const QString& s)
 
 void NexusSSOLogin::onDisconnected()
 {
+  // the second answer closes it first (close() ends m_active), so an active
+  // sign-in that is disconnected never got a key
   if (m_active) {
-    if (!m_keyReceived) {
-      close();
-      setState(ClosedByRemote);
-    } else {
-      m_active = false;
-    }
+    close();
+    setState(ClosedByRemote);
   }
 }
 
@@ -398,7 +429,7 @@ void ValidationAttempt::start(NXMAccessManager& m, const QString& key, bool bear
 {
   m_bearer = bearer;
   if (!sendRequest(m, key)) {
-    return;
+    return;  // cov-exclude: sendRequest() fails only when get() gives no reply, which Qt's never does
   }
 
   m_elapsed.start();
@@ -412,8 +443,7 @@ bool ValidationAttempt::sendRequest(NXMAccessManager& m, const QString& key)
   // MO2 Revamped: a Nexus sign-in (OAuth) is checked where Vortex checks it,
   // at the userinfo endpoint with its access token; an API key at
   // users/validate, as before
-  const QString requestUrl(m_bearer ? QString::fromLatin1(NexusOAuthCore::UserInfoUrl)
-                                    : NexusBaseUrl + "/users/validate");
+  const QString requestUrl(m_bearer ? NexusOAuthCore::userInfoUrl() : validateUrl());
   QNetworkRequest request(requestUrl);
 
   if (m_bearer) {
@@ -435,10 +465,12 @@ bool ValidationAttempt::sendRequest(NXMAccessManager& m, const QString& key)
 
   m_reply = m.get(request);
 
+  // cov-exclude-begin: QNetworkAccessManager::get() never returns no reply (it would crash inside Qt)
   if (!m_reply) {
     setFailure(SoftError, QObject::tr("Failed to request %1").arg(requestUrl));
     return false;
   }
+  // cov-exclude-end
 
   QObject::connect(m_reply, &QNetworkReply::finished, [&] {
     onFinished();
@@ -458,13 +490,9 @@ void ValidationAttempt::cancel()
     return;
   }
 
+  // setFailure() drops the reply (disconnects it, deleteLater()), which ends
+  // its request: an abort() after it had no reply left to abort
   setFailure(Cancelled, QObject::tr("Cancelled"));
-
-  if (m_reply) {
-    m_reply->abort();
-  }
-
-  cleanup();
 }
 
 bool ValidationAttempt::done() const
@@ -500,18 +528,16 @@ QElapsedTimer ValidationAttempt::elapsed() const
 
 void ValidationAttempt::onFinished()
 {
-  if (m_result == Cancelled) {
-    return;
-  }
-
   log::debug("nexus: request has finished");
 
+  // cov-exclude-begin: onFinished() is only connected to the reply it is called for, and cleanup() disconnects it first
   if (!m_reply) {
     // shouldn't happen
     log::error("nexus: reply is null");
     setFailure(HardError, QObject::tr("Internal error"));
     return;
   }
+  // cov-exclude-end
 
   const auto code =
       m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -557,9 +583,11 @@ void ValidationAttempt::onFinished()
       s += nexusMessage;
     }
 
+    // cov-exclude-begin: errorString() is never empty (Qt says "Unknown error"), so the first branch isn't taken
     if (s.isEmpty()) {
       s = QObject::tr("HTTP code %1").arg(code);
     } else {
+      // cov-exclude-end
       s += QString(" (%1)").arg(code);
     }
 
@@ -615,9 +643,11 @@ void ValidationAttempt::onBearerFinished(int code, const QJsonDocument& doc,
 
   if (code != 200) {
     QString s = NexusOAuthCore::redactSecrets(m_reply->errorString());
+    // cov-exclude-begin: errorString() is never empty (Qt says "Unknown error"), so the first branch isn't taken
     if (s.isEmpty()) {
       s = QObject::tr("HTTP code %1").arg(code);
     } else {
+      // cov-exclude-end
       s += QString(" (%1)").arg(code);
     }
     setFailure(SoftError, s);
@@ -1171,10 +1201,11 @@ QString NXMAccessManager::userAgent(const QString& subModule) const
   if (QSysInfo::productType() == "windows")
     comments << ((QSysInfo::kernelType() == "winnt") ? "Windows_NT " : "Windows ") +
                     QSysInfo::kernelVersion();
-  else
+  else  // cov-exclude-begin: Mod Organizer runs on Windows only
     comments << QSysInfo::kernelType().left(1).toUpper() + QSysInfo::kernelType().mid(1)
              << QSysInfo::productType().left(1).toUpper() +
                     QSysInfo::kernelType().mid(1) + " " + QSysInfo::productVersion();
+  // cov-exclude-end
   if (!subModule.isEmpty()) {
     comments << "module: " + subModule;
   }
