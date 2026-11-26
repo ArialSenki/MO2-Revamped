@@ -1,10 +1,8 @@
 #include "wabbajackinstance.h"
 
 #include "fluentdialogs.h"
-#include "organizercore.h"
-#include "profile.h"
-#include "settings.h"
 #include "wabbajackinstaller.h"
+#include "wabbajackinstancehost.h"
 
 #include <iplugingame.h>
 #include <log.h>
@@ -13,7 +11,6 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
-#include <QDesktopServices>
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -27,8 +24,6 @@
 #include <QSettings>
 #include <QVBoxLayout>
 
-#include <Windows.h>
-#include <shellapi.h>
 
 using namespace MOBase;
 
@@ -122,17 +117,13 @@ bool inside(const QFileInfo& binary, const QDir& folder)
 // MO2 Revamped: the game version the script extender in an active mod's Root
 // folder is built for, from its DLL's name (f4se_1_10_163.dll: 1.10.163);
 // empty when there's none, or several for different versions
-QString scriptExtenderRuntime(OrganizerCore& core)
+QString scriptExtenderRuntime(const IWabbajackInstanceHost& host)
 {
   static const QRegularExpression re(
       QStringLiteral("^(?:f4se|f4sevr|skse64|sksevr|sfse)_(\\d+)_(\\d+)_(\\d+)\\.dll$"),
       QRegularExpression::CaseInsensitiveOption);
-  Profile* profile = core.currentProfile();
-  if (profile == nullptr) {
-    return {};
-  }
   QSet<QString> found;
-  for (const auto& [name, path, priority] : profile->getActiveMods()) {
+  for (const auto& [name, path, priority] : host.activeMods()) {
     const QDir root(path + QStringLiteral("/Root"));
     for (const QString& f : root.entryList({QStringLiteral("*.dll")}, QDir::Files)) {
       const auto m = re.match(f);
@@ -152,16 +143,16 @@ bool sameRuntime(const QString& extender, const QString& game)
   return x.isEmpty() || y.size() < x.size() || y.mid(0, x.size()) == x;
 }
 
-QLabel* richLabel(const QString& html, QWidget* parent)
+QLabel* richLabel(IWabbajackInstanceHost& host, const QString& html, QWidget* parent)
 {
   auto* label = new QLabel(html, parent);
   label->setTextFormat(Qt::RichText);
   label->setWordWrap(true);
   label->setOpenExternalLinks(false);
   label->setTextInteractionFlags(Qt::TextBrowserInteraction);
-  QObject::connect(label, &QLabel::linkActivated, label, [](const QString& link) {
+  QObject::connect(label, &QLabel::linkActivated, label, [&host](const QString& link) {
     if (isWebLink(link)) {
-      QDesktopServices::openUrl(QUrl(link));
+      host.openUrl(QUrl(link));
     }
   });
   return label;
@@ -187,9 +178,9 @@ void writeInstanceInfo(const QString& iniPath, const InstanceInfo& info)
   ini.sync();
 }
 
-void showListNotice(QWidget* parent, OrganizerCore& core)
+void showListNotice(QWidget* parent, IWabbajackInstanceHost& host)
 {
-  const QString file = core.settings().filename();
+  const QString file = host.settingsFile();
   QSettings ini(file, QSettings::IniFormat);
   if (!ini.value(NoticeKey, false).toBool()) {
     return;
@@ -199,9 +190,9 @@ void showListNotice(QWidget* parent, OrganizerCore& core)
   ini.sync();
 
   const InstanceInfo info = readInfo(ini);
-  const IPluginGame* game = core.managedGame();
+  const IPluginGame* game = host.managedGame();
   const QString have      = game != nullptr ? game->gameVersion() : QString();
-  const QString base      = core.settings().paths().base();
+  const QString base      = host.baseFolder();
 
   QStringList items;
   if (!info.manualFolders.isEmpty()) {
@@ -241,7 +232,7 @@ void showListNotice(QWidget* parent, OrganizerCore& core)
                              Text::tr("Before you start %1").arg(name),
                              Text::tr("What the list's guide still asks of you:"));
   for (const QString& item : items) {
-    dialog.body()->addWidget(richLabel(item, &dialog));
+    dialog.body()->addWidget(richLabel(host, item, &dialog));
   }
   QPushButton* steps = nullptr;
   if (!info.manualFolders.isEmpty()) {
@@ -252,22 +243,22 @@ void showListNotice(QWidget* parent, OrganizerCore& core)
   QObject::connect(ok, &QPushButton::clicked, &dialog, &QDialog::reject);
   fit(dialog, 560);
   if (dialog.exec() == QDialog::Accepted && steps != nullptr) {
-    showManualSteps(parent, core);
+    showManualSteps(parent, host);
   }
 }
 
-bool confirmGameVersion(QWidget* parent, OrganizerCore& core, const QFileInfo& binary)
+bool confirmGameVersion(QWidget* parent, IWabbajackInstanceHost& host, const QFileInfo& binary)
 {
-  const IPluginGame* game = core.managedGame();
+  const IPluginGame* game = host.managedGame();
   // the game folder's programs, and those of a mod's Root folder (a list's
   // script that starts its loader)
   const bool fromRoot =
-      inside(binary, QDir(core.settings().paths().mods())) &&
+      inside(binary, QDir(host.modsFolder())) &&
       QDir::cleanPath(binary.absolutePath()).contains(u"/Root", Qt::CaseInsensitive);
   if (game == nullptr || (!inside(binary, game->gameDirectory()) && !fromRoot)) {
     return true;
   }
-  const QString file = core.settings().filename();
+  const QString file = host.settingsFile();
   const QSettings ini(file, QSettings::IniFormat);
   const InstanceInfo info = readInfo(ini);
   const QString have      = game->gameVersion();
@@ -278,7 +269,7 @@ bool confirmGameVersion(QWidget* parent, OrganizerCore& core, const QFileInfo& b
     // MO2 Revamped: a list that doesn't say its version: the one its script
     // extender is built for (Horizon's F4SE for 1.10.163, with a downgrader
     // the guide has you run first)
-    const QString runtime = info.list.isEmpty() ? QString() : scriptExtenderRuntime(core);
+    const QString runtime = info.list.isEmpty() ? QString() : scriptExtenderRuntime(host);
     if (runtime.isEmpty() || sameRuntime(runtime, have)) {
       return true;
     }
@@ -298,7 +289,7 @@ bool confirmGameVersion(QWidget* parent, OrganizerCore& core, const QFileInfo& b
                  "downgrader for it).")
             .arg(info.list, runtime, have));
     if (!info.readme.isEmpty()) {
-      dialog.body()->addWidget(richLabel(
+      dialog.body()->addWidget(richLabel(host, 
           Text::tr("The guide: <a href=\"%1\">%2</a>.")
               .arg(info.readme.toHtmlEscaped(), info.readme.toHtmlEscaped()),
           &dialog));
@@ -338,7 +329,7 @@ bool confirmGameVersion(QWidget* parent, OrganizerCore& core, const QFileInfo& b
                   "version %2.")
           .arg(name, info.gameVersion, have));
   if (!info.readme.isEmpty()) {
-    dialog.body()->addWidget(richLabel(
+    dialog.body()->addWidget(richLabel(host, 
         Text::tr("The guide: <a href=\"%1\">%2</a>.")
             .arg(info.readme.toHtmlEscaped(), info.readme.toHtmlEscaped()),
         &dialog));
@@ -549,28 +540,6 @@ QString copyIntoGame(const ManualFolder& folder, const QDir& gameDir, const QStr
   return {};
 }
 
-// a program of the list, outside MO2's virtual folder, as the guide has it run;
-// through the shell, so one that asks for administrator rights gets them
-bool runProgram(const QString& program, const QString& folder)
-{
-  const std::wstring file = QDir::toNativeSeparators(program).toStdWString();
-  const std::wstring dir  = QDir::toNativeSeparators(folder).toStdWString();
-  SHELLEXECUTEINFOW info{};
-  info.cbSize      = sizeof(info);
-  info.fMask       = SEE_MASK_NOASYNC;
-  info.lpVerb      = L"open";
-  info.lpFile      = file.c_str();
-  info.lpDirectory = dir.c_str();
-  info.nShow       = SW_SHOWNORMAL;
-  const bool ok    = ShellExecuteExW(&info) != FALSE;
-  if (ok) {
-    log::info("wabbajack: started {} in {}", program, folder);
-  } else {
-    log::warn("wabbajack: {} couldn't be started ({})", program, GetLastError());
-  }
-  return ok;
-}
-
 bool confirmRun(QWidget* parent, const QString& program, const QString& folder)
 {
   const QString name = QFileInfo(program).fileName();
@@ -606,22 +575,22 @@ QString shortList(const QStringList& files, int shown)
 
 }  // namespace
 
-bool hasManualSteps(OrganizerCore& core)
+bool hasManualSteps(IWabbajackInstanceHost& host)
 {
-  const QString base = core.settings().paths().base();
+  const QString base = host.baseFolder();
   return isFinishedInstall(base) && !byHandFolders(base).isEmpty();
 }
 
-void showManualSteps(QWidget* parent, OrganizerCore& core)
+void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host)
 {
-  const QString base      = core.settings().paths().base();
-  const IPluginGame* game = core.managedGame();
+  const QString base      = host.baseFolder();
+  const IPluginGame* game = host.managedGame();
   if (game == nullptr) {
     return;
   }
   const QDir gameDir                = game->gameDirectory();
   const QList<ManualFolder> folders = scanFolders(base);
-  const QSettings ini(core.settings().filename(), QSettings::IniFormat);
+  const QSettings ini(host.settingsFile(), QSettings::IniFormat);
   const InstanceInfo info = readInfo(ini);
   const QString name      = info.list.isEmpty() ? Text::tr("The list") : info.list;
 
@@ -635,7 +604,7 @@ void showManualSteps(QWidget* parent, OrganizerCore& core)
                QDir::toNativeSeparators(gameDir.absolutePath())));
 
   if (folders.isEmpty()) {
-    dialog.body()->addWidget(richLabel(Text::tr("Nothing is left to do by hand."), &dialog));
+    dialog.body()->addWidget(richLabel(host, Text::tr("Nothing is left to do by hand."), &dialog));
   }
 
   for (const ManualFolder& folder : folders) {
@@ -654,11 +623,11 @@ void showManualSteps(QWidget* parent, OrganizerCore& core)
                        "doesn't copy them: only the guide says which one you need.",
                        nullptr, int(folder.files.size()));
     }
-    dialog.body()->addWidget(richLabel(text, &dialog));
+    dialog.body()->addWidget(richLabel(host, text, &dialog));
 
     auto* row = new QHBoxLayout;
     row->setSpacing(8);
-    auto* status = richLabel(QString(), &dialog);
+    auto* status = richLabel(host, QString(), &dialog);
     status->hide();
 
     if (folder.forGame && !folder.files.isEmpty()) {
@@ -698,7 +667,7 @@ void showManualSteps(QWidget* parent, OrganizerCore& core)
       // it finds the exe it patches; one in a folder of its own runs there
       const QString where = folder.forGame ? gameDir.absolutePath() : folder.path;
       const QString exe   = QDir(where).filePath(program);
-      QObject::connect(run, &QPushButton::clicked, &dialog, [&dialog, where, exe, file, status] {
+      QObject::connect(run, &QPushButton::clicked, &dialog, [&dialog, &host, where, exe, file, status] {
         if (!QFileInfo::exists(exe)) {
           status->setText(Text::tr("Copy the files into the game folder first: %1 runs from "
                                    "there.")
@@ -709,7 +678,7 @@ void showManualSteps(QWidget* parent, OrganizerCore& core)
         if (!confirmRun(&dialog, exe, where)) {
           return;
         }
-        if (!runProgram(exe, where)) {
+        if (!host.startProgram(exe, where)) {
           status->setText(Text::tr("%1 couldn't be started.").arg(file.toHtmlEscaped()));
           status->show();
         }
@@ -720,15 +689,15 @@ void showManualSteps(QWidget* parent, OrganizerCore& core)
           new QPushButton(Text::tr("Open %1").arg(QFileInfo(readme).fileName()), &dialog);
       row->addWidget(open);
       const QString path = QDir(folder.path).filePath(readme);
-      QObject::connect(open, &QPushButton::clicked, &dialog, [path] {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+      QObject::connect(open, &QPushButton::clicked, &dialog, [&host, path] {
+        host.openUrl(QUrl::fromLocalFile(path));
       });
     }
     auto* show = new QPushButton(Text::tr("Open the folder"), &dialog);
     row->addWidget(show);
     const QString path = folder.path;
-    QObject::connect(show, &QPushButton::clicked, &dialog, [path] {
-      shell::Explore(QDir(path));
+    QObject::connect(show, &QPushButton::clicked, &dialog, [&host, path] {
+      host.explore(path);
     });
     row->addStretch(1);
     dialog.body()->addLayout(row);
@@ -736,7 +705,7 @@ void showManualSteps(QWidget* parent, OrganizerCore& core)
   }
 
   if (!info.readme.isEmpty()) {
-    dialog.body()->addWidget(richLabel(
+    dialog.body()->addWidget(richLabel(host, 
         Text::tr("The guide: <a href=\"%1\">%2</a>.")
             .arg(info.readme.toHtmlEscaped(), info.readme.toHtmlEscaped()),
         &dialog));

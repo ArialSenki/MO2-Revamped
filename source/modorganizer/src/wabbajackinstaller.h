@@ -93,6 +93,13 @@ QString installListName(const QString& installFolder);
 // doesn't copy them either ("__Files Requiring Manual Install")
 QStringList byHandFolders(const QString& installFolder);
 
+namespace testing
+{
+// for tests: what the install folder's drive has free, instead of the drive's own answer (empty
+// function: the real one; a negative number: the drive isn't known)
+void setFreeSpace(std::function<qint64(const QString& folder)> probe);
+}  // namespace testing
+
 }  // namespace Wabbajack
 
 #endif  // WABBAJACKINSTALLER_H

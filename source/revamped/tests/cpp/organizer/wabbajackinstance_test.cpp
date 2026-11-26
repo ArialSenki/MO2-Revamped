@@ -1,0 +1,934 @@
+// MO2 Revamped: tests for wabbajackinstance.cpp (not shipped): what an instance made from a
+// Wabbajack list keeps in its ini, the notice on its first opening, the question before a
+// program starts on another game version, and the manual steps (copying into the game's
+// folder with backups, patchers, readmes). The windows are FluentContentDialog stand-ins
+// (plain QDialogs with the same members) answered by a timer that runs in their own event
+// loop; the host (wabbajackinstancehost.h) is a fake that keeps what it was asked to open.
+// Build and run: coverage.ps1 -Only organizer -OnlyTests wabbajackinstance_test
+#include "wabbajackinstance.h"
+
+#include "fluentdialogs.h"
+#include "testkit.h"
+#include "wabbajackfiles.h"
+#include "wabbajackinstaller.h"
+#include "wabbajackinstancehost.h"
+
+#include <iplugingame.h>
+#include <utility.h>
+
+#include <QApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSettings>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <atomic>
+#include <deque>
+#include <functional>
+#include <set>
+#include <thread>
+
+using kit::read;
+using kit::write;
+
+// ---- FluentContentDialog, without the Fluent pass (fluentdialogs.cpp isn't built here)
+
+FluentContentDialog::FluentContentDialog(QWidget* parent, const QString& objectName,
+                                         const QString& title, const QString& text)
+    : QDialog(parent)
+{
+  setObjectName(objectName);
+  setWindowTitle(title);
+  auto* layout = new QVBoxLayout(this);
+  m_text       = new QLabel(text, this);
+  m_text->setWordWrap(true);
+  layout->addWidget(m_text);
+  m_body = new QVBoxLayout;
+  layout->addLayout(m_body);
+  m_buttons = new QHBoxLayout;
+  layout->addLayout(m_buttons);
+}
+
+QPushButton* FluentContentDialog::addButton(const QString& text, bool primary)
+{
+  auto* button = new QPushButton(text, this);
+  m_buttons->addWidget(button);
+  if (primary && !m_hasDefault) {
+    button->setDefault(true);
+    m_hasDefault = true;
+  }
+  return button;
+}
+
+void FluentContentDialog::askFirst(QPushButton* cancel)
+{
+  cancel->setFocus();
+}
+
+QSize FluentContentDialog::sizeHint() const
+{
+  return QDialog::sizeHint();
+}
+
+// ---- what wabbajackinstaller.cpp (not built here: it needs the archive, BSA and texture
+// libraries) tells about an install folder; the same reading as there
+
+namespace Wabbajack
+{
+bool isFinishedInstall(const QString& installFolder)
+{
+  return QFileInfo::exists(QDir(installStateFolder(installFolder)).filePath("finished"));
+}
+
+QStringList byHandFolders(const QString& installFolder)
+{
+  QStringList result;
+  for (const QString& dir :
+       QDir(installFolder).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    if (dir.startsWith(u"__") || dir.compare(u"Game Folder Files", Qt::CaseInsensitive) == 0 ||
+        dir.compare(u"Manual Game Files", Qt::CaseInsensitive) == 0) {
+      result.append(dir);
+    }
+  }
+  return result;
+}
+}  // namespace Wabbajack
+
+namespace
+{
+// ---- fakes
+
+class FakeGame : public MOBase::IPluginGame
+{
+public:
+  QString ver;
+  QString directory;
+  QString binary = "game.exe";
+
+  QString gameName() const override { return "Fake"; }
+  QString displayGameName() const override { return "Fake"; }
+  QString gameShortName() const override { return "Fake"; }
+  QString gameNexusName() const override { return "fake"; }
+  QStringList validShortNames() const override { return {}; }
+
+  bool init(MOBase::IOrganizer*) override { return {}; }
+  QString name() const override { return {}; }
+  QString author() const override { return {}; }
+  QString description() const override { return {}; }
+  MOBase::VersionInfo version() const override { return {}; }
+  QList<MOBase::PluginSetting> settings() const override { return {}; }
+  void detectGame() override {}
+  void initializeProfile(const QDir&, ProfileSettings) const override {}
+  std::vector<std::shared_ptr<const MOBase::ISaveGame>> listSaves(QDir) const override
+  {
+    return {};
+  }
+  bool isInstalled() const override { return {}; }
+  QIcon gameIcon() const override { return {}; }
+  QDir gameDirectory() const override { return QDir(directory); }
+  QDir dataDirectory() const override { return {}; }
+  void setGamePath(const QString&) override {}
+  QDir documentsDirectory() const override { return {}; }
+  QDir savesDirectory() const override { return {}; }
+  QList<MOBase::ExecutableForcedLoadSetting> executableForcedLoads() const override
+  {
+    return {};
+  }
+  void setGameVariant(const QString&) override {}
+  QString binaryName() const override { return binary; }
+  int nexusGameID() const override { return {}; }
+  bool looksValid(QDir const&) const override { return {}; }
+  QString gameVersion() const override { return ver; }
+  QString getLauncherName() const override { return {}; }
+};
+
+class FakeHost : public IWabbajackInstanceHost
+{
+public:
+  QString ini, base, mods;
+  FakeGame* game = nullptr;
+  std::vector<std::tuple<QString, QString, int>> active;
+  std::vector<QUrl> opened;
+  std::vector<QString> explored;
+  std::vector<std::pair<QString, QString>> started;
+  bool startResult = true;
+
+  QString settingsFile() const override { return ini; }
+  QString baseFolder() const override { return base; }
+  QString modsFolder() const override { return mods; }
+  const MOBase::IPluginGame* managedGame() const override { return game; }
+  std::vector<std::tuple<QString, QString, int>> activeMods() const override { return active; }
+  void openUrl(const QUrl& url) override { opened.push_back(url); }
+  void explore(const QString& folder) override { explored.push_back(folder); }
+  bool startProgram(const QString& program, const QString& folder) override
+  {
+    started.emplace_back(program, folder);
+    return startResult;
+  }
+};
+
+// ---- the answers: one action for each dialog that opens, in order; the dialog is rejected
+// when the action leaves it open (or when there is none)
+
+using Action = std::function<void(QDialog*)>;
+std::deque<Action> g_script;
+struct Seen
+{
+  QString name, title, text;
+};
+std::vector<Seen> g_seen;
+std::set<QDialog*> g_handled;
+
+QPushButton* button(QDialog* dialog, const QString& text)
+{
+  for (QPushButton* b : dialog->findChildren<QPushButton*>()) {
+    if (b->text() == text) {
+      return b;
+    }
+  }
+  return nullptr;
+}
+
+void click(QDialog* dialog, const QString& text)
+{
+  QPushButton* b = button(dialog, text);
+  if (b == nullptr) {
+    std::printf("no button '%s' in %s\n", qPrintable(text), qPrintable(dialog->objectName()));
+    CHECK(b != nullptr);
+    return;
+  }
+  b->click();
+}
+
+QString allText(QDialog* dialog)
+{
+  QStringList texts;
+  for (QLabel* l : dialog->findChildren<QLabel*>()) {
+    texts << l->text();
+  }
+  return texts.join(" | ");
+}
+
+void answerTick()
+{
+  auto* dialog = dynamic_cast<FluentContentDialog*>(QApplication::activeModalWidget());
+  if (dialog == nullptr || g_handled.count(dialog) > 0) {
+    return;
+  }
+  g_handled.insert(dialog);
+  g_seen.push_back({dialog->objectName(), dialog->windowTitle(), allText(dialog)});
+  if (std::getenv("MO2R_WJI_LOG") != nullptr) {
+    std::printf("dialog %s | %s\n", qPrintable(dialog->objectName()), qPrintable(dialog->windowTitle()));
+  }
+  Action action;
+  if (!g_script.empty()) {
+    action = g_script.front();
+    g_script.pop_front();
+  }
+  // not inside the ticker's own slot: a timer doesn't fire while its slot runs, and an action
+  // can open the next dialog
+  QTimer::singleShot(0, dialog, [dialog, action] {
+    if (action) {
+      action(dialog);
+    }
+    if (dialog->isVisible()) {
+      dialog->reject();
+    }
+    g_handled.erase(dialog);
+  });
+}
+
+// answers the next dialog by pressing a button
+Action press(const QString& text)
+{
+  return [text](QDialog* d) { click(d, text); };
+}
+
+void expect(const char* what, size_t shown)
+{
+  const bool ok = g_seen.size() == shown;
+  if (!ok) {
+    std::printf("%s: %zu dialogs, wanted %zu\n", what, g_seen.size(), shown);
+    for (const Seen& s : g_seen) {
+      std::printf("   %s | %s\n", qPrintable(s.name), qPrintable(s.title));
+    }
+  }
+  CHECK(ok);
+}
+
+void reset()
+{
+  g_script.clear();
+  g_seen.clear();
+}
+
+// ---- a held file: nobody else can open it (or delete it) while it lives
+
+class Hold
+{
+public:
+  explicit Hold(const QString& path, DWORD share = 0)
+  {
+    m_handle = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()),
+                           GENERIC_READ | GENERIC_WRITE, share, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+  }
+  ~Hold()
+  {
+    if (m_handle != INVALID_HANDLE_VALUE) {
+      CloseHandle(m_handle);
+    }
+  }
+  bool ok() const { return m_handle != INVALID_HANDLE_VALUE; }
+
+private:
+  HANDLE m_handle = INVALID_HANDLE_VALUE;
+};
+
+// takes a file the moment it appears, so that the rename of it fails
+class Grabber
+{
+public:
+  explicit Grabber(const QString& path) : m_path(path)
+  {
+    m_thread = std::thread([this] {
+      const std::wstring native = QDir::toNativeSeparators(m_path).toStdWString();
+      while (!m_stop.load()) {
+        if (m_handle == INVALID_HANDLE_VALUE) {
+          m_handle = CreateFileW(native.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+        } else {
+          Sleep(1);
+        }
+      }
+    });
+  }
+  ~Grabber()
+  {
+    m_stop = true;
+    m_thread.join();
+    if (m_handle != INVALID_HANDLE_VALUE) {
+      CloseHandle(m_handle);
+    }
+  }
+  bool grabbed() const { return m_handle != INVALID_HANDLE_VALUE; }
+
+private:
+  QString m_path;
+  std::atomic_bool m_stop{false};
+  HANDLE m_handle = INVALID_HANDLE_VALUE;
+  std::thread m_thread;
+};
+
+// ---- an instance in a scratch folder
+
+struct Env
+{
+  QString root, base, mods, gameDir;
+  FakeGame game;
+  FakeHost host;
+
+  explicit Env(const QString& name)
+  {
+    root    = kit::scratch(name);
+    base    = root + "/inst";
+    mods    = base + "/mods";
+    gameDir = root + "/game";
+    QDir().mkpath(mods);
+    QDir().mkpath(gameDir);
+    host.ini  = base + "/ModOrganizer.ini";
+    host.base = base;
+    host.mods = mods;
+    host.game = &game;
+    game.directory = gameDir;
+  }
+
+  // an ini that says what the list was and wants
+  void info(const QString& list, const QString& version, const QString& readme = {},
+            const QStringList& folders = {})
+  {
+    Wabbajack::writeInstanceInfo(host.ini, {list, version, readme, folders});
+  }
+  void finish() { write(QDir(Wabbajack::installStateFolder(base)).filePath("finished")); }
+  void folder(const QString& name, const QStringList& files)
+  {
+    for (const QString& f : files) {
+      write(base + "/" + name + "/" + f, "list " + f.toUtf8());
+    }
+  }
+  bool noticePending() const
+  {
+    return QSettings(host.ini, QSettings::IniFormat).value("Wabbajack/notice_pending").toBool();
+  }
+};
+
+// ---- scenarios
+
+void testInfo()
+{
+  Env e("wjinst-info");
+  e.info("My List", "1.2.3", "https://guide.test/x", {"__Manual", "Game Folder Files"});
+  const QSettings ini(e.host.ini, QSettings::IniFormat);
+  CHECK(ini.value("Wabbajack/list").toString() == "My List");
+  CHECK(ini.value("Wabbajack/game_version").toString() == "1.2.3");
+  CHECK(ini.value("Wabbajack/readme").toString() == "https://guide.test/x");
+  CHECK(ini.value("Wabbajack/manual_folders").toStringList() ==
+        QStringList({"__Manual", "Game Folder Files"}));
+  CHECK(e.noticePending());
+}
+
+void testNotice()
+{
+  // nothing pending: nothing shown
+  {
+    Env e("wjinst-n0");
+    reset();
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("no notice", 0);
+  }
+  // pending but nothing to tell: no window, and not asked again
+  {
+    Env e("wjinst-n1");
+    e.info("L", "");
+    reset();
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("empty notice", 0);
+    CHECK(!e.noticePending());
+  }
+  // the version the list was made for is the game's (1.2.3 is 1.2.3.0); the list has no name
+  {
+    Env e("wjinst-n2");
+    e.game.ver = "1.2.3.0";
+    e.info("", "1.2.3");
+    reset();
+    g_script = {press("OK")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("same version", 1);
+    CHECK(g_seen[0].title == "Before you start The list");
+    CHECK(g_seen[0].text.contains("the version you have"));
+    CHECK(!e.noticePending());
+    // shown once
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("once", 1);
+  }
+  // another version, with a guide; only a web address in a link is opened
+  {
+    Env e("wjinst-n3");
+    e.game.ver = "9.9";
+    e.info("Big List", "1.2.3", "https://guide.test/x");
+    reset();
+    g_script = {[&](QDialog* d) {
+      for (QLabel* l : d->findChildren<QLabel*>()) {
+        emit l->linkActivated("https://guide.test/x");
+        emit l->linkActivated("file:///c:/windows/system32/calc.exe");
+        emit l->linkActivated("ftp://guide.test/x");
+        emit l->linkActivated("http:///nohost");
+        emit l->linkActivated("");
+      }
+      click(d, "OK");
+    }};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("another version", 1);
+    CHECK(g_seen[0].title == "Before you start Big List");
+    CHECK(g_seen[0].text.contains("<b>9.9</b>"));
+    CHECK(g_seen[0].text.contains("The guide:"));
+    CHECK(!e.host.opened.empty());
+    for (const QUrl& u : e.host.opened) {
+      CHECK(u == QUrl("https://guide.test/x"));
+    }
+  }
+  // a guide that isn't a web address is dropped
+  {
+    Env e("wjinst-n4");
+    e.game.ver = "9.9";
+    e.info("L", "1.2.3", "file:///c:/x");
+    reset();
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("bad guide", 1);
+    CHECK(!g_seen[0].text.contains("The guide:"));
+  }
+  // the version of the game's exe is what the list names, the plugin says another
+  {
+    Env e("wjinst-n5");
+    const QString exe = e.gameDir + "/game.exe";
+    QFile::copy(QStringLiteral("C:/Windows/System32/notepad.exe"), exe);
+    const QString fileVersion = MOBase::getFileVersion(exe);
+    CHECK(!fileVersion.isEmpty());
+    e.game.ver = "1.0";
+    e.info("L", fileVersion);
+    reset();
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("exe version", 1);
+    CHECK(g_seen[0].text.contains("the version you have"));
+  }
+  // an exe that has no version, and a version that can't be read (no question, no difference)
+  {
+    Env e("wjinst-n6");
+    write(e.gameDir + "/game.exe", "not an exe");
+    e.game.ver = "1.0";
+    e.info("L", "2.0");
+    reset();
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("exe without version", 1);
+    CHECK(g_seen[0].text.contains("<b>1.0</b>"));
+  }
+  {
+    Env e("wjinst-n7");
+    e.game.ver = "beta";
+    e.info("L", "2.0");
+    reset();
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("unreadable version", 1);
+    CHECK(g_seen[0].text.contains("the version you have"));
+  }
+  // the manual folders: the window offers the steps, which open their own window
+  {
+    Env e("wjinst-n8");
+    e.game.ver = "1.0";
+    e.folder("__Files Requiring Manual Install", {"a.txt"});
+    e.finish();
+    e.info("L", "1.0", "https://guide.test/x", {"__Files Requiring Manual Install"});
+    reset();
+    g_script = {press("Manual steps…"), press("Close")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("manual steps", 2);
+    CHECK(g_seen[0].text.contains("<b>"));
+    CHECK(g_seen[0].text.contains("install by hand"));
+    CHECK(g_seen[1].name == "WabbajackManualStepsDialog");
+  }
+  // the same, answered OK: no steps
+  {
+    Env e("wjinst-n9");
+    e.folder("__Files Requiring Manual Install", {"a.txt"});
+    e.info("L", "", {}, {"__Files Requiring Manual Install"});
+    reset();
+    g_script = {press("OK")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("manual steps declined", 1);
+  }
+  // no game: the manual steps have nothing to copy into and end at once
+  {
+    Env e("wjinst-n10");
+    e.host.game = nullptr;
+    e.info("L", "1.0", {}, {"__Files Requiring Manual Install"});
+    reset();
+    g_script = {press("Manual steps…")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("no game", 1);
+    CHECK(!g_seen[0].text.contains("version"));
+  }
+}
+
+// the files a script extender's runtime shows
+void activeMod(Env& e, const QString& name, const QStringList& dlls)
+{
+  const QString path = e.mods + "/" + name;
+  for (const QString& f : dlls) {
+    write(path + "/Root/" + f);
+  }
+  QDir().mkpath(path);
+  e.host.active.emplace_back(name, path, int(e.host.active.size()));
+}
+
+void testConfirm()
+{
+  const QFileInfo outside("C:/elsewhere/tool.exe");
+  // no game, or a program that isn't the game's: no question
+  {
+    Env e("wjinst-c0");
+    e.host.game = nullptr;
+    reset();
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, QFileInfo(e.gameDir + "/game.exe")));
+    e.host.game = &e.game;
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, outside));
+    // inside the mods folder but not a Root folder
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, QFileInfo(e.mods + "/m/tool.exe")));
+    // the game says no version
+    e.game.ver = "";
+    e.info("L", "1.0");
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, QFileInfo(e.gameDir + "/game.exe")));
+    expect("no question", 0);
+  }
+  // the list's own version
+  {
+    Env e("wjinst-c1");
+    e.game.ver = "2.0";
+    e.info("Big", "1.0", "https://guide.test/x");
+    const QFileInfo exe(e.gameDir + "/game.exe");
+    reset();
+    g_script = {press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, exe));
+    expect("cancel", 1);
+    CHECK(g_seen[0].name == "WabbajackGameVersionDialog");
+    CHECK(g_seen[0].text.contains("Big was made for version 1.0"));
+    CHECK(g_seen[0].text.contains("The guide:"));
+    // started anyway: not asked again
+    g_script = {press("Start anyway")};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, exe));
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, exe));
+    expect("start anyway", 2);
+    // the game is the list's version
+    e.game.ver = "1.0";
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, exe));
+    expect("same", 2);
+  }
+  // a program in a mod's Root folder is asked about too; a list with no name
+  {
+    Env e("wjinst-c2");
+    e.game.ver = "2.0";
+    e.info("", "1.0");
+    reset();
+    g_script = {press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host,
+                                         QFileInfo(e.mods + "/m/Root/loader.exe")));
+    expect("root", 1);
+    CHECK(g_seen[0].text.contains("The list was made for version 1.0"));
+  }
+  // a list that doesn't say its version: its script extender's
+  {
+    Env e("wjinst-c3");
+    e.game.ver = "1.10.984";
+    const QFileInfo exe(e.gameDir + "/game.exe");
+    // no list name: nothing to compare
+    e.info("", "");
+    activeMod(e, "ext", {"f4se_1_10_163.dll"});
+    reset();
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, exe));
+    expect("nameless", 0);
+    // no active mods
+    Env e2("wjinst-c3b");
+    e2.game.ver = "1.10.984";
+    e2.info("Horizon", "");
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e2.host, QFileInfo(e2.gameDir + "/game.exe")));
+    // two runtimes: none is the one
+    activeMod(e2, "a", {"f4se_1_10_163.dll", "F4SE_1_10_984.DLL", "other.dll"});
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e2.host, QFileInfo(e2.gameDir + "/game.exe")));
+    // the runtime is the game's
+    Env e3("wjinst-c3c");
+    e3.game.ver = "1.10.163";
+    e3.info("Horizon", "");
+    activeMod(e3, "a", {"f4se_1_10_163.dll"});
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e3.host, QFileInfo(e3.gameDir + "/game.exe")));
+    // a game version with fewer numbers than the runtime's
+    e3.game.ver = "1";
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e3.host, QFileInfo(e3.gameDir + "/game.exe")));
+    expect("same runtime", 0);
+    // another one: asked, with the guide
+    Env e4("wjinst-c3d");
+    e4.game.ver = "1.10.984";
+    e4.info("Horizon", "", "https://guide.test/h");
+    activeMod(e4, "a", {"f4se_1_10_163.dll"});
+    const QFileInfo exe4(e4.gameDir + "/game.exe");
+    g_script = {press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e4.host, exe4));
+    expect("runtime cancel", 1);
+    CHECK(g_seen[0].text.contains("script extender is for version 1.10.163"));
+    CHECK(g_seen[0].text.contains("The guide:"));
+    g_script = {press("Start anyway")};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e4.host, exe4));
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e4.host, exe4));
+    expect("runtime anyway", 2);
+    // without a guide
+    Env e5("wjinst-c3e");
+    e5.game.ver = "1.10.984";
+    e5.info("Horizon", "");
+    activeMod(e5, "a", {"sksevr_1_4_15.dll"});
+    g_script = {press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e5.host, QFileInfo(e5.gameDir + "/game.exe")));
+    expect("runtime without guide", 3);
+    CHECK(!g_seen[2].text.contains("The guide:"));
+  }
+}
+
+void testSteps()
+{
+  // hasManualSteps
+  {
+    Env e("wjinst-s0");
+    CHECK(!Wabbajack::hasManualSteps(e.host));
+    e.finish();
+    CHECK(!Wabbajack::hasManualSteps(e.host));
+    e.folder("Game Folder Files", {"x.txt"});
+    CHECK(Wabbajack::hasManualSteps(e.host));
+  }
+  // no game: nothing is shown
+  {
+    Env e("wjinst-s1");
+    e.host.game = nullptr;
+    reset();
+    Wabbajack::showManualSteps(nullptr, e.host);
+    expect("no game", 0);
+  }
+  // nothing is left
+  {
+    Env e("wjinst-s2");
+    e.info("", "", "https://guide.test/x");
+    reset();
+    g_script = {press("Close")};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    expect("nothing left", 1);
+    CHECK(g_seen[0].title == "Manual steps of The list");
+    CHECK(g_seen[0].text.contains("Nothing is left to do by hand."));
+    CHECK(g_seen[0].text.contains("The guide:"));
+  }
+  // a folder for the game's folder, and a folder of tools
+  {
+    Env e("wjinst-s3");
+    e.info("Fallout List", "1.0");
+    e.folder("__Files Requiring Manual Install",
+             {"nvse_loader.exe", "Patcher.exe", "bsarch.exe", "xdelta3.exe", "7z.exe", "readme.txt",
+              "Read Me.md", "notes.html", "a.txt", "b.txt", "c.txt", "Data/x.esp", "src/a.cpp",
+              "debug.pdb", "sub/inner.exe", "Other.exe"});
+    e.folder("__Geck Patcher", {"GECK.exe", "FNVpatch.exe", "Decompress.exe", "readme.txt"});
+    e.folder("__Empty", {});
+    QDir().mkpath(e.base + "/__Empty");
+    e.finish();
+    e.host.startResult = false;
+    reset();
+    g_script = {[&](QDialog* d) {
+      // a patcher that isn't there yet
+      click(d, "Run Patcher.exe…");
+      CHECK(allText(d).contains("Copy the files into the game folder first: Patcher.exe"));
+      click(d, "Open readme.txt");
+      click(d, "Open the folder");
+      click(d, "Close");
+    }};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    expect("steps", 1);
+    CHECK(g_seen[0].text.contains("Files for the game's folder (14 files)"));
+    CHECK(g_seen[0].text.contains("and 8 more"));
+    CHECK(g_seen[0].text.contains("The guide has you run"));
+    CHECK(g_seen[0].text.contains("Tools or choices the guide talks about (4 files)"));
+    CHECK(!g_seen[0].text.contains("loader"));
+    CHECK(e.host.opened.size() == 1 && e.host.opened[0].isLocalFile());
+    CHECK(e.host.explored.size() == 1);
+    CHECK(e.host.started.empty());
+  }
+  // copying into the game's folder: new files, then the same ones (nothing to do)
+  {
+    Env e("wjinst-s4");
+    e.info("L", "1.0");
+    e.folder("Game Folder Files", {"a.txt", "Data/b.txt", "Patcher.exe"});
+    e.finish();
+    // one file of the game is another one: it is backed up
+    write(e.gameDir + "/a.txt", "the game's own");
+    // one is the same already
+    write(e.gameDir + "/Data/b.txt", "list Data/b.txt");
+    reset();
+    g_script = {[&](QDialog* d) {
+      click(d, "Copy into the game folder");
+      CHECK(allText(d).contains("2 files copied into the game folder."));
+      CHECK(allText(d).contains("The files they replaced are in"));
+      CHECK(!button(d, "Copy into the game folder")->isEnabled());
+      // the patcher is there now; it is asked about, and not run
+      click(d, "Run Patcher.exe…");
+      click(d, "Close");
+    },
+                [](QDialog* d) { click(d, "Cancel"); }};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    expect("copy", 2);
+    CHECK(g_seen[1].name == "WabbajackRunPatcherDialog");
+    CHECK(g_seen[1].title == "Run Patcher.exe?");
+    CHECK(read(e.gameDir + "/a.txt") == "list a.txt");
+    CHECK(QFileInfo::exists(e.gameDir + "/Patcher.exe"));
+    CHECK(e.host.started.empty());
+    bool backedUp = false;
+    QDirIterator it(Wabbajack::installStateFolder(e.base) + "/game-backup", {"a.txt"},
+                    QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      backedUp = read(it.next()) == "the game's own";
+    }
+    CHECK(backedUp);
+    // again: everything is there
+    g_script = {[](QDialog* d) {
+                  click(d, "Copy into the game folder");
+                  CHECK(allText(d).contains("Already in the game folder."));
+                  click(d, "Run Patcher.exe…");
+                  click(d, "Close");
+                },
+                press("Run")};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    CHECK(e.host.started.size() == 1);
+    CHECK(QDir::fromNativeSeparators(e.host.started[0].second) ==
+          QDir::fromNativeSeparators(e.gameDir));
+    // and a patcher that doesn't start
+    e.host.startResult = false;
+    g_script = {[](QDialog* d) {
+                  click(d, "Run Patcher.exe…");
+                  CHECK(allText(d).contains("Patcher.exe couldn't be started."));
+                  click(d, "Close");
+                },
+                press("Run")};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    CHECK(e.host.started.size() == 2);
+  }
+  // a patcher of a folder of its own runs there
+  {
+    Env e("wjinst-s5");
+    e.info("L", "1.0");
+    e.folder("__Geck Patcher", {"FNVpatch.exe"});
+    e.finish();
+    reset();
+    g_script = {[](QDialog* d) {
+                  click(d, "Run FNVpatch.exe…");
+                  click(d, "Close");
+                },
+                press("Run")};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    CHECK(e.host.started.size() == 1);
+    CHECK(e.host.started[0].first.endsWith("__Geck Patcher/FNVpatch.exe"));
+  }
+}
+
+// only new files: nothing is backed up
+void testFreshCopy()
+{
+  Env e("wjinst-s6");
+  e.info("L", "1.0");
+  e.folder("Manual Game Files", {"only.txt"});
+  e.finish();
+  QString status;
+  reset();
+  g_script = {[&](QDialog* d) {
+    click(d, "Copy into the game folder");
+    status = allText(d);
+    click(d, "Close");
+  }};
+  Wabbajack::showManualSteps(nullptr, e.host);
+  CHECK(status.contains("1 files copied into the game folder."));
+  CHECK(!status.contains("replaced"));
+  CHECK(read(e.gameDir + "/only.txt") == "list only.txt");
+}
+
+// what can go wrong while copying into the game's folder
+void testCopyFailures()
+{
+  auto setup = [](Env& e, const QStringList& files) {
+    e.info("L", "1.0");
+    e.folder("Game Folder Files", files);
+    e.finish();
+  };
+  auto copyAndRead = [](Env& e) {
+    QString status;
+    reset();
+    g_script = {[&](QDialog* d) {
+      click(d, "Copy into the game folder");
+      status = allText(d);
+      click(d, "Close");
+    }};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    return status;
+  };
+  // the game's folder can't be written to
+  {
+    Env e("wjinst-f0");
+    setup(e, {"a.txt"});
+    QDir(e.gameDir).removeRecursively();
+    write(e.root + "/game", "a file where the folder goes");
+    e.game.directory = e.root + "/game";
+    const QString status = copyAndRead(e);
+    CHECK(status.contains("doesn't let MO2 write in the game folder"));
+  }
+  // a file of the game that is open and can't be replaced
+  {
+    Env e("wjinst-f1");
+    setup(e, {"a.txt"});
+    write(e.gameDir + "/a.txt", "the game's own");
+    Hold hold(e.gameDir + "/a.txt");
+    CHECK(hold.ok());
+    CHECK(copyAndRead(e).contains("is in use and can't be replaced"));
+  }
+  // the backup can't be made: nothing is copied
+  {
+    Env e("wjinst-f2");
+    setup(e, {"a.txt", "b.txt"});
+    write(e.gameDir + "/a.txt", "the game's own");
+    write(Wabbajack::installStateFolder(e.base) + "/game-backup", "a file");
+    CHECK(copyAndRead(e).contains("couldn't be backed up, so nothing was copied."));
+    CHECK(!QFileInfo::exists(e.gameDir + "/b.txt"));
+    CHECK(read(e.gameDir + "/a.txt") == "the game's own");
+  }
+  // the copy of the second file fails: the first one is put back
+  {
+    Env e("wjinst-f3");
+    setup(e, {"a.txt", "b.txt", "c.txt"});
+    write(e.gameDir + "/a.txt", "the game's own a");
+    write(e.gameDir + "/c.txt", "the game's own c");
+    // c.txt can be opened to be read and written but not deleted
+    Hold hold(e.gameDir + "/c.txt", FILE_SHARE_READ | FILE_SHARE_WRITE);
+    CHECK(hold.ok());
+    const QString status = copyAndRead(e);
+    CHECK(status.contains("couldn't be copied into the game folder; the files already copied"));
+    CHECK(read(e.gameDir + "/a.txt") == "the game's own a");
+    CHECK(!QFileInfo::exists(e.gameDir + "/b.txt"));
+    CHECK(!QFileInfo::exists(e.gameDir + "/c.txt.mo2new"));
+  }
+  // the staged copy can't be made (a folder is in its place)
+  {
+    Env e("wjinst-f4");
+    setup(e, {"a.txt"});
+    QDir().mkpath(e.gameDir + "/a.txt.mo2new/inner");
+    write(e.gameDir + "/a.txt.mo2new/inner/f");
+    CHECK(copyAndRead(e).contains("couldn't be copied into the game folder"));
+  }
+  // the staged file is taken by another program before the rename: an old file comes back, a
+  // new one isn't made
+  for (const bool existing : {true, false}) {
+    for (int attempt = 0; attempt < 5; ++attempt) {
+      Env e(existing ? "wjinst-f5" : "wjinst-f6");
+      setup(e, {"a.txt"});
+      if (existing) {
+        write(e.gameDir + "/a.txt", "the game's own");
+      }
+      QString status;
+      {
+        Grabber grabber(e.gameDir + "/a.txt.mo2new");
+        status = copyAndRead(e);
+      }
+      if (status.contains("couldn't be copied into the game folder")) {
+        CHECK(!existing || read(e.gameDir + "/a.txt") == "the game's own");
+        CHECK(existing || !QFileInfo::exists(e.gameDir + "/a.txt"));
+        break;
+      }
+      if (attempt == 4) {
+        std::printf("the grabber never won the race (existing: %d)\n", existing);
+        CHECK(false);
+      }
+    }
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+  kit::redirect(argc, argv);
+  QApplication app(argc, argv);
+  // a scenario that hangs ends the run
+  std::thread([] {
+    Sleep(240000);
+    std::printf("TIMEOUT\n");
+    std::fflush(stdout);
+    std::_Exit(3);
+  }).detach();
+  QTimer ticker;
+  QObject::connect(&ticker, &QTimer::timeout, &answerTick);
+  ticker.start(10);
+
+  testInfo();
+  std::printf("info\n");
+  testNotice();
+  std::printf("notice\n");
+  testConfirm();
+  std::printf("confirm\n");
+  testSteps();
+  testFreshCopy();
+  std::printf("steps\n");
+  testCopyFailures();
+  return kit::finish("wabbajackinstance_test");
+}

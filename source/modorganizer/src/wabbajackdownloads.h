@@ -38,6 +38,7 @@
 #include <vector>
 
 class QNetworkReply;
+class IWabbajackDownloadHost;
 
 namespace Wabbajack
 {
@@ -118,8 +119,12 @@ public:
     bool restarted = false;  // that new start was made, in this run
   };
 
+  // with the host of the running program (organizerwabbajackdownloadhost.cpp)
   DownloadQueue(std::shared_ptr<const ModList> list, QString gameDirectory,
                 QObject* parent = nullptr);
+  // with the host given (it stays the caller's, and outlives the queue)
+  DownloadQueue(std::shared_ptr<const ModList> list, QString gameDirectory,
+                IWabbajackDownloadHost* host, QObject* parent);
   ~DownloadQueue() override;
 
   const ModList& list() const { return *m_list; }
@@ -201,7 +206,8 @@ private:
   // why an archive can't be a file of the folder (its name), empty when it can
   std::vector<QString> m_badName;
   std::unique_ptr<HashCache> m_cache;
-  QNetworkAccessManager m_network;
+  IWabbajackDownloadHost* m_host;
+  std::unique_ptr<IWabbajackDownloadHost> m_ownedHost;
   std::map<int, std::unique_ptr<Job>> m_jobs;  // by archive
   quint64 m_nextJob = 1;
   bool m_running    = false;
@@ -282,6 +288,8 @@ private:
   void cancelJob(int i);
   QString partPath(int i) const;
   QNetworkRequest request(const QUrl& url) const;
+  // a wait of the queue in milliseconds, as the host scales it (never less than 1)
+  int scaled(qint64 ms) const;
 };
 
 }  // namespace Wabbajack

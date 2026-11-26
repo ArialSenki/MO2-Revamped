@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 
+class IWabbajackInstanceHost;
 class OrganizerCore;
 class QWidget;
 
@@ -44,6 +45,13 @@ bool hasManualSteps(OrganizerCore& core);
 // for the game's folder to copy (what they replace backed up) and the list's
 // patchers to run (each only when the user asks, with a question first)
 void showManualSteps(QWidget* parent, OrganizerCore& core);
+
+// the same on a host: what the functions above do with the running program's
+void showListNotice(QWidget* parent, IWabbajackInstanceHost& host);
+bool confirmGameVersion(QWidget* parent, IWabbajackInstanceHost& host,
+                        const QFileInfo& binary);
+bool hasManualSteps(IWabbajackInstanceHost& host);
+void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host);
 
 }  // namespace Wabbajack
 
