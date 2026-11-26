@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #define SPAWN_H
 
 #define WIN32_LEAN_AND_MEAN
+#include "envmodule.h"
 #include "importpatch.h"
 #include <QDir>
 #include <QFileInfo>
@@ -28,6 +29,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <tchar.h>
 #include <vector>
 #include <windows.h>
+#include <shellapi.h>
 
 class Settings;
 
@@ -64,6 +66,27 @@ struct SpawnParameters
   std::vector<ImportPatch::Preload> importPreloads;
   std::function<void()> importPatchFailed;
 };
+
+// MO2 Revamped: what the tests of spawn.cpp replace (empty in the program): where Steam's
+// exe comes from (the registry otherwise), and the programs running now (the process
+// list otherwise), so no test starts Steam or depends on whether it is running
+struct TestHooks
+{
+  std::function<QString()> steamExe;
+  std::function<std::vector<env::Process>()> runningProcesses;
+
+  // the registry key Java's home is read from (the machine's JavaSoft key otherwise)
+  QString javaKey;
+
+  // the file dialog that asks for Java's exe when it isn't found
+  std::function<QString(QWidget*)> selectJava;
+
+  // starts helper.exe (ShellExecuteExW with the "runas" verb otherwise, which opens
+  // the UAC prompt)
+  std::function<BOOL(SHELLEXECUTEINFOW*)> shellExecute;
+};
+
+TestHooks& testHooks();
 
 bool checkSteam(QWidget* parent, const SpawnParameters& sp, const QDir& gameDirectory,
                 const QString& steamAppID, const Settings& settings);

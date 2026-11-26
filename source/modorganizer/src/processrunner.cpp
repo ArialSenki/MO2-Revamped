@@ -6,12 +6,16 @@
 #include "envmodule.h"
 #include "instancemanager.h"
 #include "iuserinterface.h"
-#include "organizercore.h"
+#include "processhost.h"
+#include "moshortcut.h"
+#include "usvfsconnector.h"
+#include "game_features.h"
+#include "executableslist.h"
+#include "settings.h"
 #include "profile.h"
 #include "scriptextendersetup.h"
 #include "testerevents.h"
 #include "borderlesswindow.h"
-#include "wabbajackinstance.h"
 #include <iplugingame.h>
 #include <scriptextender.h>
 #include <log.h>
@@ -69,7 +73,7 @@ void adjustForVirtualized(const IPluginGame* game, spawn::SpawnParameters& sp,
 std::optional<ProcessRunner::Results> singleWait(HANDLE handle, DWORD pid)
 {
   if (handle == INVALID_HANDLE_VALUE) {
-    return ProcessRunner::Error;
+    return ProcessRunner::Error;  // cov-exclude: waitForProcesses() turns invalid handles away before the wait starts
   }
 
   const auto res = WaitForSingleObject(handle, 50);
@@ -88,9 +92,11 @@ std::optional<ProcessRunner::Results> singleWait(HANDLE handle, DWORD pid)
   case WAIT_FAILED:  // fall-through
   default: {
     // error
+    // cov-exclude-begin: the handle was opened for waiting a moment ago and this process closes it only afterwards
     const auto e = ::GetLastError();
     log::error("failed waiting for {}, {}", pid, formatSystemMessage(e));
     return ProcessRunner::Error;
+    // cov-exclude-end
   }
   }
 }
@@ -113,7 +119,7 @@ QString toString(Interest i)
 
   case Interest::None:  // fall-through
   default:
-    return "no";
+    return "no";  // cov-exclude: a process that is waited for always has weak or strong interest
   }
 }
 
@@ -384,8 +390,10 @@ ProcessRunner::Results waitForProcessesThreadImpl(HANDLE job, UILocker::Session*
     wait = std::min(wait * 2, milliseconds(2000));
   }
 
+  // cov-exclude-begin: the flag is set while the thread waits in timedWait(), which gives up there first
   log::debug("waiting for processes interrupted");
   return ProcessRunner::ForceUnlocked;
+  // cov-exclude-end
 }
 
 void waitForProcessesThread(ProcessRunner::Results& result, HANDLE job,
@@ -407,19 +415,31 @@ ProcessRunner::Results waitForProcesses(const std::vector<HANDLE>& initialProces
 {
   if (initialProcesses.empty()) {
     // nothing to wait for
-    return ProcessRunner::Completed;
+    return ProcessRunner::Completed;  // cov-exclude: both callers have a process or a list that isn't empty
+  }
+
+  // INVALID_HANDLE_VALUE is -1, the pseudo handle of this very process: assigned
+  // to the job, MO2 would wait for itself for good. A plugin that waits on what
+  // startApplication() returned for a program that didn't start gets there
+  for (auto&& h : initialProcesses) {
+    if (h == INVALID_HANDLE_VALUE || h == nullptr) {
+      log::error("can't wait for a process, the handle is invalid");
+      return ProcessRunner::Error;
+    }
   }
 
   // using a job so any child process started by any of those processes can also
   // be captured and monitored
   env::HandlePtr job(CreateJobObjectW(nullptr, nullptr));
   if (!job) {
+    // cov-exclude-begin: CreateJobObjectW() fails only without memory or handles
     const auto e = GetLastError();
 
     log::error("failed to create job to wait for processes, {}",
                formatSystemMessage(e));
 
     return ProcessRunner::Error;
+    // cov-exclude-end
   }
 
   bool oneWorked = false;
@@ -495,11 +515,19 @@ ProcessRunner::Results waitForProcess(HANDLE initialProcess, LPDWORD exitCode,
   return r;
 }
 
-ProcessRunner::ProcessRunner(OrganizerCore& core, IUserInterface* ui)
-    : m_core(core), m_ui(ui), m_lockReason(UILocker::NoReason), m_waitFlags(NoFlags),
+ProcessRunner::ProcessRunner(std::unique_ptr<IProcessHost> host, IUserInterface* ui)
+    : m_ownedHost(std::move(host)), m_core(*m_ownedHost), m_ui(ui),
+      m_lockReason(UILocker::NoReason), m_waitFlags(NoFlags),
       m_handle(INVALID_HANDLE_VALUE), m_exitCode(-1)
 {
   // all processes started in ProcessRunner are hooked by default
+  setHooked(true);
+}
+
+ProcessRunner::ProcessRunner(IProcessHost& host, IUserInterface* ui)
+    : m_core(host), m_ui(ui), m_lockReason(UILocker::NoReason), m_waitFlags(NoFlags),
+      m_handle(INVALID_HANDLE_VALUE), m_exitCode(-1)
+{
   setHooked(true);
 }
 
@@ -685,14 +713,20 @@ ProcessRunner& ProcessRunner::setFromShortcut(const MOShortcut& shortcut)
   if (exe != exes->end()) {
     setFromExecutable(*exe);
   } else {
+    // no current instance (none is set yet): the shortcut's own, or none to name
+    const QString instanceName =
+        currentInstance ? currentInstance->displayName()
+                        : (shortcut.hasInstance() ? shortcut.instanceDisplayName()
+                                                  : QString());
+
     MOBase::reportError(
         QObject::tr("The program '%1' is no longer in instance '%2'. It may have been "
                     "renamed or removed in Edit programs; create the shortcut again.")
             .arg(shortcut.executableName())
-            .arg(currentInstance->displayName()));
+            .arg(instanceName));
 
     throw std::exception();
-  }
+  }  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
 
   return *this;
 }
@@ -917,8 +951,10 @@ std::optional<ProcessRunner::Results> ProcessRunner::runShell()
   // case it's impossible to determine the status, so just say it's still
   // running
   if (m_handle.get() == INVALID_HANDLE_VALUE) {
+    // cov-exclude-begin: only handlers that run inside Explorer (a folder, the photo viewer) give no process, and they open a window on the user's desktop
     log::debug("shell didn't report an error, but no handle is available");
     return Running;
+    // cov-exclude-end
   }
 
   return {};
@@ -1021,7 +1057,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
 
   // MO2 Revamped: an instance made from a Wabbajack list, with the game
   // updated since (its script extender refuses the new version)
-  if (!Wabbajack::confirmGameVersion(parent, m_core, m_sp.binary)) {
+  if (!m_core.confirmGameVersion(parent, m_sp.binary)) {
     return Error;
   }
 
@@ -1055,7 +1091,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   }
 
   // MO2 Revamped: the display settings of the Run menu's borderless window
-  const bool watchWindow = BorderlessWindow::prepareLaunch(m_core, m_sp.binary);
+  const bool watchWindow = m_core.prepareBorderless(m_sp.binary);
 
   // start steam if needed
   if (!checkSteam(parent, m_sp, game->gameDirectory(), m_sp.steamAppID, settings)) {

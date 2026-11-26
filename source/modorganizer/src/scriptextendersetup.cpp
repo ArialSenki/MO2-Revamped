@@ -31,7 +31,21 @@ constexpr char16_t RegularModGlyph = 0xE7B8;  // Package
 
 const QString RecordGroup = QStringLiteral("scriptExtender");
 
+// sends a file to the Recycle Bin; the tests replace it (nothing of a test goes
+// to the user's bin)
+std::function<bool(const QString&)> g_trash;
+
+bool trash(const QString& path)
+{
+  return g_trash ? g_trash(path) : QFile::moveToTrash(path);
+}
+
 }  // namespace
+
+void ScriptExtenderSetup::setTrashForTest(std::function<bool(const QString&)> trashFile)
+{
+  g_trash = std::move(trashFile);
+}
 
 // at the height its wrapped texts take at that width: the size hint measures
 // them narrower, and the room left over spread between them
@@ -319,7 +333,7 @@ QString ScriptExtenderSetup::copyToGame(const QList<QPair<QString, QString>>& fi
   QStringList staged, setAside, placed;
   const auto rollBack = [&] {
     for (const QString& target : placed) {
-      QFile::remove(target);
+      QFile::remove(target);  // cov-exclude: a file is placed only when the last rename fails, which needs another program to take the name between two steps
     }
     for (const QString& target : setAside) {
       QFile::rename(target + oldSuffix, target);
@@ -368,15 +382,17 @@ QString ScriptExtenderSetup::copyToGame(const QList<QPair<QString, QString>>& fi
   }
   for (const QString& target : staged) {
     if (!QFile::rename(target + newSuffix, target)) {
+      // cov-exclude-begin: the name was freed a moment ago; it fails only if another program takes it in between
       log::error("can't rename {} to {}", target + newSuffix, target);
       rollBack();
       return tr("%1 couldn't be copied into the game folder.")
           .arg(QFileInfo(target).fileName());
+      // cov-exclude-end
     }
     placed.append(target);
   }
   for (const QString& target : setAside) {
-    if (!QFile::moveToTrash(target + oldSuffix) && !QFile::remove(target + oldSuffix)) {
+    if (!trash(target + oldSuffix) && !QFile::remove(target + oldSuffix)) {
       log::warn("script extender: {} couldn't be removed; delete it by hand",
                 target + oldSuffix);
     }
@@ -390,7 +406,7 @@ QString ScriptExtenderSetup::copyToGame(const QList<QPair<QString, QString>>& fi
     if (newNames.contains(old.toLower())) {
       continue;
     }
-    if (QFile::moveToTrash(gameDir.absoluteFilePath(old))) {
+    if (trash(gameDir.absoluteFilePath(old))) {
       log::info("script extender: {} of an older version went to the Recycle Bin", old);
       if (removed != nullptr) {
         removed->append(old);
@@ -420,8 +436,10 @@ void ScriptExtenderSetup::showManualSteps(QWidget* parent, const ScriptExtender&
   auto* open  = dialog.addButton(tr("&Open the game folder"), true);
   auto* close = dialog.addButton(tr("Close"));
   QObject::connect(open, &QPushButton::clicked, &dialog, [&dialog, gameDir] {
+    // cov-exclude-begin: Explorer opens a window of its own, which a test must not do
     shell::Explore(gameDir);
     dialog.accept();
+    // cov-exclude-end
   });
   QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
   fitHeight(dialog, 520);
@@ -438,7 +456,7 @@ static QString fileDigest(const QString& path)
   }
   QCryptographicHash hash(QCryptographicHash::Sha256);
   if (!hash.addData(&file)) {
-    return {};
+    return {};  // cov-exclude: a file that opened reads, unless the disk fails in between
   }
   return QString::fromLatin1(hash.result().toHex());
 }
@@ -533,7 +551,7 @@ QStringList ScriptExtenderSetup::removeFiles(const QStringList& paths)
 {
   QStringList failed;
   for (const QString& path : paths) {
-    if (QFile::moveToTrash(path)) {
+    if (trash(path)) {
       log::info("script extender: {} went to the Recycle Bin", path);
     } else {
       log::warn("script extender: {} couldn't be removed", path);

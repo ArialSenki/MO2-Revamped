@@ -9,6 +9,7 @@
 #include <archive.h>
 
 #include <QString>
+#include <QStringList>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -21,6 +22,10 @@ namespace WinRARFallback
 
 // WinRAR.exe of the user's WinRAR installation, or empty
 QString findWinRAR();
+
+// the registry keys findWinRAR() reads, instead of WinRAR's own (empty: WinRAR's own);
+// only the tests set them
+void setRegistryKeysForTest(const QStringList& keys);
 
 // whether the file is a format WinRAR extracts (by its extension)
 bool canHandle(const QString& archivePath);

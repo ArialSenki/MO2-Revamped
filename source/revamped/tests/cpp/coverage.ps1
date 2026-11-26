@@ -205,6 +205,33 @@ if ($suites -contains 'organizer') {
     if ($LASTEXITCODE -ne 0) { throw 'fake_game2 didn''t build' }
     & cl.exe /nologo /LD /MD "$dir\fixtures\fake_noexport.cpp" /Fe:noexport.dll | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_noexport didn''t build' }
+    # the harmless program of the tests that start processes (spawn_test, processrunner_test)
+    & cl.exe /nologo /MD "$dir\fixtures\fake_tool.cpp" /Fe:tool.exe | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_tool didn''t build' }
+    # stand-ins for SkyrimSE.exe with a version resource (nolvus_test)
+    & rc.exe /nologo /fo skyrim.res "$dir\fixtures\fake_skyrim.rc" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_skyrim.rc didn''t build' }
+    & rc.exe /nologo /DFILEONLY /fo skyrim_fileonly.res "$dir\fixtures\fake_skyrim.rc" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_skyrim.rc (file version only) didn''t build' }
+    & cl.exe /nologo /MD "$dir\fixtures\fake_tool.cpp" skyrim.res /Fe:skyrim.exe | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'skyrim.exe didn''t build' }
+    & cl.exe /nologo /MD "$dir\fixtures\fake_tool.cpp" skyrim_fileonly.res /Fe:skyrim_fileonly.exe | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'skyrim_fileonly.exe didn''t build' }
+    # stand-ins for WinRAR.exe (winrarfallback_test): version 7.13, 7.01 and no version resource
+    foreach ($wr in @(@('new', ''), @('old', '/DOLD'), @('none', $null))) {
+      New-Item -ItemType Directory -Force "winrar-$($wr[0])" | Out-Null
+      $resFile = @()
+      if ($null -ne $wr[1]) {
+        $rcArgs = @('/nologo') + $(if ($wr[1]) { @($wr[1]) } else { @() }) + @('/fo', "winrar-$($wr[0]).res", "$dir\fixtures\fake_winrar.rc")
+        & rc.exe @rcArgs | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'fake_winrar.rc didn''t build' }
+        $resFile = @("winrar-$($wr[0]).res")
+      }
+      & cl.exe /nologo /MD "$dir\fixtures\fake_winrar.cpp" @resFile "/Fewinrar-$($wr[0])\WinRAR.exe" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "fake_winrar ($($wr[0])) didn't build" }
+    }
+    & cl.exe /nologo /MD "$dir\fixtures\fake_admin.cpp" /Fe:admin.exe /link /MANIFEST:EMBED /MANIFESTUAC:NO "/MANIFESTINPUT:$dir\fixtures\admin.manifest" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_admin didn''t build' }
     # the 32-bit stand-ins of importpatch_test (the x86 toolchain, in a shell of its own)
     & cmd.exe /c "`"$dir\fixtures\build_x86.cmd`" `"$dir\fixtures`" `"$fixtures`"" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'the 32-bit fixtures didn''t build' }
@@ -340,6 +367,31 @@ if ($suites -contains 'organizer') {
          'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6WebSockets.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'nexus_test.log')); Desk = $true },
+    @{ Name = 'processrunner_test'; Logic = $true; Moc = @('settings.h', 'profile.h', 'modinfo.h', 'game_features.h');
+       Flags = @('/DDLLEXPORT=', "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+       Src = @('processrunner.cpp', 'spawn.cpp', 'moshortcut.cpp', 'profile.cpp', 'modrules.cpp', 'testerevents.cpp', 'settings.cpp',
+         'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'rootlaunch.cpp',
+         'rootcopy.cpp', 'importpatch.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'processrunner_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'spawn_test'; Logic = $true; Moc = @('settings.h');
+       Flags = @('/DDLLEXPORT=', "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+       Src = @('spawn.cpp', 'importpatch.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'spawn_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'nolvus_test'; Logic = $true; Moc = @('settings.h');
+       Src = @('nolvus.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'nolvus_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'winrarfallback_test'; Logic = $true; Src = @('winrarfallback.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'winrarfallback_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'scriptextendersetup_test'; Logic = $true; Src = @('scriptextendersetup.cpp', 'archivefiletree.cpp', 'winrarfallback.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'scriptextendersetup_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
@@ -444,7 +496,11 @@ foreach ($t in $tests) {
     $line = "`"$cov`" collect --nologo -f coverage -o `"$covFile`" `"$($t.Exe)`" $quoted"
     & $Desk -CommandLine $line -WorkDir $bin -Wait -TimeoutMs 600000 | Out-Null
     $log = $t.Args[1]
-    $text = if (Test-Path $log) { [IO.File]::ReadAllText($log) } else { '' }
+    # a test that started programs can still hold its log for a moment after collect returns
+    $text = ''
+    for ($try = 0; $try -lt 60 -and (Test-Path $log); $try++) {
+      try { $text = [IO.File]::ReadAllText($log); break } catch [System.IO.IOException] { Start-Sleep -Milliseconds 500 }
+    }
     $summary = ($text -split "`n" | Where-Object { $_ -match "^$($t.Name): \d+ passed" } | Select-Object -First 1)
     if (-not $summary -or $summary -notmatch ' 0 failed') { $failed += $t.Name }
     Write-Host "$($t.Name): $summary"

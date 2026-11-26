@@ -61,7 +61,7 @@ QString iniString(const QSettings& s, const QString& key)
 int countMods(const QString& modsPath)
 {
   if (modsPath.isEmpty()) {
-    return 0;
+    return 0;  // cov-exclude: findInstances() sets modsPath to the install's MODS folder before this
   }
   const QStringList dirs =
       QDir(QDir(modsPath).filePath(QStringLiteral("mods")))
@@ -80,7 +80,7 @@ void readMo2Ini(InstanceInfo& info)
 {
   const QString ini = QDir(info.mo2Path).filePath(QStringLiteral("ModOrganizer.ini"));
   if (!QFileInfo(ini).isFile()) {
-    return;
+    return;  // cov-exclude: findInstances() skips an install with no MO2 ini before it reads one
   }
   const QSettings s(ini, QSettings::IniFormat);
   if (const QString base = clean(iniString(s, QStringLiteral("Settings/base_directory")));
@@ -855,8 +855,10 @@ bool refreshProfiles(const QString& iniPath, QString* error)
   QString backup = dir + QStringLiteral("/profiles-backup-") +
                    QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmsszzz"));
   for (int n = 2; QFileInfo(backup).exists(); ++n) {
+    // cov-exclude-begin: the name has milliseconds in it; two copies in the same millisecond can't be made by a test
     backup = backup.section(QLatin1Char('~'), 0, 0) + QStringLiteral("~%1").arg(n);
   }
+  // cov-exclude-end
 
   if (QFileInfo(profiles).isDir() && !QDir().rename(profiles, backup)) {
     *error = Text::tr("Can't move %1 aside; is a file in it open?")

@@ -3,6 +3,8 @@
 #include <log.h>
 #include <utility.h>
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QDateTime>
@@ -68,14 +70,23 @@ bool insideFolder(const QString& folder, const QString& path)
 namespace WinRARFallback
 {
 
+static QStringList g_testKeys;
+
+void setRegistryKeysForTest(const QStringList& keys)
+{
+  g_testKeys = keys;
+}
+
 QString findWinRAR()
 {
   // WinRAR's own key, then the App Paths entry its setup registers
-  const QStringList keys = {
-      "HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRAR",
-      "HKEY_CURRENT_USER\\SOFTWARE\\WinRAR",
-      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App "
-      "Paths\\WinRAR.exe"};
+  const QStringList keys =
+      !g_testKeys.isEmpty()
+          ? g_testKeys
+          : QStringList{"HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRAR",
+                        "HKEY_CURRENT_USER\\SOFTWARE\\WinRAR",
+                        "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App "
+                        "Paths\\WinRAR.exe"};
   for (const QString& key : keys) {
     for (QSettings::Format format :
          {QSettings::Registry64Format, QSettings::Registry32Format}) {
@@ -168,7 +179,7 @@ bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
 
   while (!process.waitForFinished(100)) {
     if (process.state() == QProcess::NotRunning) {
-      break;
+      break;  // cov-exclude: a race, WinRAR ending between the wait that timed out and this look
     }
     QCoreApplication::processEvents();
     if (progress.wasCanceled()) {
@@ -222,15 +233,30 @@ bool FolderArchive::open(std::wstring const& folderPath, PasswordCallback)
                   QDir::Files | QDir::Dirs | QDir::Hidden | QDir::System |
                       QDir::NoDotAndDotDot,
                   QDirIterator::Subdirectories);
+  // the links found so far: the iterator walks into a junction, and Qt's
+  // canonicalFilePath() doesn't resolve it for what is below, so nothing below
+  // a link is taken
+  QStringList links;
   while (it.hasNext()) {
     it.next();
     const QFileInfo info = it.fileInfo();
-    // links could point outside the extracted folder, and the iterator may
-    // still walk into a junction: only what really is below the folder
-    const QString canonical = info.canonicalFilePath();
-    if (info.isSymLink() || info.isJunction() || canonical.isEmpty() ||
-        !canonical.startsWith(canonicalRoot + "/", Qt::CaseInsensitive)) {
+    const QString path   = info.absoluteFilePath();
+    const bool belowLink = std::any_of(links.begin(), links.end(), [&](const QString& link) {
+      return path.startsWith(link + "/", Qt::CaseInsensitive);
+    });
+    if (belowLink) {
       continue;
+    }
+    // links could point outside the extracted folder: only what really is
+    // below the folder
+    const QString canonical = info.canonicalFilePath();
+    if (info.isSymLink() || info.isJunction()) {
+      links.push_back(path);
+      continue;
+    }
+    if (canonical.isEmpty() ||
+        !canonical.startsWith(canonicalRoot + "/", Qt::CaseInsensitive)) {
+      continue;  // cov-exclude: links and what is below them are left out above; a real entry is below the folder
     }
     const QString relative =
         QDir::toNativeSeparators(rootDir.relativeFilePath(info.absoluteFilePath()));

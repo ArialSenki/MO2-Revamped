@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QStringList>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -132,6 +133,10 @@ public:
 
   // whether path is the extender's loader
   static bool isLoader(const QString& path, const MOBase::ScriptExtender& extender);
+
+  // what sends a file to the Recycle Bin, instead of QFile::moveToTrash() (empty: that);
+  // only the tests set it
+  static void setTrashForTest(std::function<bool(const QString&)> trashFile);
 };
 
 #endif  // SCRIPTEXTENDERSETUP_H
