@@ -18,12 +18,14 @@ struct DesktopDCReleaser
 {
   using pointer = HDC;
 
+  // cov-exclude-begin: only getDesktopDpi() uses it, the fallback for Windows 7 that no supported Windows reaches
   void operator()(HDC dc)
   {
     if (dc != 0) {
       ::ReleaseDC(0, dc);
     }
   }
+  // cov-exclude-end
 };
 
 using DesktopDCPtr = std::unique_ptr<HDC, DesktopDCReleaser>;

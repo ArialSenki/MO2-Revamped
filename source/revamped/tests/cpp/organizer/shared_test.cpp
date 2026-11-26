@@ -889,6 +889,22 @@ void fileEntryOrdering(const QString& dir)
   CHECK(kit::logHas("invalid file index for remove"));
 }
 
+void archiveOrigins()
+{
+  // made without arguments, they are empty: no archive, no order
+  DataArchiveOrigin none;
+  CHECK(!none.isValid());
+  CHECK(none.order() == -1);
+  CHECK(none.name().empty());
+  FileAlternative alt;
+  CHECK(alt.originID() == -1);
+  CHECK(!alt.isFromArchive());
+  FileAlternative archived(3, DataArchiveOrigin(L"x.bsa", 2));
+  CHECK(archived.originID() == 3);
+  CHECK(archived.isFromArchive());
+  CHECK(archived.archive().order() == 2);
+}
+
 void originConnection()
 {
   DirectoryStats stats;
@@ -1334,6 +1350,7 @@ int main(int argc, char** argv)
   parallelMapWorks();
   directoryStats();
   fileEntryOrdering(dir);
+  archiveOrigins();
   originConnection();
   tree(dir);
   treeParts(dir);

@@ -41,8 +41,8 @@ constexpr OriginID InvalidOriginID   = -1;
 // -1
 class DataArchiveOrigin
 {
-  std::wstring name_;
-  int order_;
+  std::wstring name_ = L"";
+  int order_         = -1;
 
 public:
   int order() const { return order_; }
@@ -54,11 +54,12 @@ public:
       : name_(std::move(name)), order_(order)
   {}
 
+  DataArchiveOrigin() = default;
 };
 
 class FileAlternative
 {
-  OriginID originID_;
+  OriginID originID_ = -1;
   DataArchiveOrigin archive_;
 
 public:
@@ -66,6 +67,8 @@ public:
   const DataArchiveOrigin& archive() const { return archive_; }
 
   bool isFromArchive() const { return archive_.isValid(); }
+
+  FileAlternative() = default;
 
   FileAlternative(OriginID originID, DataArchiveOrigin archive)
       : originID_(originID), archive_(std::move(archive))

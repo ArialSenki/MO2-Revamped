@@ -368,8 +368,10 @@ QString get(const QString& name)
 
     // don't log if not found
     if (e != ERROR_ENVVAR_NOT_FOUND) {
+      // cov-exclude-begin: GetEnvironmentVariableW gives no other error for a name; a missing one is the case above
       log::error("failed to get environment variable '{}', {}", name,
                  formatSystemMessage(e));
+      // cov-exclude-end
     }
 
     return {};
@@ -399,8 +401,10 @@ std::optional<QString> getAssocString(const QFileInfo& file, ASSOCSTR astr)
     if (r == HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)) {
       log::error("file '{}' has no associated executable", file.absoluteFilePath());
     } else {
+      // cov-exclude-begin: a type with no program is the case above; the size call gives no other error
       log::error("can't get buffer size for AssocQueryStringW(), {}",
                  formatSystemMessage(r));
+      // cov-exclude-end
     }
     return {};
   }

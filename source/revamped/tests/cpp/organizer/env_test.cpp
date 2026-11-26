@@ -55,6 +55,10 @@ std::pair<QString, QString> splitExeAndArguments(const QString& cmd);
 FileRights makeFileRights(ACCESS_MASK m);
 QString getUsername(PSID owner);
 std::optional<SecurityProduct> handleProduct(IWbemClassObject* o);
+using ProcessChildren = std::unordered_map<DWORD, std::vector<std::size_t>>;
+ProcessChildren indexChildren(const std::vector<Process>& processes);
+void findChildren(Process& parent, const std::vector<Process>& processes,
+                  const ProcessChildren& childrenByParent, std::unordered_set<DWORD>& visited);
 }  // namespace env
 
 namespace
@@ -451,6 +455,26 @@ void processes()
   if (gone) {
     ::CloseHandle(gone);
   }
+}
+
+void processCycles()
+{
+  // process ids are reused, so a process can name as its parent one that is its own
+  // descendant: the walk must not go round
+  std::vector<env::Process> all = {env::Process(1, 2, "one.exe"), env::Process(2, 1, "two.exe"),
+                                   env::Process(3, 1, "three.exe")};
+  const auto byParent = env::indexChildren(all);
+  CHECK(byParent.at(1).size() == 2);
+  env::Process root = all[0];
+  std::unordered_set<DWORD> visited{1};
+  env::findChildren(root, all, byParent, visited);
+  CHECK(root.children().size() == 2);   // two and three
+  CHECK(root.children()[0].children().empty());   // two's child, one, was visited already
+  // nobody has this process as parent
+  env::Process alone(9, 0, "alone.exe");
+  std::unordered_set<DWORD> none{9};
+  env::findChildren(alone, all, byParent, none);
+  CHECK(alone.children().empty());
 }
 
 void jobs()
@@ -1266,6 +1290,7 @@ int main(int argc, char** argv)
   variables();
   associations();
   processes();
+  processCycles();
   killAll();
   jobs();
   killAll();
