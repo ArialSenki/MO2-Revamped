@@ -1108,9 +1108,8 @@ void DownloadQueue::openPage(int i) const
     }
     // the file's own page: "Slow download" there sends its nxm link here
     m_host->openUrl(QUrl(QStringLiteral("https://www.nexusmods.com/%1/mods/%2?tab=files&file_id=%3&nmm=1")
-                         .arg(QString::fromUtf8(QUrl::toPercentEncoding(domain)))
-                         .arg(a.modId)
-                         .arg(a.fileId)));
+                         .arg(QString::fromUtf8(QUrl::toPercentEncoding(domain)),
+                              QString::number(a.modId), QString::number(a.fileId))));
   } else if (a.source == Source::GoogleDrive) {
     if (!a.url.isEmpty()) {
       m_host->openUrl(QUrl(QStringLiteral("https://drive.google.com/file/d/%1/view")
@@ -1177,10 +1176,10 @@ void DownloadQueue::requestNexusLink(int i, const QString& query)
   // only the file the list names, on its own game's site: one request
   const QString path =
       QStringLiteral("/v1/games/%1/mods/%2/files/%3/download_link.json%4")
-          .arg(QString::fromUtf8(QUrl::toPercentEncoding(nexusDomain(a))))
-          .arg(a.modId)
-          .arg(a.fileId)
-          .arg(query);
+          // one call for all of them: the game's name, percent-encoded, holds "%2F" and the like,
+          // which a second call would read as the next placeholder
+          .arg(QString::fromUtf8(QUrl::toPercentEncoding(nexusDomain(a))),
+               QString::number(a.modId), QString::number(a.fileId), query);
   const int id = m_host->requestApiPath(path, QVariant(i), QStringLiteral("wabbajack"));
   if (id < 0) {
     // the request limit: everything that would ask Nexus waits for the user
@@ -1206,7 +1205,7 @@ void DownloadQueue::onApiResult(QVariant, QVariant resultData, int requestId)
   const int i = it.value();
   m_linkRequests.erase(it);
   if (m_entries[std::size_t(i)].status != Status::Requesting || m_jobs.count(i) > 0) {
-    return;  // paused meanwhile
+    return;
   }
 
   // [{"name": ..., "short_name": ..., "URI": ...}, ...], best server first
