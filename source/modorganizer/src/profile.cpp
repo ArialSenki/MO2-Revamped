@@ -24,7 +24,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "game_features.h"
 #include "eldenringsavesettings.h"
 #include "modinfo.h"
-#include "modinfoforeign.h"
+#include "profilehost.h"
 #include "registry.h"
 #include "settings.h"
 #include "shared/appconfig.h"
@@ -40,8 +40,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QMetaObject>
 #include <QMutex>
 #include <QSet>
-#include "fluentdialogs.h"
-#include <QPushButton>
 #include <QBuffer>
 #include <QDirIterator>
 #include <QFile>      // for QFile
@@ -1132,8 +1130,8 @@ bool Profile::enableLocalSaves(bool enable)
     if (res == QMessageBox::Yes) {
       // to the Recycle Bin, as the INI files and whole profiles go; Windows asks
       // first where there is no bin, and a save it skipped counts as a failure
-      if (!MOShared::shellRemove({m_Directory.absoluteFilePath("saves")}, true,
-                                 QApplication::activeModalWidget())
+      if (!profileHost()
+               .removeToRecycleBin({m_Directory.absoluteFilePath("saves")})
                .removed()) {
         reportError(tr("The profile's saves could not be deleted. Close any program "
                        "using them and try again."));
@@ -1192,14 +1190,7 @@ bool Profile::localSettingsEnabled() const
         QMetaObject::invokeMethod(
             qApp,
             [title, text] {
-              QWidget* parent = QApplication::activeModalWidget() != nullptr
-                                    ? QApplication::activeModalWidget()
-                                    : QApplication::activeWindow();
-              FluentContentDialog notice(parent, QStringLiteral("ProfileIniRestoredDialog"),
-                                         title, text);
-              auto* ok = notice.addButton(tr("OK"), true);
-              QObject::connect(ok, &QPushButton::clicked, &notice, &QDialog::accept);
-              notice.exec();
+              profileHost().showIniRestoredNotice(title, text);
             },
             Qt::QueuedConnection);
       }
@@ -1231,8 +1222,7 @@ bool Profile::enableLocalSettings(bool enable)
       }
       // MO2 Revamped: as the saves: Windows asks first where there is no
       // Recycle Bin, and a file that stays is reported
-      if (!MOShared::shellRemove(filesToDelete, true, QApplication::activeModalWidget())
-               .removed()) {
+      if (!profileHost().removeToRecycleBin(filesToDelete).removed()) {
         reportError(tr("The profile's game settings files could not be deleted. Close any "
                        "program using them and try again."));
         return false;
@@ -1565,20 +1555,18 @@ void Profile::debugDump() const
     }
 
     if (m->isForeign()) {
-      if (auto* f = dynamic_cast<ModInfoForeign*>(m.get())) {
-        switch (f->modType()) {
-        case ModInfo::MOD_DLC:
-          add(dlc, status);
-          break;
+      switch (m->modType()) {
+      case ModInfo::MOD_DLC:
+        add(dlc, status);
+        break;
 
-        case ModInfo::MOD_CC:
-          add(cc, status);
-          break;
+      case ModInfo::MOD_CC:
+        add(cc, status);
+        break;
 
-        default:
-          add(unmanaged, status);
-          break;
-        }
+      default:
+        add(unmanaged, status);
+        break;
       }
     }
 
