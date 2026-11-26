@@ -5,11 +5,6 @@
 namespace MOShared
 {
 
-FileEntry::FileEntry()
-    : m_Index(InvalidFileIndex), m_Name(), m_Origin(-1), m_Parent(nullptr),
-      m_FileSize(NoFileSize), m_CompressedFileSize(NoFileSize)
-{}
-
 FileEntry::FileEntry(FileIndex index, std::wstring name, DirectoryEntry* parent)
     : m_Index(index), m_Name(std::move(name)), m_Origin(-1), m_Archive(L"", -1),
       m_Parent(parent), m_FileSize(NoFileSize), m_CompressedFileSize(NoFileSize)

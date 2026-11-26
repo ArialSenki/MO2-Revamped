@@ -14,6 +14,7 @@ using namespace MOBase;
 // fallback for windows 7
 //
 int getDesktopDpi()
+// cov-exclude-begin: the fallback for Windows 7: GetDpiForMonitor exists on every Windows this runs on
 {
   // desktop DC
   DesktopDCPtr dc(GetDC(0));
@@ -26,6 +27,7 @@ int getDesktopDpi()
 
   return GetDeviceCaps(dc.get(), LOGPIXELSX);
 }
+// cov-exclude-end
 
 // finds a monitor by device name; there's no real good way to do that except
 // by enumerating all the monitors and checking their name
@@ -50,12 +52,14 @@ HMONITOR findMonitor(const QString& name)
 
     // monitor info will include the name
     if (!GetMonitorInfoW(hm, &mi)) {
+      // cov-exclude-begin: GetMonitorInfo fails only for a monitor that goes away while it is listed
       const auto e = GetLastError();
       log::error("GetMonitorInfo() failed for '{}', {}", data.name,
                  formatSystemMessage(e));
 
       // error for this monitor, but continue
       return TRUE;
+      // cov-exclude-end
     }
 
     if (QString::fromWCharArray(mi.szDevice) == data.name) {
@@ -102,7 +106,9 @@ int getDpi(const QString& monitorDevice)
 
   if (!GetDpiForMonitor) {
     // get the desktop dpi instead
+    // cov-exclude-begin: GetDpiForMonitor exists on every Windows this runs on
     return getDesktopDpi();
+    // cov-exclude-end
   }
 
   // there's no way to get an HMONITOR from a device name, so all monitors
@@ -117,10 +123,12 @@ int getDpi(const QString& monitorDevice)
   const auto r = GetDpiForMonitor(hm, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
 
   if (FAILED(r)) {
+    // cov-exclude-begin: GetDpiForMonitor fails only for a monitor that goes away in between
     log::error("GetDpiForMonitor() failed for '{}', {}", monitorDevice,
                formatSystemMessage(r));
 
     return 0;
+    // cov-exclude-end
   }
 
   // dpiX and dpiY are always identical, as per the documentation

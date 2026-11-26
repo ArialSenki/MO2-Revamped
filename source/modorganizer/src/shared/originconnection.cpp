@@ -83,7 +83,7 @@ FilesOrigin& OriginConnection::getByName(const std::wstring& name)
     stream << QObject::tr("invalid origin name: ").toStdString()
            << ToString(name, true);
     throw std::runtime_error(stream.str());
-  }
+  }  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
 }
 
 void OriginConnection::changeNameLookup(const std::wstring& oldName,

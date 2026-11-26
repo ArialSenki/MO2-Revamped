@@ -214,22 +214,13 @@ private:
                       FILETIME fileTime, std::wstring_view archive, int order,
                       DirectoryStats& stats);
 
-  FileEntryPtr insert(env::File& file, FilesOrigin& origin, std::wstring_view archive,
-                      int order, DirectoryStats& stats);
-
   void addFiles(env::DirectoryWalker& walker, FilesOrigin& origin,
                 const std::wstring& path, DirectoryStats& stats);
 
   void addFiles(FilesOrigin& origin, BSA::Folder::Ptr archiveFolder, FILETIME fileTime,
                 const std::wstring& archiveName, int order, DirectoryStats& stats);
 
-  void addDir(FilesOrigin& origin, env::Directory& d, DirectoryStats& stats);
-
   DirectoryEntry* getSubDirectory(std::wstring_view name, bool create,
-                                  DirectoryStats& stats,
-                                  OriginID originID = InvalidOriginID);
-
-  DirectoryEntry* getSubDirectory(env::Directory& dir, bool create,
                                   DirectoryStats& stats,
                                   OriginID originID = InvalidOriginID);
 

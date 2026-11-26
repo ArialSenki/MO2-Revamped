@@ -29,7 +29,6 @@ public:
   }
 
   bool removeFile(FileIndex index);
-  void removeOrigin(FileIndex index, OriginID originID);
   void removeOriginMulti(std::set<FileIndex> indices, OriginID originID);
 
   void sortOrigins();

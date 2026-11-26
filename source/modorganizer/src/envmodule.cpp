@@ -11,11 +11,6 @@ namespace env
 
 using namespace MOBase;
 
-// the rationale for logging md5 was to make sure the various files were the
-// same as in the released version; this turned out to be of dubious interest,
-// while adding to the startup time
-constexpr bool UseMD5 = false;
-
 Module::Module(QString path, std::size_t fileSize)
     : m_path(std::move(path)), m_fileSize(fileSize)
 {
@@ -24,10 +19,6 @@ Module::Module(QString path, std::size_t fileSize)
   m_version       = getVersion(fi.ffi);
   m_timestamp     = getTimestamp(fi.ffi);
   m_versionString = fi.fileDescription;
-
-  if (UseMD5) {
-    m_md5 = getMD5();
-  }
 }
 
 const QString& Module::path() const
@@ -60,11 +51,6 @@ const QDateTime& Module::timestamp() const
   return m_timestamp;
 }
 
-const QString& Module::md5() const
-{
-  return m_md5;
-}
-
 QString Module::toString() const
 {
   QStringList sl;
@@ -91,11 +77,6 @@ QString Module::toString() const
     sl.push_back(m_timestamp.toString(Qt::DateFormat::ISODate));
   } else {
     sl.push_back("(no timestamp)");
-  }
-
-  // md5
-  if (!m_md5.isEmpty()) {
-    sl.push_back(m_md5);
   }
 
   return sl.join(", ");
@@ -133,12 +114,14 @@ Module::FileInfo Module::getFileInfo() const
   auto buffer = std::make_unique<std::byte[]>(size);
 
   if (!GetFileVersionInfoW(wspath.c_str(), 0, size, buffer.get())) {
+    // cov-exclude-begin: the size was just read, the read fails only if the file changes in between
     const auto e = GetLastError();
 
     log::error("GetFileVersionInfoW() failed on '{}', {}", m_path,
                formatSystemMessage(e));
 
     return {};
+    // cov-exclude-end
   }
 
   // the version info has two major parts: a fixed version and a localizable
@@ -160,18 +143,22 @@ VS_FIXEDFILEINFO Module::getFixedFileInfo(std::byte* buffer) const
   const auto ret = VerQueryValueW(buffer, L"\\", &valuePointer, &valueSize);
 
   if (!ret || !valuePointer || valueSize == 0) {
+    // cov-exclude-begin: Windows refuses a version block without a fixed part already when it reports the size
     // not an error, no fixed file info
     return {};
+    // cov-exclude-end
   }
 
   const auto* fi = static_cast<VS_FIXEDFILEINFO*>(valuePointer);
 
   // signature is always 0xfeef04bd
+  // cov-exclude-begin: Windows already refuses a block with another signature, when it reports the version info's size
   if (fi->dwSignature != 0xfeef04bd) {
     log::error("bad file info signature {:#x} for '{}'", fi->dwSignature, m_path);
 
     return {};
   }
+  // cov-exclude-end
 
   return *fi;
 }
@@ -263,11 +250,13 @@ QDateTime Module::getTimestamp(const VS_FIXEDFILEINFO& fi) const
 
     // getting the file time
     if (!GetFileTime(h.get(), &ft, nullptr, nullptr)) {
+      // cov-exclude-begin: the file was just opened, reading its time fails only on a broken disk
       const auto e = GetLastError();
 
       log::error("can't get file time for '{}', {}", m_path, formatSystemMessage(e));
 
       return {};
+      // cov-exclude-end
     }
   } else {
     // use the time from the file info
@@ -296,9 +285,11 @@ bool Module::interesting() const
     try {
       return QDir::toNativeSeparators(MOBase::getKnownFolder(FOLDERID_Windows).path()) +
              "\\";
+    // cov-exclude-begin: the Windows folder is always known
     } catch (...) {
       return "c:\\windows\\";
     }
+    // cov-exclude-end
   }();
 
   if (m_path.startsWith(windir, Qt::CaseInsensitive)) {
@@ -308,40 +299,10 @@ bool Module::interesting() const
   return true;
 }
 
-QString Module::getMD5() const
-{
-  static const std::set<QString> ignore = {
-      "\\windows\\", "\\program files\\", "\\program files (x86)\\", "\\programdata\\"};
-
-  // don't calculate md5 for system files, it's not really relevant and
-  // it takes a while
-  for (auto&& i : ignore) {
-    if (m_path.contains(i, Qt::CaseInsensitive)) {
-      return {};
-    }
-  }
-
-  // opening the file
-  QFile f(m_path);
-
-  if (!f.open(QFile::ReadOnly)) {
-    log::error("failed to open file '{}' for md5", m_path);
-    return {};
-  }
-
-  // hashing
-  QCryptographicHash hash(QCryptographicHash::Md5);
-  if (!hash.addData(&f)) {
-    log::error("failed to calculate md5 for '{}'", m_path);
-    return {};
-  }
-
-  return hash.result().toHex();
-}
-
 Process::Process() : Process(0, 0, {}) {}
 
-Process::Process(HANDLE h) : Process(::GetProcessId(h), 0, {}) {}
+// the parent and the name are looked up when asked for (the other constructors hand them over)
+Process::Process(HANDLE h) : m_pid(::GetProcessId(h)) {}
 
 Process::Process(DWORD pid, DWORD ppid, QString name)
     : m_pid(pid), m_ppid(ppid), m_name(std::move(name))
@@ -424,9 +385,11 @@ std::vector<Module> getLoadedModules()
                                               GetCurrentProcessId()));
 
   if (snapshot.get() == INVALID_HANDLE_VALUE) {
+    // cov-exclude-begin: CreateToolhelp32Snapshot only fails on a broken system
     const auto e = GetLastError();
     log::error("CreateToolhelp32Snapshot() failed, {}", formatSystemMessage(e));
     return {};
+    // cov-exclude-end
   }
 
   MODULEENTRY32 me = {};
@@ -434,9 +397,11 @@ std::vector<Module> getLoadedModules()
 
   // first module, this shouldn't fail because there's at least the executable
   if (!Module32First(snapshot.get(), &me)) {
+    // cov-exclude-begin: the process has at least its own exe
     const auto e = GetLastError();
     log::error("Module32First() failed, {}", formatSystemMessage(e));
     return {};
+    // cov-exclude-end
   }
 
   std::vector<Module> v;
@@ -453,7 +418,9 @@ std::vector<Module> getLoadedModules()
 
       // no more modules is not an error
       if (e != ERROR_NO_MORE_FILES) {
+        // cov-exclude-begin: only a broken system gives another error at the end of the list
         log::error("Module32Next() failed, {}", formatSystemMessage(e));
+        // cov-exclude-end
       }
 
       break;
@@ -474,9 +441,11 @@ void forEachRunningProcess(F&& f)
   HandlePtr snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
 
   if (snapshot.get() == INVALID_HANDLE_VALUE) {
+    // cov-exclude-begin: CreateToolhelp32Snapshot only fails on a broken system
     const auto e = GetLastError();
     log::error("CreateToolhelp32Snapshot() failed, {}", formatSystemMessage(e));
     return;
+    // cov-exclude-end
   }
 
   PROCESSENTRY32 entry = {};
@@ -485,9 +454,11 @@ void forEachRunningProcess(F&& f)
   // first process, this shouldn't fail because there's at least one process
   // running
   if (!Process32First(snapshot.get(), &entry)) {
+    // cov-exclude-begin: there is always a running process
     const auto e = GetLastError();
     log::error("Process32First() failed, {}", formatSystemMessage(e));
     return;
+    // cov-exclude-end
   }
 
   for (;;) {
@@ -501,7 +472,9 @@ void forEachRunningProcess(F&& f)
 
       // no more processes is not an error
       if (e != ERROR_NO_MORE_FILES)
+        // cov-exclude-begin: only a broken system gives another error at the end of the list
         log::error("Process32Next() failed, {}", formatSystemMessage(e));
+        // cov-exclude-end
 
       break;
     }
@@ -606,8 +579,10 @@ std::vector<DWORD> processesInJob(HANDLE h)
     if (!r) {
       const auto e = GetLastError();
       if (e != ERROR_MORE_DATA) {
+        // cov-exclude-begin: the job handle was just checked
         log::error("failed to get process ids in job, {}", formatSystemMessage(e));
         return {};
+        // cov-exclude-end
       }
     }
 
@@ -628,11 +603,13 @@ std::vector<DWORD> processesInJob(HANDLE h)
     lastAssigned = ids->NumberOfAssignedProcesses;
   }
 
+  // cov-exclude-begin: it takes more than three thousand processes in one job
   log::error("failed to get processes in job, can't get a buffer large enough, "
              "{}/{} ids",
              lastCount, lastAssigned);
 
   return {};
+  // cov-exclude-end
 }
 
 Process getProcessTreeFromJob(HANDLE h)
@@ -656,7 +633,9 @@ Process getProcessTreeFromJob(HANDLE h)
   });
 
   if (processes.empty()) {
+    // cov-exclude-begin: the job's processes were just listed
     return {};
+    // cov-exclude-end
   }
 
   const auto childrenByParent = indexChildren(processes);

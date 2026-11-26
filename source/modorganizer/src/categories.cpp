@@ -38,8 +38,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 using namespace MOBase;
 
-CategoryFactory* CategoryFactory::s_Instance = nullptr;
-
 namespace
 {
 // MO2 Revamped: categories.dat and nexuscatmap.dat are one entry per line with
@@ -58,10 +56,7 @@ QString CategoryFactory::categoriesFilePath()
   return qApp->property("dataPath").toString() + "/categories.dat";
 }
 
-CategoryFactory::CategoryFactory() : QObject()
-{
-  atexit(&cleanup);
-}
+CategoryFactory::CategoryFactory() : QObject() {}
 
 QString CategoryFactory::nexusMappingFilePath()
 {
@@ -218,9 +213,10 @@ void CategoryFactory::loadCategories()
   }
 
   std::sort(m_Categories.begin(), m_Categories.end());
-  setParents();
   if (needLoad)
     loadDefaultCategories();
+  // after the defaults: they have parents too, and none of them showed as having children
+  setParents();
 }
 
 CategoryFactory& CategoryFactory::instance()
@@ -254,12 +250,6 @@ void CategoryFactory::setParents()
   }
 }
 
-void CategoryFactory::cleanup()
-{
-  delete s_Instance;
-  s_Instance = nullptr;
-}
-
 void CategoryFactory::saveCategories()
 {
   // MO2 Revamped: through a temporary file, so a failed write doesn't leave the
@@ -277,10 +267,12 @@ void CategoryFactory::saveCategories()
           .append("|")
           .append(QByteArray::number(category.parentID()))
           .append("\n");
+      // cov-exclude-begin: a write to the temporary file fails only on a full disk
       if (categoryFile->write(line) != line.size()) {
         reportError(tr("Failed to save custom categories"));
         return;
       }
+      // cov-exclude-end
     }
     categoryFile.commit();
   } catch (const std::exception&) {
@@ -295,16 +287,20 @@ void CategoryFactory::saveCategories()
       line.append(QByteArray::number(nexMap.second.categoryID())).append("|");
       line.append(cleanCategoryName(nexMap.second.name()).toUtf8()).append("|");
       line.append(QByteArray::number(nexMap.second.ID())).append("\n");
+      // cov-exclude-begin: a write to the temporary file fails only on a full disk
       if (nexusMapFile->write(line) != line.size()) {
         reportError(tr("Failed to save nexus category mappings"));
         return;
       }
+      // cov-exclude-end
     }
     nexusMapFile.commit();
   } catch (const std::exception&) {
+    // cov-exclude-begin: SafeWriteFile fails only when it can't make its temporary file, which the first file of the pair has just done
     reportError(tr("Failed to save nexus category mappings"));
     return;
   }
+  // cov-exclude-end
 
   emit categoriesSaved();
 }
@@ -623,7 +619,7 @@ QString CategoryFactory::getCategoryNameByID(int id) const
   } else {
     const auto index = itor->second;
     if (index >= m_Categories.size()) {
-      return {};
+      return {};  // cov-exclude: m_IDMap only holds indexes of m_Categories
     }
 
     return m_Categories[index].name();

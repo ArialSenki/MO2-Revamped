@@ -255,7 +255,7 @@ bool addWindowsCredential(const QString& key, const QString& data)
   if (!CredWriteW(&cred, 0)) {
     const auto e = GetLastError();
 
-    log::error("failed to delete windows credential {}, {}", credName,
+    log::error("failed to add windows credential {}, {}", credName,
                formatSystemMessage(e));
 
     return false;

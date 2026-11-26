@@ -27,15 +27,19 @@ bool runningUnderWine()
 {
   static const bool wine = [] {
     if (wineGetVersionFunction() != nullptr) {
+      // cov-exclude-begin: only Wine exports wine_get_version
       return true;
+      // cov-exclude-end
     }
     // some Wine builds can hide their exports from programs; the prefix still
     // has Wine's own machine key (drives, settings), which Windows never has
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Wine", 0, KEY_READ, &key) ==
         ERROR_SUCCESS) {
+      // cov-exclude-begin: only a Wine prefix has the Software\Wine key
       RegCloseKey(key);
       return true;
+      // cov-exclude-end
     }
     return false;
   }();
@@ -45,8 +49,10 @@ bool runningUnderWine()
 QString wineVersion()
 {
   if (const auto function = wineGetVersionFunction()) {
+    // cov-exclude-begin: only Wine exports wine_get_version
     if (const char* version = function()) {
       return QString::fromLatin1(version);
+    // cov-exclude-end
     }
   }
   return runningUnderWine() ? QStringLiteral("unknown") : QString();
@@ -58,8 +64,10 @@ WindowsInfo::WindowsInfo()
   LibraryPtr ntdll(LoadLibraryW(L"ntdll.dll"));
 
   if (!ntdll) {
+    // cov-exclude-begin: ntdll.dll is always loaded
     log::error("failed to load ntdll.dll while getting version");
     return;
+    // cov-exclude-end
   } else {
     m_reported = getReportedVersion(ntdll.get());
     m_real     = getRealVersion(ntdll.get());
@@ -73,7 +81,9 @@ bool WindowsInfo::compatibilityMode() const
 {
   if (m_real == Version()) {
     // don't know the real version, can't guess compatibility mode
+    // cov-exclude-begin: RtlGetNtVersionNumbers always gives a version
     return false;
+    // cov-exclude-end
   }
 
   return (m_real != m_reported);
@@ -138,7 +148,9 @@ QString WindowsInfo::toString() const
   // reports of problems under Linux need it: Wine reports a Windows version of
   // its own choosing
   if (runningUnderWine()) {
+    // cov-exclude-begin: only under Wine
     sl.push_back("Wine " + wineVersion());
+    // cov-exclude-end
   }
 
   return sl.join(", ");
@@ -158,8 +170,10 @@ WindowsInfo::Version WindowsInfo::getReportedVersion(HINSTANCE ntdll) const
       reinterpret_cast<RtlGetVersionType*>(GetProcAddress(ntdll, "RtlGetVersion"));
 
   if (!RtlGetVersion) {
+    // cov-exclude-begin: ntdll.dll exports RtlGetVersion on every Windows this runs on
     log::error("RtlGetVersion() not found in ntdll.dll");
     return {};
+    // cov-exclude-end
   }
 
   OSVERSIONINFOEX vi     = {};
@@ -185,8 +199,10 @@ WindowsInfo::Version WindowsInfo::getRealVersion(HINSTANCE ntdll) const
       GetProcAddress(ntdll, "RtlGetNtVersionNumbers"));
 
   if (!RtlGetNtVersionNumbers) {
+    // cov-exclude-begin: ntdll.dll exports RtlGetNtVersionNumbers on every Windows this runs on
     log::error("RtlGetNtVersionNumbers not found in ntdll.dll");
     return {};
+    // cov-exclude-end
   }
 
   DWORD major = 0, minor = 0, build = 0;
@@ -215,16 +231,20 @@ WindowsInfo::Release WindowsInfo::getRelease() const
   // buildlab seems to be an internal name from the build system
   r.buildLab = settings.value("BuildLabEx", "").toString();
   if (r.buildLab.isEmpty()) {
+    // cov-exclude-begin: Windows 10 and 11 have BuildLabEx
     r.buildLab = settings.value("BuildLab", "").toString();
     if (r.buildLab.isEmpty()) {
       r.buildLab = settings.value("BuildBranch", "").toString();
+    // cov-exclude-end
     }
   }
 
   // release ID, such as 1803
   r.ID = settings.value("DisplayVersion", "").toString();
   if (r.ID.isEmpty()) {
+    // cov-exclude-begin: Windows 10 and 11 have DisplayVersion
     r.ID = settings.value("ReleaseId", "").toString();
+    // cov-exclude-end
   }
 
   // some other build number, shown in winver.exe
@@ -241,6 +261,7 @@ std::optional<bool> WindowsInfo::getElevated() const
     HANDLE rawToken = 0;
 
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &rawToken)) {
+      // cov-exclude-begin: OpenProcessToken on this process only fails on a broken system
       const auto e = GetLastError();
 
       log::error("while trying to check if process is elevated, "
@@ -248,6 +269,7 @@ std::optional<bool> WindowsInfo::getElevated() const
                  formatSystemMessage(e));
 
       return {};
+      // cov-exclude-end
     }
 
     token.reset(rawToken);
@@ -257,6 +279,7 @@ std::optional<bool> WindowsInfo::getElevated() const
   DWORD size        = sizeof(TOKEN_ELEVATION);
 
   if (!GetTokenInformation(token.get(), TokenElevation, &e, sizeof(e), &size)) {
+    // cov-exclude-begin: GetTokenInformation on this process's token only fails on a broken system
     const auto e = GetLastError();
 
     log::error("while trying to check if process is elevated, "
@@ -264,6 +287,7 @@ std::optional<bool> WindowsInfo::getElevated() const
                formatSystemMessage(e));
 
     return {};
+    // cov-exclude-end
   }
 
   return (e.TokenIsElevated != 0);

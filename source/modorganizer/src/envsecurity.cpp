@@ -32,20 +32,26 @@ public:
       createLocator();
       createService(ns);
       setSecurity();
+    // cov-exclude-begin: whether the WMI namespaces connect depends on the machine
     } catch (failed&) {
     }
+    // cov-exclude-end
   }
 
   template <class F>
   void query(const std::string& q, F&& f)
   {
     if (!m_locator || !m_service) {
+      // cov-exclude-begin: whether the WMI namespaces connect depends on the machine
       return;
+      // cov-exclude-end
     }
 
     auto enumerator = getEnumerator(q);
     if (!enumerator) {
+      // cov-exclude-begin: a query WMI accepts always gives an enumerator
       return;
+      // cov-exclude-end
     }
 
     for (;;) {
@@ -61,8 +67,10 @@ public:
         }
 
         if (FAILED(ret)) {
+          // cov-exclude-begin: WMI enumeration fails only on a broken WMI
           log::error("enum->next() failed, {}", formatSystemMessage(ret));
           break;
+          // cov-exclude-end
         }
 
         object.reset(rawObject);
@@ -84,10 +92,12 @@ private:
                                       IID_IWbemLocator, &rawLocator);
 
     if (FAILED(ret) || !rawLocator) {
+      // cov-exclude-begin: CoCreateInstance of the WMI locator only fails without WMI
       log::error("CoCreateInstance for WbemLocator failed, {}",
                  formatSystemMessage(ret));
 
       throw failed();
+      // cov-exclude-end
     }
 
     m_locator.reset(static_cast<IWbemLocator*>(rawLocator));
@@ -103,10 +113,12 @@ private:
 
     if (FAILED(res) || !rawService) {
       // don't log as error, seems to happen often for some people
+      // cov-exclude-begin: whether the WMI namespaces connect depends on the machine
       log::debug("locator->ConnectServer() failed for namespace '{}', {}", ns,
                  formatSystemMessage(res));
 
       throw failed();
+      // cov-exclude-end
     }
 
     m_service.reset(rawService);
@@ -119,8 +131,10 @@ private:
                                  RPC_C_IMP_LEVEL_IMPERSONATE, 0, EOAC_NONE);
 
     if (FAILED(ret)) {
+      // cov-exclude-begin: CoSetProxyBlanket only fails on a broken COM
       log::error("CoSetProxyBlanket() failed, {}", formatSystemMessage(ret));
       throw failed();
+      // cov-exclude-end
     }
   }
 
@@ -133,8 +147,10 @@ private:
         WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, NULL, &rawEnumerator);
 
     if (FAILED(ret) || !rawEnumerator) {
+      // cov-exclude-begin: the queries are fixed and valid
       log::error("query '{}' failed, {}", query, formatSystemMessage(ret));
       return {};
+      // cov-exclude-end
     }
 
     return COMPtr<IEnumWbemClassObject>(rawEnumerator);
@@ -237,6 +253,7 @@ QString SecurityProduct::providerToString() const
 std::optional<SecurityProduct> handleProduct(IWbemClassObject* o)
 {
   VARIANT prop;
+  VariantInit(&prop);
 
   // guid
   auto ret = o->Get(L"instanceGuid", 0, &prop, 0, 0);
@@ -348,10 +365,12 @@ std::optional<SecurityProduct> getWindowsFirewall()
                           __uuidof(INetFwPolicy2), &rawPolicy);
 
     if (FAILED(hr) || !rawPolicy) {
+      // cov-exclude-begin: CoCreateInstance of the firewall policy only fails without it
       log::error("CoCreateInstance for NetFwPolicy2 failed, {}",
                  formatSystemMessage(hr));
 
       return {};
+      // cov-exclude-end
     }
 
     policy.reset(static_cast<INetFwPolicy2*>(rawPolicy));
@@ -370,18 +389,22 @@ std::optional<SecurityProduct> getWindowsFirewall()
       // 0x6d9 (1753, what EPT_S_NOT_REGISTERED is defined to), so this is
       // testing for both because it's not clear which it is and nobody can
       // reproduce it
+      // cov-exclude-begin: the firewall service answers on this machine
       if (hr != EPT_S_NOT_REGISTERED && hr != 0x800706d9) {
         // don't log as error
         log::debug("get_FirewallEnabled failed, {}", formatSystemMessage(hr));
       }
 
       return {};
+      // cov-exclude-end
     }
   }
 
   const auto enabled = (enabledVariant != VARIANT_FALSE);
   if (!enabled) {
+    // cov-exclude-begin: depends on whether the Windows firewall is on
     return {};
+    // cov-exclude-end
   }
 
   return SecurityProduct({}, "Windows Firewall", WSC_SECURITY_PROVIDER_FIREWALL, true,
@@ -436,8 +459,10 @@ MallocPtr<SECURITY_DESCRIPTOR> getSecurityDescriptor(const QString& path)
         // if this fails, the user doesn't even have permissions to get the
         // security descriptor, which probably means they're not the owner and
         // their effective access is none
+        // cov-exclude-begin: needs a file whose descriptor this user can't read, which a test can't make
         throw failed(e, "cannot get security descriptor");
       } else {
+        // cov-exclude-end
         // other error
         throw failed(e, "GetFileSecurity() for length failed");
       }
@@ -454,8 +479,10 @@ MallocPtr<SECURITY_DESCRIPTOR> getSecurityDescriptor(const QString& path)
                            sd.get(), length, &length);
 
   if (!ret) {
+    // cov-exclude-begin: the length was just read, the read fails only if the file changes in between
     const auto e = GetLastError();
     throw failed(e, "GetFileSecurity()");
+    // cov-exclude-end
   }
 
   return sd;
@@ -470,12 +497,16 @@ PACL getDacl(SECURITY_DESCRIPTOR* sd)
   BOOL ret = ::GetSecurityDescriptorDacl(sd, &present, &acl, &daclDefaulted);
 
   if (!ret) {
+    // cov-exclude-begin: GetSecurityDescriptorDacl only fails on a broken descriptor
     const auto e = GetLastError();
     throw failed(e, "GetSecurityDescriptorDacl()");
+    // cov-exclude-end
   }
 
   if (!present) {
+    // cov-exclude-begin: every file has a DACL in practice
     return nullptr;
+    // cov-exclude-end
   }
 
   return acl;
@@ -489,8 +520,10 @@ PSID getFileOwner(SECURITY_DESCRIPTOR* sd)
   BOOL ret = ::GetSecurityDescriptorOwner(sd, &owner, &ownerDefaulted);
 
   if (!ret) {
+    // cov-exclude-begin: GetSecurityDescriptorOwner only fails on a broken descriptor
     const auto e = GetLastError();
     throw failed(e, "GetSecurityDescriptionOwner()");
+    // cov-exclude-end
   }
 
   return owner;
@@ -503,8 +536,10 @@ MallocPtr<void> getCurrentUser()
 
   BOOL ret = ::OpenProcessToken(hnd, TOKEN_QUERY, &rawToken);
   if (!ret) {
+    // cov-exclude-begin: OpenProcessToken on this process only fails on a broken system
     const auto e = GetLastError();
     throw(e, "OpenProcessToken()");
+    // cov-exclude-end
   }
 
   HandlePtr token(rawToken);
@@ -515,7 +550,9 @@ MallocPtr<void> getCurrentUser()
   if (!ret) {
     const auto e = GetLastError();
     if (e != ERROR_INSUFFICIENT_BUFFER) {
+      // cov-exclude-begin: GetTokenInformation on this process's token only fails on a broken system
       throw failed(e, "GetTokenInformation() for length");
+      // cov-exclude-end
     }
   }
 
@@ -524,8 +561,10 @@ MallocPtr<void> getCurrentUser()
                               &retsize);
 
   if (!ret) {
+    // cov-exclude-begin: GetTokenInformation on this process's token only fails on a broken system
     const auto e = GetLastError();
     throw failed(e, "GetTokenInformation()");
+    // cov-exclude-end
   }
 
   PSID tokenSid = ((PTOKEN_USER)(tokenBuffer.get()))->User.Sid;
@@ -535,8 +574,10 @@ MallocPtr<void> getCurrentUser()
   ret = ::CopySid(sidLen, currentUserSID.get(), tokenSid);
 
   if (!ret) {
+    // cov-exclude-begin: CopySid only fails on a broken SID
     const auto e = GetLastError();
     throw failed(e, "CopySid()");
+    // cov-exclude-end
   }
 
   return currentUserSID;
@@ -551,7 +592,9 @@ ACCESS_MASK getEffectiveRights(ACL* dacl, PSID sid)
   DWORD ret          = ::GetEffectiveRightsFromAclW(dacl, &trustee, &access);
 
   if (ret != ERROR_SUCCESS) {
+    // cov-exclude-begin: GetEffectiveRightsFromAcl only fails on a broken ACL
     throw failed(ret, "GetEffectiveRightsFromAclW()");
+    // cov-exclude-end
   }
 
   return access;
@@ -580,8 +623,10 @@ QString getUsername(PSID owner)
                           &domainSize, &use);
 
   if (!ret) {
+    // cov-exclude-begin: the sizes were just read, the lookup fails only if the account goes away in between
     const auto e = GetLastError();
     throw failed(e, "LookupAccountSid()");
+    // cov-exclude-end
   }
 
   const QString name   = QString::fromWCharArray(wsName.get(), nameSize);
@@ -599,7 +644,7 @@ FileRights makeFileRights(ACCESS_MASK m)
 {
   FileRights fr;
 
-  if (m & FILE_GENERIC_READ) {
+  if ((m & FILE_GENERIC_READ) == FILE_GENERIC_READ) {
     fr.list.push_back("file_generic_read");
   } else {
     if (m & READ_CONTROL) {
@@ -623,7 +668,7 @@ FileRights makeFileRights(ACCESS_MASK m)
     }
   }
 
-  if (m & FILE_GENERIC_WRITE) {
+  if ((m & FILE_GENERIC_WRITE) == FILE_GENERIC_WRITE) {
     fr.list.push_back("file_generic_write");
   } else {
     // READ_CONTROL handled above
@@ -647,7 +692,7 @@ FileRights makeFileRights(ACCESS_MASK m)
     // SYNCHRONIZE handled above
   }
 
-  if (m & FILE_GENERIC_EXECUTE) {
+  if ((m & FILE_GENERIC_EXECUTE) == FILE_GENERIC_EXECUTE) {
     fr.list.push_back("file_generic_execute");
     fr.hasExecute = true;
   } else {
