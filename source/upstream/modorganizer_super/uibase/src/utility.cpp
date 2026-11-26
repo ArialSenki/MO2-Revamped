@@ -171,7 +171,7 @@ static DWORD TranslateError(int error)
 }
 
 static bool shellOp(const QStringList& sourceNames, const QStringList& destinationNames,
-                    QWidget* dialog, UINT operation, bool yesToAll, bool silent = false)
+                    QWidget* dialog, UINT operation, bool yesToAll)
 {
   std::vector<wchar_t> fromBuffer;
   std::vector<wchar_t> toBuffer;
@@ -251,10 +251,6 @@ static bool shellOp(const QStringList& sourceNames, const QStringList& destinati
     }
   }
 
-  if (silent) {
-    op.fFlags |= FOF_NO_UI;
-  }
-
   int res = ::SHFileOperationW(&op);
   if (res == 0) {
     return true;
@@ -307,6 +303,22 @@ namespace shell
 {
 
   static QString g_urlHandler;
+  static details::ShellExecuteFn g_shellExecute = nullptr;
+
+  namespace details
+  {
+    ShellExecuteFn setShellExecute(ShellExecuteFn fn)
+    {
+      const auto previous = g_shellExecute;
+      g_shellExecute      = fn;
+      return previous;
+    }
+
+    DWORD translateShellError(int error)
+    {
+      return TranslateError(error);
+    }
+  }  // namespace details
 
   Result::Result(bool success, DWORD error, QString message, HANDLE process)
       : m_success(success), m_error(error), m_message(std::move(message)),
@@ -450,7 +462,7 @@ namespace shell
     info.lpParameters = params;
     info.nShow        = SW_SHOWNORMAL;
 
-    const auto r = ::ShellExecuteExW(&info);
+    const auto r = (g_shellExecute != nullptr ? g_shellExecute : ::ShellExecuteExW)(&info);
 
     if (!r) {
       const auto e = ::GetLastError();
@@ -1244,24 +1256,18 @@ QDLLEXPORT QString localizedTimeRemaining(unsigned int remaining)
   // Hours
   interval = 60.0 * 60.0 * 1000.0;
   intval   = (qint64)trunc((double)remaining / interval);
-  if (intval < 0)
-    intval = 0;
   remaining -= static_cast<unsigned int>(trunc((double)intval * interval));
   qint64 hours = intval;
 
   // Minutes
   interval = 60.0 * 1000.0;
   intval   = (qint64)trunc((double)remaining / interval);
-  if (intval < 0)
-    intval = 0;
   remaining -= static_cast<unsigned int>(trunc((double)intval * interval));
   qint64 minutes = intval;
 
   // Seconds
   interval = 1000.0;
   intval   = (qint64)trunc((double)remaining / interval);
-  if (intval < 0)
-    intval = 0;
   remaining -= static_cast<unsigned int>(trunc((double)intval * interval));
   qint64 seconds = intval;
 

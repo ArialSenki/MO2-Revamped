@@ -22,6 +22,10 @@
 
 #include "json.h"
 
+#include <QLocale>
+
+#include <charconv>
+
 namespace QtJson
 {
 static QString sanitizeString(QString str);
@@ -129,10 +133,20 @@ QByteArray serialize(const QVariant& data, bool& success)
              (data.typeId() ==
               QMetaType::Type::QByteArray)) {  // a string or a byte array?
     str = sanitizeString(data.toString()).toUtf8();
-  } else if (data.typeId() == QMetaType::Type::Double) {  // double?
+  } else if ((data.typeId() == QMetaType::Type::Double) ||
+             (data.typeId() == QMetaType::Type::Float)) {  // double or float?
     double value = data.toDouble();
     if ((value - value) == 0.0) {
-      str = QByteArray::number(value, 'g');
+      // the shortest text that reads back as the same number (the default
+      // precision of 6 digits turned 1234567.5 into 1.23457e+06, and a float went
+      // through the integer branch and lost its fraction)
+      if (data.typeId() == QMetaType::Type::Float) {
+        char buffer[64] = {};
+        const auto res  = std::to_chars(buffer, buffer + sizeof(buffer) - 1, data.toFloat());
+        str             = QByteArray(buffer, static_cast<qsizetype>(res.ptr - buffer));
+      } else {
+        str = QByteArray::number(value, 'g', QLocale::FloatingPointShortest);
+      }
       if (!str.contains(".") && !str.contains("e")) {
         str += ".0";
       }
@@ -145,8 +159,6 @@ QByteArray serialize(const QVariant& data, bool& success)
     str = QByteArray::number(data.value<qulonglong>());
   } else if (data.canConvert<qlonglong>()) {  // any signed number?
     str = QByteArray::number(data.value<qlonglong>());
-  } else if (data.canConvert<long>()) {  // TODO: this code is never executed
-    str = QString::number(data.value<long>()).toUtf8();
   } else if (data.canConvert<QString>()) {  // can value be converted to string?
     // this will catch QDate, QDateTime, QUrl, ...
     str = sanitizeString(data.toString()).toUtf8();
@@ -264,9 +276,9 @@ static QVariant parseObject(const QString& json, int& index, bool& success, int 
   // Get rid of the whitespace and increment index
   nextToken(json, index);
 
-  // Loop through all of the key/value pairs of the object
-  bool done = false;
-  while (!done) {
+  // Loop through all of the key/value pairs of the object; only a closing brace
+  // or damaged input leaves it
+  while (true) {
     // Get the upcoming token
     token = lookAhead(json, index);
 
@@ -307,9 +319,6 @@ static QVariant parseObject(const QString& json, int& index, bool& success, int 
       map[name] = value;
     }
   }
-
-  // Return the map successfully
-  return QVariant(map);
 }
 
 /**
@@ -401,9 +410,21 @@ static QVariant parseString(const QString& json, int& index, bool& success)
         if (remainingLength >= 4) {
           QString unicodeStr = json.mid(index, 4);
 
-          int symbol = unicodeStr.toInt(0, 16);
+          // four hex digits (no sign, no spaces); anything else is damaged input,
+          // not a NUL character
+          bool hex = true;
+          for (const QChar ch : unicodeStr) {
+            const char16_t u = ch.unicode();
+            if (!((u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') ||
+                  (u >= u'A' && u <= u'F'))) {
+              hex = false;
+            }
+          }
+          if (!hex) {
+            break;
+          }
 
-          s.append(QChar(symbol));
+          s.append(QChar(unicodeStr.toInt(nullptr, 16)));
 
           index += 4;
         } else {
@@ -439,7 +460,7 @@ static QVariant parseNumber(const QString& json, int& index)
   index = lastIndex + 1;
   bool ok;
 
-  if (numberStr.contains('.')) {
+  if (numberStr.contains('.') || numberStr.contains('e') || numberStr.contains('E')) {
     return QVariant(numberStr.toDouble(nullptr));
   } else if (numberStr.startsWith('-')) {
     int i = numberStr.toInt(&ok);

@@ -189,6 +189,15 @@ namespace shell
     };
 
     using HandlePtr = std::unique_ptr<HANDLE, HandleCloser>;
+
+    // MO2 Revamped: the Win32 call under Open(), Execute() and Explore(),
+    // replaceable so a test can see what would be launched without launching it;
+    // nullptr puts the real one back. Returns the one that was set before.
+    using ShellExecuteFn = BOOL(WINAPI*)(SHELLEXECUTEINFOW*);
+    QDLLEXPORT ShellExecuteFn setShellExecute(ShellExecuteFn fn);
+
+    // SHFileOperation's own error codes as Win32 errors
+    QDLLEXPORT DWORD translateShellError(int error);
   }  // namespace details
 
   // returned by the various shell functions; note that the process handle is
