@@ -233,6 +233,499 @@ TEST(ExitWhileLoggingTest, ExitWhileLoggingTest)
   ::ExitProcess(0);
 }
 
+// ---------------------------------------------------------------------------
+// The kernel32 surface of the hooks, called for real from a hooked process: the
+// ANSI and wide variants, the failures, and the error codes that usvfs rewrites.
+// The files come from mods/mod1 and mods/mod2, the new ones go to overwrite.
+// ---------------------------------------------------------------------------
+
+static std::string narrow(const std::filesystem::path& p)
+{
+  return p.string();
+}
+
+TEST(ApiSurfaceTest, FileAttributes)
+{
+  const auto data = parameters.data();
+  const auto mod  = data / "mod.txt";  // only in mod1
+
+  WIN32_FILE_ATTRIBUTE_DATA ex{};
+  ASSERT_TRUE(GetFileAttributesExW(mod.c_str(), GetFileExInfoStandard, &ex));
+  EXPECT_EQ(0u, ex.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+  ex = {};
+  ASSERT_TRUE(GetFileAttributesExA(narrow(mod).c_str(), GetFileExInfoStandard, &ex));
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, GetFileAttributesA(narrow(mod).c_str()));
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, GetFileAttributesW(mod.c_str()));
+
+  // a missing file in a folder that only exists in the mods: not found, not
+  // path-not-found
+  const auto missingInVirtual = data / "docs" / "nope.txt";
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES, GetFileAttributesW(missingInVirtual.c_str()));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_FILE_NOT_FOUND), GetLastError());
+  EXPECT_FALSE(
+      GetFileAttributesExW(missingInVirtual.c_str(), GetFileExInfoStandard, &ex));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_FILE_NOT_FOUND), GetLastError());
+
+  // and in a folder that exists nowhere: stays path-not-found
+  const auto missingEverywhere = data / "nowhere" / "nope.txt";
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES, GetFileAttributesW(missingEverywhere.c_str()));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_PATH_NOT_FOUND), GetLastError());
+  EXPECT_FALSE(
+      GetFileAttributesExW(missingEverywhere.c_str(), GetFileExInfoStandard, &ex));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_PATH_NOT_FOUND), GetLastError());
+
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, GetFileAttributesW((data / "real.txt").c_str()));
+
+  // paths the hooks ignore
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES, GetFileAttributesW(L"nul:\\x"));
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES, GetFileAttributesA("nul:\\x"));
+  EXPECT_FALSE(GetFileAttributesExW(L"nul:\\x", GetFileExInfoStandard, &ex));
+
+  // set the attributes of a rerouted file and put them back
+  ASSERT_TRUE(SetFileAttributesW(mod.c_str(), FILE_ATTRIBUTE_READONLY));
+  EXPECT_NE(0u, GetFileAttributesW(mod.c_str()) & FILE_ATTRIBUTE_READONLY);
+  ASSERT_TRUE(SetFileAttributesW(mod.c_str(), FILE_ATTRIBUTE_NORMAL));
+}
+
+TEST(ApiSurfaceTest, IniFiles)
+{
+  const auto data = parameters.data();
+  const auto ini  = data / "ini" / "settings.ini";
+  const auto ansi = narrow(ini);
+
+  wchar_t w[64]{};
+  char a[64]{};
+  EXPECT_EQ(5u, GetPrivateProfileStringW(L"Sec", L"Key", L"d", w, 64, ini.c_str()));
+  EXPECT_STREQ(L"Value", w);
+  EXPECT_EQ(5u, GetPrivateProfileStringA("Sec", "Key", "d", a, 64, ansi.c_str()));
+  EXPECT_STREQ("Value", a);
+
+  wchar_t ws[128]{};
+  char as[128]{};
+  EXPECT_GT(GetPrivateProfileSectionW(L"Sec", ws, 128, ini.c_str()), 0u);
+  EXPECT_STREQ(L"Key=Value", ws);
+  EXPECT_GT(GetPrivateProfileSectionA("Sec", as, 128, ansi.c_str()), 0u);
+  EXPECT_STREQ("Key=Value", as);
+
+  // writes: an existing file of a mod, and files created in overwrite
+  EXPECT_TRUE(WritePrivateProfileStringW(L"Sec", L"Key", L"Changed", ini.c_str()));
+  EXPECT_EQ(7u, GetPrivateProfileStringW(L"Sec", L"Key", L"d", w, 64, ini.c_str()));
+  EXPECT_TRUE(WritePrivateProfileStringA("Sec", "Other", "3", ansi.c_str()));
+
+  const auto fresh = data / "ini" / "fresh.ini";
+  EXPECT_TRUE(WritePrivateProfileStringW(L"S", L"K", L"V", fresh.c_str()));
+  EXPECT_EQ(1u, GetPrivateProfileStringW(L"S", L"K", L"d", w, 64, fresh.c_str()));
+  const auto fresh2 = data / "ini" / "fresh2.ini";
+  EXPECT_TRUE(WritePrivateProfileStringA("S", "K", "V", narrow(fresh2).c_str()));
+
+  // a file the hooks leave alone
+  GetPrivateProfileStringW(L"S", L"K", L"d", w, 64, L"nul:\\x");
+  GetPrivateProfileStringA("S", "K", "d", a, 64, "nul:\\x");
+  GetPrivateProfileSectionW(L"S", ws, 128, L"nul:\\x");
+  GetPrivateProfileSectionA("S", as, 128, "nul:\\x");
+  EXPECT_FALSE(WritePrivateProfileStringW(L"S", L"K", L"V", L"nul:\\x"));
+  EXPECT_FALSE(WritePrivateProfileStringA("S", "K", "V", "nul:\\x"));
+}
+
+TEST(ApiSurfaceTest, CopyAndMove)
+{
+  const auto data = parameters.data();
+
+  const auto copy1 = data / "copy1.txt";
+  ASSERT_TRUE(CopyFileExW((data / "copyme.txt").c_str(), copy1.c_str(), nullptr,
+                          nullptr, nullptr, COPY_FILE_FAIL_IF_EXISTS));
+  EXPECT_TRUE(exists(copy1));
+  EXPECT_FALSE(CopyFileExW((data / "copyme.txt").c_str(), copy1.c_str(), nullptr,
+                           nullptr, nullptr, COPY_FILE_FAIL_IF_EXISTS));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_FILE_EXISTS), GetLastError());
+  EXPECT_TRUE(CopyFileExW((data / "copyme.txt").c_str(), copy1.c_str(), nullptr,
+                          nullptr, nullptr, 0));
+  EXPECT_FALSE(CopyFileExW((data / "no-such.txt").c_str(), (data / "x.txt").c_str(),
+                           nullptr, nullptr, nullptr, 0));
+
+  const auto copy2 = data / "copy2.txt";
+  EXPECT_EQ(S_OK, CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), nullptr));
+  COPYFILE2_EXTENDED_PARAMETERS ext{};
+  ext.dwSize      = sizeof(ext);
+  ext.dwCopyFlags = COPY_FILE_FAIL_IF_EXISTS;
+  EXPECT_TRUE(FAILED(CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext)));
+  ext.dwCopyFlags = 0;
+  EXPECT_EQ(S_OK, CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext));
+
+  const auto mv = data / "mv";
+  ASSERT_TRUE(MoveFileW((mv / "a.txt").c_str(), (mv / "a2.txt").c_str()));
+  EXPECT_FALSE(exists(mv / "a.txt"));
+  EXPECT_TRUE(exists(mv / "a2.txt"));
+
+  ASSERT_TRUE(MoveFileA(narrow(mv / "b.txt").c_str(), narrow(mv / "b2.txt").c_str()));
+  EXPECT_TRUE(exists(mv / "b2.txt"));
+
+  ASSERT_TRUE(MoveFileExW((mv / "c.txt").c_str(), (mv / "c2.txt").c_str(),
+                          MOVEFILE_REPLACE_EXISTING));
+  ASSERT_TRUE(MoveFileExA(narrow(mv / "d.txt").c_str(), narrow(mv / "d2.txt").c_str(),
+                          MOVEFILE_REPLACE_EXISTING));
+  ASSERT_TRUE(MoveFileWithProgressW((mv / "e.txt").c_str(), (mv / "e2.txt").c_str(),
+                                    nullptr, nullptr, MOVEFILE_REPLACE_EXISTING));
+  ASSERT_TRUE(MoveFileWithProgressA(narrow(mv / "f.txt").c_str(),
+                                    narrow(mv / "f2.txt").c_str(), nullptr, nullptr,
+                                    MOVEFILE_REPLACE_EXISTING));
+  EXPECT_TRUE(exists(mv / "c2.txt"));
+  EXPECT_TRUE(exists(mv / "d2.txt"));
+  EXPECT_TRUE(exists(mv / "e2.txt"));
+  EXPECT_TRUE(exists(mv / "f2.txt"));
+
+  EXPECT_FALSE(MoveFileW((mv / "g.txt").c_str(), (mv / "h.txt").c_str()));
+  EXPECT_TRUE(MoveFileExW((mv / "g.txt").c_str(), (mv / "h.txt").c_str(),
+                          MOVEFILE_REPLACE_EXISTING));
+  EXPECT_FALSE(MoveFileW((mv / "gone.txt").c_str(), (mv / "gone2.txt").c_str()));
+  EXPECT_FALSE(MoveFileExW((mv / "gone.txt").c_str(), (mv / "gone2.txt").c_str(), 0));
+  EXPECT_FALSE(MoveFileWithProgressW((mv / "gone.txt").c_str(),
+                                     (mv / "gone2.txt").c_str(), nullptr, nullptr, 0));
+
+  // a whole folder of a mod
+  ASSERT_TRUE(MoveFileW((data / "mvdir").c_str(), (data / "mvdir2").c_str()));
+  EXPECT_TRUE(exists(data / "mvdir2" / "inner.txt"));
+  EXPECT_FALSE(exists(data / "mvdir"));
+  ASSERT_TRUE(MoveFileExW((data / "mvdir2").c_str(), (data / "mvdir3").c_str(), 0));
+  EXPECT_TRUE(exists(data / "mvdir3" / "inner.txt"));
+  ASSERT_TRUE(MoveFileWithProgressW((data / "mvdir3").c_str(), (data / "mvdir4").c_str(),
+                                    nullptr, nullptr, 0));
+  EXPECT_TRUE(exists(data / "mvdir4" / "inner.txt"));
+}
+
+TEST(ApiSurfaceTest, DirectoriesAndDelete)
+{
+  const auto data = parameters.data();
+
+  ASSERT_TRUE(DeleteFileW((data / "del.txt").c_str()));
+  EXPECT_FALSE(exists(data / "del.txt"));
+  EXPECT_FALSE(DeleteFileW((data / "del.txt").c_str()));
+  EXPECT_TRUE(DeleteFileA(narrow(data / "del2.txt").c_str()));
+  EXPECT_FALSE(DeleteFileW((data / "never.txt").c_str()));
+
+  const auto fresh = data / "docs" / "fresh";
+  ASSERT_TRUE(CreateDirectoryW(fresh.c_str(), nullptr));
+  EXPECT_TRUE(is_directory(fresh));
+  EXPECT_FALSE(CreateDirectoryW(fresh.c_str(), nullptr));
+  ASSERT_TRUE(RemoveDirectoryW(fresh.c_str()));
+  EXPECT_FALSE(exists(fresh));
+  EXPECT_FALSE(RemoveDirectoryW(fresh.c_str()));
+}
+
+TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
+{
+  const auto data = parameters.data();
+
+  // a folder that only exists in the mods
+  const auto docs = data / "docs";
+  ASSERT_TRUE(SetCurrentDirectoryW(docs.c_str()));
+
+  wchar_t w[MAX_PATH]{};
+  char a[MAX_PATH]{};
+  const DWORD n = GetCurrentDirectoryW(MAX_PATH, w);
+  ASSERT_GT(n, 0u);
+  EXPECT_EQ(docs.native(), std::wstring(w, n));
+  EXPECT_GT(GetCurrentDirectoryA(MAX_PATH, a), 0u);
+  wchar_t tiny[4]{};
+  EXPECT_GT(GetCurrentDirectoryW(4, tiny), 4u);
+
+  // relative names resolve against the virtual current folder
+  wchar_t full[MAX_PATH]{};
+  wchar_t* part = nullptr;
+  const DWORD fn = GetFullPathNameW(L"doc.txt", MAX_PATH, full, &part);
+  ASSERT_GT(fn, 0u);
+  EXPECT_EQ((docs / "doc.txt").native(), std::wstring(full, fn));
+  char fulla[MAX_PATH]{};
+  char* parta = nullptr;
+  EXPECT_GT(GetFullPathNameA("doc.txt", MAX_PATH, fulla, &parta), 0u);
+  EXPECT_GT(GetFullPathNameW((docs / "doc.txt").c_str(), MAX_PATH, full, &part), 0u);
+  EXPECT_GT(GetFullPathNameA(narrow(docs / "doc.txt").c_str(), MAX_PATH, fulla, &parta),
+            0u);
+
+  ASSERT_TRUE(SetCurrentDirectoryA(narrow(data / "mv").c_str()));
+  ASSERT_TRUE(SetCurrentDirectoryW(data.c_str()));
+  EXPECT_FALSE(SetCurrentDirectoryW((data / "nowhere" / "deeper").c_str()));
+
+  wchar_t mod[MAX_PATH]{};
+  char moda[MAX_PATH]{};
+  EXPECT_GT(GetModuleFileNameW(nullptr, mod, MAX_PATH), 0u);
+  EXPECT_GT(GetModuleFileNameA(nullptr, moda, MAX_PATH), 0u);
+  wchar_t smallw[8]{};
+  char smalla[8]{};
+  GetModuleFileNameW(nullptr, smallw, 8);
+  GetModuleFileNameA(nullptr, smalla, 8);
+}
+
+TEST(ApiSurfaceTest, FindFiles)
+{
+  const auto data = parameters.data();
+  WIN32_FIND_DATAW fd;
+
+  const auto pattern = (data / "docs" / "*").native();
+  HANDLE h           = FindFirstFileExW(pattern.c_str(), FindExInfoStandard, &fd,
+                                        FindExSearchNameMatch, nullptr, 0);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  int count = 0;
+  do {
+    ++count;
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
+  EXPECT_GE(count, 4);  // ., .., doc.txt, two.txt
+
+  h = FindFirstFileW((data / "docs" / "doc.txt").c_str(), &fd);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  FindClose(h);
+
+  EXPECT_EQ(INVALID_HANDLE_VALUE,
+            FindFirstFileExW((data.native() + L"\\").c_str(), FindExInfoStandard, &fd,
+                             FindExSearchNameMatch, nullptr, 0));
+  EXPECT_EQ(INVALID_HANDLE_VALUE,
+            FindFirstFileExW((data.native() + L"/").c_str(), FindExInfoStandard, &fd,
+                             FindExSearchNameMatch, nullptr, 0));
+
+  EXPECT_EQ(INVALID_HANDLE_VALUE, FindFirstFileW((data / "docs" / "zzz*").c_str(), &fd));
+  EXPECT_EQ(INVALID_HANDLE_VALUE, FindFirstFileW((data / "nowhere" / "*").c_str(), &fd));
+}
+
+// the native calls that the Win32 ones end in, made directly
+namespace native
+{
+typedef struct
+{
+  USHORT Length, MaximumLength;
+  PWSTR Buffer;
+} USTR;
+typedef struct
+{
+  ULONG Length;
+  HANDLE RootDirectory;
+  USTR* ObjectName;
+  ULONG Attributes;
+  PVOID SecurityDescriptor, SecurityQualityOfService;
+} OBJATTR;
+typedef struct
+{
+  union
+  {
+    LONG Status;
+    PVOID Pointer;
+  };
+  ULONG_PTR Information;
+} IOSB;
+
+typedef LONG(NTAPI* QueryInfoFile_t)(HANDLE, IOSB*, PVOID, ULONG, ULONG);
+typedef LONG(NTAPI* QueryObject_t)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+typedef LONG(NTAPI* QueryAttr_t)(OBJATTR*, PVOID);
+typedef LONG(NTAPI* QueryByName_t)(OBJATTR*, IOSB*, PVOID, ULONG, ULONG);
+typedef LONG(NTAPI* OpenFile_t)(PHANDLE, ACCESS_MASK, OBJATTR*, IOSB*, ULONG, ULONG);
+typedef LONG(NTAPI* QueryDir_t)(HANDLE, HANDLE, PVOID, PVOID, IOSB*, PVOID, ULONG, ULONG,
+                                BOOLEAN, USTR*, BOOLEAN);
+typedef LONG(NTAPI* QueryDirEx_t)(HANDLE, HANDLE, PVOID, PVOID, IOSB*, PVOID, ULONG,
+                                  ULONG, ULONG, USTR*);
+
+template <class F>
+F fn(const char* name)
+{
+  return reinterpret_cast<F>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), name));
+}
+
+struct Name
+{
+  std::wstring text;
+  USTR str;
+  OBJATTR attr;
+
+  explicit Name(const std::filesystem::path& p, HANDLE root = nullptr)
+      : text(root ? p.native() : L"\\??\\" + p.native())
+  {
+    str.Buffer        = text.data();
+    str.Length        = static_cast<USHORT>(text.size() * 2);
+    str.MaximumLength = str.Length;
+    attr              = {sizeof(OBJATTR), root, &str, 0x40 /*OBJ_CASE_INSENSITIVE*/,
+                         nullptr,         nullptr};
+  }
+};
+}  // namespace native
+
+TEST(ApiSurfaceTest, NativeCalls)
+{
+  using namespace native;
+  const auto data = parameters.data();
+
+  auto queryAttr     = fn<QueryAttr_t>("NtQueryAttributesFile");
+  auto queryFullAttr = fn<QueryAttr_t>("NtQueryFullAttributesFile");
+  auto queryByName   = fn<QueryByName_t>("NtQueryInformationByName");
+  auto queryInfo     = fn<QueryInfoFile_t>("NtQueryInformationFile");
+  auto queryObject   = fn<QueryObject_t>("NtQueryObject");
+  auto openFile      = fn<OpenFile_t>("NtOpenFile");
+  ASSERT_TRUE(queryAttr && queryFullAttr && queryInfo && queryObject && openFile);
+
+  alignas(8) char buf[4096];
+
+  // attributes of a rerouted file and of one that is not there
+  Name mod(data / "mod.txt");
+  EXPECT_EQ(0, queryAttr(&mod.attr, buf));
+  EXPECT_EQ(0, queryFullAttr(&mod.attr, buf));
+  Name missing(data / "docs" / "missing.txt");
+  EXPECT_NE(0, queryAttr(&missing.attr, buf));
+  EXPECT_NE(0, queryFullAttr(&missing.attr, buf));
+  if (queryByName) {
+    IOSB io{};
+    queryByName(&mod.attr, &io, buf, sizeof(buf), 4 /*FileBasicInformation*/);
+    Name real(data / "real.txt");
+    queryByName(&real.attr, &io, buf, sizeof(buf), 4);
+  }
+
+  // a handle to a rerouted file: the names it reports are the virtual ones
+  HANDLE h = CreateFileW((data / "mod.txt").c_str(), GENERIC_READ, FILE_SHARE_READ,
+                         nullptr, OPEN_EXISTING, 0, nullptr);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  IOSB io{};
+  // FileNameInformation (9) and FileNormalizedNameInformation (48): big enough, then
+  // too small
+  EXPECT_EQ(0, queryInfo(h, &io, buf, sizeof(buf), 9));
+  EXPECT_EQ(0, queryInfo(h, &io, buf, sizeof(buf), 48));
+  EXPECT_NE(0, queryInfo(h, &io, buf, 8, 9));
+  EXPECT_NE(0, queryInfo(h, &io, buf, 8, 48));
+  // FileAllInformation (18)
+  queryInfo(h, &io, buf, sizeof(buf), 18);
+  queryInfo(h, &io, buf, 120, 18);
+  // another class, left alone
+  queryInfo(h, &io, buf, sizeof(buf), 5);
+
+  // the object name: big enough, too small, no room for the structure itself
+  ULONG ret = 0;
+  queryObject(h, 1 /*ObjectNameInformation*/, buf, sizeof(buf), &ret);
+  queryObject(h, 1, buf, 20, &ret);
+  queryObject(h, 1, buf, 4, &ret);
+  queryObject(h, 1, buf, 4, nullptr);
+  queryObject(h, 2 /*ObjectTypeInformation*/, buf, sizeof(buf), &ret);
+  CloseHandle(h);
+
+  // names through the Win32 wrappers, big enough and too small
+  h = CreateFileW((data / "docs" / "doc.txt").c_str(), GENERIC_READ, FILE_SHARE_READ,
+                  nullptr, OPEN_EXISTING, 0, nullptr);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  wchar_t path[MAX_PATH];
+  EXPECT_GT(GetFinalPathNameByHandleW(h, path, MAX_PATH, FILE_NAME_NORMALIZED), 0u);
+  GetFinalPathNameByHandleW(h, path, 6, FILE_NAME_NORMALIZED);
+  GetFinalPathNameByHandleW(h, path, MAX_PATH, FILE_NAME_OPENED | VOLUME_NAME_NT);
+  GetFinalPathNameByHandleW(h, path, MAX_PATH, VOLUME_NAME_GUID);
+  GetFinalPathNameByHandleW(h, path, MAX_PATH, VOLUME_NAME_NONE);
+  CloseHandle(h);
+
+  // NtOpenFile on a folder of the mods, and on a name relative to that handle
+  Name dir(data / "docs");
+  HANDLE dh = nullptr;
+  IOSB io2{};
+  ASSERT_EQ(0, openFile(&dh, FILE_LIST_DIRECTORY | SYNCHRONIZE, &dir.attr, &io2,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        0x1 /*DIRECTORY*/ | 0x4000 /*BACKUP*/ | 0x20 /*SYNC*/));
+  Name rel(L"doc.txt", dh);
+  HANDLE fh = nullptr;
+  EXPECT_EQ(0, openFile(&fh, GENERIC_READ | SYNCHRONIZE, &rel.attr, &io2,
+                        FILE_SHARE_READ, 0x20));
+  if (fh)
+    CloseHandle(fh);
+  // an open that fails, a device, and a handle with no name
+  Name nofile(data / "docs" / "nofile.txt");
+  EXPECT_NE(0, openFile(&fh, GENERIC_READ, &nofile.attr, &io2, FILE_SHARE_READ, 0));
+  Name device(L"\\Device\\Null");
+  device.attr.RootDirectory = nullptr;
+  device.text               = L"\\Device\\Null";
+  device.str.Buffer         = device.text.data();
+  device.str.Length = device.str.MaximumLength = static_cast<USHORT>(2 * device.text.size());
+  if (openFile(&fh, GENERIC_READ, &device.attr, &io2, FILE_SHARE_READ, 0) == 0)
+    CloseHandle(fh);
+  CloseHandle(dh);
+}
+
+TEST(ApiSurfaceTest, OpenDispositions)
+{
+  const auto data = parameters.data();
+
+  struct Case
+  {
+    const wchar_t* name;
+    DWORD access, disposition;
+  };
+
+  // a file of a mod (rerouted), a new one (created in overwrite), and failures
+  auto open = [&](const std::filesystem::path& p, DWORD access, DWORD disposition,
+                  DWORD flags = 0) {
+    HANDLE h = CreateFileW(p.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, disposition, flags, nullptr);
+    if (h != INVALID_HANDLE_VALUE)
+      CloseHandle(h);
+    return h != INVALID_HANDLE_VALUE;
+  };
+
+  EXPECT_TRUE(open(data / "mod.txt", GENERIC_READ, OPEN_EXISTING));
+  EXPECT_TRUE(open(data / "mod.txt", GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING));
+  EXPECT_TRUE(open(data / "mod.txt", GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS));
+  // CREATE_NEW on a file that exists in the mods fails, and leaves nothing behind in
+  // the real folder
+  EXPECT_FALSE(open(data / "mod.txt", GENERIC_WRITE, CREATE_NEW));
+  EXPECT_TRUE(open(data / "mod.txt", GENERIC_WRITE, TRUNCATE_EXISTING));
+  EXPECT_TRUE(open(data / "mod.txt", GENERIC_WRITE, CREATE_ALWAYS));
+  EXPECT_TRUE(open(data / "mod.txt", GENERIC_EXECUTE | GENERIC_READ, OPEN_EXISTING));
+  EXPECT_TRUE(open(data / "mod.txt", GENERIC_ALL, OPEN_EXISTING));
+
+  EXPECT_TRUE(open(data / "new1.txt", GENERIC_WRITE, CREATE_NEW));
+  EXPECT_TRUE(open(data / "new2.txt", GENERIC_WRITE, CREATE_ALWAYS));
+  EXPECT_TRUE(open(data / "new3.txt", GENERIC_WRITE, OPEN_ALWAYS));
+  EXPECT_FALSE(open(data / "new4.txt", GENERIC_WRITE, TRUNCATE_EXISTING));
+  EXPECT_FALSE(open(data / "new5.txt", GENERIC_READ, OPEN_EXISTING));
+  // new folders are made in overwrite too
+  EXPECT_TRUE(open(data / "nowhere" / "new6.txt", GENERIC_WRITE, CREATE_NEW));
+  EXPECT_TRUE(open(data / "new1.txt", GENERIC_READ, OPEN_EXISTING));
+
+  // folders opened for listing, a file opened as a folder, a pipe (a device path)
+  EXPECT_TRUE(open(data / "docs", GENERIC_READ, OPEN_EXISTING,
+                   FILE_FLAG_BACKUP_SEMANTICS));
+  EXPECT_FALSE(open(data / "mod.txt", GENERIC_READ, OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_POSIX_SEMANTICS) &&
+               false);
+  EXPECT_FALSE(open(L"\\\\.\\pipe\\usvfs-no-such-pipe", GENERIC_READ, OPEN_EXISTING));
+  EXPECT_TRUE(open(L"\\\\.\\NUL", GENERIC_READ, OPEN_EXISTING));
+}
+
+TEST(ApiSurfaceTest, LoadLibrary)
+{
+  EXPECT_NE(nullptr, LoadLibraryExA("version.dll", nullptr, 0));
+  EXPECT_NE(nullptr, LoadLibraryExW(L"version.dll", nullptr, 0));
+  EXPECT_EQ(nullptr, LoadLibraryExW(L"no-such-library-usvfs.dll", nullptr, 0));
+  EXPECT_EQ(nullptr, LoadLibraryExA("no-such-library-usvfs.dll", nullptr, 0));
+}
+
+TEST(ApiSurfaceTest, CreateProcess)
+{
+  const std::wstring cmd = L"C:\\Windows\\System32\\cmd.exe";
+
+  auto run = [](LPCWSTR app, std::wstring command, DWORD flags) {
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(app, command.data(), nullptr, nullptr, FALSE, flags, nullptr,
+                        nullptr, &si, &pi)) {
+      return false;
+    }
+    if (flags & CREATE_SUSPENDED) {
+      ResumeThread(pi.hThread);
+    }
+    WaitForSingleObject(pi.hProcess, 30000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+  };
+
+  EXPECT_TRUE(run(cmd.c_str(), L"cmd.exe /c exit 0", 0));
+  EXPECT_TRUE(run(nullptr, L"\"" + cmd + L"\" /c exit 0", 0));
+  EXPECT_TRUE(run(nullptr, cmd + L" /c exit 0", 0));
+  EXPECT_TRUE(run(nullptr, L"cmd.exe /c exit 0", CREATE_SUSPENDED));
+  EXPECT_FALSE(run(nullptr, L"no-such-program-usvfs.exe /c", 0));
+}
+
 int main(int argc, char* argv[])
 {
   testing::InitGoogleTest(&argc, argv);

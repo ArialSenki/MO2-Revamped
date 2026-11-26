@@ -1,4 +1,7 @@
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <thread>
@@ -38,6 +41,284 @@ TEST_F(UsvfsGlobalTest, SkipFilesTest)
 
   ASSERT_EQ(0, Run());
   ASSERT_DIRECTORY_EQ(ExpectedFolder(), ActualFolder());
+}
+
+// the kernel32 hooks called with every variant and failure; the checks are made in the
+// hooked process (see ApiSurfaceTest in usvfs_global_test.cpp), the files that it
+// creates land in overwrite
+TEST_F(UsvfsGlobalTest, ApiSurfaceTest)
+{
+  SetUpOverwrite(true);
+  ASSERT_EQ(0, Run());
+  // a CREATE_NEW on a file that only the mods have failed, instead of creating it in
+  // the real folder
+  EXPECT_FALSE(std::filesystem::exists(ActualFolder() / "data" / "mod.txt"));
+}
+
+namespace
+{
+void touch(const std::filesystem::path& p, const char* content = "x")
+{
+  std::filesystem::create_directories(p.parent_path());
+  std::ofstream(p) << content;
+}
+
+BOOL WINAPI stopAfterTwo(size_t linked, void*)
+{
+  return linked < 2;
+}
+
+BOOL WINAPI keepGoing(size_t, void* count)
+{
+  ++*static_cast<size_t*>(count);
+  return TRUE;
+}
+}  // namespace
+
+// the exported functions of usvfs called from the controlling process: links with
+// every flag, skips, the batch call with its progress callback, dumps and parameters
+TEST_F(UsvfsGlobalTest, ApiLinksTest)
+{
+  const auto root = ActualFolder();
+  touch(root / "src1" / "a.txt");
+  touch(root / "src1" / "sub" / "b.txt");
+  touch(root / "src1" / "skipdir" / "z.txt");
+  touch(root / "src1" / "skipme.skip");
+  touch(root / "src2" / "c.txt");
+  touch(root / "src3" / "d.txt");
+  std::filesystem::create_directories(root / "dst");
+  std::filesystem::create_directories(root / "empty");
+
+  usvfsClearVirtualMappings();
+
+  // single files
+  EXPECT_TRUE(usvfsVirtualLinkFile((root / "src1" / "a.txt").c_str(),
+                                   (root / "dst" / "a.txt").c_str(), 0));
+  EXPECT_FALSE(usvfsVirtualLinkFile((root / "src1" / "a.txt").c_str(),
+                                    (root / "dst" / "a.txt").c_str(),
+                                    LINKFLAG_FAILIFEXISTS));
+  EXPECT_TRUE(usvfsVirtualLinkFile((root / "src1" / "a.txt").c_str(),
+                                   (root / "dst" / "a.txt").c_str(), 0));
+  EXPECT_FALSE(usvfsVirtualLinkFile((root / "src1" / "a.txt").c_str(),
+                                    (root / "nowhere" / "deep" / "a.txt").c_str(), 0));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_PATH_NOT_FOUND), GetLastError());
+
+  usvfsAddSkipFileSuffix(L".skip");
+  EXPECT_TRUE(usvfsVirtualLinkFile((root / "src1" / "skipme.skip").c_str(),
+                                   (root / "dst" / "skipme.skip").c_str(), 0));
+  EXPECT_FALSE(usvfsVirtualLinkFile((root / "src1" / "skipme.skip").c_str(),
+                                    (root / "dst" / "skipme.skip").c_str(),
+                                    LINKFLAG_FAILIFSKIPPED));
+
+  // folders: recursive, skipping a folder, failing on a skipped file
+  usvfsAddSkipDirectory(L"skipdir");
+  EXPECT_FALSE(usvfsVirtualLinkDirectoryStatic((root / "src1").c_str(),
+                                               (root / "dst").c_str(),
+                                               LINKFLAG_RECURSIVE | LINKFLAG_FAILIFSKIPPED));
+  EXPECT_TRUE(usvfsVirtualLinkDirectoryStatic(
+      (root / "src1").c_str(), (root / "dst").c_str(),
+      LINKFLAG_RECURSIVE | LINKFLAG_CREATETARGET | LINKFLAG_MONITORCHANGES));
+  // the files are in the tree already, so this one reports a failure
+  usvfsVirtualLinkDirectoryStatic((root / "src1").c_str(), (root / "dst").c_str(),
+                                  LINKFLAG_RECURSIVE | LINKFLAG_FAILIFEXISTS);
+  EXPECT_TRUE(usvfsVirtualLinkDirectoryStatic((root / "empty").c_str(),
+                                              (root / "dst" / "empty").c_str(), 0));
+  usvfsVirtualLinkDirectoryStatic((root / "no-such-source").c_str(),
+                                  (root / "dst").c_str(), LINKFLAG_RECURSIVE);
+  usvfsClearSkipDirectories();
+  usvfsClearSkipFileSuffixes();
+
+  // the batch call: results, progress, a stop, bad arguments
+  const std::filesystem::path s1 = root / "src1", s2 = root / "src2", s3 = root / "src3",
+                              d = root / "dst";
+  const usvfsDirectoryLink links[] = {
+      {s1.c_str(), d.c_str(), LINKFLAG_RECURSIVE},
+      {s2.c_str(), d.c_str(), LINKFLAG_RECURSIVE},
+      {s3.c_str(), d.c_str(), LINKFLAG_RECURSIVE},
+  };
+  BOOL results[3] = {};
+  size_t progress = 0;
+  EXPECT_TRUE(usvfsVirtualLinkDirectoriesStatic(links, 3, results, keepGoing, &progress));
+  EXPECT_EQ(3u, progress);
+  EXPECT_TRUE(results[0] && results[1] && results[2]);
+  EXPECT_TRUE(usvfsVirtualLinkDirectoriesStatic(links, 3, nullptr, nullptr, nullptr));
+  EXPECT_FALSE(usvfsVirtualLinkDirectoriesStatic(links, 3, results, stopAfterTwo, nullptr));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_CANCELLED), GetLastError());
+  EXPECT_FALSE(usvfsVirtualLinkDirectoriesStatic(nullptr, 3, nullptr, nullptr, nullptr));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_INVALID_PARAMETER), GetLastError());
+  EXPECT_TRUE(usvfsVirtualLinkDirectoriesStatic(nullptr, 0, nullptr, nullptr, nullptr));
+  EXPECT_TRUE(usvfsVirtualLinkDirectoriesStatic(links, 1, results, nullptr, nullptr));
+
+  // the dump: size query, a buffer too small, a buffer big enough
+  size_t size = 0;
+  EXPECT_FALSE(usvfsCreateVFSDump(nullptr, &size));
+  EXPECT_GT(size, 0u);
+  std::string buffer(size + 1, '\0');
+  size_t need = size;
+  EXPECT_TRUE(usvfsCreateVFSDump(buffer.data(), &need));
+  size_t smallSize = 4;
+  char tiny[4] = {};
+  EXPECT_FALSE(usvfsCreateVFSDump(tiny, &smallSize));
+
+  usvfsReserveVirtualMappings(50);
+  usvfsReserveVirtualMappings(0);
+  usvfsClearVirtualMappings();
+}
+
+TEST_F(UsvfsGlobalTest, ApiStateTest)
+{
+  // lists of processes
+  size_t count = 0;
+  EXPECT_FALSE(usvfsGetVFSProcessList(nullptr, nullptr));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_INVALID_PARAMETER), GetLastError());
+  EXPECT_TRUE(usvfsGetVFSProcessList(&count, nullptr));
+  std::vector<DWORD> pids(16);
+  count = pids.size();
+  EXPECT_TRUE(usvfsGetVFSProcessList(&count, pids.data()));
+  EXPECT_FALSE(usvfsGetVFSProcessList2(nullptr, nullptr));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_INVALID_PARAMETER), GetLastError());
+  DWORD* list = nullptr;
+  EXPECT_TRUE(usvfsGetVFSProcessList2(&count, &list));
+  std::free(list);
+
+  // a process that ended is dropped from the list: run a hooked cmd and look again
+  {
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring cmd = L"C:\\Windows\\System32\\cmd.exe /c exit 0";
+    ASSERT_TRUE(usvfsCreateProcessHooked(nullptr, cmd.data(), nullptr, nullptr, FALSE,
+                                         0, nullptr, nullptr, &si, &pi));
+    WaitForSingleObject(pi.hProcess, 30000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    count = 0;
+    EXPECT_TRUE(usvfsGetVFSProcessList(&count, nullptr));
+    EXPECT_TRUE(usvfsGetVFSProcessList2(&count, &list));
+    std::free(list);
+
+    // blacklisted: starts but is not injected; suspended start is left suspended
+    usvfsBlacklistExecutable(L"cmd.exe");
+    std::wstring cmd2 = L"C:\\Windows\\System32\\cmd.exe /c exit 0";
+    PROCESS_INFORMATION pi2{};
+    ASSERT_TRUE(usvfsCreateProcessHooked(nullptr, cmd2.data(), nullptr, nullptr, FALSE,
+                                         CREATE_SUSPENDED, nullptr, nullptr, &si,
+                                         &pi2));
+    ResumeThread(pi2.hThread);
+    WaitForSingleObject(pi2.hProcess, 30000);
+    CloseHandle(pi2.hProcess);
+    CloseHandle(pi2.hThread);
+    usvfsClearExecutableBlacklist();
+
+    // one that can't start
+    std::wstring bad = L"no-such-program-usvfs.exe";
+    PROCESS_INFORMATION pi3{};
+    EXPECT_FALSE(usvfsCreateProcessHooked(nullptr, bad.data(), nullptr, nullptr, FALSE,
+                                          0, nullptr, nullptr, &si, &pi3));
+  }
+
+  // forced libraries, names, version, debug dump, log queue
+  usvfsForceLoadLibrary(L"game.exe", L"C:\\x\\y.dll");
+  usvfsClearLibraryForceLoads();
+  char name[256] = {};
+  usvfsGetCurrentVFSName(name, sizeof(name));
+  EXPECT_NE('\0', name[0]);
+  EXPECT_NE(nullptr, usvfsVersionString());
+  usvfsPrintDebugInfo();
+  char message[1024] = {};
+  usvfsGetLogMessages(message, sizeof(message), false);
+
+  // parameters at every level and dump type
+  for (auto level : {LogLevel::Debug, LogLevel::Info, LogLevel::Warning, LogLevel::Error}) {
+    for (auto dump : {CrashDumpsType::None, CrashDumpsType::Mini, CrashDumpsType::Data,
+                      CrashDumpsType::Full}) {
+      std::unique_ptr<usvfsParameters, decltype(&usvfsFreeParameters)> p(
+          usvfsCreateParameters(), &usvfsFreeParameters);
+      usvfsSetLogLevel(p.get(), level);
+      usvfsSetCrashDumpType(p.get(), dump);
+      usvfsSetCrashDumpPath(p.get(), "");
+      usvfsSetProcessDelay(p.get(), 0);
+      usvfsUpdateParameters(p.get());
+    }
+  }
+}
+
+// the parameters object: copies, the null guards of every setter, names of the values
+TEST_F(UsvfsGlobalTest, ApiParametersTest)
+{
+  EXPECT_STREQ("debug", usvfsLogLevelToString(LogLevel::Debug));
+  EXPECT_STREQ("info", usvfsLogLevelToString(LogLevel::Info));
+  EXPECT_STREQ("warning", usvfsLogLevelToString(LogLevel::Warning));
+  EXPECT_STREQ("error", usvfsLogLevelToString(LogLevel::Error));
+  EXPECT_STREQ("unknown", usvfsLogLevelToString(static_cast<LogLevel>(99)));
+  EXPECT_STREQ("none", usvfsCrashDumpTypeToString(CrashDumpsType::None));
+  EXPECT_STREQ("mini", usvfsCrashDumpTypeToString(CrashDumpsType::Mini));
+  EXPECT_STREQ("data", usvfsCrashDumpTypeToString(CrashDumpsType::Data));
+  EXPECT_STREQ("full", usvfsCrashDumpTypeToString(CrashDumpsType::Full));
+  EXPECT_STREQ("unknown", usvfsCrashDumpTypeToString(static_cast<CrashDumpsType>(99)));
+
+  // every setter ignores a null object
+  usvfsSetInstanceName(nullptr, "x");
+  usvfsSetDebugMode(nullptr, TRUE);
+  usvfsSetLogLevel(nullptr, LogLevel::Info);
+  usvfsSetCrashDumpType(nullptr, CrashDumpsType::Mini);
+  usvfsSetCrashDumpPath(nullptr, "x");
+  usvfsSetProcessDelay(nullptr, 5);
+  EXPECT_EQ(nullptr, usvfsDupeParameters(nullptr));
+
+  auto* p = usvfsCreateParameters();
+  ASSERT_NE(nullptr, p);
+  usvfsSetInstanceName(p, "params_test");
+  usvfsSetDebugMode(p, FALSE);
+  usvfsSetLogLevel(p, LogLevel::Warning);
+  usvfsSetCrashDumpType(p, CrashDumpsType::Mini);
+  usvfsSetCrashDumpPath(p, "C:\\dumps");
+  usvfsSetProcessDelay(p, 10);
+
+  auto* dupe = usvfsDupeParameters(p);
+  ASSERT_NE(nullptr, dupe);
+  auto* copy = usvfsCreateParameters();
+  usvfsCopyParameters(p, copy);
+
+  // a path that is empty, null or too long turns the dumps off
+  usvfsSetCrashDumpPath(dupe, "");
+  usvfsSetCrashDumpPath(copy, std::string(5000, 'a').c_str());
+  usvfsSetCrashDumpType(copy, CrashDumpsType::Full);
+  usvfsSetCrashDumpPath(copy, nullptr);
+
+  usvfsFreeParameters(p);
+  usvfsFreeParameters(dupe);
+  usvfsFreeParameters(copy);
+  usvfsFreeParameters(nullptr);
+}
+
+// crash dumps from a real (raised) exception, of every type, twice for the name that
+// is taken, and into a folder that can't be created
+TEST_F(UsvfsGlobalTest, ApiMiniDumpTest)
+{
+  const auto dir = (ActualFolder() / "dumps").native();
+  std::filesystem::create_directories(ActualFolder());
+
+  EXPECT_EQ(0, usvfsCreateMiniDump(nullptr, CrashDumpsType::None, dir.c_str()));
+
+  auto dump = [](CrashDumpsType type, const wchar_t* path) {
+    int res = -1;
+    __try {
+      RaiseException(0xE0001234, 0, 0, nullptr);
+    } __except (res = usvfsCreateMiniDump(GetExceptionInformation(), type, path),
+                EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return res;
+  };
+
+  EXPECT_EQ(0, dump(CrashDumpsType::Mini, dir.c_str()));
+  EXPECT_EQ(0, dump(CrashDumpsType::Mini, dir.c_str()));
+  EXPECT_EQ(0, dump(CrashDumpsType::Data, dir.c_str()));
+  EXPECT_EQ(0, dump(CrashDumpsType::Full, dir.c_str()));
+  // a path that is a file, and one with characters no folder can have
+  touch(ActualFolder() / "afile");
+  EXPECT_NE(0, dump(CrashDumpsType::Mini, (ActualFolder() / "afile" / "x").c_str()));
+  EXPECT_NE(0, dump(CrashDumpsType::Mini, L"?:*<>"));
 }
 
 // A process that ended while some of its threads were writing to usvfs's shared log
