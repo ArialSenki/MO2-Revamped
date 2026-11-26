@@ -697,11 +697,17 @@ ProcessRunner& ProcessRunner::setFromShortcut(const MOShortcut& shortcut)
   if (exe != exes->end()) {
     setFromExecutable(*exe);
   } else {
+    // no current instance (none is set yet): the shortcut's own, or none to name
+    const QString instanceName =
+        currentInstance ? currentInstance->displayName()
+                        : (shortcut.hasInstance() ? shortcut.instanceDisplayName()
+                                                  : QString());
+
     MOBase::reportError(
         QObject::tr("The program '%1' is no longer in instance '%2'. It may have been "
                     "renamed or removed in Edit programs; create the shortcut again.")
             .arg(shortcut.executableName())
-            .arg(currentInstance->displayName()));
+            .arg(instanceName));
 
     throw std::exception();
   }
