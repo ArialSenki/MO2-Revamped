@@ -647,11 +647,18 @@ struct SteamStatus
   bool accessible = false;
 };
 
+TestHooks& testHooks()
+{
+  static TestHooks hooks;
+  return hooks;
+}
+
 SteamStatus getSteamStatus()
 {
   SteamStatus ss;
 
-  const auto ps = env::Environment().runningProcesses();
+  const auto ps = testHooks().runningProcesses ? testHooks().runningProcesses()
+                                               : env::Environment().runningProcesses();
 
   for (const auto& p : ps) {
     // MO2 Revamped: only Steam.exe; SteamService.exe runs as SYSTEM (so it's
@@ -692,7 +699,9 @@ bool startSteam(QWidget* parent)
   const QString valueName = "SteamExe";
 
   const QSettings steamSettings(keyName, QSettings::NativeFormat);
-  const QString exe = steamSettings.value(valueName, "").toString();
+  const QString exe = testHooks().steamExe
+                          ? testHooks().steamExe()
+                          : steamSettings.value(valueName, "").toString();
 
   if (exe.isEmpty()) {
     return (dialogs::badSteamReg(parent, keyName, valueName) == QMessageBox::Yes);

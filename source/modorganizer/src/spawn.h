@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #define SPAWN_H
 
 #define WIN32_LEAN_AND_MEAN
+#include "envmodule.h"
 #include "importpatch.h"
 #include <QDir>
 #include <QFileInfo>
@@ -64,6 +65,17 @@ struct SpawnParameters
   std::vector<ImportPatch::Preload> importPreloads;
   std::function<void()> importPatchFailed;
 };
+
+// MO2 Revamped: what the tests of spawn.cpp replace (empty in the program): where Steam's
+// exe comes from (the registry otherwise), and the programs running now (the process
+// list otherwise), so no test starts Steam or depends on whether it is running
+struct TestHooks
+{
+  std::function<QString()> steamExe;
+  std::function<std::vector<env::Process>()> runningProcesses;
+};
+
+TestHooks& testHooks();
 
 bool checkSteam(QWidget* parent, const SpawnParameters& sp, const QDir& gameDirectory,
                 const QString& steamAppID, const Settings& settings);
