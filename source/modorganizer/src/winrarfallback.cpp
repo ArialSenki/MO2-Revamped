@@ -70,12 +70,21 @@ namespace WinRARFallback
 
 QString findWinRAR()
 {
+static QStringList g_testKeys;
+
+void setRegistryKeysForTest(const QStringList& keys)
+{
+  g_testKeys = keys;
+}
+
   // WinRAR's own key, then the App Paths entry its setup registers
-  const QStringList keys = {
-      "HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRAR",
-      "HKEY_CURRENT_USER\\SOFTWARE\\WinRAR",
-      "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App "
-      "Paths\\WinRAR.exe"};
+  const QStringList keys =
+      !g_testKeys.isEmpty()
+          ? g_testKeys
+          : QStringList{"HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRAR",
+                        "HKEY_CURRENT_USER\\SOFTWARE\\WinRAR",
+                        "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App "
+                        "Paths\\WinRAR.exe"};
   for (const QString& key : keys) {
     for (QSettings::Format format :
          {QSettings::Registry64Format, QSettings::Registry32Format}) {
