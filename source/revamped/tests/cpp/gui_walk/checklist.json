@@ -5310,7 +5310,7 @@
   ],
   "title": "Mod exists",
   "opened_from": [
-   "installationmanager.cpp: InstallationManager::testOverwrite"
+   "organizerinstallhost.cpp: OrganizerInstallHost::askOverwrite"
   ],
   "items": [
    {
@@ -5445,12 +5445,11 @@
   ],
   "title": "Choose an option",
   "opened_from": [
-   "downloadmanager.cpp: DownloadManager::nxmFilesAvailable",
-   "downloadmanager.cpp: DownloadManager::queryInfo",
    "mainwindow.cpp: MainWindow::deleteProfileLoadOrderBackup",
    "mainwindow.cpp: MainWindow::deleteProfileModListBackup",
    "mainwindow.cpp: MainWindow::queryRestore",
-   "nexusinterface.cpp: NexusInterface::interpretNexusFileName"
+   "nexusinterface.cpp: NexusInterface::interpretNexusFileName",
+   "organizerdownloadhost.cpp: OrganizerDownloadHost::choose"
   ],
   "items": [
    {
