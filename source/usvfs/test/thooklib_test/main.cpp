@@ -420,6 +420,57 @@ TEST(SyntheticHookTest, PlainCode)
   }
 }
 
+TEST(SyntheticHookTest, RelativeJumpInTheMovedCode)
+{
+  // nop; nop; jmp +1; nop; (the jump goes over a nop) mov eax, 1; ret
+  SynthCode c;
+  c.put(0, {0x90, 0x90, 0xEB, 0x01, 0x90, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3});
+  c.seal();
+  ASSERT_EQ(1, c.call());
+
+  synthStubCalled = false;
+  HookError err   = ERR_NONE;
+  HOOKHANDLE h    = InstallStub(c.fn(), synthStub, &err);
+  ASSERT_NE(INVALID_HOOK, h) << GetErrorString(err);
+  EXPECT_EQ(1, c.call());  // the jump in the code that was moved still lands
+  EXPECT_TRUE(synthStubCalled);
+  RemoveHook(h);
+  EXPECT_EQ(1, c.call());
+}
+
+TEST(SyntheticHookTest, ManyHooksFillTheBuffers)
+{
+  // sub rsp, 40; xor eax, eax; add rsp, 40; ret, 120 times; a hook takes about a
+  // hundred bytes of the page that holds the code for it, so the pool needs more pages
+  SynthCode c;
+  const size_t count = 120;
+  for (size_t i = 0; i < count; ++i) {
+    const BYTE body[] = {0x48, 0x83, 0xEC, 0x28, 0x31, 0xC0,
+                         0x48, 0x83, 0xC4, 0x28, 0xC3};
+    memcpy(c.page + (i + 1) * 16, body, sizeof(body));
+  }
+  c.seal();
+
+  std::vector<HOOKHANDLE> handles;
+  for (size_t i = 0; i < count; ++i) {
+    HookError err = ERR_NONE;
+    LPVOID at     = c.page + (i + 1) * 16;
+    HOOKHANDLE h  = (i % 2) ? InstallStub(at, synthStub, &err)
+                            : InstallHook(at, synthReplacement, &err);
+    ASSERT_NE(INVALID_HOOK, h) << i << ": " << GetErrorString(err);
+    handles.push_back(h);
+  }
+  for (size_t i = 0; i < count; ++i) {
+    EXPECT_EQ((i % 2) ? 0 : 42, reinterpret_cast<SynthFn>(c.page + (i + 1) * 16)()) << i;
+  }
+  for (auto it = handles.rbegin(); it != handles.rend(); ++it) {
+    RemoveHook(*it);
+  }
+  for (size_t i = 0; i < count; ++i) {
+    EXPECT_EQ(0, reinterpret_cast<SynthFn>(c.page + (i + 1) * 16)()) << i;
+  }
+}
+
 TEST(GetProcAddressTest, RefusesWhatIsNotAnImage)
 {
   alignas(16) BYTE image[512] = {};

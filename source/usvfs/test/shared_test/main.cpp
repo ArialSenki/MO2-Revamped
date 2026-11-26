@@ -604,6 +604,65 @@ TEST(SharedHelpersTest, LogHelpers)
   EXPECT_EQ(LogLevel::Debug, ConvertLogLevel(spdlog::level::critical));
 }
 
+TEST(ShmLoggerTest, OneInstanceAtATime)
+{
+  ASSERT_FALSE(SHMLogger::isInstantiated());
+  SHMLogger::create("shared_test_logger");
+  EXPECT_TRUE(SHMLogger::isInstantiated());
+  EXPECT_THROW(SHMLogger::create("shared_test_logger_2"), std::runtime_error);
+  EXPECT_THROW(SHMLogger::open("shared_test_logger"), std::runtime_error);
+
+  // a sink that sends to it, and reading what it sent
+  auto sink = spdlog::create<usvfs::sinks::shm_sink>("shm_sink_test", "shared_test_logger");
+  sink->info("a message through the queue");
+  sink->flush();
+  char buffer[SHMLogger::MESSAGE_SIZE] = {};
+  EXPECT_TRUE(SHMLogger::instance().tryGet(buffer, sizeof(buffer)));
+  EXPECT_NE(std::string::npos, std::string(buffer).find("a message"));
+  EXPECT_FALSE(SHMLogger::instance().tryGet(buffer, sizeof(buffer)));
+  spdlog::drop("shm_sink_test");
+
+  SHMLogger::free();
+  EXPECT_FALSE(SHMLogger::isInstantiated());
+  SHMLogger::free();  // nothing left to free
+}
+
+TEST(WildcardMoreTest, SeparatorsAndEnds)
+{
+  // narrow: ? and * never match a separator, * can stop at one and go on after it
+  EXPECT_FALSE(wildcard::Match("a\\c", "a?c"));
+  EXPECT_FALSE(wildcard::Match("a/c", "a?c"));
+  EXPECT_FALSE(wildcard::Match("a\\c", "a>c"));
+  EXPECT_FALSE(wildcard::Match("abc", "a?c?"));
+  EXPECT_TRUE(wildcard::Match("a\\c", "a*\\c"));
+  EXPECT_TRUE(wildcard::Match("a/c", "a</c"));
+  EXPECT_FALSE(wildcard::Match("abc", "ab"));
+  EXPECT_FALSE(wildcard::Match("ab", "abc"));
+  EXPECT_FALSE(wildcard::Match("abc", "x*"));
+  EXPECT_TRUE(wildcard::Match("", "*"));
+  EXPECT_TRUE(wildcard::Match("abc", "ab<"));
+  EXPECT_TRUE(wildcard::Match("abc", "A?C"));  // case does not matter
+  // a leading dot is skipped, a trailing .* is dropped
+  EXPECT_TRUE(wildcard::Match(".hidden", "hidden"));
+  EXPECT_TRUE(wildcard::Match("name", "name.*"));
+  EXPECT_FALSE(wildcard::Match("name.txt", "other.*"));
+  EXPECT_NE(nullptr, wildcard::PartialMatch(".hidden", "hid*"));
+  EXPECT_NE(nullptr, wildcard::PartialMatch("name.ext", "name.*"));
+  EXPECT_NE(nullptr, wildcard::PartialMatch("name.ext", "na*.*"));
+  EXPECT_EQ(nullptr, wildcard::PartialMatch("name", "zzz"));
+  EXPECT_EQ(nullptr, wildcard::PartialMatch("name", "zzz.*"));
+
+  // wide
+  EXPECT_FALSE(wildcard::Match(L"ab", L"ab?"));
+  EXPECT_FALSE(wildcard::Match(L"ab", L"abc"));
+  EXPECT_TRUE(wildcard::Match(L"abc", L"A>C"));
+  EXPECT_TRUE(wildcard::Match(L"abc", L"a<"));
+  EXPECT_TRUE(wildcard::Match(L".hidden", L"hidden"));
+  EXPECT_TRUE(wildcard::Match(L"name", L"name.*"));
+  EXPECT_FALSE(wildcard::Match(L"name.txt", L"other.*"));
+  EXPECT_FALSE(wildcard::Match(L"abc", L"x*"));
+}
+
 TEST(SharedHelpersTest, StringsAndPaths)
 {
   // a terminating zero inside the length is cut off, both ways

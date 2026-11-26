@@ -1051,8 +1051,6 @@ TEST(ApiSurfaceTest, CreateProcess)
   EXPECT_TRUE(run(nullptr, cmd + L" /c exit 0", 0));
   EXPECT_TRUE(run(nullptr, L"cmd.exe /c exit 0", CREATE_SUSPENDED));
   EXPECT_FALSE(run(nullptr, L"no-such-program-usvfs.exe /c", 0));
-  // a 32-bit program, which needs the proxy to be injected; this build may not have it
-  run(nullptr, L"C:\\Windows\\SysWOW64\\cmd.exe /c exit 0", 0);
 }
 
 int main(int argc, char* argv[])
