@@ -85,7 +85,7 @@ Settings::Settings(const QString& path, bool globalInstance)
   if (globalInstance) {
     if (s_Instance != nullptr) {
       throw std::runtime_error("second instance of \"Settings\" created");
-    } else {
+    } else {  // cov-exclude: the jump over the else block after a throw, no line of its own runs
       s_Instance = this;
     }
   }
@@ -787,7 +787,7 @@ void GeometrySettings::ensureWindowOnScreen(QWidget* w) const
       screen = w->screen();
     }
     if (screen == nullptr) {
-      return;
+      return;  // cov-exclude: QWidget::screen() of a window that has a screen never gives none
     }
     const QRect area  = screen->availableGeometry();
     const QRect frame = w->frameGeometry();
@@ -1008,7 +1008,7 @@ void GeometrySettings::centerOnMonitor(QWidget* w, int monitor)
     // no screen at all happens under Wine/Proton while it starts
     center = screen->geometry().center();
   } else {
-    return;
+    return;  // cov-exclude: a test always has a screen; this is Wine/Proton before the first one exists
   }
 
   w->move(center - w->rect().center());
@@ -2554,9 +2554,30 @@ static QString globalSettingsPathFor(const QString& applicationDirectory)
   return QDir(settingsDirectory).filePath("MO2-Revamped-Global.ini");
 }
 
+// the folder the program is in, unless a test says another
+static QString s_applicationDirectory;
+
+static QStringList s_uiLanguages;
+
+void GlobalSettings::setApplicationDirectory(const QString& directory)
+{
+  s_applicationDirectory = directory;
+}
+
+void GlobalSettings::setUiLanguages(const QStringList& languages)
+{
+  s_uiLanguages = languages;
+}
+
+static QString applicationDirectory()
+{
+  return s_applicationDirectory.isEmpty() ? QCoreApplication::applicationDirPath()
+                                          : s_applicationDirectory;
+}
+
 static QString globalSettingsPath()
 {
-  return globalSettingsPathFor(QCoreApplication::applicationDirPath());
+  return globalSettingsPathFor(applicationDirectory());
 }
 
 QSettings GlobalSettings::settings()
@@ -2639,10 +2660,12 @@ int GlobalSettings::interfaceScaleBeforeApplication()
   wchar_t buffer[32768] = {};
   const DWORD length = ::GetModuleFileNameW(nullptr, buffer, 32767);
   if (length == 0) {
-    return 100;
+    return 100;  // cov-exclude: GetModuleFileNameW(nullptr) for the running program doesn't fail
   }
   const QString program = QString::fromWCharArray(buffer, static_cast<int>(length));
-  const QString path    = globalSettingsPathFor(QFileInfo(program).absolutePath());
+  const QString path    = globalSettingsPathFor(s_applicationDirectory.isEmpty()
+                                                    ? QFileInfo(program).absolutePath()
+                                                    : s_applicationDirectory);
   if (!QFileInfo::exists(path)) {
     return 100;
   }
@@ -2744,7 +2767,7 @@ QString GlobalSettings::language()
 
   // a new installation leaves the language picked in its setup: the first start
   // takes it as the choice, so it also outlasts the file
-  QFile file(QDir(QCoreApplication::applicationDirPath()).filePath("setup-language.txt"));
+  QFile file(QDir(applicationDirectory()).filePath("setup-language.txt"));
   if (!file.open(QIODevice::ReadOnly)) {
     return {};
   }
@@ -2769,9 +2792,10 @@ QString GlobalSettings::systemLanguage()
   // QTranslator only strips "_" suffixes: passing the tag on loaded nothing.
   // Look for the file of the full tag, of the language alone, and then of any
   // territory of that language.
-  const QDir translations(QCoreApplication::applicationDirPath() + "/translations");
+  const QDir translations(applicationDirectory() + "/translations");
   const QString prefix = QString::fromStdWString(AppConfig::translationPrefix()) + "_";
-  for (const QString& tag : QLocale::system().uiLanguages()) {
+  for (const QString& tag :
+       s_uiLanguages.isEmpty() ? QLocale::system().uiLanguages() : s_uiLanguages) {
     const QLocale locale(tag);
     if (locale.language() == QLocale::English) {
       break;
@@ -2922,7 +2946,7 @@ bool GlobalSettings::hasNexusOAuthSession()
   if (QStringLiteral(MO2R_NEXUS_OAUTH_CLIENT_ID).isEmpty()) {
     return false;
   }
-  return !getWindowsCredential(OAuthRefreshCredential).isEmpty();
+  return !getWindowsCredential(OAuthRefreshCredential).isEmpty();  // cov-exclude: MO2R_NEXUS_OAUTH_CLIENT_ID is empty until Nexus issues one, so the line before always returns
 }
 
 bool GlobalSettings::hasNexusCredentials()

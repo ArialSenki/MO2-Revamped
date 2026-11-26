@@ -975,6 +975,14 @@ private:
 class GlobalSettings
 {
 public:
+  // the folder the global settings, setup-language.txt and translations are looked
+  // for in, instead of the program's own; only the tests set it
+  static void setApplicationDirectory(const QString& directory);
+
+  // the languages systemLanguage() goes through, instead of Windows' own; only the
+  // tests set them
+  static void setUiLanguages(const QStringList& languages);
+
   static QString currentInstance();
   static void setCurrentInstance(const QString& s);
   static std::optional<QString> currentInstanceForInstallation(
