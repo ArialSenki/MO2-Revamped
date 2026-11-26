@@ -15,7 +15,15 @@
 
 // the shared memory lock (shared with upstream MO2 on purpose: one or the
 // other runs) and, before MO2 Revamped 1.1.0 beta 15, the pipe
+#ifdef MO2R_TEST_SUFFIX
+// the unit test (tests/cpp/organizer/multiprocess_test.cpp): a lock and a pipe of its
+// own, so it never meets a running MO2
+#define MO2R_STR_(x) #x
+#define MO2R_STR(x) MO2R_STR_(x)
+static const char s_Key[] = "mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5-" MO2R_STR(MO2R_TEST_SUFFIX);
+#else
 static const char s_Key[]  = "mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5";
+#endif
 static const int s_Timeout = 5000;
 // how long a link waits for a starting MO2 to take it
 static const int s_AnswerTimeout = 60000;

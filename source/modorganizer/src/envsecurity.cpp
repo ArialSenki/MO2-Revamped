@@ -599,7 +599,7 @@ FileRights makeFileRights(ACCESS_MASK m)
 {
   FileRights fr;
 
-  if (m & FILE_GENERIC_READ) {
+  if ((m & FILE_GENERIC_READ) == FILE_GENERIC_READ) {
     fr.list.push_back("file_generic_read");
   } else {
     if (m & READ_CONTROL) {
@@ -623,7 +623,7 @@ FileRights makeFileRights(ACCESS_MASK m)
     }
   }
 
-  if (m & FILE_GENERIC_WRITE) {
+  if ((m & FILE_GENERIC_WRITE) == FILE_GENERIC_WRITE) {
     fr.list.push_back("file_generic_write");
   } else {
     // READ_CONTROL handled above
@@ -647,7 +647,7 @@ FileRights makeFileRights(ACCESS_MASK m)
     // SYNCHRONIZE handled above
   }
 
-  if (m & FILE_GENERIC_EXECUTE) {
+  if ((m & FILE_GENERIC_EXECUTE) == FILE_GENERIC_EXECUTE) {
     fr.list.push_back("file_generic_execute");
     fr.hasExecute = true;
   } else {

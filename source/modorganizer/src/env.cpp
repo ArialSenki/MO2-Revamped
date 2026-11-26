@@ -562,13 +562,15 @@ bool keyHasValues(HKEY key)
 
 bool forEachSubKey(HKEY key, std::function<bool(const wchar_t* name)> f)
 {
-  auto name      = std::make_unique<wchar_t[]>(1000 + 1);
-  DWORD nameSize = 1000;
+  auto name = std::make_unique<wchar_t[]>(1000 + 1);
 
   DWORD i = 0;
 
   // something would be really wrong if it had more than 100 keys
   while (i < 100) {
+    // RegEnumKeyExW() writes the length of the name back: each call gets the whole buffer
+    DWORD nameSize = 1000;
+
     auto r = ::RegEnumKeyExW(key, i, name.get(), &nameSize, nullptr, nullptr, nullptr,
                              nullptr);
 

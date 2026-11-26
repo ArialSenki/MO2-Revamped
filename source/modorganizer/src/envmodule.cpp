@@ -167,11 +167,13 @@ VS_FIXEDFILEINFO Module::getFixedFileInfo(std::byte* buffer) const
   const auto* fi = static_cast<VS_FIXEDFILEINFO*>(valuePointer);
 
   // signature is always 0xfeef04bd
+  // cov-exclude-begin: Windows already refuses a block with another signature, when it reports the version info's size
   if (fi->dwSignature != 0xfeef04bd) {
     log::error("bad file info signature {:#x} for '{}'", fi->dwSignature, m_path);
 
     return {};
   }
+  // cov-exclude-end
 
   return *fi;
 }
@@ -341,7 +343,8 @@ QString Module::getMD5() const
 
 Process::Process() : Process(0, 0, {}) {}
 
-Process::Process(HANDLE h) : Process(::GetProcessId(h), 0, {}) {}
+// the parent and the name are looked up when asked for (the other constructors hand them over)
+Process::Process(HANDLE h) : m_pid(::GetProcessId(h)) {}
 
 Process::Process(DWORD pid, DWORD ppid, QString name)
     : m_pid(pid), m_ppid(ppid), m_name(std::move(name))
