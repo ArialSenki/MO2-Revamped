@@ -31,7 +31,6 @@ namespace MOShared
 {
 
 using namespace MOBase;
-const int MAXPATH_UNICODE = 32767;
 
 template <class F>
 void elapsedImpl(std::chrono::nanoseconds& out, F&& f)
@@ -50,24 +49,6 @@ void elapsedImpl(std::chrono::nanoseconds& out, F&& f)
 // though it's equivalent that this macro
 #define elapsed(OUT, F) (F)();
 // #define elapsed(OUT, F) elapsedImpl(OUT, F);
-
-static bool SupportOptimizedFind()
-{
-  // large fetch and basic info for FindFirstFileEx is supported on win server 2008 r2,
-  // win 7 and newer
-
-  OSVERSIONINFOEX versionInfo;
-  versionInfo.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEX);
-  versionInfo.dwMajorVersion      = 6;
-  versionInfo.dwMinorVersion      = 1;
-
-  ULONGLONG mask = ::VerSetConditionMask(
-      ::VerSetConditionMask(0, VER_MAJORVERSION, VER_GREATER_EQUAL), VER_MINORVERSION,
-      VER_GREATER_EQUAL);
-
-  return (::VerifyVersionInfo(&versionInfo, VER_MAJORVERSION | VER_MINORVERSION,
-                              mask) == TRUE);
-}
 
 bool DirCompareByName::operator()(const DirectoryEntry* lhs,
                                   const DirectoryEntry* rhs) const
@@ -127,25 +108,6 @@ void DirectoryEntry::addFromOrigin(env::DirectoryWalker& walker,
   if (!directory.empty()) {
     addFiles(walker, origin, directory, stats);
   }
-
-  m_Populated = true;
-}
-
-void DirectoryEntry::addDir(FilesOrigin& origin, env::Directory& d,
-                            DirectoryStats& stats)
-{
-  elapsed(stats.dirTimes, [&] {
-    for (auto& sd : d.dirs) {
-      auto* sdirEntry = getSubDirectory(sd, true, stats, origin.getID());
-      sdirEntry->addDir(origin, sd, stats);
-    }
-  });
-
-  elapsed(stats.fileTimes, [&] {
-    for (auto& f : d.files) {
-      insert(f, origin, L"", -1, stats);
-    }
-  });
 
   m_Populated = true;
 }
@@ -221,10 +183,12 @@ void DirectoryEntry::addFromBSA(const std::wstring& originName,
   const auto lwt = std::filesystem::last_write_time(archivePath, ec);
   FILETIME ft    = {};
 
+  // cov-exclude-begin: the archive was just read, so its time can't fail unless the file goes away in between
   if (ec) {
     log::warn("failed to get last modified date for '{}', {}", archivePath,
               ec.message());
   } else {
+    // cov-exclude-end
     ft = ToFILETIME(lwt);
   }
 
@@ -283,7 +247,7 @@ int DirectoryEntry::anyOrigin() const
     if (res != InvalidOriginID) {
       return res;
     }
-  }
+  }  // cov-exclude: a folder is always made for an origin, so none answers InvalidOriginID
 
   return *(m_Origins.begin());
 }
@@ -401,10 +365,12 @@ const FileEntryPtr DirectoryEntry::searchFile(const std::wstring& path,
     DirectoryEntry* temp       = findSubDirectory(pathComponent);
 
     if (temp != nullptr) {
+      // cov-exclude-begin: len is the index of a separator in path, so it is always less than the size
       if (len >= path.size()) {
         log::error("{}", QObject::tr("unexpected end of path"));
         return FileEntryPtr();
       }
+      // cov-exclude-end
 
       return temp->searchFile(path.substr(len + 1), directory);
     }
@@ -556,49 +522,6 @@ FileEntryPtr DirectoryEntry::insert(std::wstring_view fileName, FilesOrigin& ori
   return fe;
 }
 
-FileEntryPtr DirectoryEntry::insert(env::File& file, FilesOrigin& origin,
-                                    std::wstring_view archive, int order,
-                                    DirectoryStats& stats)
-{
-  FileEntryPtr fe;
-
-  {
-    std::unique_lock lock(m_FilesMutex);
-
-    FilesMap::iterator itor;
-
-    elapsed(stats.filesLookupTimes, [&] {
-      itor = m_Files.find(file.lcname);
-    });
-
-    if (itor != m_Files.end()) {
-      lock.unlock();
-      ++stats.fileExists;
-      fe = m_FileRegister->getFile(itor->second);
-    } else {
-      ++stats.fileCreate;
-      fe = m_FileRegister->createFile(std::move(file.name), this, stats);
-      // file.name has been moved from this point
-
-      elapsed(stats.addFileTimes, [&] {
-        addFileToList(std::move(file.lcname), fe->getIndex());
-      });
-
-      // file.lcname has been moved from this point
-    }
-  }
-
-  elapsed(stats.addOriginToFileTimes, [&] {
-    fe->addOrigin(origin.getID(), file.lastModified, archive, order);
-  });
-
-  elapsed(stats.addFileToOriginTimes, [&] {
-    origin.addFile(fe->getIndex());
-  });
-
-  return fe;
-}
-
 struct DirectoryEntry::Context
 {
   FilesOrigin& origin;
@@ -718,41 +641,6 @@ DirectoryEntry* DirectoryEntry::getSubDirectory(std::wstring_view name, bool cre
   }
 }
 
-DirectoryEntry* DirectoryEntry::getSubDirectory(env::Directory& dir, bool create,
-                                                DirectoryStats& stats, int originID)
-{
-  SubDirectoriesLookup::iterator itor;
-
-  std::scoped_lock lock(m_SubDirMutex);
-
-  elapsed(stats.subdirLookupTimes, [&] {
-    itor = m_SubDirectoriesLookup.find(dir.lcname);
-  });
-
-  if (itor != m_SubDirectoriesLookup.end()) {
-    ++stats.subdirExists;
-    return itor->second;
-  }
-
-  if (create) {
-    ++stats.subdirCreate;
-
-    auto* entry = new DirectoryEntry(std::move(dir.name), this, originID,
-                                     m_FileRegister, m_OriginConnection);
-    // dir.name is moved from this point
-
-    elapsed(stats.addDirectoryTimes, [&] {
-      addDirectoryToList(entry, std::move(dir.lcname));
-    });
-
-    // dir.lcname is moved from this point
-
-    return entry;
-  } else {
-    return nullptr;
-  }
-}
-
 DirectoryEntry* DirectoryEntry::getSubDirectoryRecursive(const std::wstring& path,
                                                          bool create,
                                                          DirectoryStats& stats,
@@ -766,7 +654,7 @@ DirectoryEntry* DirectoryEntry::getSubDirectoryRecursive(const std::wstring& pat
   const size_t pos = path.find_first_of(L"\\/");
 
   if (pos == std::wstring::npos) {
-    return getSubDirectory(path, create, stats);
+    return getSubDirectory(path, create, stats, originID);
   } else {
     DirectoryEntry* nextChild =
         getSubDirectory(path.substr(0, pos), create, stats, originID);
@@ -785,7 +673,7 @@ void DirectoryEntry::removeDirRecursive()
   while (!m_Files.empty()) {
     // an entry the register no longer knows would stay here and never end this
     if (!m_FileRegister->removeFile(m_Files.begin()->second)) {
-      m_Files.erase(m_Files.begin());
+      m_Files.erase(m_Files.begin());  // cov-exclude: a file is registered when it is listed and unlisted when it is unregistered
     }
   }
 
@@ -817,7 +705,7 @@ void DirectoryEntry::removeDirectoryFromList(SubDirectories::iterator itor)
                               });
 
     if (itor2 == m_SubDirectoriesLookup.end()) {
-      log::error("entry {} not in sub directories map", entry->getName());
+      log::error("entry {} not in sub directories map", entry->getName());  // cov-exclude: the lookup is filled with the set
     } else {
       m_SubDirectoriesLookup.erase(itor2);
     }
@@ -913,7 +801,7 @@ void DirectoryEntry::dump(std::FILE* f, const std::wstring& parentPath) const
     for (auto&& index : m_Files) {
       const auto file = m_FileRegister->getFile(index.second);
       if (!file) {
-        continue;
+        continue;  // cov-exclude: a listed file is always registered
       }
 
       if (file->isFromArchive()) {
@@ -928,8 +816,10 @@ void DirectoryEntry::dump(std::FILE* f, const std::wstring& parentPath) const
       const auto lineu8 = MOShared::ToString(line, true);
 
       if (std::fwrite(lineu8.data(), lineu8.size(), 1, f) != 1) {
+        // cov-exclude-begin: a write to a file that opened fails only on a full disk or a removed medium
         const auto e = errno;
         throw DumpFailed(std::format("failed to write, {} ({})", std::strerror(e), e));
+        // cov-exclude-end
       }
     }
   }

@@ -11,7 +11,6 @@ class FileEntry
 public:
   static constexpr uint64_t NoFileSize = std::numeric_limits<uint64_t>::max();
 
-  FileEntry();
   FileEntry(FileIndex index, std::wstring name, DirectoryEntry* parent);
 
   // noncopyable

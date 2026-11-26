@@ -51,6 +51,11 @@ std::wstring ToLowerCopy(std::wstring_view text);
 
 bool CaseInsensitiveEqual(const std::wstring& lhs, const std::wstring& rhs);
 
+// the fixed version block and the "ProductVersion" string of a file's resources;
+// both throw windows_error when the file has none
+VS_FIXEDFILEINFO GetFileVersion(const std::wstring& fileName);
+std::wstring GetFileVersionString(const std::wstring& fileName);
+
 MOBase::VersionInfo createVersionInfo();
 QString getUsvfsVersionString();
 

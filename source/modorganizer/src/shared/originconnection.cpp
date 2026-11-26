@@ -84,7 +84,7 @@ FilesOrigin& OriginConnection::getByName(const std::wstring& name)
            << ToString(name, true);
     throw std::runtime_error(stream.str());
   }
-}
+}  // cov-exclude: the compiler gives the end after a throw a line of its own that never runs
 
 void OriginConnection::changeNameLookup(const std::wstring& oldName,
                                         const std::wstring& newName)

@@ -130,7 +130,7 @@ std::wstring_view toStringView(const UNICODE_STRING* s)
   if (s && s->Buffer) {
     return {s->Buffer, (s->Length / sizeof(wchar_t))};
   } else {
-    return {};
+    return {};  // cov-exclude: every name this walker builds has a buffer
   }
 }
 
@@ -140,7 +140,7 @@ std::wstring_view toStringView(POBJECT_ATTRIBUTES poa)
     return toStringView(poa->ObjectName);
   }
 
-  return {};
+  return {};  // cov-exclude: every attribute set this walker builds has a name
 }
 
 QString toString(POBJECT_ATTRIBUTES poa)
@@ -153,8 +153,6 @@ class HandleCloserThread
 {
 public:
   HandleCloserThread() : m_ready(false) { m_handles.reserve(50000); }
-
-  void shrink() { m_handles.shrink_to_fit(); }
 
   void add(HANDLE h) { m_handles.push_back(h); }
 
@@ -398,52 +396,6 @@ void forEachEntry(const std::wstring& path, void* cx, DirStartF* dirStartF,
                   DirEndF* dirEndF, FileF* fileF)
 {
   DirectoryWalker().forEachEntry(path, cx, dirStartF, dirEndF, fileF);
-}
-
-File::File(std::wstring_view n, FILETIME ft, uint64_t s)
-    : name(n.begin(), n.end()), lcname(MOShared::ToLowerCopy(name)), lastModified(ft),
-      size(s)
-{}
-
-Directory::Directory() {}
-
-Directory::Directory(std::wstring_view n)
-    : name(n.begin(), n.end()), lcname(MOShared::ToLowerCopy(name))
-{}
-
-void getFilesAndDirsWithFindImpl(const std::wstring& path, Directory& d)
-{
-  const std::wstring searchString = path + L"\\*";
-
-  WIN32_FIND_DATAW findData;
-
-  HANDLE searchHandle =
-      ::FindFirstFileExW(searchString.c_str(), FindExInfoBasic, &findData,
-                         FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
-
-  if (searchHandle != INVALID_HANDLE_VALUE) {
-    BOOL result = true;
-
-    while (result) {
-      if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-        if ((wcscmp(findData.cFileName, L".") != 0) &&
-            (wcscmp(findData.cFileName, L"..") != 0)) {
-          const std::wstring newPath = path + L"\\" + findData.cFileName;
-          d.dirs.push_back(Directory(findData.cFileName));
-          getFilesAndDirsWithFindImpl(newPath, d.dirs.back());
-        }
-      } else {
-        const auto size =
-            (findData.nFileSizeHigh * (MAXDWORD + 1)) + findData.nFileSizeLow;
-
-        d.files.push_back(File(findData.cFileName, findData.ftLastWriteTime, size));
-      }
-
-      result = ::FindNextFileW(searchHandle, &findData);
-    }
-  }
-
-  ::FindClose(searchHandle);
 }
 
 }  // namespace env

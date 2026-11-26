@@ -38,8 +38,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 using namespace MOBase;
 
-CategoryFactory* CategoryFactory::s_Instance = nullptr;
-
 namespace
 {
 // MO2 Revamped: categories.dat and nexuscatmap.dat are one entry per line with
@@ -58,10 +56,7 @@ QString CategoryFactory::categoriesFilePath()
   return qApp->property("dataPath").toString() + "/categories.dat";
 }
 
-CategoryFactory::CategoryFactory() : QObject()
-{
-  atexit(&cleanup);
-}
+CategoryFactory::CategoryFactory() : QObject() {}
 
 QString CategoryFactory::nexusMappingFilePath()
 {
@@ -252,12 +247,6 @@ void CategoryFactory::setParents()
       }
     }
   }
-}
-
-void CategoryFactory::cleanup()
-{
-  delete s_Instance;
-  s_Instance = nullptr;
 }
 
 void CategoryFactory::saveCategories()

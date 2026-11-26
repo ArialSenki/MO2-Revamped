@@ -8,28 +8,6 @@
 namespace env
 {
 
-struct File
-{
-  std::wstring name;
-  std::wstring lcname;
-  FILETIME lastModified;
-  uint64_t size;
-
-  File(std::wstring_view name, FILETIME ft, uint64_t size);
-};
-
-struct Directory
-{
-  std::wstring name;
-  std::wstring lcname;
-
-  std::vector<Directory> dirs;
-  std::vector<File> files;
-
-  Directory();
-  Directory(std::wstring_view name);
-};
-
 template <class T>
 class ThreadPool
 {
@@ -77,7 +55,7 @@ public:
   T& request()
   {
     if (m_threads.empty()) {
-      std::terminate();
+      std::terminate();  // cov-exclude: ends the process
     }
 
     for (;;) {

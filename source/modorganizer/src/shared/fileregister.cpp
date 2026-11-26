@@ -70,27 +70,6 @@ bool FileRegister::removeFile(FileIndex index)
   return false;
 }
 
-void FileRegister::removeOrigin(FileIndex index, OriginID originID)
-{
-  std::unique_lock lock(m_Mutex);
-
-  if (index < m_Files.size()) {
-    FileEntryPtr& p = m_Files[index];
-
-    if (p) {
-      if (p->removeOrigin(originID)) {
-        m_Files[index] = {};
-        lock.unlock();
-        unregisterFile(p);
-        return;
-      }
-    }
-  }
-
-  log::error("{}: {}", QObject::tr("invalid file index for remove (for origin)"),
-             index);
-}
-
 void FileRegister::removeOriginMulti(std::set<FileIndex> indices, OriginID originID)
 {
   std::vector<FileEntryPtr> removedFiles;
