@@ -208,6 +208,15 @@ if ($suites -contains 'organizer') {
     # the harmless program of the tests that start processes (spawn_test, processrunner_test)
     & cl.exe /nologo /MD "$dir\fixtures\fake_tool.cpp" /Fe:tool.exe | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_tool didn''t build' }
+    # stand-ins for SkyrimSE.exe with a version resource (nolvus_test)
+    & rc.exe /nologo /fo skyrim.res "$dir\fixtures\fake_skyrim.rc" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_skyrim.rc didn''t build' }
+    & rc.exe /nologo /DFILEONLY /fo skyrim_fileonly.res "$dir\fixtures\fake_skyrim.rc" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'fake_skyrim.rc (file version only) didn''t build' }
+    & cl.exe /nologo /MD "$dir\fixtures\fake_tool.cpp" skyrim.res /Fe:skyrim.exe | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'skyrim.exe didn''t build' }
+    & cl.exe /nologo /MD "$dir\fixtures\fake_tool.cpp" skyrim_fileonly.res /Fe:skyrim_fileonly.exe | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'skyrim_fileonly.exe didn''t build' }
     & cl.exe /nologo /MD "$dir\fixtures\fake_admin.cpp" /Fe:admin.exe /link /MANIFEST:EMBED /MANIFESTUAC:NO "/MANIFESTINPUT:$dir\fixtures\admin.manifest" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_admin didn''t build' }
     # the 32-bit stand-ins of importpatch_test (the x86 toolchain, in a shell of its own)
@@ -360,6 +369,12 @@ if ($suites -contains 'organizer') {
          'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'spawn_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'nolvus_test'; Logic = $true; Moc = @('settings.h');
+       Src = @('nolvus.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'nolvus_test.log'), $fixtures); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )

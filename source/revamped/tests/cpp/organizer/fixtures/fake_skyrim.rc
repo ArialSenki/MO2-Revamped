@@ -1,0 +1,26 @@
+// MO2 Revamped: the version resource of the stand-in SkyrimSE.exe of nolvus_test (built twice from
+// fake_tool.cpp by coverage.ps1: skyrim.exe with a product version and a file version, and
+// skyrim_fileonly.exe, built with FILEONLY, with a file version only)
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,5,97,0
+ PRODUCTVERSION 1,5,97,0
+ FILEOS 0x4L
+ FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileVersion", "1.5.97.0"
+#ifndef FILEONLY
+      VALUE "ProductVersion", "1.5.97.0"
+#endif
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

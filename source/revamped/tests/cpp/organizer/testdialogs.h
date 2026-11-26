@@ -6,6 +6,8 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QCheckBox>
+#include <QLabel>
 #include <QMessageBox>
 #include <QObject>
 #include <QPushButton>
@@ -82,6 +84,10 @@ public:
   std::deque<QString> answers;
   std::vector<QString> titles;
   std::vector<QStringList> buttonTexts;
+  // the text of every label in the dialogs seen, joined
+  std::vector<QString> labelTexts;
+  // a check box whose text contains this is checked before the button is pressed
+  QString tick;
   int closed = 0;
 
   ButtonClicker()
@@ -94,6 +100,18 @@ public:
       }
       ++closed;
       titles.push_back(w->windowTitle());
+      QString labels;
+      for (auto* l : w->findChildren<QLabel*>()) {
+        labels += l->text() + "\n";
+      }
+      labelTexts.push_back(labels);
+      if (!tick.isEmpty()) {
+        for (auto* c : w->findChildren<QCheckBox*>()) {
+          if (c->text().contains(tick, Qt::CaseInsensitive)) {
+            c->setChecked(true);
+          }
+        }
+      }
       QStringList texts;
       QAbstractButton* target = nullptr;
       const QString wanted    = answers.empty() ? QString() : answers.front();
