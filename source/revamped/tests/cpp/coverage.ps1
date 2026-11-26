@@ -390,6 +390,8 @@ if ($suites -contains 'organizer') {
        Args = @('--out', (Join-Path $runs 'nolvus_test.log'), $fixtures); Desk = $true },
     @{ Name = 'winrarfallback_test'; Logic = $true; Src = @('winrarfallback.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'winrarfallback_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'scriptextendersetup_test'; Logic = $true; Src = @('scriptextendersetup.cpp', 'archivefiletree.cpp', 'winrarfallback.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'scriptextendersetup_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
