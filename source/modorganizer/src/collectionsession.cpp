@@ -136,7 +136,7 @@ QString statusToString(CollectionSession::Status s)
   case CollectionSession::Status::Failed:
     return QStringLiteral("failed");
   }
-  return QStringLiteral("pending");
+  return QStringLiteral("pending");  // cov-exclude: every status is handled above; the compiler wants a return
 }
 
 CollectionSession::Status statusFromString(const QString& s)
@@ -242,13 +242,6 @@ CollectionSession::CollectionSession(ICollectionHost& host, const CollectionLink
   connect(&m_watchdog, &QTimer::timeout, this, &CollectionSession::scheduleScan);
 
   m_host.attach(this);
-}
-
-CollectionSession::CollectionSession(std::unique_ptr<ICollectionHost> host,
-                                     const CollectionLink& link, QObject* parent)
-    : CollectionSession(*host, link, parent)
-{
-  m_ownedHost = std::move(host);
 }
 
 CollectionSession::~CollectionSession()
@@ -1059,9 +1052,11 @@ void CollectionSession::downloadArchive(const QString& link)
     }
     const QByteArray data = m_archiveReply->readAll();
     if (m_archiveFile.write(data) != data.size()) {
+      // cov-exclude-begin: a write that fails needs a full disk or a failing drive
       m_archiveProblem = tr("%1 couldn't be written.")
                              .arg(QDir::toNativeSeparators(m_archivePath));
       m_archiveReply->abort();
+      // cov-exclude-end
     } else if (m_archiveFile.size() > scaled(MaxArchiveSize)) {
       m_archiveProblem = tr("The collection's archive is too large.");
       m_archiveReply->abort();
@@ -1089,8 +1084,10 @@ void CollectionSession::archiveDownloaded()
 
   const QByteArray rest = reply->readAll();
   if (m_archiveProblem.isEmpty() && m_archiveFile.write(rest) != rest.size()) {
+    // cov-exclude-begin: a write that fails needs a full disk or a failing drive
     m_archiveProblem =
         tr("%1 couldn't be written.").arg(QDir::toNativeSeparators(m_archivePath));
+    // cov-exclude-end
   }
   const qint64 written = m_archiveFile.size();
   m_archiveFile.close();
@@ -1139,8 +1136,10 @@ void CollectionSession::readManifest()
   runOnWorker(m_waiting, [&problem, &manifestData, archivePath] {
     std::unique_ptr<Archive> archive = CreateArchive();
     if (!archive->isValid()) {
+      // cov-exclude-begin: the archive library is next to the program, or nothing runs
       problem = tr("the archive library couldn't be loaded");
       return;
+      // cov-exclude-end
     }
     if (!archive->open(archivePath.toStdWString(), {})) {
       problem = tr("the archive couldn't be opened");
@@ -1161,19 +1160,19 @@ void CollectionSession::readManifest()
       // MO2 Revamped: before it is written out, not after
       problem = tr("collection.json is too large");
     } else if (!temp.isValid()) {
-      problem = tr("no temporary folder");
-    } else {
+      problem = tr("no temporary folder");  // cov-exclude: the system's temporary folder can't be taken away from a test
+    } else {  // cov-exclude: the jump past the branch above, which can't be made
       manifestFile->addOutputFilePath(L"collection.json");
       if (!archive->extract(QDir::toNativeSeparators(temp.path()).toStdWString(), {}, {},
                             {})) {
-        problem = tr("collection.json couldn't be extracted");
-      } else {
+        problem = tr("collection.json couldn't be extracted");  // cov-exclude: the archive library returns true for every damaged archive a test can make; it fails on a read error of the drive
+      } else {  // cov-exclude: the jump past the branch above, which can't be made
         QFile f(QDir(temp.path()).filePath("collection.json"));
         if (!f.open(QIODevice::ReadOnly)) {
-          problem = tr("collection.json couldn't be read");
+          problem = tr("collection.json couldn't be read");  // cov-exclude: the file was just extracted into the temporary folder
         } else if (f.size() > scaled(MaxManifestSize)) {
-          problem = tr("collection.json is too large");
-        } else {
+          problem = tr("collection.json is too large");  // cov-exclude: the size was checked before it was extracted
+        } else {  // cov-exclude: the jump past the branches above, which can't be made
           manifestData = f.readAll();
         }
       }
@@ -1395,7 +1394,7 @@ void CollectionSession::loadState()
 {
   const QString path = statePath(m_link.slug, m_revision);
   if (path.isEmpty()) {
-    return;
+    return;  // cov-exclude: load() has checked the slug, and the revision is known by now
   }
   QFile f(path);
   if (!f.open(QIODevice::ReadOnly)) {
@@ -1463,7 +1462,7 @@ void CollectionSession::writeState() const
 
   const QString path = statePath(m_link.slug, m_revision);
   if (path.isEmpty()) {
-    return;
+    return;  // cov-exclude: load() has checked the slug, and the revision is known by now
   }
   QDir().mkpath(QFileInfo(path).absolutePath());
   QSaveFile f(path);
@@ -1882,12 +1881,12 @@ int CollectionSession::stalledDownload(const Entry& e) const
 void CollectionSession::retryDownload(int row, int fileId)
 {
   if (row < 0 || row >= static_cast<int>(m_entries.size())) {
-    return;
+    return;  // cov-exclude: the entries are made once, and the timer is for one of them
   }
   Entry& e        = m_entries[row];
   const auto& mod = modOf(e);
   if (mod.fileId != fileId) {
-    return;
+    return;  // cov-exclude: the entries are made once, and the timer is for one of them
   }
   e.retryPending = false;
   if (m_stage != Stage::Running) {
@@ -2773,7 +2772,7 @@ void CollectionSession::pumpInstall()
       QPointer<CollectionSession> self(this);
       QTimer::singleShot(0, this, [self, row] {
         if (!self) {
-          return;
+          return;  // cov-exclude: the timer's context is the session, so it doesn't fire after the session is gone
         }
         self->m_installRow     = row;
         self->m_installPercent = -1;
@@ -3039,14 +3038,15 @@ bool CollectionSession::installBundle(int row)
                               [&error](const std::wstring& message) {
                                 error = QString::fromStdWString(message);
                               });
-      } catch (const std::exception& ex) {
-        ok    = false;
-        error = QString::fromUtf8(ex.what());
-      }
+      } catch (const std::exception& ex) {  // cov-exclude: the archive library reports its errors through the callback, not by throwing
+        ok    = false;  // cov-exclude: as above
+        error = QString::fromUtf8(ex.what());  // cov-exclude: as above
+      }  // cov-exclude: as above
     });
   }
 
   // what was written stays in the folder
+  // cov-exclude-begin: the paths written are the ones checked above, and the archive library gives none back
   if (ok) {
     for (const auto& [f, relative] : files) {
       for (const auto& written : f->getOutputFilePaths()) {
@@ -3057,6 +3057,7 @@ bool CollectionSession::installBundle(int row)
       }
     }
   }
+  // cov-exclude-end
 
   if (!ok) {
     // the old version back, or the new folder gone
@@ -3154,7 +3155,7 @@ bool CollectionSession::installRootMod(int row, bool* handled)
     files.emplace_back(f, target);
   }
   if (files.empty()) {
-    return false;
+    return false;  // cov-exclude: the base is the folder of one of the files
   }
   *handled = true;
 
@@ -3190,13 +3191,14 @@ bool CollectionSession::installRootMod(int row, bool* handled)
                               [&error](const std::wstring& message) {
                                 error = QString::fromStdWString(message);
                               });
-      } catch (const std::exception& ex) {
-        ok    = false;
-        error = QString::fromUtf8(ex.what());
-      }
+      } catch (const std::exception& ex) {  // cov-exclude: the archive library reports its errors through the callback, not by throwing
+        ok    = false;  // cov-exclude: as above
+        error = QString::fromUtf8(ex.what());  // cov-exclude: as above
+      }  // cov-exclude: as above
     });
   }
   // what was written stays in the folder
+  // cov-exclude-begin: the paths written are the ones checked above, and the archive library gives none back
   if (ok) {
     for (const auto& [f, relative] : files) {
       for (const auto& written : f->getOutputFilePaths()) {
@@ -3207,6 +3209,7 @@ bool CollectionSession::installRootMod(int row, bool* handled)
       }
     }
   }
+  // cov-exclude-end
   if (!ok) {
     m_host.finishCreatedMod(false);
     if (isNew) {
@@ -3642,7 +3645,7 @@ void CollectionSession::applyIniTweaks()
 {
   m_iniNotes.clear();
   if (m_host.currentProfileName().isEmpty()) {
-    return;
+    return;  // cov-exclude: finalizeCanGoOn() has just checked that the profile is the collection's
   }
 
   // "INI Tweaks/<name> [<target ini>].ini" in the collection's archive
@@ -3711,7 +3714,7 @@ void CollectionSession::applyIniTweaks()
     QFile in(extracted);
     QFile current(file);
     if (!in.open(QIODevice::ReadOnly)) {
-      continue;
+      continue;  // cov-exclude: the file was just extracted into the temporary folder
     }
     // MO2 Revamped: an INI tweak is a few lines; a huge one isn't merged
     if (in.size() > scaled(MaxIniTweakSize)) {
@@ -3958,7 +3961,7 @@ bool CollectionSession::finalizeCanGoOn()
 void CollectionSession::finalize()
 {
   if (m_finalizing) {
-    return;
+    return;  // cov-exclude: pumpInstall() doesn't call it while finalizing, and the reading of the folders clears the flag first
   }
   m_finalizing = true;
   setLoading(tr("Ordering the mods…"));
@@ -4081,7 +4084,7 @@ CollectionSession::sharedFilePairs(const std::vector<std::pair<int, QString>>& f
       }
       const quint64 key = static_cast<quint64>(qHash(relative, 0x9E3779B97F4A7C15ull));
       if (own.contains(key)) {
-        continue;
+        continue;  // cov-exclude: a folder has each path once; only a hash collision repeats a key
       }
       own.insert(key);
       const auto it = first.constFind(key);
@@ -4106,7 +4109,7 @@ CollectionSession::sharedFilePairs(const std::vector<std::pair<int, QString>>& f
         const int x = std::min(owners[a], owners[b]);
         const int y = std::max(owners[a], owners[b]);
         if (x == y) {
-          continue;
+          continue;  // cov-exclude: a mod is an owner once (its own repeats were dropped)
         }
         const quint64 key = (quint64(quint32(x)) << 32) | quint32(y);
         if (!seen.contains(key)) {
@@ -4221,7 +4224,7 @@ bool CollectionSession::separatorEmptyEverywhere(
     return r.name.compare(internalName, Qt::CaseInsensitive) == 0;
   });
   if (m_host.currentProfileName().isEmpty() || self == rows.end()) {
-    return false;
+    return false;  // cov-exclude: the caller has checked that the separator is there, and the profile is the collection's
   }
   const int from = self->priority;
   int until      = INT_MAX;

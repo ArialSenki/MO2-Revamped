@@ -88,6 +88,14 @@ CollectionSession::CollectionSession(OrganizerCore& core,
     : CollectionSession(std::make_unique<OrganizerCollectionHost>(core), link, parent)
 {}
 
+CollectionSession::CollectionSession(std::unique_ptr<ICollectionHost> host,
+                                     const Collections::CollectionLink& link,
+                                     QObject* parent)
+    : CollectionSession(*host, link, parent)
+{
+  m_ownedHost = std::move(host);
+}
+
 OrganizerCollectionHost::~OrganizerCollectionHost()
 {
   detach();
