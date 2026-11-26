@@ -17,7 +17,9 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <atomic>
 #include <cstdio>
+#include <thread>
 #include <functional>
 #include <vector>
 
@@ -747,6 +749,255 @@ void testPeAndNames()
   warn("test warning line (expected in the output)");
   setLogger([](bool, const QString& m) { g_log.append(m); });
 }
+// open for writing by another program, sharing as most programs do
+HANDLE holdWrite(const QString& path)
+{
+  const std::wstring p = QDir::toNativeSeparators(path).toStdWString();
+  return ::CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                       OPEN_EXISTING, 0, nullptr);
+}
+
+// open for reading, shared, but nobody may rename or delete the file
+HANDLE holdNoDelete(const QString& path)
+{
+  return lockFile(path, FILE_SHARE_READ | FILE_SHARE_WRITE);
+}
+
+void closeHandle(HANDLE h)
+{
+  if (h != INVALID_HANDLE_VALUE) {
+    ::CloseHandle(h);
+  }
+}
+
+// takes hold of a file (no renames or deletes) the moment it appears
+struct Watcher
+{
+  std::atomic_bool stop{false};
+  std::atomic<HANDLE> held{INVALID_HANDLE_VALUE};
+  std::thread thread;
+  explicit Watcher(const QString& path)
+  {
+    thread = std::thread([this, path] {
+      while (!stop && held == INVALID_HANDLE_VALUE) {
+        if (QFileInfo::exists(path)) {
+          held = holdNoDelete(path);
+        }
+      }
+    });
+  }
+  bool got() const { return held != INVALID_HANDLE_VALUE; }
+  void finish()
+  {
+    stop = true;
+    thread.join();
+    closeHandle(held);
+    held = INVALID_HANDLE_VALUE;
+  }
+};
+
+QByteArray bigBytes(qint64 size, char fill)
+{
+  return QByteArray(int(size), fill);
+}
+
+void testFailures()
+{
+  // the state folder can't be made: a file is in its place
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "A");
+    put(e.state, "a file where the folder goes");
+    const auto r = deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over);
+    CHECK(r.copied == 0 && !r.error.isEmpty());
+    CHECK(!exists(e.game + "/a.dll") && logged("nothing copied"));
+  }
+  // the game folder can't be tested for writing: a folder has the test file's name
+  {
+    Env e = newEnv();
+    QDir().mkpath(e.game + "/.mo2r-rootcopy-test");
+    CHECK(!gameDirWritable(e.game));
+    put(e.mod("a.dll"), "A");
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over).notWritable);
+  }
+  // a read-only game file is backed up, replaced and put back
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "MODA");
+    put(e.game + "/a.dll", "ORIG");
+    QFile::setPermissions(e.game + "/a.dll", QFileDevice::ReadOwner | QFileDevice::ReadUser);
+    const auto r = deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over);
+    CHECK(r.copied == 1 && r.backedUp == 1 && get(e.game + "/a.dll") == "MODA");
+    CHECK(restore(e.state).restored == 1 && get(e.game + "/a.dll") == "ORIG");
+  }
+  // a backup that can't be made: a folder is where its temporary file goes
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "MODA");
+    put(e.game + "/a.dll", "ORIG");
+    QDir().mkpath(e.state + "/files/.a.dll.mo2r-part");
+    const auto r = deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over);
+    CHECK(r.failed == 1 && r.copied == 0 && get(e.game + "/a.dll") == "ORIG");
+  }
+  // a copy that fails: the mod's file is open for writing by another program. The game's
+  // own file stays, and its backup isn't kept; a file the game had none of is dropped
+  for (bool game : {true, false}) {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "MODA");
+    if (game) {
+      put(e.game + "/a.dll", "ORIG");
+    }
+    // the cache has its hash, so the file isn't read to be hashed; only the copy fails
+    DeployOptions options;
+    options.hashCache = e.state + "-cache/hashes.json";
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over, options).copied == 1);
+    CHECK(restore(e.state).removed == 1);
+    HANDLE h     = lockFile(e.mod("a.dll"));
+    const auto r = deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over, options);
+    closeHandle(h);
+    CHECK(r.failed == 1 && r.copied == 0);
+    CHECK(game ? get(e.game + "/a.dll") == "ORIG" : !exists(e.game + "/a.dll"));
+    CHECK(!exists(e.state + "/files/a.dll"));
+  }
+  // the manifest held by someone else after it was first written: the next saves fail
+  {
+    // while the game's big file is being backed up
+    Env e = newEnv();
+    put(e.game + "/big.bin", bigBytes(40 << 20, 'g'));
+    put(e.mod("big.bin"), "small mod file");
+    Watcher w(manifestPath(e.state));
+    const auto r = deploy({file("big.bin", e.mod("big.bin"))}, e.game, e.state, e.over);
+    const bool got = w.got();
+    w.finish();
+    CHECK(!got || (!r.error.isEmpty() && r.copied == 0));
+  }
+  {
+    // while the second of two files is being copied; the first one failed and is dropped
+    Env e = newEnv();
+    put(e.mod("a-fail.dll"), "A");
+    put(e.mod("z-big.bin"), bigBytes(40 << 20, 'm'));
+    DeployOptions options;
+    options.hashCache = e.state + "-cache/hashes.json";
+    const std::vector<File> both = {file("a-fail.dll", e.mod("a-fail.dll")),
+                                    file("z-big.bin", e.mod("z-big.bin"))};
+    CHECK(deploy(both, e.game, e.state, e.over, options).copied == 2);
+    CHECK(restore(e.state).removed == 2);
+    HANDLE h = lockFile(e.mod("a-fail.dll"));
+    Watcher w(manifestPath(e.state));
+    const auto r = deploy(both, e.game, e.state, e.over, options);
+    const bool got = w.got();
+    w.finish();
+    closeHandle(h);
+    CHECK(r.failed == 1);
+    CHECK(!got || !r.error.isEmpty());
+  }
+  // a hash cache that has the file under another size
+  {
+    Env e = newEnv();
+    const QString cache = e.state + "-cache/hashes.json";
+    put(e.mod("a.dll"), "ABCD");
+    DeployOptions options;
+    options.hashCache = cache;
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over, options).copied == 1);
+    CHECK(restore(e.state).removed == 1);
+    put(e.mod("a.dll"), "A LONGER FILE");
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over, options).copied == 1);
+    CHECK(get(e.game + "/a.dll") == "A LONGER FILE");
+    CHECK(restore(e.state).removed == 1);
+  }
+  // folders the copies made, known from the manifest on the next deploy, then undone
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "A");
+    put(e.mod("b.dll"), "B");
+    put(e.mod("c.dll"), "C");
+    CHECK(deploy({file("bin/a.dll", e.mod("a.dll"))}, e.game, e.state, e.over).copied == 1);
+    CHECK(deploy({file("bin/b.dll", e.mod("b.dll")), file("lib/x/c.dll", e.mod("c.dll"))},
+                 e.game, e.state, e.over)
+              .copied == 2);
+    CHECK(manifestOf(e.state).value("dirs").toArray().size() >= 2);
+    CHECK(restore(e.state).removed == 3);
+    CHECK(!exists(e.game + "/bin") && !exists(e.game + "/lib"));
+  }
+}
+
+// an entry whose game file is gone and whose backup was changed: left for the user
+void makeConflict(Env& e, const QString& rel)
+{
+  put(e.mod(rel), "MOD " + rel.toUtf8());
+  put(e.game + "/" + rel, "ORIG " + rel.toUtf8());
+}
+
+void testSettleAndRestoreFailures()
+{
+  // a conflict whose backup can't be moved (open for writing): the entry stays
+  {
+    Env e = newEnv();
+    makeConflict(e, "a.dll");
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over).copied == 1);
+    QFile::remove(e.game + "/a.dll");
+    put(e.state + "/files/a.dll", "the backup, damaged");
+    HANDLE h = holdWrite(e.state + "/files/a.dll");
+    CHECK(settleConflicts(e.state) == 0);
+    closeHandle(h);
+    CHECK(settleConflicts(e.state) == 1);
+  }
+  // some entries settled and some kept, and the manifest can't be saved
+  {
+    Env e = newEnv();
+    makeConflict(e, "a.dll");
+    put(e.mod("b.dll"), "MODB");
+    CHECK(deploy({file("a.dll", e.mod("a.dll")), file("b.dll", e.mod("b.dll"))}, e.game, e.state,
+                 e.over)
+              .copied == 2);
+    QFile::remove(e.game + "/a.dll");
+    put(e.state + "/files/a.dll", "the backup, damaged");
+    HANDLE h = holdNoDelete(manifestPath(e.state));
+    CHECK(settleConflicts(e.state) == 1);
+    closeHandle(h);
+    CHECK(logged("can't write"));
+  }
+  // every entry settled, in folders: the backup folders go, deepest first
+  {
+    Env e = newEnv();
+    makeConflict(e, "sub/x/a.dll");
+    makeConflict(e, "sub/b.dll");
+    CHECK(deploy({file("sub/x/a.dll", e.mod("sub/x/a.dll")), file("sub/b.dll", e.mod("sub/b.dll"))},
+                 e.game, e.state, e.over)
+              .copied == 2);
+    QFile::remove(e.game + "/sub/x/a.dll");
+    QFile::remove(e.game + "/sub/b.dll");
+    put(e.state + "/files/sub/x/a.dll", "damaged a");
+    put(e.state + "/files/sub/b.dll", "damaged b");
+    CHECK(settleConflicts(e.state) == 2);
+    CHECK(!hasManifest(e.state) && !exists(e.state + "/files"));
+  }
+  // a restore that can't put the game's file back (it is open), the manifest held too
+  {
+    Env e = newEnv();
+    makeConflict(e, "a.dll");
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over).copied == 1);
+    HANDLE target   = holdNoDelete(e.game + "/a.dll");
+    HANDLE manifest = holdNoDelete(manifestPath(e.state));
+    const auto r    = restore(e.state);
+    closeHandle(target);
+    closeHandle(manifest);
+    CHECK(r.pending == 1 && !r.error.isEmpty());
+    CHECK(restore(e.state).restored == 1 && get(e.game + "/a.dll") == "ORIG a.dll");
+  }
+  // a finished restore that can't remove the manifest
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "A");
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over).copied == 1);
+    HANDLE manifest = holdNoDelete(manifestPath(e.state));
+    const auto r    = restore(e.state);
+    closeHandle(manifest);
+    CHECK(r.removed == 1 && r.error.contains("can't remove"));
+    CHECK(restore(e.state).error.isEmpty());
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -768,6 +1019,8 @@ int main(int argc, char** argv)
   testStateDirs();
   testPrograms();
   testPeAndNames();
+  testFailures();
+  testSettleAndRestoreFailures();
   std::printf("rootcopy_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }
