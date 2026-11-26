@@ -27,6 +27,7 @@
 param(
   [string]$Out = (Join-Path $env:TEMP 'mo2r-cppcov'),
   [string[]]$Only,
+  [string[]]$OnlyTests,   # organizer test names to build and run (with -KeepRuns the other runs stay in the merge)
   [string]$Qt = 'D:\mo2build\Qt\6.12.0\msvc2022_64',
   [string]$Deps = 'D:\mo2build\mo\build',
   [string]$UibaseBuild = 'D:\mo2build\wt-pyperf-upstream\build\uibase\src',
@@ -208,6 +209,17 @@ if ($suites -contains 'organizer') {
     if ($LASTEXITCODE -ne 0) { throw 'the 32-bit fixtures didn''t build' }
   } finally { Pop-Location }
   $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$orgSrc", "/I$uibaseSrc")
+  # the logic tests compile organizer sources that expect the precompiled header's includes (test_prelude.h
+  # stands in for it), the boost, bsatk and Qt headers, and no WIN32_LEAN_AND_MEAN
+  $logicFlags = @('/permissive-', '/DQT_NO_DEBUG', '/DBOOST_CONFIG_SUPPRESS_OUTDATED_MESSAGE', '/D_CRT_SECURE_NO_WARNINGS', "/FI$dir\test_prelude.h",
+    "/I$dir", "/I$here\uibase", "/I$orgSrc", "/I$uibaseSrc", "/I$uibaseSrc\game_features", "/I$bsatkSrc", "/I$boost", "/I$Deps\spdlog-v1.14.1\include",
+    "/I$Deps\DirectXTex\Include", "/I$Deps\zlib-v1.3.1\include", "/I$Deps\lz4-v1.9.4\lib", "/I$source\upstream\modorganizer_super\lootcli\include",
+    "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$Qt\include\QtWidgets", "/I$Qt\include\QtNetwork")
+  $logicLibs = @("/LIBPATH:$boost\lib64-msvc-14.3\lib", "$Qt\lib\Qt6Core.lib", "$Qt\lib\Qt6Gui.lib", "$Qt\lib\Qt6Widgets.lib", "$Qt\lib\Qt6Network.lib", $uibaseLib,
+    'advapi32.lib', 'user32.lib', 'shell32.lib', 'ole32.lib', 'oleaut32.lib', 'version.lib', 'dbghelp.lib', 'shlwapi.lib', 'gdi32.lib')
+  $bsatkAll = @(Get-ChildItem $bsatkSrc -Filter *.cpp | ForEach-Object FullName)
+  $bsatkLibs = @("$Deps\zlib-v1.3.1\lib\zlibstatic.lib", "$Deps\lz4-v1.9.4\bin\liblz4.lib")
+  Copy-Item "$Deps\lz4-v1.9.4\bin\liblz4.dll" $bin -Force
   $org = @(
     @{ Name = 'collection_names_test'; Src = @('collectionnames.cpp', 'collectionfiles.cpp', 'collectionmanifest.cpp');
        Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @((Join-Path $runs 'work-names')) },
@@ -234,9 +246,25 @@ if ($suites -contains 'organizer') {
     @{ Name = 'installslots_test'; Src = @('installslots.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib);
        Args = @((Join-Path $runs 'work-installslots')) },
     @{ Name = 'modrules_test'; Src = @('modrules.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
-    @{ Name = 'pluginorder_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() }
+    @{ Name = 'pluginorder_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'shared_test'; Logic = $true; Src = @('shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp',
+         'shared/directoryentry.cpp', 'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp',
+         'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs; Args = @('--out', (Join-Path $runs 'shared_test.log')); Desk = $true },
+    @{ Name = 'categories_test'; Logic = $true; Src = @('categories.cpp'); Moc = @('categories.h'); Libs = $logicLibs;
+       Args = @('--out', (Join-Path $runs 'categories_test.log')); Desk = $true },
+    @{ Name = 'moshortcut_test'; Logic = $true; Src = @('moshortcut.cpp'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'moshortcut_test.log')); Desk = $true },
+    @{ Name = 'filerenamer_test'; Logic = $true; Src = @('filerenamer.cpp'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'filerenamer_test.log')); Desk = $true },
+    @{ Name = 'executableslist_test'; Logic = $true; Src = @('executableslist.cpp'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'executableslist_test.log')); Desk = $true },
+    @{ Name = 'multiprocess_test'; Logic = $true; Src = @('multiprocess.cpp', 'envwindows.cpp'); Moc = @('multiprocess.h'); Flags = @('/DMO2R_TEST_SUFFIX=unittest');
+       Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'multiprocess_test.log')); Desk = $true },
+    @{ Name = 'env_test'; Logic = $true; Src = @('env.cpp', 'envfs.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp'); Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'env_test.log')); Desk = $true }
   )
+  if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
+    if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
     $exe = "$bin\$($t.Name).exe"
     $extra = @()
     foreach ($h in $t.Moc) {
@@ -245,9 +273,9 @@ if ($suites -contains 'organizer') {
       if ($LASTEXITCODE -ne 0) { throw "moc failed: $h" }
       $extra += $mocOut
     }
-    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { "$orgSrc\$_" }) + $extra) $orgFlags $t.Libs $exe
+    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { "$orgSrc\$_" } }) + $extra) $(if ($t.Logic) { $logicFlags + @($t.Flags) } else { $orgFlags }) $t.Libs $exe
     Instrument $exe
-    $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = $false }
+    $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = [bool]$t.Desk }
   }
 }
 

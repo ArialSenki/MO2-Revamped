@@ -3,6 +3,12 @@
 # the uibase build; nothing of the organizer is linked whole.
 #   powershell -ExecutionPolicy Bypass -File run.ps1 [-Out <folder>] [-Asan] [-Qt <msvc2022_64 folder>] [-UibaseBuild <folder with uibase.lib>]
 # Exit code: 0 when every test passed.
+#
+# The logic tests that compile many organizer sources and open Qt widgets (shared_test,
+# categories_test, moshortcut_test, filerenamer_test, executableslist_test,
+# multiprocess_test, env_test, settingsutilities_test, small_test) are built, run on the
+# private desktop and measured by ../coverage.ps1; to run just some of them:
+#   powershell -ExecutionPolicy Bypass -File ..\coverage.ps1 -Only organizer -OnlyTests shared_test,env_test -Out <folder>
 param(
   [string]$Out = (Join-Path $env:TEMP 'mo2r-cpp-organizer'),
   [string]$Qt = 'D:\mo2build\Qt\6.12.0\msvc2022_64',
