@@ -260,7 +260,11 @@ if ($suites -contains 'organizer') {
        Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'multiprocess_test.log')); Desk = $true },
     @{ Name = 'env_test'; Logic = $true; Src = @('env.cpp', 'envfs.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
          'shared/windows_error.cpp', 'shared/appconfig.cpp'); Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
-       Args = @('--out', (Join-Path $runs 'env_test.log')); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'env_test.log')); Desk = $true },
+    @{ Name = 'settingsutilities_test'; Logic = $true; Src = @('settingsutilities.cpp'); Libs = $logicLibs;
+       Args = @('--out', (Join-Path $runs 'settingsutilities_test.log')); Desk = $true },
+    @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
+       Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
