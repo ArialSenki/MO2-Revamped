@@ -8,7 +8,7 @@
 # categories_test, moshortcut_test, filerenamer_test, executableslist_test,
 # multiprocess_test, env_test, settingsutilities_test, small_test, installdecisions_test,
 # downloadlogic_test, downloadmanager_test, installationmanager_test, pluginlist_test,
-# modlist_test, settings_test, profile_test, collectionsession_test and wabbajackinstance_test; settings_test runs settings.cpp on ini files
+# modlist_test, settings_test, profile_test, collectionsession_test, nexus_test and wabbajackinstance_test; settings_test runs settings.cpp on ini files
 # in a temp folder (the global settings' folder, the credentials' names and the shell call
 # that registers nxm links are replaced; widgets on the private desktop) and profile_test
 # runs profile.cpp against ModInfo objects made there, the real Settings, a fake game
@@ -22,6 +22,11 @@
 # wabbajacklist_test and wabbajackinstaller_test read and install .wabbajack files made by wabbajack_testkit.h
 # with the real archive library (and, for the installer, libbsarch and DirectXTex; libbsarch.dll is copied next
 # to the exe), no desktop; MO2R_WI_ONLY=testZip,testInline runs some scenarios of the installer's;
+# nexus_test runs nexusinterface.cpp, nxmaccessmanager.cpp and nexusoauth.cpp against a server on 127.0.0.1
+# that stands in for Nexus' API and OAuth endpoints (NexusOAuthCore::setTestServer, nexustest_net.h), a function
+# that plays the browser and a WebSocket server for the SSO sign-in; its credentials use a prefix of their own, it
+# needs the uic output of two forms, Qt WebSockets and a version resource (nexus_test.rc), takes about 90 s and runs
+# on the private desktop (MO2R_NEXUS_ONLY=rateLimits,usedUp runs some of its scenarios);
 # wabbajackdownloads_test runs wabbajackdownloads.cpp (the queue that downloads a list's archives) against a fake
 # host (wabbajackdownloadhost.h: Nexus' API, the network, the browser, the waits shortened), a server on
 # 127.0.0.1 and ManualReply replies it drives; it makes sparse files of a few GB (no disk space) and a folder

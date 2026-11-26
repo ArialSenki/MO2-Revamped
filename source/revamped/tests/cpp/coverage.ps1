@@ -331,6 +331,15 @@ if ($suites -contains 'organizer') {
     @{ Name = 'wabbajackinstance_test'; Logic = $true;
        Src = @('wabbajackinstance.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'collectionfiles.cpp');
        Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'wabbajackinstance_test.log')); Desk = $true },
+    @{ Name = 'nexus_test'; Logic = $true; Moc = @('nexusinterface.h', 'nxmaccessmanager.h', 'nexusoauth.h', 'settings.h', 'persistentcookiejar.h',
+         'selectiondialog.h', "$dir\nexustest_receiver.h");
+       Uic = @('validationprogressdialog', 'selectiondialog'); Res = 'nexus_test.rc'; Flags = @("/I$Qt\include\QtWebSockets");
+       Src = @('nexusinterface.cpp', 'nxmaccessmanager.cpp', 'nexusoauth.cpp', 'nexusoauthcore.cpp', 'bbcode.cpp', 'selectiondialog.cpp',
+         'persistentcookiejar.cpp', 'apiuseraccount.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6WebSockets.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'nexus_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )
@@ -341,11 +350,31 @@ if ($suites -contains 'organizer') {
     $extra = @()
     foreach ($h in $t.Moc) {
       $mocOut = Join-Path $runs ('moc_' + [IO.Path]::GetFileNameWithoutExtension($h) + '.cpp')
-      & "$Qt\bin\moc.exe" "$orgSrc\$h" -o $mocOut "-I$orgSrc" "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
+      $mocIn = if ([IO.Path]::IsPathRooted($h)) { $h } else { "$orgSrc\$h" }   # a header of the tests' own comes with its path
+      & "$Qt\bin\moc.exe" $mocIn -o $mocOut "-I$orgSrc" "-I$dir" "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
       if ($LASTEXITCODE -ne 0) { throw "moc failed: $h" }
       $extra += $mocOut
     }
-    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { "$orgSrc\$_" } }) + $extra) $(if ($t.Logic) { $logicFlags + @($t.Flags) } else { $orgFlags }) $t.Libs $exe
+    # forms the sources include as ui_<name>.h
+    $uiFlags = @()
+    if ($t.Uic) {
+      $uiDir = Join-Path $runs 'ui'
+      New-Item -ItemType Directory -Force $uiDir | Out-Null
+      foreach ($u in $t.Uic) {
+        & "$Qt\bin\uic.exe" "$orgSrc\$u.ui" -o "$uiDir\ui_$u.h"
+        if ($LASTEXITCODE -ne 0) { throw "uic failed: $u" }
+      }
+      $uiFlags = @("/I$uiDir")
+    }
+    # a version resource for a test exe whose program reads its own version
+    $resLibs = @()
+    if ($t.Res) {
+      $resOut = Join-Path $runs ([IO.Path]::GetFileNameWithoutExtension($t.Res) + '.res')
+      & rc.exe /nologo "/fo$resOut" "$dir\$($t.Res)" | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "rc failed: $($t.Res)" }
+      $resLibs = @($resOut)
+    }
+    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { "$orgSrc\$_" } }) + $extra) $(if ($t.Logic) { $logicFlags + @($t.Flags) + $uiFlags } else { $orgFlags }) (@($t.Libs) + $resLibs) $exe
     Instrument $exe
     $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = [bool]$t.Desk }
   }
