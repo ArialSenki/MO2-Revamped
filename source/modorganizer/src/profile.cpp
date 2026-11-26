@@ -1271,6 +1271,20 @@ QString Profile::getIniFileName() const
     return m_Directory.absoluteFilePath(QFileInfo(iniFiles[0]).fileName());
 }
 
+// whether two files are the same one; QFileInfo's == calls any two files that don't exist the
+// same one (neither has a canonical path), so a game's INI that isn't in Documents yet made
+// every other missing INI count as the game's
+static bool sameFile(const QFileInfo& a, const QFileInfo& b)
+{
+  const QString canonicalA = a.canonicalFilePath();
+  const QString canonicalB = b.canonicalFilePath();
+  if (!canonicalA.isEmpty() && !canonicalB.isEmpty()) {
+    return canonicalA.compare(canonicalB, Qt::CaseInsensitive) == 0;
+  }
+  return QDir::cleanPath(a.absoluteFilePath())
+             .compare(QDir::cleanPath(b.absoluteFilePath()), Qt::CaseInsensitive) == 0;
+}
+
 QString Profile::absoluteIniFilePath(QString iniFile) const
 {
   // This is the file to which the given iniFile would be mapped, as
@@ -1280,7 +1294,7 @@ QString Profile::absoluteIniFilePath(QString iniFile) const
   bool isGameIni = false;
   for (auto gameIni : m_GamePlugin->iniFiles()) {
     // We compare the target file, not the actual ones:
-    if (QFileInfo(m_GamePlugin->documentsDirectory(), gameIni) == targetIniFile) {
+    if (sameFile(QFileInfo(m_GamePlugin->documentsDirectory(), gameIni), targetIniFile)) {
       isGameIni = true;
       break;
     }
