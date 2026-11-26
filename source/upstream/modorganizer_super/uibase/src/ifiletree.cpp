@@ -52,7 +52,11 @@ bool FileTreeEntry::detach()
   if (p == nullptr) {
     return false;
   }
-  return p->erase(shared_from_this()) != p->end();
+  // erase() gives end() both when it failed and when the entry was the last one,
+  // so look at the parent, which it only clears when the entry is out:
+  auto self = shared_from_this();
+  p->erase(self);
+  return self->parent() == nullptr;
 }
 
 bool FileTreeEntry::moveTo(std::shared_ptr<IFileTree> tree)
@@ -183,6 +187,12 @@ std::shared_ptr<FileTreeEntry> IFileTree::addFile(QString path, bool replaceIfEx
 {
   QStringList parts = splitPath(path);
 
+  // Nothing to create, or a name that cannot be a file ("." and ".." are
+  // directions, not names):
+  if (parts.isEmpty() || parts.last() == "." || parts.last() == "..") {
+    return nullptr;
+  }
+
   // Check if the file already exists:
   auto existingEntry = fetchEntry(parts, IFileTree::FILE_OR_DIRECTORY);
   if (!replaceIfExists && existingEntry != nullptr) {
@@ -216,9 +226,10 @@ std::shared_ptr<FileTreeEntry> IFileTree::addFile(QString path, bool replaceIfEx
     return nullptr;
   }
 
-  // Remove the existing files if there was one:
-  if (existingEntry) {
-    existingEntry->detach();
+  // Remove the existing files if there was one (if it cannot be removed, the
+  // replacement does not happen, or both would be in the tree):
+  if (existingEntry && !existingEntry->detach()) {
+    return nullptr;
   }
 
   // Insert in the tree:
@@ -253,6 +264,15 @@ IFileTree::iterator IFileTree::insert(std::shared_ptr<FileTreeEntry> entry,
         return end();
       }
       tmp = tmp->parent();
+    }
+  }
+
+  // The tree the entry comes from must let go of it, before anything changes:
+  {
+    auto oldParent = entry->parent();
+    if (oldParent != nullptr && oldParent.get() != this &&
+        !oldParent->beforeRemove(oldParent.get(), entry.get())) {
+      return end();
     }
   }
 
@@ -294,12 +314,18 @@ IFileTree::iterator IFileTree::insert(std::shared_ptr<FileTreeEntry> entry,
     } else {
       // If we end up here, we know that the policy is MERGE and that both
       // are directory that can be merged:
-      mergeTree((*existingIt)->astree(), entry->astree(), nullptr);
+      if (mergeTree((*existingIt)->astree(), entry->astree(), nullptr) ==
+          MERGE_FAILED) {
+        return end();
+      }
       insertionIt = existingIt;
     }
   } else if (beforeInsert(this, entry.get())) {
     insertionIt = entries().insert(
         std::lower_bound(begin(), end(), entry, FileEntryComparator{}), entry);
+  } else {
+    // Refused: the entry stays where it was.
+    return end();
   }
 
   // Remove the tree from its parent (parent() can be null if we are inserting
@@ -348,6 +374,10 @@ bool IFileTree::move(std::shared_ptr<FileTreeEntry> entry, QString path,
   // name:
   QString entryName = entry->m_Name;
   if (!insertFolder) {
+    // the new name cannot be a direction
+    if (parts.isEmpty() || parts.last() == "." || parts.last() == "..") {
+      return false;
+    }
     entry->m_Name = parts.takeLast();
   }
 
@@ -359,8 +389,9 @@ bool IFileTree::move(std::shared_ptr<FileTreeEntry> entry, QString path,
     // Create the tree:
     std::shared_ptr<FileTreeEntry> treeEntry = createTree(parts.begin(), parts.end());
 
-    // Early fail if the tree was not created:
+    // Early fail if the tree was not created (the name goes back):
     if (treeEntry == nullptr) {
+      entry->m_Name = entryName;
       return false;
     }
 
@@ -570,7 +601,11 @@ std::size_t IFileTree::mergeTree(std::shared_ptr<IFileTree> destination,
 
       // Both directory, we merge:
       if ((*dstIt)->isDir() && srcEntry->isDir()) {
-        noverwrites += mergeTree((*dstIt)->astree(), srcEntry->astree(), overwrites);
+        const auto nested = mergeTree((*dstIt)->astree(), srcEntry->astree(), overwrites);
+        if (nested == MERGE_FAILED) {
+          return MERGE_FAILED;
+        }
+        noverwrites += nested;
 
         // Detach the entry:
         srcEntry->m_Parent.reset();
@@ -616,7 +651,7 @@ std::size_t IFileTree::mergeTree(std::shared_ptr<IFileTree> destination,
         // We need to store the index because the insert() will mess up the
         // iterators:
         deleteIndex = static_cast<int>(conflictIt - std::begin(dstEntries));
-        if (dstIt < conflictIt) {
+        if (dstIt <= conflictIt) {
           deleteIndex += 1;
         }
 
@@ -775,8 +810,8 @@ std::shared_ptr<IFileTree> IFileTree::createTree(QStringList::const_iterator beg
       continue;
     } else if (*it == "..") {
       // parent() returns nullptr if it does not exist, so no
-      // check required:
-      tree = parent();
+      // check required (the parent of the tree we are in, not of this one):
+      tree = tree->parent();
     } else {
 
       // Check if the entry exists (looking for both files and directories

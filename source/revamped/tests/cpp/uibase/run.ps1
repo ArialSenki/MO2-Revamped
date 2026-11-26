@@ -36,6 +36,7 @@ $tests = [ordered]@{
   'fileversion' = ''
   'log'         = ''
   'misc'        = ''
+  'ifiletree'   = ''
   'lines'       = '/fsanitize=address'
 }
 if ($Only) { $names = @($Only | ForEach-Object { $_ -split ',' }) } else { $names = @($tests.Keys) }

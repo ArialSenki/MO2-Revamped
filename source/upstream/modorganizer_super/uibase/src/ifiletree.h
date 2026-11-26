@@ -433,9 +433,9 @@ public:  // Iterators:
 
     convert_iterator operator++(int)
     {
-      value_type value = *(*this);
-      (*this)++;
-      return *this;
+      convert_iterator previous = *this;
+      ++v;
+      return previous;
     }
 
   public:
@@ -598,7 +598,7 @@ public:  // Access methods:
    */
   QString pathTo(std::shared_ptr<const FileTreeEntry> entry, QString sep = "\\") const
   {
-    return entry->pathFrom(astree());
+    return entry->pathFrom(astree(), sep);
   }
 
 public:  // Walk operations
