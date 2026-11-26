@@ -768,6 +768,11 @@ void Installer::processArchive(const QString& path, std::vector<Item> items, int
         break;
       }
       const std::wstring inner = QString(n.name).replace(u'/', u'\\').toStdWString();
+      // libbsarch crashes (an access violation) extracting a file the archive
+      // doesn't hold: the list names one a game update moved or removed, say
+      if (bsa_find_file_record(archive, inner.c_str()) == nullptr) {
+        continue;
+      }
       const std::wstring first = QDir::toNativeSeparators(n.outputs.front()).toStdWString();
       makeFolderFor(n.outputs.front());
       const bsa_result_message_t r = bsa_extract_file(archive, inner.c_str(), first.c_str());
