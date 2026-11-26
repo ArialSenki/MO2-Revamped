@@ -194,6 +194,225 @@ void testRefusals()
     CHECK(false);
   }
 }
+// ---- a 32-bit process, and a process whose image headers are damaged ------------------
+
+bool startSuspendedExe(PROCESS_INFORMATION& pi, const QString& exe, DWORD flags = CREATE_SUSPENDED)
+{
+  std::wstring line = (QStringLiteral("\"") + QDir::toNativeSeparators(exe) + QStringLiteral("\"")).toStdWString();
+  const std::wstring dir = QDir::toNativeSeparators(QFileInfo(exe).absolutePath()).toStdWString();
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  pi    = {};
+  return ::CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, flags | CREATE_NO_WINDOW,
+                          nullptr, dir.c_str(), &si, &pi);
+}
+
+Run runPatchedExe(const QString& exe, const std::vector<Redirect>& redirects,
+                  const std::vector<Preload>& preloads)
+{
+  Run out;
+  PROCESS_INFORMATION pi{};
+  if (!startSuspendedExe(pi, exe)) {
+    out.error = "CreateProcess failed";
+    return out;
+  }
+  out.patched = patchSuspendedProcess(pi.hProcess, redirects, preloads, &out.error);
+  ::ResumeThread(pi.hThread);
+  if (::WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0) {
+    ::TerminateProcess(pi.hProcess, 99);
+    ::WaitForSingleObject(pi.hProcess, 5000);
+  }
+  ::GetExitCodeProcess(pi.hProcess, &out.exitCode);
+  ::CloseHandle(pi.hProcess);
+  ::CloseHandle(pi.hThread);
+  return out;
+}
+
+void testThirtyTwoBit()
+{
+  const QString game = g_fixtures + "/x86/game.exe";
+  const QString alt  = g_fixtures + "/x86/alt/d3d11.dll";
+  if (!QFileInfo::exists(game) || !QFileInfo::exists(alt)) {
+    std::printf("no 32-bit fixtures, the 32-bit process is not tested\n");
+    return;
+  }
+  PROCESS_INFORMATION pi{};
+  CHECK(startSuspendedExe(pi, game, 0));
+  ::WaitForSingleObject(pi.hProcess, 20000);
+  DWORD plain = 0;
+  ::GetExitCodeProcess(pi.hProcess, &plain);
+  ::CloseHandle(pi.hProcess);
+  ::CloseHandle(pi.hThread);
+  CHECK(plain == 1);  // control: the exe finds the DLL next to it
+
+  Run r = runPatchedExe(game, {{"d3d11.dll", alt}}, {});
+  CHECK(r.patched && r.exitCode == 42);
+  if (!r.patched) {
+    std::printf("   %s\n", qUtf8Printable(r.error));
+  }
+  Preload byName;
+  byName.path       = alt;
+  byName.exportName = "ProxyExport";
+  Run p1            = runPatchedExe(game, {}, {byName});
+  CHECK(p1.patched && p1.exitCode == 42);
+  Preload byOrdinal;
+  byOrdinal.path          = alt;
+  byOrdinal.exportOrdinal = 1;
+  Run p2                  = runPatchedExe(game, {}, {byOrdinal});
+  CHECK(p2.patched && p2.exitCode == 42);
+}
+
+struct BasicInfo
+{
+  void* reserved1;
+  void* peb;
+  void* reserved2[2];
+  ULONG_PTR pid;
+  void* reserved3;
+};
+using NtQuery = LONG(NTAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+
+struct Child
+{
+  PROCESS_INFORMATION pi{};
+  quint64 peb  = 0;
+  quint64 base = 0;
+
+  bool start()
+  {
+    if (!startSuspendedExe(pi, g_fixtures + "/game.exe")) {
+      return false;
+    }
+    const auto query = reinterpret_cast<NtQuery>(
+        ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess"));
+    BasicInfo info{};
+    if (query == nullptr || query(pi.hProcess, 0, &info, sizeof(info), nullptr) != 0) {
+      return false;
+    }
+    peb = reinterpret_cast<quint64>(info.peb);
+    return ::ReadProcessMemory(pi.hProcess, reinterpret_cast<LPCVOID>(peb + 0x10), &base,
+                               sizeof(base), nullptr) != 0;
+  }
+  quint32 peek32(quint64 at)
+  {
+    quint32 v = 0;
+    ::ReadProcessMemory(pi.hProcess, reinterpret_cast<LPCVOID>(at), &v, sizeof(v), nullptr);
+    return v;
+  }
+  template <class T>
+  bool poke(quint64 at, T value)
+  {
+    DWORD old = 0;
+    ::VirtualProtectEx(pi.hProcess, reinterpret_cast<LPVOID>(at), sizeof(T), PAGE_READWRITE, &old);
+    return ::WriteProcessMemory(pi.hProcess, reinterpret_cast<LPVOID>(at), &value, sizeof(T),
+                                nullptr) != 0;
+  }
+  bool pokeBytes(quint64 at, const QByteArray& bytes)
+  {
+    return ::WriteProcessMemory(pi.hProcess, reinterpret_cast<LPVOID>(at), bytes.constData(),
+                                size_t(bytes.size()), nullptr) != 0;
+  }
+  // memory in the child within reach of its image's RVAs
+  quint64 allocNear(size_t size, DWORD type)
+  {
+    for (quint64 hint = base + 0x10000000; hint < base + 0x70000000; hint += 0x1000000) {
+      if (void* p = ::VirtualAllocEx(pi.hProcess, reinterpret_cast<LPVOID>(hint), size, type,
+                                     PAGE_READWRITE)) {
+        return reinterpret_cast<quint64>(p);
+      }
+    }
+    return 0;
+  }
+  quint64 optional() { return base + peek32(base + 0x3C) + 24; }
+  void end()
+  {
+    ::TerminateProcess(pi.hProcess, 1);
+    ::CloseHandle(pi.hProcess);
+    ::CloseHandle(pi.hThread);
+  }
+};
+
+void testDamagedImages()
+{
+  const QString alt = g_fixtures + "/alt/d3d11.dll";
+  const std::vector<Redirect> one = {{"d3d11.dll", alt}};
+  struct Case
+  {
+    const char* what;
+    const char* expected;
+    std::function<void(Child&)> damage;
+  };
+  const Case cases[] = {
+      {"no PE signature in the image", "no PE headers", [](Child& c) { c.poke<quint16>(c.base, 0); }},
+      {"the optional header of the other bitness", "doesn't match the process",
+       [](Child& c) { c.poke<quint16>(c.optional(), 0x10b); }},
+      {"an optional header that is neither", "doesn't match the process",
+       [](Child& c) { c.poke<quint16>(c.optional(), 0x1234); }},
+      {"no data directories but the exports", "no import directory",
+       [](Child& c) { c.poke<quint32>(c.optional() + 108, 1); }},
+      {"no import table", "imports nothing", [](Child& c) { c.poke<quint32>(c.optional() + 112 + 8, 0); }},
+      {"an import table outside the image", "import descriptors",
+       [](Child& c) { c.poke<quint32>(c.optional() + 112 + 8, 0x7FFFFFF0u); }},
+      {"an import whose name is outside the image", "import name",
+       [](Child& c) {
+         const quint32 rva = c.peek32(c.optional() + 112 + 8);
+         c.poke<quint32>(c.base + rva + 12, 0x7FFFFF00u);
+       }},
+      {"an import name that never ends", "import name",
+       [](Child& c) {
+         const quint64 at = c.allocNear(0x1000, MEM_RESERVE | MEM_COMMIT);
+         c.pokeBytes(at, QByteArray(0x1000, 'A'));
+         const quint32 rva = c.peek32(c.optional() + 112 + 8);
+         c.poke<quint32>(c.base + rva + 12, quint32(at - c.base));
+       }},
+      {"an import name that runs into memory that isn't there", "import name",
+       [](Child& c) {
+         const quint64 at = c.allocNear(0x2000, MEM_RESERVE);
+         ::VirtualAllocEx(c.pi.hProcess, reinterpret_cast<LPVOID>(at), 0x1000, MEM_COMMIT, PAGE_READWRITE);
+         c.pokeBytes(at + 0x1000 - 100, QByteArray(100, 'A'));
+         const quint32 rva = c.peek32(c.optional() + 112 + 8);
+         c.poke<quint32>(c.base + rva + 12, quint32(at + 0x1000 - 100 - c.base));
+       }},
+      {"an image size that leaves no room after it", "no memory within reach",
+       [](Child& c) { c.poke<quint32>(c.optional() + 56, 0x7FFFFFFFu); }},
+      {"an image base that isn't mapped", "can't read the image headers",
+       [](Child& c) { c.poke<quint64>(c.peb + 0x10, 0x1000); }},
+      {"no image base at all", "no image base", [](Child& c) { c.poke<quint64>(c.peb + 0x10, 0); }},
+  };
+  for (const Case& test : cases) {
+    Child c;
+    if (!c.start()) {
+      std::printf("can't start the child for: %s\n", test.what);
+      CHECK(false);
+      continue;
+    }
+    test.damage(c);
+    QString err;
+    const bool ok = patchSuspendedProcess(c.pi.hProcess, one, {}, &err);
+    check(!ok && err.contains(test.expected), test.what, __LINE__, err);
+    c.end();
+  }
+}
+
+void testShortPath()
+{
+  // a folder with a name that isn't ASCII, where the volume makes 8.3 names: its short name
+  const QString dir = QDir::tempPath() + QString::fromUtf8("/\xC3\xBC-importable-folder-name");
+  QDir().mkpath(dir);
+  QFile f(dir + "/a.dll");
+  if (f.open(QIODevice::WriteOnly)) {
+    f.write("x");
+    f.close();
+  }
+  const QString p = importablePath(dir + "/a.dll");
+  bool ascii      = true;
+  for (QChar c : p) {
+    ascii = ascii && c.unicode() < 128;
+  }
+  CHECK(ascii);
+  QDir(dir).removeRecursively();
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -210,6 +429,9 @@ int main(int argc, char** argv)
   testImportablePath();
   testPatches();
   testRefusals();
+  testShortPath();
+  testThirtyTwoBit();
+  testDamagedImages();
   std::printf("importpatch_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

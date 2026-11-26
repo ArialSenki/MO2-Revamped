@@ -66,6 +66,9 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'fake_game2 didn''t build' }
   & cl.exe /nologo /LD /MD "$here\fixtures\fake_noexport.cpp" /Fe:noexport.dll | Out-Host
   if ($LASTEXITCODE -ne 0) { throw 'fake_noexport didn''t build' }
+  # the 32-bit stand-ins of importpatch_test (the x86 toolchain, in a shell of its own)
+  & cmd.exe /c "`"$here\fixtures\build_x86.cmd`" `"$here\fixtures`" `"$fixtures`"" | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw 'the 32-bit fixtures didn''t build' }
 } finally { Pop-Location }
 
 Build-Test 'collection_names_test' @("$src\collectionnames.cpp", "$src\collectionfiles.cpp", "$src\collectionmanifest.cpp") @($qtCore, $uibase)

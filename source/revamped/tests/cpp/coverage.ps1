@@ -203,6 +203,9 @@ if ($suites -contains 'organizer') {
     if ($LASTEXITCODE -ne 0) { throw 'fake_game2 didn''t build' }
     & cl.exe /nologo /LD /MD "$dir\fixtures\fake_noexport.cpp" /Fe:noexport.dll | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_noexport didn''t build' }
+    # the 32-bit stand-ins of importpatch_test (the x86 toolchain, in a shell of its own)
+    & cmd.exe /c "`"$dir\fixtures\build_x86.cmd`" `"$dir\fixtures`" `"$fixtures`"" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'the 32-bit fixtures didn''t build' }
   } finally { Pop-Location }
   $orgFlags = @('/permissive-', '/DWIN32_LEAN_AND_MEAN', "/I$Qt\include", "/I$Qt\include\QtCore", "/I$Qt\include\QtGui", "/I$orgSrc", "/I$uibaseSrc")
   $org = @(
