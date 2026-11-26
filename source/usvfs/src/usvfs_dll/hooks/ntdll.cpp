@@ -147,29 +147,6 @@ UnicodeString CreateUnicodeString(const OBJECT_ATTRIBUTES* objectAttributes)
   return result;
 }
 
-std::ostream& operator<<(std::ostream& os, const _UNICODE_STRING& str)
-{
-  try {
-    // TODO this does not correctly support surrogate pairs
-    // since the size used here is the number of 16-bit characters in the buffer
-    // whereas
-    // toNarrow expects the actual number of characters.
-    // It will always underestimate though, so worst case scenario we truncate
-    // the string
-    os << ush::string_cast<std::string>(str.Buffer, ush::CodePage::UTF8,
-                                        str.Length / sizeof(WCHAR));
-  } catch (const std::exception& e) {
-    os << e.what();
-  }
-
-  return os;
-}
-
-std::ostream& operator<<(std::ostream& os, POBJECT_ATTRIBUTES attr)
-{
-  return operator<<(os, *attr->ObjectName);
-}
-
 RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
                              const usvfs::HookCallContext& callContext,
                              const UnicodeString& inPath)
@@ -224,59 +201,6 @@ RedirectionInfo applyReroute(const usvfs::CreateRerouter& rerouter)
   }
 
   return result;
-}
-
-struct FindCreateTarget
-{
-  usvfs::RedirectionTree::NodePtrT target;
-  void operator()(usvfs::RedirectionTree::NodePtrT node)
-  {
-    if (node->hasFlag(usvfs::shared::FLAG_CREATETARGET)) {
-      target = node;
-    }
-  }
-};
-
-std::pair<UnicodeString, UnicodeString>
-findCreateTarget(const usvfs::HookContext::ConstPtr& context,
-                 const UnicodeString& inPath)
-{
-  std::pair<UnicodeString, UnicodeString> result;
-  result.first  = inPath;
-  result.second = UnicodeString();
-
-  std::string lookupPath = ush::string_cast<std::string>(
-      static_cast<LPCWSTR>(result.first) + 4, ush::CodePage::UTF8);
-  FindCreateTarget visitor;
-  usvfs::RedirectionTree::VisitorFunction visitorWrapper =
-      [&](const usvfs::RedirectionTree::NodePtrT& node) {
-        visitor(node);
-      };
-  context->redirectionTable()->visitPath(lookupPath, visitorWrapper);
-  if (visitor.target.get() != nullptr) {
-    bfs::path relativePath =
-        ush::make_relative(visitor.target->path(), bfs::path(lookupPath));
-
-    bfs::path target(visitor.target->data().linkTarget.c_str());
-    target /= relativePath;
-
-    result.second = UnicodeString(target.wstring().c_str());
-    winapi::ex::wide::createPath(target.parent_path());
-  }
-  return result;
-}
-
-RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
-                             const usvfs::HookCallContext& callContext,
-                             POBJECT_ATTRIBUTES inAttributes)
-{
-  return applyReroute(context, callContext, CreateUnicodeString(inAttributes));
-}
-
-int NextDividableBy(int number, int divider)
-{
-  return static_cast<int>(
-      ceilf(static_cast<float>(number) / static_cast<float>(divider)) * divider);
 }
 
 // Something is trying to create a variety of files starting with "\Device\",

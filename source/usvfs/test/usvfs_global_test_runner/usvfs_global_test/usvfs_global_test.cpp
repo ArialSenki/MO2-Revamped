@@ -690,6 +690,183 @@ TEST(ApiSurfaceTest, OpenDispositions)
   EXPECT_TRUE(open(L"\\\\.\\NUL", GENERIC_READ, OPEN_EXISTING));
 }
 
+// NtCreateFile with every disposition and kind of access, and an invalid one
+TEST(ApiSurfaceTest, NativeCreate)
+{
+  using namespace native;
+  const auto data = parameters.data();
+
+  typedef LONG(NTAPI * CreateFile_t)(PHANDLE, ACCESS_MASK, OBJATTR*, IOSB*, PLARGE_INTEGER,
+                                     ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+  auto createFile = fn<CreateFile_t>("NtCreateFile");
+  ASSERT_NE(nullptr, createFile);
+
+  const ACCESS_MASK accesses[] = {0x120089 /*FILE_GENERIC_READ*/,
+                                  0x120116 /*FILE_GENERIC_WRITE*/,
+                                  0x1200A0 /*FILE_GENERIC_EXECUTE*/, 0x1F01FF /*ALL*/,
+                                  0x120196};
+  int index = 0;
+  for (ULONG disposition : {0u, 1u, 2u, 3u, 4u, 5u, 9u}) {
+    for (ACCESS_MASK access : accesses) {
+      for (const char* base : {"nt_new_", "mod"}) {
+        const std::string leaf = std::string(base) +
+                                 (base[0] == 'm' ? ".txt"
+                                                 : std::to_string(index) + ".txt");
+        Name name(data / leaf);
+        HANDLE h = nullptr;
+        IOSB io{};
+        const LONG status = createFile(&h, access | SYNCHRONIZE, &name.attr, &io, nullptr,
+                                       FILE_ATTRIBUTE_NORMAL,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE, disposition,
+                                       0x20 /*SYNCHRONOUS_IO_NONALERT*/, nullptr, 0);
+        if (status == 0 && h)
+          CloseHandle(h);
+        ++index;
+      }
+    }
+  }
+
+  // a folder, and a handle-relative name with nothing in it
+  Name docs(data / "docs");
+  HANDLE dir = nullptr;
+  IOSB io{};
+  ASSERT_EQ(0, createFile(&dir, FILE_LIST_DIRECTORY | SYNCHRONIZE, &docs.attr, &io, nullptr,
+                          FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE, 1,
+                          0x1 | 0x20 | 0x4000, nullptr, 0));
+  Name empty(L"", dir);
+  empty.str.Length = empty.str.MaximumLength = 0;
+  HANDLE self = nullptr;
+  createFile(&self, GENERIC_READ | SYNCHRONIZE, &empty.attr, &io, nullptr,
+             FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, 1, 0x20, nullptr, 0);
+  if (self)
+    CloseHandle(self);
+  // a device
+  Name device(L"\\Device\\Null");
+  device.text       = L"\\Device\\Null";
+  device.str.Buffer = device.text.data();
+  device.str.Length = device.str.MaximumLength = static_cast<USHORT>(2 * device.text.size());
+  HANDLE nul = nullptr;
+  if (createFile(&nul, GENERIC_READ | SYNCHRONIZE, &device.attr, &io, nullptr,
+                 FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE, 1, 0x20,
+                 nullptr, 0) == 0)
+    CloseHandle(nul);
+  CloseHandle(dir);
+}
+
+// files with names that are not ASCII, listed through the Win32 and the native calls,
+// with patterns, small buffers and every information class; and a module that is
+// asked for its name
+TEST(ModuleAndListingTest, Listing)
+{
+  using namespace native;
+  const auto data = parameters.data();
+
+  WIN32_FIND_DATAW fd;
+  auto count = [&](const std::wstring& pattern) {
+    int n    = 0;
+    HANDLE h = FindFirstFileW((data / pattern).c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+      return 0;
+    do {
+      ++n;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return n;
+  };
+  const std::wstring umlaut = std::wstring(L"\x00fc") + L"n" + L"\x00ef" + L".txt";
+  EXPECT_GE(count(L"*"), 4);
+  EXPECT_EQ(1, count(umlaut));
+  EXPECT_EQ(1, count(std::wstring(L"\x00fc") + L"*"));
+  EXPECT_EQ(1, count(std::wstring(L"\x00dc") + L"*"));  // upper case of the same
+  EXPECT_EQ(1, count(L"?lain.txt"));
+  EXPECT_EQ(1, count(L"PLAIN.*"));
+  count(L"plain.t<t");  // DOS wildcards
+  count(L"plain\">xt");
+  EXPECT_EQ(0, count(L"nomatch*"));
+
+  // a wildcard in the folder part makes Windows refuse; usvfs goes by the folder
+  count(L"d*\\*");
+  count(L"d*\\doc.txt");
+
+  auto queryDir = fn<QueryDir_t>("NtQueryDirectoryFile");
+  auto queryDirEx = fn<QueryDirEx_t>("NtQueryDirectoryFileEx");
+  ASSERT_NE(nullptr, queryDir);
+
+  HANDLE h = CreateFileW(data.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+
+  auto listing = [&](ULONG cls, ULONG bufSize, bool single, bool ex,
+                     const wchar_t* filter) {
+    std::vector<char> buffer(bufSize);
+    std::wstring filterText = filter ? filter : L"";
+    USTR us{static_cast<USHORT>(filterText.size() * 2),
+            static_cast<USHORT>(filterText.size() * 2), filterText.data()};
+    int total    = 0;
+    bool restart = true;
+    for (int guard = 0; guard < 200; ++guard) {
+      IOSB io{};
+      LONG status;
+      if (ex && queryDirEx) {
+        status = queryDirEx(h, nullptr, nullptr, nullptr, &io, buffer.data(), bufSize, cls,
+                            (restart ? 1u : 0u) | (single ? 2u : 0u), filter ? &us : nullptr);
+      } else {
+        status = queryDir(h, nullptr, nullptr, nullptr, &io, buffer.data(), bufSize, cls,
+                          single, filter ? &us : nullptr, restart);
+      }
+      restart = false;
+      if (status != 0)
+        break;
+      ULONG offset = 0;
+      for (;;) {
+        ++total;
+        ULONG next = *reinterpret_cast<ULONG*>(buffer.data() + offset);
+        if (!next)
+          break;
+        offset += next;
+      }
+    }
+    return total;
+  };
+
+  for (ULONG cls : {1u, 2u, 3u, 12u, 37u, 38u, 60u, 63u}) {
+    for (ULONG size : {4096u, 200u, 96u, 40u}) {
+      for (bool single : {false, true}) {
+        for (bool ex : {false, true}) {
+          listing(cls, size, single, ex, nullptr);
+        }
+      }
+    }
+    listing(cls, 4096, false, false, L"plain.txt");
+    listing(cls, 4096, false, false, L"*.txt");
+    listing(cls, 4096, true, true, L"p*");
+  }
+  EXPECT_GE(listing(1, 4096, false, false, nullptr), 1);
+  CloseHandle(h);
+}
+
+TEST(ModuleAndListingTest, ModuleNames)
+{
+  const auto data = parameters.data();
+  HMODULE module  = LoadLibraryW((data / "vdll.dll").c_str());
+  ASSERT_NE(nullptr, module);
+
+  wchar_t wide[MAX_PATH]{};
+  char ansi[MAX_PATH]{};
+  EXPECT_GT(GetModuleFileNameW(module, wide, MAX_PATH), 0u);
+  EXPECT_GT(GetModuleFileNameA(module, ansi, MAX_PATH), 0u);
+  // the name that fits is cut, with the error for it
+  const DWORD virtualSize = static_cast<DWORD>((data / "vdll.dll").native().size());
+  wchar_t cutWide[MAX_PATH]{};
+  char cutAnsi[MAX_PATH]{};
+  GetModuleFileNameW(module, cutWide, virtualSize - 3);
+  GetModuleFileNameA(module, cutAnsi, virtualSize - 3);
+  GetModuleFileNameW(module, cutWide, 5);
+  GetModuleFileNameA(module, cutAnsi, 5);
+  FreeLibrary(module);
+}
+
 // the files come from another drive than the one where the moves land
 TEST(CrossDriveTest, Moves)
 {
@@ -713,6 +890,20 @@ TEST(CrossDriveTest, Moves)
                                     nullptr, nullptr, 0));
   EXPECT_TRUE(exists(data / "dir2b" / "in.txt"));
   EXPECT_TRUE(exists(data / "dir3b" / "in.txt"));
+  // the drive of a name that is relative, or has a long-path or an NT prefix
+  const std::wstring prefix = L"\\\\?\\";
+  EXPECT_TRUE(MoveFileW((prefix + (data / "w.txt").native()).c_str(),
+                        (prefix + (data / "w2.txt").native()).c_str()));
+  const std::wstring ntPrefix = L"\\??\\";
+  MoveFileW((ntPrefix + (data / "v.txt").native()).c_str(),
+            (ntPrefix + (data / "v2.txt").native()).c_str());
+  wchar_t previous[MAX_PATH];
+  GetCurrentDirectoryW(MAX_PATH, previous);
+  ASSERT_TRUE(SetCurrentDirectoryW(data.c_str()));
+  MoveFileW(L"x2.txt", L"x3.txt");
+  MoveFileW(L"\\\\?\\", L"x4.txt");
+  SetCurrentDirectoryW(previous);
+
   // onto a folder that exists, and a folder that is not there
   MoveFileW((data / "dir4").c_str(), (data / "dir1b").c_str());
   EXPECT_FALSE(MoveFileW((data / "no-such-dir").c_str(), (data / "elsewhere").c_str()));

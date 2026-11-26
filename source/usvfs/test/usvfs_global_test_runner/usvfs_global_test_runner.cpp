@@ -66,7 +66,7 @@ TEST_F(UsvfsGlobalTest, CrossDriveTest)
   }
   std::filesystem::remove_all(mod);
   std::filesystem::create_directories(mod);
-  for (const char* name : {"x.txt", "y.txt", "z.txt", "w.txt"}) {
+  for (const char* name : {"x.txt", "y.txt", "z.txt", "w.txt", "v.txt"}) {
     std::ofstream(mod / name) << "x";
   }
   for (const char* dir : {"dir1", "dir2", "dir3", "dir4"}) {
@@ -79,6 +79,21 @@ TEST_F(UsvfsGlobalTest, CrossDriveTest)
   const int result = Run();
   std::filesystem::remove_all(mod);
   ASSERT_EQ(0, result);
+}
+
+// names that are not ASCII and a DLL in a mod: listed, matched against patterns and
+// loaded by the hooked process, which asks the DLL for its name
+TEST_F(UsvfsGlobalTest, ModuleAndListingTest)
+{
+  const auto mod = ActualFolder() / "mods" / "mod1";
+  std::filesystem::create_directories(mod / "docs");
+  std::ofstream(mod / (std::wstring(L"\x00fc") + L"n" + L"\x00ef" + L".txt")) << "x";
+  std::ofstream(mod / "plain.txt") << "x";
+  std::ofstream(mod / "other.dat") << "x";
+  std::ofstream(mod / "docs" / "a.txt") << "x";
+  std::filesystem::copy_file("C:\\Windows\\System32\\version.dll", mod / "vdll.dll");
+  SetUpOverwrite(true);
+  ASSERT_EQ(0, Run());
 }
 
 namespace
