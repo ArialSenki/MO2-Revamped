@@ -896,6 +896,11 @@ std::vector<Loot::Dirty> Loot::reportDirty(const QJsonArray& array) const
 
   for (auto&& dirtyValue : array) {
     const auto o = convertWarn<QJsonObject>(dirtyValue, "dirty");
+    if (o.isEmpty()) {
+      // not an object: skipped like the plugins, messages and files, not kept as
+      // a record with no crc that read "? found 0 ITM record(s)..." in the report
+      continue;
+    }
 
     Dirty d;
 

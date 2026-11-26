@@ -452,7 +452,7 @@ void successfulRun()
       CHECK(p.messages[2].type == log::Error);
       CHECK(p.messages[3].type == log::Info && p.messages[3].text == "odd");
     }
-    CHECK(p.dirty.size() >= 1 && p.dirty[0].crc == 123 && p.dirty[0].itm == 2 &&
+    CHECK(p.dirty.size() == 1 && p.dirty[0].crc == 123 && p.dirty[0].itm == 2 &&
           p.dirty[0].deletedReferences == 3 && p.dirty[0].deletedNavmesh == 4 &&
           p.dirty[0].cleaningUtility == "SSEEdit" && p.dirty[0].info == "extra");
     CHECK(p.clean.size() == 1 && p.clean[0].crc == 456 &&
@@ -651,6 +651,8 @@ void reportFiles()
       const auto& p = r.report.plugins[0];
       CHECK(p.incompatibilities.empty() && p.messages.empty() && p.missingMasters.empty());
       CHECK(!p.loadsArchive);
+      // a record that isn't an object says nothing: it isn't kept
+      CHECK(p.clean.empty());
     }
     CHECK(has("'messages' is a a string, not a"));
   }
