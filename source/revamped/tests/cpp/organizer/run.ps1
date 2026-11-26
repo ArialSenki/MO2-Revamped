@@ -25,7 +25,7 @@
 # nexus_test runs nexusinterface.cpp, nxmaccessmanager.cpp and nexusoauth.cpp against a server on 127.0.0.1
 # that stands in for Nexus' API and OAuth endpoints (NexusOAuthCore::setTestServer, nexustest_net.h), a function
 # that plays the browser and a WebSocket server for the SSO sign-in; its credentials use a prefix of their own, it
-# needs the uic output of two forms, Qt WebSockets and a version resource (nexus_test.rc), takes about 90 s and runs
+# needs the uic output of two forms, Qt WebSockets and a version resource (nexus_test.rc), takes about a minute and runs
 # on the private desktop (MO2R_NEXUS_ONLY=rateLimits,usedUp runs some of its scenarios);
 # wabbajackdownloads_test runs wabbajackdownloads.cpp (the queue that downloads a list's archives) against a fake
 # host (wabbajackdownloadhost.h: Nexus' API, the network, the browser, the waits shortened), a server on

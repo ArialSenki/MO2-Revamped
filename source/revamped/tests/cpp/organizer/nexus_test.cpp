@@ -971,9 +971,9 @@ void redirects()
   });
   const int id3 = nexus->requestModInfo("SkyrimSE", 54, &rx, QVariant(), "s");
   const auto* e3 = waitEvent(rx, id3, 5000);
-  std::printf("  301 without a Location: %s after %d hits: %d %s\n", e3 ? qPrintable(e3->kind) : "nothing", hits,
-              e3 ? e3->errorCode : -1, e3 ? qPrintable(e3->message) : "");
-  std::printf("  301 elsewhere: %d %s\n", e2->errorCode, qPrintable(e2->message));
+  // (Qt ends it with an error, and the request isn't sent again and again)
+  CHECK(e3 && e3->kind == "failed" && e3->errorCode == 301 && hits == 1);
+  CHECK(e2 && e2->errorCode == 301);
 }
 void rateLimits()
 {
