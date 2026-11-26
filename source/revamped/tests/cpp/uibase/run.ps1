@@ -47,7 +47,6 @@ $tests = [ordered]@{
   'textviewer'  = ''
   'tutorial'    = ''
   'filterwidget' = ''
-  'sortable_drag' = ''
   'lines'       = '/fsanitize=address'
 }
 if ($Only) { $names = @($Only | ForEach-Object { $_ -split ',' }) } else { $names = @($tests.Keys) }

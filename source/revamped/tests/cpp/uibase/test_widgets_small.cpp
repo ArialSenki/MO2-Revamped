@@ -190,6 +190,7 @@ static void expander()
 struct Probe : SortableTreeWidget
 {
   using SortableTreeWidget::SortableTreeWidget;
+  using SortableTreeWidget::indexFromItem;
   bool drop(QTreeWidgetItem* parent, int index)
   {
     return dropMimeData(parent, index, nullptr, Qt::MoveAction);
@@ -302,6 +303,17 @@ static void sortable()
   CHECK(t.drop(t.topLevelItem(2), 0));
   CHECK_STR(order(nullptr, t), "b,c,a,d,g");
   t.setItemsExpandable(true);
+
+  // a branch and one of its own children both selected: the child goes with its parent, so
+  // by the time its turn comes it is no item any more
+  fill(t);
+  t.clearSelection();
+  g = t.topLevelItem(4);
+  t.selectionModel()->select(t.indexFromItem(g->child(0)), QItemSelectionModel::Select);
+  t.selectionModel()->select(t.indexFromItem(g), QItemSelectionModel::Select);
+  CHECK(t.drop(nullptr, 0));
+  CHECK(t.topLevelItemCount() == 5);
+  CHECK(t.topLevelItem(0)->text(0) == "g");
 
   // dropEvent: a drag from somewhere else is ignored
   fill(t);

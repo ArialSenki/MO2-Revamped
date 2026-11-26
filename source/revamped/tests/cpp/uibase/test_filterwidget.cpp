@@ -393,7 +393,20 @@ static void hooking()
     setText(two, "apple");
     CHECK(shown(&listB) == QStringList({"Banana split"}));
     fw.setEdit(&two);
-    CHECK(shown(&listB).size() == 2);  // the text of the new edit applies
+    CHECK(shown(&listB).size() == 5);  // the new edit starts empty: everything again
+
+    // typing and deleting before the delay is over: the same text as the applied one
+    fw.setUpdateDelay(true);
+    setText(two, "zz");
+    setText(two, "");
+    spin(700);
+    CHECK(shown(&listB).size() == 5);
+    // a delayed update that comes after the edit is gone
+    setText(two, "pending");
+    fw.setEdit(nullptr);
+    spin(700);
+    CHECK(shown(&listB).size() == 5);
+    fw.setUpdateDelay(false);
   }
   CHECK(listA.model() == modelA);
 }

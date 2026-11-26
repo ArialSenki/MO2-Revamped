@@ -238,6 +238,7 @@ QAbstractItemModel* FilterWidget::sourceModel()
   if (m_proxy) {
     return m_proxy->sourceModel();
   } else if (m_list) {
+    // cov-exclude: a list always comes with its proxy (hookList())
     return m_list->model();
   } else {
     return nullptr;
@@ -342,7 +343,10 @@ void FilterWidget::compile()
   }
 
   m_valid = valid;
-  setStyleProperty(m_edit, "valid-filter", m_valid);
+  // the delayed update (set() from the timer) can run after setEdit(nullptr)
+  if (m_edit) {
+    setStyleProperty(m_edit, "valid-filter", m_valid);
+  }
 
   if (m_valid) {
     m_compiled = std::move(compiled);
@@ -450,6 +454,7 @@ void FilterWidget::unhookList()
 bool topLevelIsDialog(QWidget* w)
 {
   if (!w) {
+    // cov-exclude: setShortcuts() only runs from hookList(), which has a list
     return false;
   }
 
@@ -677,6 +682,7 @@ void FilterWidget::onContextMenu(QObject*, QContextMenuEvent* e)
 void FilterWidget::repositionClearButton()
 {
   if (!m_clear) {
+    // cov-exclude: the resize filter and the clear button come and go together (unhookEdit())
     return;
   }
 
