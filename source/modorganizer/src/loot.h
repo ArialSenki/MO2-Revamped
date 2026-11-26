@@ -2,6 +2,7 @@
 #define MODORGANIZER_LOOT_H
 
 #include "envmodule.h"
+#include "loothost.h"
 #include <QSet>
 #include <QWidget>
 #include <log.h>
@@ -85,7 +86,10 @@ public:
     QString errorsMarkdown() const;
   };
 
+  // works on the running program's OrganizerCore (organizerloothost.cpp)
   Loot(OrganizerCore& core);
+  Loot(std::unique_ptr<ILootHost> host);
+  Loot(ILootHost& host);
   ~Loot();
 
   bool start(QWidget* parent, bool didUpdateMasterList);
@@ -104,7 +108,8 @@ signals:
   void finished();
 
 private:
-  OrganizerCore& m_core;
+  std::unique_ptr<ILootHost> m_ownedHost;
+  ILootHost& m_host;
   std::unique_ptr<QThread> m_thread;
   std::atomic<bool> m_cancel;
   std::atomic<bool> m_result;
@@ -113,6 +118,7 @@ private:
   std::string m_outputBuffer;
   std::vector<QString> m_errors, m_warnings;
   Report m_report;
+  QString m_reportPath;
 
   // MO2 Revamped: the enabled plugins (lower case), read on the GUI thread
   // before lootcli starts; the report is built on the LOOT thread, which
@@ -141,6 +147,14 @@ private:
   std::vector<Loot::Dirty> reportDirty(const QJsonArray& array) const;
   std::vector<QString> reportStringArray(const QJsonArray& array) const;
 };
+
+// where lootcli writes the sorted load order before MO2 puts it in place
+QString lootSortedLoadOrderPath(const ILootHost& host);
+
+// once LOOT's window closed: the sorted order replaces loadorder.txt when LOOT
+// succeeded, and the temporary file goes either way; false when LOOT failed or
+// the order couldn't be put in place
+bool finishLootRun(ILootHost& host, bool lootSucceeded);
 
 bool runLoot(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList);
 

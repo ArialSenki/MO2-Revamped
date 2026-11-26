@@ -388,6 +388,9 @@ if ($suites -contains 'organizer') {
          'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'nolvus_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'loot_test'; Logic = $true; Moc = @('loot.h');
+       Src = @('loot.cpp', 'lootreport.cpp'); Libs = $logicLibs;
+       Args = @('--out', (Join-Path $runs 'loot_test.log'), $fixtures); Desk = $false },
     @{ Name = 'winrarfallback_test'; Logic = $true; Src = @('winrarfallback.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'winrarfallback_test.log'), $fixtures); Desk = $true },
     @{ Name = 'scriptextendersetup_test'; Logic = $true; Src = @('scriptextendersetup.cpp', 'archivefiletree.cpp', 'winrarfallback.cpp');

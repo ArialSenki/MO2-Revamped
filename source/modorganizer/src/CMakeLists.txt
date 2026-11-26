@@ -262,6 +262,9 @@ mo2_add_filter(NAME src/instances GROUPS
 
 mo2_add_filter(NAME src/loot GROUPS
 	loot
+	loothost
+	organizerloothost
+	lootrun
 	lootreport
 	lootdialog
 )
