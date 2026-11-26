@@ -193,6 +193,7 @@ public:
   std::function<QString(const InstallCall&)> installScript;
   std::vector<CreateCall> creates;
   std::set<QString> failCreate;
+  std::set<QString> existingMods;  // made as if their folders were there already
   std::map<QString, QString> createPath;  // where a mod is made, when not in the mods folder
   bool throwRefresh = false, throwMove = false, throwSave = false;
   std::vector<bool> finished;
@@ -365,7 +366,15 @@ public:
 
   // ---- installs
 
-  bool installRunning() const override { return running; }
+  std::function<void()> onInstallRunning;
+  QString throwSetActive;
+  bool installRunning() const override
+  {
+    if (onInstallRunning) {
+      onInstallRunning();
+    }
+    return running;
+  }
 
   FMod* find(const QString& name)
   {
@@ -417,7 +426,7 @@ public:
     CreatedMod m;
     m.name  = name;
     m.path  = createPath.count(name) ? createPath[name] : store().mods + "/" + name;
-    m.isNew = !QFileInfo::exists(m.path);
+    m.isNew = !QFileInfo::exists(m.path) && !existingMods.count(name);
     if (!createPath.count(name)) {
       QDir().mkpath(m.path);
     }
@@ -512,6 +521,9 @@ public:
   }
   void setModActive(const QString& name, bool active) override
   {
+    if (!throwSetActive.isEmpty() && name == throwSetActive) {
+      throw std::runtime_error("cannot enable " + name.toStdString());
+    }
     activeCalls.emplace_back(name, active);
     if (FMod* m = find(name)) {
       m->active = active;

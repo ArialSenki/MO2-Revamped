@@ -18,6 +18,7 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QProcess>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QThread>
@@ -400,10 +401,13 @@ void testUnfinished()
   CloseHandle(h);
 
   // the order is the newest file first
-  QFile old(dir + "/good.json");
-  CHECK(old.open(QIODevice::ReadWrite));
-  CHECK(old.setFileTime(QDateTime::currentDateTime().addDays(-1), QFileDevice::FileModificationTime));
-  old.close();
+  const auto setTime = [&](const QString& name, int daysAgo) {
+    QFile f(dir + "/" + name);
+    CHECK(f.open(QIODevice::ReadWrite));
+    CHECK(f.setFileTime(QDateTime::currentDateTime().addDays(-daysAgo), QFileDevice::FileModificationTime));
+  };
+  setTime("good.json", 1);
+  setTime("locked.json", 2);
   QJsonObject newer{{"slug", "newer"}, {"revision", 2}, {"game", "skyrimspecialedition"},
                     {"started", true}, {"finished", false}};
   write(dir + "/newer.json", QJsonDocument(newer).toJson());
@@ -414,10 +418,10 @@ void testUnfinished()
   // not offered again
   CollectionSession::stopOfferingResume(dir + "/newer.json");
   const auto again = CollectionSession::findUnfinished();
-  CHECK(again && again->link.contains("/lk/"));  // the one that was locked, newer than good
-  CollectionSession::stopOfferingResume(dir + "/locked.json");
+  CHECK(again && again->link.contains("/good/"));
+  CollectionSession::stopOfferingResume(dir + "/good.json");
   const auto last = CollectionSession::findUnfinished();
-  CHECK(last && last->link.contains("/good/"));
+  CHECK(last && last->link.contains("/lk/"));  // the one that was locked, and is older
   CollectionSession::stopOfferingResume(dir + "/missing.json");  // nothing to do
   write(dir + "/empty.json", "{}");
   CollectionSession::stopOfferingResume(dir + "/empty.json");
@@ -1249,6 +1253,9 @@ void testPremiumRun()
   CHECK(text.contains("Categories added to your category list:") && text.contains("Visuals"));
   CHECK(std::count(r.host.deferred.begin(), r.host.deferred.end(), true) >= 1 &&
         r.host.deferred.back() == false);
+  // done, and one is brought back: it goes on from there
+  s.retry(0);
+  CHECK(s.stage() == Stage::Paused);
 }
 // ---- the downloads: matching them to the files
 
@@ -1787,8 +1794,9 @@ void testPreflight()
   mods.append(modJson("Fine", "nexus", 3, 33));
   mods.append(withSource(modJson("Bundled", "bundle"), "fileExpression", "bundled"));
   mods.append(modJson("Away", "nexus", 4, 44));
+  mods.append(modJson("Unlisted", "nexus", 5, 55));  // Nexus doesn't list it
   QJsonObject info{{"author", "x"}, {"name", "Pre"}, {"domainName", "skyrimspecialedition"},
-                   {"gameVersions", QJsonArray{"1.5.97", " ", "1.5.97"}},
+                   {"gameVersions", QJsonArray{"1.5.97", " ", "1.6.0"}},
                    {"installInstructions", "You need SKSE to run these"}};
   QJsonObject extra{{"info", info}};
   extra["plugins"] = QJsonArray{QJsonObject{{"name", "Dawnguard.esm"}, {"enabled", true}},
@@ -1825,7 +1833,7 @@ void testPreflight()
   CHECK(r.host.issuesShown.size() == 1);
   const QStringList issues = r.host.issuesShown.empty() ? QStringList() : r.host.issuesShown[0];
   QString all = issues.join("\n");
-  CHECK(all.contains("Game version: the collection was made with 1.5.97, this game is 1.6.1170"));
+  CHECK(all.contains("Game version: the collection was made with 1.5.97, 1.6.0, this game is 1.6.1170"));
   CHECK(all.contains("Game edition: this game is the GOG edition"));
   CHECK(all.contains("Script extender: the collection needs SKSE"));
   CHECK(all.contains("Missing game content: the collection uses Dawnguard.esm"));
@@ -2267,7 +2275,7 @@ void testInstallFailures()
   Scale scale(100);
   Rig r("install-fail");
   r.host.refreshNow = true;
-  const Named n = namedMods({"Cancelled", "Throws", "Odd", "Vanishes", "Fine", "Merged", "Deleter"});
+  const Named n = namedMods({"Cancelled", "Throws", "Odd", "Vanishes", "Fine", "Merged"});
   readyWith(r, archiveOf(manifestOf(n.mods)), n.files);
   Rig* rig = &r;
   autoArrive(r);
@@ -2292,10 +2300,6 @@ void testInstallFailures()
     if (c.modName == "Odd") {
       throw 5;
     }
-    if (c.modName == "Deleter") {
-      rig->s.reset();
-      return "Deleter";
-    }
     if (!rig->host.find(c.modName)) {
       rig->host.addMod(c.modName);
     }
@@ -2304,9 +2308,6 @@ void testInstallFailures()
   startCurrent(r);
   CHECK(until([&] { return r.host.installs.size() >= 4; }, 10000) || true);
   pump(600);
-  if (!r.s) {
-    return;
-  }
   CHECK(entry(r, "Cancelled").status == Status::Failed &&
         entry(r, "Cancelled").reason == "Not installed: the installation was cancelled or failed.");
   CHECK(entry(r, "Throws").status == Status::Failed &&
@@ -2317,6 +2318,7 @@ void testInstallFailures()
         entry(r, "Vanishes").reason == "The downloaded file is missing.");
   CHECK(entry(r, "Fine").status == Status::Installed);
   CHECK(r.host.installs.empty() == false);
+  CHECK(r.s->summary().contains("Cancelled: Not installed: the installation was cancelled or failed."));
   // retried: the failed ones go on
   r.host.installScript = nullptr;
   r.s->retryFailed();
@@ -2620,6 +2622,7 @@ void testPatches()
   patches["../bad.bin"]  = hexCrc(old);
   patches["badcrc.bin"]  = "not a checksum";
   patches["Sub\\win.bin"] = hexCrc(old);
+  patches["win.bin"]      = hexCrc(old);  // its diff is in a folder of the mod's folder, not the mod's
   QJsonObject patched = modJson("Patched", "nexus", 1, 1001);
   patched["patches"]  = patches;
   // hashes of a replicate install
@@ -2709,6 +2712,7 @@ void testPatches()
   CHECK(p.contains("Patch not applied to junk.bin: "));
   CHECK(p.contains("Patch not applied to ro.bin: the file couldn't be written."));
   CHECK(p.contains("Patch not applied to nodiff.bin: it is missing from the collection's archive."));
+  CHECK(p.contains("Patch not applied to win.bin: it is missing from the collection's archive."));
   CHECK(p.contains("Patch not applied to ../bad.bin: unsafe file name."));
   CHECK(p.contains("Patch not applied to badcrc.bin: the collection gives no valid checksum for it."));
   CHECK(p.contains("2 file(s) patched."));  // ok.bin and Sub/win.bin
@@ -3164,13 +3168,15 @@ void testUpdate()
     mods.append(modJson("Gamma", "nexus", 3, 33));
     mods.append(modJson("Zeta", "nexus", 7, 77));
     mods.append(modJson("Mine", "nexus", 8, 88));
+    mods.append(modJson("Skip", "nexus", 9, 99));
     readyWith(r, archiveOf(manifestOf(mods)),
-              {nexusFile(11, 1, "Alpha", false, "a.zip", 10), nexusFile(22, 2, "Beta", false, "b.zip", 10),
+              {nexusFile(99, 9, "Skip", false, "s.zip", 10), nexusFile(11, 1, "Alpha", false, "a.zip", 10), nexusFile(22, 2, "Beta", false, "b.zip", 10),
                nexusFile(33, 3, "Gamma", false, "c.zip", 10), nexusFile(77, 7, "Zeta", false, "z.zip", 10),
                nexusFile(88, 8, "Mine", false, "m.zip", 10)});
     r.host.addMod("Mine", true);
     r.host.existing = {ICollectionHost::ExistingChoice::Keep};
     autoArrive(r);
+    r.s->skip(rowOf(r, "Skip"));
     startCurrent(r);
     CHECK(runToEnd(r, 15000));
     CHECK(r.s->count(Status::Installed) == 5);
@@ -3181,6 +3187,7 @@ void testUpdate()
   // the user changes the folder of Zeta; another profile uses Gamma
   write(r.root + "/mods/Zeta/meta.ini", "[General]\nmodid=999\n");
   write(store().profiles + "/Other/modlist.txt", "# comment\n+Gamma\n-Alpha\n\n");
+  write(store().profiles + "/Third/modlist.txt", "+Unrelated\n");
   QDir().mkpath(store().profiles + "/Empty");
   QDir().mkpath(store().profiles + "/Default");
 
@@ -3190,20 +3197,22 @@ void testUpdate()
     mods.append(modJson("Alpha", "nexus", 1, 11));
     mods.append(modJson("Beta", "nexus", 2, 23));
     mods.append(modJson("Epsilon", "nexus", 6, 66));
+    mods.append(modJson("Skip", "nexus", 9, 99));
     placeArchive(r, archiveOf(manifestOf(mods)), 2);
     r.make(2);
     r.s->setUpdateFrom(1);
     r.s->load();
     r.answer("graphql", revisionAnswer(2, {nexusFile(11, 1, "Alpha", false, "a.zip", 10),
-                                         nexusFile(23, 2, "Beta", false, "b2.zip", 10),
+                                         nexusFile(23, 2, "Beta", false, "b2.zip", 10), nexusFile(99, 9, "Skip", false, "s.zip", 10),
                                          nexusFile(66, 6, "Epsilon", false, "e.zip", 10)}));
   };
   second();
   auto& s = *r.s;
   CHECK(s.stage() == Stage::Ready);
-  CHECK(s.updateNote() == "Update from revision 1: 1 unchanged, 1 updated, 1 new, 3 no longer in it.");
+  CHECK(s.updateNote() == "Update from revision 1: 2 unchanged, 1 updated, 1 new, 3 no longer in it.");
   CHECK(s.latestRevision() == 4);
   CHECK(entry(r, "Alpha").status == Status::Installed);
+  CHECK(entry(r, "Skip").status == Status::Skipped && entry(r, "Skip").reason == "Skipped");
   CHECK(entry(r, "Beta").status == Status::Pending && entry(r, "Beta").modName == "Beta");
   CHECK(entry(r, "Epsilon").status == Status::Pending);
   CHECK(s.target() == Target::CurrentProfile && s.placeFixed());
@@ -3255,6 +3264,496 @@ void testUpdate()
   write(stateOf("my-col", 1), "{}");
   second();
   CHECK(r.s->updateNote().isEmpty());
+}
+// ---- the rest: small things and the odd ones
+
+void putState(Rig& r, const QJsonObject& o, int revision = 1)
+{
+  r.s.reset();  // a session saves itself when it goes
+  write(stateOf("my-col", revision), QJsonDocument(o).toJson());
+}
+
+QJsonObject startedState(const QString& profile, const QJsonArray& entries = {})
+{
+  QJsonObject o;
+  o["slug"]        = "my-col";
+  o["revision"]    = 1;
+  o["started"]     = true;
+  o["target"]      = "current";
+  o["profile"]     = profile;
+  o["profileMade"] = true;
+  o["placeFixed"]  = true;
+  o["entries"]     = entries;
+  return o;
+}
+
+void testMisc()
+{
+  Scale scale(100);
+  // a domain that no plugin knows; the notices of the host while nothing runs
+  {
+    Rig r("misc-name");
+    r.make(1, "my-col", "unknowngame");
+    CHECK(r.s->gameName() == "unknowngame");
+    r.s->onCredentialsReceived();
+    pump(30);
+    r.s->onExtractionProgress(10);
+    CHECK(r.s->installPercent() == -1);
+  }
+  // a collection with no mods; a version the manifest leaves to Nexus
+  {
+    Rig r("misc-empty");
+    readyWith(r, archiveOf(manifestOf(QJsonArray{})), {});
+    CHECK(r.s->stage() == Stage::Ready && r.s->entries().empty());
+    Rig r2("misc-version");
+    QJsonObject m = modJson("One", "nexus", 1, 11);
+    m["version"]  = "";
+    readyWith(r2, archiveOf(manifestOf(QJsonArray{m, modJson("NoIds", "nexus")})),
+              {nexusFile(11, 1, "One", false, "o.zip", 10, "MAIN", "published", 0, "", "3.1")});
+    CHECK(r2.s->entries()[0].fileVersion == "3.1");
+    r2.s->openPage(1);  // a Nexus file without ids: no page
+    CHECK(r2.host.urls.empty());
+  }
+  // started by itself, as the new instance does
+  {
+    Rig r("misc-autostart");
+    placeArchive(r, archiveOf(manifestOf(QJsonArray{modJson("One", "nexus", 1, 11)})));
+    r.make(1);
+    r.s->setTarget(Target::CurrentProfile);
+    r.s->setAutoStart(true);
+    r.s->load();
+    r.answer("graphql", revisionAnswer(1, {nexusFile(11, 1, "One", false, "o.zip", 10)}));
+    CHECK(until([&] { return r.s->stage() == Stage::Running; }));
+    // a finished collection isn't started again
+    QJsonObject done = startedState("Default");
+    done["finished"] = true;
+    putState(r, done);
+    r.make(1);
+    r.s->setAutoStart(true);
+    r.s->load();
+    r.answer("graphql", revisionAnswer(1, {nexusFile(11, 1, "One", false, "o.zip", 10)}));
+    pump(100);
+    CHECK(r.s->stage() == Stage::Done);
+  }
+  // an optional mod that was left out and never marked: skipped at the start
+  {
+    Rig r("misc-unselected");
+    QJsonObject opt = modJson("Opt", "nexus", 2, 22);
+    opt["optional"] = true;
+    QJsonArray entries;
+    entries.append(QJsonObject{{"mod", 1}, {"fileId", 22}, {"status", "pending"}, {"selected", false}});
+    QJsonObject o = startedState("Default", entries);
+    o["started"]  = false;
+    putState(r, o);
+    readyWith(r, archiveOf(manifestOf(QJsonArray{modJson("One", "nexus", 1, 11), opt})),
+              {nexusFile(11, 1, "One", false, "o.zip", 10), nexusFile(22, 2, "Opt", true, "p.zip", 10)});
+    CHECK(!r.s->entries()[1].selected && r.s->entries()[1].status == Status::Pending);
+    r.s->start();
+    CHECK(entry(r, "Opt").status == Status::Skipped && entry(r, "Opt").reason == "Not selected");
+    CHECK(r.s->stage() == Stage::Running);
+  }
+  // a collection whose game is no longer the managed one: its files are for the user to get
+  {
+    Rig r("misc-game");
+    readyFour(r);
+    r.host.managed = &r.fallout;
+    r.s->setTarget(Target::CurrentProfile);
+    r.s->start();
+    pump(100);
+    CHECK(r.host.queued.empty() && entry(r, "Alpha").byHand);
+  }
+  // the extraction's progress of the mod being installed
+  {
+    Rig r("misc-progress");
+    r.host.refreshNow = true;
+    readyFour(r);
+    Rig* rig = &r;
+    Spy rows(r.s.get(), &CollectionSession::entryChanged);
+    r.host.installScript = [rig](const FakeHost::InstallCall& c) -> QString {
+      rig->s->onExtractionProgress(40);
+      CHECK(rig->s->installPercent() == 40 && rig->s->installingRow() >= 0);
+      rig->s->onExtractionProgress(40);  // no change
+      rig->s->onExtractionProgress(80);
+      rig->host.addMod(c.modName);
+      return c.modName;
+    };
+    autoArrive(r);
+    startCurrent(r);
+    CHECK(runToEnd(r, 15000));
+    CHECK(rows.n > 8);
+  }
+  // an install that fails on a call the program makes afterwards
+  {
+    Rig r("misc-throws");
+    r.host.refreshNow = true;
+    readyFour(r);
+    r.host.throwSetActive = "Beta";
+    autoArrive(r);
+    startCurrent(r);
+    CHECK(until([&] { return entry(r, "Beta").status == Status::Failed; }, 8000));
+    CHECK(entry(r, "Beta").reason == "Not installed: cannot enable Beta");
+  }
+  // the session is deleted while an install waits to start
+  {
+    Rig r("misc-deleted");
+    r.host.refreshNow = true;
+    readyFour(r);
+    autoArrive(r);
+    Rig* rig = &r;
+    r.host.onInstallRunning = [rig] {
+      if (rig->s && rig->s->count(Status::Downloaded) > 0) {
+        rig->host.onInstallRunning = nullptr;
+        QTimer::singleShot(0, [rig] {
+          rig->s.reset();
+        });
+      }
+    };
+    startCurrent(r);
+    CHECK(until([&] { return !r.s; }, 8000));
+    pump(100);
+  }
+  // another installation is under way: the next waits
+  {
+    Rig r("misc-busy");
+    r.host.refreshNow = true;
+    readyFour(r);
+    autoArrive(r);
+    startCurrent(r);
+    r.host.running = true;
+    pump(300);
+    CHECK(r.host.installs.empty());
+    r.host.running = false;
+    CHECK(until([&] { return !r.host.installs.empty(); }, 8000));
+  }
+  // a scan while a scan runs (a box was open) waits for the first
+  {
+    Rig r("misc-scan");
+    readyFour(r);
+    Rig* rig = &r;
+    autoArrive(r);
+    auto arrive    = r.host.onQueue;
+    r.host.onQueue = [arrive, rig](const QString& url) {
+      arrive(url);
+      rig->host.session->scheduleScan();
+      pump(30);
+    };
+    startCurrent(r);
+    pump(200);
+    CHECK(r.host.queued.size() >= 3);
+  }
+}
+
+void testArchiveOdd()
+{
+  // too large: the limit lowered so the test doesn't write gigabytes
+  {
+    Scale scale(1000000);
+    Rig r("odd-large");
+    r.make(1);
+    r.s->load();
+    r.answer("graphql", revisionAnswer(1, {}, "/v2/x"));
+    auto* reply = new dltest::ManualReply("https://files.test/c.zip");
+    r.host.replies.push_back(reply);
+    r.answer("api", QVariantMap{{"download_links", QVariantList{QVariantMap{{"URI", "https://files.test/c.zip"}}}}});
+    reply->head(200, {{"Content-Length", "5000"}});
+    reply->push(QByteArray(3000, 'x'));
+    CHECK(reply->wasAborted);
+    reply->push("more");  // after the end of it all: ignored
+    CHECK(until([&] { return r.s->stage() == Stage::Error; }));
+    CHECK(r.s->errorText() == "The collection's archive is too large.");
+    reply->push("late");  // nothing waits for it
+  }
+
+  // a damaged archive that can't be removed, to be fetched again
+  {
+    Scale scale(100);
+    Rig r("odd-remove");
+    placeArchive(r, "damaged");
+    HANDLE h = lockForDelete(r.archivePath());
+    kit::logLines().clear();
+    r.make(1);
+    r.s->load();
+    r.answer("graphql", revisionAnswer(1, {}));
+    CHECK(kit::logHas("the damaged archive couldn't be removed"));
+    CloseHandle(h);
+    CHECK(r.s->stage() == Stage::Error);
+  }
+  // the state can't be saved
+  {
+    Scale scale(100);
+    Rig r("odd-state");
+    readyFour(r);
+    startCurrent(r);
+    r.s->pause();
+    HANDLE held = lockForDelete(stateOf("my-col", 1));  // read, but not replaced
+    kit::logLines().clear();
+    r.s->start();
+    r.s->pause();
+    CHECK(kit::logHas("collection state couldn't be saved"));
+    CloseHandle(held);
+  }
+  // a failed collection goes on from Paused with Retry failed
+  {
+    Scale scale(100);
+    Rig r("odd-retry-paused");
+    QJsonArray entries;
+    entries.append(QJsonObject{{"mod", 0}, {"fileId", 11}, {"status", "failed"}, {"reason", "it failed"}, {"modName", "Alpha"}});
+    putState(r, startedState("Default", entries));
+    readyFour(r);
+    CHECK(r.s->stage() == Stage::Paused);
+    r.s->retryFailed();
+    CHECK(r.s->stage() == Stage::Running);
+  }
+  // a state that wants a profile and a mod to remove that is gone
+  {
+    Scale scale(100);
+    Rig r("odd-ghost");
+    QJsonObject o = startedState("Default");
+    o["toRemove"] = QJsonArray{"Ghost"};
+    putState(r, o);
+    readyFour(r);
+    r.s->start();
+    CHECK(r.s->stage() == Stage::Running && r.host.asked.empty());
+  }
+}
+
+void testRetryOdd()
+{
+  Scale scale(100);
+  Rig r("retry-odd");
+  readyFour(r);
+  auto& s = *r.s;
+  startCurrent(r);
+  r.host.downloads.push_back(dl(11, 1, DownloadManager::STATE_ERROR, "a.zip", 100, "", "reset"));
+  r.host.downloads.push_back(dl(22, 2, DownloadManager::STATE_ERROR, "b.zip", 200, "", "reset"));
+  s.onDownloadUpdate(-1);
+  CHECK(until([&] { return entry(r, "Alpha").retryPending && entry(r, "Beta").retryPending; }, 8000));
+  r.host.pending = {{9, 99}, {1, 11}};  // Alpha's link is being fetched when the time comes
+  s.skip(rowOf(r, "Beta"));    // Beta was dealt with meanwhile
+  pump(300);
+  CHECK(!entry(r, "Alpha").retryPending && entry(r, "Beta").status == Status::Skipped);
+}
+
+void testExistingGone()
+{
+  Scale scale(100);
+  Rig r("existing-gone");
+  r.host.refreshNow = true;
+  readyFour(r);
+  r.host.addMod("Alpha", false);
+  r.s->setTarget(Target::CurrentProfile);
+  r.host.existing = {ICollectionHost::ExistingChoice::Replace};
+  r.s->start();
+  CHECK(r.s->stage() == Stage::Running);
+  r.host.mods.erase(r.host.mods.begin() + 1);  // Alpha, the user's, goes from the list
+  QDir(r.root + "/mods/Alpha").removeRecursively();  // and from the disk: the approval is for nothing
+  // an install that makes no folder at all
+  r.host.installScript = [&r](const FakeHost::InstallCall& c) -> QString {
+    return c.modName;
+  };
+  autoArrive(r);
+  r.host.onQueue(QString("nxm://skyrimspecialedition/mods/1/files/11"));
+  r.s->onDownloadUpdate(-1);
+  CHECK(until([&] { return entry(r, "Alpha").status == Status::Installed; }, 8000));
+  CHECK(r.host.installs.size() >= 1 && r.host.installs[0].approved.isEmpty());
+  CHECK(entry(r, "Alpha").fingerprint.isEmpty());
+}
+
+// ---- choices of an installer, and what the summary says of them
+
+void testChoices()
+{
+  Scale scale(100);
+  Rig r("choices");
+  r.host.refreshNow = true;
+  QJsonObject chosen  = modJson("Chosen", "nexus", 1, 1001);
+  chosen["choices"]   = QJsonObject{{"type", "fomod"}, {"options", QJsonArray{}}};
+  QJsonObject partly  = modJson("Partly", "nexus", 2, 1002);
+  partly["choices"]   = QJsonObject{{"type", "fomod"}, {"options", QJsonArray{QJsonObject{{"name", "x"}}}}};
+  QJsonObject plain   = modJson("Plain", "nexus", 3, 1003);
+  readyWith(r, archiveOf(manifestOf(QJsonArray{chosen, partly, plain})),
+            {nexusFile(1001, 1, "Chosen", false, "c.zip", 10), nexusFile(1002, 2, "Partly", false, "p.zip", 10),
+             nexusFile(1003, 3, "Plain", false, "n.zip", 10)});
+  Rig* rig = &r;
+  std::map<QString, QString> seen;
+  r.host.installScript = [rig, &seen](const FakeHost::InstallCall& c) -> QString {
+    QObject* app = QCoreApplication::instance();
+    seen[c.modName] = app->property("mo2r.fomodPreset").toString() + "|" +
+                      app->property("mo2r.collectionInstall").toString();
+    if (c.modName == "Chosen") {
+      app->setProperty("mo2r.fomodPresetResult", "applied");
+    }
+    if (c.modName == "Partly") {
+      app->setProperty("mo2r.fomodPresetResult", "partial");
+    }
+    rig->host.addMod(c.modName);
+    return c.modName;
+  };
+  autoArrive(r);
+  startCurrent(r);
+  CHECK(runToEnd(r, 15000));
+  CHECK(seen["Chosen"].contains("fomod") && seen["Chosen"].endsWith("|true"));
+  CHECK(seen["Plain"] == "|true");
+  CHECK(entry(r, "Chosen").presetResult == "applied" && entry(r, "Partly").presetResult == "partial");
+  CHECK(entry(r, "Plain").presetResult.isEmpty());
+  // the properties are for the one install only
+  CHECK(QCoreApplication::instance()->property("mo2r.fomodPreset").isNull());
+  const QString text = r.s->summary();
+  CHECK(text.contains("Installer options chosen by hand:") && text.contains("Partly") &&
+        !text.contains("  • Chosen"));
+}
+
+// ---- mods that cannot be filled where they are
+
+void junction(const QString& link, const QString& target)
+{
+  QDir().mkpath(target);
+  QProcess::execute("cmd", {"/c", "mklink", "/J", QDir::toNativeSeparators(link), QDir::toNativeSeparators(target)});
+}
+
+void testEscapes()
+{
+  Scale scale(100);
+  Rig r("escape");
+  r.host.refreshNow = true;
+  QJsonArray mods;
+  mods.append(withSource(modJson("EscBundle", "bundle"), "fileExpression", "esc"));
+  QJsonObject root = modJson("EscRoot", "nexus", 1, 1001);
+  root["details"]  = QJsonObject{{"type", "dinput"}};
+  mods.append(root);
+  QJsonObject existing = modJson("Existing", "nexus", 2, 1002);
+  existing["details"]  = QJsonObject{{"type", "dinput"}};
+  existing["hashes"]   = QJsonArray{QJsonObject{{"path", "skse64_loader.exe"}, {"md5", ""}}};
+  mods.append(existing);
+  readyWith(r, archiveOf(manifestOf(mods), {insttest::ZipFile{"bundled/esc/sub/x.txt", "x"}}),
+            {nexusFile(1001, 1, "EscRoot", false, "r.zip", 10), nexusFile(1002, 2, "Existing", false, "e.zip", 10)});
+  // folders that lead out of the mod's own
+  QDir().mkpath(r.root + "/escbundle");
+  junction(r.root + "/escbundle/sub", r.root + "/outside1");
+  QDir().mkpath(r.root + "/escroot");
+  junction(r.root + "/escroot/Root", r.root + "/outside2");
+  r.host.createPath["EscBundle"] = r.root + "/escbundle";
+  r.host.createPath["EscRoot"]   = r.root + "/escroot";
+  r.host.existingMods.insert("Existing");
+  write(r.host.outputDir + "/file1001.zip", insttest::zipOf({{"skse64_loader.exe", "exe"}}));
+  write(r.host.outputDir + "/file1002.zip",
+        insttest::zipOf({{"skse64_1_2/", ""}, {"skse64_1_2/skse64_loader.exe", "exe"}}));
+  r.host.downloads.push_back(dl(1001, 1, READY, "file1001.zip", 10, r.host.outputDir + "/file1001.zip"));
+  r.host.downloads.push_back(dl(1002, 2, READY, "file1002.zip", 10, r.host.outputDir + "/file1002.zip"));
+  startCurrent(r);
+  CHECK(runToEnd(r, 15000));
+  CHECK(entry(r, "EscBundle").status == Status::Failed &&
+        entry(r, "EscBundle").reason.contains("The mod's files in the collection's archive have unsafe names."));
+  CHECK(entry(r, "EscRoot").status == Status::Failed &&
+        entry(r, "EscRoot").reason.contains("The mod's archive has unsafe file names."));
+  CHECK(!QFile::exists(r.root + "/outside1/x.txt") && !QFile::exists(r.root + "/outside2/skse64_loader.exe"));
+  // a mod for the game's folder that goes into a folder that is there: no patches or lists
+  CHECK(entry(r, "Existing").status == Status::Installed);
+  CHECK(entry(r, "Existing").notes.size() == 1 && entry(r, "Existing").notes[0].contains("weren't applied"));
+  // the archive can't be opened for the patches and tweaks: nothing is done with them
+  QDir(r.root + "/escbundle/sub").removeRecursively();
+}
+
+void testArchiveLocked()
+{
+  Scale scale(100);
+  Rig r("locked-end");
+  r.host.refreshNow = true;
+  readyWith(r, archiveOf(manifestOf(QJsonArray{modJson("One", "nexus", 1, 1001)})),
+            {nexusFile(1001, 1, "One", false, "o.zip", 10)});
+  Rig* rig = &r;
+  HANDLE h = nullptr;
+  r.host.installScript = [rig, &h](const FakeHost::InstallCall& c) -> QString {
+    rig->host.addMod(c.modName);
+    h = lockAll(rig->archivePath());  // nobody can read the collection's archive from here on
+    return c.modName;
+  };
+  autoArrive(r);
+  startCurrent(r);
+  CHECK(runToEnd(r, 15000));
+  if (h) {
+    CloseHandle(h);
+  }
+  // a collection read from Nexus' list has no archive at all
+  Rig r2("reduced-end");
+  r2.host.refreshNow = true;
+  placeArchive(r2, "not an archive");
+  r2.make(1);
+  r2.s->load();
+  r2.answer("graphql", revisionAnswer(1, twoFiles(), ""));
+  autoArrive(r2);
+  startCurrent(r2);
+  CHECK(runToEnd(r2, 15000));
+}
+
+void testSeparators()
+{
+  Scale scale(100);
+  Rig r("separators");
+  r.host.refreshNow = true;
+  QJsonArray mods;
+  const QStringList cats{"Cat X", "Cat Y", "Cat Z", "Cat W"};
+  QVariantList files;
+  for (int i = 0; i < 4; ++i) {
+    QJsonObject m = modJson(QString("Mod %1").arg(i), "nexus", i + 1, 1001 + i);
+    m["details"]  = QJsonObject{{"category", cats[i]}};
+    mods.append(m);
+    files.append(nexusFile(1001 + i, i + 1, QString("Mod %1").arg(i), false, "x.zip", 10));
+  }
+  readyWith(r, archiveOf(manifestOf(mods)), files);
+  // the user has a mod with the name of a category, and a separator that is named so too
+  r.host.addMod("Cat X", true);
+  r.host.addMod("Cat Y_separator", true);
+  r.host.addMod("My Collection - Cat Y_separator", true);
+  r.host.addMod("Cat W_separator", true);
+  r.host.failCreate.insert("Cat Z_separator");
+  // separators of an earlier run: one known and still there, one gone, two that aren't used now
+  QJsonObject names{{"cat w", "Cat W"}, {"gone", "Gone Cat"}, {"old", "Old Cat"}, {"busy", "Busy Cat"},
+                    {"mid", "Mid Cat"}};
+  QJsonObject state = startedState("Default");
+  state["started"]  = false;
+  state["categorySeparatorNames"] = names;
+  state["entries"]                = QJsonArray{QJsonObject{{"mod", 0}, {"fileId", 1001}, {"status", "pending"}}};
+  putState(r, state);
+  r.host.addMod("Mid Cat_separator", true);  // stays where it is, with a mod after it
+  r.host.addMod("Between", true);
+  r.host.addMod("Old Cat_separator", true);
+  r.host.addMod("Busy Cat_separator", true);
+  write(store().profiles + "/Other/modlist.txt", "+Other Mod\n+Busy Cat_separator\n+Old Cat_separator\n");
+  write(store().profiles + "/Elsewhere/modlist.txt", "+Something\n");
+  QDir().mkpath(store().profiles + "/NoList");
+  QDir().mkpath(store().profiles + "/Default");
+  // the old ones are last when the order is made
+  Rig* rig = &r;
+  r.host.onRefresh = [rig] {
+    for (const char* name : {"Old Cat_separator", "Busy Cat_separator"}) {
+      auto& mods = rig->host.mods;
+      const auto it = std::find_if(mods.begin(), mods.end(), [name](const FakeHost::FMod& m) {
+        return m.name == name;
+      });
+      if (it != mods.end()) {
+        const auto copy = *it;
+        mods.erase(it);
+        mods.push_back(copy);
+      }
+    }
+  };
+  // this run
+  QFile::remove(r.archivePath(1) + ".none");
+  r.make(1);
+  r.s->load();
+  r.answer("graphql", revisionAnswer(1, files));
+  autoArrive(r);
+  startCurrent(r);
+  CHECK(runToEnd(r, 15000));
+  CHECK(r.host.find("My Collection - Cat X_separator") != nullptr);       // the name was the user's mod's
+  CHECK(r.host.find("My Collection - Cat Y (2)_separator") != nullptr);   // and that one too
+  CHECK(r.host.find("Cat W_separator") != nullptr);                       // known
+  CHECK(r.host.find("Gone Cat_separator") == nullptr);
+  CHECK(r.host.find("Old Cat_separator") == nullptr);                     // empty everywhere: removed
+  CHECK(r.host.find("Busy Cat_separator") != nullptr);                    // a mod under it in another profile
+  CHECK(r.host.find("Mid Cat_separator") != nullptr);                     // mods under it here
+  CHECK(!r.host.removed.empty());
 }
 }  // namespace
 
@@ -3318,6 +3817,20 @@ int main(int argc, char** argv)
   run("testOrder", testOrder);
   run("testFinalizeStops", testFinalizeStops);
   run("testUpdate", testUpdate);
-  // MAIN
+  run("testMisc", testMisc);
+  run("testArchiveOdd", testArchiveOdd);
+  run("testRetryOdd", testRetryOdd);
+  run("testExistingGone", testExistingGone);
+  run("testChoices", testChoices);
+  run("testEscapes", testEscapes);
+  run("testArchiveLocked", testArchiveLocked);
+  run("testSeparators", testSeparators);
+  // the folders the scenarios made
+  if (only.isEmpty() && !std::getenv("MO2R_COL_KEEP")) {
+    const QDir temp(QDir::tempPath());
+    for (const QString& name : temp.entryList({"mo2r-orgtest-collection-*"}, QDir::Dirs)) {
+      QDir(temp.filePath(name)).removeRecursively();
+    }
+  }
   return kit::finish("collectionsession_test");
 }
