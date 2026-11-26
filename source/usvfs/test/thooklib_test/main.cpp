@@ -420,6 +420,26 @@ TEST(SyntheticHookTest, PlainCode)
   }
 }
 
+TEST(GetProcAddressTest, RefusesWhatIsNotAnImage)
+{
+  alignas(16) BYTE image[512] = {};
+  auto* dos                   = reinterpret_cast<PIMAGE_DOS_HEADER>(image);
+
+  // no DOS header, no NT header, no export directory in the optional header
+  EXPECT_EQ(nullptr, MyGetProcAddress(reinterpret_cast<HMODULE>(image), "x"));
+  dos->e_magic  = IMAGE_DOS_SIGNATURE;
+  dos->e_lfanew = 64;
+  EXPECT_EQ(nullptr, MyGetProcAddress(reinterpret_cast<HMODULE>(image), "x"));
+  auto* nt      = reinterpret_cast<PIMAGE_NT_HEADERS>(image + 64);
+  nt->Signature = IMAGE_NT_SIGNATURE;
+  nt->OptionalHeader.NumberOfRvaAndSizes = 0;
+  EXPECT_EQ(nullptr, MyGetProcAddress(reinterpret_cast<HMODULE>(image), "x"));
+
+  // a name that the module doesn't export
+  HMODULE kernelbase = GetModuleHandleA("kernelbase.dll");
+  EXPECT_EQ(nullptr, MyGetProcAddress(kernelbase, "NoSuchFunctionUsvfs"));
+}
+
 TEST(SyntheticHookTest, Refused)
 {
   HookError err = ERR_NONE;

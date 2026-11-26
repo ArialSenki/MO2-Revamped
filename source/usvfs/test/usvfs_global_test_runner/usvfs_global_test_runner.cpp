@@ -326,6 +326,18 @@ TEST_F(UsvfsGlobalTest, ApiStateTest)
     WaitForSingleObject(pi2.hProcess, 30000);
     CloseHandle(pi2.hProcess);
     CloseHandle(pi2.hThread);
+    // matched by the application name rather than the command line
+    usvfsBlacklistExecutable(L"cmd.exe");
+    {
+      std::wstring plain = L"cmd.exe /c exit 0";
+      PROCESS_INFORMATION pib{};
+      ASSERT_TRUE(usvfsCreateProcessHooked(L"C:\\Windows\\System32\\cmd.exe", plain.data(),
+                                           nullptr, nullptr, FALSE, 0, nullptr, nullptr,
+                                           &si, &pib));
+      WaitForSingleObject(pib.hProcess, 30000);
+      CloseHandle(pib.hProcess);
+      CloseHandle(pib.hThread);
+    }
     usvfsClearExecutableBlacklist();
 
     // a 32-bit program: injected through the proxy, which this 64-bit-only build may

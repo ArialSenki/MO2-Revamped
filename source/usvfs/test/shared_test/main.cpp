@@ -18,6 +18,8 @@
 
 #include <exceptionex.h>
 #include <loghelpers.h>
+#include <shmlogger.h>
+#include <unicodestring.h>
 #include <pathnormalize.h>
 #include <stringcast.h>
 #include <stringutils.h>
@@ -602,6 +604,36 @@ TEST(SharedHelpersTest, LogHelpers)
   EXPECT_EQ(LogLevel::Debug, ConvertLogLevel(spdlog::level::critical));
 }
 
+TEST(SharedHelpersTest, StringsAndPaths)
+{
+  // a terminating zero inside the length is cut off, both ways
+  EXPECT_EQ("abc", string_cast<std::string>(L"abc", CodePage::UTF8, 4));
+  EXPECT_EQ("abc", string_cast<std::string>(L"abc", CodePage::LOCAL, 4));
+  EXPECT_EQ(L"abc", string_cast<std::wstring>("abc", CodePage::UTF8, 4));
+  EXPECT_EQ(L"abc", string_cast<std::wstring>("abc", CodePage::LATIN1, 4));
+  EXPECT_EQ(L"", string_cast<std::wstring>("", CodePage::UTF8));
+  EXPECT_THROW(string_cast<std::string>(L"x", static_cast<CodePage>(99)),
+               std::runtime_error);
+
+  // the lexical normalization of a rooted name without a drive, and of a bare server
+  EXPECT_EQ(L"\\Games\\Data", normalizePathLexically(L"\\Games\\x\\..\\Data"));
+  EXPECT_EQ(L"\\\\server\\", normalizePathLexically(L"\\\\server"));
+
+  // names handed to the native calls
+  usvfs::UnicodeString text(std::wstring(L"abc"));
+  EXPECT_EQ(3u, text.size());
+  text = std::wstring(L"abcdef");
+  EXPECT_EQ(6u, text.size());
+  usvfs::UnicodeString part(L"abcdef", 3);
+  EXPECT_EQ(3u, part.size());
+  UNICODE_STRING tail{8, 8, const_cast<PWSTR>(L"tail")};
+  part.appendPath(&tail);
+  EXPECT_EQ(L"abc\\tail", std::wstring(static_cast<LPCWSTR>(part)));
+
+  // the logger asked for before there is one
+  EXPECT_THROW(SHMLogger::instance(), std::runtime_error);
+}
+
 // ---- winapi.h / winapi.cpp: the small wrappers usvfs builds on
 
 TEST(WinApiTest, PathsAndModules)
@@ -761,6 +793,18 @@ TEST(WinApiTest, Processes)
     bool eof     = false;
     size_t count = result.readStdout(buffer, eof);
     EXPECT_GE(count, 5u);
+    // the output ends: the parent's copy of the write end is closed
+    for (int i = 0; i < 10 && !eof; ++i) {
+      result.readStdout(buffer, eof);
+    }
+    EXPECT_TRUE(eof);
+
+    // a builder moved into another one keeps the arguments
+    ::winapi::wide::createProcess moved(
+        std::move(::winapi::wide::createProcess(cmd).arg(L"/c").arg(L"exit 0")));
+    auto again = moved();
+    EXPECT_TRUE(again.valid);
+    WaitForSingleObject(again.processInfo.hProcess, 30000);
   }
 
   // ANSI, with a list of arguments and the attributes, started suspended

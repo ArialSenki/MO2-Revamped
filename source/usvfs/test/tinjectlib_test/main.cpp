@@ -183,6 +183,18 @@ TEST(InjectingTest, ProcessWithoutRights)
   CloseHandle(thread);
 }
 
+TEST(InjectingTest, ThreadThatEnded)
+{
+  // the process is gone, and its thread's context can't be read any more
+  HANDLE process, thread;
+  spawn(process, thread);
+  TerminateProcess(process, 0);
+  WaitForSingleObject(process, 10000);
+  EXPECT_THROW(InjectLib::InjectDLL(process, thread, INJECT_LIB), std::exception);
+  CloseHandle(process);
+  CloseHandle(thread);
+}
+
 TEST(InjectingTest, FindsTheThreadItself)
 {
   // no thread handle: every thread of the process is stopped and the oldest one runs

@@ -37,23 +37,6 @@ namespace ush = usvfs::shared;
 
 HookContext* HookContext::s_Instance = nullptr;
 
-void printBuffer(const char* buffer, size_t size)
-{
-  static const int bufferSize = 16 * 3;
-  char temp[bufferSize + 1];
-  temp[bufferSize] = '\0';
-
-  for (size_t i = 0; i < size; ++i) {
-    size_t offset = i % 16;
-    _snprintf(&temp[offset * 3], 3, "%02x ", (unsigned char)buffer[i]);
-    if (offset == 15) {
-      spdlog::get("hooks")->info("{0:x} - {1}", i - offset, temp);
-    }
-  }
-
-  spdlog::get("hooks")->info(temp);
-}
-
 HookContext::HookContext(const usvfsParameters& params, HMODULE module)
     : m_ConfigurationSHM(bi::open_or_create, params.instanceName, 64 * 1024),
       m_Parameters(retrieveParameters(params)),
