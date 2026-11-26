@@ -46,6 +46,18 @@ constexpr qint64 FullDrive = 64ll * 1024 * 1024;
 // a list's own file read whole (an InlineFile or RemappedInlineFile)
 constexpr qint64 MaxInlineFileSize = qint64(2) << 30;
 
+std::function<qint64(const QString&)> g_freeSpace;
+
+// what the drive of a folder has free, -1 when it isn't known
+qint64 freeSpaceOf(const QString& folder)
+{
+  if (g_freeSpace) {
+    return g_freeSpace(folder);
+  }
+  const QStorageInfo storage(folder);
+  return storage.isValid() ? storage.bytesAvailable() : -1;
+}
+
 QString tr(const char* text, const char* disambiguation = nullptr, int n = -1)
 {
   return QCoreApplication::translate("Wabbajack::Installer", text, disambiguation, n);
@@ -413,15 +425,15 @@ void Installer::checkDrive()
   if (m_driveFull) {
     return;
   }
-  const QStorageInfo storage(m_plan.installFolder);
-  if (!storage.isValid() || storage.bytesAvailable() >= FullDrive) {
+  const qint64 free = freeSpaceOf(m_plan.installFolder);
+  if (free < 0 || free >= FullDrive) {
     return;
   }
   m_driveFull    = true;
   m_result.error = tr("The install folder's drive is full (%1 free), so the install stopped. "
                       "Free some space and install again into the same folder: the files "
                       "already installed and checked stay.")
-                       .arg(localizedByteSize(storage.bytesAvailable()));
+                       .arg(localizedByteSize(free));
   log::error("wabbajack install: the drive of {} is full, the install stops",
              m_plan.installFolder);
 }
@@ -1489,6 +1501,14 @@ QStringList byHandFolders(const QString& installFolder)
   }
   return result;
 }
+
+namespace testing
+{
+void setFreeSpace(std::function<qint64(const QString& folder)> probe)
+{
+  g_freeSpace = std::move(probe);
+}
+}  // namespace testing
 
 InstallResult install(const InstallPlan& plan, const std::atomic_bool& cancel,
                       const InstallProgress& progress)
