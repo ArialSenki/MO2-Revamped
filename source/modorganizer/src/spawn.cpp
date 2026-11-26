@@ -106,8 +106,9 @@ QString makeDetails(const SpawnParameters& sp, DWORD code, const QString& more =
     rights = L"(file not found)";
   }
 
-  const bool cwdExists =
-      (sp.currentDirectory.isEmpty() ? true : sp.currentDirectory.exists());
+  // QDir::isEmpty() asks whether the folder holds no files, so a folder that
+  // isn't there counted as one that is
+  const bool cwdExists = sp.currentDirectory.exists();
 
   const auto appDir = QCoreApplication::applicationDirPath();
   const auto sep    = QDir::separator();
