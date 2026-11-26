@@ -558,6 +558,18 @@ static void readers()
     CHECK_STR(encoding, "UTF-16LE");
   }
 
+  // a UTF-8 text with one stray zero byte (padding left by a crash) is still UTF-8: too few
+  // zeros to be UTF-16
+  {
+    QByteArray padded("The quick brown fox jumps over the lazy dog");
+    padded.append(char(0));
+    CHECK(padded.size() % 2 == 0);
+    QString encoding;
+    const QString text = decodeTextData(padded, &encoding);
+    CHECK_STR(encoding, "UTF-8");
+    CHECK(text.startsWith("The quick brown fox") && text.size() == padded.size());
+  }
+
   // timings with and without a name
   {
     TimeThis plain;
