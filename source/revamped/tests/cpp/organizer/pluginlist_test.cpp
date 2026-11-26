@@ -497,6 +497,17 @@ void testRefreshFlags()
   CHECK(r.list->priority("a.ESP") == r.list->priority("A.esp"));
   CHECK(r.list->masters("b.ESP").size() == 2);
 
+  // the masters first, the others after them, even when a plugin has a child that is below it too
+  int lastMaster = -1, firstOther = 1000;
+  for (const QString& n : r.list->pluginNames()) {
+    if (r.list->hasMasterExtension(n) || r.list->hasLightExtension(n) || r.list->isMasterFlagged(n)) {
+      lastMaster = std::max(lastMaster, r.list->priority(n));
+    } else {
+      firstOther = std::min(firstOther, r.list->priority(n));
+    }
+  }
+  CHECK(lastMaster < firstOther);
+
   // the game's own plugin is first and always on; Update.esm is on but can move
   CHECK(r.list->priority("Skyrim.esm") == 0);
   CHECK(r.list->isEnabled("Skyrim.esm"));
@@ -1431,7 +1442,6 @@ void testForcedOff()
   r.list->setData(ix(r, "Fixed.esp"), Qt::Unchecked, Qt::CheckStateRole);
   CHECK(r.list->isEnabled("Fixed.esp"));
   CHECK(r.list->setData(ix(r, "Other.esp"), Qt::Checked, Qt::CheckStateRole));
-  CHECK(r.list->isEnabled("Other.esp") == false || true);
 
   // a game with ESLs and plugin lists, but a list of them at all
   Rig q("pluginlist-nolight");

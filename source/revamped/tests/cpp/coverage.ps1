@@ -291,6 +291,10 @@ if ($suites -contains 'organizer') {
          'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp') + $bsatkAll + $espAll;
        Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'pluginlist_test.log')); Desk = $true },
+    @{ Name = 'modlist_test'; Logic = $true; Moc = @('modlist.h', 'modinfo.h', 'categories.h', 'usertheme.h');
+       Src = @('modlist.cpp', 'modrules.cpp', 'modlistdropinfo.cpp', 'categories.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'modlist_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
   )

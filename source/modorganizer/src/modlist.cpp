@@ -253,8 +253,8 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
     } else {
       // cov-exclude-begin: the model has no column that isn't handled above
       return tr("invalid");
-      // cov-exclude-end
     }
+    // cov-exclude-end
   } else if ((role == Qt::CheckStateRole) && (column == 0)) {
     if (modInfo->canBeEnabled()) {
       return m_Host.modEnabled(modIndex) ? Qt::Checked : Qt::Unchecked;
@@ -487,7 +487,7 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       return getFlagText(ModInfo::FLAG_NOTES, modInfo);
     } else {
       return QVariant();
-    }
+    }  // cov-exclude: the compiler's line for the end of a chain that always returns
   } else if (role == Qt::AccessibleTextRole) {
     // the Status and Flags columns only draw icons: screen readers read what
     // their tool tips say, as plain text
