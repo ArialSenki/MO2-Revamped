@@ -1309,7 +1309,11 @@ bool undoTransfer(const QString& instanceDir, QString* error, QWidget* parent)
   std::vector<QJsonObject> undo;
   for (const auto& e : entries) {
     const QString kind = e.value(QStringLiteral("op")).toString();
-    if (!finished || kind == QLatin1String("move") || kind == QLatin1String("meta") ||
+    // "begin" goes along: it names the Nolvus install the moves must come from, which
+    // trustedUndoEntries() needs (without it, every move of a finished transfer was
+    // refused as not coming from Nolvus)
+    if (!finished || kind == QLatin1String("begin") || kind == QLatin1String("move") ||
+        kind == QLatin1String("meta") ||
         (kind == QLatin1String("ini") && linked) ||
         (kind == QLatin1String("created") &&
          e.value(QStringLiteral("to")).toString().endsWith(QStringLiteral(".meta")))) {
