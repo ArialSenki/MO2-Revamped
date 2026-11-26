@@ -415,7 +415,7 @@ void testAnswers()
   applyMatchedFile(info, files[1].toMap());
   CHECK(info.name == "M" && info.version.canonicalString() == "2.0.0.0" && info.fileCategory == 2 &&
         info.fileID == 11 && info.fileName == "My Mod.7z" &&
-        info.fileTime == QDateTime::fromMSecsSinceEpoch(200) &&
+        info.fileTime == QDateTime::fromSecsSinceEpoch(200) &&
         info.description == BBCode::convertToHTML("d"));
   // no valid version: the newest one
   QVariantMap noVersion = file("a", "A", "", 1, 5, 1);
@@ -450,7 +450,7 @@ void testAnswers()
   res.newestVersion.parse("5.0");
   applyFileInfoResult(res, file("f.7z", "F", "1.5", 3, 9, 1234, "[b]x[/b]"));
   CHECK(res.name == "F" && res.version.canonicalString() == "1.5.0.0" && res.fileName == "f.7z" &&
-        res.fileCategory == 3 && res.fileTime == QDateTime::fromMSecsSinceEpoch(1234) &&
+        res.fileCategory == 3 && res.fileTime == QDateTime::fromSecsSinceEpoch(1234) &&
         res.description == BBCode::convertToHTML("[b]x[/b]") && res.repository == "Nexus");
   applyFileInfoResult(res, file("f.7z", "F", "", 3, 9, 1234));
   CHECK(res.version.canonicalString() == "5.0.0.0");

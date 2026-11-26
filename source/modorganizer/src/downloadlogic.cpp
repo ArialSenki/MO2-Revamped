@@ -597,7 +597,7 @@ void applyMatchedFile(ModRepositoryFileInfo& info, const QVariantMap& fileInfo)
   }
   info.fileCategory = fileInfo["category_id"].toInt();
   info.fileTime =
-      QDateTime::fromMSecsSinceEpoch(fileInfo["uploaded_timestamp"].toLongLong());
+      QDateTime::fromSecsSinceEpoch(fileInfo["uploaded_timestamp"].toLongLong());
   info.fileID      = fileInfo["file_id"].toInt();
   info.fileName    = fileInfo["file_name"].toString();
   info.description = BBCode::convertToHTML(fileInfo["description"].toString());
@@ -643,7 +643,7 @@ void applyFileInfoResult(ModRepositoryFileInfo& info, const QVariantMap& result)
   }
   info.fileName     = result["file_name"].toString();
   info.fileCategory = result["category_id"].toInt();
-  info.fileTime = QDateTime::fromMSecsSinceEpoch(result["uploaded_timestamp"].toLongLong());
+  info.fileTime = QDateTime::fromSecsSinceEpoch(result["uploaded_timestamp"].toLongLong());
   info.description = BBCode::convertToHTML(result["description"].toString());
 
   info.repository = "Nexus";
