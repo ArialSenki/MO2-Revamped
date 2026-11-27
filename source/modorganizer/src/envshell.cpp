@@ -2,6 +2,7 @@
 #include <format>
 
 #include <log.h>
+#include <scopeguard.h>
 #include <utility.h>
 #include <windowsx.h>
 
@@ -509,6 +510,18 @@ void ShellMenuCollection::exec(const QPoint& pos)
 
     return;
   }
+
+  // destroyed on the way out (each right click made one and left it); the
+  // submenus belong to their ShellMenu, so they are taken out first
+  Guard freeMenu([menu] {
+    for (int i = ::GetMenuItemCount(menu) - 1; i >= 0; --i) {
+      if (::GetSubMenu(menu, i)) {
+        ::RemoveMenu(menu, i, MF_BYPOSITION);
+      }
+    }
+
+    ::DestroyMenu(menu);
+  });
 
   if (!m_details.empty()) {
     for (auto&& d : m_details) {
