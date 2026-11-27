@@ -442,6 +442,9 @@ private:
   std::size_t m_NumRegularMods;
 
   mutable QByteArray m_LastModlistHash;
+  // MO2 Revamped: the last write of the mod list failed, so the next forced
+  // write (before a program starts, on close) tries it again
+  bool m_ModListWriteFailed = false;
   MOBase::DelayedFileWriter m_ModListWriter;
 
   // opened with ReadOnly

@@ -1425,6 +1425,23 @@ void testDrops()
   CloseHandle(h);
   CHECK(kit::logHas("Failed to move file (error"));
   CHECK(moved.count() == 2);
+  // a file from outside is never taken for one of Overwrite's (that moved it): not
+  // from a folder whose name only starts like Overwrite's, and not when Overwrite
+  // is missing (removed by hand), whose empty path every path "started" with
+  write(r.root + "/overwrite_old/k.txt", "x");
+  auto lookalike = urlsDrag({QUrl::fromLocalFile(r.root + "/overwrite_old/k.txt")});
+  CHECK(!canDrop(lookalike.get(), -1, r.ix("B")));
+  CHECK(!drop(lookalike.get(), -1, r.ix("B")));
+  CHECK(QFileInfo::exists(r.root + "/overwrite_old/k.txt"));
+  CHECK(QDir(r.root).rename("overwrite", "overwrite.away"));
+  write(r.root + "/desktop/t.dds", "x");
+  auto outside = urlsDrag({QUrl::fromLocalFile(r.root + "/desktop/t.dds")});
+  CHECK(!canDrop(outside.get(), -1, r.ix("B")));
+  CHECK(!drop(outside.get(), -1, r.ix("B")));
+  CHECK(QFileInfo::exists(r.root + "/desktop/t.dds"));
+  CHECK(!QFileInfo::exists(r.root + "/mods/B/t.dds") && !QFileInfo::exists(r.root + "/mods/B/desktop/t.dds"));
+  CHECK(QDir(r.root).rename("overwrite.away", "overwrite"));
+  CHECK(moved.count() == 2);
   // an archive that isn't there is a drop, but one nobody knows what to do with
   auto missing = urlsDrag({QUrl::fromLocalFile(r.root + "/missing.zip")});
   CHECK(canDrop(missing.get(), 1));

@@ -20,9 +20,15 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "safewritefile.h"
 #include "log.h"
 #include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
 #include <QList>
 #include <QStorageInfo>
 #include <QString>
+
+#include <Windows.h>
+#include <atomic>
+#include <string>
 
 namespace MOBase
 {
@@ -55,18 +61,108 @@ QFile* SafeWriteFile::operator->()
   return &m_TempFile;
 }
 
+namespace
+{
+// numbers the copies made beside a file, so two saves never share a name
+std::atomic<unsigned long long> besideCount{0};
+
+// a file another program holds for a moment (an antivirus scan, a game reading
+// its plugin list) is tried again a few times before the save fails
+bool moveOver(const std::wstring& from, const std::wstring& to, DWORD& error)
+{
+  for (int attempt = 0;; ++attempt) {
+    if (::MoveFileExW(from.c_str(), to.c_str(),
+                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+      return true;
+    }
+    error = ::GetLastError();
+    const bool held = error == ERROR_SHARING_VIOLATION ||
+                      error == ERROR_LOCK_VIOLATION || error == ERROR_ACCESS_DENIED;
+    if (!held || attempt >= 4) {
+      return false;
+    }
+    ::Sleep(50);
+  }
+}
+}  // namespace
+
+// MO2 Revamped: the old file was deleted first and the new one renamed into its
+// place, the result of neither checked: when the rename failed (an antivirus
+// holding the file, another drive) the old file was gone, the new one was left
+// in the temporary folder and the caller took it as saved. Now the new content
+// is written beside the file and replaces it in a single step (a move inside
+// one folder, so the temporary folder's drive doesn't matter), so on any
+// failure the old file stays, and the failure is thrown (commitIfDifferent()
+// then keeps the old hash, so the content is written again next time).
+//
+// As before: a read-only file is replaced too (it loses the attribute, as it
+// did), and a link in the file's place is replaced, not what it points to.
 void SafeWriteFile::commit()
 {
-  shellDeleteQuiet(m_FileName);
-  m_TempFile.rename(m_FileName);
-  m_TempFile.setAutoRemove(false);
-  m_TempFile.close();
-}
+  const auto fail = [&](const QString& what, DWORD error) {
+    log::error("failed to save '{}': {} ({})", m_FileName, what, error);
+    throw Exception(QObject::tr("Failed to save '%1': %2 (error %3). The previous "
+                                "version of the file was kept.")
+                        .arg(QDir::toNativeSeparators(m_FileName))
+                        .arg(what)
+                        .arg(error));
+  };
 
+  // the content written so far; the temporary file keeps its handle open (its
+  // close() only rewinds it) and doesn't share it for a move, so it stays where
+  // it is and goes with this object
+  m_TempFile.seek(0);
+  const QByteArray data = m_TempFile.readAll();
+  m_TempFile.close();
+
+  const QString target = QFileInfo(m_FileName).absoluteFilePath();
+  const std::wstring targetW = QDir::toNativeSeparators(target).toStdWString();
+  const QString beside = QString("%1.%2-%3.mo2tmp")
+                             .arg(target)
+                             .arg(::GetCurrentProcessId())
+                             .arg(++besideCount);
+  const std::wstring besideW = QDir::toNativeSeparators(beside).toStdWString();
+  {
+    QFile file(beside);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+      // the file's folder is missing or can't take a new file
+      fail(file.errorString(), file.error());
+    }
+    if (file.write(data) != data.size() || !file.flush()) {
+      // cov-exclude-begin: a write to a file just made fails only on a full disk
+      const QString error = file.errorString();
+      const auto code     = file.error();
+      file.close();
+      ::DeleteFileW(besideW.c_str());
+      fail(error, code);
+      // cov-exclude-end
+    }
+  }
+
+  // a read-only file can't be replaced: the attribute goes, and comes back if
+  // the file stays
+  const DWORD attributes = ::GetFileAttributesW(targetW.c_str());
+  const bool readOnly    = attributes != INVALID_FILE_ATTRIBUTES &&
+                        (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 &&
+                        (attributes & FILE_ATTRIBUTE_READONLY) != 0;
+  if (readOnly) {
+    ::SetFileAttributesW(targetW.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+  }
+
+  DWORD error = 0;
+  if (!moveOver(besideW, targetW, error)) {
+    ::DeleteFileW(besideW.c_str());
+    if (readOnly) {
+      ::SetFileAttributesW(targetW.c_str(), attributes);
+    }
+    fail(QString::fromStdWString(formatSystemMessage(error)), error);
+  }
+}
 bool SafeWriteFile::commitIfDifferent(QByteArray& inHash)
 {
   QByteArray newHash = hash();
   if (newHash != inHash || !QFile::exists(m_FileName)) {
+    // MO2 Revamped: a commit that fails throws, so the hash stays as it was
     commit();
     inHash = newHash;
     return true;

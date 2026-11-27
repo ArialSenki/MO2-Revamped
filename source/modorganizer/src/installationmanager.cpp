@@ -72,6 +72,76 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 using namespace MOBase;
 using namespace MOShared;
 
+namespace
+{
+// MO2 Revamped: the backup kept when a mod is installed over another. uibase's
+// copyDir() went on past a file it couldn't copy (open in another program, a
+// full disk, a path too long) and left out hidden files, so the backup could be
+// short of files without a word. Here every folder and file is checked and the
+// first that fails stops the copy: `failed` names it and `reason` says why.
+// `destination` exists already; links to folders are left out as copyDir() did
+// (they could make it endless)
+bool copyBackupTree(const QString& source, const QString& destination,
+                    QString& failed, QString& reason)
+{
+  const QDir sourceDir(source);
+  if (!sourceDir.isReadable()) {
+    failed = source;
+    reason = QObject::tr("the folder can't be read");
+    return false;
+  }
+  const auto hidden = QDir::Hidden | QDir::System;
+  for (const QString& name : sourceDir.entryList(QDir::Files | hidden)) {
+    QFile file(source + "/" + name);
+    if (!file.copy(destination + "/" + name)) {
+      failed = file.fileName();
+      reason = file.errorString();
+      return false;
+    }
+  }
+  for (const QString& name : sourceDir.entryList(
+           QDir::AllDirs | QDir::NoDotAndDotDot | QDir::NoSymLinks | hidden)) {
+    const QString target = destination + "/" + name;
+    if (!QDir().mkdir(target)) {
+      // cov-exclude-begin: a folder inside the one just made fails only on a full disk
+      failed = target;
+      reason = QObject::tr("the folder can't be created");
+      return false;
+      // cov-exclude-end
+    }
+    if (!copyBackupTree(source + "/" + name, target, failed, reason)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// removes a backup copyBackupTree() left half made. It holds only the folders
+// and files that copy made, but a link is still never followed: only the link
+// itself goes
+bool removeBackupTree(const QString& path)
+{
+  const QFileInfo info(path);
+  if (info.isSymLink() || info.isJunction()) {
+    // cov-exclude: copyBackupTree() makes no links
+    return QFile::remove(path) || QDir().rmdir(path);
+  }
+  if (!info.isDir()) {
+    // a copied read-only file stays read-only
+    QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::WriteOwner |
+                                    QFileDevice::WriteUser);
+    return QFile::remove(path);
+  }
+  bool removed = true;
+  for (const QString& name :
+       QDir(path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden |
+                            QDir::System)) {
+    removed = removeBackupTree(path + "/" + name) && removed;
+  }
+  return QDir().rmdir(path) && removed;
+}
+}  // namespace
+
 InstallationResult::InstallationResult(IPluginInstaller::EInstallResult result)
     : m_result(result), m_name(), m_iniTweaks(false), m_backup(false), m_merged(false),
       m_replaced(false)
@@ -476,8 +546,30 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
                               action != IInstallHost::OverwriteAction::Rename;
       if (keepBackup) {
         QString backupDirectory = generateBackupName(targetDirectory);
-        if (!copyDir(targetDirectory, backupDirectory, false)) {
-          reportError(tr("Failed to create backup"));
+        // MO2 Revamped: a backup short of a file cancels the install (nothing
+        // was changed yet); only the folder made just now is removed, and the
+        // user is told which file it was
+        QString failed, reason;
+        if (!QDir().mkdir(backupDirectory)) {
+          // made by nobody here, so nothing is removed
+          reportError(tr("Failed to create backup: the folder \"%1\" could not be "
+                         "created. The installation was cancelled; the installed "
+                         "mod is unchanged.")
+                          .arg(QDir::toNativeSeparators(backupDirectory)));
+          return {IPluginInstaller::RESULT_CANCELED};
+        }
+        if (!copyBackupTree(targetDirectory, backupDirectory, failed, reason)) {
+          QString message =
+              tr("Failed to create backup: \"%1\" could not be copied (%2). The "
+                 "installation was cancelled; the installed mod is unchanged.")
+                  .arg(QDir::toNativeSeparators(failed), reason);
+          if (!removeBackupTree(backupDirectory)) {
+            // cov-exclude-begin: what this copy made only fails to go when another program opens it in between
+            message += "\n\n" + tr("The incomplete backup could not be removed: %1")
+                                    .arg(QDir::toNativeSeparators(backupDirectory));
+            // cov-exclude-end
+          }
+          reportError(message);
           return {IPluginInstaller::RESULT_CANCELED};
         }
       }
@@ -1565,7 +1657,14 @@ void InstallationManager::notifyInstallationEnd(const InstallationResult& result
 {
   for (auto* installer : m_Host->installers()) {
     if (m_Host->isInstallerEnabled(installer)) {
-      installer->onInstallationEnd(result.result(), newMod);
+      // MO2 Revamped: the OMOD installer saves the plugin list here, and a
+      // list that can't be saved throws now; the other installers still hear
+      try {
+        installer->onInstallationEnd(result.result(), newMod);
+      } catch (const std::exception& e) {
+        reportError(tr("%1 failed after the installation: %2")
+                        .arg(installer->localizedName(), QString::fromUtf8(e.what())));
+      }
     }
   }
 }

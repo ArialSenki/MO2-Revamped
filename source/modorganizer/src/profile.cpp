@@ -318,7 +318,8 @@ void Profile::writeModlist()
 
 void Profile::writeModlistNow(bool onlyIfPending)
 {
-  m_ModListWriter.writeImmediately(onlyIfPending);
+  // MO2 Revamped: a write that failed is still pending
+  m_ModListWriter.writeImmediately(onlyIfPending && !m_ModListWriteFailed);
 }
 
 void Profile::cancelModlistWrite()
@@ -361,8 +362,11 @@ void Profile::doWriteModlist()
       }
     }
 
+    // MO2 Revamped: a failed commit throws and keeps the old file and hash
     file.commitIfDifferent(m_LastModlistHash);
+    m_ModListWriteFailed = false;
   } catch (const std::exception& e) {
+    m_ModListWriteFailed = true;
     reportError(tr("failed to write mod list: %1").arg(e.what()));
     return;
   }

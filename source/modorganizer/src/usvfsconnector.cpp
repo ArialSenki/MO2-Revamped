@@ -28,6 +28,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QDateTime>
 #include <QEventLoop>
 #include <QProgressDialog>
+#include <QScopeGuard>
 #include <QTemporaryFile>
 #include <QTimer>
 #include <algorithm>
@@ -239,6 +240,16 @@ UsvfsConnector::~UsvfsConnector()
 
 void UsvfsConnector::updateMapping(const MappingType& mapping)
 {
+  // MO2 Revamped: one preparation at a time; the one under way stays as it is
+  if (m_UpdatingMapping) {
+    log::warn("not preparing the mods again while they are being prepared");
+    throw UsvfsConnectorException("VFS mapping already in progress");
+  }
+  m_UpdatingMapping = true;
+  const auto done = qScopeGuard([this] {
+    m_UpdatingMapping = false;
+  });
+
   const auto start = std::chrono::high_resolution_clock::now();
 
   QProgressDialog progress(qApp->activeWindow());

@@ -9208,6 +9208,10 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
 
 %1</translation>
     </message>
+    <message>
+      <source>Failed to save the archive list: %1</source>
+      <translation>No se pudo guardar la lista de archivos BSA: %1</translation>
+    </message>
   </context>
   <context>
     <name>ModListContextMenu</name>
@@ -10425,6 +10429,10 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
     <message>
       <source>Installation of %1 mods finished: %2 installed, %3 skipped, %4 failed.</source>
       <translation>Instalación de %1 mods terminada: %2 instalados, %3 omitidos, %4 con error.</translation>
+    </message>
+    <message>
+      <source>MO2 is still preparing the mods for the program that is starting, so %1 wasn&apos;t started. Wait until that program has started, then try again.</source>
+      <translation>MO2 todavía está preparando los mods para el programa que se está iniciando, así que no se ha iniciado %1. Espera a que ese programa arranque y vuelve a intentarlo.</translation>
     </message>
   </context>
   <context>
@@ -12431,6 +12439,18 @@ Ejemplo:
   <message>
       <source>Theme</source>
       <translation>Tema</translation>
+    </message>
+    <message>
+      <source>the folder can&apos;t be read</source>
+      <translation>no se puede leer la carpeta</translation>
+    </message>
+    <message>
+      <source>the folder can&apos;t be created</source>
+      <translation>no se puede crear la carpeta</translation>
+    </message>
+    <message>
+      <source>Failed to save &apos;%1&apos;: %2 (error %3). The previous version of the file was kept.</source>
+      <translation>No se pudo guardar «%1»: %2 (error %3). Se ha conservado la versión anterior del archivo.</translation>
     </message>
   </context>
   <context>
@@ -14706,6 +14726,22 @@ Si el juego necesita esa versión (otra edición u otra versión del juego), res
       <source>MO2 can&apos;t install .%1 files: they aren&apos;t an archive it can open.</source>
       <translation>MO2 no puede instalar archivos .%1: no son un archivo comprimido que sepa abrir.</translation>
     </message>
+    <message>
+      <source>Failed to create backup: the folder &quot;%1&quot; could not be created. The installation was cancelled; the installed mod is unchanged.</source>
+      <translation>No se pudo crear la copia de seguridad: no se pudo crear la carpeta «%1». Se ha cancelado la instalación; el mod instalado no ha cambiado.</translation>
+    </message>
+    <message>
+      <source>Failed to create backup: &quot;%1&quot; could not be copied (%2). The installation was cancelled; the installed mod is unchanged.</source>
+      <translation>No se pudo crear la copia de seguridad: no se pudo copiar «%1» (%2). Se ha cancelado la instalación; el mod instalado no ha cambiado.</translation>
+    </message>
+    <message>
+      <source>The incomplete backup could not be removed: %1</source>
+      <translation>No se pudo borrar la copia de seguridad incompleta: %1</translation>
+    </message>
+    <message>
+      <source>%1 failed after the installation: %2</source>
+      <translation>%1 falló después de la instalación: %2</translation>
+    </message>
   </context>
   <context>
     <name>DiagnoseBasic</name>
@@ -15290,6 +15326,14 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>This plugin is past the game's limit of 4096 light plugins, so the game won't load it. Turn off some light plugins.</source>
       <translation>Este plugin pasa del límite del juego de 4096 plugins ligeros, así que el juego no lo cargará. Desactiva algunos plugins ligeros.</translation>
+    </message>
+    <message>
+      <source>Failed to save the plugin list: %1</source>
+      <translation>No se pudo guardar la lista de plugins: %1</translation>
+    </message>
+    <message>
+      <source>Failed to save the locked plugin order: %1</source>
+      <translation>No se pudo guardar el orden bloqueado de los plugins: %1</translation>
     </message>
   </context>
   <context>

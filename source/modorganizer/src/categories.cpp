@@ -296,7 +296,7 @@ void CategoryFactory::saveCategories()
     }
     nexusMapFile.commit();
   } catch (const std::exception&) {
-    // cov-exclude-begin: SafeWriteFile fails only when it can't make its temporary file, which the first file of the pair has just done
+    // cov-exclude-begin: the first file of the pair has just been made and replaced in the same folder; the second fails only if another program takes it in that instant
     reportError(tr("Failed to save nexus category mappings"));
     return;
   }

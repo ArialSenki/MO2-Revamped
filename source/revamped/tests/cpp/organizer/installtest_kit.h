@@ -442,6 +442,7 @@ public:
   std::vector<QString> m_Starts, m_Ends;
   std::vector<bool> m_StartMods;
   std::vector<int> m_EndResults;
+  bool m_ThrowOnEnd = false;
 
   bool init(MOBase::IOrganizer*) override { return true; }
   QString name() const override { return m_Name; }
@@ -463,6 +464,9 @@ public:
   void onInstallationEnd(Result result, MOBase::IModInterface*) override
   {
     m_EndResults.push_back(static_cast<int>(result));
+    if (m_ThrowOnEnd) {
+      throw std::runtime_error("the list stayed");
+    }
   }
   Result install(MOBase::GuessedValue<QString>& modName, std::shared_ptr<MOBase::IFileTree>& tree,
                  QString&, int&) override

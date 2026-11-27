@@ -180,6 +180,14 @@ void testBasic()
   CHECK(!e.mgr->isRunning() && !e.mgr->wasCancelled());
   e.mgr->notifyInstallationEnd(r, nullptr);
   CHECK(e.simple.m_EndResults.size() == 1 && e.simple.m_EndResults[0] == R::RESULT_SUCCESS);
+  // an installer that throws there (OMOD saving a plugin list that can't be replaced) is
+  // reported, not let through to the event loop
+  e.simple.m_ThrowOnEnd = true;
+  e.mgr->notifyInstallationEnd(r, nullptr);
+  e.simple.m_ThrowOnEnd = false;
+  CHECK(e.simple.m_EndResults.size() == 2);
+  CHECK(logged("Simple failed after the installation: the list stayed"));
+  e.simple.m_EndResults.pop_back();
   // the installer the user turned off hears nothing
   e.host.disabled.insert(&e.simple);
   e.mgr->notifyInstallationStart(a, true, nullptr);
@@ -656,6 +664,53 @@ void testOverwrite()
   e.host.onKeepBackupSet = nullptr;
   CHECK(noBackup.result() == R::RESULT_CANCELED);
   CHECK(logged("Failed to create backup"));
+  CHECK(!exists(e.mods + "/Cool_backup2"));  // the half-made copy is gone
+  makeInstalled(e, "Cool");
+
+  // a file of the installed mod that can't be copied (another program holds it):
+  // the install is cancelled, the mod is as it was, only the copy made just now
+  // goes (a read-only file and a folder in it too) and the file is named
+  write(e.mod("Cool") + "/a_readonly.txt", "r");
+  CHECK(QFile::setPermissions(e.mod("Cool") + "/a_readonly.txt", QFileDevice::ReadOwner));
+  write(e.mod("Cool") + "/hidden.txt", "h");
+  SetFileAttributesW(QDir::toNativeSeparators(e.mod("Cool") + "/hidden.txt").toStdWString().c_str(),
+                     FILE_ATTRIBUTE_HIDDEN);
+  write(e.mod("Cool") + "/sub/deeper/locked.txt", "l");
+  HANDLE held = hold(e.mod("Cool") + "/sub/deeper/locked.txt");
+  CHECK(held != INVALID_HANDLE_VALUE);
+  e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{Act::Merge, true});
+  const auto heldBackup = e.mgr->testOverwrite(name);
+  release(held);
+  CHECK(heldBackup.result() == R::RESULT_CANCELED);
+  CHECK(logged("locked.txt\" could not be copied"));
+  CHECK(logged("the installed mod is unchanged"));
+  CHECK(!exists(e.mods + "/Cool_backup2"));
+  CHECK(exists(e.mods + "/Cool_backup/old.txt"));  // the earlier backup is kept
+  CHECK(exists(e.mod("Cool") + "/sub/deeper/locked.txt"));
+  CHECK(exists(e.mod("Cool") + "/a_readonly.txt"));
+
+  // nothing held: every file is in the backup, the hidden one too
+  e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{Act::Merge, true});
+  CHECK(e.mgr->testOverwrite(name).result() == R::RESULT_SUCCESS);
+  CHECK(exists(e.mods + "/Cool_backup2/sub/deeper/locked.txt"));
+  CHECK(exists(e.mods + "/Cool_backup2/hidden.txt"));
+  CHECK(exists(e.mods + "/Cool_backup2/a_readonly.txt"));
+
+  // the backup folder can't be made (a file has its name): nothing is removed
+  write(e.mods + "/Cool_backup3", "not a folder");
+  e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{Act::Merge, true});
+  CHECK(e.mgr->testOverwrite(name).result() == R::RESULT_CANCELED);
+  CHECK(logged("Cool_backup3\" could not be created"));
+  CHECK(QFileInfo(e.mods + "/Cool_backup3").isFile());
+  CHECK(QFile::remove(e.mods + "/Cool_backup3"));
+  QFile::setPermissions(e.mods + "/Cool_backup2/a_readonly.txt",
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+  CHECK(QDir(e.mods + "/Cool_backup2").removeRecursively());
+  QFile::setPermissions(e.mod("Cool") + "/a_readonly.txt",
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+  CHECK(QFile::remove(e.mod("Cool") + "/a_readonly.txt"));
+  CHECK(QFile::remove(e.mod("Cool") + "/hidden.txt"));
+  CHECK(QDir(e.mod("Cool") + "/sub").removeRecursively());
   makeInstalled(e, "Cool");
 
   // install beside the installed mod, under another name; the first try is asked for a

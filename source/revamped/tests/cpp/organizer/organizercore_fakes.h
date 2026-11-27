@@ -784,12 +784,15 @@ inline MappingType mapping;
 inline QList<MOBase::ExecutableForcedLoadSetting> forced;
 // 1: the connector fails, 2: another error
 inline int mappingFails = 0;
+// the mods are being prepared for another program
+inline bool updatingMapping = false;
 inline QString vfsParams;
 }  // namespace oc_fakes
 
 class UsvfsConnector : public QObject
 {
 public:
+  bool isUpdatingMapping() const { return oc_fakes::updatingMapping; }
   void updateMapping(const MappingType& m)
   {
     if (oc_fakes::mappingFails == 1) {

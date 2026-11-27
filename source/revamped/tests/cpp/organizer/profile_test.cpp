@@ -949,6 +949,27 @@ void modList(Fixture& fx)
     }
     CHECK(!closer.texts.empty() && closer.texts.back().contains("failed to write mod list"));
     CHECK(kit::logHas("failed to create temporary file"));
+
+    // held by another program: the old list stays, the error says so, and the
+    // write is still pending, so the next forced one (before a program starts,
+    // on close) tries it again
+    const QByteArray before = kit::read(dir + "/modlist.txt");
+    HANDLE held = CreateFileW(QDir::toNativeSeparators(dir + "/modlist.txt").toStdWString().c_str(),
+                              GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    closer.texts.clear();
+    p.writeModlistNow(false);
+    CloseHandle(held);
+    CHECK(!closer.texts.empty() && closer.texts.back().contains("The previous version of the file was kept"));
+    CHECK(kit::read(dir + "/modlist.txt") == before);
+    closer.texts.clear();
+    p.writeModlistNow(true);
+    CHECK(closer.texts.empty());
+    CHECK(modlistOf("ModList").contains("-A"));
+    // written: nothing pending any more
+    kit::write(dir + "/modlist.txt", "untouched");
+    p.writeModlistNow(true);
+    CHECK(kit::read(dir + "/modlist.txt") == "untouched");
   }
 }
 

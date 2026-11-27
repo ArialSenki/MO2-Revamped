@@ -1,4 +1,4 @@
-﻿// MO2 Revamped: tests for the plugin list model itself (pluginlist.cpp, with pluginorder.h, the
+// MO2 Revamped: tests for the plugin list model itself (pluginlist.cpp, with pluginorder.h, the
 // real directory structure of shared/ and esptk's plugin reader under it): real plugin files
 // made here in temporary mod folders, a fake game with a plugins.txt / loadorder.txt writer
 // and a fake host (pluginlisthost.h) standing in for OrganizerCore, the profile, ModInfo and
@@ -136,6 +136,7 @@ public:
   int written = 0;
   int read    = 0;
   bool throwOnRead = false;
+  bool throwOnWrite = false;
 
   QString pluginsTxt() const { return folder + "/plugins.txt"; }
   QString loadOrderTxt() const { return folder + "/loadorder.txt"; }
@@ -143,6 +144,9 @@ public:
   void writePluginLists(const IPluginList* list) override
   {
     ++written;
+    if (throwOnWrite) {
+      throw std::runtime_error("plugins.txt is held");
+    }
     QStringList names = list->pluginNames();
     std::sort(names.begin(), names.end(), [&](const QString& a, const QString& b) {
       return list->priority(a) < list->priority(b);
@@ -856,6 +860,21 @@ void testStatesFile()
   r.list->setEnabled(ixs(r, {"C.esp", "D.esp"}), true);
   r.list->saveTo(r.locked);
   CHECK(r.plugins->written == 1);
+  // a list that can't be saved is reported, and the other is still written
+  // (before, the exception reached the event loop and closed MO2)
+  r.plugins->throwOnWrite = true;
+  QFile::remove(r.locked);
+  r.list->saveTo(r.locked);
+  r.plugins->throwOnWrite = false;
+  CHECK(r.host.errors.size() == 1 &&
+        r.host.errors[0] == "Failed to save the plugin list: plugins.txt is held");
+  CHECK(QFileInfo::exists(r.locked));
+  r.host.errors.clear();
+  r.list->saveTo(r.root + "/no/such/folder/lockedorder.txt");
+  CHECK(r.host.errors.size() == 1 &&
+        r.host.errors[0].startsWith("Failed to save the locked plugin order: Failed to save '"));
+  r.host.errors.clear();
+  r.plugins->written = 1;
   const QStringList saved = order(r);
   CHECK(has(QString::fromUtf8(read(r.plugins->pluginsTxt())), "*C.esp"));
   Rig r2("pluginlist-statesfile2");
