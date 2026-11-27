@@ -54,6 +54,20 @@
 # commandline_test has commandline.cpp as part of its own source with a stand-in core; `launch` is tested by
 # starting this exe, which starts tool.exe or cmd.exe; lootrun_test has lootrun.cpp with a stand-in core, LOOT
 # and window;
+# modinfo_test runs modinfo.cpp and every kind of ModInfo on mod folders in the temp folder, with the real
+# Settings, categories and directory structure; the core, the plugins, the game's features and Nexus are
+# stand-ins (modinfo_fakes.h, force-included) and the Recycle Bin is replaced (ModInfo::setRemoveForTest;
+# private desktop);
+# directoryrefresher_test runs directoryrefresher.cpp with those stand-ins: loose files, real archives, stolen
+# files and a refresh that fails (private desktop);
+# modlistproxies_test runs modlistsortproxy.cpp and qtgroupingproxy.cpp on a stand-in list and test mods
+# (modlistproxies_fakes.h, force-included) under QAbstractItemModelTester (private desktop);
+# downloadlist_test runs downloadlist.cpp with the real downloadgroups.cpp and Settings and a stand-in
+# download manager (downloadlist_fakes.h, force-included) under QAbstractItemModelTester (private desktop);
+# filetreemodel_test runs filetreemodel.cpp and filetreeitem.cpp on real folders and archives read into a real
+# directory structure, with a stand-in core (filetreemodel_fakes.h; private desktop);
+# sanitychecks_test runs sanitychecks.cpp from a folder of its own, which stands for MO2's: files with
+# Zone.Identifier streams, missing files, troublesome DLLs and protected folders (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

@@ -21,12 +21,14 @@ const QString& directoryFileType()
     const auto r = SHGetFileInfoW(L".", 0, &sfi, sizeof(sfi), flags);
 
     if (!r) {
+      // cov-exclude-begin: the current folder always has a type
       const auto e = GetLastError();
 
       log::error("SHGetFileInfoW failed for folder file type, {}",
                  formatSystemMessage(e));
 
       return QString("File folder");
+      // cov-exclude-end
     } else {
       return QString::fromWCharArray(sfi.szTypeName);
     }
@@ -45,12 +47,14 @@ const QString& cachedFileTypeNoExtension()
     const auto r = SHGetFileInfoW(L"file", 0, &sfi, sizeof(sfi), flags);
 
     if (!r) {
+      // cov-exclude-begin: asked by name alone, which Windows always answers
       const auto e = GetLastError();
 
       log::error("SHGetFileInfoW failed for file without extension, {}",
                  formatSystemMessage(e));
 
       return QString("File");
+      // cov-exclude-end
     } else {
       return QString::fromWCharArray(sfi.szTypeName);
     }
@@ -139,10 +143,12 @@ void FileTreeItem::setOrigin(int originID, const std::wstring& realPath, Flags f
   m_flags      = flags;
   m_mod        = m_model != nullptr ? m_model->sharedString(mod) : QString::fromStdWString(mod);
 
-  m_fileSize.reset();
-  m_lastModified.reset();
-  m_fileType.reset();
-  m_compressedFileSize.reset();
+  // MO2 Revamped: the sizes an archive gave go with it; kept, a loose file that
+  // took its place showed the archived one's
+  m_fileSize     = {};
+  m_lastModified = {};
+  m_fileType     = {};
+  m_compressedFileSize = {};
 }
 
 void FileTreeItem::insert(FileTreeItem::Ptr child, std::size_t at)
@@ -201,6 +207,7 @@ public:
   static int compare(int column, const FileTreeItem* a, const FileTreeItem* b)
   {
     switch (column) {
+    // cov-exclude-begin: the text columns are sorted by keys in sort(), not here
     case FileTreeModel::FileName:
       return naturalCompare(a->m_file, b->m_file);
 
@@ -210,6 +217,7 @@ public:
     case FileTreeModel::FileType:
       return naturalCompare(a->fileType().value_or(QString()),
                             b->fileType().value_or(QString()));
+    // cov-exclude-end
 
     case FileTreeModel::FileSize:
       return threeWayCompare(a->fileSize().value_or(0), b->fileSize().value_or(0));
@@ -400,8 +408,8 @@ void FileTreeItem::getFileType() const
 
   const auto& t = cachedFileType(m_realPath.toStdWString(), !isFromArchive());
   if (t.isEmpty()) {
-    m_fileType.fail();
-  } else {
+    m_fileType.fail();  // cov-exclude: cachedFileType() always has a name
+  } else {              // cov-exclude: the other half of the line above
     m_fileType.set(t);
   }
 }

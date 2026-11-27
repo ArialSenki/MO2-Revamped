@@ -28,6 +28,7 @@ class OrganizerCore;
 class PluginContainer;
 class QDir;
 class QDateTime;
+class QWidget;
 
 #include <QColor>
 #include <QRecursiveMutex>
@@ -48,6 +49,7 @@ class IPluginGame;
 namespace MOShared
 {
 class DirectoryEntry;
+struct ShellRemoveResult;
 }
 
 /**
@@ -192,6 +194,13 @@ public:  // Static functions:
    * @return true if removal was successful, false otherwise.
    */
   static bool removeMod(unsigned int index);
+
+  // what removeMod() sends a mod's folder away with, instead of
+  // MOShared::shellRemove() (null: that); the tests set it so nothing of theirs
+  // goes to the user's Recycle Bin
+  using Remover = MOShared::ShellRemoveResult (*)(const QStringList& paths,
+                                                  bool recycle, QWidget* parent);
+  static void setRemoveForTest(Remover remover);
 
   /**
    * @brief MO2 Revamped: takes mods whose folders are already gone out of the

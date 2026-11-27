@@ -128,11 +128,14 @@ int checkBlockedFiles(const QDir& dir)
   const QStringList FileTypes = {"*.dll", "*.exe"};
 
   if (!dir.exists()) {
+    // cov-exclude-begin: MO2's own folder exists, and the others are skipped
+    // when they don't
     // shouldn't happen
     log::error("while checking for blocked files, directory '{}' not found",
                dir.absolutePath());
 
     return 1;
+    // cov-exclude-end
   }
 
   const auto files = dir.entryInfoList(FileTypes, QDir::Files);
@@ -160,7 +163,9 @@ int checkBlocked()
 {
   // directories that contain executables; these need to be explicit because
   // portable instances might add billions of files in MO's directory
-  const QString dirs[] = {".", "/dlls", "/loot", "/NCC", "/platforms", "/plugins"};
+  // MO2 Revamped: without a leading slash; with it filePath() gave the folder at
+  // the root of the drive, and only MO2's own folder was looked at
+  const QString dirs[] = {".", "dlls", "loot", "NCC", "platforms", "plugins"};
 
   log::debug("  . blocked files");
   const QString appDir = QCoreApplication::applicationDirPath();

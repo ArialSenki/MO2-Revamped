@@ -107,9 +107,11 @@ ModInfoRegular::~ModInfoRegular()
 {
   try {
     saveMeta();
+    // cov-exclude-begin: saveMeta() throws only when memory runs out
   } catch (const std::exception& e) {
     log::error("failed to save meta information for \"{}\": {}", m_Name, e.what());
   }
+  // cov-exclude-end
 }
 
 bool ModInfoRegular::isEmpty() const
@@ -224,9 +226,13 @@ void ModInfoRegular::readMeta()
                         ? TrackedState::TRACKED_TRUE
                         : TrackedState::TRACKED_FALSE;
   if (metaFile.contains("endorsed")) {
-    if (metaFile.value("endorsed").canConvert<int>()) {
+    // MO2 Revamped: any text "can convert" to a number, so the true or false of
+    // an old meta.ini read as 0, not endorsed
+    bool isNumber    = false;
+    const int number = metaFile.value("endorsed").toInt(&isNumber);
+    if (isNumber) {
       using ut = std::underlying_type_t<EndorsedState>;
-      switch (metaFile.value("endorsed").toInt()) {
+      switch (number) {
       case static_cast<ut>(EndorsedState::ENDORSED_FALSE):
         m_EndorsedState = EndorsedState::ENDORSED_FALSE;
         break;
@@ -564,10 +570,13 @@ bool ModInfoRegular::setName(const QString& name)
       return false;
     }
     if (!modDir.rename(tempName, name)) {
+      // cov-exclude-begin: fails only if something takes the folder or the name
+      // between the two renames
       log::error(
           "rename to final name failed after successful rename to intermediate name");
       modDir.rename(tempName, m_Name);
       return false;
+      // cov-exclude-end
     }
   } else {
     if (!shellRename(modDir.absoluteFilePath(m_Name), modDir.absoluteFilePath(name))) {
@@ -675,7 +684,15 @@ void ModInfoRegular::setInstallationFile(const QString& fileName)
 
 void ModInfoRegular::addNexusCategory(int categoryID)
 {
-  m_Categories.insert(CategoryFactory::instance().resolveNexusID(categoryID));
+  // MO2 Revamped: resolveNexusID() gives the category's position, not its id;
+  // that number was added as the id (another category, or one that doesn't
+  // exist and made categories() throw), 0 ("None") for an unmapped one, and
+  // nothing marked the change to be saved
+  CategoryFactory& categories = CategoryFactory::instance();
+  const unsigned int index    = categories.resolveNexusID(categoryID);
+  if (index != 0) {
+    setCategory(categories.getCategoryID(index), true);
+  }
 }
 
 void ModInfoRegular::setIsEndorsed(bool endorsed)
@@ -844,10 +861,11 @@ QString ModInfoRegular::getDescription() const
       if (catIter != categories.begin()) {
         categoryString << " , ";
       }
+      // MO2 Revamped: <i> was closed with </font>
       categoryString << "<span style=\"white-space: nowrap;\"><i>"
                      << ToWString(categoryFactory.getCategoryName(
                             categoryFactory.getCategoryIndex(*catIter)))
-                     << "</font></span>";
+                     << "</i></span>";
     }
 
     return ToQString(categoryString.str());
@@ -1054,6 +1072,9 @@ ModInfoRegular::clearPluginSettings(const QString& pluginName)
   }
   auto settings = itp->second;
   m_PluginSettings.erase(itp);
+  // MO2 Revamped: without this saveMeta() wrote nothing and the cleared
+  // settings were back after a restart
+  m_MetaInfoChanged = true;
   saveMeta();
   return settings;
 }

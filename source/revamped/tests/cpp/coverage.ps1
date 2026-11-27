@@ -457,7 +457,61 @@ if ($suites -contains 'organizer') {
        Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'commandline_test.log'), $fixtures); Desk = $true },
     # lootrun.cpp is part of the test's own source (the core, LOOT and its window are stand-ins)
     @{ Name = 'lootrun_test'; Logic = $true; Moc = @('loot.h'); Src = @('testerevents.cpp'); Libs = $logicLibs;
-       Args = @('--out', (Join-Path $runs 'lootrun_test.log')); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'lootrun_test.log')); Desk = $true },
+    # the ModInfo classes: modinfo_fakes.h, force-included, stands in for the core, the plugins and Nexus
+    # the mod list's proxies on a stand-in list (modlistproxies_fakes.h, force-included) and test mods
+    @{ Name = 'modlistproxies_test'; Logic = $true; Flags = @("/FI$dir\modlistproxies_fakes.h");
+       Moc = @('modlistsortproxy.h', 'qtgroupingproxy.h', 'modinfo.h', 'categories.h', 'usertheme.h', "$dir\modlistproxies_fakes.h");
+       Src = @('modlistsortproxy.cpp', 'qtgroupingproxy.cpp', 'modlistdropinfo.cpp', 'categories.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'modlistproxies_test.log')); Desk = $true },
+    # the downloads' model with a stand-in download manager (downloadlist_fakes.h, force-included)
+    @{ Name = 'downloadlist_test'; Logic = $true; Flags = @("/FI$dir\downloadlist_fakes.h");
+       Moc = @('downloadlist.h', 'downloadgroups.h', 'settings.h', 'usertheme.h', "$dir\downloadlist_fakes.h");
+       Src = @('downloadlist.cpp', 'downloadgroups.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'settings.cpp', 'settingsutilities.cpp',
+         'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+         'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'downloadlist_test.log')); Desk = $true },
+    # sanitychecks.cpp looks around its exe, so the test has a folder of its own
+    @{ Name = 'sanitychecks_test'; Logic = $true; Folder = 'sanitychecks'; Moc = @('settings.h');
+       Src = @('sanitychecks.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'sanitychecks_test.log')); Desk = $true },
+    # the Data tab's model on a real directory structure (filetreemodel_fakes.h stands in for the core)
+    @{ Name = 'filetreemodel_test'; Logic = $true; Flags = @("/FI$dir\filetreemodel_fakes.h");
+       Moc = @('filetreemodel.h', 'usertheme.h');
+       Src = @('filetreemodel.cpp', 'filetreeitem.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+         'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
+         'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp', 'shared/originconnection.cpp',
+         'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'filetreemodel_test.log')); Desk = $true },
+    # directoryrefresher.cpp makes its structure from real ModInfo objects, with the same stand-ins
+    @{ Name = 'directoryrefresher_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
+       Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
+         'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\modinfo_fakes.h");
+       Src = @('directoryrefresher.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
+         'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'categories.cpp', 'modrules.cpp',
+         'qdirfiletree.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp',
+         'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'directoryrefresher_test.log')); Desk = $true },
+    @{ Name = 'modinfo_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
+       Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
+         'modinfoforeign.h', 'categories.h', "$dir\modinfo_fakes.h");
+       Src = @('modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp', 'modinfoseparator.cpp',
+         'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'categories.cpp', 'modrules.cpp', 'qdirfiletree.cpp', 'settings.cpp',
+         'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp',
+         'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp',
+         'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp',
+         'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'modinfo_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {

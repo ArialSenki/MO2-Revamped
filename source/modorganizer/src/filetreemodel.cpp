@@ -220,6 +220,11 @@ void FileTreeModel::clear()
 {
   m_fullyLoaded = false;
 
+  // MO2 Revamped: the sorts and removals still waiting for their timer point to
+  // the items deleted here
+  m_sortItems.clear();
+  m_removeItems.clear();
+
   beginResetModel();
   m_root->clear();
   endResetModel();
@@ -274,6 +279,12 @@ bool FileTreeModel::showArchives() const
 
 QModelIndex FileTreeModel::index(int row, int col, const QModelIndex& parentIndex) const
 {
+  // MO2 Revamped: only the first column has children, as hasChildren() says;
+  // the others handed out the same ones
+  if (parentIndex.column() > 0) {
+    return {};
+  }
+
   if (auto* parentItem = itemFromIndex(parentIndex)) {
     if (row < 0 || row >= parentItem->children().size()) {
       log::error("row {} out of range for {}", row, parentItem->debugName());
@@ -304,6 +315,10 @@ QModelIndex FileTreeModel::parent(const QModelIndex& index) const
 
 int FileTreeModel::rowCount(const QModelIndex& parent) const
 {
+  if (parent.column() > 0) {
+    return 0;
+  }
+
   if (auto* item = itemFromIndex(parent)) {
     return static_cast<int>(item->children().size());
   }
@@ -370,7 +385,7 @@ void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch, bool d
   update(*item, *parentEntry, parentPath.toStdWString(), forFetch);
 
   if (!forFetch && doSort) {
-    sortItem(*item, false);
+    sortItem(*item, false);  // cov-exclude: no caller sorts without fetching
   }
 }
 
@@ -830,10 +845,12 @@ bool FileTreeModel::addNewFiles(FileTreeItem& parentItem,
       const auto file = parentEntry.getFileByIndex(fileIndex);
 
       if (!file) {
+        // cov-exclude-begin: a folder only lists files its register has
         log::error("FileTreeModel::addNewFiles(): file index {} in path {} not found",
                    fileIndex, parentPath);
 
         return true;
+        // cov-exclude-end
       }
 
       if (shouldShowFile(*file)) {
@@ -961,11 +978,14 @@ void FileTreeModel::updateFileItem(FileTreeItem& item, const MOShared::FileEntry
 
   item.setOrigin(originID, file.getFullPath(), flags, makeModName(file, originID));
 
-  if (file.getFileSize() != FileEntry::NoFileSize) {
+  // MO2 Revamped: only an archived file takes the sizes the archive listed; the
+  // entry keeps them also when a loose file wins over it, which then showed the
+  // archived one's size
+  if (isArchive && file.getFileSize() != FileEntry::NoFileSize) {
     item.setFileSize(file.getFileSize());
   }
 
-  if (file.getCompressedFileSize() != FileEntry::NoFileSize) {
+  if (isArchive && file.getCompressedFileSize() != FileEntry::NoFileSize) {
     item.setCompressedFileSize(file.getCompressedFileSize());
   }
 }

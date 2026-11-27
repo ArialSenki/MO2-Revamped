@@ -191,7 +191,12 @@ public:
    */
   virtual void setRepository(const QString& repository) override
   {
-    m_Repository = repository;
+    // MO2 Revamped: marked, or a repository set on its own (after a custom
+    // installer) was never saved
+    if (repository != m_Repository) {
+      m_Repository      = repository;
+      m_MetaInfoChanged = true;
+    }
   }
 
   /**

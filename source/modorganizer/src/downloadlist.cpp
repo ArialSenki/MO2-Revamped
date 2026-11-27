@@ -244,7 +244,8 @@ QModelIndex DownloadList::index(int row, int column, const QModelIndex& parent) 
     return {};
   }
   if (!m_grouped) {
-    if (parent.isValid()) {
+    // MO2 Revamped: rows past the last download aren't rows
+    if (parent.isValid() || row >= rowCount()) {
       return {};
     }
     return createIndex(row, column, quintptr(row));
@@ -315,6 +316,10 @@ Qt::ItemFlags DownloadList::flags(const QModelIndex& idx) const
     // a group takes downloads dropped on it; it is not one to install
     return Qt::ItemIsEnabled | Qt::ItemIsDropEnabled;
   }
+  // MO2 Revamped: the list's root is no download to drag
+  if (!idx.isValid()) {
+    return QAbstractItemModel::flags(idx);
+  }
   return QAbstractItemModel::flags(idx) | Qt::ItemIsDragEnabled;
 }
 
@@ -379,7 +384,7 @@ QVariant DownloadList::groupData(const Group& group, const QModelIndex& index,
     case GROUP_OTHER:
       return tr("Downloaded from other sites, or added by hand.");
     }
-    return {};
+    return {};  // cov-exclude: every kind of group has its tip above
   case Qt::FontRole: {
     QFont font;
     font.setWeight(QFont::DemiBold);
@@ -687,7 +692,7 @@ bool DownloadList::lessThanPredicate(const QModelIndex& left, const QModelIndex&
       return m_manager.getDisplayGameName(leftIndex) <
              m_manager.getDisplayGameName(rightIndex);
     } else {
-      return leftIndex < rightIndex;
+      return leftIndex < rightIndex;  // cov-exclude: every column has a rule above
     }
   } else {
     return leftIndex < rightIndex;
