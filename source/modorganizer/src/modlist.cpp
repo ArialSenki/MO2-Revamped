@@ -43,6 +43,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QEvent>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -649,8 +650,28 @@ bool ModList::setData(const QModelIndex& index, const QVariant& value, int role)
       }
     } break;
     case COL_VERSION: {
-      VersionInfo::VersionScheme scheme = info->version().scheme();
-      VersionInfo version(value.toString(), scheme, true);
+      const VersionInfo current         = info->version();
+      VersionInfo::VersionScheme scheme = current.scheme();
+      QString text                      = value.toString();
+      // MO2 Revamped: a cell left as it was keeps the stored version. The text
+      // shown can't always be read back: a date is shown in the system's format
+      // ("d2026.11.27" came back as "27.0.0.0/11/2026")
+      if (current.isValid() && text == current.displayString()) {
+        result = true;
+        break;
+      }
+      if (scheme == VersionInfo::SCHEME_DATE) {
+        // a date typed the way it is shown
+        const QDate date =
+            QLocale::system().toDate(text, QLocale::FormatType::ShortFormat, 2000);
+        if (date.isValid()) {
+          text = QStringLiteral("%1.%2.%3")
+                     .arg(date.year())
+                     .arg(date.month())
+                     .arg(date.day());
+        }
+      }
+      VersionInfo version(text, scheme, true);
       if (version.isValid()) {
         info->setVersion(version);
         result = true;
