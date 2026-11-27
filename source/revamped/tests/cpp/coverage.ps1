@@ -457,7 +457,19 @@ if ($suites -contains 'organizer') {
        Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'commandline_test.log'), $fixtures); Desk = $true },
     # lootrun.cpp is part of the test's own source (the core, LOOT and its window are stand-ins)
     @{ Name = 'lootrun_test'; Logic = $true; Moc = @('loot.h'); Src = @('testerevents.cpp'); Libs = $logicLibs;
-       Args = @('--out', (Join-Path $runs 'lootrun_test.log')); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'lootrun_test.log')); Desk = $true },
+    # the ModInfo classes: modinfo_fakes.h, force-included, stands in for the core, the plugins and Nexus
+    @{ Name = 'modinfo_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
+       Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
+         'modinfoforeign.h', 'categories.h', "$dir\modinfo_fakes.h");
+       Src = @('modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp', 'modinfoseparator.cpp',
+         'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'categories.cpp', 'modrules.cpp', 'qdirfiletree.cpp', 'settings.cpp',
+         'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp',
+         'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp',
+         'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp',
+         'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'modinfo_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {

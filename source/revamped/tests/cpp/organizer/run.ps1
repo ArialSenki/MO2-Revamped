@@ -54,6 +54,10 @@
 # commandline_test has commandline.cpp as part of its own source with a stand-in core; `launch` is tested by
 # starting this exe, which starts tool.exe or cmd.exe; lootrun_test has lootrun.cpp with a stand-in core, LOOT
 # and window;
+# modinfo_test runs modinfo.cpp and every kind of ModInfo on mod folders in the temp folder, with the real
+# Settings, categories and directory structure; the core, the plugins, the game's features and Nexus are
+# stand-ins (modinfo_fakes.h, force-included) and the Recycle Bin is replaced (ModInfo::setRemoveForTest;
+# private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

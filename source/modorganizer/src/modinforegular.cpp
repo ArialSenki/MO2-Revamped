@@ -107,9 +107,11 @@ ModInfoRegular::~ModInfoRegular()
 {
   try {
     saveMeta();
+    // cov-exclude-begin: saveMeta() throws only when memory runs out
   } catch (const std::exception& e) {
     log::error("failed to save meta information for \"{}\": {}", m_Name, e.what());
   }
+  // cov-exclude-end
 }
 
 bool ModInfoRegular::isEmpty() const
@@ -568,10 +570,13 @@ bool ModInfoRegular::setName(const QString& name)
       return false;
     }
     if (!modDir.rename(tempName, name)) {
+      // cov-exclude-begin: fails only if something takes the folder or the name
+      // between the two renames
       log::error(
           "rename to final name failed after successful rename to intermediate name");
       modDir.rename(tempName, m_Name);
       return false;
+      // cov-exclude-end
     }
   } else {
     if (!shellRename(modDir.absoluteFilePath(m_Name), modDir.absoluteFilePath(name))) {
