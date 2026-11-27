@@ -29,15 +29,15 @@ constexpr int DescriptionLimit = 180;
 
 // the first sentence of a (possibly rich text) tooltip, or nothing when the
 // tooltip only repeats the label
-QString describe(const QCheckBox* box)
+QString describe(const QString& toolTip, const QString& title)
 {
-  QString text = QTextDocumentFragment::fromHtml(box->toolTip()).toPlainText();
+  QString text = QTextDocumentFragment::fromHtml(toolTip).toPlainText();
   text         = text.simplified();
   if (text.isEmpty()) {
     return {};
   }
 
-  const QString label = box->text().remove(QLatin1Char('&')).simplified();
+  const QString label = QString(title).remove(QLatin1Char('&')).simplified();
   if (text.compare(label, Qt::CaseInsensitive) == 0) {
     return {};
   }
@@ -53,13 +53,17 @@ QString describe(const QCheckBox* box)
   return text;
 }
 
-// toggles the switch when the row or its labels are clicked, and dims the
-// labels with the switch
+// toggles the switch when the row or its labels are clicked, dims the labels
+// with the switch, and keeps a description taken from the tooltip up to date
 class RowBehavior : public QObject
 {
 public:
-  RowBehavior(QFrame* row, QCheckBox* box, QList<QLabel*> labels)
-      : QObject(row), m_row(row), m_box(box), m_labels(std::move(labels))
+  // description is the label that shows the tooltip, or null where the row
+  // has a text of its own
+  RowBehavior(QFrame* row, QCheckBox* box, QList<QLabel*> labels,
+              QLabel* description, QString title)
+      : QObject(row), m_row(row), m_box(box), m_labels(std::move(labels)),
+        m_description(description), m_title(std::move(title))
   {
     row->installEventFilter(this);
     box->installEventFilter(this);
@@ -74,6 +78,8 @@ protected:
   {
     if (watched == m_box && event->type() == QEvent::EnabledChange) {
       syncEnabled();
+    } else if (watched == m_box && event->type() == QEvent::ToolTipChange) {
+      syncDescription();
     } else if (watched == m_row && event->type() == QEvent::MouseButtonRelease) {
       auto* mouse = static_cast<QMouseEvent*>(event);
       if (mouse->button() == Qt::LeftButton && m_box->isEnabled() &&
@@ -89,6 +95,21 @@ private:
   QFrame* m_row;
   QCheckBox* m_box;
   QList<QLabel*> m_labels;
+  QLabel* m_description;
+  QString m_title;
+
+  // MO2 Revamped: one switch can stand for one thing after another (the
+  // plugins page's): the text of a core plugin stayed under all the others
+  void syncDescription()
+  {
+    if (m_description == nullptr) {
+      return;
+    }
+    const QString text = describe(m_box->toolTip(), m_title);
+    m_description->setText(text);
+    m_description->setVisible(!text.isEmpty());
+    m_box->setAccessibleDescription(text);
+  }
 
   void syncEnabled()
   {
@@ -211,7 +232,7 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
   }
 
   const QString title       = box->text();
-  const QString description = describe(box);
+  const QString description = describe(box->toolTip(), title);
 
   auto* layout = new QHBoxLayout(row);
   layout->setContentsMargins(4, 8, 4, 8);
@@ -227,7 +248,8 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
   // did when the text was on the box itself
   titleLabel->setBuddy(box);
   text->addWidget(titleLabel);
-  QList<QLabel*> labels = {titleLabel};
+  QList<QLabel*> labels    = {titleLabel};
+  QLabel* descriptionLabel = nullptr;
   if (detail != nullptr) {
     // the plugin's own label keeps its text and any later updates to it
     detail->setObjectName(QStringLiteral("fluentSettingDescription"));
@@ -236,12 +258,16 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
     detail->style()->polish(detail);
     text->addWidget(detail);
     labels << detail;
-  } else if (!description.isEmpty()) {
-    auto* descriptionLabel = new QLabel(description, row);
+  } else {
+    // there, hidden, without a tooltip too: one may come later
+    descriptionLabel = new QLabel(description, row);
     descriptionLabel->setObjectName(QStringLiteral("fluentSettingDescription"));
     descriptionLabel->setTextFormat(Qt::PlainText);
     descriptionLabel->setWordWrap(true);
     text->addWidget(descriptionLabel);
+    if (description.isEmpty()) {
+      descriptionLabel->hide();
+    }
     labels << descriptionLabel;
   }
   layout->addLayout(text, 1);
@@ -250,7 +276,7 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
   // the box keeps its name and tooltip for screen readers and the tutorial
   box->setAccessibleName(QString(title).remove(QLatin1Char('&')));
   // and its description, which a screen reader reads after the name
-  if (labels.size() > 1) {
+  if (labels.size() > 1 && !labels.last()->text().isEmpty()) {
     box->setAccessibleDescription(labels.last()->text());
   }
   box->setText(QString());
@@ -264,7 +290,7 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
   row->setToolTip(box->toolTip());
   layout->addWidget(box, 0, Qt::AlignVCenter | Qt::AlignRight);
 
-  new RowBehavior(row, box, labels);
+  new RowBehavior(row, box, labels, descriptionLabel, title);
   new VisibilityMirror(box, row);
   // one hidden before it became a row stays out
   if (box->isHidden()) {

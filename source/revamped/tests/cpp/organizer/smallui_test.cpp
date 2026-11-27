@@ -12,6 +12,7 @@
 
 #include "copyeventfilter.h"
 #include "filedialogmemory.h"
+#include "fluentsettings.h"
 #include "shared/util.h"
 #include "testerevents.h"
 #include "testeruitrace.h"
@@ -20,6 +21,9 @@
 #include <usvfs_version.h>
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QLabel>
+#include <QVBoxLayout>
 #include <QClipboard>
 #include <QComboBox>
 #include <QGraphicsWidget>
@@ -692,6 +696,47 @@ void tracing(const QString& dir)
   CHECK(!QFile::exists(traceFile()));
   TesterEvents::setDirectory(QString());
 }
+// ---- fluentsettings.cpp: the description under a switch -----------------------------
+
+// one check box stands for one plugin after another on the plugins page: the text
+// under its switch follows its tooltip
+void switchDescriptions()
+{
+  QWidget root;
+  auto* layout = new QVBoxLayout(&root);
+  auto* core   = new QCheckBox("Enabled", &root);
+  core->setToolTip("This plugin is required and cannot be disabled.");
+  auto* plain = new QCheckBox("Other", &root);
+  layout->addWidget(core);
+  layout->addWidget(plain);
+  FluentSettings::switchRows(&root);
+
+  const auto description = [](QCheckBox* box) {
+    return box->parentWidget()->findChild<QLabel*>("fluentSettingDescription");
+  };
+  CHECK(description(core) != nullptr && description(plain) != nullptr);
+  if (description(core) == nullptr || description(plain) == nullptr) {
+    return;
+  }
+  CHECK(description(core)->text() == "This plugin is required and cannot be disabled.");
+  CHECK(!description(core)->isHidden());
+  CHECK(description(plain)->isHidden());
+
+  // the next one has no tooltip: nothing stays under the switch
+  core->setToolTip("");
+  CHECK(description(core)->isHidden() && description(core)->text().isEmpty());
+  CHECK(core->accessibleDescription().isEmpty());
+  // and one that says why it can't be enabled
+  core->setToolTip("<ul><li>It needs another plugin.</li></ul>");
+  CHECK(!description(core)->isHidden());
+  CHECK(description(core)->text() == "It needs another plugin.");
+  CHECK(core->accessibleDescription() == "It needs another plugin.");
+  // a row that had none gets one; a tooltip that repeats the title adds nothing
+  plain->setToolTip("Later.");
+  CHECK(!description(plain)->isHidden() && description(plain)->text() == "Later.");
+  plain->setToolTip("Other");
+  CHECK(description(plain)->isHidden());
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -713,6 +758,7 @@ int main(int argc, char** argv)
   copying();
   picking(dir);
   tracing(dir);
+  switchDescriptions();
 
   return kit::finish("smallui_test");
 }
