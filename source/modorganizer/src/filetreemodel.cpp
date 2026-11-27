@@ -220,6 +220,11 @@ void FileTreeModel::clear()
 {
   m_fullyLoaded = false;
 
+  // MO2 Revamped: the sorts and removals still waiting for their timer point to
+  // the items deleted here
+  m_sortItems.clear();
+  m_removeItems.clear();
+
   beginResetModel();
   m_root->clear();
   endResetModel();
