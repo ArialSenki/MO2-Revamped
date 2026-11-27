@@ -13,6 +13,13 @@
 #include <delayedfilewriter.h>
 #include <executableinfo.h>
 #include <imodrepositorybridge.h>
+#include <iplugininstaller.h>
+#include <ipluginmodpage.h>
+#include <ipluginpreview.h>
+#include <iplugintool.h>
+#include <moassert.h>
+#include <moddatachecker.h>
+#include <scopeguard.h>
 #include <modrepositoryfileinfo.h>
 #include <versioninfo.h>
 
@@ -226,6 +233,141 @@ static void interfaces()
     CHECK(g.sortMechanism() == IPluginGame::SortMechanism::NONE);
     CHECK(g.nexusModOrganizerID() == 0);
     CHECK_STR(g.getSupportURL(), "");
+  }
+
+  // the other plugin interfaces: what a plugin that overrides only what is pure does
+  {
+    struct Tool : IPluginTool
+    {
+      bool init(IOrganizer*) override { return true; }
+      QString name() const override { return "tool"; }
+      QString author() const override { return {}; }
+      QString description() const override { return {}; }
+      VersionInfo version() const override { return {}; }
+      QList<PluginSetting> settings() const override { return {}; }
+      QString displayName() const override { return "A Tool"; }
+      QString tooltip() const override { return {}; }
+      QIcon icon() const override { return {}; }
+      void display() const override {}
+      QWidget* parent() const { return parentWidget(); }
+    };
+    struct Page : IPluginModPage
+    {
+      bool init(IOrganizer*) override { return true; }
+      QString name() const override { return "page"; }
+      QString author() const override { return {}; }
+      QString description() const override { return {}; }
+      VersionInfo version() const override { return {}; }
+      QList<PluginSetting> settings() const override { return {}; }
+      QString displayName() const override { return {}; }
+      QIcon icon() const override { return {}; }
+      QUrl pageURL() const override { return {}; }
+      bool useIntegratedBrowser() const override { return false; }
+      bool handlesDownload(const QUrl&, const QUrl&, ModRepositoryFileInfo&) const override
+      {
+        return false;
+      }
+      QWidget* parent() const { return parentWidget(); }
+    };
+    struct Installer : IPluginInstaller
+    {
+      bool init(IOrganizer*) override { return true; }
+      QString name() const override { return "installer"; }
+      QString author() const override { return {}; }
+      QString description() const override { return {}; }
+      VersionInfo version() const override { return {}; }
+      QList<PluginSetting> settings() const override { return {}; }
+      unsigned int priority() const override { return 1; }
+      bool isManualInstaller() const override { return false; }
+      bool isArchiveSupported(std::shared_ptr<const IFileTree>) const override
+      {
+        return false;
+      }
+      QWidget* parent() const { return parentWidget(); }
+    };
+    struct Preview : IPluginPreview
+    {
+      bool init(IOrganizer*) override { return true; }
+      QString name() const override { return "preview"; }
+      QString author() const override { return {}; }
+      QString description() const override { return {}; }
+      VersionInfo version() const override { return {}; }
+      QList<PluginSetting> settings() const override { return {}; }
+      std::set<QString> supportedExtensions() const override { return {}; }
+      QWidget* genFilePreview(const QString&, const QSize&) const override
+      {
+        return nullptr;
+      }
+    };
+    struct Checker : ModDataChecker
+    {
+      CheckReturn dataLooksValid(std::shared_ptr<const IFileTree>) const override
+      {
+        return CheckReturn::INVALID;
+      }
+    };
+
+    QWidget* const widget = reinterpret_cast<QWidget*>(quintptr(0x1000));  // never used
+    Tool tool;
+    CHECK_STR(tool.localizedName(), "A Tool");
+    tool.setParentWidget(widget);
+    CHECK(tool.parent() == widget);
+    Page page;
+    page.setParentWidget(widget);
+    CHECK(page.parent() == widget);
+    Installer installer;
+    installer.onInstallationStart("a.7z", false, nullptr);
+    installer.onInstallationEnd(IPluginInstaller::RESULT_FAILED, nullptr);
+    installer.setParentWidget(widget);
+    CHECK(installer.parent() == widget);
+    Preview preview;
+    CHECK(!preview.supportsArchives());
+    CHECK(preview.genDataPreview("x", "a.txt", QSize(10, 10)) == nullptr);
+    Checker checker;
+    CHECK(checker.fix(nullptr) == nullptr);
+  }
+
+  // a game plugin travels in a QVariant
+  {
+    FakeGame g("Skyrim");
+    const QVariant v = QVariant::fromValue(static_cast<const IPluginGame*>(&g));
+    CHECK(v.value<const IPluginGame*>() == &g);
+  }
+
+  // a copied scope guard takes over: the function runs once, when the copy goes
+  {
+    int runs = 0;
+    {
+      auto first = MakeGuard([&] {
+        ++runs;
+      });
+      {
+        auto second(first);
+        CHECK(runs == 0);
+      }
+      CHECK(runs == 1);
+    }
+    CHECK(runs == 1);
+  }
+  // what the guarded function throws stays in the guard
+  {
+    bool reached = false;
+    {
+      auto guard = MakeGuard([&] {
+        reached = true;
+        throw std::runtime_error("from a guard");
+      });
+    }
+    CHECK(reached);
+  }
+
+  // an assertion that fails is logged and (with no debugger) goes on
+  if (!IsDebuggerPresent()) {
+    int after = 0;
+    MO_ASSERT(after == 0);
+    MO_ASSERT(after == 1);
+    ++after;
+    CHECK(after == 1);
   }
 
   // an exception says what it was made with
