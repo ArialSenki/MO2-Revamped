@@ -88,6 +88,7 @@
 # organizerhosts_test runs the other organizer*host.cpp forwarders and profilehost.cpp over stand-ins
 # (organizerhosts_fakes.h, force-included): the shell is caught, only data: addresses are fetched, nothing goes to the
 # Recycle Bin and the only program started is the fixtures' tool.exe (private desktop);
+# gamestub_test runs gamestub.cpp with the fixtures' game plugin DLL (built by coverage.ps1 for it);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

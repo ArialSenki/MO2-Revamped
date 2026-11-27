@@ -232,8 +232,8 @@ if ($suites -contains 'organizer') {
     }
     & cl.exe /nologo /MD "$dir\fixtures\fake_admin.cpp" /Fe:admin.exe /link /MANIFEST:EMBED /MANIFESTUAC:NO "/MANIFESTINPUT:$dir\fixtures\admin.manifest" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_admin didn''t build' }
-    # real Qt plugin DLLs (plugincontainer_test), when that test is built
-    if (-not $OnlyTests -or ($OnlyTests -split ',') -contains 'plugincontainer_test') {
+    # real Qt plugin DLLs (plugincontainer_test, gamestub_test), when one of those is built
+    if (-not $OnlyTests -or ($OnlyTests -split ',' | Where-Object { $_ -in 'plugincontainer_test', 'gamestub_test' })) {
       $qtPluginDir = Join-Path $fixtures 'qtplugins'
       New-Item -ItemType Directory -Force $qtPluginDir | Out-Null
       $pluginInc = @("-I$dir", "-I$orgSrc", "-I$uibaseSrc", "-I$uibaseSrc\game_features", "-I$Qt\include", "-I$Qt\include\QtCore",
@@ -581,6 +581,9 @@ if ($suites -contains 'organizer') {
        'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'organizerhosts_test.log'), $fixtures); Desk = $true }
+  # gamestub.cpp, with the fixtures' game plugin DLL
+  $org += @{ Name = 'gamestub_test'; Logic = $true; Moc = @('gamestub.h', "$dir\plugincontainer_plugins.h"); Src = @('gamestub.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'gamestub_test.log'), $fixtures); Desk = $true }
   # the update check, built twice: as this version (a beta) and as a development one; GitHub is
   # defined by the test, nothing goes on the network
   foreach ($su in @(@('selfupdater_test', @()), @('selfupdaterdev_test', @("/FI$dir\selfupdater_dev.h")))) {
