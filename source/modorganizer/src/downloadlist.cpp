@@ -384,7 +384,7 @@ QVariant DownloadList::groupData(const Group& group, const QModelIndex& index,
     case GROUP_OTHER:
       return tr("Downloaded from other sites, or added by hand.");
     }
-    return {};
+    return {};  // cov-exclude: every kind of group has its tip above
   case Qt::FontRole: {
     QFont font;
     font.setWeight(QFont::DemiBold);
@@ -692,7 +692,7 @@ bool DownloadList::lessThanPredicate(const QModelIndex& left, const QModelIndex&
       return m_manager.getDisplayGameName(leftIndex) <
              m_manager.getDisplayGameName(rightIndex);
     } else {
-      return leftIndex < rightIndex;
+      return leftIndex < rightIndex;  // cov-exclude: every column has a rule above
     }
   } else {
     return leftIndex < rightIndex;

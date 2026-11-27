@@ -465,6 +465,14 @@ if ($suites -contains 'organizer') {
        Src = @('modlistsortproxy.cpp', 'qtgroupingproxy.cpp', 'modlistdropinfo.cpp', 'categories.cpp', 'fluenticons.cpp', 'usertheme.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'modlistproxies_test.log')); Desk = $true },
+    # the downloads' model with a stand-in download manager (downloadlist_fakes.h, force-included)
+    @{ Name = 'downloadlist_test'; Logic = $true; Flags = @("/FI$dir\downloadlist_fakes.h");
+       Moc = @('downloadlist.h', 'downloadgroups.h', 'settings.h', 'usertheme.h', "$dir\downloadlist_fakes.h");
+       Src = @('downloadlist.cpp', 'downloadgroups.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'settings.cpp', 'settingsutilities.cpp',
+         'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+         'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'downloadlist_test.log')); Desk = $true },
     # directoryrefresher.cpp makes its structure from real ModInfo objects, with the same stand-ins
     @{ Name = 'directoryrefresher_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
        Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
