@@ -299,9 +299,11 @@ QModelIndex QtGroupingProxy::index(int row, int column, const QModelIndex& paren
     return QModelIndex();
   }
 
+  // cov-exclude-begin: hasIndex() above already refused it, columnCount() being 0
   if (parent.column() > 0) {
     return QModelIndex();
   }
+  // cov-exclude-end
 
   /* We save the instructions to make the parent of the index in a struct.
    * The place of the struct in the list is stored in the internalId
@@ -463,7 +465,7 @@ QVariant QtGroupingProxy::data(const QModelIndex& index, int role) const
 
     // for column 0 we gather data from the grouped column instead
     if (column == 0)
-      column = m_groupedColumn;
+      column = m_groupedColumn;  // cov-exclude: every group has a text for column 0
 
     // map all data from children to columns of group to allow grouping one level up
     QVariantList variantsOfChildren;

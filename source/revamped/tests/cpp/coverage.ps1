@@ -459,6 +459,12 @@ if ($suites -contains 'organizer') {
     @{ Name = 'lootrun_test'; Logic = $true; Moc = @('loot.h'); Src = @('testerevents.cpp'); Libs = $logicLibs;
        Args = @('--out', (Join-Path $runs 'lootrun_test.log')); Desk = $true },
     # the ModInfo classes: modinfo_fakes.h, force-included, stands in for the core, the plugins and Nexus
+    # the mod list's proxies on a stand-in list (modlistproxies_fakes.h, force-included) and test mods
+    @{ Name = 'modlistproxies_test'; Logic = $true; Flags = @("/FI$dir\modlistproxies_fakes.h");
+       Moc = @('modlistsortproxy.h', 'qtgroupingproxy.h', 'modinfo.h', 'categories.h', 'usertheme.h', "$dir\modlistproxies_fakes.h");
+       Src = @('modlistsortproxy.cpp', 'qtgroupingproxy.cpp', 'modlistdropinfo.cpp', 'categories.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'modlistproxies_test.log')); Desk = $true },
     # directoryrefresher.cpp makes its structure from real ModInfo objects, with the same stand-ins
     @{ Name = 'directoryrefresher_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
        Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
