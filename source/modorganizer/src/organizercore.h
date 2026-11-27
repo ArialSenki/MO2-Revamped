@@ -593,6 +593,8 @@ private:
                                                   bool reinstallation);
 
   void saveCurrentProfile();
+  // true (and the user told) while the mods are being prepared for a program
+  bool turnAwayWhilePreparing(const QString& program);
   void storeSettings();
 
   void updateModActiveState(int index, bool active);

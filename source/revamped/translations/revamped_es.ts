@@ -10430,6 +10430,10 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
       <source>Installation of %1 mods finished: %2 installed, %3 skipped, %4 failed.</source>
       <translation>Instalación de %1 mods terminada: %2 instalados, %3 omitidos, %4 con error.</translation>
     </message>
+    <message>
+      <source>MO2 is still preparing the mods for the program that is starting, so %1 wasn&apos;t started. Wait until that program has started, then try again.</source>
+      <translation>MO2 todavía está preparando los mods para el programa que se está iniciando, así que no se ha iniciado %1. Espera a que ese programa arranque y vuelve a intentarlo.</translation>
+    </message>
   </context>
   <context>
     <name>OverwriteInfoDialog</name>

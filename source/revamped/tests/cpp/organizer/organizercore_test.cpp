@@ -2722,6 +2722,29 @@ void running()
   }
   oc_fakes::mappingFails = 0;
 
+  // a second start while the mods are being prepared for the first is turned
+  // away before it saves or maps anything, and the user is told; LOOT too
+  oc_fakes::updatingMapping = true;
+  clearFakes();
+  oc_fakes::messages.clear();
+  CHECK(!core.beforeRun(exe, cwd, "", "Default", "", {}));
+  CHECK(oc_fakes::mapping.empty());
+  CHECK(oc_fakes::messages.size() == 1 &&
+        oc_fakes::messages[0].contains("still preparing the mods") &&
+        oc_fakes::messages[0].contains("SkyrimSE.exe wasn't started"));
+  bool lootTurnedAway = false;
+  try {
+    core.prepareVFS();
+  } catch (const UsvfsConnectorException&) {
+    lootTurnedAway = true;
+  }
+  CHECK(lootTurnedAway && oc_fakes::mapping.empty());
+  CHECK(oc_fakes::messages.size() == 2 && oc_fakes::messages[1].contains("LOOT wasn't started"));
+  oc_fakes::updatingMapping = false;
+  oc_fakes::messages.clear();
+  CHECK(core.beforeRun(exe, cwd, "", "Default", "", {}));
+  CHECK(!oc_fakes::mapping.empty() && oc_fakes::messages.isEmpty());
+
   // the profile's own saves, another profile's mods, plugins' own mappings,
   // and Root Builder doing Root itself
   w.writeModlist("Saves", {"+ModB", "-ModA"});

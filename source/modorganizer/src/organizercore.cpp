@@ -661,8 +661,32 @@ void OrganizerCore::createDefaultProfile()
   }
 }
 
+// MO2 Revamped: while the mods are being prepared for a program, the progress
+// window keeps the event loop going, so another start (a click, a shortcut from
+// LOOT or the desktop) came in and cleared the mappings half made: the program
+// could run without part of the mods. That start is turned away, with a word.
+// Only while the mappings are made: a plugin that starts a program before that
+// (FNIS from Check FNIS, in onAboutToRun) still can
+bool OrganizerCore::turnAwayWhilePreparing(const QString& program)
+{
+  if (!m_USVFS.isUpdatingMapping()) {
+    return false;
+  }
+  log::warn("not starting {}: the mods are still being prepared for another program",
+            program);
+  MessageDialog::showMessage(
+      tr("MO2 is still preparing the mods for the program that is starting, so %1 "
+         "wasn't started. Wait until that program has started, then try again.")
+          .arg(program),
+      m_UserInterface != nullptr ? m_UserInterface->mainWindow() : nullptr, true);
+  return true;
+}
+
 void OrganizerCore::prepareVFS()
 {
+  if (turnAwayWhilePreparing(QStringLiteral("LOOT"))) {
+    throw UsvfsConnectorException("VFS mapping already in progress");
+  }
   m_USVFS.updateMapping(fileMapping(m_CurrentProfile->name(), QString()));
 }
 
@@ -3106,6 +3130,10 @@ bool OrganizerCore::beforeRun(
     const QString& profileName, const QString& customOverwrite,
     const QList<MOBase::ExecutableForcedLoadSetting>& forcedLibraries)
 {
+  if (turnAwayWhilePreparing(binary.fileName())) {
+    return false;
+  }
+
   saveCurrentProfile();
 
   waitForDirectoryRefresh();

@@ -617,6 +617,59 @@ void testCancel()
                        "dir a > b " + std::to_string(LINKFLAG_RECURSIVE), "stopped",
                        "clearMappings"});
   CHECK(!kit::logHas("VFS mappings updated"));
+  // a cancel frees the connector for the next start
+  CHECK(!connector.isUpdatingMapping());
+}
+
+// a second start while the first one's mods are being linked (the progress
+// window keeps the event loop going): turned away, the first goes on untouched
+void testSecondStart()
+{
+  UsvfsConnector connector;
+  fake::take();
+  kit::logLines().clear();
+  CHECK(!connector.isUpdatingMapping());
+
+  fake::holdBatch    = true;
+  fake::batchHeld    = false;
+  fake::releaseBatch = false;
+
+  bool tried = false;
+  bool busy  = false;
+  QString thrown;
+  QTimer second;
+  second.setInterval(10);
+  QObject::connect(&second, &QTimer::timeout, [&] {
+    if (!fake::batchHeld || tried) {
+      return;
+    }
+    tried = true;
+    busy  = connector.isUpdatingMapping();
+    try {
+      connector.updateMapping({{"x", "y", true, false}});
+    } catch (const UsvfsConnectorException& e) {
+      thrown = e.what();
+    }
+    fake::releaseBatch = true;
+  });
+  second.start();
+  connector.updateMapping({{"a", "b", true, false}, {"c", "d", false, false}});
+  second.stop();
+  fake::holdBatch = false;
+
+  CHECK(tried && busy);
+  CHECK(thrown == "VFS mapping already in progress");
+  CHECK(kit::logHas("not preparing the mods again while they are being prepared", false));
+  // the first one's mappings only, cleared once
+  CHECK(fake::take() == Calls{"clearMappings", "reserve 1", "batch 1",
+                              "dir a > b " + std::to_string(LINKFLAG_RECURSIVE),
+                              "file c > d 0"});
+  CHECK(kit::logHas("VFS mappings updated, linked 1 dirs and 1 files"));
+  CHECK(!connector.isUpdatingMapping());
+
+  // and the next start works
+  connector.updateMapping({});
+  CHECK(fake::take() == Calls{"clearMappings", "reserve 0"});
 }
 
 // this exe again, doing nothing until the test ends it
@@ -700,6 +753,7 @@ int main(int argc, char** argv)
   testParams();
   testMapping();
   testCancel();
+  testSecondStart();
   testProcesses();
 
   QDir(g_root).removeRecursively();
