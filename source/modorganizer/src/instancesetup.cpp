@@ -215,13 +215,22 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
         profileNames.prepend(defaultProfile);
       }
 
+      // MO2 Revamped: found whatever its case, as folder names are; a "default"
+      // folder left the first profile preselected instead
+      int defaultIndex = 0;
+      for (int i = 0; i < profileNames.size(); ++i) {
+        if (profileNames[i].compare(defaultProfile, Qt::CaseInsensitive) == 0) {
+          defaultIndex = i;
+          break;
+        }
+      }
+
       for (;;) {
         bool accepted = false;
-        const int defaultIndex = profileNames.indexOf(defaultProfile);
         QString selectedProfile = QInputDialog::getItem(
             nullptr, QObject::tr("Choose MO2 profile"),
             QObject::tr("Select an existing profile or enter a name for a new one:"),
-            profileNames, qMax(defaultIndex, 0), true, &accepted);
+            profileNames, defaultIndex, true, &accepted);
         if (!accepted) {
           return SetupInstanceResults::Exit;
         }
