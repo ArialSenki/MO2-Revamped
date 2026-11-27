@@ -407,19 +407,20 @@ void ShellMenu::createContextMenu(IShellItemArray* array)
 
 void ShellMenu::createPopupMenu(IContextMenu* cm)
 {
-  HMENU hmenu = CreatePopupMenu();
+  HMenuPtr hmenu(CreatePopupMenu());
   if (!hmenu) {
     const auto e = GetLastError();
     throw MenuFailed(e, "CreatePopupMenu failed");
   }
 
-  const auto r = cm->QueryContextMenu(hmenu, 0, QCM_FIRST, QCM_LAST, CMF_EXTENDEDVERBS);
+  const auto r =
+      cm->QueryContextMenu(hmenu.get(), 0, QCM_FIRST, QCM_LAST, CMF_EXTENDEDVERBS);
 
   if (FAILED(r)) {
     throw MenuFailed(r, "QueryContextMenu failed");
   }
 
-  m_menu.reset(hmenu);
+  m_menu = std::move(hmenu);
 }
 
 COMPtr<IShellItem> ShellMenu::createShellItem(const std::wstring& path)
