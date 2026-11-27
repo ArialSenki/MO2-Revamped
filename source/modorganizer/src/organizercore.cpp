@@ -1067,12 +1067,11 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
     return {-1, nullptr};
   }
 
-  bool hasIniTweaks = false;
   m_CurrentProfile->writeModlistNow();
   m_InstallationManager.setModsDirectory(m_Settings.paths().mods());
   m_InstallationManager.notifyInstallationStart(archivePath, reinstallation,
                                                 currentMod.get());
-  auto result = m_InstallationManager.install(archivePath, modName, hasIniTweaks);
+  auto result = m_InstallationManager.install(archivePath, modName);
   m_LastInstallResult = result.result();
   m_LastInstallNote.clear();
 
@@ -1120,7 +1119,12 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
         m_ModList.changeModPriority(modIndex, priority);
       }
 
-      if (hasIniTweaks && m_UserInterface != nullptr &&
+      // MO2 Revamped: asked from the result (install() never set the flag it
+      // was given here, which it read as a Nexus id); not in the middle of a
+      // queue or a collection
+      if (result.hasIniTweaks() && m_UserInterface != nullptr &&
+          !m_InstallQueueRunning &&
+          !qApp->property("mo2r.collectionQuiet").toBool() &&
           (QMessageBox::question(qApp->activeWindow(), tr("Configure mod"),
                                  tr("This mod contains ini tweaks. Do you "
                                     "want to configure them now?"),
