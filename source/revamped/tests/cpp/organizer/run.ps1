@@ -85,6 +85,9 @@
 # test mods and stand-ins (listmodels_fakes.h, force-included; private desktop);
 # selfupdater_test and selfupdaterdev_test (the same file built as a development version) run selfupdater.cpp with
 # GitHub's releases() defined by the test (no network) and the global settings' folder in the temp folder;
+# organizerhosts_test runs the other organizer*host.cpp forwarders and profilehost.cpp over stand-ins
+# (organizerhosts_fakes.h, force-included): the shell is caught, only data: addresses are fetched, nothing goes to the
+# Recycle Bin and the only program started is the fixtures' tool.exe (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

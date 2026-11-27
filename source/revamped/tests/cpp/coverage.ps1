@@ -570,6 +570,17 @@ if ($suites -contains 'organizer') {
        Src = @('modlistbypriorityproxy.cpp', 'pluginlistsortproxy.cpp', 'modinfodialogconflictsmodels.cpp', 'modlistdropinfo.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'listmodels_test.log')); Desk = $true }
   )
+  # the forwarders to the running program (organizer*host.cpp and profilehost.cpp), over stand-ins
+  # (organizerhosts_fakes.h, force-included); it starts only tool.exe
+  $org += @{ Name = 'organizerhosts_test'; Logic = $true; Flags = @("/FI$dir\organizerhosts_fakes.h", '/DDLLEXPORT=');
+     Moc = @("$dir\organizerhosts_fakes.h");
+     Src = @('organizercollectionhost.cpp', 'organizerdownloadhost.cpp', 'organizerinstallhost.cpp', 'organizerloothost.cpp',
+       'organizermodlisthost.cpp', 'organizerpluginlisthost.cpp', 'organizerprocesshost.cpp', 'organizerwabbajackdownloadhost.cpp',
+       'organizerwabbajackinstancehost.cpp', 'profilehost.cpp', 'installationdecisions.cpp', 'modlistdropinfo.cpp',
+       'apiuseraccount.cpp', 'serverinfo.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+       'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'organizerhosts_test.log'), $fixtures); Desk = $true }
   # the update check, built twice: as this version (a beta) and as a development one; GitHub is
   # defined by the test, nothing goes on the network
   foreach ($su in @(@('selfupdater_test', @()), @('selfupdaterdev_test', @("/FI$dir\selfupdater_dev.h")))) {
