@@ -2622,6 +2622,15 @@ void OrganizerCore::onDirectoryRefreshed()
   }
 }
 
+void OrganizerCore::modFilesRenamed(const std::vector<unsigned int>& mods)
+{
+  for (const unsigned int index : mods) {
+    ModInfo::getByIndex(index)->diskContentModified();
+  }
+  clearCaches(mods);
+  m_ModList.notifyChange(-1);
+}
+
 void OrganizerCore::clearCaches(std::vector<unsigned int> const& indices) const
 {
   const auto insert = [](auto& dest, const auto& from) {

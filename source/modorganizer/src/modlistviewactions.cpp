@@ -1633,6 +1633,8 @@ void ModListViewActions::restoreHiddenFiles(const QModelIndexList& indices) cons
   FileRenamer renamer(m_parent, flags);
 
   FileRenamer::RenameResults result = FileRenamer::RESULT_OK;
+  // the mods whose files may have been renamed
+  std::vector<unsigned int> restored;
 
   // multi selection
   if (indices.size() > 1) {
@@ -1674,6 +1676,7 @@ void ModListViewActions::restoreHiddenFiles(const QModelIndexList& indices) cons
           const QString modDir = modInfo->absolutePath();
 
           auto partialResult = restoreHiddenFilesRecursive(renamer, modDir);
+          restored.push_back(idx.data(ModList::IndexRole).toInt());
 
           if (partialResult == FileRenamer::RESULT_CANCEL) {
             result = FileRenamer::RESULT_CANCEL;
@@ -1702,6 +1705,7 @@ void ModListViewActions::restoreHiddenFiles(const QModelIndexList& indices) cons
             QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok) {
 
       result = restoreHiddenFilesRecursive(renamer, modDir);
+      restored.push_back(indices[0].data(ModList::IndexRole).toInt());
 
       // MO2 Revamped: a disabled mod has no origin, and getOriginByName() throws
       const std::wstring originName = ToWString(modInfo->internalName());
@@ -1710,6 +1714,11 @@ void ModListViewActions::restoreHiddenFiles(const QModelIndexList& indices) cons
             m_core.directoryStructure()->getOriginByName(originName).getID());
       }
     }
+  }
+
+  // MO2 Revamped: or the hidden files icon stayed until a refresh
+  if (!restored.empty()) {
+    m_core.modFilesRenamed(restored);
   }
 
   if (result == FileRenamer::RESULT_CANCEL) {
