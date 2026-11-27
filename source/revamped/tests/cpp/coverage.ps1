@@ -397,6 +397,12 @@ if ($suites -contains 'organizer') {
          'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'instancemanager_test.log')); Desk = $true },
+    @{ Name = 'nolvustransfer_test'; Logic = $true; Moc = @('settings.h');
+       Src = @('nolvustransfer.cpp', 'nolvus.cpp', 'instancemanager.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp',
+         'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+         'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'nolvustransfer_test.log')); Desk = $true },
     @{ Name = 'winrarfallback_test'; Logic = $true; Src = @('winrarfallback.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'winrarfallback_test.log'), $fixtures); Desk = $true },
     @{ Name = 'scriptextendersetup_test'; Logic = $true; Src = @('scriptextendersetup.cpp', 'archivefiletree.cpp', 'winrarfallback.cpp');

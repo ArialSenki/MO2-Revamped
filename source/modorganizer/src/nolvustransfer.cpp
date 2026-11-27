@@ -162,7 +162,7 @@ void walk(const QString& folder, Walk& w)
       [](void* data, std::wstring_view f, FILETIME, uint64_t size) {
         auto& w = *static_cast<Walk*>(data);
         if (w.cancel && *w.cancel) {
-          return;
+          return;  // cov-exclude: a cancel that comes between two files of a folder, which the walk checks again at the next one
         }
         w.bytes += size;
         ++w.files;
@@ -198,10 +198,12 @@ std::uint64_t folderSize(const QString& folder, const std::atomic_bool& cancel,
 void removeOwnTree(const QString& path)
 {
   const QFileInfo fi(path);
+  // cov-exclude-begin: our copy holds no link unless another program makes one in it between the copy and the rollback
   if (fi.isJunction() || fi.isSymLink()) {
     QDir().rmdir(path);
     return;
   }
+  // cov-exclude-end
   if (!fi.isDir()) {
     QFile f(path);
     f.setPermissions(f.permissions() | QFileDevice::WriteOwner);
@@ -214,6 +216,15 @@ void removeOwnTree(const QString& path)
     removeOwnTree(child.absoluteFilePath());
   }
   QDir().rmdir(path);
+}
+
+// tests only (failTransferRecordWritesFrom())
+int s_failWritesFrom = -1;
+int s_writes         = 0;
+
+bool writeFailsForTest()
+{
+  return s_failWritesFrom >= 0 && s_writes++ >= s_failWritesFrom;
 }
 
 class Manifest
@@ -230,7 +241,8 @@ public:
   {
     o.insert(QStringLiteral("time"), QDateTime::currentDateTime().toString(Qt::ISODate));
     const QByteArray line = QJsonDocument(o).toJson(QJsonDocument::Compact) + "\n";
-    if (!m_file.isOpen() || m_file.write(line) != line.size() || !m_file.flush()) {
+    if (!m_file.isOpen() || writeFailsForTest() || m_file.write(line) != line.size() ||
+        !m_file.flush()) {
       return false;
     }
     return ::FlushFileBuffers(reinterpret_cast<HANDLE>(_get_osfhandle(m_file.handle())));
@@ -276,10 +288,12 @@ bool moveItem(const QString& from, const QString& to, QString* error)
                  .arg(QDir::toNativeSeparators(from));
     return false;
   }
+  // cov-exclude-begin: the callers checked that the target is free (an item) or made its name free (an archive)
   if (QFileInfo(to).exists()) {
     *error = Text::tr("%1 already exists.").arg(QDir::toNativeSeparators(to));
     return false;
   }
+  // cov-exclude-end
   QDir().mkpath(QFileInfo(to).path());
   if (!::MoveFileExW(longPath(from).toStdWString().c_str(),
                      longPath(to).toStdWString().c_str(), 0)) {
@@ -338,9 +352,11 @@ QStringList applyUndo(const std::vector<QJsonObject>& entries, bool recycle = fa
           toRemove << QDir::toNativeSeparators(to);
         } else {
           removeOwnTree(to);
+          // cov-exclude-begin: a copy of ours stays only when another program holds a file in it at that moment
           if (QFileInfo(to).exists()) {
             problems << Text::tr("Couldn't remove %1").arg(QDir::toNativeSeparators(to));
           }
+          // cov-exclude-end
         }
       }
     } else if (kind == QLatin1String("meta")) {
@@ -370,9 +386,11 @@ QStringList applyUndo(const std::vector<QJsonObject>& entries, bool recycle = fa
 
   if (!toRemove.isEmpty()) {
     const auto r = MOShared::shellRemove(toRemove, true, parent);
+    // cov-exclude-begin: something is left only when another program holds it, and the shell then asks in a dialog of its own
     for (const QString& left : r.remaining) {
       problems << Text::tr("Couldn't remove %1").arg(left);
     }
+    // cov-exclude-end
   }
   for (const QString& folder : emptyFolders) {
     QDir().rmdir(folder);
@@ -606,6 +624,12 @@ std::vector<QJsonObject> trustedUndoEntries(const std::vector<QJsonObject>& entr
 
 // why the data folder can't be used, or empty: it must be a full path, and
 // not inside Nolvus' folders or MO2's own
+void failTransferRecordWritesFrom(int n)
+{
+  s_failWritesFrom = n;
+  s_writes         = 0;
+}
+
 QString badDataFolder(const TransferSource& source, const QString& data)
 {
   if (data.isEmpty() || !QDir::isAbsolutePath(data)) {
@@ -721,6 +745,7 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
   const QString downloads =
       (inPlace ? inst : data) + QStringLiteral("/downloads");
 
+  // cov-exclude-begin: transferInstanceDir() has just found a free name (makeUniqueName() always does), so only another program making the folder in between gets here
   if (inst.isEmpty()) {
     finish(Text::tr("No free folder name for the instance."));
     return;
@@ -729,6 +754,7 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
     finish(Text::tr("%1 already exists.").arg(QDir::toNativeSeparators(inst)));
     return;
   }
+  // cov-exclude-end
 
   // what goes where
   std::vector<std::pair<QString, QString>> items;
@@ -808,7 +834,7 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
   if (!manifest.open()) {
     finish(Text::tr("Can't write %1").arg(QDir::toNativeSeparators(inst + "/" + ManifestName)));
     if (newInstance) {
-      QDir().rmdir(inst);
+      QDir().rmdir(inst);  // cov-exclude: a new folder has no record yet to be unopenable; only a failing disk gets here
     }
     return;
   }
@@ -964,9 +990,11 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
         sizes.push_back(static_cast<std::uint64_t>(QFileInfo(from).size()));
         total += sizes.back();
       } else {
+        // cov-exclude-begin: the item exists (sourcePaths() checked) and is a folder or a file; neither only when it is removed meanwhile
         rollback(Text::tr("%1 can't be read, so it can't be copied.")
                      .arg(QDir::toNativeSeparators(from)));
         return;
+        // cov-exclude-end
       }
     }
     if (progress.cancel) {
@@ -1371,11 +1399,13 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
   const auto& info  = source.info;
   const bool linked = !source.linkedInstance.isEmpty();
   const QString inst = transferInstanceDir(source);
+  // cov-exclude-begin: transferInstanceDir() always finds a free name
   if (inst.isEmpty()) {
     QMessageBox::warning(parent, Text::tr("Transfer to MO2 Revamped"),
                          Text::tr("No free folder name for the instance."));
     return {};
   }
+  // cov-exclude-end
 
   FluentContentDialog dlg(
       parent, QStringLiteral("NolvusTransferDialog"),
@@ -1597,6 +1627,7 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
   QObject::connect(archives, &QComboBox::currentIndexChanged, &dlg, [&](int) { update(); });
   QObject::connect(saves, &QCheckBox::toggled, &dlg, [&](bool) { update(); });
   QObject::connect(folder, &QLineEdit::textChanged, &dlg, [&](const QString&) { update(); });
+  // cov-exclude-begin: the shell's folder chooser is a window of its own, which a test can't answer
   QObject::connect(browse, &QPushButton::clicked, &dlg, [&] {
     const QString d = QFileDialog::getExistingDirectory(&dlg, Text::tr("Data folder"),
                                                         folder->text());
@@ -1605,6 +1636,7 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
           QDir(d).filePath(MOBase::sanitizeFileName(info.name))));
     }
   });
+  // cov-exclude-end
   QObject::connect(sameDrive, &QPushButton::clicked, &dlg, [&] {
     // beside the Nolvus folder, on its drive
     const QString root = QFileInfo(cleanPath(info.root)).path();
@@ -1674,6 +1706,7 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
         const double rate = elapsed.elapsed() > 0 ? done * 1000.0 / elapsed.elapsed() : 0;
         text += QStringLiteral("\n") +
                 Text::tr("%1 of %2").arg(localizedByteSize(done), localizedByteSize(total));
+        // cov-exclude-begin: needs a tick of the progress window to fall between two files of a big copy, which depends on the disk's speed
         if (rate > 0 && done < total) {
           const qint64 left = static_cast<qint64>((total - done) / rate);
           text += QStringLiteral(" · ") +
@@ -1681,6 +1714,7 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
                       .arg(QTime(0, 0).addSecs(static_cast<int>(left)).toString(
                           QStringLiteral("H:mm:ss")));
         }
+        // cov-exclude-end
       } else {
         text += QStringLiteral("\n") + Text::tr("%1 of %2").arg(done).arg(total);
       }

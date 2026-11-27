@@ -81,6 +81,10 @@ struct TransferProgress
 // files), so it runs off the GUI thread and stops when cancel is set
 TransferSizes measureTransfer(const TransferSource& source, const std::atomic_bool& cancel);
 
+// tests only: the transfer record can't be written from the n-th line on (counted from 0 for
+// each call; -1 lets every one be written), as when the disk fails
+void failTransferRecordWritesFrom(int n);
+
 // the folder a new transferred instance gets (in PortableInstances)
 QString transferInstanceDir(const TransferSource& source);
 
