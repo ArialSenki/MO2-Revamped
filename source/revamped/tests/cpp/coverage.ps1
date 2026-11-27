@@ -511,7 +511,41 @@ if ($suites -contains 'organizer') {
          'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp',
          'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
        Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
-       Args = @('--out', (Join-Path $runs 'modinfo_test.log')); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'modinfo_test.log')); Desk = $true },
+    # envshortcut.cpp with the Desktop and Start menu in the temp folder and the real instances
+    @{ Name = 'envshortcut_test'; Logic = $true; Moc = @('settings.h');
+       Src = @('envshortcut.cpp', 'instancemanager.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+         'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+         'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'envshortcut_test.log')); Desk = $true },
+    # instancesetup.cpp with the real instances; the windows, the plugins, Nexus and the Nolvus
+    # search are stand-ins (instancesetup_fakes.h, force-included)
+    @{ Name = 'instancesetup_test'; Logic = $true; Flags = @("/FI$dir\instancesetup_fakes.h"); Moc = @('settings.h');
+       Src = @('instancesetup.cpp', 'instancemanager.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp',
+         'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+         'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'instancesetup_test.log')); Desk = $true },
+    # organizercore.cpp with the real settings, profiles, mods, directory refresher and Root copies;
+    # the managers, lists, plugins, Nexus, VFS and windows are stand-ins (organizercore_fakes.h,
+    # force-included); the exe has a folder of its own: it copies itself beside itself
+    @{ Name = 'organizercore_test'; Logic = $true; Folder = 'organizercore';
+       Flags = @("/FI$dir\organizercore_fakes.h", '/DDLLEXPORT=', "/I$Deps\libbsarch-0.0.12-release-x64");
+       Moc = @('organizercore.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
+         'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\organizercore_fakes.h");
+       Src = @('organizercore.cpp', 'profile.cpp', 'directoryrefresher.cpp', 'virtualfiletree.cpp', 'rootcopy.cpp', 'rootlaunch.cpp',
+         'importpatch.cpp', 'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'modinfo.cpp', 'modinforegular.cpp',
+         'modinfobackup.cpp', 'modinfooverwrite.cpp', 'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp',
+         'categories.cpp', 'modrules.cpp', 'qdirfiletree.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp',
+         'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'executableslist_settings.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+         'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
+         'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp', 'shared/originconnection.cpp',
+         'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch_OOP.lib",
+         "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib", 'psapi.lib',
+         'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'organizercore_test.log'), $fixtures); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {

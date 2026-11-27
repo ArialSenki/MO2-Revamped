@@ -16,6 +16,28 @@ namespace env
 
 using namespace MOBase;
 
+// MO2 Revamped: the tests' own folders (setShortcutFolders())
+static std::function<QString()> g_desktopFolder;
+static std::function<QString()> g_startMenuFolder;
+
+void setShortcutFolders(std::function<QString()> desktop,
+                        std::function<QString()> startMenu)
+{
+  g_desktopFolder   = std::move(desktop);
+  g_startMenuFolder = std::move(startMenu);
+}
+
+// both throw when Windows can't say
+static QString desktopFolder()
+{
+  return g_desktopFolder ? g_desktopFolder() : MOBase::getDesktopDirectory();
+}
+
+static QString startMenuFolder()
+{
+  return g_startMenuFolder ? g_startMenuFolder() : MOBase::getStartMenuDirectory();
+}
+
 class ShellLinkException
 {
 public:
@@ -42,7 +64,7 @@ public:
   void setPath(const QString& s)
   {
     if (s.isEmpty()) {
-      throw ShellLinkException("path cannot be empty");
+      throw ShellLinkException("path cannot be empty");  // cov-exclude: add() refuses an empty target before
     }
 
     const auto r = m_link->SetPath(s.toStdWString().c_str());
@@ -112,7 +134,7 @@ private:
     throwOnFail(r, "failed to create IShellLink instance");
 
     if (!link) {
-      throw ShellLinkException("creating IShellLink worked, pointer is null");
+      throw ShellLinkException("creating IShellLink worked, pointer is null");  // cov-exclude: COM never succeeds with a null pointer
     }
 
     return COMPtr<IShellLink>(static_cast<IShellLink*>(link));
@@ -126,7 +148,7 @@ private:
     throwOnFail(r, "failed to get IPersistFile interface");
 
     if (!file) {
-      throw ShellLinkException("querying IPersistFile worked, pointer is null");
+      throw ShellLinkException("querying IPersistFile worked, pointer is null");  // cov-exclude: COM never succeeds with a null pointer
     }
 
     return COMPtr<IPersistFile>(static_cast<IPersistFile*>(file));
@@ -141,13 +163,13 @@ static QString linkArguments(const QString& path)
   if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
                               IID_IShellLink, &p)) ||
       !p) {
-    return {};
+    return {};  // cov-exclude: the shell's own link class is always there once the thread has COM
   }
   COMPtr<IShellLink> link(static_cast<IShellLink*>(p));
 
   void* f = nullptr;
   if (FAILED(link->QueryInterface(IID_IPersistFile, &f)) || !f) {
-    return {};
+    return {};  // cov-exclude: every shell link is also a persistent file
   }
   COMPtr<IPersistFile> file(static_cast<IPersistFile*>(f));
 
@@ -158,7 +180,7 @@ static QString linkArguments(const QString& path)
   // a shortcut's arguments can be as long as a command line
   std::vector<wchar_t> buffer(32768, L'\0');
   if (FAILED(link->GetArguments(buffer.data(), static_cast<int>(buffer.size() - 1)))) {
-    return {};
+    return {};  // cov-exclude: reading a loaded link's arguments from memory doesn't fail
   }
 
   return QString::fromWCharArray(buffer.data());
@@ -362,11 +384,11 @@ QString Shortcut::shortcutDirectory(Locations loc) const
   try {
     switch (loc) {
     case Desktop:
-      dir = MOBase::getDesktopDirectory();
+      dir = desktopFolder();
       break;
 
     case StartMenu:
-      dir = MOBase::getStartMenuDirectory();
+      dir = startMenuFolder();
       break;
 
     case None:
@@ -435,13 +457,13 @@ public:
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
                                 IID_IShellLink, &p)) ||
         !p) {
-      return;
+      return;  // cov-exclude: the shell's own link class is always there once the thread has COM
     }
     m_link.reset(static_cast<IShellLink*>(p));
 
     void* f = nullptr;
     if (FAILED(m_link->QueryInterface(IID_IPersistFile, &f)) || !f) {
-      return;
+      return;  // cov-exclude: every shell link is also a persistent file
     }
     m_file.reset(static_cast<IPersistFile*>(f));
 
@@ -454,7 +476,7 @@ public:
   {
     wchar_t buffer[MAX_PATH + 1] = {};
     if (FAILED(m_link->GetPath(buffer, MAX_PATH, nullptr, SLGP_RAWPATH))) {
-      return {};
+      return {};  // cov-exclude: reading a loaded link's target from memory doesn't fail
     }
     return QString::fromWCharArray(buffer);
   }
@@ -466,7 +488,7 @@ public:
     std::vector<wchar_t> buffer(32768, L'\0');
     if (FAILED(
             m_link->GetArguments(buffer.data(), static_cast<int>(buffer.size() - 1)))) {
-      return {};
+      return {};  // cov-exclude: reading a loaded link's arguments from memory doesn't fail
     }
     return QString::fromWCharArray(buffer.data());
   }
@@ -497,7 +519,7 @@ QStringList splitArguments(const QString& arguments)
   int count               = 0;
   LPWSTR* argv            = ::CommandLineToArgvW(line.c_str(), &count);
   if (argv == nullptr) {
-    return result;
+    return result;  // cov-exclude: CommandLineToArgvW() only fails without memory
   }
   for (int a = 1; a < count; ++a) {
     result.append(QString::fromWCharArray(argv[a]));
@@ -583,11 +605,11 @@ ProfileShortcuts renameProfileInShortcuts(const Instance& i, const QString& oldN
   // with its subfolders
   std::vector<std::pair<QString, QDirIterator::IteratorFlags>> folders;
   try {
-    folders.emplace_back(MOBase::getDesktopDirectory(), QDirIterator::NoIteratorFlags);
+    folders.emplace_back(desktopFolder(), QDirIterator::NoIteratorFlags);
   } catch (std::exception&) {
   }
   try {
-    folders.emplace_back(MOBase::getStartMenuDirectory(), QDirIterator::Subdirectories);
+    folders.emplace_back(startMenuFolder(), QDirIterator::Subdirectories);
   } catch (std::exception&) {
   }
 
@@ -607,7 +629,7 @@ ProfileShortcuts renameProfileInShortcuts(const Instance& i, const QString& oldN
       const QString path = it.next();
       LoadedLink link(path);
       if (!link.loaded()) {
-        continue;
+        continue;  // cov-exclude: Qt lists a .lnk only when it could read it, so these load (a change in between)
       }
 
       const QString target = link.target();

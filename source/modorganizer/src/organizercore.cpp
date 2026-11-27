@@ -167,7 +167,9 @@ OrganizerCore::OrganizerCore(Settings& settings)
   m_RefresherThread.start();
   m_DirectoryRefresher->moveToThread(&m_RefresherThread);
 
-  connect(&settings.plugins(), &PluginSettings::pluginSettingChanged,
+  // MO2 Revamped: tied to the core: the settings outlive it (plugins are
+  // unloaded after it), and a setting changed then called into the freed core
+  connect(&settings.plugins(), &PluginSettings::pluginSettingChanged, this,
           [this](auto const&... args) {
             m_PluginSettingChanged(args...);
           });
@@ -265,11 +267,13 @@ void OrganizerCore::storeSettings()
 
     if (result == QSettings::AccessError) {
       reason = tr("File is write protected");
+      // cov-exclude-begin: Settings::sync() gives a format error as no error, and QSettings has no other status
     } else if (result == QSettings::FormatError) {
       reason = tr("Invalid file format (probably a bug)");
     } else {
       reason = tr("Unknown error %1").arg(result);
     }
+    // cov-exclude-end
 
     QMessageBox::critical(
         qApp->activeWindow(), tr("Failed to write settings"),
@@ -375,14 +379,16 @@ void OrganizerCore::connectPlugins(PluginContainer* container)
     emit managedGameChanged(m_GamePlugin);
   }
 
-  connect(m_PluginContainer, &PluginContainer::pluginEnabled, [&](IPlugin* plugin) {
-    m_PluginEnabled(plugin);
-  });
-  connect(m_PluginContainer, &PluginContainer::pluginDisabled, [&](IPlugin* plugin) {
-    m_PluginDisabled(plugin);
-  });
+  connect(m_PluginContainer, &PluginContainer::pluginEnabled, this,
+          [this](IPlugin* plugin) {
+            m_PluginEnabled(plugin);
+          });
+  connect(m_PluginContainer, &PluginContainer::pluginDisabled, this,
+          [this](IPlugin* plugin) {
+            m_PluginDisabled(plugin);
+          });
 
-  connect(&m_PluginContainer->gameFeatures(), &GameFeatures::modDataContentUpdated,
+  connect(&m_PluginContainer->gameFeatures(), &GameFeatures::modDataContentUpdated, this,
           [this](ModDataContent const* contentFeature) {
             if (contentFeature) {
               m_Contents = ModDataContentHolder(contentFeature->getAllContents());
@@ -609,7 +615,7 @@ bool OrganizerCore::bootstrap()
   }
 
   if (!cycleDiagnostics()) {
-    return false;
+    return false;  // cov-exclude: cycleDiagnostics() only ever returns true
   }
 
   // log if there are any dmp files
@@ -1067,12 +1073,11 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
     return {-1, nullptr};
   }
 
-  bool hasIniTweaks = false;
   m_CurrentProfile->writeModlistNow();
   m_InstallationManager.setModsDirectory(m_Settings.paths().mods());
   m_InstallationManager.notifyInstallationStart(archivePath, reinstallation,
                                                 currentMod.get());
-  auto result = m_InstallationManager.install(archivePath, modName, hasIniTweaks);
+  auto result = m_InstallationManager.install(archivePath, modName);
   m_LastInstallResult = result.result();
   m_LastInstallNote.clear();
 
@@ -1120,7 +1125,12 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
         m_ModList.changeModPriority(modIndex, priority);
       }
 
-      if (hasIniTweaks && m_UserInterface != nullptr &&
+      // MO2 Revamped: asked from the result (install() never set the flag it
+      // was given here, which it read as a Nexus id); not in the middle of a
+      // queue or a collection
+      if (result.hasIniTweaks() && m_UserInterface != nullptr &&
+          !m_InstallQueueRunning &&
+          !qApp->property("mo2r.collectionQuiet").toBool() &&
           (QMessageBox::question(qApp->activeWindow(), tr("Configure mod"),
                                  tr("This mod contains ini tweaks. Do you "
                                     "want to configure them now?"),
@@ -1517,7 +1527,7 @@ void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
 QString OrganizerCore::resolvePath(const QString& fileName) const
 {
   if (m_DirectoryStructure == nullptr) {
-    return QString();
+    return QString();  // cov-exclude: the structure is there from the constructor until the core is destroyed
   }
   const FileEntryPtr file =
       m_DirectoryStructure->searchFile(ToWString(fileName), nullptr);
@@ -1957,7 +1967,7 @@ bool OrganizerCore::pluginOriginsCurrent(const std::vector<unsigned int>& mods)
         continue;
       }
       if (file->getOrigin() < 0) {
-        return false;
+        return false;  // cov-exclude: a file leaves the structure with its last origin, none stays without one
       }
       // the name the plugin list gives a plugin's origin: its mod's, or the
       // structure's for the game folder and the like
@@ -2464,7 +2474,7 @@ void OrganizerCore::refreshDirectoryStructure()
     // waitForDirectoryRefresh() (before each launch) would never return
     m_DirectoryUpdate = false;
     throw;
-  }
+  }  // cov-exclude: never reached, the line before always throws
 
   // runs refresh() in a thread
   QTimer::singleShot(0, m_DirectoryRefresher.get(), &DirectoryRefresher::refresh);
@@ -3234,7 +3244,7 @@ RootLaunch::Plan OrganizerCore::planRootLaunch(
     }
     const unsigned int index = ModInfo::getIndex(std::get<0>(mod));
     if (index == UINT_MAX) {
-      continue;
+      continue;  // cov-exclude: getActiveMods() gives the internal names the mods are indexed by, so each is found
     }
     ModInfo::Ptr modPtr = ModInfo::getByIndex(index);
     const QString root  = std::get<1>(mod) + QStringLiteral("/Root");
@@ -3650,49 +3660,5 @@ std::vector<Mapping> OrganizerCore::fileMapping(const QString& profileName,
     }
   }
 
-  return result;
-}
-
-std::vector<Mapping> OrganizerCore::fileMapping(const QString& dataPath,
-                                                const QString& relPath,
-                                                const DirectoryEntry* base,
-                                                const DirectoryEntry* directoryEntry,
-                                                int createDestination)
-{
-  std::vector<Mapping> result;
-
-  for (FileEntryPtr current : directoryEntry->getFiles()) {
-    bool isArchive = false;
-    int origin     = current->getOrigin(isArchive);
-    if (isArchive || (origin == 0)) {
-      continue;
-    }
-
-    QString originPath = QString::fromStdWString(base->getOriginByID(origin).getPath());
-    QString fileName   = QString::fromStdWString(current->getName());
-    //    QString fileName = ToQString(current->getName());
-    QString source = originPath + relPath + fileName;
-    QString target = dataPath + relPath + fileName;
-    if (source != target) {
-      result.push_back({source, target, false, false});
-    }
-  }
-
-  // recurse into subdirectories
-  for (const auto& d : directoryEntry->getSubDirectories()) {
-    int origin = d->anyOrigin();
-
-    QString originPath = QString::fromStdWString(base->getOriginByID(origin).getPath());
-    QString dirName    = QString::fromStdWString(d->getName());
-    QString source     = originPath + relPath + dirName;
-    QString target     = dataPath + relPath + dirName;
-
-    bool writeDestination = (base == directoryEntry) && (origin == createDestination);
-
-    result.push_back({source, target, true, writeDestination});
-    std::vector<Mapping> subRes =
-        fileMapping(dataPath, relPath + dirName + "\\", base, d, createDestination);
-    result.insert(result.end(), subRes.begin(), subRes.end());
-  }
   return result;
 }

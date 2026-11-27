@@ -1,7 +1,8 @@
 // MO2 Revamped: the mod list's host (modlisthost.h) for the running program: each call goes to the
 // current profile, OrganizerCore, the plugin container, the settings or the windows that used to be
 // called from modlist.cpp itself.
-#pragma once
+#ifndef ORGANIZERMODLISTHOST_H
+#define ORGANIZERMODLISTHOST_H
 
 #include "modlisthost.h"
 
@@ -57,3 +58,5 @@ private:
   Profile* m_Profile                 = nullptr;
   PluginContainer* m_PluginContainer = nullptr;
 };
+
+#endif  // ORGANIZERMODLISTHOST_H

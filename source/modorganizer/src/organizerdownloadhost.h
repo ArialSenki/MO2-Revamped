@@ -1,7 +1,8 @@
 // MO2 Revamped: the download manager's host (downloadhost.h) for the running program: each
 // call goes to OrganizerCore, NexusInterface or the windows that used to be called from
 // downloadmanager.cpp itself.
-#pragma once
+#ifndef ORGANIZERDOWNLOADHOST_H
+#define ORGANIZERDOWNLOADHOST_H
 
 #include "downloadhost.h"
 
@@ -49,3 +50,5 @@ public:
 private:
   OrganizerCore& m_Core;
 };
+
+#endif  // ORGANIZERDOWNLOADHOST_H

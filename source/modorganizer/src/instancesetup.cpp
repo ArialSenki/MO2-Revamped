@@ -215,13 +215,22 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
         profileNames.prepend(defaultProfile);
       }
 
+      // MO2 Revamped: found whatever its case, as folder names are; a "default"
+      // folder left the first profile preselected instead
+      int defaultIndex = 0;
+      for (int i = 0; i < profileNames.size(); ++i) {
+        if (profileNames[i].compare(defaultProfile, Qt::CaseInsensitive) == 0) {
+          defaultIndex = i;
+          break;
+        }
+      }
+
       for (;;) {
         bool accepted = false;
-        const int defaultIndex = profileNames.indexOf(defaultProfile);
         QString selectedProfile = QInputDialog::getItem(
             nullptr, QObject::tr("Choose MO2 profile"),
             QObject::tr("Select an existing profile or enter a name for a new one:"),
-            profileNames, qMax(defaultIndex, 0), true, &accepted);
+            profileNames, defaultIndex, true, &accepted);
         if (!accepted) {
           return SetupInstanceResults::Exit;
         }
@@ -273,6 +282,7 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
     return SetupInstanceResults::SelectAnother;
   }
 
+  // cov-exclude-begin: with both missing the game was asked for above, before setup()
   case Instance::SetupResults::IniMissingGame: {
     // both the game name and directory are missing from the ini; although
     // this shouldn't happen, setup() is able to handle when either is
@@ -287,6 +297,7 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
 
     return selectGame(instance, pc);
   }
+  // cov-exclude-end
 
   case Instance::SetupResults::PluginGone: {
     // there is no plugin that can handle the game name/directory from the
@@ -318,7 +329,7 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
 
   default: {
     // shouldn't happen
-    return SetupInstanceResults::Exit;
+    return SetupInstanceResults::Exit;  // cov-exclude: every result setup() gives has its case above
   }
   }
 }
