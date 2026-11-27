@@ -164,7 +164,7 @@ std::pair<uintptr_t, uintptr_t> getSectionRange(HANDLE moduleHandle)
     throw std::runtime_error("failed to determine address range of executable");  // cov-exclude: a null module handle, which the callers never pass
   }
 
-  std::pair<uintptr_t, uintptr_t> totalRange{UINT_MAX, 0};
+  std::pair<uintptr_t, uintptr_t> totalRange{UINTPTR_MAX, 0};
 
   PIMAGE_DOS_HEADER dosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(exeModule);
   PIMAGE_NT_HEADERS ntHeader =
