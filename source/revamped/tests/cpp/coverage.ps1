@@ -435,18 +435,41 @@ if ($suites -contains 'organizer') {
     @{ Name = 'scriptextendersetup_test'; Logic = $true; Src = @('scriptextendersetup.cpp', 'archivefiletree.cpp', 'winrarfallback.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'scriptextendersetup_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
-       Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true }
+       Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true },
+    # moapplication.cpp is part of the test's own source (stand-ins in moapplication_fakes.h); the exe
+    # has a folder of its own: it writes stylesheets beside itself
+    @{ Name = 'moapplication_test'; Logic = $true; Folder = 'moapplication'; Res = 'nexus_test.rc';
+       MocPrelude = @('moapplication.h', 'moapplication_fakes.h');
+       Moc = @('moapplication.h', 'multiprocess.h', 'settings.h', 'usertheme.h', "$dir\moapplication_fakes.h");
+       Flags = @('/DGITID=\"test\"', '/DMO2R_TEST_SUFFIX=unittestapp');
+       Src = @('multiprocess.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'moshortcut.cpp', 'usertheme.cpp', 'testerevents.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+         'envmodule.cpp', 'envreport.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp',
+         'shared/appconfig.cpp');
+       # /MANIFEST:NO: moapplication.cpp asks for the program's "dlls" assembly (dlls/dlls.manifest)
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'dwmapi.lib', '/MANIFEST:NO');
+       Args = @('--out', (Join-Path $runs 'moapplication_test.log'), $source); Desk = $true },
+    # main.cpp is part of the test's own source (stand-ins in main_fakes.h); its logs go beside the exe
+    @{ Name = 'main_test'; Logic = $true; Folder = 'main'; Src = @(); Libs = $logicLibs + @('psapi.lib');
+       Args = @('--out', (Join-Path $runs 'main_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
-    $exe = "$bin\$($t.Name).exe"
+    # a test that writes beside its exe has a folder of its own
+    $exeDir = if ($t.Folder) { Join-Path $bin $t.Folder } else { $bin }
+    New-Item -ItemType Directory -Force $exeDir | Out-Null
+    $exe = "$exeDir\$($t.Name).exe"
     $extra = @()
     foreach ($h in $t.Moc) {
       $mocOut = Join-Path $runs ('moc_' + [IO.Path]::GetFileNameWithoutExtension($h) + '.cpp')
       $mocIn = if ([IO.Path]::IsPathRooted($h)) { $h } else { "$orgSrc\$h" }   # a header of the tests' own comes with its path
       & "$Qt\bin\moc.exe" $mocIn -o $mocOut "-I$orgSrc" "-I$dir" "-I$uibaseSrc" "-I$uibaseSrc\game_features" "-I$Qt\include" "-I$Qt\include\QtCore" "-I$Qt\include\QtWidgets" "-I$Qt\include\QtGui" | Out-Null
       if ($LASTEXITCODE -ne 0) { throw "moc failed: $h" }
+      # the moc output of a header whose classes' member types come from a test's stand-ins
+      if ($t.MocPrelude -and $h -eq $t.MocPrelude[0]) {
+        Set-Content -Encoding utf8 $mocOut ("#include `"$dir\$($t.MocPrelude[1])`"`r`n" + [IO.File]::ReadAllText($mocOut))
+      }
       $extra += $mocOut
     }
     # forms the sources include as ui_<name>.h

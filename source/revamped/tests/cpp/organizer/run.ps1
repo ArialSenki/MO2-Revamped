@@ -45,6 +45,12 @@
 # host (wabbajackdownloadhost.h: Nexus' API, the network, the browser, the waits shortened), a server on
 # 127.0.0.1 and ManualReply replies it drives; it makes sparse files of a few GB (no disk space) and a folder
 # junction, takes about 60 s and needs no desktop (MO2R_WD_ONLY=testCdn,testAdopt runs some scenarios);
+# moapplication_test and main_test have moapplication.cpp and main.cpp (main() renamed) as part of their own
+# source, with the include guards of moapplication_fakes.h and main_fakes.h keeping the core, the windows and the
+# rest of the program out: the start and every way it fails, restarts, messages from other processes, themes and
+# what notify() does to events; the diagnostic logs, crash handlers and the "already open" window. Each exe has a
+# folder of its own (it writes beside itself); main_test starts itself and a copy of itself named
+# ModOrganizer.exe that only shows a window, searched for on the private desktop only;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

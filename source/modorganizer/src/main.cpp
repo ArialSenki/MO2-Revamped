@@ -170,7 +170,7 @@ void appendModuleDetails(char* buffer, size_t capacity, size_t& length,
   const DWORD pathLength =
       GetModuleFileNameW(module, modulePath, static_cast<DWORD>(std::size(modulePath)));
   if (pathLength == 0 || pathLength >= std::size(modulePath)) {
-    return;
+    return;  // cov-exclude: only a module whose path has 1023 characters or more
   }
 
   // MO2 Revamped: the file name only: the folder can hold the user's name
@@ -186,7 +186,7 @@ void appendModuleDetails(char* buffer, size_t capacity, size_t& length,
       CP_UTF8, 0, modulePath + nameStart, static_cast<int>(pathLength - nameStart), utf8Path,
       static_cast<int>(sizeof(utf8Path) - 1), nullptr, nullptr);
   if (utf8Length <= 0) {
-    return;
+    return;  // cov-exclude: a file name converts to UTF-8 into a buffer four times its size
   }
 
   appendText(buffer, capacity, length, "exception_module=");
@@ -243,7 +243,7 @@ void prepareMemoryDiagnosticPath() noexcept
   const DWORD pathLength = GetModuleFileNameW(
       nullptr, executablePath, static_cast<DWORD>(std::size(executablePath)));
   if (pathLength == 0 || pathLength >= std::size(executablePath)) {
-    return;
+    return;  // cov-exclude: only a program whose path has 1023 characters or more
   }
 
   size_t directoryLength = pathLength;
@@ -252,7 +252,7 @@ void prepareMemoryDiagnosticPath() noexcept
     --directoryLength;
   }
   if (directoryLength == 0 || directoryLength + 32 >= std::size(executablePath)) {
-    return;
+    return;  // cov-exclude: the program's path always has a folder, far shorter than 1024 characters
   }
 
   executablePath[directoryLength] = L'\0';
@@ -267,7 +267,7 @@ void prepareMemoryDiagnosticPath() noexcept
   const size_t currentLength = directoryLength + logDirectoryLength;
   if (currentLength + std::size(memoryLogFile) >= std::size(g_memoryDiagnosticPath) ||
       currentLength + std::size(startupLogFile) >= std::size(g_startupDiagnosticPath)) {
-    return;
+    return;  // cov-exclude: only a program folder within 30 characters of the 1024 limit
   }
 
   CopyMemory(g_memoryDiagnosticPath, executablePath,
@@ -301,7 +301,7 @@ HANDLE openMemoryDiagnosticLog() noexcept
       static_cast<DWORD>(std::size(temporaryPath)), temporaryPath);
   const wchar_t fileName[] = L"ModOrganizer-memory_diagnostics.log";
   if (pathLength == 0 || pathLength + std::size(fileName) >= std::size(temporaryPath)) {
-    return INVALID_HANDLE_VALUE;
+    return INVALID_HANDLE_VALUE;  // cov-exclude: GetTempPathW gives at most MAX_PATH+1 characters
   }
   CopyMemory(temporaryPath + pathLength, fileName, sizeof(fileName));
   return CreateFileW(temporaryPath, FILE_APPEND_DATA,
@@ -325,7 +325,7 @@ HANDLE openStartupDiagnosticLog() noexcept
       static_cast<DWORD>(std::size(temporaryPath)), temporaryPath);
   const wchar_t fileName[] = L"ModOrganizer-startup_diagnostics.log";
   if (pathLength == 0 || pathLength + std::size(fileName) >= std::size(temporaryPath)) {
-    return INVALID_HANDLE_VALUE;
+    return INVALID_HANDLE_VALUE;  // cov-exclude: GetTempPathW gives at most MAX_PATH+1 characters
   }
   CopyMemory(temporaryPath + pathLength, fileName, sizeof(fileName));
   return CreateFileW(temporaryPath, FILE_APPEND_DATA,
@@ -453,7 +453,7 @@ bool launchFreshProcessAfterRestart()
     const DWORD modulePathLength = GetModuleFileNameW(
         nullptr, modulePath.data(), static_cast<DWORD>(modulePath.size()));
     if (modulePathLength == 0 || modulePathLength >= modulePath.size()) {
-      return false;
+      return false;  // cov-exclude: the running program's path fits Windows' longest
     }
     executable.assign(modulePath.data(), modulePathLength);
   }
@@ -578,14 +578,14 @@ static bool bringRunningMO2ToFront()
         }
         HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         if (process == nullptr) {
-          return TRUE;
+          return TRUE;  // cov-exclude: a window of a protected process, or of one that just ended
         }
         wchar_t path[MAX_PATH * 2]{};
         DWORD size      = static_cast<DWORD>(std::size(path));
         const bool read = QueryFullProcessImageNameW(process, 0, path, &size) != FALSE;
         CloseHandle(process);
         if (!read) {
-          return TRUE;
+          return TRUE;  // cov-exclude: the process ended right after it was opened
         }
         const std::wstring exe(path, size);
         const auto slash = exe.find_last_of(L"\\/");
@@ -873,8 +873,8 @@ int run(int argc, char* argv[])
       setStartupDiagnosticPhase("startup.unknown_exception");
       writeStartupDiagnosticEvent("startup.unknown_exception");
       throw;
-    }
-  }
+    }  // cov-exclude: every path through the loop returns, continues or throws
+  }    // cov-exclude: every path through the loop returns, continues or throws
 }
 
 LONG WINAPI onUnhandledException(_EXCEPTION_POINTERS* ptrs)
