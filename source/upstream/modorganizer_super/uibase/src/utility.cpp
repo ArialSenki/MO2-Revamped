@@ -306,22 +306,6 @@ namespace shell
 {
 
   static QString g_urlHandler;
-  static details::ShellExecuteFn g_shellExecute = nullptr;
-
-  namespace details
-  {
-    ShellExecuteFn setShellExecute(ShellExecuteFn fn)
-    {
-      const auto previous = g_shellExecute;
-      g_shellExecute      = fn;
-      return previous;
-    }
-
-    DWORD translateShellError(int error)
-    {
-      return TranslateError(error);
-    }
-  }  // namespace details
 
   Result::Result(bool success, DWORD error, QString message, HANDLE process)
       : m_success(success), m_error(error), m_message(std::move(message)),
@@ -465,7 +449,7 @@ namespace shell
     info.lpParameters = params;
     info.nShow        = SW_SHOWNORMAL;
 
-    const auto r = (g_shellExecute != nullptr ? g_shellExecute : ::ShellExecuteExW)(&info);
+    const auto r = ::ShellExecuteExW(&info);
 
     if (!r) {
       const auto e = ::GetLastError();

@@ -18,6 +18,7 @@
 #include "test_fakes.h"
 #include "testkit.h"
 #include "testlog.h"
+#include "../shell_seam.h"
 
 #include <utility.h>
 
@@ -2815,7 +2816,7 @@ int main(int argc, char** argv)
   g_server = &server;
   core::setTestServer(server.base());
   app.setProperty("managed_game", QVariant::fromValue(static_cast<IPluginGame*>(&g_skyrimse)));
-  auto previous = MOBase::shell::details::setShellExecute(&fakeShellExecute);
+  auto previous = shellseam::setShellExecute(&fakeShellExecute);
 
   struct Step
   {
@@ -2845,7 +2846,7 @@ int main(int argc, char** argv)
     step.run();
   }
 
-  MOBase::shell::details::setShellExecute(previous);
+  shellseam::setShellExecute(previous);
   GlobalSettings::clearNexusApiKey();
   GlobalSettings::clearNexusOAuthTokens();
   return kit::finish("nexus_test");

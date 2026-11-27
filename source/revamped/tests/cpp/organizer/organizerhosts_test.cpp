@@ -31,6 +31,7 @@
 #include "testdialogs.h"
 #include "testkit.h"
 #include "testlog.h"
+#include "../shell_seam.h"
 
 #include <utility.h>
 
@@ -1400,7 +1401,7 @@ int main(int argc, char** argv)
   kit::captureLog("organizerhosts_test");
   g_root = kit::scratch("organizerhosts");
   g_tool = QString::fromLocal8Bit(argv[argc - 1]) + "/tool.exe";
-  const auto previous = MOBase::shell::details::setShellExecute(&fakeShellExecute);
+  const auto previous = shellseam::setShellExecute(&fakeShellExecute);
 
   OrganizerCore core;
   testPluginList(core);
@@ -1414,7 +1415,7 @@ int main(int argc, char** argv)
   testDownload(core);
   testCollections(core);
 
-  MOBase::shell::details::setShellExecute(previous);
+  shellseam::setShellExecute(previous);
   ModInfo::all.clear();
   QDir(g_root).removeRecursively();
   return kit::finish("organizerhosts_test");
