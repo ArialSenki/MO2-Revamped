@@ -337,22 +337,28 @@ std::vector<LPCITEMIDLIST> ShellMenu::createIdls(const std::vector<QFileInfo>& f
   std::vector<LPCITEMIDLIST> idls;
   std::optional<QDir> parent;
 
-  for (auto&& f : files) {
-    const auto path = QDir::toNativeSeparators(f.absoluteFilePath()).toStdWString();
+  try {
+    for (auto&& f : files) {
+      const auto path = QDir::toNativeSeparators(f.absoluteFilePath()).toStdWString();
 
-    if (!parent) {
-      parent = f.absoluteDir();
-    } else {
-      if (*parent != f.absoluteDir()) {
-        throw DummyMenu(QObject::tr("Selected files must be in the same directory"));
+      if (!parent) {
+        parent = f.absoluteDir();
+      } else {
+        if (*parent != f.absoluteDir()) {
+          throw DummyMenu(QObject::tr("Selected files must be in the same directory"));
+        }
       }
+
+      auto item    = createShellItem(path);
+      auto pidlist = getPersistIDList(item.get());
+      auto absIdl  = getIDList(pidlist.get());
+
+      idls.push_back(absIdl.release());
     }
-
-    auto item    = createShellItem(path);
-    auto pidlist = getPersistIDList(item.get());
-    auto absIdl  = getIDList(pidlist.get());
-
-    idls.push_back(absIdl.release());
+  } catch (...) {
+    // the caller never gets those of the earlier files: freed here
+    IdlsFreer freer(idls);
+    throw;
   }
 
   return idls;
