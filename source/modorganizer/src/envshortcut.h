@@ -4,6 +4,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 class Executable;
 class Instance;
 
@@ -107,6 +109,12 @@ private:
 // returns a string representation of the given location
 //
 QString toString(Shortcut::Locations loc);
+
+// MO2 Revamped: what gives the Desktop and Start menu folders instead of Windows;
+// only the tests set them, so no real shortcut is touched (empty ones restore
+// Windows')
+void setShortcutFolders(std::function<QString()> desktop,
+                        std::function<QString()> startMenu);
 
 // a shortcut that starts Mod Organizer with the given instance; the portable
 // instance in the Mod Organizer folder opens without arguments
