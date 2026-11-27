@@ -244,7 +244,8 @@ QModelIndex DownloadList::index(int row, int column, const QModelIndex& parent) 
     return {};
   }
   if (!m_grouped) {
-    if (parent.isValid()) {
+    // MO2 Revamped: rows past the last download aren't rows
+    if (parent.isValid() || row >= rowCount()) {
       return {};
     }
     return createIndex(row, column, quintptr(row));
