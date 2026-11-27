@@ -976,11 +976,14 @@ void FileTreeModel::updateFileItem(FileTreeItem& item, const MOShared::FileEntry
 
   item.setOrigin(originID, file.getFullPath(), flags, makeModName(file, originID));
 
-  if (file.getFileSize() != FileEntry::NoFileSize) {
+  // MO2 Revamped: only an archived file takes the sizes the archive listed; the
+  // entry keeps them also when a loose file wins over it, which then showed the
+  // archived one's size
+  if (isArchive && file.getFileSize() != FileEntry::NoFileSize) {
     item.setFileSize(file.getFileSize());
   }
 
-  if (file.getCompressedFileSize() != FileEntry::NoFileSize) {
+  if (isArchive && file.getCompressedFileSize() != FileEntry::NoFileSize) {
     item.setCompressedFileSize(file.getCompressedFileSize());
   }
 }

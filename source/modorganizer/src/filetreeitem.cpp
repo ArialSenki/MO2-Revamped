@@ -139,10 +139,12 @@ void FileTreeItem::setOrigin(int originID, const std::wstring& realPath, Flags f
   m_flags      = flags;
   m_mod        = m_model != nullptr ? m_model->sharedString(mod) : QString::fromStdWString(mod);
 
-  m_fileSize.reset();
-  m_lastModified.reset();
-  m_fileType.reset();
-  m_compressedFileSize.reset();
+  // MO2 Revamped: the sizes an archive gave go with it; kept, a loose file that
+  // took its place showed the archived one's
+  m_fileSize     = {};
+  m_lastModified = {};
+  m_fileType     = {};
+  m_compressedFileSize = {};
 }
 
 void FileTreeItem::insert(FileTreeItem::Ptr child, std::size_t at)

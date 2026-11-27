@@ -113,11 +113,11 @@ public:
     return m_compressedFileSize.value;
   }
 
-  void setFileSize(uint64_t size) { m_fileSize.override(size); }
+  void setFileSize(uint64_t size) { m_fileSize.set(size); }
 
   void setCompressedFileSize(uint64_t compressedSize)
   {
-    m_compressedFileSize.override(compressedSize);
+    m_compressedFileSize.set(compressedSize);
   }
 
   const QString& realPath() const { return m_realPath; }
@@ -177,38 +177,20 @@ private:
   struct Cached
   {
     std::optional<T> value;
-    bool failed     = false;
-    bool overridden = false;
+    bool failed = false;
 
     bool empty() const { return !failed && !value; }
 
     void set(T t)
     {
-      value      = std::move(t);
-      failed     = false;
-      overridden = false;
-    }
-
-    void override(T t)
-    {
-      value      = std::move(t);
-      failed     = false;
-      overridden = true;
+      value  = std::move(t);
+      failed = false;
     }
 
     void fail()
     {
-      value      = {};
-      failed     = true;
-      overridden = false;
-    }
-
-    void reset()
-    {
-      if (!overridden) {
-        value  = {};
-        failed = false;
-      }
+      value  = {};
+      failed = true;
     }
   };
 
