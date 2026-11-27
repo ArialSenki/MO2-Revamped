@@ -44,6 +44,7 @@ public:
 
   std::size_t userConnected();
   std::size_t userDisconnected();
+  std::size_t userCount();
 
   std::size_t registeredProcessCount() const;
   std::vector<DWORD> registeredProcesses() const;

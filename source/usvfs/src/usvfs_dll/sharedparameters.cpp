@@ -96,6 +96,12 @@ std::size_t SharedParameters::userDisconnected()
   return --m_userCount;
 }
 
+std::size_t SharedParameters::userCount()
+{
+  bi::scoped_lock lock(m_mutex);
+  return m_userCount;
+}
+
 std::size_t SharedParameters::registeredProcessCount() const
 {
   bi::scoped_lock lock(m_mutex);

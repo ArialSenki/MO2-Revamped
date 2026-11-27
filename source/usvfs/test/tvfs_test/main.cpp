@@ -1774,9 +1774,16 @@ TEST_F(USVFSTest, SharedParametersOfTheLastUser)
     EXPECT_TRUE(shared->executableBlacklisted(R"(C:\a\never.exe)", ""));
     shared->clearExecutableBlacklist();
 
+    // the parameters count one user from their creation, and this context
+    EXPECT_EQ(2u, shared->userCount());
+    EXPECT_EQ(3u, shared->userConnected());
+    EXPECT_EQ(3u, shared->userCount());
+    EXPECT_EQ(2u, shared->userDisconnected());
+
     // the other user the parameters count goes away: this context is the last one,
     // and removes the tree as it goes
     shared->userDisconnected();
+    EXPECT_EQ(1u, shared->userCount());
   }
   context.reset();
 }
