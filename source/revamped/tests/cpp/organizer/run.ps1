@@ -68,6 +68,14 @@
 # directory structure, with a stand-in core (filetreemodel_fakes.h; private desktop);
 # sanitychecks_test runs sanitychecks.cpp from a folder of its own, which stands for MO2's: files with
 # Zone.Identifier streams, missing files, troublesome DLLs and protected folders (private desktop);
+# organizercore_test runs organizercore.cpp with the real settings, profiles, mods, directory refresher,
+# virtual file tree and Root copies, and stand-ins for the managers, the lists, the plugins, Nexus, the VFS
+# and the windows (organizercore_fakes.h, force-included): it needs libbsarch and the fixtures' programs,
+# takes about 90 s on the private desktop, runs from a folder of its own and starts only itself (a copy named
+# as one of Steam's helpers too); MO2R_OC_ONLY=queue,planning runs some of its scenarios;
+# envshortcut_test makes shortcuts in a Desktop and Start menu in the temp folder (env::setShortcutFolders);
+# instancesetup_test runs instancesetup.cpp with real instances and stand-in windows (instancesetup_fakes.h;
+# private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

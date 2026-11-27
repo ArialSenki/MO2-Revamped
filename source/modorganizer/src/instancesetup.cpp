@@ -282,6 +282,7 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
     return SetupInstanceResults::SelectAnother;
   }
 
+  // cov-exclude-begin: with both missing the game was asked for above, before setup()
   case Instance::SetupResults::IniMissingGame: {
     // both the game name and directory are missing from the ini; although
     // this shouldn't happen, setup() is able to handle when either is
@@ -296,6 +297,7 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
 
     return selectGame(instance, pc);
   }
+  // cov-exclude-end
 
   case Instance::SetupResults::PluginGone: {
     // there is no plugin that can handle the game name/directory from the
@@ -327,7 +329,7 @@ SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
 
   default: {
     // shouldn't happen
-    return SetupInstanceResults::Exit;
+    return SetupInstanceResults::Exit;  // cov-exclude: every result setup() gives has its case above
   }
   }
 }

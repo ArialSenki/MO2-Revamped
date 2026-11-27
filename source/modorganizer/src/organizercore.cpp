@@ -267,11 +267,13 @@ void OrganizerCore::storeSettings()
 
     if (result == QSettings::AccessError) {
       reason = tr("File is write protected");
+      // cov-exclude-begin: Settings::sync() gives a format error as no error, and QSettings has no other status
     } else if (result == QSettings::FormatError) {
       reason = tr("Invalid file format (probably a bug)");
     } else {
       reason = tr("Unknown error %1").arg(result);
     }
+    // cov-exclude-end
 
     QMessageBox::critical(
         qApp->activeWindow(), tr("Failed to write settings"),
@@ -613,7 +615,7 @@ bool OrganizerCore::bootstrap()
   }
 
   if (!cycleDiagnostics()) {
-    return false;
+    return false;  // cov-exclude: cycleDiagnostics() only ever returns true
   }
 
   // log if there are any dmp files
@@ -1525,7 +1527,7 @@ void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
 QString OrganizerCore::resolvePath(const QString& fileName) const
 {
   if (m_DirectoryStructure == nullptr) {
-    return QString();
+    return QString();  // cov-exclude: the structure is there from the constructor until the core is destroyed
   }
   const FileEntryPtr file =
       m_DirectoryStructure->searchFile(ToWString(fileName), nullptr);
@@ -1965,7 +1967,7 @@ bool OrganizerCore::pluginOriginsCurrent(const std::vector<unsigned int>& mods)
         continue;
       }
       if (file->getOrigin() < 0) {
-        return false;
+        return false;  // cov-exclude: a file leaves the structure with its last origin, none stays without one
       }
       // the name the plugin list gives a plugin's origin: its mod's, or the
       // structure's for the game folder and the like
@@ -2472,7 +2474,7 @@ void OrganizerCore::refreshDirectoryStructure()
     // waitForDirectoryRefresh() (before each launch) would never return
     m_DirectoryUpdate = false;
     throw;
-  }
+  }  // cov-exclude: never reached, the line before always throws
 
   // runs refresh() in a thread
   QTimer::singleShot(0, m_DirectoryRefresher.get(), &DirectoryRefresher::refresh);
@@ -3242,7 +3244,7 @@ RootLaunch::Plan OrganizerCore::planRootLaunch(
     }
     const unsigned int index = ModInfo::getIndex(std::get<0>(mod));
     if (index == UINT_MAX) {
-      continue;
+      continue;  // cov-exclude: getActiveMods() gives the internal names the mods are indexed by, so each is found
     }
     ModInfo::Ptr modPtr = ModInfo::getByIndex(index);
     const QString root  = std::get<1>(mod) + QStringLiteral("/Root");
