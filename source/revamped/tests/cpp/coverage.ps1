@@ -459,6 +459,18 @@ if ($suites -contains 'organizer') {
     @{ Name = 'lootrun_test'; Logic = $true; Moc = @('loot.h'); Src = @('testerevents.cpp'); Libs = $logicLibs;
        Args = @('--out', (Join-Path $runs 'lootrun_test.log')); Desk = $true },
     # the ModInfo classes: modinfo_fakes.h, force-included, stands in for the core, the plugins and Nexus
+    # directoryrefresher.cpp makes its structure from real ModInfo objects, with the same stand-ins
+    @{ Name = 'directoryrefresher_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
+       Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
+         'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\modinfo_fakes.h");
+       Src = @('directoryrefresher.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
+         'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'categories.cpp', 'modrules.cpp',
+         'qdirfiletree.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp',
+         'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'directoryrefresher_test.log')); Desk = $true },
     @{ Name = 'modinfo_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
        Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
          'modinfoforeign.h', 'categories.h', "$dir\modinfo_fakes.h");

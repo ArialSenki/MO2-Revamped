@@ -49,6 +49,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 using namespace MOBase;
 using namespace MOShared;
 
+// cov-exclude-begin: only called when DirectoryStats::EnableInstrumentation is
+// compiled in, which it isn't
 void dumpStats(std::vector<DirectoryStats>& stats)
 {
   static int run = 0;
@@ -76,6 +78,7 @@ void dumpStats(std::vector<DirectoryStats>& stats)
 
   ++run;
 }
+// cov-exclude-end
 
 DirectoryRefresher::DirectoryRefresher(OrganizerCore* core, std::size_t threadCount)
     : m_Core(*core), m_threadCount(threadCount), m_lastFileCount(0)
@@ -261,7 +264,7 @@ void DirectoryRefresher::stealModFilesIntoStructure(DirectoryEntry* directoryStr
     } else {
       QString warnStr = fileInfo.absolutePath();
       if (warnStr.isEmpty())
-        warnStr = filename;
+        warnStr = filename;  // cov-exclude: a file name always has a folder in front
       log::warn("file not found: {}", warnStr);
     }
   }
@@ -449,9 +452,12 @@ void DirectoryRefresher::addMultipleModsFilesToStructure(
 
         mt.wakeup();
       }
+      // cov-exclude-begin: only running out of memory throws here (the folders
+      // are read on the pool's threads)
     } catch (const std::exception& ex) {
       emit error(tr("failed to read mod (%1): %2").arg(e.modName, ex.what()));
     }
+    // cov-exclude-end
   }
 
   threads.waitForAll();

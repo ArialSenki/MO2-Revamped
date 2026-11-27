@@ -58,6 +58,8 @@
 # Settings, categories and directory structure; the core, the plugins, the game's features and Nexus are
 # stand-ins (modinfo_fakes.h, force-included) and the Recycle Bin is replaced (ModInfo::setRemoveForTest;
 # private desktop);
+# directoryrefresher_test runs directoryrefresher.cpp with those stand-ins: loose files, real archives, stolen
+# files and a refresh that fails (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
