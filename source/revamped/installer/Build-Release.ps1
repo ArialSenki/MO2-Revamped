@@ -1129,7 +1129,15 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $bridgePath -PathType L
 # ELDEN RING Reforged's Arxan and regulation fixes (Rust, see me3_compat\build.cmd)
 $me3CompatSource = Join-Path $repoRoot 'source\revamped\plugins\basic_games\games\me3_compat'
 $me3CompatPath = Join-Path $buildRoot 'eldenring_mo2_me3_compat.dll'
-Invoke-CmdScript (Join-Path $me3CompatSource 'build.cmd')
+# cargo builds under the output folder: in target\ of a deep checkout, link.exe
+# fails on paths past 260 characters
+$oldCargoTarget = $env:CARGO_TARGET_DIR
+try {
+    $env:CARGO_TARGET_DIR = Join-Path $buildRoot 'me3'
+    Invoke-CmdScript (Join-Path $me3CompatSource 'build.cmd')
+} finally {
+    $env:CARGO_TARGET_DIR = $oldCargoTarget
+}
 $me3CompatBuilt = Join-Path $me3CompatSource 'eldenring_mo2_me3_compat.dll'
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $me3CompatBuilt -PathType Leaf)) {
     throw 'Building the Elden Ring me3 compatibility DLL failed.'

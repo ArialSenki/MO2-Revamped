@@ -4,6 +4,7 @@
 // MAX_PATH, targets that exist), message boxes dismissed by a watcher thread, SHFileOperation's
 // argument checks, readers over files that can't be read. Run on the private desktop.
 // Build and run: powershell -File run.ps1 -Only shell   (from this folder)
+#include "../shell_seam.h"
 #include "test_common.h"
 
 #include <log.h>
@@ -92,10 +93,27 @@ struct Lock
   bool ok() const { return h != INVALID_HANDLE_VALUE; }
 };
 
+// the code the replaced SHFileOperationW answers with
+static int g_fileOpResult = 0;
+
+static int WINAPI fakeFileOperation(SHFILEOPSTRUCTW*)
+{
+  return g_fileOpResult;
+}
+
 static void shellErrors()
 {
   std::printf("== shellErrors\n");
-  using shell::details::translateShellError;
+  // SHFileOperation's own codes reach GetLastError() as Win32 errors
+  const auto previous = shellseam::setFileOperation(fakeFileOperation);
+  CHECK(previous == nullptr);
+  auto fails = [](int code, DWORD expected) {
+    g_fileOpResult = code;
+    ::SetLastError(0);
+    const bool ok     = shellDelete(QStringList{"C:\\nowhere\\x"});
+    const DWORD error = ::GetLastError();
+    return !ok && error == expected;
+  };
   struct
   {
     int in;
@@ -113,14 +131,16 @@ static void shellErrors()
                {0x88, ERROR_WRITE_PROTECT},     {0xB7, ERROR_BUFFER_OVERFLOW},
                {0x402, ERROR_PATH_NOT_FOUND},   {0x10000, ERROR_GEN_FAILURE}};
   for (const auto& row : table) {
-    CHECK(translateShellError(row.in) == row.out);
+    CHECK(fails(row.in, row.out));
   }
-  // anything else is already a Win32 error
-  CHECK(translateShellError(0) == 0);
-  CHECK(translateShellError(ERROR_FILE_NOT_FOUND) == ERROR_FILE_NOT_FOUND);
-  CHECK(translateShellError(ERROR_ACCESS_DENIED) == ERROR_ACCESS_DENIED);
-  CHECK(translateShellError(0x77) == 0x77);
-  CHECK(translateShellError(-1) == static_cast<DWORD>(-1));
+  // anything else is already a Win32 error, and 0 is success
+  CHECK(fails(ERROR_FILE_NOT_FOUND, ERROR_FILE_NOT_FOUND));
+  CHECK(fails(ERROR_ACCESS_DENIED, ERROR_ACCESS_DENIED));
+  CHECK(fails(0x77, 0x77));
+  CHECK(fails(-1, static_cast<DWORD>(-1)));
+  g_fileOpResult = 0;
+  CHECK(shellDelete(QStringList{"C:\\nowhere\\x"}));
+  CHECK(shellseam::setFileOperation(nullptr) == fakeFileOperation);
 
   // the text for ShellExecute's own codes
   CHECK(shell::formatError(ERROR_PATH_NOT_FOUND).contains("path was not found"));
@@ -171,7 +191,7 @@ static void launching()
   const QString nativeDir  = QDir::toNativeSeparators(QFileInfo(dir).absoluteFilePath());
 
   // the replaced call: nothing starts
-  const auto previous = shell::details::setShellExecute(fakeShellExecute);
+  const auto previous = shellseam::setShellExecute(fakeShellExecute);
   CHECK(previous == nullptr);
 
   // Open(path): the "open" verb, no parameters
@@ -301,7 +321,7 @@ static void launching()
   CHECK(shell::Open(QUrl("https://example.com/")).success());
   CHECK(g_seen.calls == 1);
 
-  CHECK(shell::details::setShellExecute(nullptr) == fakeShellExecute);
+  CHECK(shellseam::setShellExecute(nullptr) == fakeShellExecute);
 
   // the real call, with things that fail without showing anything
   {

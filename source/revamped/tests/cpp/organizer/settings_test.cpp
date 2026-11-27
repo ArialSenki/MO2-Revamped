@@ -18,6 +18,7 @@
 #include "testdialogs.h"
 #include "testkit.h"
 #include "testlog.h"
+#include "../shell_seam.h"
 
 #include <expanderwidget.h>
 #include <iplugingame.h>
@@ -1216,7 +1217,7 @@ void nexus()
   Game game;
   game.m_valid = {"SkyrimSE", "skyrimspecialedition", "Skyrim VR", " "};
   s.managedGameChanged(&game);
-  auto previous = MOBase::shell::details::setShellExecute(&fakeShellExecute);
+  auto previous = shellseam::setShellExecute(&fakeShellExecute);
   g_shellCalls = 0;
   CHECK(n.registerAsNXMHandler(false, nullptr));
   CHECK(g_shellCalls == 1);
@@ -1235,7 +1236,7 @@ void nexus()
     CHECK(closer.texts.at(0).contains("Failed to start the helper application"));
     g_shellWorks = true;
   }
-  MOBase::shell::details::setShellExecute(previous);
+  shellseam::setShellExecute(previous);
   s.managedGameChanged(nullptr);
 
   // what the dump says of the helper's own ini

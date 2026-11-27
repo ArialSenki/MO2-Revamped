@@ -360,9 +360,14 @@ Expand-SourceArchive "pyqt6-$pyqtVersion.tar.gz" $pyqtRoot
 Expand-SourceArchive "pyqt6_sip-$pyqtSipVersion.tar.gz" (Join-Path $outputRoot 'pyqt-sip')
 $pyqtSite = Join-Path $outputRoot 'pyqt-site'
 if (Test-Path -LiteralPath $pyqtSite) { Remove-Item -LiteralPath $pyqtSite -Recurse -Force }
+# Qt's test headers put __FILE__ into QtTest.pyd. qmake includes them by a full
+# path or a relative one depending on how deep the output directory is; trimmed,
+# the local Qt folder never ships
+$trimQt = "/d1trimfile:$qtRoot\"
+if ($trimQt.Contains(' ')) { $trimQt = "`"$trimQt\`"" }
 $pyqtSetup = $quietTools + @(
     "set PATH=$qtRoot\bin;$pyqtVenv\Scripts;%PATH%",
-    'set CL=/MP',
+    "set CL=/MP $trimQt",
     "cd /d `"$pyqtRoot\pyqt6-$pyqtVersion`" || exit /b 1"
 )
 # the Designer and qmlscene plugins are not shipped, and their .pro files do
@@ -396,6 +401,12 @@ $installBin = Join-Path $installRoot 'bin'
 $reference = Get-Content -LiteralPath (Join-Path $abiRoot 'binaries.json') -Raw | ConvertFrom-Json
 $referenceExports = @(Get-Content -LiteralPath (Join-Path $abiRoot 'uibase-exports.txt'))
 $problems = New-Object System.Collections.Generic.List[string]
+# MO2 Revamped's own USVFS entry points, which ModOrganizer.exe calls (the 32-bit
+# DLL exports them under their stdcall names)
+$usvfsAddedExports = @{
+    'usvfs_x64.dll' = @('usvfsReserveVirtualMappings', 'usvfsVirtualLinkDirectoriesStatic')
+    'usvfs_x86.dll' = @('_usvfsReserveVirtualMappings@4', '_usvfsVirtualLinkDirectoriesStatic@20')
+}
 
 foreach ($relative in $shippedFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $installBin $relative) -PathType Leaf)) {
@@ -425,6 +436,13 @@ if ($problems.Count -eq 0) {
             $expectedDeps = @($expectedDeps | ForEach-Object { if ($_ -eq 'loot.dll') { 'libloot.dll' } else { $_ } } | Sort-Object)
         }
         $builtDeps = @($record.dependents)
+        $expectedExports = @($expected.exports)
+        if ($usvfsAddedExports.ContainsKey($relative)) {
+            $expectedExports += $usvfsAddedExports[$relative]
+            # may no longer be imported: CharUpperA came with Boost, which the
+            # path lookups don't use any more
+            $expectedDeps = @($expectedDeps | Where-Object { $_ -ne 'user32.dll' -or $builtDeps -contains $_ })
+        }
         if (@($expectedDeps | Where-Object { $_ -match '^vcruntime140\.dll$' }).Count) {
             $loose = '^(api-ms-win-crt-.+|vcruntime140_1)\.dll$'
             $expectedDeps = @($expectedDeps | Where-Object { $_ -notmatch $loose })
@@ -439,7 +457,7 @@ if ($problems.Count -eq 0) {
         if ($record.Contains('exports') -and -not @($expected.exports).Count) {
             $problems.Add("the ABI reference has no exports for $relative; write it again with -WriteAbiReference")
         } elseif ($expected.exports) {
-            $diff = @(Compare-Object -CaseSensitive @($expected.exports) @($record.exports))
+            $diff = @(Compare-Object -CaseSensitive $expectedExports @($record.exports))
             # 7z.dll is a newer 7-Zip than 2.5.2's: it may add entry points, but
             # every one archive and 2.5.2 call must still be there
             if ($relative -eq 'dlls\7z.dll') {
