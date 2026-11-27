@@ -620,7 +620,16 @@ bool Loot::waitForCompletion()
     return false;
   }
 
-  processStdout(m_pipe->read());
+  // MO2 Revamped: until the pipe is empty: lootcli's last lines can come in more
+  // than one read, and only the first was taken, so its last messages (errors
+  // among them) could be lost
+  for (;;) {
+    const std::string rest = m_pipe->read();
+    processStdout(rest);
+    if (rest.empty()) {
+      break;
+    }
+  }
 
   // checking exit code
   DWORD exitCode = 0;

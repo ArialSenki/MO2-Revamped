@@ -700,6 +700,24 @@ void slowOutput()
   CHECK(r.logged("first") && r.logged("second"));
 }
 
+void lastLines()
+{
+  std::printf("-- last lines\n");
+  // lines written one after the other just before lootcli ends: all of them are read, also
+  // those that arrive after the read that was waiting
+  for (int i = 0; i < 5; ++i) {
+    Host h     = makeHost(QString("last%1").arg(i));
+    h.toolArgs = {"binary", "sleep", "400", "echo", "[info] one", "sleep", QString::number(130 + 10 * i),
+                  "echo", "[error] two",
+                  "echo", "[error] three", "echo", "[progress] 8"};
+    h.beforeStart = [&] { kit::write(h.report, "{}"); };
+    const Run r   = runLoot(h);
+    CHECK(r.finished && r.result);
+    CHECK((r.errors == std::vector<QString>{"two", "three"}));
+    CHECK(r.progress.size() == 1);
+  }
+}
+
 // ---- finishLootRun
 
 void finishing()
@@ -769,6 +787,7 @@ int main(int argc, char** argv)
   reportFiles();
   reportRemoval();
   slowOutput();
+  lastLines();
   finishing();
   return kit::finish("loot_test");
 }
