@@ -16,12 +16,15 @@
 
 #include <guessedvalue.h>
 #include <idownloadmanager.h>
+#include <iinstallationmanager.h>
 #include <imodinterface.h>
 #include <imodlist.h>
 #include <imodrepositorybridge.h>
 #include <imoinfo.h>
 #include <iplugin.h>
+#include <iplugindiagnose.h>
 #include <iplugingame.h>
+#include <iplugininstaller.h>
 #include <ipluginlist.h>
 #include <ipluginpreview.h>
 #include <iprofile.h>
@@ -372,13 +375,52 @@ private:
   }
 };
 
+// ---- the plugin settings OrganizerPluginHost passes on to
+
+class Settings
+{
+public:
+  struct Plugins
+  {
+    QString blacklistedName;
+    void registerPlugin(MOBase::IPlugin* p)
+    {
+      proxy_test::note("settings.register " + p->name());
+    }
+    void unregisterPlugin(MOBase::IPlugin* p)
+    {
+      proxy_test::note("settings.unregister " + p->name());
+    }
+    void clearPlugins() { proxy_test::note("settings.clear"); }
+    void addBlacklist(const QString& file)
+    {
+      proxy_test::note("settings.blacklist " + file);
+      blacklistedName = file;
+    }
+    bool blacklisted(const QString& file) const { return file == blacklistedName; }
+  };
+
+  Plugins m_plugins;
+  Plugins& plugins() { return m_plugins; }
+};
+
 // ---- the plugin container
+
+class OrganizerPluginHost;
+class IPluginHost;
 
 class PluginContainer : public QObject
 {
   Q_OBJECT
 
 public:
+  PluginContainer() = default;
+  // organizerpluginhost.cpp's: the container of a program with a core
+  explicit PluginContainer(OrganizerCore* organizer);
+  // the one it makes (the host is kept; the test deletes it)
+  explicit PluginContainer(std::unique_ptr<OrganizerPluginHost> host);
+  IPluginHost* host = nullptr;
+
   // the plugins (by pointer or name) that are turned off
   std::set<const MOBase::IPlugin*> disabled;
   QStringList disabledNames;
@@ -418,9 +460,31 @@ struct FakeMemoizedTree
   std::shared_ptr<const MOBase::IFileTree> value() const { return tree; }
 };
 
-class OrganizerCore
+class OrganizerCore : public QObject, public MOBase::IPluginDiagnose
 {
+  Q_OBJECT
+
+signals:
+  void managedGameChanged(const MOBase::IPluginGame* game);
+
 public:
+  Settings m_settings;
+  PluginContainer* connected = nullptr;
+
+  Settings& settings() { return m_settings; }
+  MOBase::IInstallationManager* installationManager() const
+  {
+    return proxy_test::token<MOBase::IInstallationManager>(8);
+  }
+  void connectPlugins(PluginContainer* container) { connected = container; }
+
+  // IPluginDiagnose
+  std::vector<unsigned int> activeProblems() const override { return {}; }
+  QString shortDescription(unsigned int) const override { return {}; }
+  QString fullDescription(unsigned int) const override { return {}; }
+  bool hasGuidedFix(unsigned int) const override { return false; }
+  void startGuidedFix(unsigned int) const override {}
+
   // as OrganizerCore's: the callbacks stop at the first one that says no
   struct SignalCombinerAnd
   {

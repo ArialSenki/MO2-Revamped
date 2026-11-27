@@ -10,6 +10,7 @@
 #include "game_features.h"
 #include "gamefeaturesproxy.h"
 #include "modlistproxy.h"
+#include "organizerpluginhost.h"
 #include "organizerproxy.h"
 #include "pluginhost.h"
 #include "pluginlistproxy.h"
@@ -34,6 +35,10 @@ using proxy_test::token;
 
 // shared/util.cpp installs the crash handlers on the threads it starts
 void setExceptionHandlers() {}
+
+PluginContainer::PluginContainer(std::unique_ptr<OrganizerPluginHost> h)
+    : host(h.release())
+{}
 
 namespace
 {
@@ -603,6 +608,92 @@ void testCallbacks()
   CHECK(w.core.pluginsList.refreshed.num_slots() == 0);
 }
 
+// an installer that keeps the manager it is given
+class Installer : public IPluginInstaller
+{
+public:
+  bool init(IOrganizer*) override { return true; }
+  QString name() const override { return "Installer"; }
+  QString author() const override { return {}; }
+  QString description() const override { return {}; }
+  VersionInfo version() const override { return {}; }
+  QList<PluginSetting> settings() const override { return {}; }
+  unsigned int priority() const override { return 0; }
+  bool isManualInstaller() const override { return false; }
+  bool isArchiveSupported(std::shared_ptr<const IFileTree>) const override
+  {
+    return false;
+  }
+  IInstallationManager* given() const { return manager(); }
+};
+
+// organizerpluginhost.cpp: what the plugin container asks of the running program
+void testPluginHost()
+{
+  OrganizerCore core;
+  PluginContainer none(static_cast<OrganizerCore*>(nullptr));
+  CHECK(none.host == nullptr);
+  PluginContainer container(&core);
+  CHECK(container.host != nullptr);
+  std::unique_ptr<IPluginHost> host(container.host);
+  GameFeatures features(&container, nullptr);
+  container.features = &features;
+  Plugin plugin;
+  take();
+
+  // the organizer of a plugin, started and stopped
+  std::unique_ptr<IOrganizer> organizer(host->createOrganizer(&container, &plugin));
+  CHECK(organizer != nullptr && organizer->profileName() == "profile name");
+  QStringList got;
+  organizer->onProfileChanged([&](IProfile* a, IProfile* b) {
+    got << QString("changed %1 %2")
+               .arg(a != nullptr)
+               .arg(reinterpret_cast<quintptr>(b));
+  });
+  organizer->onUserInterfaceInitialized([&](QMainWindow* w) {
+    got << QString("ui %1").arg(reinterpret_cast<quintptr>(w));
+  });
+  host->startPlugin(organizer.get(), nullptr);
+  CHECK(got == QStringList{"changed 0 96"});  // the current profile
+  CHECK(core.profileRemoved.num_slots() == 1);
+  host->stopPlugin(organizer.get());
+  CHECK(core.profileRemoved.num_slots() == 0);
+  got.clear();
+  host->startPlugin(organizer.get(), token<QMainWindow>(20));
+  CHECK(got == QStringList{"changed 0 96", "ui 320"});
+
+  // the settings, persistent values, the installation manager and the program
+  host->registerPluginSettings(&plugin);
+  host->unregisterPluginSettings(&plugin);
+  host->clearPluginSettings();
+  host->blacklistPlugin("bad.dll");
+  CHECK(host->isBlacklisted("bad.dll") && !host->isBlacklisted("good.dll"));
+  Installer installer;
+  host->giveInstallationManager(&installer);
+  CHECK(installer.given() == token<IInstallationManager>(8));
+  CHECK(host->managedGame() == token<IPluginGame>(7));
+  CHECK(host->persistent("p", "k", "d") == QVariant("p.k.d"));
+  host->setPersistent("p", "k", "v");
+  CHECK(host->diagnose() == static_cast<IPluginDiagnose*>(&core));
+  host->connectPlugins(&container);
+  CHECK(core.connected == &container);
+  CHECK(take() == QStringList{"settings.register TestPlugin",
+                              "settings.unregister TestPlugin", "settings.clear",
+                              "settings.blacklist bad.dll",
+                              "core.setPersistent p k v 1"});
+
+  auto context = std::make_unique<QObject>();
+  int changes  = 0;
+  host->onManagedGameChanged(context.get(), [&] {
+    ++changes;
+  });
+  emit core.managedGameChanged(nullptr);
+  CHECK(changes == 1);
+  context.reset();
+  emit core.managedGameChanged(nullptr);
+  CHECK(changes == 1);
+}
+
 void testChildProxies()
 {
   World w;
@@ -857,6 +948,7 @@ int main(int argc, char** argv)
   testForwarding();
   testRunning();
   testCallbacks();
+  testPluginHost();
   testChildProxies();
   testFeatureProxy();
   testGameFeatures();

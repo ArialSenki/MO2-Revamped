@@ -557,8 +557,8 @@ if ($suites -contains 'organizer') {
     # (organizerproxy_fakes.h, force-included), with the real game features and preview generator
     @{ Name = 'organizerproxy_test'; Logic = $true; Flags = @("/FI$dir\organizerproxy_fakes.h");
        Moc = @('game_features.h', "$dir\organizerproxy_fakes.h");
-       Src = @('organizerproxy.cpp', 'downloadmanagerproxy.cpp', 'modlistproxy.cpp', 'pluginlistproxy.cpp', 'gamefeaturesproxy.cpp',
-         'game_features.cpp', 'previewgenerator.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+       Src = @('organizerproxy.cpp', 'organizerpluginhost.cpp', 'downloadmanagerproxy.cpp', 'modlistproxy.cpp', 'pluginlistproxy.cpp',
+         'gamefeaturesproxy.cpp', 'game_features.cpp','previewgenerator.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
          'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'organizerproxy_test.log')); Desk = $true },

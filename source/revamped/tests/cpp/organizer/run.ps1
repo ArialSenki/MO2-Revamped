@@ -78,9 +78,9 @@
 # private desktop);
 # usvfsconnector_test has usvfsconnector.cpp as part of its own source with a fake usvfs API (nothing is mapped or
 # hooked) and stand-in settings; the only process it opens is itself, started as a child that waits (private desktop);
-# organizerproxy_test runs organizerproxy.cpp and the download, mod list, plugin list and game feature proxies on
-# a stand-in core (organizerproxy_fakes.h, force-included), with the real game_features.cpp and previewgenerator.cpp
-# and fake game and preview plugins;
+# organizerproxy_test runs organizerproxy.cpp, organizerpluginhost.cpp and the download, mod list, plugin list and
+# game feature proxies on a stand-in core (organizerproxy_fakes.h, force-included), with the real game_features.cpp
+# and previewgenerator.cpp and fake game, installer and preview plugins;
 # listmodels_test runs modlistbypriorityproxy.cpp, pluginlistsortproxy.cpp and modinfodialogconflictsmodels.cpp on
 # test mods and stand-ins (listmodels_fakes.h, force-included; private desktop);
 # selfupdater_test and selfupdaterdev_test (the same file built as a development version) run selfupdater.cpp with
