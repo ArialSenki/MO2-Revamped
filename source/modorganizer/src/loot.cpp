@@ -1,12 +1,9 @@
 #include "loot.h"
-#include "testerevents.h"
-#include <QElapsedTimer>
 #include "json.h"
-#include "lootdialog.h"
-#include "organizercore.h"
 #include "spawn.h"
 #include <log.h>
 #include <report.h>
+#include <utility.h>
 
 #include <QUuid>
 #include <atomic>
@@ -15,15 +12,14 @@
 using namespace MOBase;
 using namespace json;
 
-static QString LootReportPath  = QDir::temp().absoluteFilePath("lootreport.json");
 static const DWORD PipeTimeout = 500;
 
 // MO2 Revamped: lootcli writes the sorted order here and MO2 puts it in place
 // of loadorder.txt once LOOT succeeded; written in place, a failure or a
 // cancel left a cut file or one the plugin list didn't match
-static QString sortedLoadOrderPath(OrganizerCore& core)
+QString lootSortedLoadOrderPath(const ILootHost& host)
 {
-  return core.profilePath() + "/loadorder.loot.txt";
+  return host.profilePath() + "/loadorder.loot.txt";
 }
 
 class AsyncPipe
@@ -39,17 +35,21 @@ public:
   {
     // creating pipe
     env::HandlePtr out(createPipe());
+    // cov-exclude-begin: createPipe() fails only when Windows is out of handles or memory
     if (out.get() == INVALID_HANDLE_VALUE) {
       return {};
     }
+    // cov-exclude-end
 
     HANDLE readEventHandle = ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
 
+    // cov-exclude-begin: CreateEvent fails only when Windows is out of handles or memory
     if (readEventHandle == NULL) {
       const auto e = GetLastError();
       log::error("CreateEvent failed for loot, {}", formatSystemMessage(e));
       return {};
     }
+    // cov-exclude-end
 
     m_ov.hEvent = readEventHandle;
     m_readEvent.reset(readEventHandle);
@@ -104,11 +104,13 @@ private:
                             1, 50'000,
                             50'000, PipeTimeout, &sa);
 
+      // cov-exclude-begin: the name is new each time and only this process makes it, so it fails only out of handles or memory
       if (pipeHandle == INVALID_HANDLE_VALUE) {
         const auto e = GetLastError();
         log::error("CreateNamedPipe failed, {}", formatSystemMessage(e));
         return INVALID_HANDLE_VALUE;
       }
+      // cov-exclude-end
 
       pipe.reset(pipeHandle);
     }
@@ -121,11 +123,13 @@ private:
           DuplicateHandle(GetCurrentProcess(), pipe.get(), GetCurrentProcess(),
                           &outputRead, 0, TRUE, DUPLICATE_SAME_ACCESS);
 
+      // cov-exclude-begin: duplicating a handle of this same process fails only out of handles or memory
       if (!r) {
         const auto e = GetLastError();
         log::error("DuplicateHandle for pipe failed, {}", formatSystemMessage(e));
         return INVALID_HANDLE_VALUE;
       }
+      // cov-exclude-end
 
       m_stdout.reset(outputRead);
     }
@@ -134,11 +138,13 @@ private:
     HANDLE outputWrite = ::CreateFileW(PipeName, FILE_WRITE_DATA | SYNCHRONIZE, 0, &sa,
                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
 
+    // cov-exclude-begin: opens the pipe made a moment ago, which fails only out of handles or memory
     if (outputWrite == INVALID_HANDLE_VALUE) {
       const auto e = GetLastError();
       log::error("CreateFileW for pipe failed, {}", formatSystemMessage(e));
       return INVALID_HANDLE_VALUE;
     }
+    // cov-exclude-end
 
     return outputWrite;
   }
@@ -161,10 +167,12 @@ private:
         break;
       }
 
+      // cov-exclude-begin: ReadFile on this pipe only reports pending or broken pipe
       default: {
         log::error("{}", formatSystemMessage(e));
         break;
       }
+      // cov-exclude-end
       }
 
       return {};
@@ -179,11 +187,13 @@ private:
 
     const auto r = WaitForSingleObject(m_readEvent.get(), PipeTimeout);
 
+    // cov-exclude-begin: waits on an event this class owns, which can't fail
     if (r == WAIT_FAILED) {
       const auto e = GetLastError();
       log::error("WaitForSingleObject in AsyncPipe failed, {}", formatSystemMessage(e));
       return {};
     }
+    // cov-exclude-end
 
     if (!::GetOverlappedResult(m_stdout.get(), &m_ov, &bytesRead, FALSE)) {
       const auto e = GetLastError();
@@ -193,19 +203,23 @@ private:
         break;
       }
 
+      // cov-exclude-begin: GetOverlappedResult without waiting reports ERROR_IO_INCOMPLETE, never WAIT_TIMEOUT
       case WAIT_TIMEOUT: {
         break;
       }
+      // cov-exclude-end
 
       case ERROR_BROKEN_PIPE: {
         // broken pipe probably means lootcli is finished
         break;
       }
 
+      // cov-exclude-begin: GetOverlappedResult on this pipe only reports incomplete or broken pipe
       default: {
         log::error("GetOverlappedResult failed, {}", formatSystemMessage(e));
         break;
       }
+      // cov-exclude-end
       }
 
       return {};
@@ -407,8 +421,14 @@ QString Loot::Message::toMarkdown() const
   return s;
 }
 
-Loot::Loot(OrganizerCore& core)
-    : m_core(core), m_thread(nullptr), m_cancel(false), m_result(false)
+Loot::Loot(std::unique_ptr<ILootHost> host)
+    : m_ownedHost(std::move(host)), m_host(*m_ownedHost), m_thread(nullptr),
+      m_cancel(false), m_result(false), m_reportPath(m_host.reportPath())
+{}
+
+Loot::Loot(ILootHost& host)
+    : m_host(host), m_thread(nullptr), m_cancel(false), m_result(false),
+      m_reportPath(m_host.reportPath())
 {}
 
 Loot::~Loot()
@@ -429,25 +449,23 @@ bool Loot::start(QWidget* parent, bool didUpdateMasterList)
   m_pipe.reset(new AsyncPipe);
 
   env::HandlePtr stdoutHandle = m_pipe->create();
+  // cov-exclude-begin: the pipe is only missing when the calls above failed
   if (!stdoutHandle) {
     return false;
   }
+  // cov-exclude-end
 
   // vfs
-  m_core.prepareVFS();
+  m_host.prepareVFS();
 
   // MO2 Revamped: read here, on the GUI thread, for reportPlugin()
   m_enabledPlugins.clear();
-  if (auto* list = m_core.pluginList()) {
-    for (int i = 0; i < list->rowCount(); ++i) {
-      if (list->isEnabled(i)) {
-        m_enabledPlugins.insert(list->getName(i).toLower());
-      }
-    }
+  for (const auto& name : m_host.enabledPlugins()) {
+    m_enabledPlugins.insert(name.toLower());
   }
 
   // a sorted list left by a run that didn't finish
-  QFile::remove(sortedLoadOrderPath(m_core));
+  QFile::remove(lootSortedLoadOrderPath(m_host));
 
   // spawning
   if (!spawnLootcli(parent, didUpdateMasterList, std::move(stdoutHandle))) {
@@ -467,27 +485,27 @@ bool Loot::start(QWidget* parent, bool didUpdateMasterList)
 bool Loot::spawnLootcli(QWidget* parent, bool didUpdateMasterList,
                         env::HandlePtr stdoutHandle)
 {
-  const auto logLevel = m_core.settings().diagnostics().lootLogLevel();
+  const auto logLevel = m_host.lootLogLevel();
 
   QStringList parameters;
-  parameters << "--game" << m_core.managedGame()->lootGameName()
+  parameters << "--game" << m_host.lootGameName()
 
              << "--gamePath"
              << QString("\"%1\"").arg(
-                    m_core.managedGame()->gameDirectory().absolutePath())
+                    m_host.gameDirectory())
 
              << "--pluginListPath"
-             << QString("\"%1/loadorder.txt\"").arg(m_core.profilePath())
+             << QString("\"%1/loadorder.txt\"").arg(m_host.profilePath())
 
              << "--pluginListOutputPath"
-             << QString("\"%1\"").arg(sortedLoadOrderPath(m_core))
+             << QString("\"%1\"").arg(lootSortedLoadOrderPath(m_host))
 
              << "--logLevel"
              << QString::fromStdString(lootcli::logLevelToString(logLevel))
 
-             << "--out" << QString("\"%1\"").arg(LootReportPath)
+             << "--out" << QString("\"%1\"").arg(m_reportPath)
 
-             << "--language" << m_core.settings().interface().language();
+             << "--language" << m_host.language();
 
   if (didUpdateMasterList) {
     parameters << "--skipUpdateMasterlist";
@@ -500,7 +518,7 @@ bool Loot::spawnLootcli(QWidget* parent, bool didUpdateMasterList,
   sp.hooked = true;
   sp.stdOut = stdoutHandle.get();
 
-  HANDLE lootHandle = spawn::startBinary(parent, sp);
+  HANDLE lootHandle = m_host.startLootcli(parent, sp);
 
   if (lootHandle == INVALID_HANDLE_VALUE) {
     emit log(log::Levels::Error, tr("failed to start loot"));
@@ -527,7 +545,7 @@ bool Loot::result() const
 
 const QString& Loot::outPath() const
 {
-  return LootReportPath;
+  return m_reportPath;
 }
 
 const Loot::Report& Loot::report() const
@@ -602,7 +620,16 @@ bool Loot::waitForCompletion()
     return false;
   }
 
-  processStdout(m_pipe->read());
+  // MO2 Revamped: until the pipe is empty: lootcli's last lines can come in more
+  // than one read, and only the first was taken, so its last messages (errors
+  // among them) could be lost
+  for (;;) {
+    const std::string rest = m_pipe->read();
+    processStdout(rest);
+    if (rest.empty()) {
+      break;
+    }
+  }
 
   // checking exit code
   DWORD exitCode = 0;
@@ -700,12 +727,12 @@ Loot::Report Loot::createReport() const
 
 void Loot::deleteReportFile()
 {
-  if (QFile::exists(LootReportPath)) {
-    log::debug("deleting temporary loot report '{}'", LootReportPath);
-    const auto r = shell::Delete(QFileInfo(LootReportPath));
+  if (QFile::exists(m_reportPath)) {
+    log::debug("deleting temporary loot report '{}'", m_reportPath);
+    const auto r = shell::Delete(QFileInfo(m_reportPath));
 
     if (!r) {
-      log::error("failed to remove temporary loot json report '{}': {}", LootReportPath,
+      log::error("failed to remove temporary loot json report '{}': {}", m_reportPath,
                  r.toString());
     }
   }
@@ -713,9 +740,9 @@ void Loot::deleteReportFile()
 
 void Loot::processOutputFile(Report& r) const
 {
-  log::debug("parsing json output file at '{}'", LootReportPath);
+  log::debug("parsing json output file at '{}'", m_reportPath);
 
-  QFile outFile(LootReportPath);
+  QFile outFile(m_reportPath);
   if (!outFile.open(QIODevice::ReadOnly)) {
     emit log(MOBase::log::Error, QString("failed to open file, %1 (error %2)")
                                      .arg(outFile.errorString())
@@ -878,6 +905,11 @@ std::vector<Loot::Dirty> Loot::reportDirty(const QJsonArray& array) const
 
   for (auto&& dirtyValue : array) {
     const auto o = convertWarn<QJsonObject>(dirtyValue, "dirty");
+    if (o.isEmpty()) {
+      // not an object: skipped like the plugins, messages and files, not kept as
+      // a record with no crc that read "? found 0 ITM record(s)..." in the report
+      continue;
+    }
 
     Dirty d;
 
@@ -910,61 +942,26 @@ std::vector<QString> Loot::reportStringArray(const QJsonArray& array) const
   return v;
 }
 
-static bool runLootNow(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList);
-
-bool runLoot(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList)
+bool finishLootRun(ILootHost& host, bool lootSucceeded)
 {
-  // MO2 Revamped: Tester mode notes the sort and how it ended
-  QElapsedTimer timer;
-  timer.start();
-  const bool ok = runLootNow(parent, core, didUpdateMasterList);
-  TesterEvents::record(QStringLiteral("plugins.loot_sort"),
-                       ok ? TesterEvents::Result::Ok : TesterEvents::Result::Failed,
-                       ok ? QStringLiteral("sorted") : QStringLiteral("not sorted (failed or closed)"),
-                       timer.elapsed());
-  return ok;
-}
+  // MO2 Revamped: the sorted order replaces loadorder.txt only when LOOT
+  // succeeded; otherwise loadorder.txt was never touched
+  const QString sorted = lootSortedLoadOrderPath(host);
+  bool ok              = lootSucceeded;
 
-static bool runLootNow(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList)
-{
-  core.savePluginList();
-
-  try {
-    Loot loot(core);
-    LootDialog dialog(parent, core, loot);
-
-    if (!loot.start(parent, didUpdateMasterList)) {
-      QFile::remove(sortedLoadOrderPath(core));
-      return false;
+  if (ok && QFile::exists(sorted)) {
+    const QString target = host.profilePath() + "/loadorder.txt";
+    if (!::MoveFileExW(QDir::toNativeSeparators(sorted).toStdWString().c_str(),
+                       QDir::toNativeSeparators(target).toStdWString().c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+      const auto e = ::GetLastError();
+      log::error("can't replace '{}' with LOOT's sorted list, {}", target,
+                 formatSystemMessage(e));
+      ok = false;
     }
-
-    dialog.exec();
-
-    // MO2 Revamped: the sorted order replaces loadorder.txt only when LOOT
-    // succeeded; otherwise loadorder.txt was never touched
-    const QString sorted = sortedLoadOrderPath(core);
-    bool ok              = dialog.result();
-
-    if (ok && QFile::exists(sorted)) {
-      const QString target = core.profilePath() + "/loadorder.txt";
-      if (!::MoveFileExW(QDir::toNativeSeparators(sorted).toStdWString().c_str(),
-                         QDir::toNativeSeparators(target).toStdWString().c_str(),
-                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        const auto e = ::GetLastError();
-        log::error("can't replace '{}' with LOOT's sorted list, {}", target,
-                   formatSystemMessage(e));
-        ok = false;
-      }
-    }
-
-    QFile::remove(sorted);
-
-    return ok;
-  } catch (const UsvfsConnectorException& e) {
-    log::debug("{}", e.what());
-    return false;
-  } catch (const std::exception& e) {
-    reportError(QObject::tr("failed to run loot: %1").arg(e.what()));
-    return false;
   }
+
+  QFile::remove(sorted);
+
+  return ok;
 }

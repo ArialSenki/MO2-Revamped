@@ -25,6 +25,17 @@
 # processrunner_test runs processrunner.cpp against a fake host (processhost.h) and spawn_test runs spawn.cpp, both
 # starting tool.exe (fixtures/fake_tool.cpp), the fixtures' game.exe and this exe, with usvfs, the lock widget, Steam's
 # exe and the shell's helper.exe stood in for (private desktop; the dialogs are pressed by text, testdialogs.h);
+# loot_test runs loot.cpp against a fake host (loothost.h) whose lootcli is tool.exe printing what lootcli prints through
+# the real named pipe, with the report files it writes itself; no LOOT, game or desktop is needed;
+# instancemanager_test runs instancemanager.cpp (the instance's data and the manager's paths, not the windows that
+# moved to instancesetup.cpp) with the real settings.cpp, fake game plugins and a program folder (the seam
+# InstanceManager::setApplicationDirectory) and global settings in the temp folder (private desktop);
+# nolvustransfer_test runs nolvustransfer.cpp with the real nolvus.cpp and instancemanager.cpp on Nolvus folders and a
+# program folder made in the temp folder: copies, moves, in-place and linked transfers, every failure and its rollback,
+# undo, and the wizard (a stand-in FluentContentDialog driven by a timer; private desktop);
+# plugincontainer_test runs plugincontainer.cpp, gamestub.cpp and game_features.cpp against fake plugins of every kind, a fake
+# proxy and a fake host (pluginhost.h), the plugins/ folder and plugin-games.json in the temp folder
+# (PluginContainer::setApplicationDirectory) and the "plugin failed last time" question answered by button text (private desktop);
 # nexus_test runs nexusinterface.cpp, nxmaccessmanager.cpp and nexusoauth.cpp against a server on 127.0.0.1
 # that stands in for Nexus' API and OAuth endpoints (NexusOAuthCore::setTestServer, nexustest_net.h), a function
 # that plays the browser and a WebSocket server for the SSO sign-in; its credentials use a prefix of their own, it

@@ -109,7 +109,7 @@ IProfileHost& profileHost()
 
 static std::map<std::type_index, std::shared_ptr<MOBase::GameFeature>> g_featureMap;
 
-GameFeatures::GameFeatures(OrganizerCore*, PluginContainer* plugins)
+GameFeatures::GameFeatures(PluginContainer* plugins, IPluginHost*)
     : m_pluginContainer(*plugins)
 {}
 
@@ -206,7 +206,7 @@ struct Fixture
   GameFeatures features;
 
   Fixture()
-      : features(nullptr, reinterpret_cast<PluginContainer*>(storage))
+      : features(reinterpret_cast<PluginContainer*>(storage), nullptr)
   {
     game.m_docs = g_root + "/documents";
     QDir().mkpath(game.m_docs);

@@ -19,7 +19,7 @@ class IPlugin;
 class IPluginGame;
 }  // namespace MOBase
 
-class OrganizerCore;
+class IPluginHost;
 class PluginContainer;
 
 /**
@@ -33,7 +33,9 @@ public:
   /**
    *
    */
-  GameFeatures(OrganizerCore* core, PluginContainer* plugins);
+  // host: the program the managed game changes in; null when there is none (e.g. on the first
+  // start)
+  GameFeatures(PluginContainer* plugins, IPluginHost* host);
 
   ~GameFeatures();
 

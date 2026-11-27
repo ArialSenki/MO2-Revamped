@@ -177,6 +177,8 @@ mo2_add_filter(NAME src/core GROUPS
 	installhost
 	organizerinstallhost
 	organizerprocesshost
+	organizerpluginhost
+	pluginhost
 	processhost
 	organizerwabbajackinstancehost
 	wabbajackinstancehost
@@ -255,6 +257,7 @@ mo2_add_filter(NAME src/instances GROUPS
 	createinstancedialogpages
 	createinstancedialogui
 	instancemanager
+	instancesetup
 	instancemanagerdialog
 	nolvus
 	nolvustransfer
@@ -262,6 +265,9 @@ mo2_add_filter(NAME src/instances GROUPS
 
 mo2_add_filter(NAME src/loot GROUPS
 	loot
+	loothost
+	organizerloothost
+	lootrun
 	lootreport
 	lootdialog
 )
