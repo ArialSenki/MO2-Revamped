@@ -81,6 +81,8 @@
 # organizerproxy_test runs organizerproxy.cpp and the download, mod list, plugin list and game feature proxies on
 # a stand-in core (organizerproxy_fakes.h, force-included), with the real game_features.cpp and previewgenerator.cpp
 # and fake game and preview plugins;
+# listmodels_test runs modlistbypriorityproxy.cpp, pluginlistsortproxy.cpp and modinfodialogconflictsmodels.cpp on
+# test mods and stand-ins (listmodels_fakes.h, force-included; private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

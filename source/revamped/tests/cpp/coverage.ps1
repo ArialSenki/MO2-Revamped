@@ -561,7 +561,14 @@ if ($suites -contains 'organizer') {
          'game_features.cpp', 'previewgenerator.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
          'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
-       Args = @('--out', (Join-Path $runs 'organizerproxy_test.log')); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'organizerproxy_test.log')); Desk = $true },
+    # the mod list's by-priority tree, the plugin list's sort proxy and the conflict lists, on stand-ins
+    # (listmodels_fakes.h, force-included) and test mods
+    @{ Name = 'listmodels_test'; Logic = $true; Flags = @("/FI$dir\listmodels_fakes.h");
+       Moc = @('modlistbypriorityproxy.h', 'pluginlistsortproxy.h', 'modinfodialogconflictsmodels.h', 'modinfo.h',
+         "$dir\listmodels_fakes.h");
+       Src = @('modlistbypriorityproxy.cpp', 'pluginlistsortproxy.cpp', 'modinfodialogconflictsmodels.cpp', 'modlistdropinfo.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'listmodels_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
