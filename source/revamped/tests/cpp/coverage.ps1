@@ -473,6 +473,13 @@ if ($suites -contains 'organizer') {
          'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'downloadlist_test.log')); Desk = $true },
+    # sanitychecks.cpp looks around its exe, so the test has a folder of its own
+    @{ Name = 'sanitychecks_test'; Logic = $true; Folder = 'sanitychecks'; Moc = @('settings.h');
+       Src = @('sanitychecks.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
+         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'sanitychecks_test.log')); Desk = $true },
     # the Data tab's model on a real directory structure (filetreemodel_fakes.h stands in for the core)
     @{ Name = 'filetreemodel_test'; Logic = $true; Flags = @("/FI$dir\filetreemodel_fakes.h");
        Moc = @('filetreemodel.h', 'usertheme.h');

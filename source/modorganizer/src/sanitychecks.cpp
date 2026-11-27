@@ -128,11 +128,14 @@ int checkBlockedFiles(const QDir& dir)
   const QStringList FileTypes = {"*.dll", "*.exe"};
 
   if (!dir.exists()) {
+    // cov-exclude-begin: MO2's own folder exists, and the others are skipped
+    // when they don't
     // shouldn't happen
     log::error("while checking for blocked files, directory '{}' not found",
                dir.absolutePath());
 
     return 1;
+    // cov-exclude-end
   }
 
   const auto files = dir.entryInfoList(FileTypes, QDir::Files);
