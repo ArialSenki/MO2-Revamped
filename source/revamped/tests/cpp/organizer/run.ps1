@@ -76,6 +76,8 @@
 # envshortcut_test makes shortcuts in a Desktop and Start menu in the temp folder (env::setShortcutFolders);
 # instancesetup_test runs instancesetup.cpp with real instances and stand-in windows (instancesetup_fakes.h;
 # private desktop);
+# usvfsconnector_test has usvfsconnector.cpp as part of its own source with a fake usvfs API (nothing is mapped or
+# hooked) and stand-in settings; the only process it opens is itself, started as a child that waits (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

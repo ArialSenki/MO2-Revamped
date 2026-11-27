@@ -545,7 +545,14 @@ if ($suites -contains 'organizer') {
        Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch_OOP.lib",
          "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib", 'psapi.lib',
          'wbemuuid.lib', 'uuid.lib');
-       Args = @('--out', (Join-Path $runs 'organizercore_test.log'), $fixtures); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'organizercore_test.log'), $fixtures); Desk = $true },
+    # usvfsconnector.cpp is part of the test's own source: the usvfs API is faked there (nothing is
+    # mapped or hooked), the settings and the core are stand-ins
+    @{ Name = 'usvfsconnector_test'; Logic = $true; Moc = @('usvfsconnector.h'); Flags = @('/DDLLEXPORT=');
+       Src = @('envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'usvfsconnector_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
