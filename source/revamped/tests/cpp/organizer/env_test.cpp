@@ -737,6 +737,20 @@ void compatibility()
   }
 }
 
+// what the process' token says (TokenUser: who it is; TokenOwner: who owns what it
+// creates), with the SID it points at
+std::vector<BYTE> tokenInfo(TOKEN_INFORMATION_CLASS what)
+{
+  HANDLE token = nullptr;
+  CHECK(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token));
+  DWORD size = 0;
+  ::GetTokenInformation(token, what, nullptr, 0, &size);
+  std::vector<BYTE> info(size);
+  CHECK(::GetTokenInformation(token, what, info.data(), size, &size));
+  ::CloseHandle(token);
+  return info;
+}
+
 void security()
 {
   env::Environment e;
@@ -763,9 +777,25 @@ void security()
   CHECK(contains(off.toString(), "definitions outdated"));
   CHECK(off.guid().isNull());
 
-  // file permissions: a file of this user's
-  kit::write(g_dir + "/mine.txt");
-  auto fs = env::getFileSecurity(g_dir + "/mine.txt");
+  // file permissions: a new file. Windows gives it the token's default owner: this
+  // user, or the Administrators group when the process is elevated
+  const auto userInfo  = tokenInfo(TokenUser);
+  const auto ownerInfo = tokenInfo(TokenOwner);
+  PSID user  = reinterpret_cast<const TOKEN_USER*>(userInfo.data())->User.Sid;
+  PSID owner = reinterpret_cast<const TOKEN_OWNER*>(ownerInfo.data())->Owner;
+  const QString mine = g_dir + "/mine.txt";
+  kit::write(mine);
+  auto fs = env::getFileSecurity(mine);
+  CHECK(fs.error.isEmpty());
+  CHECK(fs.owner ==
+        (::EqualSid(user, owner) ? QString("(this user)") : env::getUsername(owner)));
+  CHECK(fs.rights.hasExecute);
+  // one this user owns, elevated or not
+  std::wstring minePath = W(mine);
+  CHECK(::SetNamedSecurityInfoW(minePath.data(), SE_FILE_OBJECT,
+                                OWNER_SECURITY_INFORMATION, user, nullptr, nullptr,
+                                nullptr) == ERROR_SUCCESS);
+  fs = env::getFileSecurity(mine);
   CHECK(fs.error.isEmpty());
   CHECK(fs.owner == "(this user)");
   CHECK(fs.rights.hasExecute);

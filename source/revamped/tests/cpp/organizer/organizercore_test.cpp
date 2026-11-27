@@ -306,6 +306,21 @@ public:
   int bsaUpdates = 0;
   std::vector<QString> displayed;
 
+  // gives the core this window until it goes. As ~MainWindow does, it is taken back
+  // first: the core keeps the pointer and writes the archive list through it, from its
+  // own destructor too
+  void attach(OrganizerCore& core)
+  {
+    m_core = &core;
+    core.setUserInterface(this);
+  }
+  ~Ui()
+  {
+    if (m_core != nullptr) {
+      m_core->setUserInterface(nullptr);
+    }
+  }
+
   void registerModPage(IPluginModPage*) override {}
   void installTranslator(const QString&) override {}
   bool closeWindow() override { return true; }
@@ -322,6 +337,9 @@ public:
   }
   DelayedFileWriterBase& archivesWriter() override { return writer; }
   QMainWindow* mainWindow() override { return &window; }
+
+private:
+  OrganizerCore* m_core = nullptr;
 };
 }  // namespace
 
@@ -480,6 +498,11 @@ struct World
 
   ~World()
   {
+    // the core writes through its window as it closes: one that is gone by now (a
+    // section's Ui goes before its World) must have been taken back
+    if (core != nullptr) {
+      CHECK(core->processRunner().ui == nullptr);
+    }
     core.reset();
     settings.reset();
     ModInfo::clear();
@@ -734,7 +757,7 @@ void userInterface()
   CHECK(g_dialogMemorySaves == saves + 1);
   CHECK(!oc_fakes::called("update check"));
   Ui ui;
-  core.setUserInterface(&ui);
+  ui.attach(core);
   CHECK(w.installer().parentWidget == &ui.window);
   CHECK(w.dls().parentWidget == &ui.window);
   CHECK(core.updater()->ui == &ui.window);
@@ -1350,7 +1373,7 @@ void installing()
   w.installer().running = false;
 
   Ui ui;
-  core.setUserInterface(&ui);
+  ui.attach(core);
   QStringList installed;
   QObject::connect(&core, &OrganizerCore::modInstalled, [&](const QString& n) {
     installed << n;
@@ -1723,13 +1746,12 @@ void queue()
   // INI tweaks aren't asked about between two installs of a queue
   {
     Ui ui;
-    core.setUserInterface(&ui);
+    ui.attach(core);
     Answerer answers;
     w.installsAs("Tweaked", true, true);
     core.installArchives({w.downloads + "/t1.7z", w.downloads + "/t2.7z"});
     w.settle();
     CHECK(!answers.saw("ini tweaks"));
-    core.setUserInterface(nullptr);
   }
 
   // cancelled: asks whether to go on
@@ -2053,7 +2075,7 @@ void refreshing()
 
   // the game's lists: the archives, from the game or its defaults
   Ui ui;
-  core.setUserInterface(&ui);
+  ui.attach(core);
   auto archives                       = std::make_shared<Archives>();
   archives->list                      = {"Skyrim - Misc.bsa"};
   w.container.gameFeatures().features = {archives};
@@ -2154,7 +2176,7 @@ void saving()
   CHECK(kit::logHas("not saving the plugin list of profile"));
   w.load();
   Ui ui;
-  core.setUserInterface(&ui);
+  ui.attach(core);
   clearFakes();
   CHECK(core.saveCurrentLists());
   CHECK(oc_fakes::count("save lists ") == 1);
@@ -2206,7 +2228,7 @@ void toggling()
   OrganizerCore& core = *w.core;
   w.load();
   Ui ui;
-  core.setUserInterface(&ui);
+  ui.attach(core);
   const unsigned int a = w.mod("ModA"), b = w.mod("ModB"), c = w.mod("ModC");
   CHECK(w.esps().state("a.esp") == IPluginList::STATE_INACTIVE);
   CHECK(w.esps().state("m.esm") == IPluginList::STATE_MISSING);
@@ -2379,7 +2401,7 @@ void togglingDuringRefresh()
   w.settings->setArchiveParsing(true);
   w.load();
   Ui ui;
-  core.setUserInterface(&ui);
+  ui.attach(core);
   const unsigned int a = w.mod("ModA"), b = w.mod("ModB"), c = w.mod("ModC");
 
   // enabled while a refresh runs: switched on once a refresh has them
@@ -2684,10 +2706,9 @@ void running()
     CHECK(!core.beforeRun(exe, cwd, "", "Default", "ModB", {}));
     CHECK(answers.saw("is disabled in this profile"));
     Ui ui;
-    core.setUserInterface(&ui);
+    ui.attach(core);
     CHECK(!core.beforeRun(exe, cwd, "", "Default", "Gone", {}));
     CHECK(answers.saw("no longer exists"));
-    core.setUserInterface(nullptr);
   }
   oc_fakes::mappingFails = 1;
   kit::logHas("", true);
@@ -3019,7 +3040,7 @@ void copying()
   CHECK(!said("were changed by something"));
   CHECK(kit::read(w.game_dir + "/d3d11.dll") == "updated by the game");
   Ui ui;
-  core.setUserInterface(&ui);
+  ui.attach(core);
   CHECK(said("were changed by something"));
   CHECK(said("d3d11.dll"));
   oc_fakes::messages.clear();
