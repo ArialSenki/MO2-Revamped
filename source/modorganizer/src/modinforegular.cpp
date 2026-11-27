@@ -852,10 +852,11 @@ QString ModInfoRegular::getDescription() const
       if (catIter != categories.begin()) {
         categoryString << " , ";
       }
+      // MO2 Revamped: <i> was closed with </font>
       categoryString << "<span style=\"white-space: nowrap;\"><i>"
                      << ToWString(categoryFactory.getCategoryName(
                             categoryFactory.getCategoryIndex(*catIter)))
-                     << "</font></span>";
+                     << "</i></span>";
     }
 
     return ToQString(categoryString.str());
