@@ -83,6 +83,8 @@
 # and fake game and preview plugins;
 # listmodels_test runs modlistbypriorityproxy.cpp, pluginlistsortproxy.cpp and modinfodialogconflictsmodels.cpp on
 # test mods and stand-ins (listmodels_fakes.h, force-included; private desktop);
+# selfupdater_test and selfupdaterdev_test (the same file built as a development version) run selfupdater.cpp with
+# GitHub's releases() defined by the test (no network) and the global settings' folder in the temp folder;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

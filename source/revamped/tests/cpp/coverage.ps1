@@ -570,6 +570,16 @@ if ($suites -contains 'organizer') {
        Src = @('modlistbypriorityproxy.cpp', 'pluginlistsortproxy.cpp', 'modinfodialogconflictsmodels.cpp', 'modlistdropinfo.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'listmodels_test.log')); Desk = $true }
   )
+  # the update check, built twice: as this version (a beta) and as a development one; GitHub is
+  # defined by the test, nothing goes on the network
+  foreach ($su in @(@('selfupdater_test', @()), @('selfupdaterdev_test', @("/FI$dir\selfupdater_dev.h")))) {
+    $org += @{ Name = $su[0]; Logic = $true; Flags = @("/FI$dir\selfupdater_fakes.h") + $su[1]; Res = 'nexus_test.rc';
+       Moc = @('selfupdater.h', "$source\upstream\modorganizer_super\githubpp\src\github.h");
+       Src = @('selfupdater.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs "$($su[0]).log")); Desk = $true }
+  }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
