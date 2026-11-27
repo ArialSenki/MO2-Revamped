@@ -254,7 +254,7 @@ void DialogPlacement::place(QDialog* dialog, bool fluentSize)
 
   QScreen* screen = screenFor(anchor);
   if (screen == nullptr) {
-    return;
+    return;  // cov-exclude: screenFor() ends at the primary screen, which windows always have
   }
   const QRect available = screen->availableGeometry();
   const QSize frame     = frameOf(dialog);

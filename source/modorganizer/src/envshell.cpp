@@ -150,7 +150,7 @@ HRESULT IContextMenu_GetCommandString(IContextMenu* pcm, UINT_PTR idCmd, UINT uF
       LocalFree(pszAnsi);
 
     } else {
-      hr = E_OUTOFMEMORY;
+      hr = E_OUTOFMEMORY;  // cov-exclude: LocalAlloc of a MAX_PATH buffer fails only out of memory
     }
   }
 
@@ -283,10 +283,12 @@ void ShellMenu::create()
   try {
     auto idls = createIdls(m_files);
 
+    // cov-exclude-begin: createIdls() gives one for each of the files, or throws
     if (idls.empty()) {
       log::error("no idls, can't create context menu");
       return;
     }
+    // cov-exclude-end
 
     IdlsFreer freer(idls);
 
@@ -318,8 +320,10 @@ HMenuPtr ShellMenu::createDummyMenu(const QString& what)
     }
 
     if (!AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, what.toStdWString().c_str())) {
+      // cov-exclude-begin: a menu just made refuses a text item only without desktop heap
       const auto e = GetLastError();
       throw MenuFailed(e, "AppendMenuW failed");
+      // cov-exclude-end
     }
 
     return HMenuPtr(menu);
@@ -336,23 +340,29 @@ std::vector<LPCITEMIDLIST> ShellMenu::createIdls(const std::vector<QFileInfo>& f
   std::vector<LPCITEMIDLIST> idls;
   std::optional<QDir> parent;
 
-  for (auto&& f : files) {
-    const auto path = QDir::toNativeSeparators(f.absoluteFilePath()).toStdWString();
+  try {
+    for (auto&& f : files) {
+      const auto path = QDir::toNativeSeparators(f.absoluteFilePath()).toStdWString();
 
-    if (!parent) {
-      parent = f.absoluteDir();
-    } else {
-      if (*parent != f.absoluteDir()) {
-        throw DummyMenu(QObject::tr("Selected files must be in the same directory"));
+      if (!parent) {
+        parent = f.absoluteDir();
+      } else {
+        if (*parent != f.absoluteDir()) {
+          throw DummyMenu(QObject::tr("Selected files must be in the same directory"));
+        }
       }
+
+      auto item    = createShellItem(path);
+      auto pidlist = getPersistIDList(item.get());
+      auto absIdl  = getIDList(pidlist.get());
+
+      idls.push_back(absIdl.release());
     }
-
-    auto item    = createShellItem(path);
-    auto pidlist = getPersistIDList(item.get());
-    auto absIdl  = getIDList(pidlist.get());
-
-    idls.push_back(absIdl.release());
-  }
+  } catch (...) {
+    // the caller never gets those of the earlier files: freed here
+    IdlsFreer freer(idls);
+    throw;
+  }  // cov-exclude: never reached, the line before always throws
 
   return idls;
 }
@@ -400,19 +410,20 @@ void ShellMenu::createContextMenu(IShellItemArray* array)
 
 void ShellMenu::createPopupMenu(IContextMenu* cm)
 {
-  HMENU hmenu = CreatePopupMenu();
+  HMenuPtr hmenu(CreatePopupMenu());
   if (!hmenu) {
     const auto e = GetLastError();
     throw MenuFailed(e, "CreatePopupMenu failed");
   }
 
-  const auto r = cm->QueryContextMenu(hmenu, 0, QCM_FIRST, QCM_LAST, CMF_EXTENDEDVERBS);
+  const auto r =
+      cm->QueryContextMenu(hmenu.get(), 0, QCM_FIRST, QCM_LAST, CMF_EXTENDEDVERBS);
 
   if (FAILED(r)) {
     throw MenuFailed(r, "QueryContextMenu failed");
   }
 
-  m_menu.reset(hmenu);
+  m_menu = std::move(hmenu);
 }
 
 COMPtr<IShellItem> ShellMenu::createShellItem(const std::wstring& path)
@@ -510,22 +521,38 @@ void ShellMenuCollection::exec(const QPoint& pos)
     return;
   }
 
+  // destroyed on the way out (each right click made one and left it); the
+  // submenus belong to their ShellMenu, so they are taken out first
+  Guard freeMenu([menu] {
+    for (int i = ::GetMenuItemCount(menu) - 1; i >= 0; --i) {
+      if (::GetSubMenu(menu, i)) {
+        ::RemoveMenu(menu, i, MF_BYPOSITION);
+      }
+    }
+
+    ::DestroyMenu(menu);
+  });
+
   if (!m_details.empty()) {
     for (auto&& d : m_details) {
       const auto s = d.toStdWString();
       const auto r = AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, s.c_str());
 
       if (!r) {
+        // cov-exclude-begin: a menu just made refuses a text item only without desktop heap
         const auto e = GetLastError();
         log::error("AppendMenuW failed for details '{}', {}", d,
                    formatSystemMessage(e));
+        // cov-exclude-end
       }
     }
 
     const auto r = AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (!r) {
+      // cov-exclude-begin: a menu just made refuses a separator only without desktop heap
       const auto e = GetLastError();
       log::error("AppendMenuW failed for separator, {}", formatSystemMessage(e));
+      // cov-exclude-end
     }
   }
 
@@ -540,12 +567,14 @@ void ShellMenuCollection::exec(const QPoint& pos)
                     m.name.toStdWString().c_str());
 
     if (!r) {
+      // cov-exclude-begin: Windows takes any submenu handle; fails only without desktop heap
       const auto e = GetLastError();
 
       log::error("AppendMenuW failed for merged menu {}, {}", m.name,
                  formatSystemMessage(e));
 
       continue;
+      // cov-exclude-end
     }
   }
 
@@ -613,6 +642,12 @@ bool ShellMenuCollection::wndProc(HWND h, UINT m, WPARAM wp, LPARAM lp, LRESULT*
 void ShellMenuCollection::onMenuSelect(HWND hwnd, HMENU hmenu, int item,
                                        HMENU hmenuPopup, UINT flags)
 {
+  // an item that opens no submenu: an origin without files has no menu either,
+  // and taking it for the pointed one ran the next command on nothing
+  if (hmenuPopup == nullptr) {
+    return;
+  }
+
   for (auto&& m : m_menus) {
     if (m.menu.getMenu() == hmenuPopup) {
       m_active = &m;

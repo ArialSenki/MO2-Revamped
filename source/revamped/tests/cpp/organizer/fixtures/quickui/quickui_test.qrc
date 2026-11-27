@@ -1,0 +1,10 @@
+<!-- MO2 Revamped: stand-ins for the Qt Quick views, under the paths the program's own
+     have (quickui_test; not shipped) -->
+<RCC>
+  <qresource prefix="/qt/qml/MO2Revamped/qml">
+    <file>SummaryTiles.qml</file>
+    <file>ThemeChoice.qml</file>
+    <file>Plain.qml</file>
+    <file>Broken.qml</file>
+  </qresource>
+</RCC>

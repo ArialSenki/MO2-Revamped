@@ -59,7 +59,7 @@ bool ScreenFitter::restore(const QString& key, QScreen* screen, const QPoint& mi
     on = screen != nullptr ? screen : QGuiApplication::primaryScreen();
   }
   if (on == nullptr) {
-    return true;
+    return true;  // cov-exclude: an application with windows has a primary screen
   }
   const QRect available = on->availableGeometry();
   m_window->setMinimumSize(m_least.boundedTo(available.size() - FrameRoom));

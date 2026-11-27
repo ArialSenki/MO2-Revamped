@@ -296,7 +296,7 @@ QQuickWidget* createView(QWidget* parent, const QString& name, const QVariantMap
 
   QQmlEngine* engine = sharedEngine();
   if (engine == nullptr) {
-    return nullptr;
+    return nullptr;  // cov-exclude: only once QApplication is gone, when no view is made
   }
   auto* view = new QQuickWidget(engine, parent);
   ++openViews();

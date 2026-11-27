@@ -104,7 +104,7 @@ double carry(double value, double from, double to)
 bool inAccentHue(const QColor& c, const QColor& accent)
 {
   if (chroma(c) < 0.07) {
-    return false;
+    return false;  // cov-exclude: its one caller, recolorWith(), has taken the greys by then
   }
   const int d = std::abs(c.hslHue() - accent.hslHue()) % 360;
   return std::min(d, 360 - d) <= 28;
@@ -607,8 +607,9 @@ std::optional<Theme> load(const QString& stylesheetsDir, const QString& fileName
 
   std::optional<bool> dark;
   if (header.hasMatch()) {
+    // the value on the key's own line: an empty one took the next line as its own
     static const QRegularExpression entry(
-        QStringLiteral("^\\s*([A-Za-z]+)\\s*[:=]\\s*(.+?)\\s*;?\\s*$"),
+        QStringLiteral("^\\s*([A-Za-z]+)[ \\t]*[:=][ \\t]*(.+?)\\s*;?\\s*$"),
         QRegularExpression::MultilineOption);
     auto it = entry.globalMatch(header.captured(1));
     while (it.hasNext()) {
@@ -989,6 +990,12 @@ QString newFileName(const QString& stylesheetsDir, const QString& name)
   if (stem.isEmpty()) {
     stem = QStringLiteral("My theme");
   }
+  // the built-in themes' source names are never free (and with a number after
+  // one there is always another): a name that starts like them goes behind "My"
+  if ((stem + QChar(' '))
+          .startsWith(QStringLiteral("MO2 Fluent v4 - "), Qt::CaseInsensitive)) {
+    stem = QStringLiteral("My ") + stem;
+  }
 
   const QDir dir(stylesheetsDir);
   QString candidate = stem + QStringLiteral(".qss");
@@ -1018,11 +1025,13 @@ bool write(const QString& path, const Theme& theme, const QString& rules, QStrin
   }
   const QByteArray bytes = text.toUtf8();
   if (file.write(bytes) != bytes.size()) {
+    // cov-exclude-begin: a buffered write comes up short only when the disk fails mid-write
     if (error) {
       *error = file.errorString();
     }
     file.cancelWriting();
     return false;
+    // cov-exclude-end
   }
   if (!file.commit()) {
     if (error) {

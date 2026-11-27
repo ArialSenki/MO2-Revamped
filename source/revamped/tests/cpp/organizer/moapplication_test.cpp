@@ -1718,6 +1718,12 @@ int main(int argc, char** argv)
   g_source = QString::fromLocal8Bit(argc > 3 ? argv[3] : "");
   g_root   = kit::scratch("moapplication");
   g_styles = g_app + "/stylesheets";
+  // a user theme writes its images into the temp folder and removes older ones there: a temp
+  // folder of the test's own, so a real MO2's images stay
+  const QByteArray temp = QDir::toNativeSeparators(g_root + "/temp").toLocal8Bit();
+  QDir().mkpath(g_root + "/temp");
+  qputenv("TMP", temp);
+  qputenv("TEMP", temp);
   const QString global = g_root + "/global";
   kit::write(global + "/portable.txt");
   GlobalSettings::setApplicationDirectory(global);
