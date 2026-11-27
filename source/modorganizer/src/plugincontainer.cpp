@@ -14,6 +14,7 @@
 #include <QCryptographicHash>
 #include <pluginrequirements.h>
 #include <QMessageBox>
+#include <QPointer>
 #include <QToolButton>
 #include <boost/fusion/algorithm/iteration/for_each.hpp>
 #include <boost/fusion/include/at_key.hpp>
@@ -996,6 +997,10 @@ void PluginContainer::unloadPlugin(MOBase::IPlugin* plugin, QObject* object)
     return;
   }
 
+  // MO2 Revamped: unloading can destroy the object (QPluginLoader::unload() deletes a DLL's
+  // plugin, and its code goes with the library); only one still alive is deleted after
+  const QPointer<QObject> alive(object);
+
   if (proxy) {
     proxy->unload(filepath(plugin));
   } else {
@@ -1016,7 +1021,9 @@ void PluginContainer::unloadPlugin(MOBase::IPlugin* plugin, QObject* object)
     }
   }
 
-  object->deleteLater();
+  if (alive) {
+    alive->deleteLater();
+  }
 
   // Do this at the end.
   m_Requirements.erase(plugin);
