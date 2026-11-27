@@ -355,7 +355,7 @@ public:
 };
 }  // namespace
 
-GameFeatures::GameFeatures(OrganizerCore*, PluginContainer* plugins)
+GameFeatures::GameFeatures(PluginContainer* plugins, IPluginHost*)
     : m_pluginContainer(*plugins)
 {}
 
@@ -529,7 +529,7 @@ struct Fixture
   Host host;
   Ui ui;
 
-  Fixture() : features(nullptr, reinterpret_cast<PluginContainer*>(storage))
+  Fixture() : features(reinterpret_cast<PluginContainer*>(storage), nullptr)
   {
     game.m_dir  = g_root + "/game";
     game.m_data = g_root + "/game/Data";

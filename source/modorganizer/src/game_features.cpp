@@ -12,7 +12,7 @@
 #include "dataarchives.h"
 #include "gameplugins.h"
 #include "localsavegames.h"
-#include "organizercore.h"
+#include "pluginhost.h"
 #include "plugincontainer.h"
 #include "savegameinfo.h"
 #include "scriptextender.h"
@@ -140,15 +140,15 @@ public:
   }
 };
 
-GameFeatures::GameFeatures(OrganizerCore* core, PluginContainer* plugins)
+GameFeatures::GameFeatures(PluginContainer* plugins, IPluginHost* host)
     : m_pluginContainer(*plugins),
       m_modDataChecker(std::make_unique<CombinedModDataChecker>()),
       m_modDataContent(std::make_unique<CombinedModDataContent>())
 {
   // can be nullptr since the plugin container can be initialized with a Core (e.g.,
   // on first MO2 start)
-  if (core) {
-    connect(core, &OrganizerCore::managedGameChanged, this, [this] {
+  if (host) {
+    host->onManagedGameChanged(this, [this] {
       updateCurrentFeatures();
     });
   }

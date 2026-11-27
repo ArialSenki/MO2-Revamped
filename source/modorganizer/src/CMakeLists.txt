@@ -177,6 +177,8 @@ mo2_add_filter(NAME src/core GROUPS
 	installhost
 	organizerinstallhost
 	organizerprocesshost
+	organizerpluginhost
+	pluginhost
 	processhost
 	organizerwabbajackinstancehost
 	wabbajackinstancehost

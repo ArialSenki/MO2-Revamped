@@ -118,6 +118,7 @@ public:  // IOrganizer interface
 protected:
   // The container needs access to some callbacks to simulate startup.
   friend class PluginContainer;
+  friend class OrganizerPluginHost;
 
   /**
    * @brief Connect the signals from this proxy and all the child proxies (plugin list,

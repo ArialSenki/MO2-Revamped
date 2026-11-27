@@ -33,6 +33,9 @@
 # nolvustransfer_test runs nolvustransfer.cpp with the real nolvus.cpp and instancemanager.cpp on Nolvus folders and a
 # program folder made in the temp folder: copies, moves, in-place and linked transfers, every failure and its rollback,
 # undo, and the wizard (a stand-in FluentContentDialog driven by a timer; private desktop);
+# plugincontainer_test runs plugincontainer.cpp, gamestub.cpp and game_features.cpp against fake plugins of every kind, a fake
+# proxy and a fake host (pluginhost.h), the plugins/ folder and plugin-games.json in the temp folder
+# (PluginContainer::setApplicationDirectory) and the "plugin failed last time" question answered by button text (private desktop);
 # nexus_test runs nexusinterface.cpp, nxmaccessmanager.cpp and nexusoauth.cpp against a server on 127.0.0.1
 # that stands in for Nexus' API and OAuth endpoints (NexusOAuthCore::setTestServer, nexustest_net.h), a function
 # that plays the browser and a WebSocket server for the SSO sign-in; its credentials use a prefix of their own, it

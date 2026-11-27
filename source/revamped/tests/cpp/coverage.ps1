@@ -232,6 +232,25 @@ if ($suites -contains 'organizer') {
     }
     & cl.exe /nologo /MD "$dir\fixtures\fake_admin.cpp" /Fe:admin.exe /link /MANIFEST:EMBED /MANIFESTUAC:NO "/MANIFESTINPUT:$dir\fixtures\admin.manifest" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_admin didn''t build' }
+    # real Qt plugin DLLs (plugincontainer_test), when that test is built
+    if (-not $OnlyTests -or ($OnlyTests -split ',') -contains 'plugincontainer_test') {
+      $qtPluginDir = Join-Path $fixtures 'qtplugins'
+      New-Item -ItemType Directory -Force $qtPluginDir | Out-Null
+      $pluginInc = @("-I$dir", "-I$orgSrc", "-I$uibaseSrc", "-I$uibaseSrc\game_features", "-I$Qt\include", "-I$Qt\include\QtCore",
+        "-I$Qt\include\QtGui", "-I$Qt\include\QtWidgets")
+      & "$Qt\bin\moc.exe" "$dir\plugincontainer_plugins.h" -o "$qtPluginDir\moc_plugins.cpp" @pluginInc | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw 'moc of plugincontainer_plugins.h failed' }
+      foreach ($qp in @(@('tool_plugin', @()), @('game_plugin', @('-DPLUGIN_GAME')))) {
+        $obj = Join-Path $qtPluginDir $qp[0]
+        New-Item -ItemType Directory -Force $obj | Out-Null
+        & "$Qt\bin\moc.exe" "$dir\fixtures\fake_qtplugin.cpp" -o "$obj\fake_qtplugin.moc" @pluginInc @($qp[1]) | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "moc of fake_qtplugin.cpp ($($qp[0])) failed" }
+        & cl.exe /nologo /LD /MD /std:c++20 /EHsc /permissive- /Zc:__cplusplus /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /DQT_NO_DEBUG `
+          @($pluginInc -replace '^-', '/') "/I$obj" @($qp[1] -replace '^-', '/') "$dir\fixtures\fake_qtplugin.cpp" "$qtPluginDir\moc_plugins.cpp" `
+          "/Fo$obj\\" "/Fe$qtPluginDir\$($qp[0]).dll" /link "$Qt\lib\Qt6Core.lib" "$Qt\lib\Qt6Gui.lib" "$Qt\lib\Qt6Widgets.lib" $uibaseLib | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "$($qp[0]).dll didn't build" }
+      }
+    }
     # the 32-bit stand-ins of importpatch_test (the x86 toolchain, in a shell of its own)
     & cmd.exe /c "`"$dir\fixtures\build_x86.cmd`" `"$dir\fixtures`" `"$fixtures`"" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'the 32-bit fixtures didn''t build' }
@@ -403,6 +422,14 @@ if ($suites -contains 'organizer') {
          'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'nolvustransfer_test.log')); Desk = $true },
+    @{ Name = 'plugincontainer_test'; Logic = $true;
+       Moc = @('settings.h', 'plugincontainer.h', 'game_features.h', 'gamestub.h', "$dir\plugincontainer_plugins.h");
+       Src = @('plugincontainer.cpp', 'gamestub.cpp', 'game_features.cpp', 'previewgenerator.cpp', 'instancemanager.cpp', 'settings.cpp',
+         'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp',
+         'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp',
+         'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'plugincontainer_test.log'), $fixtures); Desk = $true },
     @{ Name = 'winrarfallback_test'; Logic = $true; Src = @('winrarfallback.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'winrarfallback_test.log'), $fixtures); Desk = $true },
     @{ Name = 'scriptextendersetup_test'; Logic = $true; Src = @('scriptextendersetup.cpp', 'archivefiletree.cpp', 'winrarfallback.cpp');
@@ -418,7 +445,7 @@ if ($suites -contains 'organizer') {
     foreach ($h in $t.Moc) {
       $mocOut = Join-Path $runs ('moc_' + [IO.Path]::GetFileNameWithoutExtension($h) + '.cpp')
       $mocIn = if ([IO.Path]::IsPathRooted($h)) { $h } else { "$orgSrc\$h" }   # a header of the tests' own comes with its path
-      & "$Qt\bin\moc.exe" $mocIn -o $mocOut "-I$orgSrc" "-I$dir" "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
+      & "$Qt\bin\moc.exe" $mocIn -o $mocOut "-I$orgSrc" "-I$dir" "-I$uibaseSrc" "-I$uibaseSrc\game_features" "-I$Qt\include" "-I$Qt\include\QtCore" "-I$Qt\include\QtWidgets" "-I$Qt\include\QtGui" | Out-Null
       if ($LASTEXITCODE -ne 0) { throw "moc failed: $h" }
       $extra += $mocOut
     }
