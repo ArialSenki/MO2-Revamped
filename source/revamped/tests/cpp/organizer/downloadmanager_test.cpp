@@ -181,9 +181,12 @@ void testPlain()
   CHECK(states.contains(QString::number(S::STATE_DOWNLOADING)));
   CHECK(f.dm->downloadsInProgress() == false && f.dm->downloadsInProgressNoPause() == false);
 
-  // the row after the list is read again
-  CHECK(waitFor([&] { return f.find("a.7z") >= 0; }));
+  // the row after the list is read again. The folder's notification does that too, but
+  // whenever it arrives (the row of the finished download, at 100%, is there until then):
+  // read here
+  f.dm->refreshList();
   const int i = f.find("a.7z");
+  CHECK(i >= 0);
   CHECK(f.dm->getFilePath(i) == f.path("a.7z"));
   CHECK(f.dm->getFileName(i) == "a.7z" && f.dm->getFileSize(i) == body.size());
   CHECK(f.dm->getDisplayName(i) == "a.7z");
