@@ -910,7 +910,6 @@
   "title": "",
   "opened_from": [
    "fluentmainwindow.cpp: MainWindow::fillInstanceSwitchMenu",
-   "instancemanager.cpp: InstanceManager::makeUniqueName",
    "instancemanagerdialog.cpp: InstanceManagerDialog::createNew"
   ],
   "items": [
@@ -2069,7 +2068,6 @@
   ],
   "title": "",
   "opened_from": [
-   "instancemanager.cpp: InstanceManager::makeUniqueName",
    "mainwindow.cpp: MainWindow::on_actionChange_Game_triggered"
   ],
   "items": [
@@ -2448,9 +2446,7 @@
    "lootdialog.ui"
   ],
   "title": "LOOT",
-  "opened_from": [
-   "loot.cpp: Loot::reportStringArray"
-  ],
+  "opened_from": [],
   "items": [
    {
     "kind": "button",
