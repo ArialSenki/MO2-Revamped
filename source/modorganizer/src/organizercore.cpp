@@ -167,7 +167,9 @@ OrganizerCore::OrganizerCore(Settings& settings)
   m_RefresherThread.start();
   m_DirectoryRefresher->moveToThread(&m_RefresherThread);
 
-  connect(&settings.plugins(), &PluginSettings::pluginSettingChanged,
+  // MO2 Revamped: tied to the core: the settings outlive it (plugins are
+  // unloaded after it), and a setting changed then called into the freed core
+  connect(&settings.plugins(), &PluginSettings::pluginSettingChanged, this,
           [this](auto const&... args) {
             m_PluginSettingChanged(args...);
           });
@@ -375,14 +377,16 @@ void OrganizerCore::connectPlugins(PluginContainer* container)
     emit managedGameChanged(m_GamePlugin);
   }
 
-  connect(m_PluginContainer, &PluginContainer::pluginEnabled, [&](IPlugin* plugin) {
-    m_PluginEnabled(plugin);
-  });
-  connect(m_PluginContainer, &PluginContainer::pluginDisabled, [&](IPlugin* plugin) {
-    m_PluginDisabled(plugin);
-  });
+  connect(m_PluginContainer, &PluginContainer::pluginEnabled, this,
+          [this](IPlugin* plugin) {
+            m_PluginEnabled(plugin);
+          });
+  connect(m_PluginContainer, &PluginContainer::pluginDisabled, this,
+          [this](IPlugin* plugin) {
+            m_PluginDisabled(plugin);
+          });
 
-  connect(&m_PluginContainer->gameFeatures(), &GameFeatures::modDataContentUpdated,
+  connect(&m_PluginContainer->gameFeatures(), &GameFeatures::modDataContentUpdated, this,
           [this](ModDataContent const* contentFeature) {
             if (contentFeature) {
               m_Contents = ModDataContentHolder(contentFeature->getAllContents());
