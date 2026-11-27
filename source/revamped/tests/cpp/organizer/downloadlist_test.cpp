@@ -19,6 +19,7 @@
 #include <QApplication>
 #include <QMimeData>
 #include <QSignalSpy>
+#include <QSortFilterProxyModel>
 #include <QStandardPaths>
 #include <QtTest/QAbstractItemModelTester>
 
@@ -344,6 +345,32 @@ void grouped()
   CHECK(mine.data(DownloadList::GroupNameRole).toString() == "Mine");
   CHECK(mine.data(DownloadList::GroupSizeRole).toString() == localizedByteSize(300));
   CHECK(mine.data(DownloadList::DownloadRowRole).toInt() == -1);
+  // a heading's size is that of the downloads the search left in it
+  {
+    struct Search : QSortFilterProxyModel
+    {
+      bool filterAcceptsRow(int row, const QModelIndex& parent) const override
+      {
+        const QModelIndex i = sourceModel()->index(row, 0, parent);
+        const int download  = i.data(DownloadList::DownloadRowRole).toInt();
+        return download != 2 && download != 5;  // charlie, and one from Nexus
+      }
+    } search;
+    search.setSourceModel(&list);
+    CHECK(DownloadList::shownSize(mine) == localizedByteSize(300));
+    CHECK(DownloadList::shownSize(nexus) ==
+          nexus.data(DownloadList::GroupSizeRole).toString());
+    const QModelIndex emptied = search.index(0, 0, {});
+    CHECK(search.rowCount(emptied) == 0);
+    CHECK(DownloadList::shownSize(emptied.siblingAtColumn(2)) == localizedByteSize(0));
+    const QModelIndex fewer = search.index(4, 0, {});
+    CHECK(search.rowCount(fewer) == 2);
+    CHECK(DownloadList::shownSize(fewer) ==
+          localizedByteSize(
+              list.index(0, 0, nexus).data(DownloadList::DownloadSizeRole).toLongLong() +
+              list.index(2, 0, nexus).data(DownloadList::DownloadSizeRole).toLongLong()));
+    CHECK(DownloadList::shownSize(QModelIndex()) == localizedByteSize(0));
+  }
   CHECK(mine.data(Qt::FontRole).value<QFont>().weight() == QFont::DemiBold);
   CHECK(mine.data(Qt::TextAlignmentRole).toInt() ==
         int(Qt::AlignVCenter | Qt::AlignLeft));

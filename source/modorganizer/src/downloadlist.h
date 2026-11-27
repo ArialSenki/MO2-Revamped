@@ -74,7 +74,9 @@ public:
     // a group row's name, without its count
     GroupNameRole,
     // the size of a group's downloads, as text
-    GroupSizeRole
+    GroupSizeRole,
+    // a download's size in bytes, 0 while it is pending
+    DownloadSizeRole
   };
 
 public:
@@ -85,6 +87,9 @@ public:
   // the download behind an index of this model, -1 for a group row
   int downloadRow(const QModelIndex& index) const;
   static bool isGroup(const QModelIndex& index);
+  // the size of the downloads a group row has in the index's own model (a
+  // search's, which may have left only some), as text
+  static QString shownSize(const QModelIndex& group);
 
   // the downloads' grouping changed (categories, a move, grouping on or off)
   void regroup();

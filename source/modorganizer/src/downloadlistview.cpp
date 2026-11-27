@@ -153,7 +153,7 @@ void DownloadProgressDelegate::paintGroup(QPainter* painter,
 
   // what the search left of the group, and its size on the right
   const int count    = index.model()->rowCount(first);
-  const QString size = index.data(DownloadList::GroupSizeRole).toString();
+  const QString size = DownloadList::shownSize(first);
   const QFont normal = opt.font;
   QFont bold         = opt.font;
   bold.setWeight(QFont::DemiBold);
