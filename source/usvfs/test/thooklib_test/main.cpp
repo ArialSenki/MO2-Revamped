@@ -50,6 +50,24 @@ static const TempFile INVALID_FILENAME{L"\\<>/"};
 
 #include "test_hooks.cpp"
 
+#ifndef _WIN64
+// A page of nops above 1 GB. The pool allocates its buffers in the same gigabyte as
+// the hooked function and never below 0x40200000, so on x86 the test program's own
+// data (which is below that) can't stand in for a function.
+static uint8_t* allocateOriginal()
+{
+  for (uintptr_t at = 0x60000000; at < 0x70000000; at += 0x10000) {
+    void* page = VirtualAlloc(reinterpret_cast<LPVOID>(at), 0x1000,
+                              MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (page != nullptr) {
+      std::memset(page, 0x90, 0x1000);  // nop, copied as it is
+      return static_cast<uint8_t*>(page);
+    }
+  }
+  return nullptr;
+}
+#endif
+
 static bool stubCalled = false;
 
 void __cdecl CreateFileStub(LPVOID)
@@ -79,6 +97,7 @@ public:
 private:
 };
 
+#ifdef _WIN64
 // A stub that is the largest code so far learns only after it is assembled that it
 // does not fit. Must be the first to use the pool. Stubs differ in size by the
 // addresses written into them (short ones take shorter instructions), which fills a
@@ -127,14 +146,61 @@ TEST(TrampolinePoolTest, AStubTooLargeForTheRestOfThePage)
   EXPECT_NE(reinterpret_cast<uintptr_t>(last) >> 12,
             reinterpret_cast<uintptr_t>(large) >> 12);
 }
+#else
+// The same on x86. Every address takes four bytes there, so stubs can't be made to
+// differ in size the way the x64 test does it: the large one moves some of the
+// original along instead. Must be the first to use the pool.
+TEST(TrampolinePoolTest, AStubTooLargeForTheRestOfThePage)
+{
+  auto& pool = TrampolinePool::instance();
+  // readable (it is copied), and where the pool can allocate on x86: above 1 GB
+  uint8_t* original = allocateOriginal();
+  ASSERT_NE(nullptr, original);
+  // fits a byte, which makes for a shorter instruction
+  LPVOID value = reinterpret_cast<LPVOID>(0x10);
+  auto offset  = [](LPVOID p) {
+    return static_cast<size_t>(reinterpret_cast<uintptr_t>(p) & 0xfff);
+  };
+  LPVOID first        = pool.storeStub(value, original, value);
+  LPVOID last         = pool.storeStub(value, original, value);
+  const size_t stored = offset(last) - offset(first);  // code and pointer
+  // stubs until the page has room for one more but not for two
+  size_t room = 4096 - (offset(last) - sizeof(LPVOID) + stored);
+  while (room >= 2 * stored) {
+    last = pool.storeStub(value, original, value);
+    room -= stored;
+  }
+  // so far every stub is a small one, which would still fit
+  ASSERT_GE(room, stored);
+  // this one doesn't, which shows only once it is assembled: it moves enough of the
+  // original along to be just larger than the room
+  size_t rerouteOffset = 0;
+  LPVOID large = pool.storeStub(value, original, room - stored, &rerouteOffset);
+  EXPECT_NE(reinterpret_cast<uintptr_t>(last) >> 12,
+            reinterpret_cast<uintptr_t>(large) >> 12);
+}
+#endif
 
 // The pool takes a new page when the code to store no longer fits the current one,
 // seen before building it or only once its size is known. Only generates code,
 // nothing of it runs.
 TEST(TrampolinePoolTest, TakesANewPageWhenOneIsFull)
 {
+#ifdef _WIN64
   static uint8_t original[4096];
   std::memset(original, 0x90, sizeof(original));  // nop, copied as it is
+  // how much of the original the large ones below move
+  constexpr size_t movedByTrampoline = 3700, movedByStub = 3900;
+  // the room left for the first trampoline, in small stubs: less than this many
+  constexpr size_t roomLimit = 2;
+#else
+  uint8_t* original = allocateOriginal();
+  ASSERT_NE(nullptr, original);
+  // the code around the moved part is shorter on x86, so more has to move, and a
+  // trampoline is about three times a small stub
+  constexpr size_t movedByTrampoline = 4000, movedByStub = 4060;
+  constexpr size_t roomLimit = 3;
+#endif
   LPVOID reroute = original + 8;
   LPVOID back    = original + 16;
   auto& pool     = TrampolinePool::instance();
@@ -145,12 +211,20 @@ TEST(TrampolinePoolTest, TakesANewPageWhenOneIsFull)
     return static_cast<size_t>(reinterpret_cast<uintptr_t>(p) & 0xfff);
   };
 
-  // stubs until the page has room for one more but not for two
+#ifndef _WIN64
+  // x86 has one gigabyte the pool can use, so the test above left stubs in the same
+  // page: start on a new one
+  const LPVOID previous = pool.storeStub(reroute, original, back);
+  while (page(pool.storeStub(reroute, original, back)) == page(previous)) {
+  }
+#endif
+
+  // stubs until the page has room for one more but not for a trampoline
   LPVOID first        = pool.storeStub(reroute, original, back);
   LPVOID second       = pool.storeStub(reroute, original, back);
   const size_t stored = offset(second) - offset(first);  // code and pointer
   LPVOID last         = second;
-  while (4096 - (offset(last) + stored - sizeof(LPVOID)) >= 2 * stored) {
+  while (4096 - (offset(last) + stored - sizeof(LPVOID)) >= roomLimit * stored) {
     last = pool.storeStub(reroute, original, back);
     ASSERT_EQ(page(first), page(last));
   }
@@ -160,11 +234,12 @@ TEST(TrampolinePoolTest, TakesANewPageWhenOneIsFull)
 
   // the same for a trampoline and then a stub that move much of the original
   size_t rerouteOffset = 0;
-  LPVOID large = pool.storeTrampoline(reroute, original, size_t{3700}, &rerouteOffset);
+  LPVOID large =
+      pool.storeTrampoline(reroute, original, movedByTrampoline, &rerouteOffset);
   EXPECT_NE(page(trampoline), page(large));
   LPVOID little = pool.storeStub(reroute, original, back);
   EXPECT_NE(page(large), page(little));
-  LPVOID larger = pool.storeStub(reroute, original, size_t{3900}, &rerouteOffset);
+  LPVOID larger = pool.storeStub(reroute, original, movedByStub, &rerouteOffset);
   EXPECT_NE(page(little), page(larger));
   LPVOID after = pool.storeTrampoline(reroute, original, back);
   EXPECT_NE(page(larger), page(after));
@@ -425,6 +500,17 @@ void shortJumpToLong(const SynthCode& c)
 {
   c.put(0, {0xEB, 0x0E});
 }
+
+// a function that takes stack space, returns 0 and has nothing that can't be moved
+#ifdef _WIN64
+// sub rsp, 40; xor eax, eax; add rsp, 40; ret
+const BYTE PLAIN_BODY[] = {0x48, 0x83, 0xEC, 0x28, 0x31, 0xC0,
+                           0x48, 0x83, 0xC4, 0x28, 0xC3};
+#else
+// sub esp, 40; xor eax, eax; add esp, 40; ret (as x86 code the x64 bytes start with
+// "dec eax" and return -1)
+const BYTE PLAIN_BODY[] = {0x83, 0xEC, 0x28, 0x31, 0xC0, 0x83, 0xC4, 0x28, 0xC3};
+#endif
 }  // namespace
 
 
@@ -458,7 +544,12 @@ TEST(SyntheticHookTest, RipIndirection)
     shortJumpToLong(c);
     // FF 25 rel32: jmp [rip + rel32], the variable holds the address to go to
     c.put(16, {0xFF, 0x25, 0, 0, 0, 0});
+#ifdef _WIN64
     const int32_t rel = static_cast<int32_t>(c.variable() - (c.fn() + 16 + 6));
+#else
+    // x86 has no rip-relative addressing: the same bytes take the variable's address
+    const auto rel = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(c.variable()));
+#endif
     memcpy(c.fn() + 18, &rel, sizeof(rel));
     const uintptr_t target = reinterpret_cast<uintptr_t>(c.impl());
     memcpy(c.variable(), &target, sizeof(target));
@@ -467,14 +558,30 @@ TEST(SyntheticHookTest, RipIndirection)
 
     synthStubCalled = false;
     HookError err   = ERR_NONE;
-    HOOKHANDLE h    = stub ? InstallStub(c.fn(), synthStub, &err)
-                           : InstallHook(c.fn(), synthReplacement, &err);
+#ifdef _WIN64
+    HOOKHANDLE h = stub ? InstallStub(c.fn(), synthStub, &err)
+                        : InstallHook(c.fn(), synthReplacement, &err);
     ASSERT_NE(INVALID_HOOK, h) << GetErrorString(err);
     EXPECT_STREQ("rip indirection modified", GetHookType(h));
     EXPECT_EQ(stub ? 1 : 42, c.call());
     EXPECT_EQ(stub, synthStubCalled);
     RemoveHook(h);
     EXPECT_EQ(1, c.call());
+#else
+    // Redirecting the variable of such a jump is x64 only: hooklib knows it by its
+    // rip-relative operand, and on x86 reads 5 bytes of this 6 byte jump. There the
+    // function is refused, and has to be left as it was.
+    BYTE before[32];
+    memcpy(before, c.fn(), sizeof(before));
+    HOOKHANDLE h = stub ? InstallStub(c.fn(), synthStub, &err)
+                        : InstallHook(c.fn(), synthReplacement, &err);
+    EXPECT_EQ(INVALID_HOOK, h);
+    EXPECT_EQ(ERR_JUMP, err);
+    EXPECT_EQ(0, memcmp(before, c.fn(), sizeof(before)));
+    EXPECT_EQ(0, memcmp(c.variable(), &target, sizeof(target)));
+    EXPECT_EQ(1, c.call());
+    EXPECT_FALSE(synthStubCalled);
+#endif
   }
 }
 
@@ -501,13 +608,10 @@ TEST(SyntheticHookTest, ForeignHook)
 
 TEST(SyntheticHookTest, PlainCode)
 {
-  // sub rsp, 40; xor eax, eax; add rsp, 40; ret
-  const std::initializer_list<BYTE> body = {0x48, 0x83, 0xEC, 0x28, 0x31, 0xC0,
-                                            0x48, 0x83, 0xC4, 0x28, 0xC3};
   for (bool room : {false, true}) {
     for (bool stub : {false, true}) {
       SynthCode c;
-      c.put(0, body);
+      memcpy(c.fn(), PLAIN_BODY, sizeof(PLAIN_BODY));
       if (room) {
         // room for a jump in front of the function: it is hooked in two parts
         memset(c.fn() - 8, 0x90, 8);
@@ -549,14 +653,12 @@ TEST(SyntheticHookTest, RelativeJumpInTheMovedCode)
 
 TEST(SyntheticHookTest, ManyHooksFillTheBuffers)
 {
-  // sub rsp, 40; xor eax, eax; add rsp, 40; ret, 120 times; a hook takes about a
+  // PLAIN_BODY, 120 times; a hook takes about a
   // hundred bytes of the page that holds the code for it, so the pool needs more pages
   SynthCode c;
   const size_t count = 120;
   for (size_t i = 0; i < count; ++i) {
-    const BYTE body[] = {0x48, 0x83, 0xEC, 0x28, 0x31, 0xC0,
-                         0x48, 0x83, 0xC4, 0x28, 0xC3};
-    memcpy(c.page + (i + 1) * 16, body, sizeof(body));
+    memcpy(c.page + (i + 1) * 16, PLAIN_BODY, sizeof(PLAIN_BODY));
   }
   c.seal();
 
@@ -620,6 +722,7 @@ TEST(SyntheticHookTest, Refused)
     EXPECT_EQ(ERR_FUNCEND, err);
     EXPECT_STREQ("Function too short", GetErrorString(err));
   }
+#ifdef _WIN64
   // an instruction that can't be moved
   {
     SynthCode c;
@@ -635,6 +738,30 @@ TEST(SyntheticHookTest, Refused)
     EXPECT_EQ(INVALID_HOOK, InstallHook(c.fn(), synthReplacement, &err));
     EXPECT_EQ(ERR_RIP, err);
   }
+#else
+  // The two x64 cases (an operand relative to rip, a call through rsp) are not
+  // refusals in x86 code: there is no rip-relative addressing, the same bytes mean an
+  // absolute address, and hooklib only looks for the 64-bit registers. Such an
+  // instruction is moved and has to keep working.
+  {
+    SynthCode c;
+    const int value = 7;
+    // mov eax, [variable]; ret
+    c.put(0, {0xA1, 0, 0, 0, 0, 0xC3});
+    const auto at = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(c.variable()));
+    memcpy(c.fn() + 1, &at, sizeof(at));
+    memcpy(c.variable(), &value, sizeof(value));
+    c.seal();
+    ASSERT_EQ(7, c.call());
+    synthStubCalled = false;
+    HOOKHANDLE h    = InstallStub(c.fn(), synthStub, &err);
+    ASSERT_NE(INVALID_HOOK, h) << GetErrorString(err);
+    EXPECT_EQ(7, c.call());
+    EXPECT_TRUE(synthStubCalled);
+    RemoveHook(h);
+    EXPECT_EQ(7, c.call());
+  }
+#endif
   // a short jump that is neither a hot patch nor leads to a long jump
   {
     SynthCode c;

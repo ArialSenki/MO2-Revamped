@@ -791,8 +791,15 @@ TEST(InitOptionsTest, Exceptions)
 // leaving the vfs by hand, twice
 TEST(InitOptionsTest, Disconnect)
 {
+#ifdef _WIN64
+  const wchar_t* const usvfsDll = L"usvfs_x64.dll";
+  const char* const exported    = "usvfsDisconnectVFS";
+#else
+  const wchar_t* const usvfsDll = L"usvfs_x86.dll";
+  const char* const exported    = "_usvfsDisconnectVFS@0";  // a stdcall name on x86
+#endif
   auto disconnect = reinterpret_cast<void(WINAPI*)()>(
-      GetProcAddress(GetModuleHandleW(L"usvfs_x64.dll"), "usvfsDisconnectVFS"));
+      GetProcAddress(GetModuleHandleW(usvfsDll), exported));
   ASSERT_NE(nullptr, disconnect);
   disconnect();
   disconnect();

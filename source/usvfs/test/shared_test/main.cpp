@@ -1005,9 +1005,20 @@ TEST(WildcardTest, SeparatorsAndPartialPatterns)
 TEST(WinApiTest, ModuleNameOfAProcessThatHasNoneYet)
 {
   // a program that ended before it ran: Windows can't read its modules any more
+  // The program is of the other bitness than this test, which is what the answer
+  // then says.
+#ifdef _WIN64
   wchar_t system[MAX_PATH];
   ASSERT_NE(0u, ::GetSystemWow64DirectoryW(system, MAX_PATH));
-  std::wstring command = std::wstring(system) + L"\\cmd.exe";
+  std::wstring command              = std::wstring(system) + L"\\cmd.exe";
+  const wchar_t* const otherBitness = L"unknown (32-bit process)";
+#else
+  // "Sysnative" is the 64-bit system folder as a 32-bit program reaches it
+  wchar_t windows[MAX_PATH];
+  ASSERT_NE(0u, ::GetWindowsDirectoryW(windows, MAX_PATH));
+  std::wstring command              = std::wstring(windows) + L"\\Sysnative\\cmd.exe";
+  const wchar_t* const otherBitness = L"unknown (64-bit process)";
+#endif
   STARTUPINFOW startup{};
   startup.cb = sizeof(startup);
   PROCESS_INFORMATION process{};
@@ -1020,7 +1031,7 @@ TEST(WinApiTest, ModuleNameOfAProcessThatHasNoneYet)
       reinterpret_cast<HMODULE>(0x10000), process.hProcess);
   ::CloseHandle(process.hThread);
   ::CloseHandle(process.hProcess);
-  EXPECT_EQ(L"unknown (32-bit process)", name);
+  EXPECT_EQ(otherBitness, name);
 }
 
 TEST(WinApiTest, SectionRangeOfAModuleWithoutCode)

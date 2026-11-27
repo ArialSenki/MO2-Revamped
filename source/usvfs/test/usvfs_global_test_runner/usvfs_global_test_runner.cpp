@@ -96,8 +96,11 @@ TEST_F(UsvfsGlobalTest, InitOptionsTest)
   std::filesystem::create_directories(root / "libs");
   std::filesystem::copy_file("C:\\Windows\\System32\\version.dll", root / "libs" / "forced.dll");
   std::ofstream(root / "libs" / "broken.dll") << "not a library";
+  // the program the fixture starts, which has the same bitness as this one
+  const auto program = test::path_of_test_bin(
+      test::platform_dependant_executable("usvfs_global_test", "exe"));
   for (const char* lib : {"forced.dll", "broken.dll", "absent.dll"}) {
-    usvfsForceLoadLibrary(L"usvfs_global_test_x64.exe", (root / "libs" / lib).c_str());
+    usvfsForceLoadLibrary(program.filename().c_str(), (root / "libs" / lib).c_str());
   }
 
   {
