@@ -675,7 +675,15 @@ void ModInfoRegular::setInstallationFile(const QString& fileName)
 
 void ModInfoRegular::addNexusCategory(int categoryID)
 {
-  m_Categories.insert(CategoryFactory::instance().resolveNexusID(categoryID));
+  // MO2 Revamped: resolveNexusID() gives the category's position, not its id;
+  // that number was added as the id (another category, or one that doesn't
+  // exist and made categories() throw), 0 ("None") for an unmapped one, and
+  // nothing marked the change to be saved
+  CategoryFactory& categories = CategoryFactory::instance();
+  const unsigned int index    = categories.resolveNexusID(categoryID);
+  if (index != 0) {
+    setCategory(categories.getCategoryID(index), true);
+  }
 }
 
 void ModInfoRegular::setIsEndorsed(bool endorsed)
