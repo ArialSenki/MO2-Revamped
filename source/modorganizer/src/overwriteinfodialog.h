@@ -24,6 +24,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QDialog>
 #include <QFileSystemModel>
 
+#include <functional>
+
 namespace Ui
 {
 class OverwriteInfoDialog;
@@ -63,6 +65,13 @@ private:
   void updateSummary();
   void emptyOverwrite();
 
+  // the files' model, and what the window does as it loads and changes
+  QFileSystemModel* createModel();
+  void watchModel(QFileSystemModel* model);
+  // runs a removal of these paths with nothing of theirs watched by the model,
+  // which would keep a folder with subfolders where it is
+  void whileUnwatched(const QStringList& paths, const std::function<void()>& removal);
+
   void openFile(const QModelIndex& index);
   void deleteFiles(const QModelIndexList& indexes);
 
@@ -92,6 +101,10 @@ private:
   class QPushButton* m_createMod   = nullptr;
   class QPushButton* m_moveToMod   = nullptr;
   class QPushButton* m_empty       = nullptr;
+  class QLineEdit* m_search        = nullptr;
+  // after the model loads or changes: the summary, and the search's expansion
+  class QTimer* m_summaryTimer = nullptr;
+  class QTimer* m_expandAgain  = nullptr;
 };
 
 #endif  // OVERWRITEINFODIALOG_H

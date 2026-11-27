@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <utility.h>
 #include "menuutils.h"
 #include "fluenticons.h"
+#include "fsmodelrelease.h"
 #include "mo2foldericonprovider.h"
 #include "organizercore.h"
 #include "report.h"
@@ -89,6 +90,15 @@ QStringList topmostPaths(QStringList paths)
   return topmost;
 }
 
+// the model's name filters for what is typed in the search field
+QStringList searchFilters(const QString& text)
+{
+  const QString pattern = text.trimmed();
+  return pattern.isEmpty()
+             ? QStringList()
+             : QStringList{QLatin1Char('*') + pattern + QLatin1Char('*')};
+}
+
 class CenteredOverwriteFileSystemModel final : public QFileSystemModel
 {
 public:
@@ -153,9 +163,7 @@ OverwriteInfoDialog::OverwriteInfoDialog(ModInfo::Ptr modInfo, QWidget* parent)
 
   this->setWindowModality(Qt::NonModal);
 
-  m_FileSystemModel = new CenteredOverwriteFileSystemModel(this);
-  m_FileSystemModel->setIconProvider(mo2FolderIconProvider());
-  m_FileSystemModel->setReadOnly(false);
+  m_FileSystemModel = createModel();
   setModInfo(modInfo);
   ui->filesView->setModel(m_FileSystemModel);
   ui->filesView->setRootIndex(m_FileSystemModel->index(modInfo->absolutePath()));
@@ -189,6 +197,57 @@ OverwriteInfoDialog::OverwriteInfoDialog(ModInfo::Ptr modInfo, QWidget* parent)
                    SLOT(createDirectoryTriggered()));
 
   buildFluentLayout();
+}
+
+QFileSystemModel* OverwriteInfoDialog::createModel()
+{
+  auto* model = new CenteredOverwriteFileSystemModel(this);
+  model->setIconProvider(mo2FolderIconProvider());
+  model->setReadOnly(false);
+  model->setNameFilterDisables(false);
+  return model;
+}
+
+void OverwriteInfoDialog::watchModel(QFileSystemModel* model)
+{
+  if (m_summaryTimer == nullptr) {
+    return;  // cov-exclude: only without the form's layout
+  }
+  for (auto signal : {&QFileSystemModel::rowsInserted, &QFileSystemModel::rowsRemoved}) {
+    connect(model, signal, m_summaryTimer, qOverload<>(&QTimer::start));
+  }
+  connect(model, &QFileSystemModel::fileRenamed, m_summaryTimer,
+          qOverload<>(&QTimer::start));
+  // the model loads folders as they open: a match deeper down needs the
+  // expansion to go on as each level arrives
+  connect(model, &QFileSystemModel::directoryLoaded, m_expandAgain, [this] {
+    if (!m_search->text().trimmed().isEmpty()) {
+      m_expandAgain->start();
+    }
+  });
+}
+
+void OverwriteInfoDialog::whileUnwatched(const QStringList& paths,
+                                         const std::function<void()>& removal)
+{
+  if (!FsModelRelease::haveSubfolders(paths)) {
+    removal();
+    return;
+  }
+  m_FileSelection.clear();
+  // nothing to click while there is no model
+  setEnabled(false);
+  FsModelRelease::withoutModel(ui->filesView, m_FileSystemModel, removal, [this] {
+    QFileSystemModel* model = createModel();
+    if (m_search != nullptr) {
+      model->setNameFilters(searchFilters(m_search->text()));
+    }
+    watchModel(model);
+    model->setRootPath(m_ModInfo->absolutePath());
+    return model;
+  });
+  setEnabled(true);
+  ui->filesView->setFocus();
 }
 
 void OverwriteInfoDialog::buildFluentLayout()
@@ -251,6 +310,7 @@ void OverwriteInfoDialog::buildFluentLayout()
   toolsLayout->setContentsMargins(12, 8, 12, 8);
   toolsLayout->setSpacing(6);
   auto* search = new QLineEdit(tools);
+  m_search     = search;
   search->setObjectName(QStringLiteral("instanceFilter"));
   search->setPlaceholderText(tr("Search files"));
   search->setAccessibleName(tr("Search files"));
@@ -273,19 +333,17 @@ void OverwriteInfoDialog::buildFluentLayout()
   layout->addWidget(tools);
   connect(expand, &QToolButton::clicked, ui->filesView, &QTreeView::expandAll);
   connect(collapse, &QToolButton::clicked, ui->filesView, &QTreeView::collapseAll);
-  m_FileSystemModel->setNameFilterDisables(false);
   connect(search, &QLineEdit::textChanged, this, [this](const QString& text) {
-    const QString pattern = text.trimmed();
-    m_FileSystemModel->setNameFilters(pattern.isEmpty()
-                                          ? QStringList()
-                                          : QStringList{QLatin1Char('*') + pattern +
-                                                        QLatin1Char('*')});
-    if (!pattern.isEmpty()) {
+    if (m_FileSystemModel == nullptr) {
+      return;  // a removal is running; the next model reads the field
+    }
+    const QStringList filters = searchFilters(text);
+    m_FileSystemModel->setNameFilters(filters);
+    if (!filters.isEmpty()) {
       ui->filesView->expandAll();
     }
   });
-  // the model loads folders as they open: a match deeper down needs the
-  // expansion to go on as each level arrives; one pass per burst of folders
+  // one pass of the search's expansion per burst of folders (see watchModel())
   auto* expandAgain = new QTimer(this);
   expandAgain->setSingleShot(true);
   expandAgain->setInterval(100);
@@ -294,12 +352,7 @@ void OverwriteInfoDialog::buildFluentLayout()
       ui->filesView->expandAll();
     }
   });
-  connect(m_FileSystemModel, &QFileSystemModel::directoryLoaded, expandAgain,
-          [expandAgain, search] {
-            if (!search->text().trimmed().isEmpty()) {
-              expandAgain->start();
-            }
-          });
+  m_expandAgain = expandAgain;
   connect(m_empty, &QPushButton::clicked, this, &OverwriteInfoDialog::emptyOverwrite);
 
   auto* files = new QFrame(card);
@@ -338,11 +391,8 @@ void OverwriteInfoDialog::buildFluentLayout()
   timer->setSingleShot(true);
   timer->setInterval(150);
   connect(timer, &QTimer::timeout, this, &OverwriteInfoDialog::updateSummary);
-  for (auto signal : {&QFileSystemModel::rowsInserted, &QFileSystemModel::rowsRemoved}) {
-    connect(m_FileSystemModel, signal, timer, qOverload<>(&QTimer::start));
-  }
-  connect(m_FileSystemModel, &QFileSystemModel::fileRenamed, timer,
-          qOverload<>(&QTimer::start));
+  m_summaryTimer = timer;
+  watchModel(m_FileSystemModel);
   updateSummary();
 }
 
@@ -435,7 +485,10 @@ void OverwriteInfoDialog::emptyOverwrite()
 
   // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
   // and said yes when a file in use was skipped
-  const auto removal = MOShared::shellRemove(entries, true, this);
+  MOShared::ShellRemoveResult removal;
+  whileUnwatched(entries, [&] {
+    removal = MOShared::shellRemove(entries, true, this);
+  });
   if (!removal.removed()) {
     log::error("failed to empty Overwrite, left {} (error {})",
                removal.remaining.join(", "), removal.error);
@@ -512,7 +565,11 @@ void OverwriteInfoDialog::deleteFiles(const QModelIndexList& indexes)
 
   // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
   // and said yes when a file in use was skipped
-  const auto removal = MOShared::shellRemove(topmostPaths(paths), true, this);
+  const QStringList targets = topmostPaths(paths);
+  MOShared::ShellRemoveResult removal;
+  whileUnwatched(targets, [&] {
+    removal = MOShared::shellRemove(targets, true, this);
+  });
   if (!removal.removed()) {
     log::error("failed to delete {} (error {})", removal.remaining.join(", "),
                removal.error);
