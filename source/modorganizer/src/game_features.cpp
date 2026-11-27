@@ -345,7 +345,8 @@ int GameFeatures::unregisterGameFeatures(MOBase::IPlugin* plugin,
                                 }),
                  features.end());
 
-  const int removed = features.size() - initialSize;
+  // MO2 Revamped: the number removed (it came out negative)
+  const int removed = static_cast<int>(initialSize - features.size());
 
   if (removed) {
     updateCurrentFeatures();
