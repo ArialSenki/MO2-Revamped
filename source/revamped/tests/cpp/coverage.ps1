@@ -610,8 +610,9 @@ if ($suites -contains 'organizer') {
   # Ctrl+C, the file pickers' folders, the exit handshake and Tester mode's window trace, over a
   # stand-in settings and main window (smallui_fakes.h) on Qt's offscreen platform
   $org += @{ Name = 'smallui_test'; Logic = $true; Flags = @("/FI$dir\smallui_fakes.h", '/DDLLEXPORT=', '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
-     Moc = @('copyeventfilter.h');
-     Src = @('copyeventfilter.cpp', 'filedialogmemory.cpp', 'shared/utilapp.cpp', 'testeruitrace.cpp', 'testerevents.cpp');
+     Moc = @('copyeventfilter.h', 'fluentswitch.h', 'usertheme.h');
+     Src = @('copyeventfilter.cpp', 'filedialogmemory.cpp', 'shared/utilapp.cpp', 'testeruitrace.cpp', 'testerevents.cpp',
+       'fluentsettings.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'smallui_test.log')); Desk = $true }
   # where dialogs and large windows open, on Qt's offscreen platform with two screens
   $org += @{ Name = 'windowfit_test'; Logic = $true; Flags = @("/FI$dir\windowfit_fakes.h", '/DQT_GUI_LIB'); Moc = @('screenfitter.h');

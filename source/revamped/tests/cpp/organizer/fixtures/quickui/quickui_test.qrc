@@ -3,6 +3,7 @@
 <RCC>
   <qresource prefix="/qt/qml/MO2Revamped/qml">
     <file>SummaryTiles.qml</file>
+    <file>InstancePicker.qml</file>
     <file>ThemeChoice.qml</file>
     <file>Plain.qml</file>
     <file>Broken.qml</file>

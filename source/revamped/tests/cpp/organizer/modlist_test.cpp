@@ -1039,6 +1039,26 @@ void testSetData()
   CHECK(set("B", C::COL_VERSION, "3.4"));
   CHECK(ModInfo::getByIndex(1)->version().displayString() == "3.4");
   CHECK(!set("B", C::COL_VERSION, ""));
+  // a cell left as it was keeps the stored version: a date is shown in the
+  // system's format, which doesn't parse back as it is
+  {
+    auto b = ModInfo::getByIndex(1);
+    for (const char* stored : {"d2026.11.27.0", "f1.05", "1.2b3", "n1.2.0.0"}) {
+      const VersionInfo before(QString::fromLatin1(stored), VersionInfo::SCHEME_DISCOVER);
+      b->setVersion(before);
+      CHECK(set("B", C::COL_VERSION, cellOf(r, "B", C::COL_VERSION, Qt::EditRole)));
+      CHECK(b->version().canonicalString() == before.canonicalString());
+      CHECK(b->version().scheme() == before.scheme());
+    }
+    // another date, typed as dates are shown
+    b->setVersion(VersionInfo("d2026.11.27.0", VersionInfo::SCHEME_DISCOVER));
+    CHECK(set("B", C::COL_VERSION,
+              QLocale::system().toString(QDate(2026, 12, 3), QLocale::ShortFormat)));
+    CHECK(b->version().canonicalString() == "d2026.12.3.0");
+    // and a version number in its place
+    CHECK(set("B", C::COL_VERSION, "3.4"));
+    CHECK(b->version().canonicalString() == "3.4.0.0");
+  }
   CHECK(!set("B", C::COL_CATEGORY, "x"));
   CHECK(kit::logHas("edit on column \"Category\" not supported"));
   CHECK(set("B", C::COL_PRIORITY, "0"));

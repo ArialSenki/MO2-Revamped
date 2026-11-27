@@ -11,6 +11,8 @@
 
 class InstanceManagerDialog;
 class QAbstractButton;
+class QQuickWidget;
+class QWidget;
 
 // MO2 Revamped: what the Qt Quick Instances window (qml/InstancePicker.qml)
 // shows and does. The window keeps its Widgets controls, unshown, and does all
@@ -31,6 +33,10 @@ class InstancesQuickBridge : public QObject
 
 public:
   explicit InstancesQuickBridge(InstanceManagerDialog* dialog);
+
+  // the view of this bridge, in parent, which takes the bridge with it; null
+  // when it can't be made (the Widgets version is used then)
+  QQuickWidget* createView(QWidget* parent);
 
   QVariantList rows() const { return m_rows; }
   int currentRow() const { return m_currentRow; }

@@ -551,7 +551,7 @@ Puede reiniciar Mod Organizer como administrador e intente iniciar el programa n
     </message>
     <message>
         <source>Save changes?</source>
-        <translation>Salvar cambios?</translation>
+        <translation>¿Guardar los cambios?</translation>
     </message>
     <message>
         <source>Please use &quot;Help&quot; from the toolbar to get usage instructions to all elements</source>
@@ -729,7 +729,7 @@ Se sabe que este programa causa problemas con Mod Organizer, como congelamiento 
     </message>
     <message>
         <source>Save changes to &quot;%1&quot;?</source>
-        <translation>Salvar cambios a %1?</translation>
+        <translation>¿Guardar los cambios en &quot;%1&quot;?</translation>
     </message>
     <message>
         <source>Mini (recommended)</source>
@@ -4351,7 +4351,7 @@ Archivo %3:	%4</translation>
     </message>
     <message>
         <source>Enable selected</source>
-        <translation>Habilitar Seleccionado</translation>
+        <translation>Habilitar seleccionados</translation>
     </message>
     <message>
         <source>Disable selected</source>
@@ -4710,7 +4710,7 @@ C:\Documents and Settings\[UserName]\My Documents\My Games\Skyrim\Saves
     </message>
     <message>
         <source>Characters for profile %1</source>
-        <translation>Caracteres para el perfil de %1</translation>
+        <translation>Personajes del perfil %1</translation>
     </message>
     <message>
         <source>This is a list of save games for the selected character in the global location.
@@ -5565,7 +5565,7 @@ Esto es probablemente debido a una descarga corrupta o incompatible o formato de
     </message>
     <message>
         <source>Sync Overwrite</source>
-        <translation>Sincronización de Sobre escritura</translation>
+        <translation>Sincronizar Overwrite</translation>
     </message>
 </context>
 <context>
@@ -5584,7 +5584,7 @@ Esto es probablemente debido a una descarga corrupta o incompatible o formato de
     </message>
     <message>
         <source>Save changes?</source>
-        <translation>Salvar cambios?</translation>
+        <translation>¿Guardar los cambios?</translation>
     </message>
     <message>
         <source>file not found: %1</source>
@@ -6793,7 +6793,7 @@ Si se descarga de todos modos no hay información (es decir, la versión) se aso
     </message>
     <message>
         <source>Installation successful</source>
-        <translation>Instalacion completada</translation>
+        <translation>Instalación completada</translation>
     </message>
     <message>
         <source>failed to generate preview for %1</source>
@@ -7688,7 +7688,7 @@ Archivos perdidos:
     </message>
     <message>
         <source>Enable selected</source>
-        <translation>Habilitar Seleccionado</translation>
+        <translation>Habilitar seleccionados</translation>
     </message>
     <message>
         <source>Disable selected</source>

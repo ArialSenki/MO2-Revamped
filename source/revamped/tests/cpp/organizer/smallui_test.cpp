@@ -12,6 +12,8 @@
 
 #include "copyeventfilter.h"
 #include "filedialogmemory.h"
+#include "fluentsettings.h"
+#include "fsmodelrelease.h"
 #include "shared/util.h"
 #include "testerevents.h"
 #include "testeruitrace.h"
@@ -20,6 +22,11 @@
 #include <usvfs_version.h>
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QFileSystemModel>
+#include <QHeaderView>
+#include <QLabel>
+#include <QVBoxLayout>
 #include <QClipboard>
 #include <QComboBox>
 #include <QGraphicsWidget>
@@ -692,6 +699,116 @@ void tracing(const QString& dir)
   CHECK(!QFile::exists(traceFile()));
   TesterEvents::setDirectory(QString());
 }
+// ---- fluentsettings.cpp: the description under a switch -----------------------------
+
+// one check box stands for one plugin after another on the plugins page: the text
+// under its switch follows its tooltip
+void switchDescriptions()
+{
+  QWidget root;
+  auto* layout = new QVBoxLayout(&root);
+  auto* core   = new QCheckBox("Enabled", &root);
+  core->setToolTip("This plugin is required and cannot be disabled.");
+  auto* plain = new QCheckBox("Other", &root);
+  layout->addWidget(core);
+  layout->addWidget(plain);
+  FluentSettings::switchRows(&root);
+
+  const auto description = [](QCheckBox* box) {
+    return box->parentWidget()->findChild<QLabel*>("fluentSettingDescription");
+  };
+  CHECK(description(core) != nullptr && description(plain) != nullptr);
+  if (description(core) == nullptr || description(plain) == nullptr) {
+    return;
+  }
+  CHECK(description(core)->text() == "This plugin is required and cannot be disabled.");
+  CHECK(!description(core)->isHidden());
+  CHECK(description(plain)->isHidden());
+
+  // the next one has no tooltip: nothing stays under the switch
+  core->setToolTip("");
+  CHECK(description(core)->isHidden() && description(core)->text().isEmpty());
+  CHECK(core->accessibleDescription().isEmpty());
+  // and one that says why it can't be enabled
+  core->setToolTip("<ul><li>It needs another plugin.</li></ul>");
+  CHECK(!description(core)->isHidden());
+  CHECK(description(core)->text() == "It needs another plugin.");
+  CHECK(core->accessibleDescription() == "It needs another plugin.");
+  // a row that had none gets one; a tooltip that repeats the title adds nothing
+  plain->setToolTip("Later.");
+  CHECK(!description(plain)->isHidden() && description(plain)->text() == "Later.");
+  plain->setToolTip("Other");
+  CHECK(description(plain)->isHidden());
+}
+// ---- fsmodelrelease.h: removing folders a file system model has shown ----------------
+
+// Overwrite's tree: a folder with subfolders couldn't go to the Recycle Bin once the
+// tree had listed them. A rename of the folder stands in for the Recycle Bin's move
+// here, which Windows refuses the same way; nothing goes to the real one
+void removingShownFolders(const QString& dir)
+{
+  const QString root = dir + "/shown/overwrite";
+  const QString bin  = dir + "/shown/bin";
+  for (const char* file : {"textures/effects/glow.dds", "textures/sky.dds",
+                           "meshes/armor/a.nif", "log.txt"}) {
+    kit::write(root + "/" + file);
+  }
+  QDir().mkpath(bin);
+
+  QTreeView view;
+  view.setSortingEnabled(true);
+  const auto make = [&] {
+    auto* m = new QFileSystemModel(&view);
+    m->setReadOnly(false);
+    m->setRootPath(root);
+    return m;
+  };
+  QFileSystemModel* model = make();
+  view.setModel(model);
+  view.setRootIndex(model->index(root));
+  view.sortByColumn(1, Qt::DescendingOrder);
+  view.show();
+  const auto listed = [&](const QString& folder) {
+    return model->rowCount(model->index(root + "/" + folder));
+  };
+  CHECK(QTest::qWaitFor(
+      [&] {
+        view.expandAll();
+        return listed("textures/effects") == 1 && listed("meshes/armor") == 1;
+      },
+      10000));
+  view.header()->resizeSection(0, 321);
+
+  CHECK(FsModelRelease::haveSubfolders({root + "/log.txt", root + "/textures"}));
+  CHECK(!FsModelRelease::haveSubfolders(
+      {root + "/textures/effects", root + "/textures/sky.dds", root + "/log.txt"}));
+
+  // the cause: while the model watches what it listed, the folder stays
+  CHECK(!QDir().rename(root + "/textures", bin + "/textures"));
+
+  bool moved = false;
+  FsModelRelease::withoutModel(
+      &view, model,
+      [&] {
+        CHECK(model == nullptr);
+        moved = QDir().rename(root + "/textures", bin + "/textures");
+      },
+      make);
+  CHECK(moved);
+  CHECK(QFile::exists(bin + "/textures/effects/glow.dds"));
+
+  // a new model shows what is left, as the old one did
+  CHECK(model != nullptr && view.model() == model);
+  CHECK(view.rootIndex() == model->index(root));
+  CHECK(QTest::qWaitFor([&] { return listed("meshes/armor") == 1; }, 10000));
+  CHECK(view.isExpanded(model->index(root + "/meshes")));
+  CHECK(view.isExpanded(model->index(root + "/meshes/armor")));
+  CHECK(!model->index(root + "/textures").isValid());
+  CHECK(view.header()->sectionSize(0) == 321);
+  CHECK(view.header()->sortIndicatorSection() == 1);
+  CHECK(view.header()->sortIndicatorOrder() == Qt::DescendingOrder);
+  delete model;
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -713,6 +830,8 @@ int main(int argc, char** argv)
   copying();
   picking(dir);
   tracing(dir);
+  switchDescriptions();
+  removingShownFolders(dir);
 
   return kit::finish("smallui_test");
 }

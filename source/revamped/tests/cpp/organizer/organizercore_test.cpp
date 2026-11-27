@@ -2329,6 +2329,47 @@ void toggling()
   }
 }
 
+// "Restore hidden files": once the structure has read the files again, the mod's
+// flags and the conflicts of the mods it overlaps follow without a refresh
+void restoringHidden()
+{
+  World w("restore-hidden");
+  OrganizerCore& core = *w.core;
+  const QString own    = w.mods + "/ModA/textures/own.dds";
+  const QString hidden = own + ModInfo::s_HiddenExt;
+  kit::write(hidden, "A");
+  kit::write(w.mods + "/ModC/textures/own.dds", "C");
+  w.load();
+  const unsigned int a = w.mod("ModA"), c = w.mod("ModC");
+  const auto flagged = [&] {
+    const auto flags = ModInfo::getByIndex(a)->getFlags();
+    return std::find(flags.begin(), flags.end(), ModInfo::FLAG_HIDDEN_FILES) !=
+           flags.end();
+  };
+  const auto overlapsA = [&] {
+    const auto mod = ModInfo::getByIndex(c);
+    return mod->getModOverwrite().count(a) + mod->getModOverwritten().count(a) > 0;
+  };
+  CHECK(flagged());
+  CHECK(!overlapsA());
+
+  // renamed, and the origin read again as the main window does it
+  CHECK(QFile::rename(hidden, own));
+  FilesOrigin& origin = w.tree()->getOriginByName(L"ModA");
+  origin.enable(false);
+  DirectoryStats stats;
+  w.tree()->addFromOrigin(origin.getName(), origin.getPath(), origin.getPriority(),
+                          stats);
+  DirectoryRefresher::cleanStructure(w.tree());
+  CHECK(flagged());  // still what was worked out before
+
+  clearFakes();
+  core.modFilesRenamed({a});
+  CHECK(!flagged());
+  CHECK(overlapsA());
+  CHECK(oc_fakes::called("modlist change -1"));
+}
+
 void togglingDuringRefresh()
 {
   World w("during");
@@ -3213,6 +3254,7 @@ int main(int argc, char** argv)
       {"refreshing", refreshing},
       {"saving", saving},
       {"toggling", toggling},
+      {"restoringhidden", restoringHidden},
       {"togglingDuringRefresh", togglingDuringRefresh},
       {"pluginsMissingFiles", pluginsMissingFiles},
       {"overwriteSync", overwriteSync},

@@ -514,6 +514,10 @@ public slots:
   void savePluginList();
 
   void refreshLists();
+  // after files of these mods were renamed on disk (hidden files restored) and
+  // the structure read them again: what the mod list says of them (their flags,
+  // their conflicts and those of the mods they overlap) is worked out again
+  void modFilesRenamed(const std::vector<unsigned int>& mods);
   // after mods were enabled or disabled: the plugin list is only rebuilt when
   // enabling them didn't already rebuild it
   void refreshListsAfterToggle(bool pluginsRebuilt);

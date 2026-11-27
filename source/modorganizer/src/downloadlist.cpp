@@ -74,6 +74,19 @@ bool DownloadList::isGroup(const QModelIndex& index)
   return index.isValid() && (index.internalId() & GroupFlag) != 0;
 }
 
+QString DownloadList::shownSize(const QModelIndex& group)
+{
+  const QModelIndex first = group.siblingAtColumn(0);
+  qint64 size             = 0;
+  if (first.isValid()) {
+    const QAbstractItemModel* model = first.model();
+    for (int row = 0; row < model->rowCount(first); ++row) {
+      size += model->index(row, 0, first).data(DownloadSizeRole).toLongLong();
+    }
+  }
+  return MOBase::localizedByteSize(size);
+}
+
 int DownloadList::downloadRow(const QModelIndex& index) const
 {
   if (!index.isValid() || isGroup(index)) {
@@ -422,6 +435,9 @@ QVariant DownloadList::data(const QModelIndex& index, int role) const
   }
 
   bool pendingDownload = row >= m_manager.numTotalDownloads();
+  if (role == DownloadSizeRole) {
+    return pendingDownload ? qint64(0) : qint64(m_manager.getFileSize(row));
+  }
   if (role == Qt::DisplayRole) {
     if (pendingDownload) {
       std::tuple<QString, int, int> nexusids =
