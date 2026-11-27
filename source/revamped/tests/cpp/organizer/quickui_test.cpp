@@ -22,6 +22,8 @@
 #include <QMenu>
 #include <QProcess>
 #include <QQmlAbstractUrlInterceptor>
+#include <QQmlEngine>
+#include <QQmlError>
 #include <QQuickItem>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -1055,6 +1057,57 @@ int child(QApplication* app, const QString& mode)
   return kit::finish("child");
 }
 
+// the Instances window closing: its view's QML goes before the bridge it reads
+void instancesClosing()
+{
+  const auto nulls = [](const QSignalSpy& spy) {
+    int count = 0;
+    for (const auto& call : spy) {
+      for (const QQmlError& e : call.at(0).value<QList<QQmlError>>()) {
+        count += e.toString().contains("of null") ? 1 : 0;
+      }
+    }
+    return count;
+  };
+
+  // a bridge that goes while its view is there is what the test can see
+  {
+    Window w;
+    auto* bridge = new InstancesQuickBridge(&w.d);
+    QWidget host;
+    QQuickWidget* view = QuickUi::createView(
+        &host, "InstancePicker", {{"bridge", QVariant::fromValue(bridge)}});
+    CHECK(view != nullptr);
+    if (view == nullptr) {
+      return;
+    }
+    QSignalSpy warnings(view->engine(), &QQmlEngine::warnings);
+    delete bridge;
+    delete view;
+    CHECK(nulls(warnings) > 0);
+  }
+
+  // made by the bridge, in the order of the window: the bridge, then its view
+  {
+    Window w;
+    auto* host                           = new QWidget;
+    QPointer<InstancesQuickBridge> bridge = new InstancesQuickBridge(&w.d);
+    bridge->setParent(host);
+    QQuickWidget* view = bridge->createView(host);
+    CHECK(view != nullptr);
+    if (view == nullptr) {
+      delete host;
+      return;
+    }
+    CHECK(bridge->parent() == view);
+    QSignalSpy warnings(view->engine(), &QQmlEngine::warnings);
+    delete host;
+    QCoreApplication::processEvents();
+    CHECK(bridge.isNull());
+    CHECK(nulls(warnings) == 0);
+  }
+}
+
 void children(const QString& dir)
 {
   wchar_t exe[MAX_PATH * 2] = {};
@@ -1126,6 +1179,7 @@ int main(int argc, char** argv)
   themeQuestion();
   summary();
   instances();
+  instancesClosing();
   children(kit::scratch("quickui"));
 
   delete app;

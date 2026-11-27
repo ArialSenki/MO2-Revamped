@@ -594,8 +594,7 @@ void InstanceManagerDialog::setupUi()
 bool InstanceManagerDialog::setupQuick()
 {
   m_quick    = new InstancesQuickBridge(this);
-  auto* view = QuickUi::createView(this, QStringLiteral("InstancePicker"),
-                                   {{QStringLiteral("bridge"), QVariant::fromValue(m_quick)}});
+  auto* view = m_quick->createView(this);
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
   if (view == nullptr) {

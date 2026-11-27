@@ -11,6 +11,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QPushButton>
+#include <QQuickWidget>
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QTimer>
@@ -62,6 +63,19 @@ InstancesQuickBridge::InstancesQuickBridge(InstanceManagerDialog* dialog)
   connect(dialog->m_model, &QAbstractItemModel::dataChanged, this,
           &InstancesQuickBridge::scheduleSync);
   sync();
+}
+
+QQuickWidget* InstancesQuickBridge::createView(QWidget* parent)
+{
+  auto* view = QuickUi::createView(parent, QStringLiteral("InstancePicker"),
+                                   {{QStringLiteral("bridge"), QVariant::fromValue(this)}});
+  if (view != nullptr) {
+    // the view's QML goes first when the window closes, and the bridge after it.
+    // As the dialog's child, made before the view, it went before: the QML read
+    // a null bridge ("Cannot read property 'state' of null")
+    setParent(view);
+  }
+  return view;
 }
 
 void InstancesQuickBridge::scheduleSync()
