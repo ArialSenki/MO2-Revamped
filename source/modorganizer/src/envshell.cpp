@@ -2,7 +2,6 @@
 #include <format>
 
 #include <log.h>
-#include <scopeguard.h>
 #include <utility.h>
 #include <windowsx.h>
 
@@ -151,7 +150,7 @@ HRESULT IContextMenu_GetCommandString(IContextMenu* pcm, UINT_PTR idCmd, UINT uF
       LocalFree(pszAnsi);
 
     } else {
-      hr = E_OUTOFMEMORY;
+      hr = E_OUTOFMEMORY;  // cov-exclude: LocalAlloc of a MAX_PATH buffer fails only out of memory
     }
   }
 
@@ -284,10 +283,12 @@ void ShellMenu::create()
   try {
     auto idls = createIdls(m_files);
 
+    // cov-exclude-begin: createIdls() gives one for each of the files, or throws
     if (idls.empty()) {
       log::error("no idls, can't create context menu");
       return;
     }
+    // cov-exclude-end
 
     IdlsFreer freer(idls);
 
@@ -319,8 +320,10 @@ HMenuPtr ShellMenu::createDummyMenu(const QString& what)
     }
 
     if (!AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, what.toStdWString().c_str())) {
+      // cov-exclude-begin: a menu just made refuses a text item only without desktop heap
       const auto e = GetLastError();
       throw MenuFailed(e, "AppendMenuW failed");
+      // cov-exclude-end
     }
 
     return HMenuPtr(menu);
@@ -359,7 +362,7 @@ std::vector<LPCITEMIDLIST> ShellMenu::createIdls(const std::vector<QFileInfo>& f
     // the caller never gets those of the earlier files: freed here
     IdlsFreer freer(idls);
     throw;
-  }
+  }  // cov-exclude: never reached, the line before always throws
 
   return idls;
 }
@@ -536,16 +539,20 @@ void ShellMenuCollection::exec(const QPoint& pos)
       const auto r = AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, s.c_str());
 
       if (!r) {
+        // cov-exclude-begin: a menu just made refuses a text item only without desktop heap
         const auto e = GetLastError();
         log::error("AppendMenuW failed for details '{}', {}", d,
                    formatSystemMessage(e));
+        // cov-exclude-end
       }
     }
 
     const auto r = AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (!r) {
+      // cov-exclude-begin: a menu just made refuses a separator only without desktop heap
       const auto e = GetLastError();
       log::error("AppendMenuW failed for separator, {}", formatSystemMessage(e));
+      // cov-exclude-end
     }
   }
 
@@ -560,12 +567,14 @@ void ShellMenuCollection::exec(const QPoint& pos)
                     m.name.toStdWString().c_str());
 
     if (!r) {
+      // cov-exclude-begin: Windows takes any submenu handle; fails only without desktop heap
       const auto e = GetLastError();
 
       log::error("AppendMenuW failed for merged menu {}, {}", m.name,
                  formatSystemMessage(e));
 
       continue;
+      // cov-exclude-end
     }
   }
 

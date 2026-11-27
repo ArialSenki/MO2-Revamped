@@ -104,7 +104,7 @@ double carry(double value, double from, double to)
 bool inAccentHue(const QColor& c, const QColor& accent)
 {
   if (chroma(c) < 0.07) {
-    return false;
+    return false;  // cov-exclude: its one caller, recolorWith(), has taken the greys by then
   }
   const int d = std::abs(c.hslHue() - accent.hslHue()) % 360;
   return std::min(d, 360 - d) <= 28;
@@ -1025,11 +1025,13 @@ bool write(const QString& path, const Theme& theme, const QString& rules, QStrin
   }
   const QByteArray bytes = text.toUtf8();
   if (file.write(bytes) != bytes.size()) {
+    // cov-exclude-begin: a buffered write comes up short only when the disk fails mid-write
     if (error) {
       *error = file.errorString();
     }
     file.cancelWriting();
     return false;
+    // cov-exclude-end
   }
   if (!file.commit()) {
     if (error) {

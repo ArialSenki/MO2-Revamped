@@ -89,6 +89,16 @@
 # (organizerhosts_fakes.h, force-included): the shell is caught, only data: addresses are fetched, nothing goes to the
 # Recycle Bin and the only program started is the fixtures' tool.exe (private desktop);
 # gamestub_test runs gamestub.cpp with the fixtures' game plugin DLL (built by coverage.ps1 for it);
+# envshell_test has envshell.cpp as part of its own source: the shell's context menu of temp files is made and
+# shown but nothing in it is chosen, and commands run only on a fake IContextMenu (private desktop);
+# quickui_test has quickui.cpp as part of its own source and runs the Instances, summary row and theme question
+# bridges with stand-in QML (fixtures/quickui) and a stand-in Instances window (quickui_fakes.h), drawn in software
+# on Qt's offscreen platform; what is read once per run runs in children of the exe;
+# smallui_test runs copyeventfilter.cpp, filedialogmemory.cpp, shared/utilapp.cpp and testeruitrace.cpp on the
+# offscreen platform (its own clipboard) with a stand-in settings and main window (smallui_fakes.h); while the file
+# dialogs run, HKEY_CURRENT_USER is a private hive in the temp folder;
+# windowfit_test runs dialogplacement.cpp and screenfitter.cpp on the offscreen platform with two screens it
+# describes in a file; usertheme_test runs usertheme.cpp on themes in the temp folder, with a temp folder of its own;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

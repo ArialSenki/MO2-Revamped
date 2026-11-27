@@ -594,6 +594,32 @@ if ($suites -contains 'organizer') {
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs "$($su[0]).log")); Desk = $true }
   }
+  # the Windows context menu, on temp files and a fake IContextMenu (envshell.cpp is part of the
+  # test's own source)
+  $org += @{ Name = 'envshell_test'; Logic = $true; Src = @(); Libs = $logicLibs + @('uuid.lib');
+     Args = @('--out', (Join-Path $runs 'envshell_test.log')); Desk = $true }
+  # the Qt Quick pieces: quickui.cpp is part of the test's own source, the views are stand-ins
+  # (fixtures\quickui, compiled in with rcc), the Instances window comes from quickui_fakes.h
+  $org += @{ Name = 'quickui_test'; Logic = $true; Qrc = 'fixtures\quickui\quickui_test.qrc';
+     Flags = @("/FI$dir\quickui_fakes.h", "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml",
+       "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Moc = @('quickui.h', 'instancesquickbridge.h', 'summaryquickbridge.h', 'themechoicequick.h', 'usertheme.h', "$dir\quickui_fakes.h");
+     Src = @('instancesquickbridge.cpp', 'summaryquickbridge.cpp', 'themechoicequick.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6Qml.lib", "$Qt\lib\Qt6Quick.lib", "$Qt\lib\Qt6QuickWidgets.lib");
+     Args = @('--out', (Join-Path $runs 'quickui_test.log')); Desk = $true }
+  # Ctrl+C, the file pickers' folders, the exit handshake and Tester mode's window trace, over a
+  # stand-in settings and main window (smallui_fakes.h) on Qt's offscreen platform
+  $org += @{ Name = 'smallui_test'; Logic = $true; Flags = @("/FI$dir\smallui_fakes.h", '/DDLLEXPORT=', '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Moc = @('copyeventfilter.h');
+     Src = @('copyeventfilter.cpp', 'filedialogmemory.cpp', 'shared/utilapp.cpp', 'testeruitrace.cpp', 'testerevents.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'smallui_test.log')); Desk = $true }
+  # where dialogs and large windows open, on Qt's offscreen platform with two screens
+  $org += @{ Name = 'windowfit_test'; Logic = $true; Flags = @("/FI$dir\windowfit_fakes.h", '/DQT_GUI_LIB'); Moc = @('screenfitter.h');
+     Src = @('dialogplacement.cpp', 'screenfitter.cpp'); Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'windowfit_test.log')); Desk = $true }
+  # your own themes: reading, recoloring and writing them
+  $org += @{ Name = 'usertheme_test'; Logic = $true; Moc = @('usertheme.h'); Src = @('usertheme.cpp'); Libs = $logicLibs;
+     Args = @('--out', (Join-Path $runs 'usertheme_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
@@ -632,7 +658,15 @@ if ($suites -contains 'organizer') {
       if ($LASTEXITCODE -ne 0) { throw "rc failed: $($t.Res)" }
       $resLibs = @($resOut)
     }
-    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + ($t.Src | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { "$orgSrc\$_" } }) + $extra) $(if ($t.Logic) { $logicFlags + @($t.Flags) + $uiFlags } else { $orgFlags }) (@($t.Libs) + $resLibs) $exe
+    # Qt resources the test brings (rcc)
+    if ($t.Qrc) {
+      $qrcName = [IO.Path]::GetFileNameWithoutExtension($t.Qrc)
+      $qrcOut = Join-Path $runs "qrc_$qrcName.cpp"
+      & "$Qt\bin\rcc.exe" -name $qrcName "$dir\$($t.Qrc)" -o $qrcOut
+      if ($LASTEXITCODE -ne 0) { throw "rcc failed: $($t.Qrc)" }
+      $extra += $qrcOut
+    }
+    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + @($t.Src | Where-Object { $_ } | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { "$orgSrc\$_" } }) + $extra) $(if ($t.Logic) { $logicFlags + @($t.Flags) + $uiFlags } else { $orgFlags }) (@($t.Libs) + $resLibs) $exe
     Instrument $exe
     $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = [bool]$t.Desk }
   }
