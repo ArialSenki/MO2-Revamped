@@ -78,6 +78,9 @@
 # private desktop);
 # usvfsconnector_test has usvfsconnector.cpp as part of its own source with a fake usvfs API (nothing is mapped or
 # hooked) and stand-in settings; the only process it opens is itself, started as a child that waits (private desktop);
+# organizerproxy_test runs organizerproxy.cpp and the download, mod list, plugin list and game feature proxies on
+# a stand-in core (organizerproxy_fakes.h, force-included), with the real game_features.cpp and previewgenerator.cpp
+# and fake game and preview plugins;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

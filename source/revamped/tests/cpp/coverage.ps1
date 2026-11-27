@@ -552,7 +552,16 @@ if ($suites -contains 'organizer') {
        Src = @('envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
          'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
-       Args = @('--out', (Join-Path $runs 'usvfsconnector_test.log')); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'usvfsconnector_test.log')); Desk = $true },
+    # what a plugin gets of the organizer: organizerproxy.cpp and the child proxies over a stand-in core
+    # (organizerproxy_fakes.h, force-included), with the real game features and preview generator
+    @{ Name = 'organizerproxy_test'; Logic = $true; Flags = @("/FI$dir\organizerproxy_fakes.h");
+       Moc = @('game_features.h', "$dir\organizerproxy_fakes.h");
+       Src = @('organizerproxy.cpp', 'downloadmanagerproxy.cpp', 'modlistproxy.cpp', 'pluginlistproxy.cpp', 'gamefeaturesproxy.cpp',
+         'game_features.cpp', 'previewgenerator.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+         'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'organizerproxy_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
