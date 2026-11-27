@@ -607,8 +607,9 @@ std::optional<Theme> load(const QString& stylesheetsDir, const QString& fileName
 
   std::optional<bool> dark;
   if (header.hasMatch()) {
+    // the value on the key's own line: an empty one took the next line as its own
     static const QRegularExpression entry(
-        QStringLiteral("^\\s*([A-Za-z]+)\\s*[:=]\\s*(.+?)\\s*;?\\s*$"),
+        QStringLiteral("^\\s*([A-Za-z]+)[ \\t]*[:=][ \\t]*(.+?)\\s*;?\\s*$"),
         QRegularExpression::MultilineOption);
     auto it = entry.globalMatch(header.captured(1));
     while (it.hasNext()) {
