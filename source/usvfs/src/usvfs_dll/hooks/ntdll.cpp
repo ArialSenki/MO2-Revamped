@@ -694,9 +694,11 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
   LPCWSTR inPathW      = static_cast<LPCWSTR>(inPath);
 
   if (inPath.size() == 0) {
+    // not the name: it is empty here and may be missing altogether (a handle opened
+    // again), which crashed the program as this line read it
     spdlog::get("hooks")->info(
         "failed to set from handle: {0}",
-        ush::string_cast<std::string>(ObjectAttributes->ObjectName->Buffer));
+        static_cast<const void*>(ObjectAttributes->RootDirectory));
     return ::NtCreateFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
                           AllocationSize, FileAttributes, ShareAccess,
                           CreateDisposition, CreateOptions, EaBuffer, EaLength);
