@@ -76,6 +76,19 @@
 # envshortcut_test makes shortcuts in a Desktop and Start menu in the temp folder (env::setShortcutFolders);
 # instancesetup_test runs instancesetup.cpp with real instances and stand-in windows (instancesetup_fakes.h;
 # private desktop);
+# usvfsconnector_test has usvfsconnector.cpp as part of its own source with a fake usvfs API (nothing is mapped or
+# hooked) and stand-in settings; the only process it opens is itself, started as a child that waits (private desktop);
+# organizerproxy_test runs organizerproxy.cpp, organizerpluginhost.cpp and the download, mod list, plugin list and
+# game feature proxies on a stand-in core (organizerproxy_fakes.h, force-included), with the real game_features.cpp
+# and previewgenerator.cpp and fake game, installer and preview plugins;
+# listmodels_test runs modlistbypriorityproxy.cpp, pluginlistsortproxy.cpp and modinfodialogconflictsmodels.cpp on
+# test mods and stand-ins (listmodels_fakes.h, force-included; private desktop);
+# selfupdater_test and selfupdaterdev_test (the same file built as a development version) run selfupdater.cpp with
+# GitHub's releases() defined by the test (no network) and the global settings' folder in the temp folder;
+# organizerhosts_test runs the other organizer*host.cpp forwarders and profilehost.cpp over stand-ins
+# (organizerhosts_fakes.h, force-included): the shell is caught, only data: addresses are fetched, nothing goes to the
+# Recycle Bin and the only program started is the fixtures' tool.exe (private desktop);
+# gamestub_test runs gamestub.cpp with the fixtures' game plugin DLL (built by coverage.ps1 for it);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

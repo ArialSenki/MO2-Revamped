@@ -232,8 +232,8 @@ if ($suites -contains 'organizer') {
     }
     & cl.exe /nologo /MD "$dir\fixtures\fake_admin.cpp" /Fe:admin.exe /link /MANIFEST:EMBED /MANIFESTUAC:NO "/MANIFESTINPUT:$dir\fixtures\admin.manifest" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'fake_admin didn''t build' }
-    # real Qt plugin DLLs (plugincontainer_test), when that test is built
-    if (-not $OnlyTests -or ($OnlyTests -split ',') -contains 'plugincontainer_test') {
+    # real Qt plugin DLLs (plugincontainer_test, gamestub_test), when one of those is built
+    if (-not $OnlyTests -or ($OnlyTests -split ',' | Where-Object { $_ -in 'plugincontainer_test', 'gamestub_test' })) {
       $qtPluginDir = Join-Path $fixtures 'qtplugins'
       New-Item -ItemType Directory -Force $qtPluginDir | Out-Null
       $pluginInc = @("-I$dir", "-I$orgSrc", "-I$uibaseSrc", "-I$uibaseSrc\game_features", "-I$Qt\include", "-I$Qt\include\QtCore",
@@ -545,8 +545,55 @@ if ($suites -contains 'organizer') {
        Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch_OOP.lib",
          "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib", 'psapi.lib',
          'wbemuuid.lib', 'uuid.lib');
-       Args = @('--out', (Join-Path $runs 'organizercore_test.log'), $fixtures); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'organizercore_test.log'), $fixtures); Desk = $true },
+    # usvfsconnector.cpp is part of the test's own source: the usvfs API is faked there (nothing is
+    # mapped or hooked), the settings and the core are stand-ins
+    @{ Name = 'usvfsconnector_test'; Logic = $true; Moc = @('usvfsconnector.h'); Flags = @('/DDLLEXPORT=');
+       Src = @('envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'usvfsconnector_test.log')); Desk = $true },
+    # what a plugin gets of the organizer: organizerproxy.cpp and the child proxies over a stand-in core
+    # (organizerproxy_fakes.h, force-included), with the real game features and preview generator
+    @{ Name = 'organizerproxy_test'; Logic = $true; Flags = @("/FI$dir\organizerproxy_fakes.h");
+       Moc = @('game_features.h', "$dir\organizerproxy_fakes.h");
+       Src = @('organizerproxy.cpp', 'organizerpluginhost.cpp', 'downloadmanagerproxy.cpp', 'modlistproxy.cpp', 'pluginlistproxy.cpp',
+         'gamefeaturesproxy.cpp', 'game_features.cpp','previewgenerator.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+         'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'organizerproxy_test.log')); Desk = $true },
+    # the mod list's by-priority tree, the plugin list's sort proxy and the conflict lists, on stand-ins
+    # (listmodels_fakes.h, force-included) and test mods
+    @{ Name = 'listmodels_test'; Logic = $true; Flags = @("/FI$dir\listmodels_fakes.h");
+       Moc = @('modlistbypriorityproxy.h', 'pluginlistsortproxy.h', 'modinfodialogconflictsmodels.h', 'modinfo.h',
+         "$dir\listmodels_fakes.h");
+       Src = @('modlistbypriorityproxy.cpp', 'pluginlistsortproxy.cpp', 'modinfodialogconflictsmodels.cpp', 'modlistdropinfo.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'listmodels_test.log')); Desk = $true }
   )
+  # the forwarders to the running program (organizer*host.cpp and profilehost.cpp), over stand-ins
+  # (organizerhosts_fakes.h, force-included); it starts only tool.exe
+  $org += @{ Name = 'organizerhosts_test'; Logic = $true; Flags = @("/FI$dir\organizerhosts_fakes.h", '/DDLLEXPORT=');
+     Moc = @("$dir\organizerhosts_fakes.h");
+     Src = @('organizercollectionhost.cpp', 'organizerdownloadhost.cpp', 'organizerinstallhost.cpp', 'organizerloothost.cpp',
+       'organizermodlisthost.cpp', 'organizerpluginlisthost.cpp', 'organizerprocesshost.cpp', 'organizerwabbajackdownloadhost.cpp',
+       'organizerwabbajackinstancehost.cpp', 'profilehost.cpp', 'installationdecisions.cpp', 'modlistdropinfo.cpp',
+       'apiuseraccount.cpp', 'serverinfo.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+       'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'organizerhosts_test.log'), $fixtures); Desk = $true }
+  # gamestub.cpp, with the fixtures' game plugin DLL
+  $org += @{ Name = 'gamestub_test'; Logic = $true; Moc = @('gamestub.h', "$dir\plugincontainer_plugins.h"); Src = @('gamestub.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'gamestub_test.log'), $fixtures); Desk = $true }
+  # the update check, built twice: as this version (a beta) and as a development one; GitHub is
+  # defined by the test, nothing goes on the network
+  foreach ($su in @(@('selfupdater_test', @()), @('selfupdaterdev_test', @("/FI$dir\selfupdater_dev.h")))) {
+    $org += @{ Name = $su[0]; Logic = $true; Flags = @("/FI$dir\selfupdater_fakes.h") + $su[1]; Res = 'nexus_test.rc';
+       Moc = @('selfupdater.h', "$source\upstream\modorganizer_super\githubpp\src\github.h");
+       Src = @('selfupdater.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+         'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs "$($su[0]).log")); Desk = $true }
+  }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

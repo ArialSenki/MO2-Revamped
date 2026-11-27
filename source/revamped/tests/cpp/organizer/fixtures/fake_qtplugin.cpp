@@ -15,6 +15,8 @@ public:
   {
     c.name   = qEnvironmentVariable("MO2R_DLL_GAME_NAME", QStringLiteral("DllGame"));
     c.master = qEnvironmentVariable("MO2R_DLL_GAME_MASTER");
+    // and make it refuse to initialize (gamestub_test)
+    c.initOk = !qEnvironmentVariableIsSet("MO2R_DLL_GAME_INIT_FAIL");
   }
 };
 #else
