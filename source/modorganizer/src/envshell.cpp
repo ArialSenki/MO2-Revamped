@@ -613,6 +613,12 @@ bool ShellMenuCollection::wndProc(HWND h, UINT m, WPARAM wp, LPARAM lp, LRESULT*
 void ShellMenuCollection::onMenuSelect(HWND hwnd, HMENU hmenu, int item,
                                        HMENU hmenuPopup, UINT flags)
 {
+  // an item that opens no submenu: an origin without files has no menu either,
+  // and taking it for the pointed one ran the next command on nothing
+  if (hmenuPopup == nullptr) {
+    return;
+  }
+
   for (auto&& m : m_menus) {
     if (m.menu.getMenu() == hmenuPopup) {
       m_active = &m;
