@@ -206,7 +206,8 @@ std::optional<int> CommandLine::process(const std::wstring& line)
       }
     }
 
-    return {};
+    // the global options (--logs) also without a command
+    return runEarly();
   } catch (po::error& e) {
     env::Console console;
 

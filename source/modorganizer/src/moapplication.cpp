@@ -335,7 +335,7 @@ public:
     } else if (eventType == QEvent::KeyPress) {
       setActiveView(itemViewAtViewport(widget));
     } else {
-      return QObject::eventFilter(watched, event);
+      return QObject::eventFilter(watched, event);  // cov-exclude: the first test lets through only the events the branches above handle
     }
 
     return QObject::eventFilter(watched, event);
@@ -934,7 +934,7 @@ int MOApplication::run(MOMultiProcess& multiProcess)
   const bool styleApplied = !styleSheet().isEmpty() && m_appliedStyleFile == runStyle;
   if (!styleApplied && !setStyleFile(runStyle)) {
     // disable invalid stylesheet
-    m_settings->interface().setStyleName("");
+    m_settings->interface().setStyleName("");  // cov-exclude: setStyleFile() always returns true
   }
 
   int res = 1;
@@ -1417,8 +1417,10 @@ void applyNativeTitleBarTheme(QWidget* window, const QString& styleName)
       handle, static_cast<DWMWINDOWATTRIBUTE>(20), &useDarkMode,
       sizeof(useDarkMode));
   if (FAILED(result)) {
+    // cov-exclude-begin: attribute 20 is only refused by Windows builds before 2004
     DwmSetWindowAttribute(handle, static_cast<DWMWINDOWATTRIBUTE>(19),
                           &useDarkMode, sizeof(useDarkMode));
+    // cov-exclude-end
   }
   if (mica) {
     // Qt re-evaluates the frame mode when the repolish above is processed;
@@ -1704,7 +1706,7 @@ void roundPopupNatively(QWidget* popup, bool smallCorners)
                                    sizeof(preference)))) {
     // Windows 10: no rounding, no outline of its own; the square surface
     // keeps the theme's border
-    return;
+    return;  // cov-exclude: Windows 10 only: Windows 11 takes the corner preference
   }
 
   // Windows 11 draws its outline over the window's outer pixel: in the color
@@ -1715,7 +1717,7 @@ void roundPopupNatively(QWidget* popup, bool smallCorners)
   }
   const QImage edge = popup->grab(QRect(popup->width() / 2, 0, 1, 1)).toImage();
   if (edge.isNull()) {
-    return;
+    return;  // cov-exclude: grabbing a pixel of a window at least 3 px wide always gives an image
   }
   const QColor color = edge.pixelColor(0, 0);
   if (color.alpha() < 255) {
