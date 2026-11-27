@@ -14,7 +14,7 @@ inline void MOAssert(T&& t, const char* exp, const char* file, int line,
     log::error("assertion failed: {}:{} {}: '{}'", file, line, func, exp);
 
     if (IsDebuggerPresent()) {
-      DebugBreak();
+      DebugBreak();  // cov-exclude: only under a debugger, which would stop the test
     }
   }
 }

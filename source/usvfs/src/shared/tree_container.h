@@ -232,7 +232,7 @@ public:
       try {
         TreeT* parent = resolve(cursor);
         if (parent == nullptr) {
-          return nullptr;
+          return nullptr;  // cov-exclude: resolve() adds what is missing and never returns null
         }
         return addLeaf(parent, name, data, overwrite, flags, allocator(), nullptr);
       } catch (const bi::bad_alloc&) {
@@ -256,7 +256,7 @@ public:
       try {
         TreeT* base = resolve(parent);
         if (base == nullptr) {
-          return false;
+          return false;  // cov-exclude: resolve() adds what is missing and never returns null
         }
         TreeT* existing = nullptr;
         TreeT* node     = addLeaf(base, name, data, overwrite, flags | FLAG_DIRECTORY,
@@ -619,7 +619,7 @@ private:
   bool unassign(const std::shared_ptr<SharedMemoryT>& shm, TreeMeta* tree)
   {
     if (tree == nullptr) {
-      return true;
+      return true;  // cov-exclude: only a block that was activated is unassigned, and it has its tree
     }
 
     if (decreaseRefCount(tree) == 0) {
@@ -666,7 +666,7 @@ private:
         // the new block was found and activated
         return;
       }
-    } else {
+    } else {  // cov-exclude: an outdated block with no newer one in the chain, which only a broken shared memory can cause
       // this block isn't outdated, so reassign() was called because a bad_alloc
       // exception was thrown
       spdlog::get("usvfs")->info(
@@ -752,7 +752,7 @@ private:
 
         return true;
       }
-    }
+    }  // cov-exclude: the search ends without a block only in a broken chain
 
     // this block is outdated, but no other valid block was found above; this
     // shouldn't happen, but just create a new block to make sure programs can

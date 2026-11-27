@@ -950,6 +950,103 @@ TEST(WinApiTest, Processes)
   }
 }
 
+// a container whose block another one replaced finds the new block when it is read or
+// asked to reserve room
+TEST(DirectoryTreeTest, AnOutdatedContainerFollows)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 64 * 1024);
+  ContainerType reader(g_SHMName, 64 * 1024);
+  ContainerType reserver(g_SHMName, 64 * 1024);
+  ASSERT_NE(nullptr, tree.addFile(R"(C:\kept)", 3));
+  ASSERT_TRUE(tree.reserve(256 * 1024));
+  const ContainerType& constReader = reader;
+  EXPECT_NE(nullptr, constReader.get());
+  EXPECT_EQ(tree.shmName(), reader.shmName());
+  EXPECT_FALSE(reserver.reserve(1024));
+  EXPECT_EQ(tree.shmName(), reserver.shmName());
+}
+
+// directories added one by one until the block is full move the tree to a bigger one,
+// by path and below a cursor
+TEST(DirectoryTreeTest, DirectoriesGrowTheTree)
+{
+  shared_memory_object::remove(g_SHMName);
+  ContainerType tree(g_SHMName, 64 * 1024);
+  const std::string first = tree.shmName();
+  for (int i = 0; i < 2000; ++i) {
+    ASSERT_NE(nullptr, tree.addDirectory(R"(C:\by-path\d)" + std::to_string(i), i));
+  }
+  EXPECT_NE(first, tree.shmName());
+
+  const std::string second = tree.shmName();
+  ContainerType::DirectoryCursor parent;
+  parent.path = R"(C:\by-cursor)";
+  for (int i = 0; i < 20000; ++i) {
+    ContainerType::DirectoryCursor child;
+    ASSERT_TRUE(tree.addDirectoryIn(parent, "d" + std::to_string(i), i, 0, true, child));
+  }
+  EXPECT_NE(second, tree.shmName());
+  EXPECT_EQ(1999, tree->findNode(R"(C:\by-path\d1999)")->data());
+  EXPECT_EQ(19999, tree->findNode(R"(C:\by-cursor\d19999)")->data());
+}
+
+TEST(WildcardTest, SeparatorsAndPartialPatterns)
+{
+  // the * cannot take the separator, and nothing else fits there
+  EXPECT_FALSE(wildcard::Match("a/b", "*x"));
+  // the name ends before the pattern before the dropped .* does
+  const char* pattern = "ab.*";
+  const char* rest    = wildcard::PartialMatch("a", pattern);
+  ASSERT_NE(nullptr, rest);
+  EXPECT_EQ(pattern + 1, rest);
+}
+
+TEST(WinApiTest, ModuleNameOfAProcessThatHasNoneYet)
+{
+  // a program that ended before it ran: Windows can't read its modules any more
+  wchar_t system[MAX_PATH];
+  ASSERT_NE(0u, ::GetSystemWow64DirectoryW(system, MAX_PATH));
+  std::wstring command = std::wstring(system) + L"\\cmd.exe";
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process{};
+  ASSERT_TRUE(::CreateProcessW(command.c_str(), nullptr, nullptr, nullptr, FALSE,
+                               CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr, nullptr,
+                               &startup, &process));
+  ::TerminateProcess(process.hProcess, 0);
+  ::WaitForSingleObject(process.hProcess, 10000);
+  const std::wstring name = ::winapi::wide::getModuleFileName(
+      reinterpret_cast<HMODULE>(0x10000), process.hProcess);
+  ::CloseHandle(process.hThread);
+  ::CloseHandle(process.hProcess);
+  EXPECT_EQ(L"unknown (32-bit process)", name);
+}
+
+TEST(WinApiTest, SectionRangeOfAModuleWithoutCode)
+{
+  // the headers of a module with two sections, neither of them .text
+  struct Image
+  {
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS nt;
+    IMAGE_SECTION_HEADER sections[2];
+  } image{};
+  image.dos.e_lfanew                       = offsetof(Image, nt);
+  image.nt.FileHeader.NumberOfSections     = 2;
+  std::memcpy(image.sections[0].Name, ".rdata", 6);
+  image.sections[0].VirtualAddress   = 0x2000;
+  image.sections[0].Misc.VirtualSize = 0x100;
+  std::memcpy(image.sections[1].Name, ".data", 5);
+  image.sections[1].VirtualAddress   = 0x1000;
+  image.sections[1].Misc.VirtualSize = 0x2000;
+  const auto range = ::winapi::ex::getSectionRange(reinterpret_cast<HMODULE>(&image));
+  const auto base  = reinterpret_cast<uintptr_t>(&image);
+  // from the lowest section to the end of the highest
+  EXPECT_EQ(base + 0x1000, range.first);
+  EXPECT_EQ(base + 0x3000, range.second);
+}
+
 int main(int argc, char** argv)
 {
   auto logger = spdlog::stdout_logger_mt("usvfs");

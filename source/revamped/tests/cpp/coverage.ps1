@@ -16,7 +16,7 @@
 # the vcpkg packages of an earlier usvfs build (-UsvfsDeps, manifest mode off, nothing downloaded),
 # compiled at /Od with the reproducible-build /pathmap options switched off (the paths in the debug
 # info must stay real), and every x64 exe plus usvfs_x64.dll is instrumented. The suites run: tvfs_test,
-# shared_test, benaphore_test, thooklib_test, tinjectlib_test, usvfs_test_runner and
+# shared_test, benaphore_test, thooklib_test, tinjectlib_test, maptracker_test, usvfs_test_runner and
 # usvfs_global_test_runner (the x86 and ops32 cases need a 32-bit build and are filtered out). collect also follows the child processes the
 # runners start and the processes usvfs is injected into. The reference logs of usvfs_test_runner
 # that are not in git come from -UsvfsRef (D:\mo2build\usv-copy).
@@ -407,6 +407,15 @@ if ($suites -contains 'organizer') {
          'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'nolvus_test.log'), $fixtures); Desk = $true },
+    @{ Name = 'filetrees_test'; Logic = $true;
+       Src = @('archivefiletree.cpp', 'qdirfiletree.cpp', 'virtualfiletree.cpp', 'shared/util.cpp', 'shared/windows_error.cpp',
+         'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp',
+         'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp', 'envfs.cpp', 'env.cpp',
+         'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'filetrees_test.log')); Desk = $true },
+    @{ Name = 'headers_test'; Logic = $true; Src = @(); Libs = $logicLibs;
+       Args = @('--out', (Join-Path $runs 'headers_test.log')); Desk = $true },
     @{ Name = 'loot_test'; Logic = $true; Moc = @('loot.h');
        Src = @('loot.cpp', 'lootreport.cpp'); Libs = $logicLibs;
        Args = @('--out', (Join-Path $runs 'loot_test.log'), $fixtures); Desk = $false },
@@ -720,7 +729,7 @@ if ($suites -contains 'usvfs') {
   foreach ($f in @(Get-ChildItem $ubin -Filter *_x64.exe) + @(Get-ChildItem $ubin -Filter *_x64.dll) + @(Get-Item (Join-Path $copy 'lib\usvfs_x64.dll'))) {
     Instrument $f.FullName
   }
-  foreach ($n in 'tvfs_test', 'shared_test', 'benaphore_test', 'thooklib_test', 'tinjectlib_test', 'usvfs_test_runner', 'usvfs_global_test_runner') {
+  foreach ($n in 'tvfs_test', 'shared_test', 'benaphore_test', 'thooklib_test', 'tinjectlib_test', 'maptracker_test', 'usvfs_test_runner', 'usvfs_global_test_runner') {
     $a = if ($n -like '*runner') { @('--gtest_filter=-*x86*:*ops32*') } else { @() }
     $tests += @{ Name = "usvfs_$n"; Exe = "$ubin\${n}_x64.exe"; Args = $a; Desk = $false; Dir = $copy }
   }

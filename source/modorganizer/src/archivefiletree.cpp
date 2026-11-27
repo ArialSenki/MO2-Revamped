@@ -148,9 +148,11 @@ public:  // Overrides:
       // when using a long windows path (starting with \\?\) we apparently can have
       // redundant . components in the path. This wasn't a problem with "regular" path
       // names.
+      // cov-exclude-begin: no entry is named ".", IFileTree refuses the name
       if (path == ".") {
         path.clear();
       } else {
+      // cov-exclude-end
         path.append("\\");
       }
     }

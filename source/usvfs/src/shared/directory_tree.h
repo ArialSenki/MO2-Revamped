@@ -547,7 +547,7 @@ public:
   {
     auto res = m_Nodes.emplace(std::move(key), value);
     if (!res.second) {
-      res.first->second = value;
+      res.first->second = value;  // cov-exclude: both callers add only names the node does not have yet
     }
   }
 

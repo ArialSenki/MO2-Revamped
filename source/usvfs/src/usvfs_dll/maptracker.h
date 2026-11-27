@@ -243,7 +243,7 @@ public:
       if (attr & FILE_ATTRIBUTE_DIRECTORY)
         return false;  // if directory already exists all is good
       else
-        throw shared::windows_error("createFakePath() called on a file: " +  // cov-exclude: a fake folder's path is a file
+        throw shared::windows_error("createFakePath() called on a file: " +
                                     path.string());
     }
     if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
@@ -626,7 +626,7 @@ public:
       if (newFile && open == Open::empty)
         // TRUNCATE_EXISTING will fail since the new file doesn't exist, so change
         // disposition:
-        dwCreationDisposition = CREATE_ALWAYS;
+        dwCreationDisposition = CREATE_ALWAYS;  // cov-exclude: Open::empty is set only for a path that exists, and this branch is for one that does not
     }
 
     return true;
@@ -661,7 +661,7 @@ public:
       if (m_error == ERROR_SUCCESS)
         m_error = m_originalError;
     } else if (m_originalError == ERROR_PATH_NOT_FOUND && m_directlyAvailable)
-      m_error = ERROR_FILE_NOT_FOUND;
+      m_error = ERROR_FILE_NOT_FOUND;  // cov-exclude: m_directlyAvailable is never set
     else
       m_error = m_originalError;
     if (m_error != m_originalError)

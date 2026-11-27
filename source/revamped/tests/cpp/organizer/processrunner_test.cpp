@@ -197,8 +197,15 @@ BOOL WINAPI usvfsCreateProcessHooked(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBU
                                      LPVOID env, LPCWSTR cwd, LPSTARTUPINFOW si,
                                      LPPROCESS_INFORMATION pi)
 {
-  ++g_hookedStarts;
-  return ::CreateProcessW(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);
+  const BOOL ok = ::CreateProcessW(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);
+  const DWORD error = ::GetLastError();
+  // a start from a job that doesn't allow breaking away (some shells run the tests
+  // in one) is refused and asked again without the flag: that is one start
+  if (ok || error != ERROR_ACCESS_DENIED || !(flags & CREATE_BREAKAWAY_FROM_JOB)) {
+    ++g_hookedStarts;
+  }
+  ::SetLastError(error);
+  return ok;
 }
 
 std::vector<HANDLE> getRunningUSVFSProcesses()
@@ -1022,7 +1029,7 @@ void starting(Fixture& fx)
   h.versionOk = false;
   {
     auto pr = runnerFor(fx, tool);
-    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(pr.run() == ProcessRunner::Cancelled);
     CHECK(h.before.empty());
   }
   h.reset();
@@ -1032,7 +1039,7 @@ void starting(Fixture& fx)
   g_rootLaunchAsked                    = 0;
   {
     auto pr = runnerFor(fx, tool);
-    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(pr.run() == ProcessRunner::Cancelled);
     CHECK(g_rootLaunchAsked == 1);
   }
   g_rootLaunchAnswer = true;
@@ -1054,7 +1061,7 @@ void starting(Fixture& fx)
     const QString loader = fx.game.m_dir + "/skse64_loader.exe";
     QFile::copy(g_tool, loader);
     auto pr = runnerFor(fx, loader);
-    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(pr.run() == ProcessRunner::Cancelled);
     CHECK(g_launchAsked == 1);
     // answered yes: it starts (the loader is also the program a plugin sees)
     g_launchAnswer = true;
@@ -1068,7 +1075,7 @@ void starting(Fixture& fx)
   g_nolvusAnswer = false;
   {
     auto pr = runnerFor(fx, tool);
-    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(pr.run() == ProcessRunner::Cancelled);
     CHECK(g_nolvusAsked > 0);
   }
   g_nolvusAnswer = true;
@@ -1085,7 +1092,10 @@ void starting(Fixture& fx)
   Settings::instance().setExecutablesBlacklist("tool.exe;other.exe");
   {
     auto pr = runnerFor(fx, tool);
-    pr.run();
+    // No (the default of the question): the user's choice, not an error
+    closer.answers = {QMessageBox::No};
+    CHECK(pr.run() == ProcessRunner::Cancelled);
+    CHECK(h.before.empty());
   }
   Settings::instance().setExecutablesBlacklist("");
   // a plugin refuses
@@ -1308,6 +1318,13 @@ void testerMode(Fixture& fx)
   h.versionOk = false;
   {
     auto pr = runnerFor(fx, tool);
+    CHECK(pr.run() == ProcessRunner::Cancelled);
+  }
+  // a plugin refuses
+  h.reset();
+  h.beforeOk = false;
+  {
+    auto pr = runnerFor(fx, tool);
     CHECK(pr.run() == ProcessRunner::Error);
   }
 
@@ -1318,7 +1335,7 @@ void testerMode(Fixture& fx)
   CHECK(text.contains("game.crash"));
   CHECK(text.contains("started, not waited for"));
   CHECK(text.contains("unlocked before it ended"));
-  CHECK(text.contains("the wait was cancelled"));
+  CHECK(text.contains("cancelled (a question before the start, or the wait)"));
   CHECK(text.contains("not started"));
   g_featureMap.clear();
   TesterEvents::setActive(false);
@@ -1559,7 +1576,7 @@ void restOfTheStart(Fixture& fx)
   clicker.answers        = {"Cancel"};
   {
     auto pr = runnerFor(fx, tool);
-    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(pr.run() == ProcessRunner::Cancelled);
     CHECK(h.before.empty());
   }
   hooks.runningProcesses = nullptr;

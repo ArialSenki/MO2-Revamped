@@ -872,7 +872,7 @@ ProcessRunner::Results ProcessRunner::run()
     break;
   case Cancelled:
     outcome = TesterEvents::Result::Info;
-    detail  = QStringLiteral("the wait was cancelled");
+    detail  = QStringLiteral("cancelled (a question before the start, or the wait)");
     break;
   case Error:
   default:
@@ -1053,12 +1053,14 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   }
 
   // these questions come before the plugins prepare the launch: a plugin that
-  // hides saves for it gives up when the game doesn't appear in a few seconds
+  // hides saves for it gives up when the game doesn't appear in a few seconds.
+  // A no is Cancelled, not Error: the user chose it, so nothing more is reported
+  // (`run -e FOSE` showed "Failed to run" after Cancel)
 
   // MO2 Revamped: an instance made from a Wabbajack list, with the game
   // updated since (its script extender refuses the new version)
   if (!m_core.confirmGameVersion(parent, m_sp.binary)) {
-    return Error;
+    return Cancelled;
   }
 
   // MO2 Revamped: the loader of a mod's Root folder with no runtime DLL for
@@ -1068,7 +1070,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
     if (const auto extender = m_core.gameFeatures().gameFeature<ScriptExtender>()) {
       if (!ScriptExtenderSetup::confirmRootLaunch(parent, *extender, *game,
                                                   rootPlan.extenderMismatchDlls)) {
-        return Error;
+        return Cancelled;
       }
     }
   }
@@ -1078,7 +1080,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   if (const auto extender = m_core.gameFeatures().gameFeature<ScriptExtender>()) {
     if (ScriptExtenderSetup::isLoader(m_sp.binary.absoluteFilePath(), *extender) &&
         !ScriptExtenderSetup::confirmLaunch(parent, *extender, *game)) {
-      return Error;
+      return Cancelled;
     }
   }
 
@@ -1087,7 +1089,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   if (!Nolvus::confirmLaunch(parent, settings.filename(),
                              QDir(settings.paths().profiles()).filePath(m_profileName),
                              m_sp.binary.absoluteFilePath())) {
-    return Error;
+    return Cancelled;
   }
 
   // MO2 Revamped: the display settings of the Run menu's borderless window
@@ -1095,13 +1097,13 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
 
   // start steam if needed
   if (!checkSteam(parent, m_sp, game->gameDirectory(), m_sp.steamAppID, settings)) {
-    return Error;
+    return Cancelled;
   }
 
   // warn if the executable is on the blacklist
   const QString blacklistBefore = settings.executablesBlacklist();
   if (!checkBlacklist(parent, m_sp, settings)) {
-    return Error;
+    return Cancelled;
   }
 
   // MO2 Revamped: "Change the blacklist" only wrote the setting; usvfs kept the

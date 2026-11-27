@@ -42,6 +42,8 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <hooks/kernel32.h>
 #include <hooks/ntdll.h>
 #include <logging.h>
+#include <shared_memory.h>
+#include <sharedparameters.h>
 #include <stringcast.h>
 #include <unicodestring.h>
 #include <usvfs.h>
@@ -1603,6 +1605,208 @@ TEST_F(DirListingTest, AttributesForPathSpellings)
             usvfs::hook_GetFileAttributesW((disk + LR"(\sub\m1.txt)").c_str()));
   EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
             usvfs::hook_GetFileAttributesW((disk + LR"(\m1.txt\..\nope.txt)").c_str()));
+}
+
+// ---------------------------------------------------------------------------------
+// rarer shapes of mappings, handles and shared state
+
+static std::string utf8(const std::wstring& s)
+{
+  return ush::string_cast<std::string>(s, ush::CodePage::UTF8);
+}
+
+TEST_F(DirListingTest, MappedEntriesWithOddSources)
+{
+  auto& tree = m_context->redirectionTable();
+  // a mod folder that went away after it was mapped
+  const sfs::path gone = m_root / L"gone";
+  writeSized(gone / L"gone.txt", 1);
+  tree.addFile((m_disk / L"gone.txt").wstring(),
+               usvfs::RedirectionDataLocal(utf8((gone / L"gone.txt").wstring())));
+  sfs::remove_all(gone);
+  // a mapped file whose folder is a file
+  writeSized(m_root / L"plain", 1);
+  tree.addFile((m_disk / L"under.txt").wstring(),
+               usvfs::RedirectionDataLocal(
+                   utf8((m_root / L"plain" / L"under.txt").wstring())));
+  // a target without any separator names no folder
+  tree.addFile((m_disk / L"nosep.txt").wstring(),
+               usvfs::RedirectionDataLocal("nosep.txt"));
+  // a target right under the root of a drive
+  wchar_t windows[MAX_PATH];
+  ASSERT_NE(0u, ::GetWindowsDirectoryW(windows, MAX_PATH));
+  tree.addFile((m_disk / L"windir").wstring(),
+               usvfs::RedirectionDataLocal(utf8(windows)));
+  // a mod folder with a path longer than MAX_PATH
+  sfs::path deep = m_root / L"long";
+  while (deep.wstring().size() < MAX_PATH + 20) {
+    deep /= std::wstring(60, L'p');
+  }
+  writeSized(sfs::path(LR"(\\?\)" + deep.wstring()) / L"deep.txt", 6);
+  tree.addFile((m_disk / L"deep.txt").wstring(),
+               usvfs::RedirectionDataLocal(utf8((deep / L"deep.txt").wstring())));
+  // a folder of the tree without a target: its own path is listed
+  tree.addDirectory((m_disk / L"sub").wstring(), usvfs::RedirectionDataLocal(""),
+                    usvfs::shared::FLAG_DIRECTORY);
+
+  auto want = m_expected;
+  want.push_back({L"windir", 0});
+  want.push_back({L"deep.txt", 6});
+  std::sort(want.begin(), want.end());
+  HANDLE h = openDisk();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  EXPECT_TRUE(sameListing(want, listAll(h, 4096, false)));
+  usvfs::hook_NtClose(h);
+
+  std::error_code ec;
+  sfs::remove_all(sfs::path(LR"(\\?\)" + (m_root / L"long").wstring()), ec);
+}
+
+TEST_F(DirListingTest, NamesThatFoldAlikeAreListedOnce)
+{
+  // the tree tells these two names apart, a listing does not
+  auto& tree = m_context->redirectionTable();
+  const sfs::path lower = m_root / L"lower" / L"\u00e4.txt";
+  const sfs::path upper = m_root / L"upper" / L"\u00c4.txt";
+  writeSized(lower, 2);
+  writeSized(upper, 2);
+  tree.addFile((m_disk / lower.filename()).wstring(),
+               usvfs::RedirectionDataLocal(utf8(lower.wstring())));
+  tree.addFile((m_disk / upper.filename()).wstring(),
+               usvfs::RedirectionDataLocal(utf8(upper.wstring())));
+  HANDLE h = openDisk();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  size_t found = 0;
+  for (const auto& e : listAll(h, 4096, false)) {
+    if (e.name == L"\u00e4.txt" || e.name == L"\u00c4.txt") {
+      ++found;
+    }
+  }
+  EXPECT_EQ(1u, found);
+  usvfs::hook_NtClose(h);
+}
+
+TEST_F(DirListingTest, ApcContextWithoutARoutineGoesToTheSystem)
+{
+  HANDLE h = openDisk();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  std::vector<BYTE> buffer(4096);
+  std::vector<ListedEntry> out;
+  int context = 0;
+  ASSERT_EQ(STATUS_SUCCESS, queryOnce(h, buffer, false, false, nullptr, false, out,
+                                      nullptr, nullptr, nullptr, &context));
+  // ntdll lists the disk only
+  EXPECT_TRUE(std::none_of(out.begin(), out.end(), [](const ListedEntry& e) {
+    return e.name == L"Shared.dat";
+  }));
+  usvfs::hook_NtClose(h);
+}
+
+TEST_F(USVFSTest, OpenRelativeToAnUntrackedHandleWithoutAName)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  wchar_t temp[MAX_PATH];
+  GetTempPathW(MAX_PATH, temp);
+  // opened past the hooks, so usvfs does not know its path
+  HANDLE folder = ::CreateFileW(temp, FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
+                                nullptr);
+  ASSERT_NE(INVALID_HANDLE_VALUE, folder);
+
+  // an empty name relative to a folder opens that folder again; no text either, or no
+  // name at all, which usvfs used to read when it logged it
+  UNICODE_STRING empty{0, 0, nullptr};
+  for (PUNICODE_STRING name : {&empty, static_cast<PUNICODE_STRING>(nullptr)}) {
+    OBJECT_ATTRIBUTES attributes{};
+    attributes.Length        = sizeof(attributes);
+    attributes.RootDirectory = folder;
+    attributes.ObjectName    = name;
+    IO_STATUS_BLOCK status{};
+    HANDLE opened = INVALID_HANDLE_VALUE;
+    NTSTATUS res  = usvfs::hook_NtCreateFile(
+        &opened, FILE_LIST_DIRECTORY | SYNCHRONIZE, &attributes, &status, nullptr,
+        FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        1,  // FILE_OPEN
+        FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+    if (name != nullptr) {
+      EXPECT_EQ(STATUS_SUCCESS, res);
+    }
+    if (res == STATUS_SUCCESS) {
+      usvfs::hook_NtClose(opened);
+    }
+    res = usvfs::hook_NtOpenFile(&opened, FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                                 &attributes, &status,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    if (name != nullptr) {
+      EXPECT_EQ(STATUS_SUCCESS, res);
+    }
+    if (res == STATUS_SUCCESS) {
+      usvfs::hook_NtClose(opened);
+    }
+  }
+  ::CloseHandle(folder);
+}
+
+TEST_F(USVFSTest, SharedParametersOfTheLastUser)
+{
+  const char* instance = "usvfs_test_users";
+  auto params          = defaultUsvfsParams(instance);
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  {
+    usvfs::shared::SharedMemoryT memory(boost::interprocess::open_only, instance);
+    auto* shared = memory.find<usvfs::SharedParameters>("parameters").first;
+    ASSERT_NE(nullptr, shared);
+    EXPECT_EQ(instance, shared->instanceName());
+
+    // a process that is not in the list can't leave it
+    const size_t processes = shared->registeredProcessCount();
+    shared->unregisterProcess(0xfffffff0);
+    EXPECT_EQ(processes, shared->registeredProcessCount());
+
+    // neither the program nor its command line is on the blacklist
+    shared->blacklistExecutable("never.exe");
+    EXPECT_FALSE(shared->executableBlacklisted(R"(C:\a\b.exe)", "b.exe -x"));
+    EXPECT_TRUE(shared->executableBlacklisted(R"(C:\a\never.exe)", ""));
+    shared->clearExecutableBlacklist();
+
+    // the other user the parameters count goes away: this context is the last one,
+    // and removes the tree as it goes
+    shared->userDisconnected();
+  }
+  context.reset();
+}
+
+TEST_F(USVFSTest, SetCurrentDirectoryFollowsAMappedProgram)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  wchar_t temp[MAX_PATH], program[MAX_PATH], before[MAX_PATH], now[MAX_PATH];
+  GetTempPathW(MAX_PATH, temp);
+  GetModuleFileNameW(nullptr, program, MAX_PATH);
+  const std::filesystem::path root = std::filesystem::path(temp) / L"usvfs_cwd_test";
+  const std::filesystem::path real = root / L"real";
+  const std::wstring missing       = (root / L"not-there").wstring();
+  std::filesystem::create_directories(real);
+  // the path usvfs looks up for a folder that does not exist: the folder with the
+  // program's path appended to it
+  const boost::filesystem::path looked = boost::filesystem::path(missing) / program;
+  context->redirectionTable().addFile(
+      looked.wstring(),
+      usvfs::RedirectionDataLocal(utf8((real / L"program.exe").wstring())));
+
+  ASSERT_NE(0u, ::GetCurrentDirectoryW(MAX_PATH, before));
+  EXPECT_TRUE(usvfs::hook_SetCurrentDirectoryW(missing.c_str())) << ::GetLastError();
+  ASSERT_NE(0u, ::GetCurrentDirectoryW(MAX_PATH, now));
+  std::error_code ec;
+  EXPECT_TRUE(std::filesystem::equivalent(now, real, ec));
+  EXPECT_TRUE(usvfs::hook_SetCurrentDirectoryW(before));
+  std::filesystem::remove_all(root, ec);
 }
 
 int main(int argc, char** argv)

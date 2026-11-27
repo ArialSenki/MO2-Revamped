@@ -71,7 +71,7 @@ SHMLogger& SHMLogger::create(const char* instanceName)
 {
   if (s_Instance != nullptr) {
     throw std::runtime_error("duplicate shm logger instantiation");
-  } else {
+  } else {  // cov-exclude: the else the compiler puts after a throw
     std::string queueName = std::string("__shm_sink_") + instanceName;
     message_queue::remove(queueName.c_str());
     new SHMLogger(owner, queueName);
@@ -86,7 +86,7 @@ SHMLogger& SHMLogger::open(const char* instanceName)
 {
   if (s_Instance != nullptr) {
     throw std::runtime_error("duplicate shm logger instantiation");
-  } else {
+  } else {  // cov-exclude: the else the compiler puts after a throw
     new SHMLogger(client, std::string("__shm_sink_") + instanceName);
   }
   return *s_Instance;

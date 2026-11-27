@@ -140,12 +140,20 @@ BOOL WINAPI usvfsCreateProcessHooked(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBU
                                      LPVOID env, LPCWSTR cwd, LPSTARTUPINFOW si,
                                      LPPROCESS_INFORMATION pi)
 {
-  ++g_hookedStarts;
   if (g_forceError != 0) {
+    ++g_hookedStarts;
     ::SetLastError(g_forceError);
     return FALSE;
   }
-  return ::CreateProcessW(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);
+  const BOOL ok = ::CreateProcessW(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);
+  const DWORD error = ::GetLastError();
+  // a start from a job that doesn't allow breaking away (some shells run the tests
+  // in one) is refused and asked again without the flag: that is one start
+  if (ok || error != ERROR_ACCESS_DENIED || !(flags & CREATE_BREAKAWAY_FROM_JOB)) {
+    ++g_hookedStarts;
+  }
+  ::SetLastError(error);
+  return ok;
 }
 
 // FluentContentDialog, without the Fluent pass (fluentdialogs.cpp isn't built here)

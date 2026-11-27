@@ -33,7 +33,8 @@ public:
     // the process couldn't be started or waited for
     Error,
 
-    // the user has clicked the cancel button in the lock widget
+    // the user has clicked the cancel button in the lock widget, or said no to
+    // a question before the start
     Cancelled,
 
     // the user has clicked the unlock button in the lock widget

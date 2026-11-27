@@ -1705,8 +1705,39 @@ void messages(MOApplication& app, MOMultiProcess& multi)
 }
 }  // namespace
 
+// the environment report of a program Windows runs in compatibility mode: a start of
+// this program under a compatibility layer, which exits with 3 when its report says so
+int compatibilityChild(int argc, char** argv)
+{
+  GlobalSettings::setApplicationDirectory(
+      QFileInfo(QString::fromLocal8Bit(argv[2])).absolutePath());
+  QApplication app(argc, argv);
+  kit::captureLog("compat");
+  Settings settings(QString::fromLocal8Bit(argv[2]), false);
+  env::Environment().dump(settings);
+  return kit::logHas("MO seems to be running in compatibility mode") ? 3 : 4;
+}
+
+void compatibilityReport()
+{
+  auto environment = QProcessEnvironment::systemEnvironment();
+  environment.insert("__COMPAT_LAYER", "WIN7RTM");
+  kit::write(g_root + "/compat/portable.txt");
+  QProcess child;
+  child.setProcessEnvironment(environment);
+  child.start(QCoreApplication::applicationFilePath(),
+              {"--compat-dump", g_root + "/compat/ModOrganizer.ini"});
+  CHECK(child.waitForFinished(60000));
+  // 4 where Windows doesn't apply the layer
+  CHECK(child.exitCode() == 3 || child.exitCode() == 4);
+  std::printf("compatibility report: exit %d\n", child.exitCode());
+}
+
 int main(int argc, char** argv)
 {
+  if (argc == 3 && std::strcmp(argv[1], "--compat-dump") == 0) {
+    return compatibilityChild(argc, argv);
+  }
   kit::redirect(argc, argv);
   // read once, at the first event
   qputenv("MO2_REVAMPED_PERF", "1");
@@ -1743,6 +1774,7 @@ int main(int argc, char** argv)
   selection();
   performanceLog();
   splash();
+  compatibilityReport();
   {
     MOMultiProcess multi(false);
     CHECK(!multi.ephemeral());

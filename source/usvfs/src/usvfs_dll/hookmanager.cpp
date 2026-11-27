@@ -115,7 +115,7 @@ void HookManager::installHook(HMODULE module1, HMODULE module2,
     spdlog::get("usvfs")->error("failed to hook {0}: {1}", functionName,
                                 GetErrorString(err));
     // cov-exclude-end
-  } else {
+  } else {  // cov-exclude: the end of the failure above: a system function this Windows does not have
     m_Hooks.insert(make_pair(std::string(functionName), handle));
     spdlog::get("usvfs")->info("hooked {0} ({1}) in {2} type {3}", functionName,
                                funcAddr, winapi::ansi::getModuleFileName(usedModule),
