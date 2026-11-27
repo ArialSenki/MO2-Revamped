@@ -989,6 +989,12 @@ QString newFileName(const QString& stylesheetsDir, const QString& name)
   if (stem.isEmpty()) {
     stem = QStringLiteral("My theme");
   }
+  // the built-in themes' source names are never free (and with a number after
+  // one there is always another): a name that starts like them goes behind "My"
+  if ((stem + QChar(' '))
+          .startsWith(QStringLiteral("MO2 Fluent v4 - "), Qt::CaseInsensitive)) {
+    stem = QStringLiteral("My ") + stem;
+  }
 
   const QDir dir(stylesheetsDir);
   QString candidate = stem + QStringLiteral(".qss");
