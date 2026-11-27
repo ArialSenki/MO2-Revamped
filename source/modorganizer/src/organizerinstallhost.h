@@ -2,7 +2,8 @@
 // each call goes to the plugin container, the mod list, the settings, NexusInterface, the
 // game's script extender or the windows that used to be called from installationmanager.cpp
 // itself.
-#pragma once
+#ifndef ORGANIZERINSTALLHOST_H
+#define ORGANIZERINSTALLHOST_H
 
 #include "installhost.h"
 
@@ -71,3 +72,5 @@ private:
   OrganizerCore& m_Core;
   const PluginContainer* m_PluginContainer = nullptr;
 };
+
+#endif  // ORGANIZERINSTALLHOST_H

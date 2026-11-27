@@ -1,7 +1,8 @@
 // MO2 Revamped: the plugin list's host (pluginlisthost.h) for the running program: each call
 // goes to OrganizerCore, the settings, ModInfo or the theme that used to be called from
 // pluginlist.cpp itself.
-#pragma once
+#ifndef ORGANIZERPLUGINLISTHOST_H
+#define ORGANIZERPLUGINLISTHOST_H
 
 #include "pluginlisthost.h"
 
@@ -27,3 +28,5 @@ public:
 private:
   OrganizerCore& m_Core;
 };
+
+#endif  // ORGANIZERPLUGINLISTHOST_H
