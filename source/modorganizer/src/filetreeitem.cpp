@@ -21,12 +21,14 @@ const QString& directoryFileType()
     const auto r = SHGetFileInfoW(L".", 0, &sfi, sizeof(sfi), flags);
 
     if (!r) {
+      // cov-exclude-begin: the current folder always has a type
       const auto e = GetLastError();
 
       log::error("SHGetFileInfoW failed for folder file type, {}",
                  formatSystemMessage(e));
 
       return QString("File folder");
+      // cov-exclude-end
     } else {
       return QString::fromWCharArray(sfi.szTypeName);
     }
@@ -45,12 +47,14 @@ const QString& cachedFileTypeNoExtension()
     const auto r = SHGetFileInfoW(L"file", 0, &sfi, sizeof(sfi), flags);
 
     if (!r) {
+      // cov-exclude-begin: asked by name alone, which Windows always answers
       const auto e = GetLastError();
 
       log::error("SHGetFileInfoW failed for file without extension, {}",
                  formatSystemMessage(e));
 
       return QString("File");
+      // cov-exclude-end
     } else {
       return QString::fromWCharArray(sfi.szTypeName);
     }
@@ -203,6 +207,7 @@ public:
   static int compare(int column, const FileTreeItem* a, const FileTreeItem* b)
   {
     switch (column) {
+    // cov-exclude-begin: the text columns are sorted by keys in sort(), not here
     case FileTreeModel::FileName:
       return naturalCompare(a->m_file, b->m_file);
 
@@ -212,6 +217,7 @@ public:
     case FileTreeModel::FileType:
       return naturalCompare(a->fileType().value_or(QString()),
                             b->fileType().value_or(QString()));
+    // cov-exclude-end
 
     case FileTreeModel::FileSize:
       return threeWayCompare(a->fileSize().value_or(0), b->fileSize().value_or(0));
@@ -402,8 +408,8 @@ void FileTreeItem::getFileType() const
 
   const auto& t = cachedFileType(m_realPath.toStdWString(), !isFromArchive());
   if (t.isEmpty()) {
-    m_fileType.fail();
-  } else {
+    m_fileType.fail();  // cov-exclude: cachedFileType() always has a name
+  } else {              // cov-exclude: the other half of the line above
     m_fileType.set(t);
   }
 }

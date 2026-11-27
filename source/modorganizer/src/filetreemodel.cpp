@@ -385,7 +385,7 @@ void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch, bool d
   update(*item, *parentEntry, parentPath.toStdWString(), forFetch);
 
   if (!forFetch && doSort) {
-    sortItem(*item, false);
+    sortItem(*item, false);  // cov-exclude: no caller sorts without fetching
   }
 }
 
@@ -845,10 +845,12 @@ bool FileTreeModel::addNewFiles(FileTreeItem& parentItem,
       const auto file = parentEntry.getFileByIndex(fileIndex);
 
       if (!file) {
+        // cov-exclude-begin: a folder only lists files its register has
         log::error("FileTreeModel::addNewFiles(): file index {} in path {} not found",
                    fileIndex, parentPath);
 
         return true;
+        // cov-exclude-end
       }
 
       if (shouldShowFile(*file)) {

@@ -64,6 +64,8 @@
 # (modlistproxies_fakes.h, force-included) under QAbstractItemModelTester (private desktop);
 # downloadlist_test runs downloadlist.cpp with the real downloadgroups.cpp and Settings and a stand-in
 # download manager (downloadlist_fakes.h, force-included) under QAbstractItemModelTester (private desktop);
+# filetreemodel_test runs filetreemodel.cpp and filetreeitem.cpp on real folders and archives read into a real
+# directory structure, with a stand-in core (filetreemodel_fakes.h; private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
