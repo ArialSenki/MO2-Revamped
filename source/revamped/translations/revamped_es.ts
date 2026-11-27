@@ -12432,6 +12432,14 @@ Ejemplo:
       <source>Theme</source>
       <translation>Tema</translation>
     </message>
+    <message>
+      <source>the folder can&apos;t be read</source>
+      <translation>no se puede leer la carpeta</translation>
+    </message>
+    <message>
+      <source>the folder can&apos;t be created</source>
+      <translation>no se puede crear la carpeta</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -14705,6 +14713,18 @@ Si el juego necesita esa versión (otra edición u otra versión del juego), res
     <message>
       <source>MO2 can&apos;t install .%1 files: they aren&apos;t an archive it can open.</source>
       <translation>MO2 no puede instalar archivos .%1: no son un archivo comprimido que sepa abrir.</translation>
+    </message>
+    <message>
+      <source>Failed to create backup: the folder &quot;%1&quot; could not be created. The installation was cancelled; the installed mod is unchanged.</source>
+      <translation>No se pudo crear la copia de seguridad: no se pudo crear la carpeta «%1». Se ha cancelado la instalación; el mod instalado no ha cambiado.</translation>
+    </message>
+    <message>
+      <source>Failed to create backup: &quot;%1&quot; could not be copied (%2). The installation was cancelled; the installed mod is unchanged.</source>
+      <translation>No se pudo crear la copia de seguridad: no se pudo copiar «%1» (%2). Se ha cancelado la instalación; el mod instalado no ha cambiado.</translation>
+    </message>
+    <message>
+      <source>The incomplete backup could not be removed: %1</source>
+      <translation>No se pudo borrar la copia de seguridad incompleta: %1</translation>
     </message>
   </context>
   <context>
