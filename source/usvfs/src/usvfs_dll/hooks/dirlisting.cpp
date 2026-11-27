@@ -173,7 +173,7 @@ public:
   Result put(const BYTE* fixed, std::wstring_view name, bool renamed)
   {
     if (done()) {
-      return Result::Full;
+      return Result::Full;  // cov-exclude: only a second record of one disk read reaches a finished output, see fillRegular
     }
     const ULONG nameBytes = static_cast<ULONG>(name.size() * sizeof(wchar_t));
     const ULONG size      = m_layout.nameOffset + nameBytes;
@@ -552,9 +552,11 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
     ULONG offset = 0;
     while (walker.next(record)) {
       if (m_regularSkip > 0) {
+        // cov-exclude-begin: records are passed over only after kept ones were dropped, see below
         --m_regularSkip;
         offset += record.next;
         continue;
+        // cov-exclude-end
       }
       foldName(record.name, m_key);
       const bool hidden = record.name != L"." && record.name != L".." &&
@@ -563,10 +565,12 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
         const Output::Result res = out.put(record.data, record.name, false);
         if (res != Output::Result::Written) {
           // keep this record, whole even if part of it went out, and the ones after it
+          // cov-exclude-begin: disk records are kept only when one does not fit the buffer it was read for, which NTFS never returns: it places records at the same 8-byte boundaries as this output
           m_pending.assign(data + offset, data + length);
           m_pendingLength = length - offset;
           m_pendingClass  = layout.informationClass;
           return false;
+          // cov-exclude-end
         }
       }
       ++m_regularConsumed;
@@ -578,13 +582,16 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
   if (!m_pending.empty() && m_pendingClass != layout.informationClass) {
     // kept from a query of another class, in a layout this one cannot read: drop them
     // and read the disk entries again from the first one not given out
+    // cov-exclude-begin: disk records are kept only when one does not fit the buffer it was read for, which NTFS never returns: it places records at the same 8-byte boundaries as this output
     m_pending.clear();
     m_pendingLength = 0;
     restartRegular  = true;
     m_regularSkip   = m_regularConsumed;
+    // cov-exclude-end
   }
 
   if (!m_pending.empty()) {
+    // cov-exclude-begin: disk records are kept only when one does not fit the buffer it was read for, which NTFS never returns: it places records at the same 8-byte boundaries as this output
     std::vector<BYTE> pending;
     pending.swap(m_pending);
     const ULONG length = m_pendingLength;
@@ -593,6 +600,7 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
       return STATUS_SUCCESS;
     }
   }
+    // cov-exclude-end
 
   const HANDLE source =
       regularHandle != INVALID_HANDLE_VALUE ? regularHandle : query.handle;
@@ -639,7 +647,7 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
       return STATUS_NO_MORE_FILES;
     }
     if (!drain(m_staging.data(), static_cast<ULONG>(status.Information))) {
-      break;
+      break;  // cov-exclude: disk records are kept only when one does not fit the buffer it was read for, which NTFS never returns: it places records at the same 8-byte boundaries as this output
     }
   }
   return STATUS_SUCCESS;

@@ -417,7 +417,7 @@ std::vector<FileResult> quickFindFiles(LPCWSTR directoryName, LPCWSTR pattern)
                                static_cast<PUNICODE_STRING>(patternString), FALSE);
     if (res == STATUS_SUCCESS && status.Information == 0) {
       // nothing returned although no error: another read would return the same
-      break;
+      break;  // cov-exclude: NtQueryDirectoryFile succeeding with nothing read, which NTFS does not do
     }
     if (res == STATUS_SUCCESS) {
       FILE_FULL_DIR_INFORMATION* info =

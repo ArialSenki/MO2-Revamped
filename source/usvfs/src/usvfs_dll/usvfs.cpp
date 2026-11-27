@@ -1062,7 +1062,7 @@ bool linkListedFolder(const LinkFolderJob& job, const ListedFolder& folder,
                 (ush::string_cast<std::wstring>(cursor.path, ush::CodePage::UTF8) +
                  L"\\" + file.fileName)
                     .c_str())) {
-          continue;
+          continue;  // cov-exclude: only a file created while the link runs: the link already fails when its destination folder exists
         }
 
         const auto nameU8 =
@@ -1073,7 +1073,7 @@ bool linkListedFolder(const LinkFolderJob& job, const ListedFolder& folder,
                 cursor, nameU8, usvfs::RedirectionDataLocal(subSourceU8 + "\\"),
                 usvfs::shared::FLAG_DIRECTORY | convertRedirectionFlags(job.flags),
                 (job.flags & LINKFLAG_CREATETARGET) != 0, sub)) {
-          continue;
+          continue;  // cov-exclude: addDirectoryIn fails only without the parent folder, which it adds itself
         }
 
         linkListedFolder(job, subfolder, subSourceU8, sub);

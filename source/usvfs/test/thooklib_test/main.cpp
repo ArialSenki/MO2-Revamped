@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <hooklib.h>
+#include <cstring>
 #include <iostream>
+#include <thread>
 #include <ttrampolinepool.h>
 #include <utility.h>
 #include <windows_sane.h>
@@ -76,6 +78,113 @@ public:
 
 private:
 };
+
+// A stub that is the largest code so far learns only after it is assembled that it
+// does not fit. Must be the first to use the pool. Stubs differ in size by the
+// addresses written into them (short ones take shorter instructions), which fills a
+// page up to where a middle one still seems to fit and a long one does not.
+TEST(TrampolinePoolTest, AStubTooLargeForTheRestOfThePage)
+{
+  auto& pool        = TrampolinePool::instance();
+  LPVOID original   = reinterpret_cast<LPVOID>(0x50000000);
+  LPVOID shortValue = reinterpret_cast<LPVOID>(0x1000);
+  LPVOID longValue  = reinterpret_cast<LPVOID>(0x123456789000);
+  auto offset = [](LPVOID p) {
+    return static_cast<size_t>(reinterpret_cast<uintptr_t>(p) & 0xfff);
+  };
+  // what a stub takes of the page: its address and its code
+  LPVOID a = pool.storeStub(shortValue, original, shortValue);
+  LPVOID b = pool.storeStub(shortValue, original, shortValue);
+  const size_t shortSize = offset(b) - offset(a);
+  LPVOID c = pool.storeStub(longValue, original, shortValue);
+  LPVOID d = pool.storeStub(longValue, original, shortValue);
+  const size_t middleSize = offset(d) - offset(c);
+  ASSERT_GT(middleSize, shortSize);
+  // the long one is longer again by what its second long address adds
+  const size_t longSize = middleSize + (middleSize - shortSize);
+
+  const size_t used = offset(d) - sizeof(LPVOID) + middleSize;
+  const size_t fill = 4096 - middleSize - used;
+  size_t shorts = 0, middles = 0;
+  bool found = false;
+  for (size_t m = 0; m * middleSize <= fill && !found; ++m) {
+    const size_t s = (fill - m * middleSize) / shortSize;
+    if (fill - m * middleSize - s * shortSize < longSize - middleSize) {
+      shorts = s;
+      middles = m;
+      found   = true;
+    }
+  }
+  ASSERT_TRUE(found);
+  for (size_t i = 0; i < shorts; ++i) {
+    pool.storeStub(shortValue, original, shortValue);
+  }
+  LPVOID last = d;
+  for (size_t i = 0; i < middles; ++i) {
+    last = pool.storeStub(longValue, original, shortValue);
+  }
+  LPVOID large = pool.storeStub(longValue, original, longValue);
+  EXPECT_NE(reinterpret_cast<uintptr_t>(last) >> 12,
+            reinterpret_cast<uintptr_t>(large) >> 12);
+}
+
+// The pool takes a new page when the code to store no longer fits the current one,
+// seen before building it or only once its size is known. Only generates code,
+// nothing of it runs.
+TEST(TrampolinePoolTest, TakesANewPageWhenOneIsFull)
+{
+  static uint8_t original[4096];
+  std::memset(original, 0x90, sizeof(original));  // nop, copied as it is
+  LPVOID reroute = original + 8;
+  LPVOID back    = original + 16;
+  auto& pool     = TrampolinePool::instance();
+  auto page      = [](LPVOID p) {
+    return reinterpret_cast<uintptr_t>(p) & ~uintptr_t{0xfff};
+  };
+  auto offset = [](LPVOID p) {
+    return static_cast<size_t>(reinterpret_cast<uintptr_t>(p) & 0xfff);
+  };
+
+  // stubs until the page has room for one more but not for two
+  LPVOID first        = pool.storeStub(reroute, original, back);
+  LPVOID second       = pool.storeStub(reroute, original, back);
+  const size_t stored = offset(second) - offset(first);  // code and pointer
+  LPVOID last         = second;
+  while (4096 - (offset(last) + stored - sizeof(LPVOID)) >= 2 * stored) {
+    last = pool.storeStub(reroute, original, back);
+    ASSERT_EQ(page(first), page(last));
+  }
+  // a trampoline is larger than that room, which shows only once it is assembled
+  LPVOID trampoline = pool.storeTrampoline(reroute, original, back);
+  EXPECT_NE(page(first), page(trampoline));
+
+  // the same for a trampoline and then a stub that move much of the original
+  size_t rerouteOffset = 0;
+  LPVOID large = pool.storeTrampoline(reroute, original, size_t{3700}, &rerouteOffset);
+  EXPECT_NE(page(trampoline), page(large));
+  LPVOID little = pool.storeStub(reroute, original, back);
+  EXPECT_NE(page(large), page(little));
+  LPVOID larger = pool.storeStub(reroute, original, size_t{3900}, &rerouteOffset);
+  EXPECT_NE(page(little), page(larger));
+  LPVOID after = pool.storeTrampoline(reroute, original, back);
+  EXPECT_NE(page(larger), page(after));
+}
+
+// a thread that never entered a barrier can't leave it
+TEST(TrampolinePoolTest, ReleasingABarrierNeverEntered)
+{
+  // the error goes to the hooks' logger, which this program doesn't set up
+  const bool added = spdlog::get("hooks") == nullptr;
+  if (added) {
+    spdlog::stdout_logger_mt("hooks")->set_level(spdlog::level::off);
+  }
+  std::thread([] {
+    EXPECT_EQ(nullptr, TrampolinePool::release(reinterpret_cast<LPVOID>(0x1000)));
+  }).join();
+  if (added) {
+    spdlog::drop("hooks");
+  }
+}
 
 TEST(GetProcAddressTest, ReturnsValidResults)
 {
