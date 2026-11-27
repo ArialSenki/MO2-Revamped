@@ -454,7 +454,10 @@ if ($suites -contains 'organizer') {
        Args = @('--out', (Join-Path $runs 'main_test.log')); Desk = $true },
     # commandline.cpp is part of the test's own source (the core is a stand-in); it starts itself and tool.exe
     @{ Name = 'commandline_test'; Logic = $true; Moc = @('messagedialog.h'); Src = @('moshortcut.cpp', 'executableslist.cpp', 'shared/appconfig.cpp');
-       Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'commandline_test.log'), $fixtures); Desk = $true }
+       Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'commandline_test.log'), $fixtures); Desk = $true },
+    # lootrun.cpp is part of the test's own source (the core, LOOT and its window are stand-ins)
+    @{ Name = 'lootrun_test'; Logic = $true; Moc = @('loot.h'); Src = @('testerevents.cpp'); Libs = $logicLibs;
+       Args = @('--out', (Join-Path $runs 'lootrun_test.log')); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
