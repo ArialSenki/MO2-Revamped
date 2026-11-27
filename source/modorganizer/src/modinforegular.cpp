@@ -224,9 +224,13 @@ void ModInfoRegular::readMeta()
                         ? TrackedState::TRACKED_TRUE
                         : TrackedState::TRACKED_FALSE;
   if (metaFile.contains("endorsed")) {
-    if (metaFile.value("endorsed").canConvert<int>()) {
+    // MO2 Revamped: any text "can convert" to a number, so the true or false of
+    // an old meta.ini read as 0, not endorsed
+    bool isNumber    = false;
+    const int number = metaFile.value("endorsed").toInt(&isNumber);
+    if (isNumber) {
       using ut = std::underlying_type_t<EndorsedState>;
-      switch (metaFile.value("endorsed").toInt()) {
+      switch (number) {
       case static_cast<ut>(EndorsedState::ENDORSED_FALSE):
         m_EndorsedState = EndorsedState::ENDORSED_FALSE;
         break;
