@@ -274,6 +274,12 @@ bool FileTreeModel::showArchives() const
 
 QModelIndex FileTreeModel::index(int row, int col, const QModelIndex& parentIndex) const
 {
+  // MO2 Revamped: only the first column has children, as hasChildren() says;
+  // the others handed out the same ones
+  if (parentIndex.column() > 0) {
+    return {};
+  }
+
   if (auto* parentItem = itemFromIndex(parentIndex)) {
     if (row < 0 || row >= parentItem->children().size()) {
       log::error("row {} out of range for {}", row, parentItem->debugName());
@@ -304,6 +310,10 @@ QModelIndex FileTreeModel::parent(const QModelIndex& index) const
 
 int FileTreeModel::rowCount(const QModelIndex& parent) const
 {
+  if (parent.column() > 0) {
+    return 0;
+  }
+
   if (auto* item = itemFromIndex(parent)) {
     return static_cast<int>(item->children().size());
   }
