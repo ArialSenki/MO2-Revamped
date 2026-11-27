@@ -23,6 +23,8 @@
 #include <QTemporaryFile>
 #include <QTimer>
 
+#include <thread>
+
 #pragma comment(lib, "advapi32.lib")
 
 using namespace MOBase;
@@ -155,6 +157,176 @@ static void safeWrite()
   CHECK(message.startsWith("Failed to save '"));
   CHECK(message.contains("could not create a temporary file"));
   CHECK(!QFile::exists(dir + "/never.txt"));
+}
+
+// the temporary folder pointed somewhere else for a while
+struct TempFolder
+{
+  wchar_t oldTmp[1024] = {}, oldTemp[1024] = {};
+  DWORD hadTmp = 0, hadTemp = 0;
+  explicit TempFolder(const QString& path)
+  {
+    hadTmp  = ::GetEnvironmentVariableW(L"TMP", oldTmp, 1024);
+    hadTemp = ::GetEnvironmentVariableW(L"TEMP", oldTemp, 1024);
+    const std::wstring p = QDir::toNativeSeparators(path).toStdWString();
+    ::SetEnvironmentVariableW(L"TMP", p.c_str());
+    ::SetEnvironmentVariableW(L"TEMP", p.c_str());
+  }
+  ~TempFolder()
+  {
+    ::SetEnvironmentVariableW(L"TMP", hadTmp ? oldTmp : nullptr);
+    ::SetEnvironmentVariableW(L"TEMP", hadTemp ? oldTemp : nullptr);
+  }
+};
+
+// opened with no sharing at all, as a program that holds the file
+static HANDLE holdFile(const QString& path)
+{
+  return ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), GENERIC_READ, 0,
+                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+static bool isReadOnly(const QString& path)
+{
+  const DWORD a = ::GetFileAttributesW(QDir::toNativeSeparators(path).toStdWString().c_str());
+  return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY) != 0;
+}
+
+// commit() fails: what it threw, empty when it didn't
+static QString commitError(const QString& path, const QByteArray& data)
+{
+  try {
+    SafeWriteFile f(path);
+    f->write(data);
+    f.commit();
+  } catch (const Exception& e) {
+    return QString::fromUtf8(e.what());
+  }
+  return {};
+}
+
+static QStringList leftovers(const QString& dir)
+{
+  return QDir(dir).entryList({"*.mo2tmp"}, QDir::Files | QDir::Hidden);
+}
+
+// a commit replaces the file in one step: when that fails the old file stays,
+// the failure is thrown and nothing is left behind; a file held for a moment is
+// waited for. The new content is written beside the file and moved over it, so
+// the temporary folder's drive doesn't matter: both are tried
+static void safeWriteReplace()
+{
+  std::printf("== safeWriteReplace\n");
+  const QString dir  = uitest::scratchDir("files-replace");
+  const QString temp = dir + "/tmp";
+  QDir().mkpath(temp);
+
+  {
+    TempFolder sameDrive(temp);
+    const QString target = dir + "/list.txt";
+    CHECK(write(target, "old"));
+
+    // held by another program: thrown, the old file and its read-only attribute stay,
+    // the temporary file goes
+    CHECK(::SetFileAttributesW(QDir::toNativeSeparators(target).toStdWString().c_str(),
+                               FILE_ATTRIBUTE_READONLY));
+    HANDLE h = holdFile(target);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    const QString error = commitError(target, "new");
+    ::CloseHandle(h);
+    CHECK(error.startsWith("Failed to save '"));
+    CHECK(error.contains("The previous version of the file was kept."));
+    CHECK(readAll(target) == "old");
+    CHECK(isReadOnly(target));
+    CHECK(QDir(temp).isEmpty());
+    CHECK(leftovers(dir).isEmpty());
+
+    // free again: replaced, and no longer read-only (as before)
+    CHECK(commitError(target, "new").isEmpty());
+    CHECK(readAll(target) == "new");
+    CHECK(!isReadOnly(target));
+    CHECK(QDir(temp).isEmpty());
+
+    // commitIfDifferent: a failed commit keeps the old hash, so the same content
+    // is written again the next time
+    QByteArray hash = QCryptographicHash::hash("new", QCryptographicHash::Md5);
+    const QByteArray before = hash;
+    h = holdFile(target);
+    bool threw = false;
+    try {
+      SafeWriteFile f(target);
+      f->write("newer");
+      f.commitIfDifferent(hash);
+    } catch (const Exception&) {
+      threw = true;
+    }
+    ::CloseHandle(h);
+    CHECK(threw);
+    CHECK(hash == before);
+    CHECK(readAll(target) == "new");
+    {
+      SafeWriteFile f(target);
+      f->write("newer");
+      CHECK(f.commitIfDifferent(hash));
+    }
+    CHECK(readAll(target) == "newer");
+    CHECK(hash == QCryptographicHash::hash("newer", QCryptographicHash::Md5));
+
+    // held for a moment only (an antivirus scan): waited for
+    h = holdFile(target);
+    std::thread release([h] {
+      ::Sleep(80);
+      ::CloseHandle(h);
+    });
+    const QString waited = commitError(target, "after the wait");
+    release.join();
+    CHECK(waited.isEmpty());
+    CHECK(readAll(target) == "after the wait");
+
+    // a folder with the file's name is never removed (the old delete took it)
+    QDir().mkpath(dir + "/folder.txt/inside");
+    CHECK(write(dir + "/folder.txt/inside/keep.txt", "k"));
+    CHECK(!commitError(dir + "/folder.txt", "x").isEmpty());
+    CHECK(readAll(dir + "/folder.txt/inside/keep.txt") == "k");
+
+    // the file's folder is missing: thrown, nothing made
+    CHECK(!commitError(dir + "/no/such/folder/list.txt", "x").isEmpty());
+    CHECK(!QDir(dir + "/no").exists());
+    CHECK(QDir(temp).isEmpty());
+
+    // a second name of the same file (a hard link) keeps the old content, as
+    // with the old delete and rename
+    CHECK(write(dir + "/linked.txt", "shared"));
+    CHECK(::CreateHardLinkW(QDir::toNativeSeparators(dir + "/linked2.txt").toStdWString().c_str(),
+                            QDir::toNativeSeparators(dir + "/linked.txt").toStdWString().c_str(),
+                            nullptr));
+    CHECK(commitError(dir + "/linked.txt", "own").isEmpty());
+    CHECK(readAll(dir + "/linked.txt") == "own");
+    CHECK(readAll(dir + "/linked2.txt") == "shared");
+  }
+
+  // the temporary folder on another drive than the file (the usual case: TEMP on
+  // C:, the instance elsewhere)
+  const QString tempDrive = QDir::tempPath().left(2).toUpper();
+  if (dir.left(2).toUpper() == tempDrive) {
+    std::printf("SKIP: the scratch folder is on the temporary folder's drive\n");
+    return;
+  }
+  const QString target = dir + "/other.txt";
+  CHECK(write(target, "old"));
+  CHECK(::SetFileAttributesW(QDir::toNativeSeparators(target).toStdWString().c_str(),
+                             FILE_ATTRIBUTE_READONLY));
+  HANDLE h = holdFile(target);
+  const QString error = commitError(target, "new");
+  ::CloseHandle(h);
+  CHECK(error.contains("The previous version of the file was kept."));
+  CHECK(readAll(target) == "old");
+  CHECK(isReadOnly(target));
+  CHECK(leftovers(dir).isEmpty());
+  CHECK(commitError(target, "new").isEmpty());
+  CHECK(readAll(target) == "new");
+  CHECK(!isReadOnly(target));
+  CHECK(leftovers(dir).isEmpty());
 }
 
 static void delayed()
@@ -373,6 +545,7 @@ int main(int argc, char** argv)
   uitest::redirect(argc, argv);
   QCoreApplication app(argc, argv);
   safeWrite();
+  safeWriteReplace();
   delayed();
   steam();
   registry();

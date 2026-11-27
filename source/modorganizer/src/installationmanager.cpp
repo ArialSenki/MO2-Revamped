@@ -1657,7 +1657,14 @@ void InstallationManager::notifyInstallationEnd(const InstallationResult& result
 {
   for (auto* installer : m_Host->installers()) {
     if (m_Host->isInstallerEnabled(installer)) {
-      installer->onInstallationEnd(result.result(), newMod);
+      // MO2 Revamped: the OMOD installer saves the plugin list here, and a
+      // list that can't be saved throws now; the other installers still hear
+      try {
+        installer->onInstallationEnd(result.result(), newMod);
+      } catch (const std::exception& e) {
+        reportError(tr("%1 failed after the installation: %2")
+                        .arg(installer->localizedName(), QString::fromUtf8(e.what())));
+      }
     }
   }
 }

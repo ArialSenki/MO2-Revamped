@@ -5424,17 +5424,23 @@ void MainWindow::refreshProfile_activated()
 void MainWindow::saveArchiveList()
 {
   if (m_OrganizerCore.isArchivesInit()) {
-    SafeWriteFile archiveFile(m_OrganizerCore.currentProfile()->getArchivesFileName());
-    for (int i = 0; i < ui->bsaList->topLevelItemCount(); ++i) {
-      QTreeWidgetItem* tlItem = ui->bsaList->topLevelItem(i);
-      for (int j = 0; j < tlItem->childCount(); ++j) {
-        QTreeWidgetItem* item = tlItem->child(j);
-        if (item->checkState(0) == Qt::Checked) {
-          archiveFile->write(item->text(0).toUtf8().append("\r\n"));
+    // MO2 Revamped: a list that can't be saved throws (the old file stays and
+    // the next save writes it again); that reached the event loop
+    try {
+      SafeWriteFile archiveFile(m_OrganizerCore.currentProfile()->getArchivesFileName());
+      for (int i = 0; i < ui->bsaList->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* tlItem = ui->bsaList->topLevelItem(i);
+        for (int j = 0; j < tlItem->childCount(); ++j) {
+          QTreeWidgetItem* item = tlItem->child(j);
+          if (item->checkState(0) == Qt::Checked) {
+            archiveFile->write(item->text(0).toUtf8().append("\r\n"));
+          }
         }
       }
+      archiveFile.commitIfDifferent(m_ArchiveListHash);
+    } catch (const std::exception& e) {
+      reportError(tr("Failed to save the archive list: %1").arg(e.what()));
     }
-    archiveFile.commitIfDifferent(m_ArchiveListHash);
   } else {
     log::debug("archive list not initialised");
   }

@@ -9208,6 +9208,10 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
 
 %1</translation>
     </message>
+    <message>
+      <source>Failed to save the archive list: %1</source>
+      <translation>No se pudo guardar la lista de archivos BSA: %1</translation>
+    </message>
   </context>
   <context>
     <name>ModListContextMenu</name>
@@ -12440,6 +12444,10 @@ Ejemplo:
       <source>the folder can&apos;t be created</source>
       <translation>no se puede crear la carpeta</translation>
     </message>
+    <message>
+      <source>Failed to save &apos;%1&apos;: %2 (error %3). The previous version of the file was kept.</source>
+      <translation>No se pudo guardar «%1»: %2 (error %3). Se ha conservado la versión anterior del archivo.</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -14726,6 +14734,10 @@ Si el juego necesita esa versión (otra edición u otra versión del juego), res
       <source>The incomplete backup could not be removed: %1</source>
       <translation>No se pudo borrar la copia de seguridad incompleta: %1</translation>
     </message>
+    <message>
+      <source>%1 failed after the installation: %2</source>
+      <translation>%1 falló después de la instalación: %2</translation>
+    </message>
   </context>
   <context>
     <name>DiagnoseBasic</name>
@@ -15310,6 +15322,14 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>This plugin is past the game's limit of 4096 light plugins, so the game won't load it. Turn off some light plugins.</source>
       <translation>Este plugin pasa del límite del juego de 4096 plugins ligeros, así que el juego no lo cargará. Desactiva algunos plugins ligeros.</translation>
+    </message>
+    <message>
+      <source>Failed to save the plugin list: %1</source>
+      <translation>No se pudo guardar la lista de plugins: %1</translation>
+    </message>
+    <message>
+      <source>Failed to save the locked plugin order: %1</source>
+      <translation>No se pudo guardar el orden bloqueado de los plugins: %1</translation>
     </message>
   </context>
   <context>

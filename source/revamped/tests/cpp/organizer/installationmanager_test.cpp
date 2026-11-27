@@ -180,6 +180,14 @@ void testBasic()
   CHECK(!e.mgr->isRunning() && !e.mgr->wasCancelled());
   e.mgr->notifyInstallationEnd(r, nullptr);
   CHECK(e.simple.m_EndResults.size() == 1 && e.simple.m_EndResults[0] == R::RESULT_SUCCESS);
+  // an installer that throws there (OMOD saving a plugin list that can't be replaced) is
+  // reported, not let through to the event loop
+  e.simple.m_ThrowOnEnd = true;
+  e.mgr->notifyInstallationEnd(r, nullptr);
+  e.simple.m_ThrowOnEnd = false;
+  CHECK(e.simple.m_EndResults.size() == 2);
+  CHECK(logged("Simple failed after the installation: the list stayed"));
+  e.simple.m_EndResults.pop_back();
   // the installer the user turned off hears nothing
   e.host.disabled.insert(&e.simple);
   e.mgr->notifyInstallationStart(a, true, nullptr);
