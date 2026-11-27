@@ -97,6 +97,24 @@ ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, const Environment& e
   }
 }
 
+namespace
+{
+// MO2 Revamped: whether `file` is inside the folder `dir` (both canonical). A
+// folder that is missing (Overwrite removed by hand while MO2 runs) has an
+// empty canonical path, and every path "started" with it: a file dragged from
+// the desktop onto a mod was taken for one of Overwrite's and moved, to a
+// wrong place. A folder whose name only starts the same (overwrite_old) is
+// another folder too
+bool isInside(const QString& file, const QString& dir)
+{
+  if (dir.isEmpty() || file.isEmpty()) {
+    return false;
+  }
+  const QString prefix = dir.endsWith('/') ? dir : dir + '/';
+  return file.startsWith(prefix);
+}
+}  // namespace
+
 std::optional<ModListDropInfo::RelativeUrl>
 ModListDropInfo::relativeUrl(const QUrl& url) const
 {
@@ -113,13 +131,13 @@ ModListDropInfo::relativeUrl(const QUrl& url) const
   QString relativePath;
   QString originName;
 
-  if (sourceFile.startsWith(allModsDir.canonicalPath())) {
+  if (isInside(sourceFile, allModsDir.canonicalPath())) {
     QDir relativeDir(allModsDir.relativeFilePath(sourceFile));
     QStringList splitPath = relativeDir.path().split("/");
     originName            = splitPath[0];
     splitPath.pop_front();
     return {{url, splitPath.join("/"), originName}};
-  } else if (sourceFile.startsWith(overwriteDir.canonicalPath())) {
+  } else if (isInside(sourceFile, overwriteDir.canonicalPath())) {
     return {{url, overwriteDir.relativeFilePath(sourceFile),
              m_environment.overwriteName()}};
   }
