@@ -543,6 +543,17 @@ void commands()
     CHECK(line.runPostOrganizer(core) == 1);
     CHECK(dialogs.texts.size() == 2 && dialogs.texts[1].contains("no such program"));
   }
+  // cancelled in a question before the start (a script extender for another
+  // version): ends quietly
+  {
+    reset();
+    cl::CommandLine line;
+    CHECK(!process(line, "run -e SKSE"));
+    kit::DialogCloser dialogs;
+    fake::runResult = ProcessRunner::Cancelled;
+    CHECK(line.runPostOrganizer(core) == 0);
+    CHECK(dialogs.texts.empty());
+  }
   // reload a plugin
   {
     reset();
