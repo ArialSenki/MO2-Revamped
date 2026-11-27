@@ -451,7 +451,10 @@ if ($suites -contains 'organizer') {
        Args = @('--out', (Join-Path $runs 'moapplication_test.log'), $source); Desk = $true },
     # main.cpp is part of the test's own source (stand-ins in main_fakes.h); its logs go beside the exe
     @{ Name = 'main_test'; Logic = $true; Folder = 'main'; Src = @(); Libs = $logicLibs + @('psapi.lib');
-       Args = @('--out', (Join-Path $runs 'main_test.log')); Desk = $true }
+       Args = @('--out', (Join-Path $runs 'main_test.log')); Desk = $true },
+    # commandline.cpp is part of the test's own source (the core is a stand-in); it starts itself and tool.exe
+    @{ Name = 'commandline_test'; Logic = $true; Moc = @('messagedialog.h'); Src = @('moshortcut.cpp', 'executableslist.cpp', 'shared/appconfig.cpp');
+       Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'commandline_test.log'), $fixtures); Desk = $true }
   )
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {

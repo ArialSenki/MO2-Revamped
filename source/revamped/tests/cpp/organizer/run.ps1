@@ -51,6 +51,8 @@
 # what notify() does to events; the diagnostic logs, crash handlers and the "already open" window. Each exe has a
 # folder of its own (it writes beside itself); main_test starts itself and a copy of itself named
 # ModOrganizer.exe that only shows a window, searched for on the private desktop only;
+# commandline_test has commandline.cpp as part of its own source with a stand-in core; `launch` is tested by
+# starting this exe, which starts tool.exe or cmd.exe;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
