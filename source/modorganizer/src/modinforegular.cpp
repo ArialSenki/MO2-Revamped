@@ -1062,6 +1062,9 @@ ModInfoRegular::clearPluginSettings(const QString& pluginName)
   }
   auto settings = itp->second;
   m_PluginSettings.erase(itp);
+  // MO2 Revamped: without this saveMeta() wrote nothing and the cleared
+  // settings were back after a restart
+  m_MetaInfoChanged = true;
   saveMeta();
   return settings;
 }
