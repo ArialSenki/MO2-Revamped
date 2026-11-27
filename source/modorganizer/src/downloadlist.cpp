@@ -316,6 +316,10 @@ Qt::ItemFlags DownloadList::flags(const QModelIndex& idx) const
     // a group takes downloads dropped on it; it is not one to install
     return Qt::ItemIsEnabled | Qt::ItemIsDropEnabled;
   }
+  // MO2 Revamped: the list's root is no download to drag
+  if (!idx.isValid()) {
+    return QAbstractItemModel::flags(idx);
+  }
   return QAbstractItemModel::flags(idx) | Qt::ItemIsDragEnabled;
 }
 
