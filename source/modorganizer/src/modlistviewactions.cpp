@@ -2057,7 +2057,10 @@ void ModListViewActions::moveOverwriteContentToExistingMod() const
   for (auto& iter : indexesByPriority) {
     if ((iter.second != UINT_MAX)) {
       ModInfo::Ptr modInfo = ModInfo::getByIndex(iter.second);
-      if (!modInfo->isSeparator() && !modInfo->isForeign() && !modInfo->isOverwrite()) {
+      // MO2 Revamped: no backups, which the lookup below doesn't find: choosing
+      // one did nothing
+      if (!modInfo->isSeparator() && !modInfo->isForeign() && !modInfo->isOverwrite() &&
+          !modInfo->isBackup()) {
         mods << modInfo->name();
       }
     }
