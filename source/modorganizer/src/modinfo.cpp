@@ -67,6 +67,17 @@ QRecursiveMutex ModInfo::s_Mutex;
 
 QString ModInfo::s_HiddenExt(".mohidden");
 
+namespace
+{
+// the tests' stand-in for MOShared::shellRemove(); null in the program
+ModInfo::Remover g_remover = nullptr;
+}  // namespace
+
+void ModInfo::setRemoveForTest(Remover remover)
+{
+  g_remover = remover;
+}
+
 bool ModInfo::ByName(const ModInfo::Ptr& LHS, const ModInfo::Ptr& RHS)
 {
   return QString::compare(LHS->name(), RHS->name(), Qt::CaseInsensitive) < 0;
@@ -220,8 +231,9 @@ bool ModInfo::removeMod(unsigned int index)
     // Windows reports success when a file in use is skipped, and uibase's
     // shellDelete() deletes for good where there is no Recycle Bin; a mod half
     // gone would come back at the next refresh with part of its files
-    const auto removal =
-        MOShared::shellRemove({modInfo->absolutePath()}, true, QApplication::activeWindow());
+    const auto remove  = g_remover != nullptr ? g_remover : &MOShared::shellRemove;
+    const auto removal = remove({modInfo->absolutePath()}, true,
+                                QApplication::activeWindow());
     if (!removal.removed()) {
       // not when the user said no to Windows' "delete for good?"
       if (!removal.aborted) {
