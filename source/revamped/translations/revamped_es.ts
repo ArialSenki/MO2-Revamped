@@ -21815,6 +21815,10 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <translation>Abrir la carpeta</translation>
     </message>
     <message>
+      <source>Open the game folder</source>
+      <translation>Abrir la carpeta del juego</translation>
+    </message>
+    <message>
       <source>Close</source>
       <translation>Cerrar</translation>
     </message>

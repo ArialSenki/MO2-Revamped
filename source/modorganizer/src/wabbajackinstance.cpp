@@ -899,6 +899,12 @@ void showSteps(QWidget* parent, IWabbajackInstanceHost& host, const QStringList&
       Text::tr("This window opens again from Tools > Wabbajack lists > Manual steps of this list."),
       &dialog));
 
+  // the guide's steps often end in the game's folder
+  auto* openGame        = dialog.addButton(Text::tr("Open the game folder"));
+  const QString gamePath = gameDir.absolutePath();
+  QObject::connect(openGame, &QPushButton::clicked, &dialog, [&host, gamePath] {
+    host.explore(gamePath);
+  });
   auto* close = dialog.addButton(Text::tr("Close"), true);
   QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
   fit(dialog, 640);

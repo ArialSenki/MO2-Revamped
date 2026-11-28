@@ -697,6 +697,7 @@ void testSteps()
       CHECK(allText(d).contains("Copy the files into the game folder first: Patcher.exe"));
       click(d, "Open readme.txt");
       click(d, "Open the folder");
+      click(d, "Open the game folder");
       click(d, "Close");
     }};
     Wabbajack::showManualSteps(nullptr, e.host);
@@ -708,7 +709,9 @@ void testSteps()
     CHECK(g_seen[0].text.contains("Tools &gt; Wabbajack") ||
           g_seen[0].text.contains("Tools > Wabbajack"));
     CHECK(e.host.opened.size() == 1 && e.host.opened[0].isLocalFile());
-    CHECK(e.host.explored.size() == 1);
+    // the list's folder, then the game's
+    CHECK(e.host.explored.size() == 2 &&
+          e.host.explored[1] == e.host.game->gameDirectory().absolutePath());
     CHECK(e.host.started.empty());
   }
   // copying into the game's folder: new files, then the same ones (nothing to do)
