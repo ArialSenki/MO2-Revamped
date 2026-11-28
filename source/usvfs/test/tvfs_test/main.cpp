@@ -1553,6 +1553,67 @@ TEST_F(DirListingTest, AsynchronousHandleGoesToTheSystem)
   usvfs::hook_NtClose(h);
 }
 
+TEST_F(DirListingTest, AsynchronousHandleWithoutEventGoesToTheSystem)
+{
+  // without FILE_SYNCHRONOUS_IO_*, a query with no event and no APC is the system's
+  // too: a read of the listing's own on that handle may pend (a folder on a share
+  // nearly always does), and the system would then write into memory the listing has
+  // let go of. The caller waits on the handle, as the system has it signaled.
+  const std::wstring disk = m_disk.wstring();
+  // opened as \??\UNC\localhost\C$\...
+  const std::wstring share =
+      LR"(UNC\localhost\)" + std::wstring(1, disk[0]) + L"$" + disk.substr(2);
+  for (const std::wstring& path : {disk, share}) {
+    for (bool ex : {false, true}) {
+      HANDLE h = hooked_NtOpenFile(path.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   FILE_DIRECTORY_FILE);
+      ASSERT_NE(INVALID_HANDLE_VALUE, h) << path;
+      std::vector<std::wstring> names;
+      std::vector<BYTE> buffer(4096);
+      for (int guard = 0; guard < 1000; ++guard) {
+        IO_STATUS_BLOCK status{};
+        NTSTATUS res =
+            ex ? usvfs::hook_NtQueryDirectoryFileEx(
+                     h, nullptr, nullptr, nullptr, &status, buffer.data(),
+                     static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation, 0,
+                     nullptr)
+               : usvfs::hook_NtQueryDirectoryFile(
+                     h, nullptr, nullptr, nullptr, &status, buffer.data(),
+                     static_cast<ULONG>(buffer.size()), FileFullDirectoryInformation,
+                     FALSE, nullptr, FALSE);
+        if (res == STATUS_PENDING) {
+          ASSERT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(h, 5000));
+          res = status.Status;
+        }
+        if (res != STATUS_SUCCESS) {
+          EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+          break;
+        }
+        const size_t nameOffset = offsetof(FILE_FULL_DIR_INFORMATION, FileName);
+        for (size_t offset = 0;;) {
+          FILE_FULL_DIR_INFORMATION info;
+          std::memcpy(&info, buffer.data() + offset, sizeof(info));
+          names.emplace_back(reinterpret_cast<const wchar_t*>(buffer.data() + offset +
+                                                              nameOffset),
+                             info.FileNameLength / sizeof(wchar_t));
+          if (info.NextEntryOffset == 0) {
+            break;
+          }
+          offset += info.NextEntryOffset;
+        }
+      }
+      EXPECT_NE(names.end(), std::find(names.begin(), names.end(), L"a.txt"))
+          << path << " ex " << ex;
+      EXPECT_NE(names.end(), std::find(names.begin(), names.end(), L"shadow.txt"))
+          << path << " ex " << ex;
+      EXPECT_EQ(names.end(), std::find(names.begin(), names.end(), L"m1.txt"))
+          << "the system lists the disk entries only: " << path << " ex " << ex;
+      usvfs::hook_NtClose(h);
+    }
+  }
+}
+
 // the attribute hooks find a mapped file and a mapped folder however the path is
 // spelled: `..`, `.`, doubled and forward separators, `\\?\`, `\\localhost\C$\` and a
 // trailing separator on the folder

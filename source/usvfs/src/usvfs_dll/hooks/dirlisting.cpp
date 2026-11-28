@@ -889,6 +889,9 @@ private:
 // never destroyed: hooks may still run on other threads while the DLL unloads
 HandleMap<Listing>& listings     = *new HandleMap<Listing>;
 HandleMap<std::wstring>& searchPaths = *new HandleMap<std::wstring>;
+// kept for a handle whose queries all go to ntdll, so that is decided once
+const std::shared_ptr<Listing>& passThrough =
+    *new std::shared_ptr<Listing>(std::make_shared<Listing>());
 
 std::optional<std::wstring> patternOf(const Query& query)
 {
@@ -990,6 +993,9 @@ NTSTATUS query(const Query& query)
 
   const bool restart = (query.flags & SL_RESTART_SCAN) != 0;
   std::shared_ptr<Listing> listing = listings.find(query.handle);
+  if (listing == passThrough) {
+    return queryNative(query);
+  }
   if (listing == nullptr || restart) {
     std::optional<std::wstring> pattern = patternOf(query);
     if (!pattern && listing != nullptr) {
@@ -997,7 +1003,22 @@ NTSTATUS query(const Query& query)
       pattern = listing->pattern;
     }
     const std::shared_ptr<std::wstring> searchPath = searchPaths.find(query.handle);
+    // the disk entries are read through the caller's handle unless a handle of the
+    // listing's own reads them. On an asynchronous handle that read may pend, and the
+    // system would then write into memory the listing has let go of: such a handle's
+    // queries all go to ntdll, decided here once for the handle
+    if (searchPath == nullptr && !isSynchronous(query.handle)) {
+      listings.insert(query.handle, passThrough, true);
+      return queryNative(query);
+    }
     auto created = makeListing(query, searchPath.get(), std::move(pattern));
+    if (created->regularHandle == INVALID_HANDLE_VALUE && searchPath != nullptr &&
+        !isSynchronous(query.handle)) {
+      // cov-exclude-begin: the listing's own handle fails to open only when the folder went away, and handles opened for a search are synchronous
+      listings.insert(query.handle, passThrough, true);
+      return queryNative(query);
+      // cov-exclude-end
+    }
     created->restartRegular = restart;
     if (spdlog::get("hooks")->should_log(spdlog::level::debug)) {
       spdlog::get("hooks")->debug(
