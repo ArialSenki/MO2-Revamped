@@ -9,6 +9,7 @@
 #include <QKeySequence>
 #include <set>
 
+#include "modinfowithconflictinfo.h"
 #include "modlist.h"
 #include "modlistview.h"
 #include "modlistviewactions.h"
@@ -984,8 +985,16 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
                 m_actions.createBackup(m_index);
               });
   }
-  if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_HIDDEN_FILES) !=
-      flags.end()) {
+  bool hidden = std::find(flags.begin(), flags.end(), ModInfo::FLAG_HIDDEN_FILES) !=
+                flags.end();
+  // MO2 Revamped: the flag is only known for enabled mods; a disabled one is
+  // read from the disk, so its hidden files can be restored too
+  if (!hidden && !m_core.currentProfile()->modEnabled(
+                     m_index.data(ModList::IndexRole).toInt())) {
+    const auto* files = dynamic_cast<const ModInfoWithConflictInfo*>(mod.get());
+    hidden            = files != nullptr && files->hasHiddenFilesOnDisk();
+  }
+  if (hidden) {
     addAction(menuGlyph(MenuGlyphs::Show), tr("Restore hidden files"), [=]() {
       m_actions.restoreHiddenFiles(m_selected);
     });

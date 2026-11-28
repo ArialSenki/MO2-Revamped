@@ -3,6 +3,7 @@
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 #include "utility.h"
+#include <QDirIterator>
 #include <filesystem>
 #include <map>
 #include <unordered_map>
@@ -315,6 +316,21 @@ ModInfoWithConflictInfo::EConflictType
 ModInfoWithConflictInfo::isLooseArchiveConflicted() const
 {
   return m_Conflicts.value().m_ArchiveConflictLooseState;
+}
+
+bool ModInfoWithConflictInfo::hasHiddenFilesOnDisk() const
+{
+  QDirIterator it(absolutePath(),
+                  QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden |
+                      QDir::System,
+                  QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    it.next();
+    if (isHiddenName(it.fileName().toStdWString())) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool ModInfoWithConflictInfo::hasHiddenFiles() const

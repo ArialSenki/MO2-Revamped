@@ -1384,6 +1384,23 @@ void conflicts()
   CHECK(Hidden->getConflictFlags().empty());
   CHECK(!has(mod("C"), ModInfo::FLAG_HIDDEN_FILES));
 
+  // read from the disk, for a disabled mod: hidden files and hidden folders
+  auto bare = ModInfo::getByName("Empty");
+  const auto* onDisk = dynamic_cast<const ModInfoWithConflictInfo*>(bare.get());
+  CHECK(onDisk != nullptr);
+  if (onDisk != nullptr) {
+    const QString folder = onDisk->absolutePath();
+    kit::write(folder + "/textures/shown.dds");
+    CHECK(!onDisk->hasHiddenFilesOnDisk());
+    kit::write(folder + "/textures/deep/a.dds.mohidden");
+    CHECK(onDisk->hasHiddenFilesOnDisk());
+    QDir(folder + "/textures/deep").removeRecursively();
+    kit::write(folder + "/meshes.MOHIDDEN/b.nif");
+    CHECK(onDisk->hasHiddenFilesOnDisk());
+    QDir(folder + "/meshes.MOHIDDEN").removeRecursively();
+    QDir(folder + "/textures").removeRecursively();
+  }
+
   // no files, and not in the structure at all
   CHECK(mod("Empty")->getConflictFlags().empty());
   CHECK(mod("Absent")->getConflictFlags().empty());

@@ -142,6 +142,13 @@ protected:
    */
   virtual void prefetch() override;
 
+public:
+  // MO2 Revamped: whether any file or folder of this mod is hidden, read from
+  // the disk. getFlags() only knows it for enabled mods (a disabled one has no
+  // files in the directory structure), so the mod list's menu asks this for a
+  // disabled mod; it stops at the first one
+  bool hasHiddenFilesOnDisk() const;
+
 private:
   struct Conflicts
   {
