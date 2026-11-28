@@ -6863,6 +6863,10 @@ Si se descarga de todos modos no hay información (es decir, la versión) se aso
         <source>Download started</source>
         <translation>Descarga iniciada</translation>
     </message>
+    <message>
+        <source>Offline mode is on, so nothing was downloaded. Turn it off in Settings and click the download on Nexus again.</source>
+        <translation>El modo desconectado está activado, así que no se ha descargado nada. Desactívelo en Configuración y vuelva a pulsar la descarga en Nexus.</translation>
+    </message>
 </context>
 <context>
     <name>SelfUpdater</name>

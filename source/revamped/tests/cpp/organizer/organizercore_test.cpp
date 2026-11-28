@@ -921,6 +921,21 @@ void links()
   emit access.validateSuccessful(false);
   CHECK(oc_fakes::messages.isEmpty());
   CHECK(tasks == 1);
+
+  // offline mode: said, and the link isn't left waiting
+  w.settings->network().setOfflineMode(true);
+  access.attempted   = false;
+  access.isValidated = false;
+  clearFakes();
+  core.downloadRequestedNXM("nxm://skyrimse/mods/1/files/5");
+  CHECK(said("Offline mode is on"));
+  CHECK(oc_fakes::count("nxm ") == 0);
+  w.settings->network().setOfflineMode(false);
+  access.isValidated = true;
+  oc_fakes::messages.clear();
+  emit access.validateSuccessful(true);
+  CHECK(oc_fakes::count("nxm ") == 0);
+  CHECK(oc_fakes::messages.isEmpty());
 }
 
 void signInFails()
