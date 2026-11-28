@@ -637,15 +637,17 @@ bool restartAsAdmin(QWidget* parent)
   return true;
 }
 
-void startBinaryAdmin(QWidget* parent, const SpawnParameters& sp)
+// false when the user said no to restarting as administrator
+bool startBinaryAdmin(QWidget* parent, const SpawnParameters& sp)
 {
   if (!dialogs::confirmRestartAsAdmin(parent, sp)) {
     log::debug("user declined");
-    return;
+    return false;
   }
 
   log::info("restarting MO as administrator");
   restartAsAdmin(parent);
+  return true;
 }
 
 struct SteamStatus
@@ -855,7 +857,7 @@ bool checkBlacklist(QWidget* parent, const SpawnParameters& sp, Settings& settin
   }
 }
 
-HANDLE startBinary(QWidget* parent, const SpawnParameters& sp)
+HANDLE startBinary(QWidget* parent, const SpawnParameters& sp, bool* declined)
 {
   HANDLE handle = INVALID_HANDLE_VALUE;
   const auto e  = spawn::spawn(sp, handle);
@@ -866,7 +868,10 @@ HANDLE startBinary(QWidget* parent, const SpawnParameters& sp)
   }
 
   case ERROR_ELEVATION_REQUIRED: {
-    startBinaryAdmin(parent, sp);
+    const bool accepted = startBinaryAdmin(parent, sp);
+    if (declined != nullptr) {
+      *declined = !accepted;
+    }
     return INVALID_HANDLE_VALUE;
   }
 

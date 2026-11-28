@@ -1235,7 +1235,8 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   }
 
   // run the binary
-  m_handle.reset(startBinary(parent, m_sp));
+  bool declined = false;
+  m_handle.reset(startBinary(parent, m_sp, &declined));
 
   if (compatLayer) {
     if (compatLayer->isEmpty()) {
@@ -1246,7 +1247,8 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   }
 
   if (m_handle.get() == INVALID_HANDLE_VALUE) {
-    return Error;
+    // a no to restarting as administrator is the user's choice, not a failure
+    return declined ? Cancelled : Error;
   }
 
   if (watchWindow) {

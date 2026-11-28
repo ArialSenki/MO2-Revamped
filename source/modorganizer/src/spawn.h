@@ -95,9 +95,12 @@ bool checkBlacklist(QWidget* parent, const SpawnParameters& sp, Settings& settin
 
 /**
  * @brief spawn a binary with Mod Organizer injected
+ * @param declined set to true when it didn't start because the user said no to
+ *        restarting Mod Organizer as administrator
  * @return the process handle
  **/
-HANDLE startBinary(QWidget* parent, const SpawnParameters& sp);
+HANDLE startBinary(QWidget* parent, const SpawnParameters& sp,
+                   bool* declined = nullptr);
 
 enum class FileExecutionTypes
 {

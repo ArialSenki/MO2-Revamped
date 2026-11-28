@@ -189,6 +189,8 @@ bool WorkaroundsSettingsTab::changeBlacklistNow(QWidget*, Settings& settings)
 namespace
 {
 int g_hookedStarts = 0;
+// the error the next hooked starts are refused with
+DWORD g_refuseStart = 0;
 std::vector<HANDLE> g_usvfsProcesses;
 }  // namespace
 
@@ -197,6 +199,10 @@ BOOL WINAPI usvfsCreateProcessHooked(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBU
                                      LPVOID env, LPCWSTR cwd, LPSTARTUPINFOW si,
                                      LPPROCESS_INFORMATION pi)
 {
+  if (g_refuseStart != 0) {
+    ::SetLastError(g_refuseStart);
+    return FALSE;
+  }
   const BOOL ok = ::CreateProcessW(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);
   const DWORD error = ::GetLastError();
   // a start from a job that doesn't allow breaking away (some shells run the tests
@@ -1107,6 +1113,18 @@ void starting(Fixture& fx)
     CHECK(h.before.size() == 1);
     CHECK(!h.called("begin"));
   }
+
+  // it needs administrator rights and the user says no to restarting MO2: their
+  // choice, not an error to report
+  h.reset();
+  g_refuseStart = ERROR_ELEVATION_REQUIRED;
+  {
+    closer.answers = {QMessageBox::Cancel};
+    auto pr        = runnerFor(fx, tool);
+    CHECK(pr.setHooked(true).run() == ProcessRunner::Cancelled);
+    CHECK(h.called("begin") && h.called("end"));
+  }
+  g_refuseStart = 0;
 
   // the program doesn't exist: spawn fails, the user is told
   h.reset();

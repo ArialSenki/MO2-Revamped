@@ -54,7 +54,7 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle);
 QString makeSteamArguments(const QString& username, const QString& password);
 bool startSteam(QWidget* parent);
 bool restartAsAdmin(QWidget* parent);
-void startBinaryAdmin(QWidget* parent, const SpawnParameters& sp);
+bool startBinaryAdmin(QWidget* parent, const SpawnParameters& sp);
 QString getExecutableForJarFile(const QString& jarFile);
 QString getJavaHome();
 
@@ -582,7 +582,9 @@ void elevation()
   clicker.answers = {"Cancel"};
   auto sp         = params(g_tool);
   sp.hooked       = true;
-  CHECK(spawn::startBinary(nullptr, sp) == INVALID_HANDLE_VALUE);
+  bool declined = false;
+  CHECK(spawn::startBinary(nullptr, sp, &declined) == INVALID_HANDLE_VALUE);
+  CHECK(declined);
   CHECK(!clicker.titles.empty() && clicker.titles.back() == "Elevation required");
   CHECK(clicker.sawButton("Restart Mod Organizer as administrator"));
 
@@ -592,7 +594,9 @@ void elevation()
   clicker.titles.clear();
   clicker.answers = {"Restart Mod Organizer", "Close"};
   kit::logHas("", true);
-  CHECK(spawn::startBinary(nullptr, sp) == INVALID_HANDLE_VALUE);
+  declined = false;
+  CHECK(spawn::startBinary(nullptr, sp, &declined) == INVALID_HANDLE_VALUE);
+  CHECK(!declined);
   CHECK(kit::logHas("admin launch failed"));
   CHECK(g_exits == 0);
   CHECK(clicker.titles.size() == 2 && clicker.titles.back() == "Cannot launch helper");

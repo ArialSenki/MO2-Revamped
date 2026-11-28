@@ -104,7 +104,7 @@ QColor Settings::Colors::pluginListContained() const
 
 namespace spawn
 {
-HANDLE startBinary(QWidget* parent, const SpawnParameters& sp)
+HANDLE startBinary(QWidget* parent, const SpawnParameters& sp, bool*)
 {
   hosts::note(QString("spawn %1 %2").arg(parent != nullptr).arg(sp.arguments));
   return reinterpret_cast<HANDLE>(0x77);
