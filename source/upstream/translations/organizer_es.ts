@@ -8157,6 +8157,10 @@ Archivos perdidos:
         <source>You&apos;ve exceeded the Nexus API rate limit and requests are now being throttled. Your next batch of requests will be available in approximately %1 minutes and %2 seconds.</source>
         <translation>Ha superado el límite de velocidad de la API Nexus y las solicitudes ahora se están reduciendo. Su próximo lote de solicitudes estará disponible en aproximadamente %1 minutos y %2 segundos.</translation>
     </message>
+    <message>
+        <source>Nexus redirected the request to another address.</source>
+        <translation>Nexus redirigió la petición a otra dirección.</translation>
+    </message>
 </context>
 <context>
     <name>ModListView</name>

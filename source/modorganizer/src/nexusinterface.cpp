@@ -1539,6 +1539,12 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
         }
       }
     }
+    // MO2 Revamped: Qt ends a redirect to another address (not followed, the
+    // request carries the key) with an error that has no text
+    if (statusCode >= 300 && statusCode < 400) {
+      errorMsg = tr("Nexus redirected the request to another address.");
+      log::warn("Nexus redirected a request to another address; it wasn't followed");
+    }
     emit nxmRequestFailed(iter->m_GameName, iter->m_ModID, iter->m_FileID,
                           iter->m_UserData, iter->m_ID, statusCode, errorMsg);
   } else {

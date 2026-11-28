@@ -975,6 +975,9 @@ void redirects()
   // (Qt ends it with an error, and the request isn't sent again and again)
   CHECK(e3 && e3->kind == "failed" && e3->errorCode == 301 && hits == 1);
   CHECK(e2 && e2->errorCode == 301);
+  // and it says why, in words
+  e2 = waitEvent(rx, id2);
+  CHECK(e2 && e2->message == "Nexus redirected the request to another address.");
 }
 void rateLimits()
 {
