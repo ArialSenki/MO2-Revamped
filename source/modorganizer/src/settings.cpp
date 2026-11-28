@@ -990,10 +990,71 @@ void GeometrySettings::setCenterDialogs(bool b)
   set(m_Settings, "Settings", "center_dialogs", b);
 }
 
+namespace
+{
+// the monitor with that name, null when it isn't connected (or no name)
+QScreen* screenNamed(const QString& name)
+{
+  for (QScreen* screen : QGuiApplication::screens()) {
+    if (!name.isEmpty() && screen->name() == name) {
+      return screen;
+    }
+  }
+  return nullptr;
+}
+}  // namespace
+
+QRect GeometrySettings::placedOnScreen(const QRect& window, const QRect& from,
+                                       const QRect& to)
+{
+  const QSize size(qMin(window.width(), to.width()),
+                   qMin(window.height(), to.height()));
+  const QPoint offset = window.topLeft() - from.topLeft();
+  const int x = qBound(to.left(), to.left() + offset.x(),
+                       to.left() + to.width() - size.width());
+  const int y = qBound(to.top(), to.top() + offset.y(),
+                       to.top() + to.height() - size.height());
+  return QRect(QPoint(x, y), size);
+}
+
+void GeometrySettings::moveToLastScreen(QWidget* w)
+{
+  QScreen* target = screenNamed(GlobalSettings::lastMainWindowScreen());
+  if (target == nullptr) {
+    return;
+  }
+
+  const bool maximized = w->windowState().testFlag(Qt::WindowMaximized);
+  QRect window         = w->normalGeometry();
+  if (!window.isValid()) {
+    window = w->geometry();
+  }
+  // where it would open: a maximized window may have its normal place elsewhere
+  const QRect shown = maximized ? w->geometry() : window;
+  const QScreen* source = QGuiApplication::screenAt(shown.center());
+  if (source == target) {
+    return;
+  }
+
+  // cov-exclude-begin: only with a second monitor, which the tests don't have; the
+  // placing itself is placedOnScreen()
+  const QRect from = source != nullptr ? source->availableGeometry() : window;
+  w->setWindowState(w->windowState() & ~Qt::WindowMaximized);
+  w->setGeometry(placedOnScreen(window, from, target->availableGeometry()));
+  if (maximized) {
+    w->setWindowState(w->windowState() | Qt::WindowMaximized);
+  }
+  // cov-exclude-end
+}
+
 void GeometrySettings::centerOnMainWindowMonitor(QWidget* w) const
 {
-  const auto monitor =
+  auto monitor =
       getOptional<int>(m_Settings, "Geometry", "MainWindow_monitor").value_or(-1);
+  // MO2 Revamped: the splash goes where the main window will open
+  if (QScreen* last = screenNamed(GlobalSettings::lastMainWindowScreen())) {
+    monitor = static_cast<int>(QGuiApplication::screens().indexOf(last));
+  }
 
   centerOnMonitor(w, monitor);
 }
@@ -1036,6 +1097,7 @@ void GeometrySettings::saveMainWindowMonitor(const QMainWindow* w)
     if (auto* screen = handle->screen()) {
       const int screenId = QGuiApplication::screens().indexOf(screen);
       set(m_Settings, "Geometry", "MainWindow_monitor", screenId);
+      GlobalSettings::setLastMainWindowScreen(screen->name());
     }
   }
 }
@@ -2746,6 +2808,16 @@ void GlobalSettings::setInstanceValue(const QString& section, const QString& ide
   } else {
     settings().setValue(instanceKey(section, identifier), value.trimmed());
   }
+}
+
+QString GlobalSettings::lastMainWindowScreen()
+{
+  return settings().value("MainWindowScreen", QString()).toString();
+}
+
+void GlobalSettings::setLastMainWindowScreen(const QString& name)
+{
+  settings().setValue("MainWindowScreen", name);
 }
 
 bool GlobalSettings::hideCreateInstanceIntro()

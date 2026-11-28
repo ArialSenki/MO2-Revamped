@@ -740,6 +740,33 @@ void monitors()
   other.move(0, 0);
   geo.centerOnMainWindowMonitor(&other);
   CHECK((other.geometry().center() - screen.center()).manhattanLength() <= 2);
+
+  // MO2 Revamped: the monitor of the last main window, for every instance
+  CHECK(GlobalSettings::lastMainWindowScreen() ==
+        QGuiApplication::primaryScreen()->name());
+  const QRect first(0, 0, 1920, 1040), second(1920, 200, 2560, 1400);
+  // the same place from the corner of the other monitor
+  CHECK(GeometrySettings::placedOnScreen(QRect(100, 50, 800, 600), first, second) ==
+        QRect(2020, 250, 800, 600));
+  // larger than the monitor: made to fit it
+  CHECK(GeometrySettings::placedOnScreen(QRect(2020, 250, 2400, 1300), second, first) ==
+        QRect(0, 0, 1920, 1040));
+  // past the far edge: moved back inside
+  CHECK(GeometrySettings::placedOnScreen(QRect(4000, 1300, 800, 600), second, first) ==
+        QRect(1120, 440, 800, 600));
+  // on that monitor already, or the monitor gone or never saved: left alone
+  QWidget window;
+  window.setGeometry(screen.left() + 40, screen.top() + 40, 300, 200);
+  const QRect before = window.geometry();
+  GeometrySettings::moveToLastScreen(&window);
+  CHECK(window.geometry() == before);
+  GlobalSettings::setLastMainWindowScreen("a monitor that is gone");
+  GeometrySettings::moveToLastScreen(&window);
+  CHECK(window.geometry() == before);
+  geo.centerOnMainWindowMonitor(&other);
+  GlobalSettings::setLastMainWindowScreen(QString());
+  GeometrySettings::moveToLastScreen(&window);
+  CHECK(window.geometry() == before);
 }
 
 class TreeFixture

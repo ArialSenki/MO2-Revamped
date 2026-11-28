@@ -4598,6 +4598,9 @@ void MainWindow::readSettings()
   if (!s.geometry().restoreGeometry(this)) {
     resize(1300, 800);
   }
+  // MO2 Revamped: on the monitor MO2 was last used on, also after switching to
+  // an instance that remembers another one
+  GeometrySettings::moveToLastScreen(this);
 
   s.geometry().restoreState(this);
   s.geometry().restoreDocks(this);

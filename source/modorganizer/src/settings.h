@@ -161,9 +161,24 @@ public:
   //
   void centerOnMainWindowMonitor(QWidget* w) const;
 
-  // saves the monitor number of the given window
+  // saves the monitor number of the given window, and for every instance the
+  // name of that monitor
   //
   void saveMainWindowMonitor(const QMainWindow* w);
+
+  // MO2 Revamped: moves the main window, not shown yet, to the monitor MO2 was
+  // last closed on, whichever instance that was; each instance remembers its own
+  // position, so after a switch it could open on another monitor. It keeps its
+  // size and whether it was maximized. Nothing when that monitor isn't there or
+  // the window is on it already
+  //
+  static void moveToLastScreen(QWidget* w);
+
+  // where a window of `from` (a monitor's work area) goes on `to`: the same
+  // place measured from the corner, made smaller and moved to fit if needed
+  //
+  static QRect placedOnScreen(const QRect& window, const QRect& from,
+                              const QRect& to);
 
 private:
   QSettings& m_Settings;
@@ -997,6 +1012,11 @@ public:
   // before an instance is loaded, empty if none was chosen yet
   static QString language();
   static void setLanguage(const QString& language);
+
+  // the name of the monitor the main window of any instance was last closed on,
+  // empty before the first time
+  static QString lastMainWindowScreen();
+  static void setLastMainWindowScreen(const QString& name);
 
   // the Windows display language when MO2 ships a translation for it, else
   // "en_US"; the language of a first start, before any was chosen
