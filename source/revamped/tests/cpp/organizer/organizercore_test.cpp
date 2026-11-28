@@ -2498,21 +2498,6 @@ void togglingDuringRefresh()
   w.settle();
   CHECK(w.esps().isEnabled("b.esl"));
 
-  // a mod the structure doesn't have yet waits for a refresh that has it
-  core.setDirectoryRefreshDeferred(true);
-  kit::write(w.mods + "/Waits/waits.esp");
-  core.refreshInstalledMod("Waits");
-  w.profile()->blockSignals(true);
-  w.profile()->setModEnabled(w.mod("Waits"), true);
-  w.profile()->blockSignals(false);
-  core.activateModsAfterRefresh({"Waits"});
-  core.activatePendingMods();
-  CHECK(!w.esps().isEnabled("waits.esp"));
-  core.setDirectoryRefreshDeferred(false);
-  w.settle();
-  CHECK(w.esps().isEnabled("waits.esp"));
-  // asked again while another refresh runs: its end does them
-  w.profile()->setModEnabled(w.mod("ModA"), false);
   // ticked after a failed refresh: its plugins go on at the first that works,
   // except the ones the user switched off by hand meanwhile
   w.profile()->setModsEnabled({}, {w.mod("ModA"), w.mod("ModB")});
@@ -2547,6 +2532,21 @@ void togglingDuringRefresh()
   w.settle();
   CHECK(w.esps().isEnabled("b.esl"));
 
+  // a mod the structure doesn't have yet waits for a refresh that has it
+  core.setDirectoryRefreshDeferred(true);
+  kit::write(w.mods + "/Waits/waits.esp");
+  core.refreshInstalledMod("Waits");
+  w.profile()->blockSignals(true);
+  w.profile()->setModEnabled(w.mod("Waits"), true);
+  w.profile()->blockSignals(false);
+  core.activateModsAfterRefresh({"Waits"});
+  core.activatePendingMods();
+  CHECK(!w.esps().isEnabled("waits.esp"));
+  core.setDirectoryRefreshDeferred(false);
+  w.settle();
+  CHECK(w.esps().isEnabled("waits.esp"));
+  // asked again while another refresh runs: its end does them
+  w.profile()->setModEnabled(w.mod("ModA"), false);
   w.settle();
   w.profile()->blockSignals(true);
   w.profile()->setModEnabled(w.mod("ModA"), true);

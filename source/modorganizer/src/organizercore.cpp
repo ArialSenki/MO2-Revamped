@@ -2233,6 +2233,7 @@ void OrganizerCore::activateModsAfterRefresh(const QStringList& names)
       m_CurrentProfile != nullptr ? m_CurrentProfile->name() : QString();
   if (profile != m_ActivateProfile) {
     m_ActivateAfterRefresh.clear();
+    m_HandDisabled.clear();
     m_ActivateProfile = profile;
   }
   for (const QString& name : names) {
@@ -2241,7 +2242,6 @@ void OrganizerCore::activateModsAfterRefresh(const QStringList& names)
   if (m_ActivateQueued) {
     return;
   }
-    m_HandDisabled.clear();
   m_ActivateQueued = true;
   onNextRefresh(
       [this] {
@@ -2278,6 +2278,7 @@ void OrganizerCore::activatePendingMods()
   }
   if (m_CurrentProfile == nullptr || m_CurrentProfile->name() != m_ActivateProfile) {
     m_ActivateAfterRefresh.clear();
+    m_HandDisabled.clear();
     return;
   }
   // by name: mods installed meanwhile moved the indices. A mod the
@@ -2286,7 +2287,6 @@ void OrganizerCore::activatePendingMods()
   // the first refresh that works turns its plugins on, and not some
   // later one over what the user chose meanwhile
   QList<unsigned int> indices;
-    m_HandDisabled.clear();
   QStringList waiting;
   for (const QString& name : std::as_const(m_ActivateAfterRefresh)) {
     const unsigned int index = ModInfo::getIndex(name);
@@ -2308,22 +2308,14 @@ void OrganizerCore::activatePendingMods()
     activateModsAfterRefresh(waiting);
   }
   if (indices.isEmpty()) {
+    if (waiting.isEmpty()) {
+      m_HandDisabled.clear();
+    }
     return;
   }
   refreshESPList(true);
   m_PluginList.blockSignals(true);
   updateModsActiveState(indices, true);
-  m_PluginList.blockSignals(false);
-  refreshBSAList();
-  if (m_UserInterface != nullptr) {
-    if (waiting.isEmpty()) {
-      m_HandDisabled.clear();
-    }
-    m_UserInterface->archivesWriter().writeImmediately(false);
-  }
-  // the archives of those mods, now enabled with their plugins: the
-  // refresh read the archive list before they were (as when a mod is
-  // enabled outside a refresh, see updateModsInDirectoryStructure)
   // the rebuild read the files, which may be older than what the user chose
   // while the mods waited (after a failed refresh nothing is saved)
   bool keptOff = false;
@@ -2333,7 +2325,7 @@ void OrganizerCore::activatePendingMods()
       keptOff = true;
     }
   }
-  const std::vector<QString> archives = enabledArchives();
+  m_PluginList.blockSignals(false);
   if (keptOff) {
     m_PluginList.refreshLoadOrder();
     m_PluginListsWriter.writeImmediately(false);
@@ -2341,6 +2333,14 @@ void OrganizerCore::activatePendingMods()
   if (waiting.isEmpty()) {
     m_HandDisabled.clear();
   }
+  refreshBSAList();
+  if (m_UserInterface != nullptr) {
+    m_UserInterface->archivesWriter().writeImmediately(false);
+  }
+  // the archives of those mods, now enabled with their plugins: the
+  // refresh read the archive list before they were (as when a mod is
+  // enabled outside a refresh, see updateModsInDirectoryStructure)
+  const std::vector<QString> archives = enabledArchives();
   const std::set<QString> archiveSet(archives.begin(), archives.end());
   const auto archiveContext = m_DirectoryRefresher->archiveContext(archiveSet);
   for (unsigned int index : indices) {
@@ -2398,20 +2398,10 @@ void OrganizerCore::updateModsInDirectoryStructure(
     // list doesn't know the mod's plugins yet: each one was reported as "Plugin
     // not found" and plugins.txt was saved without them, so they stayed off.
     // They're switched on once a refresh that has the mod is done.
+    // After a failed refresh they wait for the first one that works.
     QStringList names;
     for (const auto& info : modInfo) {
       names.append(info->internalName());
-    }
-    // the structure being built doesn't have the mods: one more refresh after it
-    if (m_DirectoryUpdate) {
-      m_RefreshPending = true;
-    }
-    activateModsAfterRefresh(names);
-  } else {
-    // After a failed refresh they wait for the first one that works.
-    m_PluginList.blockSignals(true);
-    updateModsActiveState(modInfo.keys(), true);
-    m_PluginList.blockSignals(false);
       // ticking the mod again asks for all its plugins again
       for (const QString& plugin :
            QDir(info->absolutePath())
@@ -2420,6 +2410,16 @@ void OrganizerCore::updateModsInDirectoryStructure(
                           QDir::Files)) {
         m_HandDisabled.remove(plugin.toLower());
       }
+    }
+    // the structure being built doesn't have the mods: one more refresh after it
+    if (m_DirectoryUpdate) {
+      m_RefreshPending = true;
+    }
+    activateModsAfterRefresh(names);
+  } else {
+    m_PluginList.blockSignals(true);
+    updateModsActiveState(modInfo.keys(), true);
+    m_PluginList.blockSignals(false);
   }
   tActivate = stage.restart();
   // now we need to refresh the bsa list and save it so there is no confusion
