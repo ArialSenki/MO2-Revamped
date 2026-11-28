@@ -708,6 +708,7 @@ public:
 
 signals:
   void writePluginsList();
+  void userToggledPlugins(const QStringList& names, bool enabled);
 };
 
 // ---- the updater

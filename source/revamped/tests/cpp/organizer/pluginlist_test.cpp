@@ -672,8 +672,22 @@ void testEnable()
   CHECK(!has(tip(r, "B.esp"), "Missing Masters"));
   CHECK(has(tip(r, "B.esp"), "Enabled Masters</b>: A.esp"));
 
+  // what the user ticks is announced; what MO2 or a plugin changes isn't
+  QSignalSpy byHand(r.list.get(), &PluginList::userToggledPlugins);
+  r.list->enableESP("D.esp");
+  r.list->enableESP("D.esp", false);
+  r.list->setState("D.esp", IPluginList::STATE_INACTIVE);
+  CHECK(byHand.isEmpty());
+  r.list->setEnabled(ixs(r, {"D.esp"}), true);
+  r.list->toggleState(ixs(r, {"D.esp"}));
+  CHECK(byHand.count() == 2);
+  CHECK(byHand[0][0].toStringList() == QStringList{"D.esp"} && byHand[0][1].toBool());
+  CHECK(!byHand[1][1].toBool());
+  byHand.clear();
+
   // the model's own checkbox
   CHECK(r.list->setData(ix(r, "D.esp"), Qt::Checked, Qt::CheckStateRole));
+  CHECK(byHand.count() == 1 && byHand[0][1].toBool());
   CHECK(r.list->isEnabled("D.esp"));
   CHECK(r.list->timeElapsedSinceLastChecked() < 2000);
   CHECK(r.list->setData(ix(r, "D.esp"), Qt::Unchecked, Qt::CheckStateRole));

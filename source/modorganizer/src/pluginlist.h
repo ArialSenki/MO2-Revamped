@@ -307,6 +307,10 @@ signals:
 
   void writePluginsList();
 
+  // MO2 Revamped: plugins the user ticked or unticked in the list (not changes
+  // made by MO2 itself or by plugins)
+  void userToggledPlugins(const QStringList& names, bool enabled);
+
 private:
   // MO2 Revamped: what a plugin file's header says, read once per version of
   // the file (its path and last write time) instead of at every rebuild

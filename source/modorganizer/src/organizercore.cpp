@@ -162,6 +162,18 @@ OrganizerCore::OrganizerCore(Settings& settings)
           &m_DownloadManager, SLOT(managedGameChanged(MOBase::IPluginGame const*)));
   connect(&m_PluginList, &PluginList::writePluginsList, &m_PluginListsWriter,
           &DelayedFileWriterBase::write);
+  // MO2 Revamped: while mods wait for their plugins to be switched on, the ones
+  // the user switches off by hand are remembered and stay off
+  connect(&m_PluginList, &PluginList::userToggledPlugins, this,
+          [this](const QStringList& names, bool enabled) {
+            for (const QString& name : names) {
+              if (enabled) {
+                m_HandDisabled.remove(name.toLower());
+              } else if (!m_ActivateAfterRefresh.isEmpty()) {
+                m_HandDisabled.insert(name.toLower());
+              }
+            }
+          });
 
   // make directory refresher run in a separate thread
   m_RefresherThread.start();
@@ -2221,6 +2233,7 @@ void OrganizerCore::activateModsAfterRefresh(const QStringList& names)
   if (m_ActivateQueued) {
     return;
   }
+    m_HandDisabled.clear();
   m_ActivateQueued = true;
   onNextRefresh(
       [this] {
@@ -2265,6 +2278,7 @@ void OrganizerCore::activatePendingMods()
   // the first refresh that works turns its plugins on, and not some
   // later one over what the user chose meanwhile
   QList<unsigned int> indices;
+    m_HandDisabled.clear();
   QStringList waiting;
   for (const QString& name : std::as_const(m_ActivateAfterRefresh)) {
     const unsigned int index = ModInfo::getIndex(name);
@@ -2294,12 +2308,31 @@ void OrganizerCore::activatePendingMods()
   m_PluginList.blockSignals(false);
   refreshBSAList();
   if (m_UserInterface != nullptr) {
+    if (waiting.isEmpty()) {
+      m_HandDisabled.clear();
+    }
     m_UserInterface->archivesWriter().writeImmediately(false);
   }
   // the archives of those mods, now enabled with their plugins: the
   // refresh read the archive list before they were (as when a mod is
   // enabled outside a refresh, see updateModsInDirectoryStructure)
+  // the rebuild read the files, which may be older than what the user chose
+  // while the mods waited (after a failed refresh nothing is saved)
+  bool keptOff = false;
+  for (const QString& plugin : std::as_const(m_HandDisabled)) {
+    if (m_PluginList.isEnabled(plugin)) {
+      m_PluginList.enableESP(plugin, false);
+      keptOff = true;
+    }
+  }
   const std::vector<QString> archives = enabledArchives();
+  if (keptOff) {
+    m_PluginList.refreshLoadOrder();
+    m_PluginListsWriter.writeImmediately(false);
+  }
+  if (waiting.isEmpty()) {
+    m_HandDisabled.clear();
+  }
   const std::set<QString> archiveSet(archives.begin(), archives.end());
   const auto archiveContext = m_DirectoryRefresher->archiveContext(archiveSet);
   for (unsigned int index : indices) {
@@ -2352,7 +2385,7 @@ void OrganizerCore::updateModsInDirectoryStructure(
   // it
   // not after a failed refresh: the plugin list wasn't rebuilt above, and each
   // plugin it doesn't know would be reported as an error
-  if (m_DirectoryUpdate) {
+  if (m_DirectoryUpdate || m_LastRefreshFailed) {
     // MO2 Revamped: during a refresh the rebuild above only got queued, and the
     // list doesn't know the mod's plugins yet: each one was reported as "Plugin
     // not found" and plugins.txt was saved without them, so they stayed off.
@@ -2362,12 +2395,23 @@ void OrganizerCore::updateModsInDirectoryStructure(
       names.append(info->internalName());
     }
     // the structure being built doesn't have the mods: one more refresh after it
-    m_RefreshPending = true;
+    if (m_DirectoryUpdate) {
+      m_RefreshPending = true;
+    }
     activateModsAfterRefresh(names);
-  } else if (!m_LastRefreshFailed) {
+  } else {
+    // After a failed refresh they wait for the first one that works.
     m_PluginList.blockSignals(true);
     updateModsActiveState(modInfo.keys(), true);
     m_PluginList.blockSignals(false);
+      // ticking the mod again asks for all its plugins again
+      for (const QString& plugin :
+           QDir(info->absolutePath())
+               .entryList({QStringLiteral("*.esm"), QStringLiteral("*.esl"),
+                           QStringLiteral("*.esp")},
+                          QDir::Files)) {
+        m_HandDisabled.remove(plugin.toLower());
+      }
   }
   tActivate = stage.restart();
   // now we need to refresh the bsa list and save it so there is no confusion

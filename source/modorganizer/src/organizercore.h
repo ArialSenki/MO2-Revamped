@@ -369,6 +369,8 @@ public:
   QSet<QString> m_ActivateAfterRefresh;
   QString m_ActivateProfile;
   bool m_ActivateQueued = false;
+  // lower case: plugins the user switched off by hand while mods were waiting
+  QSet<QString> m_HandDisabled;
 
   void doAfterLogin(const std::function<void()>& function)
   {

@@ -750,6 +750,7 @@ void PluginList::enabledStatesChanged(const QStringList& dirty, bool enabled)
   }
 
   // what setData does after a check change, once for the whole batch
+  emit userToggledPlugins(dirty, enabled);
   refreshLoadOrder();
   emit writePluginsList();
   try {
@@ -1958,6 +1959,8 @@ bool PluginList::setData(const QModelIndex& modIndex, const QVariant& value, int
     emit dataChanged(modIndex, modIndex);
 
     refreshLoadOrder();
+    emit userToggledPlugins({m_ESPs[modIndex.row()].name},
+                            m_ESPs[modIndex.row()].enabled);
     emit writePluginsList();
 
     result = true;

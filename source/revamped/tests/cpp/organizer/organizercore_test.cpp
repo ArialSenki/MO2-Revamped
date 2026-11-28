@@ -2498,6 +2498,40 @@ void togglingDuringRefresh()
   CHECK(w.esps().isEnabled("waits.esp"));
   // asked again while another refresh runs: its end does them
   w.profile()->setModEnabled(w.mod("ModA"), false);
+  // ticked after a failed refresh: its plugins go on at the first that works,
+  // except the ones the user switched off by hand meanwhile
+  w.profile()->setModsEnabled({}, {w.mod("ModA"), w.mod("ModB")});
+  w.settle();
+  emit core.directoryRefresher()->refreshFailed();
+  w.profile()->setModsEnabled({w.mod("ModA"), w.mod("ModB")}, {});
+  CHECK(!w.esps().isEnabled("a.esp"));
+  CHECK(!w.esps().isEnabled("b.esl"));
+  // on and then off by hand; the files the rebuild reads still have it on
+  emit w.esps().userToggledPlugins({"a.esp"}, true);
+  emit w.esps().userToggledPlugins({"A.esp"}, false);
+  w.esps().plugins["a.esp"] = {true, "ModA"};
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(!w.esps().isEnabled("a.esp"));
+  CHECK(w.esps().isEnabled("b.esl"));
+  // ticking the mod again asks for all its plugins
+  w.profile()->setModEnabled(w.mod("ModA"), false);
+  w.settle();
+  emit core.directoryRefresher()->refreshFailed();
+  w.profile()->setModEnabled(w.mod("ModA"), true);
+  emit w.esps().userToggledPlugins({"a.esp"}, false);
+  w.profile()->setModEnabled(w.mod("ModA"), false);
+  w.profile()->setModEnabled(w.mod("ModA"), true);
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(w.esps().isEnabled("a.esp"));
+  // nothing waiting: a plugin switched off by hand is not remembered
+  emit w.esps().userToggledPlugins({"b.esl"}, false);
+  core.activateModsAfterRefresh({"ModB"});
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(w.esps().isEnabled("b.esl"));
+
   w.settle();
   w.profile()->blockSignals(true);
   w.profile()->setModEnabled(w.mod("ModA"), true);
