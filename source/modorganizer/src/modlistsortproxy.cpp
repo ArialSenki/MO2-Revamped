@@ -321,6 +321,13 @@ bool ModListSortProxy::filterMatchesModOr(ModInfo::Ptr info, bool enabled) const
 bool ModListSortProxy::criteriaMatchMod(ModInfo::Ptr info, bool enabled,
                                         const Criteria& c) const
 {
+  // MO2 Revamped: backups, unmanaged content and Overwrite match neither the
+  // Nexus ID filter nor its opposite
+  if (c.type == TypeSpecial && c.id == CategoryFactory::HasNexusID &&
+      (info->isForeign() || info->isBackup() || info->isOverwrite())) {
+    return false;
+  }
+
   bool b = false;
 
   switch (c.type) {
@@ -400,11 +407,6 @@ bool ModListSortProxy::categoryMatchesMod(ModInfo::Ptr info, bool enabled,
   }
 
   case CategoryFactory::HasNexusID: {
-    // never show these
-    if (info->isForeign() || info->isBackup() || info->isOverwrite()) {
-      return false;
-    }
-
     b = (info->nexusId() > 0);
     break;
   }

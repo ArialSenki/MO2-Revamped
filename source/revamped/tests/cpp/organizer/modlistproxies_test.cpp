@@ -502,9 +502,8 @@ void filtering()
   CHECK(with({special(CategoryFactory::HasGameData)}) ==
         N({"Full", "Thing_backup", "DLC", "Overwrite"}));
   CHECK(with({special(CategoryFactory::HasNexusID)}) == N({"Full"}));
-  // unmanaged content, backups and Overwrite never "have" one
-  CHECK(with({special(CategoryFactory::HasNexusID, true)}) ==
-        N({"Plain", "Thing_backup", "DLC", "Overwrite"}));
+  // unmanaged content, backups and Overwrite show with neither
+  CHECK(with({special(CategoryFactory::HasNexusID, true)}) == N({"Plain"}));
   CHECK(with({special(CategoryFactory::Tracked)}) == N({"Full"}));
   CHECK(with({{ModListSortProxy::TypeCategory, 20, false}}) == N({"Full"}));
   CHECK(with({{ModListSortProxy::TypeContent, 4, false}}) == N({"Full"}));
