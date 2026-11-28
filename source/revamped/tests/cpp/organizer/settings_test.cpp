@@ -368,7 +368,35 @@ void syncAndDump()
     Settings s(ini("readonly"), false);
     s.setCheckForUpdates(false);
     CHECK(s.sync() == QSettings::AccessError);
+    // still failing: said again, with or without a new change
+    CHECK(s.sync() == QSettings::AccessError);
+    s.setInstanceValue("Settings/second", "kept");
+    CHECK(s.sync() == QSettings::AccessError);
     QFile::setPermissions(ini("readonly"), QFile::ReadOwner | QFile::WriteOwner);
+    // writable again: what was pending is written, and no more error
+    CHECK(s.sync() == QSettings::NoError);
+    const QString saved = kit::read(ini("readonly"));
+    CHECK(saved.contains("check_for_updates=false"));
+    CHECK(saved.contains("second=kept"));
+    CHECK(s.sync() == QSettings::NoError);
+    // and failing again is said again
+    QFile::setPermissions(ini("readonly"), QFile::ReadOwner);
+    s.setCheckForUpdates(true);
+    CHECK(s.sync() == QSettings::AccessError);
+    QFile::setPermissions(ini("readonly"), QFile::ReadOwner | QFile::WriteOwner);
+    CHECK(s.sync() == QSettings::NoError);
+  }
+
+  // a malformed ini that can't be written either: the write error isn't hidden
+  kit::write(ini("badreadonly"), "[Settings]\nthis line has no equals sign\nok=1\n");
+  {
+    QFile::setPermissions(ini("badreadonly"), QFile::ReadOwner);
+    Settings s(ini("badreadonly"), false);
+    s.setCheckForUpdates(false);
+    CHECK(s.sync() == QSettings::AccessError);
+    CHECK(s.sync() == QSettings::AccessError);
+    QFile::setPermissions(ini("badreadonly"), QFile::ReadOwner | QFile::WriteOwner);
+    CHECK(s.sync() == QSettings::NoError);
   }
 
   // dump logs the settings of the group, without the ones that are secret

@@ -547,7 +547,17 @@ QSettings::Status Settings::sync() const
 {
   m_Settings.sync();
 
-  const auto s = m_Settings.status();
+  auto s = m_Settings.status();
+
+  // MO2 Revamped: a status is never cleared, so one failed save was reported at
+  // every later one. A new object on the same file shares the changes still
+  // unsaved and tries to write them: its status is how things are now. Twice,
+  // as a format error met while reading hides an error met while writing
+  for (int attempt = 0; attempt < 2 && s != QSettings::NoError; ++attempt) {
+    QSettings again(m_Settings.fileName(), m_Settings.format());
+    again.sync();
+    s = again.status();
+  }
 
   // there's a bug in Qt at least until 5.15.0 where a utf-8 bom in the ini is
   // handled correctly but still sets FormatError
@@ -561,9 +571,8 @@ QSettings::Status Settings::sync() const
   // somewhere
   //
   //
-  // the other problem is that the status is never reset, not even when calling
-  // sync(), so the FormatError that's returned here is actually from reading
-  // the ini, not writing it
+  // the other problem is that a FormatError returned here is from reading the
+  // ini, not writing it
   //
   //
   // since it's impossible to get a FormatError on write, it's considered to
