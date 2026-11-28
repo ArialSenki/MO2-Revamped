@@ -12,17 +12,18 @@
 #include "pluginlistsortproxy.h"
 
 #include "modlistdropinfo.h"
+#include "modrules.h"
 #include "test_modinfo.h"
 #include "testkit.h"
 #include "testlog.h"
 
 #include <filterwidget.h>
 
-#include <QApplication>
 #include <QAbstractProxyModel>
+#include <QApplication>
 #include <QDir>
-#include <QMainWindow>
 #include <QLineEdit>
+#include <QMainWindow>
 #include <QPersistentModelIndex>
 #include <QSignalSpy>
 #include <QTest>
@@ -406,6 +407,78 @@ void testDrops()
   // onto a separator: its last mod, or itself when it is empty
   CHECK(dropped(mods.get(), -1, d2) == QString("%1 0 0").arg(B));
   CHECK(dropped(mods.get(), -1, rig.find("S3")) == QString("%1 0 0").arg(S3));
+
+  // a separator can be dropped at the end too: below the lowest priority, above
+  // the backups shown there
+  const int end = rig.proxy.rowCount();
+  CHECK(can(modDrag({S3}).get(), end, {}));
+  CHECK(can(modDrag({S2, B, C}).get(), end, {}));
+  CHECK(!can(mods.get(), end, {}));              // a mod stays refused there
+  CHECK(dropped(modDrag({S3}).get(), end, {}) == QString("%1 0 0").arg(A));
+  CHECK(dropped(modDrag({S3}).get(), end - 1, {}) != "refused");
+}
+
+// where dragged separators end up: the drop as the proxy hands it on, then the
+// priorities as ModList and the profile apply it (modrules.cpp)
+void testDropAtEnd()
+{
+  // priorities from the top of the list down, in descending priority, the backup
+  // and Overwrite (whose priorities don't move) left out
+  const auto after = [](std::initializer_list<int> dragged, int row) {
+    ModRig rig;
+    rig.proxy.setSortOrder(Qt::DescendingOrder);
+    rig.proxy.onDropEnter(nullptr, false, ModListView::BelowItem);
+    rig.list.drops.clear();
+    const auto data = modDrag(dragged);
+    if (!rig.proxy.canDropMimeData(data.get(), Qt::MoveAction, row, 0, {}) ||
+        !rig.proxy.dropMimeData(data.get(), Qt::MoveAction, row, 0, {})) {
+      return QString("refused");
+    }
+    const int target = rig.list.drops.value(0).section(' ', 0, 0).toInt();
+    std::map<int, unsigned int> byPriority = rig.profile.byPriority;
+    const auto priorityOf = [&](int mod) {
+      for (const auto& [priority, index] : byPriority) {
+        if (static_cast<int>(index) == mod) {
+          return priority;
+        }
+      }
+      return -1;
+    };
+    ModRules::moveGroup(
+        std::vector<int>(dragged), priorityOf(target), priorityOf,
+        [&](int mod, int& priority) {
+          const auto changes = ModRules::planMove(byPriority, priorityOf(mod),
+                                                  priority, 6, mod);
+          std::map<int, int> next;
+          for (const auto& [p, index] : byPriority) {
+            next[static_cast<int>(index)] = p;
+          }
+          for (const auto& change : changes) {
+            next[change.index] = change.priority;
+          }
+          byPriority.clear();
+          for (const auto& [index, p] : next) {
+            byPriority[p] = index;
+          }
+          return !changes.empty();
+        },
+        [](int, int, int) {});
+    QStringList names;
+    for (auto it = byPriority.rbegin(); it != byPriority.rend(); ++it) {
+      if (it->second != Bk && it->second != Ov) {
+        names << rig.list.item(it->second, 0)->text();
+      }
+    }
+    return names.join(",");
+  };
+  // as it starts, from the top: S3 S2 C B S1 A; the root rows are
+  // Overwrite S3 S2 S1 Bk
+  CHECK(after({S3}, 5) == "S2,C,B,S1,A,S3");
+  CHECK(after({S3}, 4) == "S2,C,B,S1,A,S3");  // above the backup
+  CHECK(after({S1}, 5) == "S3,S2,C,B,A,S1");
+  // a closed separator is dragged with its mods: they keep their order
+  CHECK(after({S2, C, B}, 5) == "S3,S1,A,S2,C,B");
+  CHECK(after({S3, S2, C, B}, 5) == "S1,A,S3,S2,C,B");
 }
 
 // ---------------------------------------------------------------- the plugin list
@@ -578,6 +651,51 @@ void testConflictItem()
   CHECK(!item("", "b", "", true).canHide());
 }
 
+// the selected files stay selected, the same ones, through the filter's proxy as in
+// the dialog (Hide and Unhide act on the selection)
+void testConflictSelection()
+{
+  QTreeView tree;
+  tree.setSelectionMode(QAbstractItemView::ExtendedSelection);
+  OverwriteConflictListModel model(&tree);
+  for (int i = 0; i < 40; ++i) {
+    // two columns whose orders differ, with files sharing a mod
+    model.add(item(QString("m%1").arg((i * 7) % 5),
+                   QString("/f%1.dds").arg((i * 13) % 40), ""));
+  }
+  model.finished();
+  QLineEdit edit;
+  MOBase::FilterWidget filter;
+  filter.setEdit(&edit);
+  filter.setList(&tree);
+  filter.setUseSourceSort(true);
+  auto* proxy = dynamic_cast<QAbstractProxyModel*>(tree.model());
+  CHECK(proxy != nullptr);
+  const auto selected = [&] {
+    QStringList files;
+    for (const QModelIndex& row : tree.selectionModel()->selectedRows()) {
+      const auto* it =
+          model.getItem(static_cast<std::size_t>(proxy->mapToSource(row).row()));
+      files << it->relativeName() + " " + it->before();
+    }
+    files.sort();
+    return files;
+  };
+  for (int row : {0, 1, 2, 9, 17, 39}) {
+    tree.selectionModel()->select(proxy->index(row, 0),
+                                  QItemSelectionModel::Select |
+                                      QItemSelectionModel::Rows);
+  }
+  const QStringList before = selected();
+  CHECK(before.size() == 6);
+  for (const auto& [column, order] :
+       {std::pair{0, Qt::AscendingOrder}, std::pair{0, Qt::DescendingOrder},
+        std::pair{1, Qt::AscendingOrder}, std::pair{1, Qt::DescendingOrder}}) {
+    proxy->sort(column, order);
+    CHECK(selected() == before);
+  }
+}
+
 void testConflictModels()
 {
   QTreeView tree;
@@ -653,51 +771,6 @@ void testConflictModels()
   CHECK(advanced.headerData(0, Qt::Horizontal, Qt::DisplayRole) == "Overwrites");
   advanced.add(item("b", "f", "a"));
   advanced.finished();
-// the selected files stay selected, the same ones, through the filter's proxy as in
-// the dialog (Hide and Unhide act on the selection)
-void testConflictSelection()
-{
-  QTreeView tree;
-  tree.setSelectionMode(QAbstractItemView::ExtendedSelection);
-  OverwriteConflictListModel model(&tree);
-  for (int i = 0; i < 40; ++i) {
-    // two columns whose orders differ, with files sharing a mod
-    model.add(item(QString("m%1").arg((i * 7) % 5),
-                   QString("/f%1.dds").arg((i * 13) % 40), ""));
-  }
-  model.finished();
-  QLineEdit edit;
-  MOBase::FilterWidget filter;
-  filter.setEdit(&edit);
-  filter.setList(&tree);
-  filter.setUseSourceSort(true);
-  auto* proxy = dynamic_cast<QAbstractProxyModel*>(tree.model());
-  CHECK(proxy != nullptr);
-  const auto selected = [&] {
-    QStringList files;
-    for (const QModelIndex& row : tree.selectionModel()->selectedRows()) {
-      const auto* it =
-          model.getItem(static_cast<std::size_t>(proxy->mapToSource(row).row()));
-      files << it->relativeName() + " " + it->before();
-    }
-    files.sort();
-    return files;
-  };
-  for (int row : {0, 1, 2, 9, 17, 39}) {
-    tree.selectionModel()->select(proxy->index(row, 0),
-                                  QItemSelectionModel::Select |
-                                      QItemSelectionModel::Rows);
-  }
-  const QStringList before = selected();
-  CHECK(before.size() == 6);
-  for (const auto& [column, order] :
-       {std::pair{0, Qt::AscendingOrder}, std::pair{0, Qt::DescendingOrder},
-        std::pair{1, Qt::AscendingOrder}, std::pair{1, Qt::DescendingOrder}}) {
-    proxy->sort(column, order);
-    CHECK(selected() == before);
-  }
-}
-
   CHECK(advanced.data(advanced.index(0, 0), Qt::DisplayRole) == "b");
   CHECK(advanced.data(advanced.index(0, 2), Qt::DisplayRole) == "a");
 }
@@ -715,13 +788,14 @@ int main(int argc, char** argv)
   testTree();
   testDataChanged();
   testDrops();
+  testDropAtEnd();
   testPluginSort();
   testPluginDrops();
   testConflictItem();
   testConflictModels();
+  testConflictSelection();
 
   TestMod::collection().clear();
   QDir(g_root).removeRecursively();
   return kit::finish("listmodels_test");
 }
-  testConflictSelection();

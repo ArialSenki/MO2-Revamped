@@ -576,7 +576,8 @@ if ($suites -contains 'organizer') {
     @{ Name = 'listmodels_test'; Logic = $true; Flags = @("/FI$dir\listmodels_fakes.h");
        Moc = @('modlistbypriorityproxy.h', 'pluginlistsortproxy.h', 'modinfodialogconflictsmodels.h', 'modinfo.h',
          "$dir\listmodels_fakes.h");
-       Src = @('modlistbypriorityproxy.cpp', 'pluginlistsortproxy.cpp', 'modinfodialogconflictsmodels.cpp', 'modlistdropinfo.cpp');
+       Src = @('modlistbypriorityproxy.cpp', 'pluginlistsortproxy.cpp', 'modinfodialogconflictsmodels.cpp', 'modlistdropinfo.cpp',
+         'modrules.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'listmodels_test.log')); Desk = $true }
   )
   # the forwarders to the running program (organizer*host.cpp and profilehost.cpp), over stand-ins

@@ -270,7 +270,10 @@ bool ModListByPriorityProxy::canDropMimeData(const QMimeData* data,
     bool hasSeparator          = false;
     unsigned int firstRowIndex = -1;
 
-    int firstRowPriority = Profile::MaximumPriority;
+    // MO2 Revamped: the topmost of the dragged rows, which in descending priority
+    // is the highest one (starting at the maximum, none was ever found there)
+    int firstRowPriority =
+        m_sortOrder == Qt::AscendingOrder ? Profile::MaximumPriority : -1;
     for (auto sourceRow : dropInfo.rows()) {
       hasSeparator = hasSeparator || ModInfo::getByIndex(sourceRow)->isSeparator();
       if (m_sortOrder == Qt::AscendingOrder &&
@@ -332,7 +335,14 @@ bool ModListByPriorityProxy::dropMimeData(const QMimeData* data, Qt::DropAction 
 
     if (row >= 0) {
       if (!parent.isValid()) {
-        if (row < m_Root.children.size()) {
+        // MO2 Revamped: in descending priority the end of the list, and the
+        // backups shown there (their priorities are above every mod's), are
+        // below the mod with the lowest priority
+        if (m_sortOrder == Qt::DescendingOrder && row > 0 &&
+            (row >= m_Root.children.size() ||
+             m_Root.children[row - 1]->mod->isBackup())) {
+          sourceRow = m_profile->getAllIndexesByPriority().begin()->second;
+        } else if (row < m_Root.children.size()) {
 
           if (m_sortOrder == Qt::AscendingOrder) {
             sourceRow = m_Root.children[row]->index;
