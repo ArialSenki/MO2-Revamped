@@ -149,11 +149,24 @@ void listBasics()
   }
   CHECK(threw);
 
-  // (files that exist: QFileInfo calls any two that don't the same)
+  // two programs that don't exist aren't the same one (QFileInfo says they are)
+  list.setExecutable(Executable("Gone").binaryInfo(QFileInfo(path("gone.exe"))));
+  threw = false;
+  try {
+    list.getByBinary(QFileInfo(path("other-gone.exe")));
+  } catch (const std::runtime_error&) {
+    threw = true;
+  }
+  CHECK(threw);
+  // the same missing one written another way is still found
+  CHECK(list.getByBinary(QFileInfo(path("sub/../GONE.exe"))).title() == "Gone");
+  list.remove("Gone");
+
   kit::write(path("bin.exe"));
   kit::write(path("other.exe"));
   list.setExecutable(Executable("Bin").binaryInfo(QFileInfo(path("bin.exe"))));
   CHECK(list.getByBinary(QFileInfo(path("bin.exe"))).title() == "Bin");
+  CHECK(list.getByBinary(QFileInfo(path("./BIN.EXE"))).title() == "Bin");
   threw = false;
   try {
     list.getByBinary(QFileInfo(path("other.exe")));

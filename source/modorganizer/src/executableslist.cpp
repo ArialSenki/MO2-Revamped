@@ -347,10 +347,24 @@ Executable& ExecutablesList::get(const QString& title)
   return const_cast<Executable&>(std::as_const(*this).get(title));
 }
 
+// MO2 Revamped: whether two paths are the same program. QFileInfo's == calls any
+// two files that don't exist the same one, so one deleted tool took another's
+// settings
+static bool sameProgram(const QFileInfo& a, const QFileInfo& b)
+{
+  const QString canonicalA = a.canonicalFilePath();
+  const QString canonicalB = b.canonicalFilePath();
+  if (!canonicalA.isEmpty() && !canonicalB.isEmpty()) {
+    return canonicalA.compare(canonicalB, Qt::CaseInsensitive) == 0;
+  }
+  return QDir::cleanPath(a.absoluteFilePath())
+             .compare(QDir::cleanPath(b.absoluteFilePath()), Qt::CaseInsensitive) == 0;
+}
+
 Executable& ExecutablesList::getByBinary(const QFileInfo& info)
 {
   for (Executable& exe : m_Executables) {
-    if (exe.binaryInfo() == info) {
+    if (sameProgram(exe.binaryInfo(), info)) {
       return exe;
     }
   }
