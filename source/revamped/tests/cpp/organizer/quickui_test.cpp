@@ -373,6 +373,16 @@ void answer(const std::function<void(QDialog*, ThemeChoiceBridge*)>& what)
   });
 }
 
+// QML errors about a bridge that is gone, seen while a handler is installed
+int g_nullReads = 0;
+
+void countNullReads(QtMsgType, const QMessageLogContext&, const QString& message)
+{
+  if (message.contains("of null")) {
+    ++g_nullReads;
+  }
+}
+
 void themeQuestion()
 {
   const QVariantList themes{QVariantMap{{"name", "Light"}},
@@ -398,10 +408,14 @@ void themeQuestion()
     CHECK(chosen.count() == 1 && bridge->chosen() == 1);
     bridge->accept();
   });
+  QtMessageHandler before = qInstallMessageHandler(countNullReads);
   CHECK(QuickUi::chooseTheme(nullptr, "Theme", "Pick one", "Any time", "Use it", themes, 0,
                              result));
   CHECK(result == std::optional<int>(1));
   deletions();
+  // closing the question leaves no binding reading a bridge that went first
+  qInstallMessageHandler(before);
+  CHECK(g_nullReads == 0);
 
   answer([](QDialog*, ThemeChoiceBridge* bridge) {
     bridge->reject();

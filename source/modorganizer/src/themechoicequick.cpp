@@ -54,6 +54,10 @@ bool chooseTheme(QWidget* parent, const QString& windowTitle, const QString& hea
   if (view == nullptr) {
     return false;
   }
+  // the view's QML goes first when the dialog does, and the bridge after it. As
+  // the dialog's child, made before the view, it went before: the QML read a null
+  // bridge ("Cannot read property 'themes' of null")
+  bridge->setParent(view);
 
   auto* layout = new QVBoxLayout(&dialog);
   layout->setContentsMargins(0, 0, 0, 0);
