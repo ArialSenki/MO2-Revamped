@@ -375,6 +375,11 @@ private:
   void removeScriptExtenderFiles(const QStringList& gameFiles);
   std::optional<bool> m_RemoveScriptExtenderFiles;
 
+  // MO2 Revamped: deletes a mod's folder and then takes it out of the list;
+  // returns whether it was on, or nothing when its folder couldn't go (the list
+  // and its state stay as they were)
+  std::optional<bool> deleteAndForget(unsigned int index, const QModelIndex& parent);
+
   std::set<int> m_RequestIDs;
 
   bool m_InNotifyChange;

@@ -216,7 +216,7 @@ ModInfo::Ptr ModInfo::getByName(const QString& name)
   return s_Collection[index];
 }
 
-bool ModInfo::removeMod(unsigned int index)
+bool ModInfo::deleteFolder(unsigned int index)
 {
   QMutexLocker locker(&s_Mutex);
 
@@ -225,44 +225,40 @@ bool ModInfo::removeMod(unsigned int index)
   }
 
   ModInfo::Ptr modInfo = s_Collection[index];
+  if (!modInfo->isRegular()) {
+    return true;
+  }
 
-  // remove the actual mod (this is the most likely to fail so we do this first)
-  if (modInfo->isRegular()) {
-    // Windows reports success when a file in use is skipped, and uibase's
-    // shellDelete() deletes for good where there is no Recycle Bin; a mod half
-    // gone would come back at the next refresh with part of its files
-    const auto remove  = g_remover != nullptr ? g_remover : &MOShared::shellRemove;
-    const auto removal = remove({modInfo->absolutePath()}, true,
-                                QApplication::activeWindow());
-    if (!removal.removed()) {
-      // not when the user said no to Windows' "delete for good?"
-      if (!removal.aborted) {
-        reportError(
-            tr("\"%1\" couldn't be removed. Close programs using its files and try again.")
-                .arg(modInfo->name()));
-      }
-      return false;
+  // Windows reports success when a file in use is skipped, and uibase's
+  // shellDelete() deletes for good where there is no Recycle Bin; a mod half
+  // gone would come back at the next refresh with part of its files
+  const auto remove = g_remover != nullptr ? g_remover : &MOShared::shellRemove;
+  const auto removal =
+      remove({modInfo->absolutePath()}, true, QApplication::activeWindow());
+  if (!removal.removed()) {
+    // not when the user said no to Windows' "delete for good?"
+    if (!removal.aborted) {
+      reportError(
+          tr("\"%1\" couldn't be removed. Close programs using its files and try again.")
+              .arg(modInfo->name()));
     }
+    return false;
+  }
+  return true;
+}
+
+void ModInfo::forgetMod(unsigned int index)
+{
+  QMutexLocker locker(&s_Mutex);
+
+  if (index >= s_Collection.size()) {
+    throw Exception(tr("remove: invalid mod index %1").arg(index));
   }
 
-  // update the indices
-  s_ModsByName.erase(s_ModsByName.find(modInfo->name()));
-
-  auto iter = s_ModsByModID.find(
-      std::pair<QString, int>(modInfo->gameName(), modInfo->nexusId()));
-  if (iter != s_ModsByModID.end()) {
-    std::vector<unsigned int> indices = iter->second;
-    indices.erase(std::remove(indices.begin(), indices.end(), index), indices.end());
-    s_ModsByModID[std::pair<QString, int>(modInfo->gameName(), modInfo->nexusId())] =
-        indices;
-  }
-
-  // finally, remove the mod from the collection
   s_Collection.erase(s_Collection.begin() + index);
 
-  // and update the indices
+  // the name and Nexus id maps are rebuilt from the collection
   updateIndices();
-  return true;
 }
 
 void ModInfo::forgetMods(const QStringList& names)

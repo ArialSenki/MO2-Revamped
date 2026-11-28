@@ -26,7 +26,7 @@ int ModInfo::s_NextID = 0;
 const std::set<unsigned int> ModInfo::s_EmptySet;
 QString ModInfo::s_HiddenExt = ".mohidden";
 
-// what a test decides ModInfo::removeMod() does
+// what a test decides ModInfo::deleteFolder() does
 bool g_removeResult = true;
 std::vector<QString> g_removedNames;
 
@@ -67,15 +67,19 @@ void ModInfo::updateIndices()
   }
 }
 
-bool ModInfo::removeMod(unsigned int index)
+bool ModInfo::deleteFolder(unsigned int index)
 {
   if (!g_removeResult) {
     return false;
   }
   g_removedNames.push_back(s_Collection.at(index)->name());
+  return true;
+}
+
+void ModInfo::forgetMod(unsigned int index)
+{
   s_Collection.erase(s_Collection.begin() + index);
   updateIndices();
-  return true;
 }
 
 void ModInfo::forgetMods(const QStringList& names)

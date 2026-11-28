@@ -45,9 +45,11 @@ int ModInfo::s_NextID = 0;
 const std::set<unsigned int> ModInfo::s_EmptySet;
 QString ModInfo::s_HiddenExt = ".mohidden";
 
-// what a test decides ModInfo::removeMod() does
+// what a test decides ModInfo::deleteFolder() does, and what happens while it is at
+// it (Windows' own window is open)
 bool g_removeResult = true;
 std::vector<QString> g_removedNames;
+std::function<void()> g_whileDeleting;
 
 ModInfo::ModInfo(OrganizerCore& core)
     : m_Core(core), m_Index(0), m_PrimaryCategory(-1)
@@ -86,15 +88,23 @@ void ModInfo::updateIndices()
   }
 }
 
-bool ModInfo::removeMod(unsigned int index)
+bool ModInfo::deleteFolder(unsigned int index)
 {
+  const QString name = s_Collection.at(index)->name();
+  if (g_whileDeleting) {
+    g_whileDeleting();
+  }
   if (!g_removeResult) {
     return false;
   }
-  g_removedNames.push_back(s_Collection.at(index)->name());
+  g_removedNames.push_back(name);
+  return true;
+}
+
+void ModInfo::forgetMod(unsigned int index)
+{
   s_Collection.erase(s_Collection.begin() + index);
   updateIndices();
-  return true;
 }
 
 void ModInfo::forgetMods(const QStringList& names)
@@ -329,6 +339,7 @@ void clearMods()
   TestMod::reindex();
   g_removeResult = true;
   g_removedNames.clear();
+  g_whileDeleting = nullptr;
 }
 
 // ---- the host
@@ -1638,9 +1649,9 @@ void testRemoveRows()
   r.host.calls.clear();
   r.host.askRemoveAnswers = {true};
   QSignalSpy resets(r.list.get(), &QAbstractItemModel::modelReset);
+  QSignalSpy going(r.list.get(), &QAbstractItemModel::rowsAboutToBeRemoved);
   CHECK(r.list->removeRows(0, 1, QModelIndex()));
-  forgiveModel();
-  CHECK(r.list->rowCount() == 3 && resets.count() == 1);
+  CHECK(r.list->rowCount() == 3 && resets.count() == 0 && going.count() == 0);
   CHECK(r.host.enabled["A"]);
   CHECK(r.host.calls.back() == "write");
   g_removeResult = true;
@@ -1821,10 +1832,14 @@ void testRemoveApi()
   CHECK(origin.count() == 1 && uninstalled.count() == 1);
   // one that can't be removed
   g_removeResult = false;
+  r.host.enabled["B"] = true;
+  r.host.save();
   QSignalSpy resets(r.list.get(), &QAbstractItemModel::modelReset);
+  QSignalSpy going(r.list.get(), &QAbstractItemModel::rowsAboutToBeRemoved);
   CHECK(!r.list->removeMod(ModInfo::getByIndex(0).data()));
-  forgiveModel();
-  CHECK(resets.count() == 1 && removedNames.size() == 1);
+  CHECK(resets.count() == 0 && going.count() == 0 && removedNames.size() == 1);
+  CHECK(r.host.enabled["B"] && r.host.disk["B"]);
+  CHECK(origin.count() == 1 && uninstalled.count() == 1);
   g_removeResult = true;
   // a backup says nothing about an install, and has no script extender files
   auto bak = r.mod("X_backup");
@@ -1841,7 +1856,111 @@ void testRemoveApi()
   CHECK(r.list->removeMod(ModInfo::getByIndex(0).data()));
   r.host.profile = true;
   CHECK(modelOk());
-}}  // namespace
+}
+
+// the folder goes first: the list hears of it once it is gone, and only then
+void testRemoveOrder()
+{
+  Rig r("modlist-removeorder");
+  four(r);
+  r.host.enabled["B"] = true;
+  r.host.save();
+  r.startTester();
+  QSignalSpy origin(r.list.get(), &ModList::removeOrigin);
+  QSignalSpy uninstalled(r.list.get(), &ModList::modUninstalled);
+  QSignalSpy resets(r.list.get(), &QAbstractItemModel::modelReset);
+  QSignalSpy going(r.list.get(), &QAbstractItemModel::rowsAboutToBeRemoved);
+  QSignalSpy gone(r.list.get(), &QAbstractItemModel::rowsRemoved);
+  QSignalSpy changed(r.list.get(), &QAbstractItemModel::dataChanged);
+  QStringList removedNames;
+  r.list->onModRemoved([&](const QString& n) { removedNames.append(n); });
+  auto b = ModInfo::getByIndex(ModInfo::getIndex("B"));
+
+  int during       = 0;
+  const auto watch = [&] {
+    ++during;
+    CHECK(r.list->rowCount() == 4 && going.count() == 0 && resets.count() == 0);
+    // off while its folder goes; the list on disk still has it on
+    CHECK(!r.host.enabled["B"] && r.host.disk["B"]);
+  };
+
+  // it can't go, with part of its files gone already
+  r.host.extenderFiles[r.root + "/mods/B"] = {"C:/g/b.dll"};
+  write(r.root + "/mods/B/one.txt", "1");
+  write(r.root + "/mods/B/two.txt", "2");
+  g_whileDeleting = [&] {
+    watch();
+    QFile::remove(r.root + "/mods/B/one.txt");
+  };
+  g_removeResult = false;
+  r.host.calls.clear();
+  changed.clear();
+  r.list->removeRowForce(ModInfo::getIndex("B"), QModelIndex());
+  CHECK(during == 1);
+  CHECK(r.list->rowCount() == 4 && ModInfo::getIndex("B") != UINT_MAX);
+  CHECK(going.count() == 0 && gone.count() == 0 && resets.count() == 0);
+  CHECK(r.host.enabled["B"] && r.host.disk["B"]);
+  CHECK((r.host.calls == std::vector<QString>{"writeNow(pending)", "enable B 0",
+                                              "cancelWrite", "enable B 1", "write"}));
+  CHECK(static_cast<TestMod*>(b.data())->m_diskModified == 1);
+  CHECK(changed.count() >= 1);
+  CHECK(removedNames.isEmpty() && origin.count() == 0 && uninstalled.count() == 0);
+  CHECK(r.host.extenderRemoved.isEmpty());
+
+  // it goes: one row, no reset
+  g_whileDeleting = watch;
+  g_removeResult  = true;
+  r.host.calls.clear();
+  r.list->removeRowForce(ModInfo::getIndex("B"), QModelIndex());
+  CHECK(during == 2);
+  CHECK(r.list->rowCount() == 3 && ModInfo::getIndex("B") == UINT_MAX);
+  CHECK(going.count() == 1 && gone.count() == 1 && resets.count() == 0);
+  CHECK((r.host.calls == std::vector<QString>{"writeNow(pending)", "enable B 0",
+                                              "cancelWrite", "refreshStatus", "write"}));
+  CHECK(removedNames == QStringList({"B"}) && origin.count() == 1 &&
+        uninstalled.count() == 1);
+  CHECK(r.host.extenderRemoved == QStringList({"C:/g/b.dll"}));
+
+  // a mod that was off and stays is left off
+  g_whileDeleting = nullptr;
+  g_removeResult  = false;
+  r.list->removeRowForce(ModInfo::getIndex("C"), QModelIndex());
+  CHECK(ModInfo::getIndex("C") != UINT_MAX && !r.host.enabled["C"] && !r.host.disk["C"]);
+  g_removeResult = true;
+
+  // backups and separators are regular mods: the same steps
+  r.mod("A_backup")->m_backup        = true;
+  r.mod("Part_separator")->m_separator = true;
+  r.list->notifyChange(-1);
+  for (const QString& name : {QString("A_backup"), QString("Part_separator")}) {
+    g_removeResult = false;
+    resets.clear();
+    going.clear();
+    CHECK(r.list->removeRows(ModInfo::getIndex(name), 1, QModelIndex()));
+    CHECK(ModInfo::getIndex(name) != UINT_MAX && going.count() == 0 &&
+          resets.count() == 0);
+    g_removeResult = true;
+    CHECK(r.list->removeRows(ModInfo::getIndex(name), 1, QModelIndex()));
+    CHECK(ModInfo::getIndex(name) == UINT_MAX && going.count() == 1);
+  }
+  CHECK(uninstalled.count() == 2);  // the separator, not the backup
+  CHECK(removedNames == QStringList({"B", "A_backup", "Part_separator"}));
+
+  // the list read again while Windows' window was open: the rows moved
+  g_whileDeleting = [] { ModInfo::forgetMods({"A"}); };
+  r.list->removeRowForce(ModInfo::getIndex("D"), QModelIndex());
+  forgiveModel();  // the stand-in takes A out without telling the model
+  CHECK(ModInfo::getIndex("D") == UINT_MAX && ModInfo::getIndex("C") != UINT_MAX);
+  CHECK(removedNames.last() == "D");
+  // and with the mod itself already out of it
+  g_whileDeleting = [] { ModInfo::forgetMods({"C"}); };
+  going.clear();
+  r.list->removeRowForce(ModInfo::getIndex("C"), QModelIndex());
+  forgiveModel();
+  CHECK(going.count() == 0 && removedNames.last() == "C" && r.list->rowCount() == 0);
+  g_whileDeleting = nullptr;
+}
+}  // namespace
 
 int main(int argc, char** argv)
 {
@@ -1863,7 +1982,7 @@ int main(int argc, char** argv)
   });
   app.setProperty("dataPath", kit::scratch("modlist-data"));
 
-  testColumns();testDataBasics();testDataLook();testToolTips();testSetData();testFlags();testPriorities();testActive();testNotifyChange();testDrops();testApi();testRemoveRows();testRemoveForce();testRemoveMods();testRemoveApi();
+  testColumns();testDataBasics();testDataLook();testToolTips();testSetData();testFlags();testPriorities();testActive();testNotifyChange();testDrops();testApi();testRemoveRows();testRemoveForce();testRemoveMods();testRemoveApi();testRemoveOrder();
 
   CHECK(modelOk());
   return kit::finish("modlist_test");

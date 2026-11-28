@@ -184,18 +184,25 @@ public:  // Static functions:
   static ModInfo::Ptr getByName(const QString& name);
 
   /**
-   * @brief Remove a mod by index.
+   * @brief MO2 Revamped: sends the folder of a mod to the Recycle Bin, saying so
+   *     when it can't go. The mod stays in the collection either way; forgetMod()
+   *     takes it out once the folder is gone.
    *
-   * This physically deletes the specified mod from the disc and updates the ModInfo
-   * collection but not other structures that reference mods.
+   * @param index Index of the mod.
    *
-   * @param index Index of the mod to delete.
-   *
-   * @return true if removal was successful, false otherwise.
+   * @return true if the folder is gone, or the mod has none to delete (it isn't a
+   *     regular one).
    */
-  static bool removeMod(unsigned int index);
+  static bool deleteFolder(unsigned int index);
 
-  // what removeMod() sends a mod's folder away with, instead of
+  /**
+   * @brief MO2 Revamped: takes a mod out of the collection, updating the indices
+   *     but not other structures that reference mods; nothing is deleted from the
+   *     disc.
+   */
+  static void forgetMod(unsigned int index);
+
+  // what deleteFolder() sends a mod's folder away with, instead of
   // MOShared::shellRemove() (null: that); the tests set it so nothing of theirs
   // goes to the user's Recycle Bin
   using Remover = MOShared::ShellRemoveResult (*)(const QStringList& paths,

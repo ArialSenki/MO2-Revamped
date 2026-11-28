@@ -933,36 +933,12 @@ bool ModList::removeMod(MOBase::IModInterface* mod)
   if (index == UINT_MAX) {
     return false;
   }
-  const int row        = static_cast<int>(index);
-  ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
+  ModInfo::Ptr modInfo        = ModInfo::getByIndex(index);
   const QStringList gameFiles = scriptExtenderFiles(modInfo);
 
-  bool wasEnabled = false;
-  if (m_Host.hasProfile()) {
-    wasEnabled = m_Host.modEnabled(row);
-    m_Host.setModEnabled(row, false);
-    m_Host.cancelModlistWrite();
-  }
-
-  beginRemoveRows(QModelIndex(), row, row);
-  const bool result = ModInfo::removeMod(index);
-  if (m_Host.hasProfile()) {
-    m_Host.refreshModStatus();  // removes the mod from the status list
-  }
-  endRemoveRows();
-
-  if (!result) {
-    beginResetModel();
-    endResetModel();
-    if (m_Host.hasProfile()) {
-      m_Host.setModEnabled(row, wasEnabled);
-      m_Host.writeModlist();
-    }
+  const std::optional<bool> wasEnabled = deleteAndForget(index, QModelIndex());
+  if (!wasEnabled) {
     return false;
-  }
-
-  if (m_Host.hasProfile()) {
-    m_Host.writeModlist();
   }
 
   if (!gameFiles.isEmpty()) {
@@ -972,7 +948,7 @@ bool ModList::removeMod(MOBase::IModInterface* mod)
   }
   notifyModRemoved(name);
 
-  if (wasEnabled) {
+  if (*wasEnabled) {
     emit removeOrigin(name);
   }
   if (!modInfo->isBackup()) {
@@ -1299,6 +1275,65 @@ void ModList::removeScriptExtenderFiles(const QStringList& gameFiles)
   }
 }
 
+std::optional<bool> ModList::deleteAndForget(unsigned int index,
+                                             const QModelIndex& parent)
+{
+  // the state is the profile's; a plugin can remove a mod without one
+  const bool profile = m_Host.hasProfile();
+  const QString name = ModInfo::getByIndex(index)->internalName();
+  bool wasEnabled    = false;
+
+  if (profile) {
+    wasEnabled = m_Host.modEnabled(index);
+    // changes still waiting are saved first: the list on disk is what the other
+    // mods are read back from
+    m_Host.writeModlistNow(true);
+    // off while its folder goes, so its files leave the structure
+    m_Host.setModEnabled(index, false);
+    m_Host.cancelModlistWrite();
+  }
+
+  // MO2 Revamped: the folder goes first and the views are told after; telling
+  // them first meant starting the list over when it couldn't go
+  const bool deleted = ModInfo::deleteFolder(index);
+
+  // by name: the list may have been read again while Windows showed its window
+  const unsigned int now = ModInfo::getIndex(name);
+
+  if (!deleted) {
+    // still there (a file in use, or the deletion was cancelled; deleteFolder()
+    // said so): it keeps its row and its state
+    if (now != UINT_MAX) {
+      // some of its files may be gone: read them again
+      ModInfo::getByIndex(now)->diskContentModified();
+      if (profile) {
+        m_Host.setModEnabled(now, wasEnabled);
+      }
+      notifyChange(static_cast<int>(now));
+    }
+    if (profile) {
+      m_Host.writeModlist();
+    }
+    return std::nullopt;
+  }
+
+  if (now != UINT_MAX) {
+    beginRemoveRows(parent, now, now);
+    ModInfo::forgetMod(now);
+    if (profile) {
+      m_Host.refreshModStatus();  // removes the mod from the status list
+    }
+    endRemoveRows();
+  }
+
+  if (profile) {
+    // this ensures the modified list gets written back before new mods can be
+    // installed
+    m_Host.writeModlist();
+  }
+  return wasEnabled;
+}
+
 void ModList::removeRowForce(int row, const QModelIndex& parent)
 {
   if (static_cast<unsigned int>(row) >= ModInfo::getNumMods()) {
@@ -1309,8 +1344,6 @@ void ModList::removeRowForce(int row, const QModelIndex& parent)
 
   ModInfo::Ptr modInfo = ModInfo::getByIndex(row);
 
-  bool wasEnabled = m_Host.modEnabled(row);
-
   // MO2 Revamped: the script extender files MO2 copied for it, read before
   // the mod's meta.ini goes; asked before anything is removed, and taken out
   // once the mod is gone and the views know it
@@ -1319,31 +1352,14 @@ void ModList::removeRowForce(int row, const QModelIndex& parent)
     gameFiles.clear();
   }
 
-  m_Host.setModEnabled(row, false);
-
-  m_Host.cancelModlistWrite();
-  beginRemoveRows(parent, row, row);
-  const bool removed = ModInfo::removeMod(row);
-  m_Host.refreshModStatus();  // removes the mod from the status list
-  endRemoveRows();
-
-  if (!removed) {
-    // still there (a file in use, or the deletion was cancelled; removeMod()
-    // said so): the views were told the row went, so they start over, and the
-    // mod keeps its state
-    beginResetModel();
-    endResetModel();
-    m_Host.setModEnabled(row, wasEnabled);
-    m_Host.writeModlist();
+  const std::optional<bool> wasEnabled = deleteAndForget(row, parent);
+  if (!wasEnabled) {
     return;
   }
 
-  m_Host.writeModlist();  // this ensures the modified list gets written back before
-                              // new mods can be installed
-
   notifyModRemoved(modInfo->name());
 
-  if (wasEnabled) {
+  if (*wasEnabled) {
     emit removeOrigin(modInfo->name());
   }
   if (!modInfo->isBackup()) {

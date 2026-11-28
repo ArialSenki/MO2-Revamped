@@ -1452,7 +1452,14 @@ void registry()
   CHECK(threw);
   threw = false;
   try {
-    ModInfo::removeMod(0);
+    ModInfo::deleteFolder(0);
+  } catch (const Exception&) {
+    threw = true;
+  }
+  CHECK(threw);
+  threw = false;
+  try {
+    ModInfo::forgetMod(0);
   } catch (const Exception&) {
     threw = true;
   }
@@ -1513,27 +1520,32 @@ void registry()
   g_removed.clear();
   g_removeWorks = false;
   kit::DialogCloser closer;
-  CHECK(!ModInfo::removeMod(ModInfo::getIndex("beta")));
+  CHECK(!ModInfo::deleteFolder(ModInfo::getIndex("beta")));
   CHECK(closer.closed == 1);
   CHECK(!closer.texts.empty() &&
         closer.texts.back().contains("\"beta\" couldn't be removed"));
   // said no to Windows' own question: no second message
   g_removeAborted = true;
-  CHECK(!ModInfo::removeMod(ModInfo::getIndex("beta")));
+  CHECK(!ModInfo::deleteFolder(ModInfo::getIndex("beta")));
   CHECK(closer.closed == 1);
   CHECK(ModInfo::getNumMods() == 9);
   g_removeWorks   = true;
   g_removeAborted = false;
   g_removed.clear();
-  CHECK(ModInfo::removeMod(ModInfo::getIndex("beta")));
+  CHECK(ModInfo::deleteFolder(ModInfo::getIndex("beta")));
   CHECK(g_removed == QStringList{"recycle " + modDir("beta")});
   CHECK(!QFileInfo::exists(modDir("beta")));
+  // the folder only: the mod is in the list until it is forgotten
+  CHECK(ModInfo::getNumMods() == 9);
+  CHECK(ModInfo::getIndex("beta") != UINT_MAX);
+  ModInfo::forgetMod(ModInfo::getIndex("beta"));
   CHECK(ModInfo::getNumMods() == 8);
   CHECK(ModInfo::getIndex("beta") == UINT_MAX);
   CHECK(ModInfo::getByModID("SkyrimSE", 5).size() == 2);
   // content outside MO2 only leaves the list
   g_removed.clear();
-  CHECK(ModInfo::removeMod(ModInfo::getIndex("DLC: dlc shown")));
+  CHECK(ModInfo::deleteFolder(ModInfo::getIndex("DLC: dlc shown")));
+  ModInfo::forgetMod(ModInfo::getIndex("DLC: dlc shown"));
   CHECK(g_removed.isEmpty());
   CHECK(ModInfo::getNumMods() == 7);
   ModInfo::setRemoveForTest(nullptr);
