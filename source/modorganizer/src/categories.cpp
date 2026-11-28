@@ -470,7 +470,8 @@ void CategoryFactory::loadDefaultCategories()
   addCategory(44, "Equipment", 43);
   addCategory(45, "Home/Settlement", 43);
   addCategory(10, "Body, Face, & Hair", 0);
-  addCategory(39, "Tattoos", 10);
+  // MO2 Revamped: its own number, upstream gave it Voice's (39)
+  addCategory(59, "Tattoos", 10);
   addCategory(40, "Character Presets", 0);
   addCategory(11, "Items", 0);
   addCategory(32, "Mercantile", 0);

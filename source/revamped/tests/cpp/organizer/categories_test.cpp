@@ -12,6 +12,7 @@
 
 #include <QApplication>
 #include <QFile>
+#include <set>
 
 using Nexus = CategoryFactory::NexusCategory;
 
@@ -50,6 +51,15 @@ void defaults(CategoryFactory& cf)
   CHECK(cf.getCategoryID("Armour") == 2);
   CHECK(cf.getCategoryID("No such category") == -1);
   CHECK(cf.getCategoryNameByID(2) == "Armour");
+  // every default category has a number of its own
+  CHECK(cf.getCategoryNameByID(39) == "Voice");
+  CHECK(cf.getCategoryNameByID(59) == "Tattoos");
+  {
+    std::set<int> ids;
+    for (unsigned int i = 0; i < cf.numCategories(); ++i) {
+      CHECK(ids.insert(cf.getCategoryID(i)).second);
+    }
+  }
   CHECK(cf.categoryExists(2));
   CHECK(!cf.categoryExists(9999));
   CHECK(cf.getCategoryIndex(2) == 4 || cf.getCategoryIndex(2) > 0);
