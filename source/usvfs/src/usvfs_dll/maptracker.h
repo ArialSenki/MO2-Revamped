@@ -495,16 +495,44 @@ public:
     return result;
   }
 
+  // true when the nearest ancestor of `normalizedPath` that exists, in the virtual tree
+  // or else on disk, is a file: Windows refuses to create anything under it
+  static bool underFile(const HookContext::ConstPtr& context,
+                        const std::wstring& normalizedPath)
+  {
+    fs::path ancestor = fs::path(normalizedPath).parent_path();
+    while (ancestor.has_relative_path()) {
+      const auto node = context->redirectionTable()->findNode(ancestor);
+      if (node.get()) {
+        return !node->isDirectory();
+      }
+      FunctionGroupLock lock(MutExHookGroup::FILE_ATTRIBUTES);
+      const DWORD attrib = GetFileAttributesW(ancestor.c_str());
+      if (attrib != INVALID_FILE_ATTRIBUTES) {
+        return (attrib & FILE_ATTRIBUTE_DIRECTORY) == 0;
+      }
+      ancestor = ancestor.parent_path();
+    }
+    return false;
+  }
+
+  // `underFileResult`, when given, makes a path that would be newly created under a
+  // file fail instead: it is set to true and nothing is created or rerouted
   static RerouteW createOrNew(const HookContext::ConstPtr& context,
                               const HookCallContext& callContext, LPCWSTR inPath,
                               bool createPath                          = true,
-                              LPSECURITY_ATTRIBUTES securityAttributes = nullptr)
+                              LPSECURITY_ATTRIBUTES securityAttributes = nullptr,
+                              bool* underFileResult                    = nullptr)
   {
     {
       auto res = create(context, callContext, inPath);
       if (res.wasRerouted() || !interestingPath(inPath) || !callContext.active() ||
           pathExists(inPath))
         return std::move(res);
+    }
+    if (underFileResult != nullptr && underFile(context, normalizePath(inPath))) {
+      *underFileResult = true;
+      return noReroute(inPath);
     }
     return createNew(context, callContext, inPath, createPath, securityAttributes);
   }

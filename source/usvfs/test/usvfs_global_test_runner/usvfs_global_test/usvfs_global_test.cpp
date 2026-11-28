@@ -453,6 +453,54 @@ TEST(ApiSurfaceTest, DirectoriesAndDelete)
   EXPECT_FALSE(RemoveDirectoryW((data / "mod.txt").c_str()));
 }
 
+TEST(ApiSurfaceTest, DirectoryInsideAFile)
+{
+  const auto data = parameters.data();
+
+  // under a file of a mod, a real file and a file in a folder of the mods: refused with
+  // the error Windows gives (ERROR_PATH_NOT_FOUND, measured on a real folder), and
+  // nothing is made in overwrite
+  for (const auto& inside :
+       {data / "mod.txt" / "x", data / "mod.txt" / "x" / "y", data / "real.txt" / "x",
+        data / "docs" / "doc.txt" / "x"}) {
+    SetLastError(0);
+    EXPECT_FALSE(CreateDirectoryW(inside.c_str(), nullptr)) << inside;
+    EXPECT_EQ(static_cast<DWORD>(ERROR_PATH_NOT_FOUND), GetLastError()) << inside;
+    EXPECT_FALSE(exists(inside)) << inside;
+  }
+  EXPECT_TRUE(is_regular_file(data / "mod.txt"));
+  EXPECT_TRUE(is_regular_file(data / "real.txt"));
+  EXPECT_TRUE(is_regular_file(data / "docs" / "doc.txt"));
+
+  // the file itself: already there
+  SetLastError(0);
+  EXPECT_FALSE(CreateDirectoryW((data / "mod.txt").c_str(), nullptr));
+  EXPECT_EQ(static_cast<DWORD>(ERROR_ALREADY_EXISTS), GetLastError());
+
+  // as before: a folder that only the mods have as parent, folders nested under ones
+  // that are not there, the create target itself
+  EXPECT_TRUE(CreateDirectoryW((data / "docs" / "sub").c_str(), nullptr));
+  EXPECT_TRUE(is_directory(data / "docs" / "sub"));
+  EXPECT_TRUE(CreateDirectoryW((data / "gone1" / "gone2" / "gone3").c_str(), nullptr));
+  EXPECT_TRUE(is_directory(data / "gone1" / "gone2" / "gone3"));
+  EXPECT_TRUE(CreateDirectoryW((data / "top").c_str(), nullptr));
+  EXPECT_TRUE(is_directory(data / "top"));
+
+  // a name that is a file in one mod and a folder in the other, both ways round: the
+  // creation follows what the virtual folder shows
+  for (const auto& layered : {data / "layered1", data / "layered2"}) {
+    const DWORD attr = GetFileAttributesW(layered.c_str());
+    ASSERT_NE(INVALID_FILE_ATTRIBUTES, attr) << layered;
+    const bool folder = (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    SetLastError(0);
+    const BOOL made = CreateDirectoryW((layered / "x").c_str(), nullptr);
+    EXPECT_EQ(folder, made != FALSE) << layered;
+    if (!folder) {
+      EXPECT_EQ(static_cast<DWORD>(ERROR_PATH_NOT_FOUND), GetLastError()) << layered;
+    }
+  }
+}
+
 TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
 {
   const auto data = parameters.data();

@@ -1192,7 +1192,17 @@ DLLEXPORT BOOL WINAPI usvfs::hook_CreateDirectoryW(
   BOOL res = FALSE;
   HOOK_START
 
-  RerouteW reroute = RerouteW::createOrNew(READ_CONTEXT(), callContext, lpPathName);
+  bool underFile   = false;
+  RerouteW reroute = RerouteW::createOrNew(READ_CONTEXT(), callContext, lpPathName,
+                                           true, nullptr, &underFile);
+
+  if (underFile) {
+    // a folder inside a file (data\mod.txt\x, mod.txt from a mod): Windows refuses
+    // it with this error, where the reroute made folders in the overwrite instead
+    callContext.updateLastError(ERROR_PATH_NOT_FOUND);
+    LOG_CALL().PARAM(lpPathName).PARAM(res).PARAM(callContext.lastError());
+    return FALSE;
+  }
 
   PRE_REALCALL
   res = ::CreateDirectoryW(reroute.fileName(), lpSecurityAttributes);

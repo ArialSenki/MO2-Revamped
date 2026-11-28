@@ -59,6 +59,14 @@ TEST_F(UsvfsGlobalTest, ApiSurfaceTest)
   // a CREATE_NEW on a file that only the mods have failed, instead of creating it in
   // the real folder
   EXPECT_FALSE(std::filesystem::exists(ActualFolder() / "data" / "mod.txt"));
+  // a folder inside a file failed, without making folders named like the files in
+  // overwrite; the folders that could be made are there
+  const auto overwrite = ActualFolder() / "overwrite";
+  EXPECT_FALSE(std::filesystem::exists(overwrite / "mod.txt"));
+  EXPECT_FALSE(std::filesystem::exists(overwrite / "real.txt"));
+  EXPECT_FALSE(std::filesystem::exists(overwrite / "docs" / "doc.txt"));
+  EXPECT_TRUE(std::filesystem::is_directory(overwrite / "docs" / "sub"));
+  EXPECT_TRUE(std::filesystem::is_directory(overwrite / "gone1" / "gone2" / "gone3"));
 }
 
 // a mod on another drive than the data folder and the overwrite: moving its files makes
