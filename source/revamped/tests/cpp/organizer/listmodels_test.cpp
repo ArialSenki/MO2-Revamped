@@ -19,8 +19,10 @@
 #include <filterwidget.h>
 
 #include <QApplication>
+#include <QAbstractProxyModel>
 #include <QDir>
 #include <QMainWindow>
+#include <QLineEdit>
 #include <QPersistentModelIndex>
 #include <QSignalSpy>
 #include <QTest>
@@ -630,9 +632,11 @@ void testConflictModels()
   CHECK(kept.isValid() && kept.row() == 1 && kept.data() == "m2");
   model.sort(5);
   CHECK(kept.isValid() && kept.row() == 1);
-  // sorting moves the items: the persistent indexes are dropped (see the report)
+  // sorting moves the items: the persistent indexes follow theirs
   model.sort(1, Qt::AscendingOrder);
-  CHECK(!kept.isValid());
+  CHECK(kept.isValid() && kept.row() == 1 && kept.column() == 1 && kept.data() == "m2");
+  model.sort(1, Qt::DescendingOrder);
+  CHECK(kept.isValid() && kept.data() == "m2");
 
   model.clear();
   CHECK(model.rowCount() == 0);
@@ -649,6 +653,51 @@ void testConflictModels()
   CHECK(advanced.headerData(0, Qt::Horizontal, Qt::DisplayRole) == "Overwrites");
   advanced.add(item("b", "f", "a"));
   advanced.finished();
+// the selected files stay selected, the same ones, through the filter's proxy as in
+// the dialog (Hide and Unhide act on the selection)
+void testConflictSelection()
+{
+  QTreeView tree;
+  tree.setSelectionMode(QAbstractItemView::ExtendedSelection);
+  OverwriteConflictListModel model(&tree);
+  for (int i = 0; i < 40; ++i) {
+    // two columns whose orders differ, with files sharing a mod
+    model.add(item(QString("m%1").arg((i * 7) % 5),
+                   QString("/f%1.dds").arg((i * 13) % 40), ""));
+  }
+  model.finished();
+  QLineEdit edit;
+  MOBase::FilterWidget filter;
+  filter.setEdit(&edit);
+  filter.setList(&tree);
+  filter.setUseSourceSort(true);
+  auto* proxy = dynamic_cast<QAbstractProxyModel*>(tree.model());
+  CHECK(proxy != nullptr);
+  const auto selected = [&] {
+    QStringList files;
+    for (const QModelIndex& row : tree.selectionModel()->selectedRows()) {
+      const auto* it =
+          model.getItem(static_cast<std::size_t>(proxy->mapToSource(row).row()));
+      files << it->relativeName() + " " + it->before();
+    }
+    files.sort();
+    return files;
+  };
+  for (int row : {0, 1, 2, 9, 17, 39}) {
+    tree.selectionModel()->select(proxy->index(row, 0),
+                                  QItemSelectionModel::Select |
+                                      QItemSelectionModel::Rows);
+  }
+  const QStringList before = selected();
+  CHECK(before.size() == 6);
+  for (const auto& [column, order] :
+       {std::pair{0, Qt::AscendingOrder}, std::pair{0, Qt::DescendingOrder},
+        std::pair{1, Qt::AscendingOrder}, std::pair{1, Qt::DescendingOrder}}) {
+    proxy->sort(column, order);
+    CHECK(selected() == before);
+  }
+}
+
   CHECK(advanced.data(advanced.index(0, 0), Qt::DisplayRole) == "b");
   CHECK(advanced.data(advanced.index(0, 2), Qt::DisplayRole) == "a");
 }
@@ -675,3 +724,4 @@ int main(int argc, char** argv)
   QDir(g_root).removeRecursively();
   return kit::finish("listmodels_test");
 }
+  testConflictSelection();

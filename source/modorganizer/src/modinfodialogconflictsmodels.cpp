@@ -143,17 +143,6 @@ const ConflictItem* ConflictListModel::itemFromIndex(const QModelIndex& index) c
   return &m_items[i];
 }
 
-QModelIndex ConflictListModel::indexFromItem(const ConflictItem* item, int col)
-{
-  for (std::size_t i = 0; i < m_items.size(); ++i) {
-    if (&m_items[i] == item) {
-      return createIndex(static_cast<int>(i), col);
-    }
-  }
-
-  return {};
-}
-
 QVariant ConflictListModel::data(const QModelIndex& index, int role) const
 {
   if (role == Qt::DisplayRole || role == Qt::FontRole) {
@@ -220,28 +209,26 @@ void ConflictListModel::sort(int colIndex, Qt::SortOrder order)
 
   emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
 
+  // MO2 Revamped: the selection (and every persistent index) follows its file:
+  // sorting moves the items, so they are followed by row, not by address
   const auto oldList = persistentIndexList();
-  std::vector<std::pair<const ConflictItem*, int>> oldItems;
+  const auto from    = doSort();
 
-  const auto itemCount = oldList.size();
-  oldItems.reserve(static_cast<std::size_t>(itemCount));
+  if (!from.empty()) {
+    std::vector<int> newRows(from.size());
+    for (std::size_t row = 0; row < from.size(); ++row) {
+      newRows[from[row]] = static_cast<int>(row);
+    }
 
-  for (int i = 0; i < itemCount; ++i) {
-    const QModelIndex& index = oldList[i];
-    oldItems.push_back({itemFromIndex(index), index.column()});
+    QModelIndexList newList;
+    newList.reserve(oldList.size());
+    for (const QModelIndex& index : oldList) {
+      newList.append(createIndex(newRows[static_cast<std::size_t>(index.row())],
+                                 index.column()));
+    }
+
+    changePersistentIndexList(oldList, newList);
   }
-
-  doSort();
-
-  QModelIndexList newList;
-  newList.reserve(itemCount);
-
-  for (int i = 0; i < itemCount; ++i) {
-    const auto& pair = oldItems[static_cast<std::size_t>(i)];
-    newList.append(indexFromItem(pair.first, pair.second));
-  }
-
-  changePersistentIndexList(oldList, newList);
 
   emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
 }
@@ -268,19 +255,19 @@ const ConflictItem* ConflictListModel::getItem(std::size_t row) const
   return &m_items[row];
 }
 
-void ConflictListModel::doSort()
+std::vector<std::size_t> ConflictListModel::doSort()
 {
   if (m_items.empty()) {
-    return;
+    return {};
   }
 
   if (m_sortColumn < 0) {
-    return;
+    return {};
   }
 
   const auto c = static_cast<std::size_t>(m_sortColumn);
   if (c >= m_columns.size()) {
-    return;
+    return {};
   }
 
   const auto& col = m_columns[c];
@@ -293,9 +280,11 @@ void ConflictListModel::doSort()
     keys.push_back(naturalSortKey((item.*col.getText)()));
   }
 
-  applyOrder(m_items, naturalSortOrder(keys, m_sortOrder, [](std::size_t, std::size_t) {
-               return 0;
-             }));
+  auto order = naturalSortOrder(keys, m_sortOrder, [](std::size_t, std::size_t) {
+    return 0;
+  });
+  applyOrder(m_items, order);
+  return order;
 }
 
 OverwriteConflictListModel::OverwriteConflictListModel(QTreeView* tree)
