@@ -1,93 +1,149 @@
 # Changelog
 
-## Unreleased (1.1.0-beta.19)
+## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
-### Tester mode
+### New
 
-- **Help > Help test MO2 Revamped…** is for people who want to help test
-  games and features nobody has tried by hand yet. A **test session** is off
-  by default and turned on in the window; while it is on, MO2 notes each
-  feature used and how it went: new instances and the game found, mod
-  installs (FOMOD, BAIN, BAIN wizard, simple, manual, the Elden Ring
-  organizer, the script extender, merges; the result and how long it took),
-  enabling and moving mods and plugins, the file and conflict refresh, LOOT,
-  archive invalidation, Root folders and their clean-up, programs and the game
-  started (script extender or not, exit code, run time, crashes, a crash dump
-  written, crashes the Elden Ring bridge handled), the saves list, downloads,
-  Mod Manager Download links, collections, Wabbajack lists, theme changes, the
-  warnings and errors shown, errors in the log and Python plugin errors. Off,
-  nothing is noted (one check per place).
-- The window shows a **checklist per game** (passed, failed, with problems,
-  not tried), what to **try next**, **every supported game** at a glance with
-  the ones that need testers marked (Witcher 3, Stardew Valley, Valheim,
-  Oblivion, Skyrim LE, Morrowind, Starfield, TTW, Enderal, the VR versions),
-  and the **problems** seen.
-- **Create test report…** saves a ZIP where you choose, after showing every
-  file: a short summary to paste into Nexus Mods or GitHub (also **Copy
-  text**), the checklist, the events, the bug report's summary and logs, the
-  system (Windows, or Wine and Proton on Linux), the game's version and store,
-  the instance's settings and the profile's mod and plugin lists. Nothing is
-  uploaded.
-- **Privacy**: the events stay in a `Tester` folder beside MO2's global
-  settings. The report replaces, as the bug report does, the user name, the PC
-  name, e-mail addresses and Nexus keys and tokens, and now also any account's
-  folder (other Windows accounts, Wine's `drive_c/users`, Linux's `/home` and
-  `/run/media`) and user name settings (Steam, Nexus). The bug report gets
-  these too.
+- **Tester mode** (Help > "Help test MO2 Revamped…"). Off until you turn it on.
+  While on, MO2 notes the features you use and how they go, shows a checklist
+  per game and can create a ZIP report ("Create test report…"). You see its
+  files before saving, user names and keys are replaced, and **nothing is
+  uploaded**.
+- **Downloads:** drag one or several into another group. The target group is
+  highlighted and Escape cancels.
+- **Plugin list:** "Send to > Priority…" now asks for the final priority, as
+  the mod list does.
+- **Manual steps of Wabbajack lists:** MO2 can copy the files that go into the
+  game folder when the install ends (it never replaces anything without
+  asking), opens the steps window if something is pending, warns before
+  starting the game while files are missing and keeps a notification until they
+  are in place. The window has a button that opens the game folder.
 
-### Faster virtual file system
+### Performance
 
-- **Games list mod folders much faster.** When a game or tool looks at what a
-  folder holds (Skyrim and its plugins do this for every folder they load from,
-  thousands of times at start), usvfs used to answer one mod file at a time,
-  opening, reading and closing that mod's folder again for each file, through
-  its own hooks and its lock. It now reads each mod folder once per listing,
-  many entries per read, and fills the program's buffer with as many as fit.
-  On a test list of 300 mods and 47,000 loose files a full scan of the virtual
-  Data folder went from 2.2 s to 0.28 s (64-bit) and from 2.4 s to 0.34 s
-  (32-bit). A Dragonborn's Fate (Skyrim SE, 110 mods, SKSE) reaches the main
-  menu in 14.9 s instead of 16.8 s (Engine Fixes, three runs each, shaders
-  cached), with the same 54 SKSE plugins loaded.
-- **Opening mod files and asking for their attributes costs less:** an open
-  no longer queries the file's attributes first when usvfs already knows it is
-  a mod file, path lookups convert a path once instead of once per folder in
-  it, an attribute query normalizes its path once, and closing a file no
-  longer waits for usvfs's lock nor asks Windows for the file type. Opening
-  and reading 47,000 mod files: 2.75 s to 1.99 s; attribute queries: 18 to
-  23% faster.
-- Fixed along the way: restarting a folder listing (as some programs do to
-  read a folder again) left out the files that are really in the game folder;
-  an entry too long for the program's buffer was dropped instead of being
-  returned on the next call; DOS wildcards (`<`, `>`, `"`) in a listing's
-  pattern now match mod files as they match the others; mod files linked as
-  "fail if exists" no longer replace an existing link, and every linked file
-  was wrongly marked as a folder inside usvfs.
+- Games and tools read mod folders much faster. In a Skyrim SE test (110 mods,
+  SKSE), the main menu appeared after 14.9 s instead of 16.8 s.
+- MO2 prepares the mods faster when starting a program. With a test list of
+  3,000 small mods, the last step of this work took it from 0.60 s to 0.23 s.
+  Lists with a few very large mods gain less.
+- Opening mod files and querying them costs less.
 
-### Fixes
+### Stability inside games
 
-- **Dragging downloads into another group with the mouse** works: drop one or
-  several on a group's header or on any of its rows and they move there, the
-  same as **Move to category** (or **Back to where it came from**, dropped on
-  the group they came from). A drag that stays inside the list no longer goes
-  through Windows' drag and drop, where the drop could be lost; it only does
-  once it leaves the list, towards the mod list. The whole group it would go
-  to is outlined in the accent colour, the cursor says when a drop isn't
-  possible, the list scrolls near its edges, and Escape cancels.
-- **MO2 no longer hangs when starting a program after a game closed.** A game
-  that ended while some of its threads were writing to usvfs's log could leave
-  that log's lock (shared by MO2 and every game started from it) taken for
-  good; MO2 then froze on its next start of a program, and its log stopped. A
-  game now stops writing there as soon as it starts to close, and lets the
-  lines already being written finish first.
-- **usvfs's lock inside games works again.** The lock that keeps a game's
-  threads from changing usvfs's own data at the same time let a second thread
-  in whenever two wanted it (it started with a spare place), and after about
-  0.8 s it let a waiting thread in even while the first was still inside. Under
-  file access from several threads that ran up to 7 threads inside at once, a
-  possible cause of crashes in games started from MO2. Now one thread at a
-  time goes in; a thread that ended without letting go is still taken over
-  after 0.2 s, and only a lock held for 30 s is forced, with an error in the
-  log. File access is as fast as before.
+- MO2 no longer freezes when starting a program after a game has closed.
+- Fixed an internal lock that let several threads in at once, a possible cause
+  of crashes in games started from MO2.
+- A program that reads a folder again now also sees the real game files; very
+  long names and some search wildcards are handled correctly.
+- Creating a "new" file that a mod already has no longer leaves an empty file
+  in the game folder.
+- Moving files between drives from a program started by MO2 no longer fails.
+- Fixed possible crashes while writing to the log.
+- A program asking to create a folder inside a file now gets the error Windows
+  would give, instead of creating odd folders in Overwrite.
+- Folder listings made through asynchronous handles (uncommon; `FindFirstFile`,
+  .NET and Python don't use them) now show only the real files. Beta 18 did not
+  handle those requests safely.
+
+### Mods, plugins and profiles
+
+- Leaving the **Version** cell unchanged no longer damages date-style versions.
+- **Overwrite:** deleting or emptying folders with subfolders works; moving
+  content to an existing mod no longer offers a backup that did nothing.
+- "Restore hidden files" updates the icon and conflicts right away.
+- The question to configure a mod's INI tweaks appears again on install (not
+  during queues or collections).
+- Cleared plugin settings and a mod's repository are saved; a Nexus category
+  added by a plugin is the right one; old mods marked as endorsed are read
+  correctly.
+- While a game INI doesn't exist in Documents yet, other missing INIs no longer
+  end up in the profile folder.
+- Plugin order: a repeated plugin leaves no gap; a damaged line in the locked
+  order no longer pins a plugin first; masters are sorted right away.
+- Data tab: fixed a crash in the context menu with files from several mods, and
+  the size shown for a loose file that overrides an archived one.
+- Installers: fixed several problems when rearranging a mod's folders before
+  installing it.
+- Extracting a truncated or damaged BSA or BA2 now reports an error instead of
+  writing bad data.
+- Versions such as "dev.3" and "dev.10" are ordered correctly.
+- A mod enabled while MO2 couldn't re-read the files now gets its plugins
+  enabled at the next read that works; ones you switch off by hand meanwhile
+  stay off.
+- With the list in descending priority order, a separator can now be dropped at
+  the end, and a drop among the backups no longer goes to the highest priority.
+- The inverted "has a Nexus ID" filter no longer shows backups, unmanaged mods
+  or Overwrite.
+- Sorting a mod's conflict list keeps the selection.
+- In new instances the "Tattoos" category no longer shares its number with
+  "Voice".
+- When a mod can't be removed, the list stays as it was (same selection and
+  position).
+- "Restore hidden files" is offered for disabled mods too.
+- Installing over a mod is cancelled, before anything changes, when its backup
+  can't be copied in full.
+- Saving the mod order, plugin list or categories no longer loses the old file
+  when the save fails; MO2 says which file and why.
+- A file dragged from outside onto a mod is no longer mistaken for one of
+  Overwrite's.
+- A file named only like an extension (such as ".zip") no longer gives a
+  technical error when opened.
+
+### Downloads, Nexus, Wabbajack and Nolvus
+
+- A small download from a link without a file name can no longer fail with
+  nothing saved.
+- In offline mode, a Nexus download link says so instead of waiting.
+- When Nexus redirects a request elsewhere, the error now says what happened.
+- A Nexus file's upload date no longer shows as January 1970.
+- When Nexus asks to wait after too many requests, MO2 waits until the time
+  given.
+- When searching Downloads, each group shows the size of what is left in view.
+- Nexus descriptions display correctly with capital-letter tags and numbered
+  lists.
+- **Wabbajack:** an unreadable BSA, or one missing a file, no longer closes
+  MO2; fixed converting some textures; a wrong file taken out of a BSA is no
+  longer left installed.
+- **Nolvus:** undoing a finished transfer works again, and a failed or
+  cancelled one no longer leaves empty folders.
+
+### Programs, plugins and windows
+
+- Cancelling a question before a start (script extender, game version, Steam,
+  Nolvus, blacklist) no longer shows an error.
+- The main window opens on the monitor MO2 was last closed on, keeping its size
+  and maximized state.
+- A second program can no longer be started while the mods are still being
+  prepared for the first.
+- Answering "No" to restarting as administrator no longer shows a second error.
+- A failure to save the settings stops being reported once saving works again.
+- Two programs that no longer exist are no longer taken for the same one.
+- Fixed: a crash with a shortcut to a deleted program; a hang when a plugin
+  waited for a program that didn't start; a crash when unloading or reloading a
+  plugin.
+- Start errors say when the working folder is missing.
+- `--logs` now works without another command.
+- LOOT no longer loses its last messages or shows empty warnings.
+- Files blocked by Windows are also detected in MO2's subfolders.
+- When extracting with WinRAR, nothing is taken through links pointing outside
+  the folder.
+- **Themes:** changing theme no longer flashes; the editor no longer hangs with
+  names like the built-in ones.
+- "Allow the write once" in the text viewer makes the file read-only again.
+- When creating an instance, the default profile is preselected.
+- Fixed Spanish texts and the description under a switch in Settings > Plugins.
+
+### Games and tools
+
+- **Elden Ring:** installing no longer fails when two INI files share a name;
+  an archive with repeated folder names no longer loses its files.
+- **BAIN wizard and configuration tool:** INI tweaks are written and merged
+  correctly; UTF-8 INI files keep accents and special characters.
+- **DDS preview:** fixed several formats that looked wrong or didn't open.
+- Fixes for EA Desktop games (paths with accents), Blade & Sorcery, The
+  Witcher, Darkest Dungeon, STALKER Anomaly, Subnautica, Kerbal Space Program,
+  Master Duel, Microsoft Flight Simulator, Dark Messiah, Black & White 2, GTA
+  Definitive Edition and Kingdom Come.
 
 ## 1.1.0-beta.18 (pre-release) — November 24, 2026
 
