@@ -1475,6 +1475,9 @@ void testForcedOff()
   r.list->setData(ix(r, "Fixed.esp"), Qt::Unchecked, Qt::CheckStateRole);
   CHECK(r.list->isEnabled("Fixed.esp"));
   CHECK(r.list->setData(ix(r, "Other.esp"), Qt::Checked, Qt::CheckStateRole));
+  CHECK(!r.list->isEnabled("Other.esp"));
+  r.list->setData(ix(r, "Light.esl"), Qt::Checked, Qt::CheckStateRole);
+  CHECK(!r.list->isEnabled("Light.esl"));
 
   // a game with ESLs and plugin lists, but a list of them at all
   Rig q("pluginlist-nolight");

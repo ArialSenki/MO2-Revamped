@@ -1952,15 +1952,17 @@ bool PluginList::setData(const QModelIndex& modIndex, const QVariant& value, int
   bool result = false;
 
   if (role == Qt::CheckStateRole) {
-    m_ESPs[modIndex.row()].enabled = value.toInt() == Qt::Checked ||
+    // MO2 Revamped: a plugin the game can't load stays off here too
+    m_ESPs[modIndex.row()].enabled = (value.toInt() == Qt::Checked &&
+                                      !m_ESPs[modIndex.row()].forceDisabled) ||
                                      m_ESPs[modIndex.row()].forceLoaded ||
                                      m_ESPs[modIndex.row()].forceEnabled;
     m_LastCheck.restart();
     emit dataChanged(modIndex, modIndex);
-
-    refreshLoadOrder();
     emit userToggledPlugins({m_ESPs[modIndex.row()].name},
                             m_ESPs[modIndex.row()].enabled);
+
+    refreshLoadOrder();
     emit writePluginsList();
 
     result = true;
