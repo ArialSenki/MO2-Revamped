@@ -747,6 +747,15 @@ TEST(ApiSurfaceTest, NativeCalls)
   device.str.Length = device.str.MaximumLength = static_cast<USHORT>(2 * device.text.size());
   if (openFile(&fh, GENERIC_READ, &device.attr, &io2, FILE_SHARE_READ, 0) == 0)
     CloseHandle(fh);
+
+  // a query by name relative to that rerouted folder with no name at all (the folder
+  // itself), and one with no attributes: logging the first read the missing name
+  if (queryByName) {
+    OBJATTR noName{sizeof(OBJATTR), dh, nullptr, 0x40, nullptr, nullptr};
+    IOSB io3{};
+    queryByName(&noName, &io3, buf, sizeof(buf), 4 /*FileBasicInformation*/);
+    EXPECT_NE(0, queryByName(nullptr, &io3, buf, sizeof(buf), 4));
+  }
   CloseHandle(dh);
 }
 

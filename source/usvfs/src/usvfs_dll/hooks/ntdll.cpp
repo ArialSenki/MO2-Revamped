@@ -140,6 +140,10 @@ UnicodeString lookupHandlePath(HANDLE handle)
 
 UnicodeString CreateUnicodeString(const OBJECT_ATTRIBUTES* objectAttributes)
 {
+  if (objectAttributes == nullptr) {
+    // no attributes at all: nothing to reroute, the system call reports the error
+    return UnicodeString();
+  }
   UnicodeString result = ntdllHandleTracker.lookup(objectAttributes->RootDirectory);
   if (objectAttributes->ObjectName != nullptr) {
     result.appendPath(objectAttributes->ObjectName);
@@ -155,7 +159,9 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
   result.path       = inPath;
   result.redirected = false;
 
-  if (callContext.active()) {
+  // no longer than the \??\ prefix (an empty name, for one): skipping the prefix below
+  // would read past the end of the string, or look up an empty path
+  if (callContext.active() && result.path.size() > 4) {
     // see if the file exists in the redirection tree
     std::string lookupPath = ush::string_cast<std::string>(
         static_cast<LPCWSTR>(result.path) + 4, ush::CodePage::UTF8);
@@ -526,8 +532,8 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationByName(
     // cov-exclude-end
   }
 
-  RedirectionInfo redir =
-      applyReroute(READ_CONTEXT(), callContext, CreateUnicodeString(ObjectAttributes));
+  const UnicodeString inPath = CreateUnicodeString(ObjectAttributes);
+  RedirectionInfo redir      = applyReroute(READ_CONTEXT(), callContext, inPath);
 
   if (redir.redirected) {
     auto newObjectAttributes = makeObjectAttributes(redir, ObjectAttributes);
@@ -537,9 +543,11 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationByName(
                                      FileInformation, Length, FileInformationClass);
     POST_REALCALL
 
+    // the full path, not ObjectName: a query relative to a handle may come without a
+    // name, and reading it crashed the program
     LOG_CALL()
         .PARAMWRAP(res)
-        .addParam("input_path", *ObjectAttributes->ObjectName)
+        .addParam("input_path", inPath)
         .addParam("reroute_path", redir.path);
   } else {
     PRE_REALCALL
