@@ -23,7 +23,16 @@
 #include <QSet>
 #include <QSettings>
 #include <QVBoxLayout>
+#include <QCheckBox>
+#include <QHash>
+#include <QMutex>
 
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
+#include <Windows.h>
+#include <TlHelp32.h>
 
 using namespace MOBase;
 
@@ -43,6 +52,13 @@ constexpr auto GameVersionKey = "Wabbajack/game_version";
 constexpr auto ReadmeKey      = "Wabbajack/readme";
 constexpr auto ManualKey      = "Wabbajack/manual_folders";
 constexpr auto NoticeKey      = "Wabbajack/notice_pending";
+// the install question's copy, done on the first opening
+constexpr auto CopyKey        = "Wabbajack/copy_game_files";
+// the question before a program of the game's folder starts, and the
+// notification, while files of the manual steps aren't there (both on unless
+// turned off; the manual steps turn them back on)
+constexpr auto WarnKey        = "Wabbajack/warn_missing_game_files";
+constexpr auto RemindKey      = "Wabbajack/remind_missing_game_files";
 
 // the list's readme is opened by the shell: only a web address, never file:,
 // a network share or another protocol handler a list could point it at
@@ -175,87 +191,27 @@ void writeInstanceInfo(const QString& iniPath, const InstanceInfo& info)
   ini.setValue(ReadmeKey, info.readme);
   ini.setValue(ManualKey, info.manualFolders);
   ini.setValue(NoticeKey, true);
+  ini.setValue(CopyKey, info.copyGameFiles);
   ini.sync();
 }
 
-void showListNotice(QWidget* parent, IWabbajackInstanceHost& host)
-{
-  const QString file = host.settingsFile();
-  QSettings ini(file, QSettings::IniFormat);
-  if (!ini.value(NoticeKey, false).toBool()) {
-    return;
-  }
-  // shown once, whatever is answered
-  ini.setValue(NoticeKey, false);
-  ini.sync();
-
-  const InstanceInfo info = readInfo(ini);
-  const IPluginGame* game = host.managedGame();
-  const QString have      = game != nullptr ? game->gameVersion() : QString();
-  const QString base      = host.baseFolder();
-
-  QStringList items;
-  if (!info.manualFolders.isEmpty()) {
-    QStringList folders;
-    for (const QString& folder : info.manualFolders) {
-      folders << QStringLiteral("<b>%1</b>").arg(
-          QDir::toNativeSeparators(QDir(base).filePath(folder)).toHtmlEscaped());
-    }
-    items << Text::tr("The list leaves files for you to install by hand, as its guide "
-                         "says (usually into the game's folder): %1. The game may not start, "
-                         "or the list may not work, until they are in place.")
-                 .arg(folders.join(QStringLiteral(", ")));
-  }
-  if (!info.gameVersion.isEmpty() && !have.isEmpty()) {
-    if (sameGameVersion(info.gameVersion, game)) {
-      items << Text::tr("The list was made for version %1 of the game, the version you "
-                           "have.")
-                   .arg(info.gameVersion.toHtmlEscaped());
-    } else {
-      items << Text::tr("The list was made for version <b>%1</b> of the game, and you have "
-                           "<b>%2</b>. Its script extender and some mods may refuse to start "
-                           "until the game is that version; the list's guide says how to get "
-                           "it.")
-                   .arg(info.gameVersion.toHtmlEscaped(), have.toHtmlEscaped());
-    }
-  }
-  if (items.isEmpty()) {
-    return;
-  }
-  if (!info.readme.isEmpty()) {
-    items << Text::tr("The guide: <a href=\"%1\">%2</a>.")
-                 .arg(info.readme.toHtmlEscaped(), info.readme.toHtmlEscaped());
-  }
-
-  const QString name = info.list.isEmpty() ? Text::tr("The list") : info.list;
-  FluentContentDialog dialog(parent, QStringLiteral("WabbajackListNoticeDialog"),
-                             Text::tr("Before you start %1").arg(name),
-                             Text::tr("What the list's guide still asks of you:"));
-  for (const QString& item : items) {
-    dialog.body()->addWidget(richLabel(host, item, &dialog));
-  }
-  QPushButton* steps = nullptr;
-  if (!info.manualFolders.isEmpty()) {
-    steps = dialog.addButton(Text::tr("Manual steps…"), true);
-    QObject::connect(steps, &QPushButton::clicked, &dialog, &QDialog::accept);
-  }
-  auto* ok = dialog.addButton(Text::tr("OK"), steps == nullptr);
-  QObject::connect(ok, &QPushButton::clicked, &dialog, &QDialog::reject);
-  fit(dialog, 560);
-  if (dialog.exec() == QDialog::Accepted && steps != nullptr) {
-    showManualSteps(parent, host);
-  }
-}
-
-bool confirmGameVersion(QWidget* parent, IWabbajackInstanceHost& host, const QFileInfo& binary)
+// the game folder's programs, and those of a mod's Root folder (a list's script
+// that starts its loader)
+static bool gameProgram(const IWabbajackInstanceHost& host, const QFileInfo& binary)
 {
   const IPluginGame* game = host.managedGame();
-  // the game folder's programs, and those of a mod's Root folder (a list's
-  // script that starts its loader)
   const bool fromRoot =
       inside(binary, QDir(host.modsFolder())) &&
       QDir::cleanPath(binary.absolutePath()).contains(u"/Root", Qt::CaseInsensitive);
-  if (game == nullptr || (!inside(binary, game->gameDirectory()) && !fromRoot)) {
+  return game != nullptr && (inside(binary, game->gameDirectory()) || fromRoot);
+}
+
+// before a program of the game's folder starts: the version the list was made for
+static bool confirmListVersion(QWidget* parent, IWabbajackInstanceHost& host,
+                               const QFileInfo& binary)
+{
+  const IPluginGame* game = host.managedGame();
+  if (!gameProgram(host, binary)) {
     return true;
   }
   const QString file = host.settingsFile();
@@ -399,6 +355,12 @@ QList<ManualFolder> scanFolders(const QString& base)
     while (it.hasNext()) {
       const QString relative = dir.relativeFilePath(it.next());
       const QString lower    = relative.toLower();
+      // a link in the list's folder isn't one of its files; a path out of it
+      // can't go into the game's folder
+      if (it.fileInfo().isSymLink() || it.fileInfo().isJunction() ||
+          relative.split(u'/').contains(QStringLiteral("..")) || QDir::isAbsolutePath(relative)) {
+        continue;
+      }
       const bool top         = !relative.contains(u'/');
       // in the game's files, every program but the helpers (FNVpatch.exe,
       // Patcher.exe); in a folder of its own only a patcher or decompressor
@@ -444,6 +406,12 @@ QString copyIntoGame(const ManualFolder& folder, const QDir& gameDir, const QStr
                      int* copied, QString* backupFolder)
 {
   *copied = 0;
+  // the game (or another program of its folder) running: its files can't
+  // change under it
+  if (const QString running = programRunningIn(gameDir.absolutePath()); !running.isEmpty()) {
+    log::warn("wabbajack: {} is running from the game folder, nothing is copied", running);
+    return Text::tr("%1 is running from the game folder: close it and try again.").arg(running);
+  }
   {
     QTemporaryFile probe(gameDir.absoluteFilePath(QStringLiteral("mo2-write-test")));
     if (!probe.open()) {
@@ -468,7 +436,15 @@ QString copyIntoGame(const ManualFolder& folder, const QDir& gameDir, const QStr
   for (const QString& relative : folder.files) {
     Item item;
     item.from   = QDir(folder.path).filePath(relative);
-    item.to     = gameDir.absoluteFilePath(relative);
+    item.to     = QDir::cleanPath(gameDir.absoluteFilePath(relative));
+    // only into the game's folder (checked before anything changes)
+    if (QDir::isAbsolutePath(relative) ||
+        QDir::fromNativeSeparators(relative).split(u'/').contains(QStringLiteral("..")) ||
+        !inside(QFileInfo(item.to), gameDir)) {
+      log::error("wabbajack: {} would go outside the game folder", relative);
+      return Text::tr("%1 would go outside the game folder, so nothing was copied.")
+          .arg(QDir::toNativeSeparators(relative));
+    }
     item.exists = QFileInfo::exists(item.to);
     if (item.exists) {
       if (digest(item.from) == digest(item.to)) {
@@ -573,7 +549,173 @@ QString shortList(const QStringList& files, int shown)
   return text;
 }
 
+// the readmes and other documents of the list's files: never a reason to warn,
+// nor to hold back a copy (a .txt deeper in the files can be a mod's own)
+bool isDocument(const QString& relative)
+{
+  const QString lower = relative.toLower();
+  const QString name  = QFileInfo(lower).fileName();
+  for (const char* ext : {".md", ".htm", ".html", ".pdf", ".rtf", ".url", ".log"}) {
+    if (lower.endsWith(QLatin1String(ext))) {
+      return true;
+    }
+  }
+  if (!lower.endsWith(u".txt")) {
+    return false;
+  }
+  if (!lower.contains(u'/')) {
+    return true;
+  }
+  for (const char* word : {"readme", "read me", "license", "licence", "changelog", "credits"}) {
+    if (name.contains(QLatin1String(word))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// what the game runs: one that isn't the list's is worth a question (a config
+// file the user changed isn't)
+bool isProgram(const QString& relative)
+{
+  const QString lower = relative.toLower();
+  return lower.endsWith(u".exe") || lower.endsWith(u".dll") || lower.endsWith(u".asi");
+}
+
+// a file's hash, kept while its size and time don't change: the question
+// before each start doesn't read the DLLs again
+QByteArray cachedDigest(const QString& path, const QFileInfo& info)
+{
+  struct Entry
+  {
+    qint64 size;
+    QDateTime time;
+    QByteArray hash;
+  };
+  static QMutex mutex;
+  static QHash<QString, Entry> cache;
+  const QString key      = QDir::cleanPath(path).toLower();
+  const qint64 size      = info.size();
+  const QDateTime time   = info.lastModified();
+  {
+    const QMutexLocker lock(&mutex);
+    const auto it = cache.constFind(key);
+    if (it != cache.constEnd() && it->size == size && it->time == time) {
+      return it->hash;
+    }
+  }
+  const QByteArray hash = digest(path);
+  const QMutexLocker lock(&mutex);
+  cache.insert(key, {size, time, hash});
+  return hash;
+}
+
+// the same content; a file that can't be read is taken as the same (no
+// question about what can't be compared)
+bool sameFile(const QString& a, const QString& b)
+{
+  const QFileInfo x(a);
+  const QFileInfo y(b);
+  if (x.size() != y.size()) {
+    return false;
+  }
+  const QByteArray hx = cachedDigest(a, x);
+  const QByteArray hy = cachedDigest(b, y);
+  return hx.isEmpty() || hy.isEmpty() || hx == hy;
+}
+
+// what of a folder for the game's folder isn't there
+GameFilesState stateOf(const ManualFolder& folder, const QDir& gameDir)
+{
+  GameFilesState state;
+  if (!folder.forGame) {
+    return state;
+  }
+  for (const QString& relative : folder.files) {
+    if (isDocument(relative)) {
+      continue;
+    }
+    ++state.listed;
+    const QFileInfo target(gameDir.absoluteFilePath(relative));
+    if (!target.exists()) {
+      state.missing.append(relative);
+    } else if (isProgram(relative) && target.isFile() &&
+               !sameFile(QDir(folder.path).filePath(relative), target.absoluteFilePath())) {
+      state.different.append(relative);
+    }
+  }
+  return state;
+}
+
+QString nameOf(const InstanceInfo& info)
+{
+  return info.list.isEmpty() ? Text::tr("The list") : info.list;
+}
+
+QString guideItem(const InstanceInfo& info)
+{
+  return Text::tr("The guide: <a href=\"%1\">%2</a>.")
+      .arg(info.readme.toHtmlEscaped(), info.readme.toHtmlEscaped());
+}
+
+// what isn't in the game's folder, for people
+QStringList stateItems(const GameFilesState& state)
+{
+  QStringList items;
+  if (!state.missing.isEmpty()) {
+    items << Text::tr("%n files the list leaves for the game's folder aren't there: %1.",
+                      nullptr, int(state.missing.size()))
+                 .arg(shortList(state.missing, 5));
+  }
+  if (!state.different.isEmpty()) {
+    items << Text::tr("%n programs or DLLs in the game's folder aren't the list's: %1.",
+                      nullptr, int(state.different.size()))
+                 .arg(shortList(state.different, 4));
+  }
+  return items;
+}
+
+void showSteps(QWidget* parent, IWabbajackInstanceHost& host, const QStringList& intro);
+
 }  // namespace
+
+QString programRunningIn(const QString& folder)
+{
+  const QDir dir(folder);
+  if (folder.isEmpty() || !dir.exists()) {
+    return {};
+  }
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) {
+    return {};
+  }
+  QString found;
+  PROCESSENTRY32W entry{};
+  entry.dwSize      = sizeof(entry);
+  const DWORD self  = GetCurrentProcessId();
+  for (BOOL more = Process32FirstW(snapshot, &entry); more && found.isEmpty();
+       more      = Process32NextW(snapshot, &entry)) {
+    if (entry.th32ProcessID == self || entry.th32ProcessID == 0) {
+      continue;
+    }
+    HANDLE process =
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+    if (process == nullptr) {
+      continue;
+    }
+    wchar_t path[MAX_PATH * 4];
+    DWORD size = DWORD(std::size(path));
+    if (QueryFullProcessImageNameW(process, 0, path, &size)) {
+      const QFileInfo exe(QDir::fromNativeSeparators(QString::fromWCharArray(path, int(size))));
+      if (inside(exe, dir)) {
+        found = exe.fileName();
+      }
+    }
+    CloseHandle(process);
+  }
+  CloseHandle(snapshot);
+  return found;
+}
 
 bool hasManualSteps(IWabbajackInstanceHost& host)
 {
@@ -583,6 +725,16 @@ bool hasManualSteps(IWabbajackInstanceHost& host)
 
 void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host)
 {
+  showSteps(parent, host, {});
+}
+
+namespace
+{
+
+// the manual steps; intro: what the first opening has to tell first (what was
+// copied, the game's version)
+void showSteps(QWidget* parent, IWabbajackInstanceHost& host, const QStringList& intro)
+{
   const QString base      = host.baseFolder();
   const IPluginGame* game = host.managedGame();
   if (game == nullptr) {
@@ -590,9 +742,10 @@ void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host)
   }
   const QDir gameDir                = game->gameDirectory();
   const QList<ManualFolder> folders = scanFolders(base);
-  const QSettings ini(host.settingsFile(), QSettings::IniFormat);
+  const QString iniPath             = host.settingsFile();
+  const QSettings ini(iniPath, QSettings::IniFormat);
   const InstanceInfo info = readInfo(ini);
-  const QString name      = info.list.isEmpty() ? Text::tr("The list") : info.list;
+  const QString name      = nameOf(info);
 
   FluentContentDialog dialog(
       parent, QStringLiteral("WabbajackManualStepsDialog"),
@@ -602,6 +755,10 @@ void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host)
                "folder (%2) and start the programs the guide has you run.")
           .arg(QDir::toNativeSeparators(base),
                QDir::toNativeSeparators(gameDir.absolutePath())));
+
+  for (const QString& item : intro) {
+    dialog.body()->addWidget(richLabel(host, item, &dialog));
+  }
 
   if (folders.isEmpty()) {
     dialog.body()->addWidget(richLabel(host, Text::tr("Nothing is left to do by hand."), &dialog));
@@ -617,6 +774,12 @@ void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host)
         text += QStringLiteral(" ") +
                 Text::tr("The guide has you run %1 in the game's folder once they are there.")
                     .arg(shortList(folder.programs, 4));
+      }
+      const GameFilesState state = stateOf(folder, gameDir);
+      if (state.pending()) {
+        text += QStringLiteral("<br>") + stateItems(state).join(QStringLiteral(" "));
+      } else if (state.listed > 0) {
+        text += QStringLiteral("<br>") + Text::tr("They are all in the game's folder.");
       }
     } else {
       text += Text::tr("Tools or choices the guide talks about (%n files). MO2 Revamped "
@@ -705,15 +868,386 @@ void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host)
   }
 
   if (!info.readme.isEmpty()) {
-    dialog.body()->addWidget(richLabel(host, 
-        Text::tr("The guide: <a href=\"%1\">%2</a>.")
-            .arg(info.readme.toHtmlEscaped(), info.readme.toHtmlEscaped()),
-        &dialog));
+    dialog.body()->addWidget(richLabel(host, guideItem(info), &dialog));
   }
+
+  // the question before the game starts and the notification, each turned
+  // back on here when it was turned off
+  const bool forGame = std::any_of(folders.begin(), folders.end(), [](const ManualFolder& f) {
+    return f.forGame && !f.files.isEmpty();
+  });
+  if (forGame) {
+    auto* warn = new QCheckBox(
+        Text::tr("Warn me before starting the game while these files are missing"), &dialog);
+    warn->setChecked(ini.value(WarnKey, true).toBool());
+    auto* remind = new QCheckBox(
+        Text::tr("Show a notification in the main window while they are missing"), &dialog);
+    remind->setChecked(ini.value(RemindKey, true).toBool());
+    for (const auto& [box, key] : {std::pair{warn, WarnKey}, std::pair{remind, RemindKey}}) {
+      dialog.body()->addWidget(box);
+      const char* k = key;
+      QObject::connect(box, &QCheckBox::toggled, &dialog, [iniPath, k](bool on) {
+        QSettings settings(iniPath, QSettings::IniFormat);
+        settings.setValue(k, on);
+        settings.sync();
+        log::info("wabbajack: {} {}", k, on ? "on" : "off");
+      });
+    }
+  }
+  dialog.body()->addWidget(richLabel(
+      host,
+      Text::tr("This window opens again from Tools > Wabbajack lists > Manual steps of this list."),
+      &dialog));
+
   auto* close = dialog.addButton(Text::tr("Close"), true);
   QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
   fit(dialog, 640);
   dialog.exec();
+}
+
+// the files of the manual steps that aren't in the game's folder, into it
+// (what they replace backed up); an error for people, empty when it worked
+QString copyPending(IWabbajackInstanceHost& host, const GameFilesState& state, int* copied)
+{
+  *copied                 = 0;
+  const IPluginGame* game = host.managedGame();
+  if (game == nullptr) {
+    return {};
+  }
+  const QDir gameDir = game->gameDirectory();
+  const QString base = host.baseFolder();
+  QSet<QString> wanted;
+  for (const QString& f : state.missing + state.different) {
+    wanted.insert(f.toLower());
+  }
+  for (ManualFolder folder : scanFolders(base)) {
+    if (!folder.forGame) {
+      continue;
+    }
+    folder.files.removeIf([&](const QString& f) {
+      return !wanted.contains(f.toLower());
+    });
+    if (folder.files.isEmpty()) {
+      continue;
+    }
+    int n = 0;
+    QString backups;
+    const QString error = copyIntoGame(folder, gameDir, base, &n, &backups);
+    *copied += n;
+    if (!error.isEmpty()) {
+      return error;
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+GameFilesState gameFilesState(IWabbajackInstanceHost& host)
+{
+  GameFilesState state;
+  const IPluginGame* game = host.managedGame();
+  const QString base      = host.baseFolder();
+  if (game == nullptr || !isFinishedInstall(base) || !game->gameDirectory().exists()) {
+    return state;
+  }
+  const QDir gameDir = game->gameDirectory();
+  for (const ManualFolder& folder : scanFolders(base)) {
+    const GameFilesState one = stateOf(folder, gameDir);
+    state.listed += one.listed;
+    state.missing += one.missing;
+    state.different += one.different;
+  }
+  return state;
+}
+
+AutoCopyResult copyGameFilesIfSafe(IWabbajackInstanceHost& host)
+{
+  AutoCopyResult result;
+  const IPluginGame* game = host.managedGame();
+  const QString base      = host.baseFolder();
+  if (game == nullptr || !isFinishedInstall(base)) {
+    return result;
+  }
+  const QDir gameDir = game->gameDirectory();
+  QList<ManualFolder> toCopy;
+  for (ManualFolder folder : scanFolders(base)) {
+    if (!folder.forGame) {
+      continue;
+    }
+    QStringList files;
+    for (const QString& relative : folder.files) {
+      const QString target = gameDir.absoluteFilePath(relative);
+      if (!QFileInfo::exists(target)) {
+        files.append(relative);
+      } else if (!isDocument(relative) &&
+                 !sameFile(QDir(folder.path).filePath(relative), target)) {
+        // something of the game's folder would be replaced: the user decides
+        result.replaced.append(relative);
+      }
+    }
+    folder.files = files;
+    if (!files.isEmpty()) {
+      toCopy.append(folder);
+    }
+  }
+  if (!result.replaced.isEmpty()) {
+    log::info("wabbajack: the list's files for the game folder aren't copied, {} would "
+              "replace other files there",
+              result.replaced.size());
+    return result;
+  }
+  for (const ManualFolder& folder : toCopy) {
+    int copied = 0;
+    QString backups;
+    result.error = copyIntoGame(folder, gameDir, base, &copied, &backups);
+    if (!result.error.isEmpty()) {
+      return result;
+    }
+    result.copied += folder.files;
+  }
+  if (!result.copied.isEmpty()) {
+    log::info("wabbajack: {} files of the manual steps copied into the game folder",
+              result.copied.size());
+  }
+  return result;
+}
+
+bool confirmManualFiles(QWidget* parent, IWabbajackInstanceHost& host, const QFileInfo& binary)
+{
+  if (!gameProgram(host, binary)) {
+    return true;
+  }
+  const QString file = host.settingsFile();
+  {
+    const QSettings ini(file, QSettings::IniFormat);
+    if (!ini.value(WarnKey, true).toBool()) {
+      return true;
+    }
+  }
+  const GameFilesState state = gameFilesState(host);
+  if (!state.pending()) {
+    return true;
+  }
+  const InstanceInfo info = readInfo(QSettings(file, QSettings::IniFormat));
+  const QString name      = nameOf(info);
+  log::warn("wabbajack: before {} starts, {} files of {}'s manual steps aren't in the game "
+            "folder and {} differ",
+            binary.fileName(), state.missing.size(), name, state.different.size());
+
+  FluentContentDialog dialog(
+      parent, QStringLiteral("WabbajackMissingFilesDialog"),
+      Text::tr("Files of %1's manual steps aren't in the game folder").arg(name),
+      Text::tr("Without them the game may start without the list's script extender, its "
+               "scripts or its fixes. Copy now puts them in place (the files they replace are "
+               "backed up); none of the list's programs is run."));
+  for (const QString& item : stateItems(state)) {
+    dialog.body()->addWidget(richLabel(host, item, &dialog));
+  }
+  auto* stop = new QCheckBox(Text::tr("Don't ask again for this instance"), &dialog);
+  dialog.body()->addWidget(stop);
+  dialog.body()->addWidget(richLabel(
+      host,
+      Text::tr("Tools > Wabbajack lists > Manual steps of this list turns the question back on."),
+      &dialog));
+  enum Answer
+  {
+    CancelAnswer = 0,
+    CopyAnswer   = 1,
+    StartAnswer  = 2
+  };
+  auto* copy   = dialog.addButton(Text::tr("Copy now"), true);
+  auto* start  = dialog.addButton(Text::tr("Start anyway"));
+  auto* cancel = dialog.addButton(Text::tr("Cancel"));
+  QObject::connect(copy, &QPushButton::clicked, &dialog, [&dialog] {
+    dialog.done(CopyAnswer);
+  });
+  QObject::connect(start, &QPushButton::clicked, &dialog, [&dialog] {
+    dialog.done(StartAnswer);
+  });
+  QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+  dialog.askFirst(cancel);
+  fit(dialog, 560);
+  const int answer = dialog.exec();
+  if (answer == CancelAnswer) {
+    log::info("wabbajack: start cancelled, files of the manual steps are missing");
+    return false;
+  }
+  // a box ticked and then Cancel changes nothing
+  if (stop->isChecked()) {
+    QSettings ini(file, QSettings::IniFormat);
+    ini.setValue(WarnKey, false);
+    ini.sync();
+    log::info("wabbajack: no more questions about the manual steps' files for this instance");
+  }
+  if (answer == StartAnswer) {
+    return true;
+  }
+
+  int copied          = 0;
+  const QString error = copyPending(host, state, &copied);
+  if (error.isEmpty()) {
+    log::info("wabbajack: {} files of the manual steps copied before the start", copied);
+    return true;
+  }
+  FluentContentDialog failed(parent, QStringLiteral("WabbajackCopyFailedDialog"),
+                             Text::tr("The files couldn't be copied"), error);
+  auto* anyway = failed.addButton(Text::tr("Start anyway"));
+  auto* stopIt = failed.addButton(Text::tr("Cancel"), true);
+  QObject::connect(anyway, &QPushButton::clicked, &failed, &QDialog::accept);
+  QObject::connect(stopIt, &QPushButton::clicked, &failed, &QDialog::reject);
+  failed.askFirst(stopIt);
+  fit(failed, 520);
+  return failed.exec() == QDialog::Accepted;
+}
+
+bool confirmGameVersion(QWidget* parent, IWabbajackInstanceHost& host, const QFileInfo& binary)
+{
+  return confirmListVersion(parent, host, binary) && confirmManualFiles(parent, host, binary);
+}
+
+int manualFilesReminder(IWabbajackInstanceHost& host)
+{
+  if (!isFinishedInstall(host.baseFolder())) {
+    return 0;
+  }
+  {
+    const QSettings ini(host.settingsFile(), QSettings::IniFormat);
+    if (!ini.value(RemindKey, true).toBool()) {
+      return 0;
+    }
+  }
+  const GameFilesState state = gameFilesState(host);
+  return int(state.missing.size() + state.different.size());
+}
+
+QString manualFilesDescription(IWabbajackInstanceHost& host)
+{
+  const InstanceInfo info = readInfo(QSettings(host.settingsFile(), QSettings::IniFormat));
+  QStringList parts       = stateItems(gameFilesState(host));
+  parts.prepend(Text::tr("%1 was installed from a Wabbajack list whose guide has you copy "
+                         "files into the game's folder, and some aren't there yet.")
+                    .arg(nameOf(info).toHtmlEscaped()));
+  parts << Text::tr("Fix it opens the list's manual steps (also in Tools > Wabbajack lists), where they "
+                    "can be copied, or this notification turned off if you installed them "
+                    "your own way.");
+  return parts.join(QStringLiteral("<br><br>"));
+}
+
+void showListNotice(QWidget* parent, IWabbajackInstanceHost& host)
+{
+  const QString file = host.settingsFile();
+  QSettings ini(file, QSettings::IniFormat);
+  if (!ini.value(NoticeKey, false).toBool()) {
+    return;
+  }
+  // shown once, whatever is answered; the install's copy is tried once too
+  const bool copy = ini.value(CopyKey, false).toBool();
+  ini.setValue(NoticeKey, false);
+  ini.remove(CopyKey);
+  ini.sync();
+
+  const InstanceInfo info = readInfo(ini);
+  const IPluginGame* game = host.managedGame();
+  const QString have      = game != nullptr ? game->gameVersion() : QString();
+  const QString base      = host.baseFolder();
+  const bool steps        = game != nullptr && hasManualSteps(host);
+
+  QStringList items;
+  // the copy held back or failed: the manual steps, for the user to decide
+  bool decide = false;
+  if (copy && steps) {
+    const AutoCopyResult result = copyGameFilesIfSafe(host);
+    decide = !result.replaced.isEmpty() || !result.error.isEmpty();
+    if (!result.copied.isEmpty()) {
+      items << Text::tr("MO2 Revamped copied %n files the list leaves for the game's folder "
+                        "into it: %1.",
+                        nullptr, int(result.copied.size()))
+                   .arg(shortList(result.copied, 5));
+    }
+    if (!result.replaced.isEmpty()) {
+      items << Text::tr("MO2 Revamped didn't copy the files the list leaves for the game's "
+                        "folder: %n files there aren't the list's and would be replaced (%1). "
+                        "Copy them below if the guide says so; what they replace is backed up.",
+                        nullptr, int(result.replaced.size()))
+                   .arg(shortList(result.replaced, 5));
+    } else if (!result.error.isEmpty()) {
+      items << Text::tr("The files the list leaves for the game's folder couldn't be copied: %1")
+                   .arg(result.error.toHtmlEscaped());
+    }
+  }
+
+  const GameFilesState state = steps ? gameFilesState(host) : GameFilesState();
+  if (!info.manualFolders.isEmpty()) {
+    if (steps && state.listed > 0 && !state.pending()) {
+      if (!copy) {
+        items << Text::tr("The files the list leaves for the game's folder are already there.");
+      }
+    } else if (!(steps && state.pending())) {
+      QStringList folders;
+      for (const QString& folder : info.manualFolders) {
+        folders << QStringLiteral("<b>%1</b>").arg(
+            QDir::toNativeSeparators(QDir(base).filePath(folder)).toHtmlEscaped());
+      }
+      items << Text::tr("The list leaves files for you to install by hand, as its guide "
+                        "says (usually into the game's folder): %1. The game may not start, "
+                        "or the list may not work, until they are in place.")
+                   .arg(folders.join(QStringLiteral(", ")));
+    }
+  }
+  if (!info.gameVersion.isEmpty() && !have.isEmpty()) {
+    if (sameGameVersion(info.gameVersion, game)) {
+      items << Text::tr("The list was made for version %1 of the game, the version you "
+                        "have.")
+                   .arg(info.gameVersion.toHtmlEscaped());
+    } else {
+      items << Text::tr("The list was made for version <b>%1</b> of the game, and you have "
+                        "<b>%2</b>. Its script extender and some mods may refuse to start "
+                        "until the game is that version; the list's guide says how to get "
+                        "it.")
+                   .arg(info.gameVersion.toHtmlEscaped(), have.toHtmlEscaped());
+    }
+  }
+
+  // something still to do by hand (files not in place, the list's programs to
+  // run, its tools and choices): the manual steps themselves, with the notice
+  // on top, instead of a notice and then a window
+  bool toDo = decide || state.pending();
+  if (steps) {
+    for (const ManualFolder& folder : scanFolders(base)) {
+      toDo = toDo || !folder.forGame || !folder.programs.isEmpty();
+    }
+  }
+  if (toDo) {
+    log::info("wabbajack: the first opening shows the manual steps");
+    showSteps(parent, host, items);
+    return;
+  }
+
+  if (items.isEmpty()) {
+    return;
+  }
+  if (!info.readme.isEmpty()) {
+    items << guideItem(info);
+  }
+
+  FluentContentDialog dialog(parent, QStringLiteral("WabbajackListNoticeDialog"),
+                             Text::tr("Before you start %1").arg(nameOf(info)),
+                             Text::tr("What the list's guide still asks of you:"));
+  for (const QString& item : items) {
+    dialog.body()->addWidget(richLabel(host, item, &dialog));
+  }
+  QPushButton* stepsButton = nullptr;
+  if (!info.manualFolders.isEmpty()) {
+    stepsButton = dialog.addButton(Text::tr("Manual steps…"), true);
+    QObject::connect(stepsButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+  }
+  auto* ok = dialog.addButton(Text::tr("OK"), stepsButton == nullptr);
+  QObject::connect(ok, &QPushButton::clicked, &dialog, &QDialog::reject);
+  fit(dialog, 560);
+  if (dialog.exec() == QDialog::Accepted && stepsButton != nullptr) {
+    showManualSteps(parent, host);
+  }
 }
 
 }  // namespace Wabbajack

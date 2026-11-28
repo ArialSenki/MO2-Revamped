@@ -160,6 +160,16 @@ void showManualSteps(QWidget*, IWabbajackInstanceHost& host)
 {
   hosts::note("wj.steps " + host.settingsFile());
 }
+int manualFilesReminder(IWabbajackInstanceHost& host)
+{
+  hosts::note("wj.reminder " + host.settingsFile());
+  return 4;
+}
+QString manualFilesDescription(IWabbajackInstanceHost& host)
+{
+  hosts::note("wj.describe " + host.settingsFile());
+  return QStringLiteral("described");
+}
 
 DownloadQueue::DownloadQueue(std::shared_ptr<const ModList>, QString gameDirectory,
                              IWabbajackDownloadHost* h, QObject*)
@@ -630,10 +640,13 @@ void testWabbajackInstance(OrganizerCore& core)
   CHECK(!Wabbajack::confirmGameVersion(&parent, core, QFileInfo("x.exe")));
   CHECK(Wabbajack::hasManualSteps(core));
   Wabbajack::showManualSteps(&parent, core);
+  CHECK(Wabbajack::manualFilesReminder(core) == 4);
+  CHECK(Wabbajack::manualFilesDescription(core) == "described");
   const QString ini = " c:/instance/ModOrganizer.ini";
   CHECK(take() == QStringList{"wj.notice" + ini,
                               "wj.version 1 c:/instance/ModOrganizer.ini x.exe",
-                              "wj.hasSteps" + ini, "wj.steps" + ini});
+                              "wj.hasSteps" + ini, "wj.steps" + ini, "wj.reminder" + ini,
+                              "wj.describe" + ini});
   core.game    = nullptr;
   core.profile = nullptr;
 }

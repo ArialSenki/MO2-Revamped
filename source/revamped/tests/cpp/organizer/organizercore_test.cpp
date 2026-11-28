@@ -50,8 +50,32 @@
 #include <QStandardPaths>
 #include <QTest>
 
+#include <thread>
+
 #include <Aclapi.h>
 #include <sddl.h>
+
+#include "wabbajackinstance.h"
+
+// wabbajackinstance.cpp isn't built here (wabbajackinstance_test runs it): what the
+// organizer's notification asks of it
+namespace Wabbajack
+{
+int g_reminder = 0;
+int g_stepsShown = 0;
+int manualFilesReminder(OrganizerCore&)
+{
+  return g_reminder;
+}
+QString manualFilesDescription(OrganizerCore&)
+{
+  return QStringLiteral("wabbajack files missing");
+}
+void showManualSteps(QWidget*, OrganizerCore&)
+{
+  ++g_stepsShown;
+}
+}  // namespace Wabbajack
 
 using namespace MOBase;
 using namespace MOShared;
@@ -2674,12 +2698,27 @@ void problems()
   kit::write(w.data + "/SKSE/Plugins/hook.dll");
   CHECK(core.activeProblems() == std::vector<unsigned int>{1});
   CHECK(core.shortDescription(1).contains("hook.dll"));
-  CHECK(core.shortDescription(2) == "Description missing");
+  CHECK(core.shortDescription(3) == "Description missing");
   CHECK(core.fullDescription(1).contains(
       QDir::toNativeSeparators(w.data + "/SKSE/Plugins/hook.dll")));
-  CHECK(core.fullDescription(2) == "Description missing");
+  CHECK(core.fullDescription(3) == "Description missing");
   CHECK(!core.hasGuidedFix(1));
   core.startGuidedFix(1);
+  CHECK(Wabbajack::g_stepsShown == 0);
+  // a Wabbajack list's files missing in the game folder: a notification whose fix opens
+  // the manual steps; asked only on the interface thread
+  Wabbajack::g_reminder = 3;
+  CHECK(core.activeProblems() == (std::vector<unsigned int>{1, 2}));
+  std::vector<unsigned int> fromWorker;
+  std::thread([&] { fromWorker = core.activeProblems(); }).join();
+  CHECK(fromWorker == std::vector<unsigned int>{1});
+  CHECK(core.shortDescription(2).contains("manual steps"));
+  CHECK(core.fullDescription(2) == "wabbajack files missing");
+  CHECK(core.hasGuidedFix(2));
+  core.startGuidedFix(2);
+  CHECK(Wabbajack::g_stepsShown == 1);
+  Wabbajack::g_reminder = 0;
+  CHECK(core.activeProblems() == std::vector<unsigned int>{1});
 }
 
 // ---------------------------------------------------------------------------------

@@ -1141,11 +1141,15 @@ bool confirmGameVersion(QWidget* parent, IWabbajackInstanceHost& host,
                         const QFileInfo& binary);
 bool hasManualSteps(IWabbajackInstanceHost& host);
 void showManualSteps(QWidget* parent, IWabbajackInstanceHost& host);
+int manualFilesReminder(IWabbajackInstanceHost& host);
+QString manualFilesDescription(IWabbajackInstanceHost& host);
 
 void showListNotice(QWidget* parent, OrganizerCore& core);
 bool confirmGameVersion(QWidget* parent, OrganizerCore& core, const QFileInfo& binary);
 bool hasManualSteps(OrganizerCore& core);
 void showManualSteps(QWidget* parent, OrganizerCore& core);
+int manualFilesReminder(OrganizerCore& core);
+QString manualFilesDescription(OrganizerCore& core);
 
 class ModList;
 

@@ -10434,6 +10434,10 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
       <source>MO2 is still preparing the mods for the program that is starting, so %1 wasn&apos;t started. Wait until that program has started, then try again.</source>
       <translation>MO2 todavía está preparando los mods para el programa que se está iniciando, así que no se ha iniciado %1. Espera a que ese programa arranque y vuelve a intentarlo.</translation>
     </message>
+    <message>
+      <source>Files of the Wabbajack list's manual steps aren't in the game folder</source>
+      <translation>Faltan en la carpeta del juego archivos de los pasos manuales de la lista de Wabbajack</translation>
+    </message>
   </context>
   <context>
     <name>OverwriteInfoDialog</name>
@@ -20818,6 +20822,14 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <source>The install folder holds an unfinished install of another list (%1).</source>
       <translation>La carpeta de instalación tiene una instalación sin terminar de otra lista (%1).</translation>
     </message>
+    <message>
+      <source>When the install finishes, copy the files the list leaves for the game's folder</source>
+      <translation>Al terminar la instalación, copiar los archivos que la lista deja para la carpeta del juego</translation>
+    </message>
+    <message>
+      <source>Done when the new instance first opens, and only when no file in the game's folder would be replaced; otherwise its manual steps open for you to decide. None of the list's programs is run. Tools &gt; Wabbajack lists &gt; Manual steps of this list does it later too.</source>
+      <translation>Se hace la primera vez que se abre la nueva instancia, y solo si no se reemplazaría ningún archivo de la carpeta del juego; si no, se abren sus pasos manuales para que decidas tú. No se ejecuta ningún programa de la lista. Herramientas &gt; Listas de Wabbajack &gt; Pasos manuales de esta lista también lo hace después.</translation>
+    </message>
 </context>
 <context>
     <name>Wabbajack</name>
@@ -21805,6 +21817,98 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
     <message>
       <source>Close</source>
       <translation>Cerrar</translation>
+    </message>
+    <message>
+      <source>%1 is running from the game folder: close it and try again.</source>
+      <translation>%1 se está ejecutando desde la carpeta del juego: ciérralo y vuelve a intentarlo.</translation>
+    </message>
+    <message>
+      <source>%1 would go outside the game folder, so nothing was copied.</source>
+      <translation>%1 quedaría fuera de la carpeta del juego, así que no se copió nada.</translation>
+    </message>
+    <message numerus="yes">
+      <source>%n files the list leaves for the game's folder aren't there: %1.</source>
+      <translation>
+        <numerusform>%n archivo que la lista deja para la carpeta del juego no está ahí: %1.</numerusform>
+        <numerusform>%n archivos que la lista deja para la carpeta del juego no están ahí: %1.</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>%n programs or DLLs in the game's folder aren't the list's: %1.</source>
+      <translation>
+        <numerusform>%n programa o DLL de la carpeta del juego no es el de la lista: %1.</numerusform>
+        <numerusform>%n programas o DLL de la carpeta del juego no son los de la lista: %1.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>They are all in the game's folder.</source>
+      <translation>Están todos en la carpeta del juego.</translation>
+    </message>
+    <message>
+      <source>Warn me before starting the game while these files are missing</source>
+      <translation>Avisarme antes de iniciar el juego mientras falten estos archivos</translation>
+    </message>
+    <message>
+      <source>Show a notification in the main window while they are missing</source>
+      <translation>Mostrar una notificación en la ventana principal mientras falten</translation>
+    </message>
+    <message>
+      <source>This window opens again from Tools &gt; Wabbajack lists &gt; Manual steps of this list.</source>
+      <translation>Esta ventana se vuelve a abrir desde Herramientas &gt; Listas de Wabbajack &gt; Pasos manuales de esta lista.</translation>
+    </message>
+    <message>
+      <source>Files of %1's manual steps aren't in the game folder</source>
+      <translation>Faltan en la carpeta del juego archivos de los pasos manuales de %1</translation>
+    </message>
+    <message>
+      <source>Without them the game may start without the list's script extender, its scripts or its fixes. Copy now puts them in place (the files they replace are backed up); none of the list's programs is run.</source>
+      <translation>Sin ellos el juego puede arrancar sin el script extender de la lista, sus scripts o sus correcciones. Copiar ahora los pone en su sitio (se guarda una copia de seguridad de los archivos que reemplazan); no se ejecuta ningún programa de la lista.</translation>
+    </message>
+    <message>
+      <source>Don't ask again for this instance</source>
+      <translation>No volver a preguntar en esta instancia</translation>
+    </message>
+    <message>
+      <source>Tools &gt; Wabbajack lists &gt; Manual steps of this list turns the question back on.</source>
+      <translation>Herramientas &gt; Listas de Wabbajack &gt; Pasos manuales de esta lista vuelve a activar la pregunta.</translation>
+    </message>
+    <message>
+      <source>Copy now</source>
+      <translation>Copiar ahora</translation>
+    </message>
+    <message>
+      <source>The files couldn't be copied</source>
+      <translation>No se pudieron copiar los archivos</translation>
+    </message>
+    <message>
+      <source>%1 was installed from a Wabbajack list whose guide has you copy files into the game's folder, and some aren't there yet.</source>
+      <translation>%1 se instaló desde una lista de Wabbajack cuya guía te hace copiar archivos en la carpeta del juego, y algunos aún no están ahí.</translation>
+    </message>
+    <message>
+      <source>Fix it opens the list's manual steps (also in Tools &gt; Wabbajack lists), where they can be copied, or this notification turned off if you installed them your own way.</source>
+      <translation>Arreglarlo abre los pasos manuales de la lista (también en Herramientas &gt; Listas de Wabbajack), donde se pueden copiar, o desactivar esta notificación si los instalaste a tu manera.</translation>
+    </message>
+    <message numerus="yes">
+      <source>MO2 Revamped copied %n files the list leaves for the game's folder into it: %1.</source>
+      <translation>
+        <numerusform>MO2 Revamped copió en la carpeta del juego %n archivo que la lista deja para ella: %1.</numerusform>
+        <numerusform>MO2 Revamped copió en la carpeta del juego %n archivos que la lista deja para ella: %1.</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>MO2 Revamped didn't copy the files the list leaves for the game's folder: %n files there aren't the list's and would be replaced (%1). Copy them below if the guide says so; what they replace is backed up.</source>
+      <translation>
+        <numerusform>MO2 Revamped no copió los archivos que la lista deja para la carpeta del juego: %n archivo de ahí no es el de la lista y se reemplazaría (%1). Cópialos abajo si la guía lo dice; se guarda una copia de seguridad de lo que reemplacen.</numerusform>
+        <numerusform>MO2 Revamped no copió los archivos que la lista deja para la carpeta del juego: %n archivos de ahí no son los de la lista y se reemplazarían (%1). Cópialos abajo si la guía lo dice; se guarda una copia de seguridad de lo que reemplacen.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>The files the list leaves for the game's folder couldn't be copied: %1</source>
+      <translation>No se pudieron copiar los archivos que la lista deja para la carpeta del juego: %1</translation>
+    </message>
+    <message>
+      <source>The files the list leaves for the game's folder are already there.</source>
+      <translation>Los archivos que la lista deja para la carpeta del juego ya están ahí.</translation>
     </message>
 </context>
   <context>

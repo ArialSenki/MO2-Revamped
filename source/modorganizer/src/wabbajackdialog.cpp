@@ -21,6 +21,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDialogButtonBox>
+#include <QCheckBox>
 #include <QFormLayout>
 #include <QMessageBox>
 #include <QSaveFile>
@@ -1319,6 +1320,19 @@ void WabbajackDialog::startInstall()
   note->setWordWrap(true);
   note->setObjectName(QStringLiteral("instanceDetailCaption"));
   layout->addWidget(note);
+  // MO2 Revamped: the files the list leaves for the game's folder (its script
+  // extender, its scripts), copied when the instance first opens; only when
+  // nothing there would be replaced, otherwise its manual steps open
+  auto* copyGameFiles = new QCheckBox(
+      tr("When the install finishes, copy the files the list leaves for the game's folder"),
+      &ask);
+  copyGameFiles->setChecked(true);
+  copyGameFiles->setToolTip(
+      tr("Done when the new instance first opens, and only when no file in the game's folder "
+         "would be replaced; otherwise its manual steps open for you to decide. None of the "
+         "list's programs is run. Tools > Wabbajack lists > Manual steps of this list does it later "
+         "too."));
+  layout->addWidget(copyGameFiles);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &ask);
   buttons->button(QDialogButtonBox::Ok)->setText(tr("Install"));
   layout->addWidget(buttons);
@@ -1471,6 +1485,7 @@ void WabbajackDialog::startInstall()
   }
 
   m_instanceName  = name->text().trimmed();
+  m_copyGameFiles = copyGameFiles->isChecked();
   m_installFolder = QDir::cleanPath(QDir::fromNativeSeparators(folder->text().trimmed()));
   if (!QDir().mkpath(m_installFolder)) {
     const ModalScope modal(this);
@@ -1951,6 +1966,7 @@ bool WabbajackDialog::makeInstance(const Wabbajack::InstallResult& result, QStri
       }
     }
     info.manualFolders = Wabbajack::byHandFolders(m_installFolder);
+    info.copyGameFiles = m_copyGameFiles;
     Wabbajack::writeInstanceInfo(ci.iniPath, info);
   }
   // the list's own categories ("6," is its "User Interface"): MO2 reads them

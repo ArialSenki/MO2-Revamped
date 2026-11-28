@@ -61,6 +61,9 @@
 #include <QTimer>
 #include <QUrl>
 #include <QWidget>
+#include <QThread>
+
+#include "wabbajackinstance.h"
 
 #include <QtDebug>
 #include <QtGlobal>  // for qUtf8Printable, etc
@@ -3042,6 +3045,12 @@ std::vector<unsigned int> OrganizerCore::activeProblems() const
     log::warn("hook.dll found in game folder: {}", hookdll);
     problems.push_back(PROBLEM_MO1SCRIPTEXTENDERWORKAROUND);
   }
+  // MO2 Revamped: files of a Wabbajack list's manual steps not in the game's
+  // folder (read on the interface thread, where the notifications ask)
+  if (QThread::currentThread() == thread() &&
+      Wabbajack::manualFilesReminder(const_cast<OrganizerCore&>(*this)) > 0) {
+    problems.push_back(PROBLEM_WABBAJACKMANUALFILES);
+  }
   return problems;
 }
 
@@ -3051,6 +3060,9 @@ QString OrganizerCore::shortDescription(unsigned int key) const
   case PROBLEM_MO1SCRIPTEXTENDERWORKAROUND: {
     return tr(
         "MO1 \"Script Extender\" load mechanism has left hook.dll in your game folder");
+  } break;
+  case PROBLEM_WABBAJACKMANUALFILES: {
+    return tr("Files of the Wabbajack list's manual steps aren't in the game folder");
   } break;
   default: {
     return tr("Description missing");
@@ -3072,18 +3084,30 @@ QString OrganizerCore::fullDescription(unsigned int key) const
         .arg(oldMO1HookDll());
     break;
   }
+  case PROBLEM_WABBAJACKMANUALFILES: {
+    return Wabbajack::manualFilesDescription(const_cast<OrganizerCore&>(*this));
+  }
   default: {
     return tr("Description missing");
   } break;
   }
 }
 
-bool OrganizerCore::hasGuidedFix(unsigned int) const
+bool OrganizerCore::hasGuidedFix(unsigned int key) const
 {
-  return false;
+  return key == PROBLEM_WABBAJACKMANUALFILES;
 }
 
-void OrganizerCore::startGuidedFix(unsigned int) const {}
+void OrganizerCore::startGuidedFix(unsigned int key) const
+{
+  if (key == PROBLEM_WABBAJACKMANUALFILES) {
+    QWidget* parent = QApplication::activeModalWidget();
+    if (parent == nullptr) {
+      parent = QApplication::activeWindow();
+    }
+    Wabbajack::showManualSteps(parent, const_cast<OrganizerCore&>(*this));
+  }
+}
 
 bool OrganizerCore::saveCurrentLists()
 {

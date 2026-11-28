@@ -3017,6 +3017,12 @@ QFuture<void> MainWindow::checkForProblemsAsync()
       }
     }
   }
+  // MO2 Revamped: the organizer's own notification for the files of a
+  // Wabbajack list's manual steps, read here too (the instance's ini and the
+  // game's folder, not from the worker)
+  if (Wabbajack::manualFilesReminder(m_OrganizerCore) > 0) {
+    ++proxied;
+  }
   m_ProxiedProblems = proxied;
   auto future = QtConcurrent::run([this]() {
     checkForProblemsImpl();
@@ -3434,6 +3440,7 @@ void MainWindow::showEvent(QShowEvent* event)
     // you, once, before the first Run
     QTimer::singleShot(0, this, [this] {
       Wabbajack::showListNotice(this, m_OrganizerCore);
+      scheduleCheckForProblems();
     });
 
     m_OrganizerCore.settings().widgets().restoreIndex(ui->groupCombo);
@@ -3858,6 +3865,7 @@ void MainWindow::updateToolMenu()
         steps, &QAction::triggered, this,
         [this] {
           Wabbajack::showManualSteps(this, m_OrganizerCore);
+          scheduleCheckForProblems();
         },
         Qt::QueuedConnection);
     wabbajack->addAction(steps);

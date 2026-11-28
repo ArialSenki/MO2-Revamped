@@ -633,6 +633,8 @@ private slots:
 
 private:
   static const unsigned int PROBLEM_MO1SCRIPTEXTENDERWORKAROUND = 1;
+  // MO2 Revamped: files of a Wabbajack list's manual steps missing in the game folder
+  static const unsigned int PROBLEM_WABBAJACKMANUALFILES = 2;
 
 private:
   IUserInterface* m_UserInterface;

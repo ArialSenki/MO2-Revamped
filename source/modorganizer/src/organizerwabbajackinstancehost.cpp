@@ -110,4 +110,16 @@ void showManualSteps(QWidget* parent, OrganizerCore& core)
   showManualSteps(parent, host);
 }
 
+int manualFilesReminder(OrganizerCore& core)
+{
+  OrganizerWabbajackInstanceHost host(core);
+  return manualFilesReminder(host);
+}
+
+QString manualFilesDescription(OrganizerCore& core)
+{
+  OrganizerWabbajackInstanceHost host(core);
+  return manualFilesDescription(host);
+}
+
 }  // namespace Wabbajack

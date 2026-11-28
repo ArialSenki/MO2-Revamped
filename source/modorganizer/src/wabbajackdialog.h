@@ -107,6 +107,8 @@ private:
   // the instance of an earlier install into this folder that didn't finish,
   // known before this install writes its finished marker
   bool m_sameInstall = false;
+  // the install question's "copy the files for the game's folder"
+  bool m_copyGameFiles = true;
 
   QLabel* m_image;
   QLabel* m_name;

@@ -17,6 +17,7 @@
 #include <utility.h>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -702,9 +703,10 @@ void testSteps()
     expect("steps", 1);
     CHECK(g_seen[0].text.contains("Files for the game's folder (14 files)"));
     CHECK(g_seen[0].text.contains("and 8 more"));
-    CHECK(g_seen[0].text.contains("The guide has you run"));
+    CHECK(g_seen[0].text.contains("The guide has you run Other.exe, Patcher.exe in"));
     CHECK(g_seen[0].text.contains("Tools or choices the guide talks about (4 files)"));
-    CHECK(!g_seen[0].text.contains("loader"));
+    CHECK(g_seen[0].text.contains("Tools &gt; Wabbajack") ||
+          g_seen[0].text.contains("Tools > Wabbajack"));
     CHECK(e.host.opened.size() == 1 && e.host.opened[0].isLocalFile());
     CHECK(e.host.explored.size() == 1);
     CHECK(e.host.started.empty());
@@ -903,6 +905,428 @@ void testCopyFailures()
   }
 }
 
+// ---- the files of the manual steps for the game's folder: what is missing, the copy on the
+// first opening, the question before a start and the notification
+
+const QString GameFiles = "__Files Requiring Manual Install";
+
+// a Skyrim list's folder: the script extender, its readme, scripts, a config file and its
+// sources
+void skyrimList(Env& e, bool copy = false)
+{
+  e.folder(GameFiles, {"skse64_loader.exe", "skse64_1_6_1170.dll", "skse64_readme.txt",
+                       "skse64_whatsnew.txt", "Data/Scripts/a.pex", "Data/Scripts/b.pex",
+                       "Data/SKSE/skse.ini", "src/skse/main.cpp"});
+  e.finish();
+  Wabbajack::InstanceInfo info{"Skyrim List", "", "https://guide.test/s", {GameFiles}};
+  info.copyGameFiles = copy;
+  Wabbajack::writeInstanceInfo(e.host.ini, info);
+}
+
+// the game's folder as the user had it: the loader and the DLL already there
+void extenderInPlace(Env& e)
+{
+  write(e.gameDir + "/skse64_loader.exe", "list skse64_loader.exe");
+  write(e.gameDir + "/skse64_1_6_1170.dll", "list skse64_1_6_1170.dll");
+}
+
+QVariant iniValue(Env& e, const QString& key)
+{
+  return QSettings(e.host.ini, QSettings::IniFormat).value(key);
+}
+
+QCheckBox* checkBox(QDialog* d, const QString& text)
+{
+  for (QCheckBox* b : d->findChildren<QCheckBox*>()) {
+    if (b->text() == text) {
+      return b;
+    }
+  }
+  std::printf("no check box '%s' in %s\n", qPrintable(text), qPrintable(d->objectName()));
+  CHECK(false);
+  return nullptr;
+}
+
+const QString StopAsking = "Don't ask again for this instance";
+const QString WarnBox    = "Warn me before starting the game while these files are missing";
+const QString RemindBox  = "Show a notification in the main window while they are missing";
+
+void testGameFilesState()
+{
+  // the real case: loader and DLL in place, the scripts missing; readmes, sources and the
+  // config file left out of the warning
+  {
+    Env e("wjinst-g0");
+    skyrimList(e);
+    extenderInPlace(e);
+    write(e.gameDir + "/Data/SKSE/skse.ini", "the user's own settings");
+    const auto state = Wabbajack::gameFilesState(e.host);
+    CHECK(state.listed == 5);
+    CHECK(state.missing == QStringList({"Data/Scripts/a.pex", "Data/Scripts/b.pex"}));
+    CHECK(state.different.isEmpty());
+    CHECK(state.pending());
+    // a DLL that isn't the list's (another SKSE build): different, even with the scripts there
+    Sleep(30);  // a file changed later than the hash kept of it
+    write(e.gameDir + "/Data/Scripts/a.pex", "list Data/Scripts/a.pex");
+    write(e.gameDir + "/Data/Scripts/b.pex", "another build of b");
+    write(e.gameDir + "/skse64_1_6_1170.dll", "list skse64_1_6_1170.dlX");
+    const auto other = Wabbajack::gameFilesState(e.host);
+    CHECK(other.missing.isEmpty());
+    CHECK(other.different == QStringList{"skse64_1_6_1170.dll"});
+    // the same again (the hash is kept; a change of the file is seen)
+    Sleep(30);
+    write(e.gameDir + "/skse64_1_6_1170.dll", "list skse64_1_6_1170.dll");
+    CHECK(!Wabbajack::gameFilesState(e.host).pending());
+  }
+  // an install that didn't finish, a folder that's gone, no game, no game folder: nothing
+  {
+    Env e("wjinst-g1");
+    e.folder(GameFiles, {"x.dll"});
+    CHECK(!Wabbajack::gameFilesState(e.host).pending());
+    e.finish();
+    CHECK(Wabbajack::gameFilesState(e.host).pending());
+    e.game.directory = e.root + "/no game here";
+    CHECK(!Wabbajack::gameFilesState(e.host).pending());
+    e.game.directory = e.gameDir;
+    QDir(e.base + "/" + GameFiles).removeRecursively();
+    CHECK(!Wabbajack::gameFilesState(e.host).pending());
+    e.host.game = nullptr;
+    CHECK(!Wabbajack::gameFilesState(e.host).pending());
+  }
+  // a folder of tools isn't for the game's folder
+  {
+    Env e("wjinst-g2");
+    e.folder("__Geck Patcher", {"GECK.exe"});
+    e.finish();
+    CHECK(Wabbajack::gameFilesState(e.host).listed == 0);
+  }
+}
+
+void testAutoCopy()
+{
+  // partial: the loader and the DLL already there, the scripts and the missing readmes
+  // copied; nothing is run
+  {
+    Env e("wjinst-a0");
+    skyrimList(e);
+    extenderInPlace(e);
+    const auto result = Wabbajack::copyGameFilesIfSafe(e.host);
+    CHECK(result.error.isEmpty() && result.replaced.isEmpty());
+    CHECK(result.copied.size() == 5);
+    CHECK(result.copied.contains("Data/Scripts/b.pex"));
+    CHECK(!result.copied.contains("skse64_loader.exe"));
+    CHECK(read(e.gameDir + "/Data/Scripts/a.pex") == "list Data/Scripts/a.pex");
+    CHECK(QFileInfo::exists(e.gameDir + "/skse64_readme.txt"));
+    CHECK(!QFileInfo::exists(e.gameDir + "/src"));
+    CHECK(e.host.started.empty());
+    CHECK(!Wabbajack::gameFilesState(e.host).pending());
+    // again: nothing to copy
+    CHECK(Wabbajack::copyGameFilesIfSafe(e.host).copied.isEmpty());
+  }
+  // a file there that isn't the list's (a config file too): nothing copied, the user decides;
+  // a readme that differs doesn't count and isn't replaced
+  for (const QString& file : {QString("Data/SKSE/skse.ini"), QString("skse64_loader.exe")}) {
+    Env e(file.endsWith(".ini") ? "wjinst-a1" : "wjinst-a1b");
+    skyrimList(e);
+    write(e.gameDir + "/" + file, "the user's own");
+    write(e.gameDir + "/skse64_readme.txt", "an older readme");
+    const auto result = Wabbajack::copyGameFilesIfSafe(e.host);
+    CHECK(result.replaced == QStringList{file});
+    CHECK(result.copied.isEmpty());
+    CHECK(!QFileInfo::exists(e.gameDir + "/Data/Scripts/a.pex"));
+    CHECK(read(e.gameDir + "/" + file) == "the user's own");
+  }
+  {
+    Env e("wjinst-a2");
+    skyrimList(e);
+    write(e.gameDir + "/skse64_readme.txt", "an older readme");
+    const auto result = Wabbajack::copyGameFilesIfSafe(e.host);
+    CHECK(result.replaced.isEmpty() && result.error.isEmpty());
+    CHECK(read(e.gameDir + "/skse64_readme.txt") == "an older readme");
+  }
+  // the copy fails (the game's folder can't be written): nothing copied, said why
+  {
+    Env e("wjinst-a3");
+    skyrimList(e);
+    QDir(e.gameDir).removeRecursively();
+    write(e.root + "/game", "a file where the folder goes");
+    const auto result = Wabbajack::copyGameFilesIfSafe(e.host);
+    CHECK(result.error.contains("doesn't let MO2 write in the game folder"));
+    CHECK(result.copied.isEmpty());
+  }
+  // not finished, or no game: nothing
+  {
+    Env e("wjinst-a4");
+    e.folder(GameFiles, {"x.dll"});
+    CHECK(Wabbajack::copyGameFilesIfSafe(e.host).copied.isEmpty());
+    e.finish();
+    e.host.game = nullptr;
+    CHECK(Wabbajack::copyGameFilesIfSafe(e.host).copied.isEmpty());
+  }
+}
+
+// a program of the game's folder running: found, and nothing is copied while it runs
+void testGameRunning()
+{
+  Env e("wjinst-r0");
+  skyrimList(e);
+  const QString exe = e.gameDir + "/ping.exe";
+  CHECK(QFile::copy("C:/Windows/System32/PING.EXE", exe));
+  CHECK(Wabbajack::programRunningIn(e.gameDir).isEmpty());
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  std::wstring cmd = L"\"" + QDir::toNativeSeparators(exe).toStdWString() + L"\" -n 60 127.0.0.1";
+  const bool started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
+                                      CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi) != FALSE;
+  CHECK(started);
+  if (!started) {
+    return;
+  }
+  CHECK(Wabbajack::programRunningIn(e.gameDir).compare("ping.exe", Qt::CaseInsensitive) == 0);
+  CHECK(Wabbajack::programRunningIn(e.root + "/elsewhere").isEmpty());
+  const auto result = Wabbajack::copyGameFilesIfSafe(e.host);
+  CHECK(result.error.contains("is running from the game folder"));
+  CHECK(!QFileInfo::exists(e.gameDir + "/Data/Scripts/a.pex"));
+  TerminateProcess(pi.hProcess, 0);
+  WaitForSingleObject(pi.hProcess, 5000);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+}
+
+void testLaunchQuestion()
+{
+  const auto loader = [](Env& e) {
+    return QFileInfo(e.gameDir + "/skse64_loader.exe");
+  };
+  // a program that isn't the game's, an instance without the files, or nothing missing:
+  // no question
+  {
+    Env e("wjinst-l0");
+    reset();
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    skyrimList(e);
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, QFileInfo("C:/elsewhere/tool.exe")));
+    // only the config file differs
+    Wabbajack::copyGameFilesIfSafe(e.host);
+    extenderInPlace(e);
+    Wabbajack::copyGameFilesIfSafe(e.host);
+    write(e.gameDir + "/Data/SKSE/skse.ini", "the user's own settings");
+    write(e.gameDir + "/skse64_readme.txt", "another readme");
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("no question", 0);
+  }
+  // missing scripts: Cancel ends the start (a box ticked then Cancel changes nothing); Start
+  // anyway is for that start only
+  {
+    Env e("wjinst-l1");
+    skyrimList(e);
+    extenderInPlace(e);
+    reset();
+    g_script = {[](QDialog* d) {
+      checkBox(d, StopAsking)->setChecked(true);
+      click(d, "Cancel");
+    }};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("cancel", 1);
+    CHECK(g_seen[0].name == "WabbajackMissingFilesDialog");
+    CHECK(g_seen[0].title == "Files of Skyrim List's manual steps aren't in the game folder");
+    CHECK(g_seen[0].text.contains("3 files the list leaves for the game's folder aren't there"));
+    CHECK(g_seen[0].text.contains("Data\\Scripts\\a.pex"));
+    CHECK(g_seen[0].text.contains("turns the question back on"));
+    CHECK(iniValue(e, "Wabbajack/warn_missing_game_files").isNull());
+    g_script = {press("Start anyway")};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    g_script = {press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("asked each start", 3);
+    // a loader in a mod's Root folder is asked about too
+    g_script = {press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host,
+                                         QFileInfo(e.mods + "/SKSE/Root/skse64_loader.exe")));
+    expect("root", 4);
+    // Copy now: copied, started, not asked again; nothing of the list is run
+    g_script = {press("Copy now")};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    CHECK(read(e.gameDir + "/Data/Scripts/b.pex") == "list Data/Scripts/b.pex");
+    CHECK(e.host.started.empty());
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("copied", 5);
+  }
+  // a DLL that isn't the list's: Copy now replaces it, backed up
+  {
+    Env e("wjinst-l2");
+    skyrimList(e);
+    Wabbajack::copyGameFilesIfSafe(e.host);
+    Wabbajack::copyGameFilesIfSafe(e.host);
+    write(e.gameDir + "/skse64_1_6_1170.dll", "an older build");
+    write(e.gameDir + "/Data/SKSE/skse.ini", "the user's own settings");
+    reset();
+    g_script = {press("Copy now")};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("different", 1);
+    CHECK(g_seen[0].text.contains("1 programs or DLLs in the game's folder aren't the list's"));
+    CHECK(read(e.gameDir + "/skse64_1_6_1170.dll") == "list skse64_1_6_1170.dll");
+    // the user's config file stays
+    CHECK(read(e.gameDir + "/Data/SKSE/skse.ini") == "the user's own settings");
+    bool backedUp = false;
+    QDirIterator it(Wabbajack::installStateFolder(e.base) + "/game-backup",
+                    {"skse64_1_6_1170.dll"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      backedUp = read(it.next()) == "an older build";
+    }
+    CHECK(backedUp);
+  }
+  // the copy fails (the game is running): said, then Cancel or Start anyway
+  {
+    Env e("wjinst-l3");
+    skyrimList(e);
+    reset();
+    const QString exe = e.gameDir + "/ping.exe";
+    QFile::copy("C:/Windows/System32/PING.EXE", exe);
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::wstring cmd = L"\"" + QDir::toNativeSeparators(exe).toStdWString() + L"\" -n 60 127.0.0.1";
+    CHECK(CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                         nullptr, &si, &pi) != FALSE);
+    g_script = {press("Copy now"), press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    g_script = {press("Copy now"), press("Start anyway")};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("copy failed", 4);
+    CHECK(g_seen[1].name == "WabbajackCopyFailedDialog");
+    CHECK(g_seen[1].text.contains("is running from the game folder"));
+    TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, 5000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+  }
+  // stop asking: only with the box ticked and Start anyway; the manual steps turn it back on,
+  // the notification stays meanwhile
+  {
+    Env e("wjinst-l4");
+    skyrimList(e);
+    reset();
+    g_script = {[](QDialog* d) {
+      checkBox(d, StopAsking)->setChecked(true);
+      click(d, "Start anyway");
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    CHECK(iniValue(e, "Wabbajack/warn_missing_game_files").toBool() == false);
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("stopped", 1);
+    CHECK(Wabbajack::manualFilesReminder(e.host) == 5);
+    g_script = {[](QDialog* d) {
+      CHECK(!checkBox(d, WarnBox)->isChecked());
+      CHECK(checkBox(d, RemindBox)->isChecked());
+      checkBox(d, WarnBox)->setChecked(true);
+      click(d, "Close");
+    }};
+    Wabbajack::showManualSteps(nullptr, e.host);
+    g_script = {press("Cancel")};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("asked again", 3);
+  }
+}
+
+void testReminder()
+{
+  Env e("wjinst-m0");
+  // no list, or not finished: nothing
+  CHECK(Wabbajack::manualFilesReminder(e.host) == 0);
+  skyrimList(e);
+  extenderInPlace(e);
+  CHECK(Wabbajack::manualFilesReminder(e.host) == 3);
+  const QString text = Wabbajack::manualFilesDescription(e.host);
+  CHECK(text.contains("Skyrim List was installed from a Wabbajack list"));
+  CHECK(text.contains("Data\\Scripts\\a.pex"));
+  CHECK(text.contains("Fix it opens the list's manual steps"));
+  // turned off in the manual steps (copied in another way on purpose), and back on
+  reset();
+  g_script = {[](QDialog* d) {
+    checkBox(d, RemindBox)->setChecked(false);
+    click(d, "Close");
+  }};
+  Wabbajack::showManualSteps(nullptr, e.host);
+  CHECK(Wabbajack::manualFilesReminder(e.host) == 0);
+  g_script = {[](QDialog* d) {
+    checkBox(d, RemindBox)->setChecked(true);
+    // the copy from the window ends it
+    click(d, "Copy into the game folder");
+    click(d, "Close");
+  }};
+  Wabbajack::showManualSteps(nullptr, e.host);
+  CHECK(Wabbajack::manualFilesReminder(e.host) == 0);
+  CHECK(iniValue(e, "Wabbajack/remind_missing_game_files").toBool());
+}
+
+void testFirstOpening()
+{
+  // the install's copy: done, said in the notice; the steps don't open (nothing left)
+  {
+    Env e("wjinst-o0");
+    skyrimList(e, true);
+    extenderInPlace(e);
+    CHECK(iniValue(e, "Wabbajack/copy_game_files").toBool());
+    reset();
+    g_script = {press("OK")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("copied notice", 1);
+    CHECK(g_seen[0].name == "WabbajackListNoticeDialog");
+    CHECK(g_seen[0].text.contains("MO2 Revamped copied 5 files"));
+    CHECK(read(e.gameDir + "/Data/Scripts/a.pex") == "list Data/Scripts/a.pex");
+    CHECK(iniValue(e, "Wabbajack/copy_game_files").isNull());
+    CHECK(!e.noticePending());
+    CHECK(e.host.started.empty());
+  }
+  // a file would be replaced: nothing copied, the manual steps open by themselves (one
+  // window), saying why
+  {
+    Env e("wjinst-o1");
+    skyrimList(e, true);
+    write(e.gameDir + "/skse64_loader.exe", "another loader");
+    reset();
+    g_script = {press("Close")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("held back", 1);
+    CHECK(g_seen[0].name == "WabbajackManualStepsDialog");
+    CHECK(g_seen[0].text.contains("didn't copy"));
+    CHECK(g_seen[0].text.contains("skse64_loader.exe"));
+    CHECK(g_seen[0].text.contains("opens again from Tools"));
+    CHECK(!QFileInfo::exists(e.gameDir + "/Data/Scripts/a.pex"));
+    // once
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("once", 1);
+  }
+  // the box unticked (or an instance from before): no copy, the steps open while files are
+  // missing, with the game's version on top
+  {
+    Env e("wjinst-o2");
+    skyrimList(e);
+    e.game.ver = "1.6.1170";
+    Wabbajack::writeInstanceInfo(e.host.ini, {"Skyrim List", "1.6.1170", "", {GameFiles}});
+    reset();
+    g_script = {press("Close")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("pending", 1);
+    CHECK(g_seen[0].name == "WabbajackManualStepsDialog");
+    CHECK(g_seen[0].text.contains("the version you have"));
+    CHECK(!QFileInfo::exists(e.gameDir + "/Data/Scripts/a.pex"));
+  }
+  // already in place, no box: the notice says so
+  {
+    Env e("wjinst-o3");
+    skyrimList(e);
+    Wabbajack::copyGameFilesIfSafe(e.host);
+    reset();
+    g_script = {press("OK")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    expect("in place", 1);
+    CHECK(g_seen[0].text.contains("are already there"));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -930,5 +1354,15 @@ int main(int argc, char** argv)
   testFreshCopy();
   std::printf("steps\n");
   testCopyFailures();
+  std::printf("copy failures\n");
+  testGameFilesState();
+  testAutoCopy();
+  testGameRunning();
+  std::printf("game files\n");
+  testLaunchQuestion();
+  std::printf("launch question\n");
+  testReminder();
+  testFirstOpening();
+  std::printf("first opening\n");
   return kit::finish("wabbajackinstance_test");
 }
