@@ -359,6 +359,12 @@ bool ArchiveImpl::open(std::wstring const& archiveName,
 
   bool sigMismatch = false;
 
+  // MO2 Revamped: the extension without its dot. A file named only like one
+  // (".zip") has none, and cutting the dot off nothing threw
+  const std::wstring dotted = filepath.extension().native();
+  const std::wstring fileExtension =
+      ArchiveStrings::towlower(dotted.empty() ? dotted : dotted.substr(1));
+
   {
     // Get the first iterator that is strictly > the signature we're looking for.
     for (auto signatureInfo : m_SignatureMap) {
@@ -387,14 +393,11 @@ bool ArchiveImpl::open(std::wstring const& archiveName,
                         std::format(L"Opened {} using {} (from signature).",
                                     archiveName, signatureInfo.second.m_Name));
 
-          // Retrieve the extension (warning: .extension() contains the dot):
-          std::wstring ext =
-              ArchiveStrings::towlower(filepath.extension().native().substr(1));
           std::wistringstream s(signatureInfo.second.m_Extensions);
           std::wstring t;
           bool found = false;
           while (s >> t) {
-            if (t == ext) {
+            if (t == fileExtension) {
               found = true;
               break;
             }
@@ -423,9 +426,7 @@ bool ArchiveImpl::open(std::wstring const& archiveName,
   {
     // determine archive type based on extension
     Formats const* formats = nullptr;
-    std::wstring ext =
-        ArchiveStrings::towlower(filepath.extension().native().substr(1));
-    FormatMap::const_iterator map_iter = m_FormatMap.find(ext);
+    FormatMap::const_iterator map_iter = m_FormatMap.find(fileExtension);
     if (map_iter != m_FormatMap.end()) {
       formats = &map_iter->second;
       if (formats != nullptr) {
