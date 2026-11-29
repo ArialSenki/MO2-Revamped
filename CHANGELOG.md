@@ -12,6 +12,9 @@
 - **Form 43 check (Skyrim SE):** an empty or damaged plugin file is no longer
   reported as an old "form 0" plugin, and a plugin in use by another program
   no longer breaks the check.
+- **Script extender plugin check:** a log with paths in other alphabets
+  (Cyrillic, for example) is read again; the check ignored the whole log and
+  missed the plugins that failed to load.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

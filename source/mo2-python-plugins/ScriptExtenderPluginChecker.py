@@ -267,7 +267,9 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
         if cached is not None and cached[0] == key:
             return cached[1]
         parsed = []
-        with path.open('r', encoding='cp1252') as logFile:
+        # MO2 Revamped: a byte cp1252 has no character for (a path written in
+        # UTF-8, as Cyrillic often is) raised, and the whole log was ignored
+        with path.open('r', encoding='cp1252', errors='replace') as logFile:
             for line in logFile:
                 result = PluginMessage.parseLine(line)
                 if result:
