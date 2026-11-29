@@ -31,6 +31,9 @@
 - **Reforged UI images (Keep original layout):** if Gideon fails or is
   canceled, the images Reforged had are put back instead of being lost, and
   the check for other mods bringing their own UI images sees Reforged's.
+- **Elden Ring launchers started from the game folder:** arguments ending in a
+  backslash inside quotes (`"C:\Games\\"`) are split as Windows does; the rest
+  of the line was glued to them.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
