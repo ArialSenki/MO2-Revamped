@@ -6,6 +6,9 @@
 
 - A game or tool could take 30 seconds to close when one of its threads was
   killed at the wrong moment while reading mod files.
+- A program that created a file "inside" another file (data\mod.txt\x) no
+  longer got folders named like the file in Overwrite; it gets the same error
+  as Windows gives.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

@@ -757,7 +757,7 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
   CreateRerouter rerouter;
   if (rerouter.rerouteCreate(
           READ_CONTEXT(), callContext, inPathW, convertedDisposition, convertedAccess,
-          (LPSECURITY_ATTRIBUTES)ObjectAttributes->SecurityDescriptor)) {
+          (LPSECURITY_ATTRIBUTES)ObjectAttributes->SecurityDescriptor, true)) {
     switch (convertedDisposition) {
     case CREATE_NEW:
       CreateDisposition = FILE_CREATE;
@@ -820,6 +820,16 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     // original call below would have created the file in the real folder (where only
     // the mods have it), outside every mod and the overwrite, and succeeded.
     res = static_cast<NTSTATUS>(0xC0000035L);  // STATUS_OBJECT_NAME_COLLISION
+  } else if (rerouter.underFile()) {
+    // a new file under a file (data\mod.txt\x): the create target got folders named
+    // like the files and the call succeeded. Windows' answer on a real folder
+    // (measured), where a folder with supersede or overwrite is refused first
+    const bool badFolderCall =
+        (CreateOptions & FILE_DIRECTORY_FILE) != 0 &&
+        (CreateDisposition == FILE_SUPERSEDE || CreateDisposition == FILE_OVERWRITE ||
+         CreateDisposition == FILE_OVERWRITE_IF);
+    res = static_cast<NTSTATUS>(badFolderCall ? 0xC000000DL    // STATUS_INVALID_PARAMETER
+                                              : 0xC000003AL);  // STATUS_OBJECT_PATH_NOT_FOUND
   } else {
     // make the original call to set up the proper errors and return statuses
     PRE_REALCALL

@@ -429,10 +429,14 @@ public:
     return result;
   }
 
+  // `underFileResult`, when given, makes a path that would go to a create target but
+  // lies under a file (see underFile()) fail instead: it is set to true and nothing is
+  // created or rerouted
   static RerouteW createNew(const HookContext::ConstPtr& context,
                             const HookCallContext& callContext, LPCWSTR inPath,
                             bool createPath                          = true,
-                            LPSECURITY_ATTRIBUTES securityAttributes = nullptr)
+                            LPSECURITY_ATTRIBUTES securityAttributes = nullptr,
+                            bool* underFileResult                    = nullptr)
   {
     RerouteW result;
 
@@ -463,6 +467,12 @@ public:
                   .wstring();
           found = true;
         }
+      }
+
+      if (found && underFileResult != nullptr &&
+          underFile(context, result.m_RealPath)) {
+        *underFileResult = true;
+        return noReroute(inPath);
       }
 
       if (found) {
@@ -564,10 +574,14 @@ private:
 class CreateRerouter
 {
 public:
+  // refuseUnderFile: a new file under a file (data\mod.txt\x) returns false with
+  // underFile() set, instead of making folders named like the files in the create
+  // target (only NtCreateFile asks for it)
   bool rerouteCreate(const HookContext::ConstPtr& context,
                      const HookCallContext& callContext, LPCWSTR lpFileName,
                      DWORD& dwCreationDisposition, DWORD dwDesiredAccess,
-                     LPSECURITY_ATTRIBUTES lpSecurityAttributes)
+                     LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+                     bool refuseUnderFile = false)
   {
     enum class Open
     {
@@ -647,7 +661,12 @@ public:
     if (!m_isDir && !isFile && !m_reroute.wasRerouted() &&
         (open == Open::create || open == Open::empty)) {
       m_reroute = RerouteW::createNew(context, callContext, lpFileName, true,
-                                      lpSecurityAttributes);
+                                      lpSecurityAttributes,
+                                      refuseUnderFile ? &m_underFile : nullptr);
+      if (m_underFile) {
+        m_error = ERROR_PATH_NOT_FOUND;
+        return false;
+      }
 
       bool newFile =
           !m_reroute.wasRerouted() && pathDirectlyAvailable(m_reroute.fileName());
@@ -701,6 +720,8 @@ public:
   bool changedError() const { return m_error != m_originalError; }
 
   bool isDir() const { return m_isDir; }
+  // see rerouteCreate()'s refuseUnderFile
+  bool underFile() const { return m_underFile; }
   bool newReroute() const { return m_reroute.newReroute(); }
   bool wasRerouted() const { return m_reroute.wasRerouted(); }
   LPCWSTR fileName() const { return m_reroute.fileName(); }
@@ -715,6 +736,7 @@ private:
   DWORD m_originalError    = ERROR_SUCCESS;
   bool m_directlyAvailable = false;
   bool m_isDir             = false;
+  bool m_underFile         = false;
   RerouteW m_reroute;
 };
 

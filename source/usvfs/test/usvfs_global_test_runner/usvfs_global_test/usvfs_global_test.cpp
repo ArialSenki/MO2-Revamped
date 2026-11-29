@@ -925,6 +925,93 @@ TEST(ApiSurfaceTest, NativeCreate)
   CloseHandle(dir);
 }
 
+// A new file under a file (data\mod.txt\x): NtCreateFile, and CreateFileW through it,
+// made folders named like the files in overwrite and succeeded. Now each call gives
+// what Windows gives on a real folder outside the vfs, measured here, and nothing is
+// made; the runner checks overwrite afterwards
+TEST(ApiSurfaceTest, FileInsideAFile)
+{
+  using namespace native;
+  const auto data = parameters.data();
+
+  typedef LONG(NTAPI * CreateFile_t)(PHANDLE, ACCESS_MASK, OBJATTR*, IOSB*, PLARGE_INTEGER,
+                                     ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+  auto createFile = fn<CreateFile_t>("NtCreateFile");
+  ASSERT_NE(nullptr, createFile);
+
+  // the real folder: a file, outside every mapping
+  wchar_t tempDir[MAX_PATH]{};
+  ASSERT_GT(GetTempPathW(MAX_PATH, tempDir), 0u);
+  const std::filesystem::path real =
+      std::filesystem::path(tempDir) /
+      ("usvfs_file_inside_" + std::to_string(GetCurrentProcessId()));
+  std::filesystem::create_directories(real);
+  { std::ofstream(real / "f.txt") << "x"; }
+
+  const auto nativeCreate = [&](const std::filesystem::path& path, ULONG disposition,
+                                ULONG options) {
+    Name name(path);
+    HANDLE h = nullptr;
+    IOSB io{};
+    const LONG status =
+        createFile(&h, 0x120116 /*FILE_GENERIC_WRITE*/ | SYNCHRONIZE, &name.attr, &io,
+                   nullptr, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                   disposition, options, nullptr, 0);
+    if (status == 0 && h)
+      CloseHandle(h);
+    return status;
+  };
+
+  // under a file of a mod, a real file and a file in a folder of the mods, each with
+  // the same name under the real file
+  const auto file = real / "f.txt";
+  const std::pair<std::filesystem::path, std::filesystem::path> cases[] = {
+      {data / "mod.txt" / "x", file / "x"},
+      {data / "mod.txt" / "x" / "y", file / "x" / "y"},
+      {data / "real.txt" / "x", file / "x"},
+      {data / "docs" / "doc.txt" / "x", file / "x"}};
+  for (const auto& [virtualPath, realPath] : cases) {
+    // every disposition, a file and a folder
+    for (ULONG disposition : {0u, 1u, 2u, 3u, 4u, 5u}) {
+      for (ULONG options : {0x20u /*SYNCHRONOUS_IO_NONALERT*/, 0x21u /*and a folder*/}) {
+        const LONG expected = nativeCreate(realPath, disposition, options);
+        EXPECT_NE(0, expected) << realPath;
+        EXPECT_EQ(expected, nativeCreate(virtualPath, disposition, options))
+            << virtualPath << " disposition " << disposition << " options " << options;
+        EXPECT_FALSE(exists(virtualPath)) << virtualPath;
+      }
+    }
+
+    for (DWORD disposition : {CREATE_NEW, CREATE_ALWAYS, OPEN_ALWAYS}) {
+      SetLastError(0);
+      HANDLE h = CreateFileW(realPath.c_str(), GENERIC_WRITE, 0, nullptr, disposition,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+      EXPECT_EQ(INVALID_HANDLE_VALUE, h);
+      const DWORD expected = GetLastError();
+      SetLastError(0);
+      h = CreateFileW(virtualPath.c_str(), GENERIC_WRITE, 0, nullptr, disposition,
+                      FILE_ATTRIBUTE_NORMAL, nullptr);
+      EXPECT_EQ(INVALID_HANDLE_VALUE, h) << virtualPath;
+      EXPECT_EQ(expected, GetLastError()) << virtualPath;
+      if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+    }
+  }
+  EXPECT_TRUE(is_regular_file(data / "mod.txt"));
+  EXPECT_TRUE(is_regular_file(data / "real.txt"));
+  EXPECT_TRUE(is_regular_file(data / "docs" / "doc.txt"));
+
+  // as before: a new file in a folder of the mods, and under folders that aren't there
+  for (const auto& made : {data / "docs" / "nt_inside_new.txt",
+                           data / "nt_gone1" / "nt_gone2" / "new.txt"}) {
+    EXPECT_EQ(0, nativeCreate(made, 2 /*FILE_CREATE*/, 0x20)) << made;
+    EXPECT_TRUE(is_regular_file(made)) << made;
+    EXPECT_TRUE(DeleteFileW(made.c_str())) << made;
+  }
+
+  std::filesystem::remove_all(real);
+}
+
 // files with names that are not ASCII, listed through the Win32 and the native calls,
 // with patterns, small buffers and every information class; and a module that is
 // asked for its name
