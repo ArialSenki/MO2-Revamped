@@ -131,6 +131,9 @@
 # its proxies, delegates and settings, with stand-ins for the core, the profile and the list's commands and menus
 # (modlistview_fakes.h, fixtures/modlistview), drawn in software on Qt's offscreen platform (its own cursor and
 # clipboard; private desktop); MO2R_MLV_ONLY=markers,mouse runs some of its scenarios;
+# modinfotabs_test runs the Optional Plugins, Categories and Notes tabs of the mod information window
+# (modinfodialogesps.cpp, modinfodialogcategories.cpp, modinfodialogtab.cpp) over real files, categories and the
+# real text editor (modinfotabs_fakes.h, fixtures/modinfotabs; private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

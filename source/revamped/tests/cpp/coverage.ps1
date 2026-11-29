@@ -822,6 +822,14 @@ if ($suites -contains 'organizer') {
        'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
      Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'modlistview_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Optional Plugins, Categories and Notes tabs of the mod information window over real files,
+  # categories and the real text editor (modinfotabs_fakes.h; fixtures\modinfotabs)
+  $org += @{ Name = 'modinfotabs_test'; Logic = $true;
+     Flags = @("/FI$dir\modinfotabs_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\modinfotabs");
+     Moc = @('modinfodialogesps.h', 'modinfodialogtab.h', 'texteditor.h', 'modinfo.h', 'categories.h', 'usertheme.h');
+     Src = @('modinfodialogesps.cpp', 'modinfodialogcategories.cpp', 'modinfodialogtab.cpp', 'texteditor.cpp', 'categories.cpp',
+       'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'modinfotabs_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
