@@ -7,6 +7,8 @@
 - **Wabbajack lists:** with two lists open on the same downloads folder, a file
   taken from the browser's folder could delete or mix with the other window's
   copy, and a mixed file was kept as checked.
+- **Collections:** going on with a collection after deleting one of its
+  installed mods installs that mod again; it was counted as done.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

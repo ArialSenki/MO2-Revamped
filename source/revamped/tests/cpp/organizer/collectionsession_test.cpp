@@ -1373,6 +1373,31 @@ void testScan()
 
 // ---- the state file, and a session that goes on from it
 
+// a mod the state file says was installed but that was deleted since: it is
+// installed again, not counted as done; one the user marked done stays done
+void testResumeDeletedMod()
+{
+  Scale scale(100);
+  Rig r("resume-gone");
+  r.host.addMod("Beta Here");
+  QJsonArray entries;
+  entries.append(QJsonObject{{"mod", 0}, {"fileId", 11}, {"status", "installed"},
+                             {"modName", "Alpha Gone"}, {"notes", QJsonArray{"n"}}});
+  entries.append(QJsonObject{{"mod", 1}, {"fileId", 22}, {"status", "installed"},
+                             {"modName", "Beta Here"}});
+  entries.append(QJsonObject{{"mod", 2}, {"fileId", 33}, {"status", "installed"},
+                             {"modName", "Gamma Marked"}, {"markedDone", true}});
+  QJsonObject o{{"slug", "my-col"}, {"revision", 1}, {"started", true},
+                {"target", "current"}, {"entries", entries}};
+  write(stateOf("my-col", 1), QJsonDocument(o).toJson());
+  readyFour(r);
+  CHECK(entry(r, "Alpha Gone").status == Status::Pending);
+  CHECK(entry(r, "Beta Here").status == Status::Installed);
+  CHECK(entry(r, "Gamma Marked").status == Status::Installed);
+  r.s.reset();
+  QFile::remove(stateOf("my-col", 1));
+}
+
 void testResume()
 {
   Scale scale(100);
@@ -3793,6 +3818,7 @@ int main(int argc, char** argv)
   run("testNames", testNames);
   run("testPremiumRun", testPremiumRun);
   run("testScan", testScan);
+  run("testResumeDeletedMod", testResumeDeletedMod);
   run("testResume", testResume);
   run("testPause", testPause);
   run("testFreeAccount", testFreeAccount);
