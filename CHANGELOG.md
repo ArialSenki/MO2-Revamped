@@ -9,6 +9,9 @@
   injection no longer leaves the program frozen.
 - Older programs that ask for the current folder in ANSI get its right length,
   and asking only for the size no longer reads past the end of a buffer.
+- A path that starts with a backslash (`\folder\file`) now points to the root of
+  the drive, not into the current folder, and older programs keep accented
+  letters in relative paths.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

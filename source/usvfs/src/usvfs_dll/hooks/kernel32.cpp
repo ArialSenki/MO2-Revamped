@@ -81,6 +81,22 @@ private:
 
 CurrentDirectoryTracker k32CurrentDirectoryTracker;
 
+// a relative name made absolute with the virtual current folder (of its drive, for
+// "C:name"), or empty to leave it to Windows. A name rooted on the drive ("\name") is
+// under the root of the current folder's drive, not under the folder itself.
+static std::wstring resolveWithCurrentDirectory(const std::wstring& name)
+{
+  std::wstring actualCWD;
+  if (!k32CurrentDirectoryTracker.get(actualCWD, name.c_str()))
+    return std::wstring();
+  const fs::path filePath = name;
+  if (filePath.is_absolute())
+    return std::wstring();
+  if (filePath.has_root_directory())
+    return (fs::path(actualCWD).root_name() / filePath).wstring();
+  return (actualCWD / filePath.relative_path()).wstring();
+}
+
 // attempts to copy source to destination and return the error code
 static inline DWORD copyFileDirect(LPCWSTR source, LPCWSTR destination, bool overwrite)
 {
@@ -1284,14 +1300,13 @@ DWORD WINAPI usvfs::hook_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength
     // cov-exclude-end
   }
 
+  // the name is in the ANSI code page, as the result is (it was read as UTF-8)
   std::string resolvedWithCMD;
-
-  std::wstring actualCWD;
-  fs::path filePath = ush::string_cast<std::wstring>(lpFileName, CodePage::UTF8);
-  if (k32CurrentDirectoryTracker.get(actualCWD, filePath.wstring().c_str())) {
-    if (!filePath.is_absolute())
-      resolvedWithCMD = ush::string_cast<std::string>(
-          (actualCWD / filePath.relative_path()).wstring());
+  if (lpFileName != nullptr) {
+    const std::wstring resolved =
+        resolveWithCurrentDirectory(ush::string_cast<std::wstring>(lpFileName));
+    if (!resolved.empty())
+      resolvedWithCMD = ush::string_cast<std::string>(resolved);
   }
 
   PRE_REALCALL
@@ -1319,14 +1334,8 @@ DWORD WINAPI usvfs::hook_GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLengt
     // cov-exclude-end
   }
 
-  std::wstring resolvedWithCMD;
-
-  std::wstring actualCWD;
-  if (k32CurrentDirectoryTracker.get(actualCWD, lpFileName)) {
-    fs::path filePath = lpFileName;
-    if (!filePath.is_absolute())
-      resolvedWithCMD = (actualCWD / filePath.relative_path()).wstring();
-  }
+  const std::wstring resolvedWithCMD =
+      lpFileName != nullptr ? resolveWithCurrentDirectory(lpFileName) : std::wstring();
 
   PRE_REALCALL
   res =

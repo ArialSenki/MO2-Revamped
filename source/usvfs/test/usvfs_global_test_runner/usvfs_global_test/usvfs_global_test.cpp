@@ -537,6 +537,17 @@ TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
   EXPECT_GT(GetFullPathNameW((docs / "doc.txt").c_str(), MAX_PATH, full, &part), 0u);
   EXPECT_GT(GetFullPathNameA(narrow(docs / "doc.txt").c_str(), MAX_PATH, fulla, &parta),
             0u);
+  // a name rooted on the drive (\name) is under the drive's root, not under the
+  // current folder
+  const DWORD rn = GetFullPathNameW(L"\\usvfs-rooted.txt", MAX_PATH, full, &part);
+  EXPECT_EQ(docs.root_name().native() + L"\\usvfs-rooted.txt", std::wstring(full, rn));
+  const DWORD rna = GetFullPathNameA("\\usvfs-rooted.txt", MAX_PATH, fulla, &parta);
+  EXPECT_EQ(docs.root_name().string() + "\\usvfs-rooted.txt", std::string(fulla, rna));
+  // an ANSI name is read in the ANSI code page (n with tilde in 1252)
+  if (GetACP() == 1252) {
+    const DWORD an = GetFullPathNameA("\xF1.txt", MAX_PATH, fulla, &parta);
+    EXPECT_EQ(narrow(docs) + "\\\xF1.txt", std::string(fulla, an));
+  }
 
   ASSERT_TRUE(SetCurrentDirectoryA(narrow(data / "mv").c_str()));
   ASSERT_TRUE(SetCurrentDirectoryW(data.c_str()));
