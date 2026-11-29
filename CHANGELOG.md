@@ -214,6 +214,10 @@
   switching to another profile, or reloading the profile after the profiles
   window, didn't try to write it again, so the change was lost unless something
   else changed. It is now written again first.
+- **Download list:** dragging a download out of the list (towards the mod list)
+  from a spot over no group left the keyboard captured by the download list:
+  typing in the search box, shortcuts and other windows got no keys until
+  another drag inside the list ended. The list now lets the keyboard go.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

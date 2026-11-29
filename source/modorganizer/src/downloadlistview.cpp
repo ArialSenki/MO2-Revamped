@@ -1371,7 +1371,10 @@ void DownloadListView::updateMove(const QPoint& pos)
 
 void DownloadListView::endMove()
 {
-  const bool wasActive = m_Gesture.active() || m_DropGroup.isValid();
+  // MO2 Revamped: the gesture may have been reset already (the pointer left
+  // the list over no group, towards the mod list): the keyboard grab still ends
+  const bool wasActive = m_Gesture.active() || m_DropGroup.isValid() ||
+                         QWidget::keyboardGrabber() == this;
   m_Gesture.reset();
   m_MoveFiles.clear();
   if (m_MoveScroll != nullptr) {

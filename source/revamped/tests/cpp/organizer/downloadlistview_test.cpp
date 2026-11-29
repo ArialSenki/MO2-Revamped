@@ -1016,6 +1016,27 @@ void dragging()
   r.mouse(QEvent::MouseButtonPress, r.at(r.find("ready.7z")), Qt::LeftButton,
           Qt::LeftButton);
   QApplication::sendEvent(r.view.get(), &out);
+  // out of the list (towards the mod list) from over no group: the system drag
+  // takes over and the list lets the keyboard go (the selection is emptied
+  // first, so no system drag starts here: it would wait for the mouse)
+  {
+    const QPoint nowhereNear(10, r.view->viewport()->height() - 2);
+    drag("ready.7z", nowhereNear, false);
+    CHECK(QWidget::keyboardGrabber() == r.view.get());
+    r.view->clearSelection();
+    r.mouse(QEvent::MouseMove, QPoint(10, r.view->viewport()->height() + 30), Qt::NoButton,
+            Qt::LeftButton);
+    QApplication::processEvents();
+    CHECK(QWidget::keyboardGrabber() == nullptr);
+    CHECK(r.view->viewport()->cursor().shape() == Qt::ArrowCursor);
+    CHECK(r.category("ready.7z").isEmpty());
+    // and the next press still leaves it free
+    r.mouse(QEvent::MouseButtonPress, r.at(r.find("ready.7z")), Qt::LeftButton,
+            Qt::LeftButton);
+    r.mouse(QEvent::MouseButtonRelease, r.at(r.find("ready.7z")), Qt::LeftButton,
+            Qt::NoButton);
+    CHECK(QWidget::keyboardGrabber() == nullptr);
+  }
 
   // near the edge the list scrolls while dragging
   r.view->resize(700, 140);
