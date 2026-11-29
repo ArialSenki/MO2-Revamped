@@ -33,9 +33,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <archive.h>
 #include <QSet>
 #include <errorcodes.h>
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 
 #include "installhost.h"
@@ -433,6 +435,16 @@ private:
   bool m_PasswordAsked     = false;
   bool m_PasswordCancelled = false;
   bool m_PasswordRejected  = false;
+
+  // MO2 Revamped: a silent extraction waits in the program's thread, so a password
+  // the extraction asks for meanwhile is handed to that thread here: the queued
+  // question waited for it, and it for the extraction, for ever
+  std::mutex m_SilentMutex;
+  std::condition_variable m_SilentWake;
+  bool m_SilentWaiting = false;
+  bool m_SilentAsking  = false;
+  // asks through the waiting thread; false when none waits
+  bool askThroughSilentWait();
 
   QStringList replacedFolderRoots() const;
   QString setAsideMod(const QString& modFolder) const;

@@ -18,6 +18,7 @@
 #include <QProgressDialog>
 #include <QSettings>
 #include <QTextDocument>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <atomic>
@@ -1114,6 +1115,38 @@ void testPasswords()
   j.host.script.openPassword = L"abc";
   j.host.texts.push_back(std::nullopt);
   CHECK(j.install(j.zip("Locked.zip", simpleFiles()), "Locked").result() == R::RESULT_CANCELED);
+
+  // an installer's silent extraction of an encrypted file: the password is asked for while
+  // the program's thread waits for the extraction (it hung there, the question queued to the
+  // thread that waited for its answer)
+  Env k("im-password7");
+  k.host.texts.push_back(QString("secret"));
+  k.host.texts.push_back(QString("secret"));
+  QByteArray silentText;
+  k.simple.m_Do = [&](GuessedValue<QString>&, std::shared_ptr<MOBase::IFileTree>& tree) {
+    const QString file = k.mgr->extractFile(tree->find("readme.txt"), true);
+    silentText         = file.isEmpty() ? QByteArray() : k.read(file);
+  };
+  std::atomic_bool finished{false};
+  std::thread watchdog([&] {
+    for (int i = 0; i < 400 && !finished; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    if (!finished) {
+      std::printf("FAIL line %d: the silent extraction with a password hung\n", __LINE__);
+      std::fflush(stdout);
+      ::TerminateProcess(::GetCurrentProcess(), 3);
+    }
+  });
+  // no idle thread in the pool, as after half a minute without one: the extraction gets a
+  // new thread and can't be run by the waiting thread itself
+  QThreadPool::globalInstance()->waitForDone();
+  const auto r7 = k.install(k.zip("Locked.zip", simpleFiles(), "secret"), "Locked");
+  finished      = true;
+  watchdog.join();
+  CHECK(r7 && silentText == "hello");
+  CHECK(!k.host.asked.empty() && k.host.asked[0].title == "Password required");
+  CHECK(k.read(k.mod("Locked/readme.txt")) == "hello");
 }
 
 // ---------------------------------------------------------------------------------------------

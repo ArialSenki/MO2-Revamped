@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Installs:** MO2 no longer freezes when an installer quietly extracts a file
+  from an archive whose files need a password; the password question now
+  appears.
 - **Instance selector:** opening MO2 through the instance selector no longer
   makes the next start load every game plugin's DLL.
 

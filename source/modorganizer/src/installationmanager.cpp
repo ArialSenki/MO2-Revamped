@@ -51,6 +51,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStorageInfo>
 #include <QTextDocument>
 #include <QTimer>
+#include <QThread>
+#include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <Shellapi.h>
@@ -205,6 +207,20 @@ void InstallationManager::queryPassword()
   m_Password          = typed.value_or(QString());
 }
 
+bool InstallationManager::askThroughSilentWait()
+{
+  std::unique_lock lock(m_SilentMutex);
+  if (!m_SilentWaiting) {
+    return false;
+  }
+  m_SilentAsking = true;
+  m_SilentWake.notify_all();
+  m_SilentWake.wait(lock, [this] {
+    return !m_SilentAsking;
+  });
+  return true;
+}
+
 bool InstallationManager::extractFiles(QString extractPath, QString title,
                                        bool showFilenames, bool silent)
 {
@@ -221,10 +237,59 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
   QFuture<bool> future;
 
   if (silent) {
-    future = QtConcurrent::run([&]() -> bool {
+    // MO2 Revamped: waiting in the program's thread, the password questions of the
+    // extraction are answered here (a queued one would never run)
+    const bool programThread = QThread::currentThread() == QApplication::instance()->thread();
+    bool finished            = false;
+    if (programThread) {
+      std::lock_guard lock(m_SilentMutex);
+      m_SilentWaiting = true;
+      m_SilentAsking  = false;
+    }
+    // a pool of their own: in a busy global pool the extraction would wait in the queue,
+    // where only waitForFinished() could have run it
+    static QThreadPool silentPool;
+    future = QtConcurrent::run(&silentPool, [&]() -> bool {
+      struct Done
+      {
+        InstallationManager* self;
+        bool programThread;
+        bool& finished;
+        ~Done()
+        {
+          if (programThread) {
+            std::lock_guard lock(self->m_SilentMutex);
+            finished = true;
+            self->m_SilentWake.notify_all();
+          }
+        }
+      } done{this, programThread, finished};
       return m_ArchiveHandler->extract(extractPath.toStdWString(), nullptr, nullptr,
                                        errorCallback);
     });
+    if (programThread) {
+      std::unique_lock lock(m_SilentMutex);
+      for (;;) {
+        m_SilentWake.wait(lock, [&] {
+          return finished || m_SilentAsking;
+        });
+        if (!m_SilentAsking) {
+          break;
+        }
+        lock.unlock();
+        try {
+          queryPassword();
+        } catch (const std::exception& e) {
+          log::error("the password question failed: {}", e.what());
+          m_PasswordCancelled = true;
+          m_Password          = QString();
+        }
+        lock.lock();
+        m_SilentAsking = false;
+        m_SilentWake.notify_all();
+      }
+      m_SilentWaiting = false;
+    }
     future.waitForFinished();
   } else {
     // MO2 Revamped: a collection's installs show their progress in the
@@ -1310,7 +1375,9 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     // so the emit "call" is actually blocking. We cannot use emit if we are in the
     // even thread, otherwize we have a deadlock.
     if (QThread::currentThread() != QApplication::instance()->thread()) {
-      emit passwordRequested();
+      if (!askThroughSilentWait()) {
+        emit passwordRequested();
+      }
     } else {
       queryPassword();
     }
