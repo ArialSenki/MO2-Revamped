@@ -1,0 +1,1337 @@
+// MO2 Revamped: tests for instancemanagerdialog.cpp (not shipped), the Instances window: what it
+// lists and shows, deleting (what is offered, what is removed, folders other instances use),
+// renaming and duplicating (the folder and the paths in the settings, the group, notes and desktop
+// shortcut following), switching, groups, notes and the search. The real instances, settings,
+// shortcuts and Nolvus detection on a program folder in the temp folder (the global settings and
+// the Desktop are there too); the game plugin, the dialogs' frame, the wizard and the restart are
+// stand-ins. instancemanagerdialog.cpp is part of this source: the Recycle Bin, Explorer and the
+// folder picker are stand-ins.
+// Build and run: coverage.ps1 -Only organizer -OnlyTests instancedialog_test
+#include "instancemanagerdialog.h"
+
+#include "envshortcut.h"
+#include "filesystemutilities.h"
+#include "fluentdialogs.h"
+#include "fluenticons.h"
+#include "fluentmotion.h"
+#include "fluentpanels.h"
+#include "gameiconutils.h"
+#include "instancemanager.h"
+#include "menuutils.h"
+#include "nolvustransfer.h"
+#include "quickui.h"
+#include "selfupdater.h"
+#include "settings.h"
+#include "shared/appconfig.h"
+#include "shared/util.h"
+#include "test_fakes.h"
+#include "testkit.h"
+#include "testlog.h"
+
+#include <iplugingame.h>
+#include <report.h>
+#include <utility.h>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QComboBox>
+#include <QFileDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListView>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QStandardItemModel>
+#include <QStandardPaths>
+#include <QTest>
+#include <QThreadPool>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <deque>
+
+using namespace MOBase;
+
+void setExceptionHandlers() {}
+
+UpdateChannel SelfUpdater::buildChannel()
+{
+  return UpdateChannel::Stable;
+}
+
+namespace QuickUi
+{
+bool enabled()
+{
+  return false;
+}
+}  // namespace QuickUi
+
+#define MO2R_INSTANCESQUICKBRIDGE_H
+class InstancesQuickBridge : public QObject
+{
+public:
+  explicit InstancesQuickBridge(QObject*) {}
+  QWidget* createView(QWidget*) { return nullptr; }
+  void openSearch() {}
+  void scheduleSync() {}
+  void listRefilled() {}
+};
+
+// ---- the wizard: what the next one answers
+
+namespace
+{
+struct Wizard
+{
+  bool accept   = false;
+  bool switches = false;
+  QString dataPath;
+  bool portable = false;
+  int opened    = 0;
+};
+Wizard g_wizard;
+}  // namespace
+
+#define MODORGANIZER_CREATEINSTANCEDIALOG_INCLUDED
+class CreateInstanceDialog
+{
+public:
+  enum Types
+  {
+    NoType = 0,
+    Global,
+    Portable,
+    Isolated
+  };
+  struct CreationInfo
+  {
+    Types type;
+    QString dataPath;
+  };
+  CreateInstanceDialog(PluginContainer&, Settings*, QWidget*) { ++g_wizard.opened; }
+  int exec()
+  {
+    if (g_wizard.accept && !g_wizard.dataPath.isEmpty()) {
+      kit::write(g_wizard.dataPath + "/ModOrganizer.ini",
+                 "[General]\ngameName=Fake Game\n");
+    }
+    return g_wizard.accept ? QDialog::Accepted : QDialog::Rejected;
+  }
+  bool switching() const { return g_wizard.switches; }
+  CreationInfo creationInfo() const
+  {
+    return {g_wizard.portable ? Portable : Global, g_wizard.dataPath};
+  }
+};
+
+// ---- the dialogs' frame
+
+FluentContentDialog::FluentContentDialog(QWidget* parent, const QString& objectName,
+                                         const QString& title, const QString& text)
+    : QDialog(parent), m_body(new QVBoxLayout(this)), m_text(new QLabel(text, this)),
+      m_buttons(nullptr)
+{
+  setObjectName(objectName);
+  setWindowTitle(title);
+  m_body->addWidget(m_text);
+}
+
+QPushButton* FluentContentDialog::addButton(const QString& text, bool)
+{
+  auto* b = new QPushButton(text, this);
+  layout()->addWidget(b);
+  return b;
+}
+
+void FluentContentDialog::askFirst(QPushButton* cancel)
+{
+  cancel->setDefault(true);
+  cancel->setFocus();
+}
+
+QSize FluentContentDialog::sizeHint() const
+{
+  return QDialog::sizeHint();
+}
+
+// ---- the stand-ins for the shell and the restart
+
+namespace
+{
+std::vector<std::pair<QStringList, bool>> g_removals;
+// paths (cleaned) the stand-in leaves
+QStringList g_keep;
+QStringList g_explored;
+QStringList g_opened;
+QString g_picked;
+bool g_exitAllowed = true;
+int g_exits        = 0;
+
+QString clean(const QString& p)
+{
+  return QDir::cleanPath(QDir::fromNativeSeparators(p)).toLower();
+}
+}  // namespace
+
+bool ExitModOrganizer(ExitFlags)
+{
+  ++g_exits;
+  return g_exitAllowed;
+}
+
+namespace MOShared
+{
+ShellRemoveResult testShellRemove(const QStringList& paths, bool recycle, QWidget*)
+{
+  g_removals.push_back({paths, recycle});
+  ShellRemoveResult result;
+  for (const QString& path : paths) {
+    const QString p = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    if (g_keep.contains(p.toLower())) {
+      result.remaining << p;
+    } else if (QFileInfo(p).isDir()) {
+      QDir(p).removeRecursively();
+    } else {
+      QFile::remove(p);
+    }
+  }
+  return result;
+}
+}  // namespace MOShared
+
+namespace testshell
+{
+void Explore(const QString& path)
+{
+  g_explored << path;
+}
+bool Open(const QString& path)
+{
+  g_opened << path;
+  return true;
+}
+MOBase::shell::Result Rename(const QFileInfo& src, const QFileInfo& dest, bool overwrite)
+{
+  return MOBase::shell::Rename(src, dest, overwrite);
+}
+}  // namespace testshell
+
+struct TestFileDialog
+{
+  static QString getExistingDirectory(QWidget*, const QString&, const QString&)
+  {
+    return g_picked;
+  }
+};
+
+#define shellRemove testShellRemove
+#define shell testshell
+#define QFileDialog TestFileDialog
+#include "instancemanagerdialog.cpp"
+#undef QFileDialog
+#undef shell
+#undef shellRemove
+
+namespace
+{
+QString g_root;
+QString g_app;
+QString g_desktop;
+
+class Game : public uitest::FakeGame
+{
+public:
+  QString m_path;
+  Game() : FakeGame("Fake Game") {}
+  QString gameName() const override { return "Fake Game"; }
+  QString gameShortName() const override { return "fake"; }
+  bool isInstalled() const override { return true; }
+  QDir gameDirectory() const override { return QDir(m_path); }
+  void setGamePath(const QString& path) override { m_path = path; }
+  bool looksValid(const QDir& dir) const override { return dir.exists("fake.exe"); }
+};
+
+// answers the windows: message boxes by queued button, the other dialogs by queued actions
+// (none left: rejected), menus by an entry's path
+class Driver : public QObject
+{
+public:
+  std::deque<QMessageBox::StandardButton> answers;
+  std::deque<std::function<void(QDialog*)>> dialogs;
+  std::deque<QString> menu;
+  std::function<void()> whileOpen;
+  QStringList texts;
+  QStringList titles;
+  QStringList names;
+  QStringList menuEntries;
+  QStringList disabled;
+
+  Driver()
+  {
+    m_timer.setInterval(10);
+    connect(&m_timer, &QTimer::timeout, this, [this] {
+      m_timer.start();
+      tick();
+    });
+    m_timer.start();
+  }
+
+  void clear()
+  {
+    answers.clear();
+    dialogs.clear();
+    menu.clear();
+    texts.clear();
+    titles.clear();
+    names.clear();
+    menuEntries.clear();
+    disabled.clear();
+    whileOpen = nullptr;
+  }
+
+  bool saw(const QString& part) const { return texts.join("\n").contains(part); }
+
+private:
+  void tick()
+  {
+    if (auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+      menuEntries.clear();
+      disabled.clear();
+      const QString wanted = menu.empty() ? QString() : menu.front();
+      if (!menu.empty()) {
+        menu.pop_front();
+      }
+      QAction* target = nullptr;
+      const std::function<void(QMenu*, const QString&)> walk = [&](QMenu* m,
+                                                                   const QString& prefix) {
+        for (QAction* a : m->actions()) {
+          if (a->isSeparator() || !a->isVisible()) {
+            continue;
+          }
+          const QString path = prefix + a->text().section('\t', 0, 0);
+          menuEntries << path;
+          if (!a->isEnabled()) {
+            disabled << path;
+          }
+          if (path == wanted) {
+            target = a;
+          }
+          if (a->menu()) {
+            walk(a->menu(), path + "/");
+          }
+        }
+      };
+      walk(popup, {});
+      popup->close();
+      if (target) {
+        target->trigger();
+      }
+      return;
+    }
+    QWidget* w = QApplication::activeModalWidget();
+    if (!w) {
+      return;
+    }
+    if (whileOpen) {
+      auto f    = std::move(whileOpen);
+      whileOpen = nullptr;
+      f();
+    }
+    if (auto* box = qobject_cast<QMessageBox*>(w)) {
+      texts << box->text();
+      titles << box->windowTitle();
+      QAbstractButton* target = nullptr;
+      if (!answers.empty()) {
+        target = box->button(answers.front());
+        answers.pop_front();
+      }
+      if (!target) {
+        target = box->defaultButton();
+      }
+      if (!target) {
+        target = box->buttons().value(0);
+      }
+      target->click();
+      return;
+    }
+    auto* dialog = qobject_cast<QDialog*>(w);
+    titles << dialog->windowTitle();
+    names << dialog->objectName();
+    for (QLabel* l : dialog->findChildren<QLabel*>()) {
+      texts << l->text();
+    }
+    if (dialogs.empty()) {
+      dialog->reject();
+      return;
+    }
+    auto action = std::move(dialogs.front());
+    dialogs.pop_front();
+    action(dialog);
+  }
+
+  QTimer m_timer;
+};
+
+Driver* g_driver = nullptr;
+
+void click(QWidget* w, const QString& text)
+{
+  for (QPushButton* b : w->findChildren<QPushButton*>()) {
+    if (b->text() == text) {
+      b->click();
+      return;
+    }
+  }
+  std::printf("  no button %s\n", qPrintable(text));
+  qobject_cast<QDialog*>(w)->reject();
+}
+
+struct Rig
+{
+  Game game;
+  PluginContainer plugins;
+  std::unique_ptr<InstanceManagerDialog> dialog;
+  Driver& driver;
+
+  // global instances Alpha and Beta (the current one), a portable Gamma
+  Rig() : driver(*g_driver)
+  {
+    driver.clear();
+    QThreadPool::globalInstance()->waitForDone();
+    QDir(g_app).removeRecursively();
+    QDir(g_desktop).removeRecursively();
+    QDir(g_root + "/shared").removeRecursively();
+    QDir().mkpath(g_desktop);
+    kit::write(g_app + "/portable.txt", "x");
+    kit::write(g_root + "/game/fake.exe");
+    g_removals.clear();
+    g_keep.clear();
+    g_explored.clear();
+    g_opened.clear();
+    g_picked.clear();
+    g_exitAllowed = true;
+    g_exits       = 0;
+    g_wizard      = Wizard();
+    kit::logLines().clear();
+    game.m_path   = g_root + "/game";
+    plugins.games = {&game};
+    GlobalSettings::setValue("Nolvus/defaultRoot", g_root + "/no-nolvus");
+
+    make(global("Alpha"));
+    make(global("Beta"));
+    make(portable("Gamma"));
+    setCurrent("Beta");
+  }
+
+  ~Rig()
+  {
+    dialog.reset();
+    QThreadPool::globalInstance()->waitForDone();
+  }
+
+  static QString global(const QString& name) { return g_app + "/GlobalInstances/" + name; }
+  static QString portable(const QString& name)
+  {
+    return g_app + "/PortableInstances/" + name;
+  }
+
+  // an instance with a profile, a mod and a download; extra lines go in [Settings]
+  void make(const QString& dir, const QString& extra = {})
+  {
+    const QByteArray gamePath = (g_root + "/game").toUtf8();
+    kit::write(dir + "/ModOrganizer.ini",
+               "[General]\ngameName=Fake Game\ngamePath=@ByteArray(" + gamePath +
+                   ")\nselected_profile=@ByteArray(Default)\n[Settings]\n" +
+                   extra.toUtf8() + "\n");
+    kit::write(dir + "/profiles/Default/modlist.txt", "+A\r\n");
+    kit::write(dir + "/mods/A/plugin.esp", "12345");
+  }
+
+  void setCurrent(const QString& name)
+  {
+    InstanceManager::singleton().setCurrentInstance(name);
+  }
+
+  void open()
+  {
+    dialog = std::make_unique<InstanceManagerDialog>(plugins);
+    dialog->setRestartOnSelect(true);
+    dialog->show();
+    dialog->activateWindow();
+    QApplication::processEvents();
+  }
+
+  QListView* list() { return dialog->findChild<QListView*>("instanceList"); }
+  QStandardItemModel* model()
+  {
+    return qobject_cast<QStandardItemModel*>(list()->model());
+  }
+
+  QStringList rows()
+  {
+    QStringList result;
+    for (int i = 0; i < model()->rowCount(); ++i) {
+      if (!list()->isRowHidden(i)) {
+        result << model()->item(i)->text();
+      }
+    }
+    return result;
+  }
+
+  int row(const QString& text)
+  {
+    for (int i = 0; i < model()->rowCount(); ++i) {
+      if (model()->item(i)->text() == text) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  QString caption(const QString& name)
+  {
+    return model()->item(row(name))->data(FluentPanels::CaptionRole).toString();
+  }
+
+  void choose(const QString& name) { dialog->select(name); }
+
+  QString selected()
+  {
+    const auto s = list()->selectionModel()->selectedIndexes();
+    return s.size() == 1 ? s[0].data().toString() : QString();
+  }
+
+  QAbstractButton* button(const char* name)
+  {
+    return dialog->findChild<QAbstractButton*>(name);
+  }
+
+  QStringList values()
+  {
+    QStringList result;
+    for (QLabel* l : dialog->findChildren<QLabel*>()) {
+      if (auto* e = dynamic_cast<FluentPanels::ElidedLabel*>(l)) {
+        result << e->fullText();
+      }
+    }
+    return result;
+  }
+
+  bool value(const QString& part) { return values().join("\n").contains(part); }
+
+  void menuOn(const QString& name, const QString& choose = {})
+  {
+    driver.menu = {choose};
+    const QModelIndex index = model()->index(row(name), 0);
+    list()->scrollTo(index);
+    emit list()->customContextMenuRequested(list()->visualRect(index).center());
+    QTest::qWait(30);
+  }
+
+  // the entry of the grouping button's menu
+  void view(const QString& entry)
+  {
+    auto* b    = dialog->findChild<QToolButton*>("instanceViewButton");
+    QMenu* m   = b->menu();
+    emit m->aboutToShow();
+    for (QAction* a : m->actions()) {
+      if (a->text() == entry) {
+        a->trigger();
+        return;
+      }
+    }
+    std::printf("  no view entry %s\n", qPrintable(entry));
+  }
+
+  static QString ini(const QString& dir, const QString& key)
+  {
+    QSettings s(dir + "/ModOrganizer.ini", QSettings::IniFormat);
+    const QVariant v = s.value(key);
+    return v.typeId() == QMetaType::QByteArray ? QString::fromUtf8(v.toByteArray())
+                                               : v.toString();
+  }
+
+  static QString group(const QString& id)
+  {
+    return GlobalSettings::instanceValue("InstanceGroups", id);
+  }
+  static QString notes(const QString& id)
+  {
+    return GlobalSettings::instanceValue("InstanceNotes", id);
+  }
+
+  static QStringList shortcuts()
+  {
+    return QDir(g_desktop).entryList({"*.lnk"}, QDir::Files);
+  }
+
+  // answers the name window with a name, then Rename or Duplicate (or Cancel)
+  void answerName(const QString& name, const QString& button)
+  {
+    driver.dialogs.push_back([name, button](QDialog* d) {
+      d->findChild<QLineEdit*>("instanceNameEdit")->setText(name);
+      click(d, button);
+    });
+  }
+
+  void answer(const QString& button)
+  {
+    driver.dialogs.push_back([button](QDialog* d) {
+      click(d, button);
+    });
+  }
+};
+
+// ---- the list and the details
+
+void listing()
+{
+  Rig r;
+  r.open();
+  CHECK(r.rows() == QStringList({"Alpha", "Beta", "Gamma"}));
+  // the current one is selected
+  CHECK(r.selected() == "Beta");
+  CHECK(r.caption("Beta") == "Global · current");
+  CHECK(r.caption("Gamma").startsWith("Portable · today at"));
+  CHECK(r.value(QDir::toNativeSeparators(Rig::global("Beta"))));
+  CHECK(r.value("Same as the instance folder"));
+  CHECK(r.value("Default (last used)"));
+  CHECK(r.value(QDir::toNativeSeparators(g_root + "/game")));
+  // the size is counted in the background
+  CHECK(QTest::qWaitFor([&] { return r.value("Mods " + MOBase::localizedByteSize(5)); },
+                        5000));
+  // the open instance can't be renamed or deleted
+  CHECK(!r.button("instanceIconButton")->isEnabled());
+  CHECK(!r.button("deleteInstance")->isEnabled());
+  CHECK(r.button("duplicateInstance")->isEnabled());
+  CHECK(!r.button("switchToInstance")->isEnabled());
+  CHECK(r.button("switchToInstance")->text() == "Current instance");
+  r.choose("Alpha");
+  CHECK(r.button("instanceIconButton")->isEnabled());
+  CHECK(r.button("deleteInstance")->isEnabled());
+  CHECK(r.button("switchToInstance")->text() == "Switch to this instance");
+
+  // the folder buttons
+  for (QToolButton* b : r.dialog->findChildren<QToolButton*>()) {
+    if (b->toolTip().startsWith("Open the instance folder") ||
+        b->toolTip() == "Open the mod data folder" ||
+        b->toolTip() == "Open the game folder" ||
+        b->toolTip() == "Open the profiles folder" ||
+        b->toolTip() == "Open ModOrganizer.ini in its editor") {
+      b->click();
+    }
+  }
+  CHECK(g_explored.size() == 4);
+  CHECK(clean(g_explored.value(0)) == clean(Rig::global("Alpha")));
+  CHECK(clean(g_explored.value(3)) == clean(Rig::global("Alpha") + "/profiles"));
+  CHECK(g_opened.size() == 1 && g_opened.value(0).endsWith("ModOrganizer.ini"));
+
+  // a game that is gone or that no plugin handles is said, and can't be opened
+  Rig broken;
+  broken.make(Rig::global("NoPlugin"));
+  kit::write(Rig::global("NoPlugin") + "/ModOrganizer.ini",
+             "[General]\ngameName=Unknown\n");
+  broken.make(Rig::global("NoGame"));
+  kit::write(Rig::global("NoGame") + "/ModOrganizer.ini",
+             "[General]\ngameName=Fake Game\ngamePath=Z:/gone\n");
+  broken.open();
+  broken.choose("NoPlugin");
+  CHECK(broken.value("No game plugin can manage Unknown"));
+  CHECK(!broken.button("switchToInstance")->isEnabled());
+  CHECK(broken.value("No profiles yet") == false);
+  broken.choose("NoGame");
+  CHECK(broken.value("Folder not found"));
+  broken.dialog->select("nothing of that name");
+  CHECK(kit::logHas("can't select instance"));
+
+  // nothing there at all
+  Rig empty;
+  QDir(g_app + "/GlobalInstances").removeRecursively();
+  QDir(g_app + "/PortableInstances").removeRecursively();
+  empty.open();
+  CHECK(empty.rows().isEmpty());
+  CHECK(!empty.button("deleteInstance")->isEnabled());
+  bool said = false;
+  for (QLabel* l : empty.dialog->findChildren<QLabel*>()) {
+    said = said || l->text().contains("No instances yet");
+  }
+  CHECK(said);
+  empty.dialog->rename();
+  empty.dialog->deleteInstance();
+  empty.dialog->duplicateInstance();
+  empty.dialog->toggleShortcut();
+  empty.dialog->changeGroup();
+  empty.dialog->editNotes();
+  empty.dialog->openSelectedInstance();
+  empty.dialog->transferSelectedNolvus();
+  empty.dialog->undoNolvusTransfer();
+  empty.dialog->copyNolvusProfilesAgain();
+  empty.dialog->openNolvus(9);
+  empty.dialog->transferNolvus(9);
+  empty.dialog->exploreLocation();
+  empty.dialog->openINI();
+  CHECK(empty.driver.titles.isEmpty() && g_removals.empty() && g_explored.isEmpty());
+}
+
+// ---- deleting
+
+void deleting()
+{
+  Rig r;
+  const QString alpha  = Rig::global("Alpha");
+  const QString mods   = g_root + "/shared/AlphaMods";
+  const QString downloads = g_root + "/shared/Downloads";
+  r.make(alpha, "mod_directory=" + mods + "\ndownload_directory=" + downloads);
+  kit::write(mods + "/M/file", "mod");
+  kit::write(downloads + "/archive.7z", "zip");
+  GlobalSettings::setInstanceValue("InstanceGroups", "Alpha", "Mine");
+  GlobalSettings::setInstanceValue("InstanceNotes", "Alpha", "note");
+  r.open();
+  r.choose("Alpha");
+  r.dialog->toggleShortcut();
+  CHECK(Rig::shortcuts().size() == 1);
+
+  // the current one is refused, whatever asks
+  r.choose("Beta");
+  r.dialog->deleteInstance();
+  CHECK(r.driver.saw("The active instance cannot be deleted."));
+  CHECK(g_removals.empty());
+
+  // cancelled
+  r.driver.clear();
+  r.choose("Alpha");
+  r.answer("Cancel");
+  r.button("deleteInstance")->click();
+  CHECK(r.driver.names == QStringList({"DeleteInstanceDialog"}));
+  CHECK(g_removals.empty() && QFileInfo::exists(alpha + "/ModOrganizer.ini"));
+
+  // what is offered: the instance folder is a must; folders elsewhere are off until ticked
+  r.driver.clear();
+  QStringList offered, checked, locked;
+  r.driver.dialogs.push_back([&](QDialog* d) {
+    for (QCheckBox* c : d->findChildren<QCheckBox*>("deleteInstancePathCheck")) {
+      offered << clean(c->toolTip());
+      if (c->isChecked()) {
+        checked << clean(c->toolTip());
+      }
+      if (!c->isEnabled()) {
+        locked << clean(c->toolTip());
+      }
+    }
+    click(d, "Cancel");
+  });
+  r.button("deleteInstance")->click();
+  CHECK(offered.contains(clean(alpha)) && offered.contains(clean(mods)) &&
+        offered.contains(clean(downloads)));
+  CHECK(checked == QStringList({clean(alpha)}));
+  CHECK(locked == QStringList({clean(alpha)}));
+
+  // to the Recycle Bin: only what is ticked
+  r.answer("Move to Recycle Bin");
+  r.button("deleteInstance")->click();
+  CHECK(g_removals.size() == 1 && g_removals[0].second);
+  CHECK(!g_removals.empty() && g_removals[0].first.size() == 1 &&
+        clean(g_removals[0].first.value(0)) == clean(alpha));
+  CHECK(!QFileInfo::exists(alpha));
+  CHECK(QFileInfo::exists(mods + "/M/file") &&
+        QFileInfo::exists(downloads + "/archive.7z"));
+  CHECK(r.rows() == QStringList({"Beta", "Gamma"}));
+  // its group, notes and shortcut go with it
+  CHECK(Rig::group("Alpha").isEmpty() && Rig::notes("Alpha").isEmpty());
+  CHECK(Rig::shortcuts().isEmpty());
+  CHECK(QFileInfo::exists(Rig::global("Beta") + "/ModOrganizer.ini"));
+
+  // permanently, with an extra folder ticked
+  Rig p;
+  p.make(Rig::global("Alpha"), "mod_directory=" + mods);
+  kit::write(mods + "/M/file", "mod");
+  p.open();
+  p.choose("Alpha");
+  p.driver.dialogs.push_back([&](QDialog* d) {
+    for (QCheckBox* c : d->findChildren<QCheckBox*>("deleteInstancePathCheck")) {
+      if (clean(c->toolTip()) == clean(mods)) {
+        c->setChecked(true);
+      }
+    }
+    click(d, "Delete permanently");
+  });
+  p.button("deleteInstance")->click();
+  CHECK(g_removals.size() == 1 && !g_removals[0].second);
+  CHECK(!g_removals.empty() && g_removals[0].first.size() == 2);
+  CHECK(!QFileInfo::exists(mods) && !QFileInfo::exists(Rig::global("Alpha")));
+
+  // part of it stays: said, and it keeps its group, notes and shortcut
+  Rig k;
+  GlobalSettings::setInstanceValue("InstanceGroups", "Alpha", "Mine");
+  k.open();
+  k.choose("Alpha");
+  k.dialog->toggleShortcut();
+  g_keep = {clean(Rig::global("Alpha"))};
+  k.answer("Move to Recycle Bin");
+  k.button("deleteInstance")->click();
+  CHECK(k.driver.saw("These were not removed"));
+  CHECK(k.rows().contains("Alpha"));
+  CHECK(Rig::group("Alpha") == "Mine" && Rig::shortcuts().size() == 1);
+}
+
+void deletingShared()
+{
+  // another instance uses a folder that would go, one way or the other
+  const QString shared = g_root + "/shared/Downloads";
+  const auto run = [&](const QString& alphaUses, const QString& betaUses,
+                       QMessageBox::StandardButton answer, bool expectWarning) {
+    Rig r;
+    r.make(Rig::global("Alpha"), "download_directory=" + alphaUses);
+    r.make(Rig::global("Beta"), "download_directory=" + betaUses);
+    kit::write(alphaUses + "/archive.7z", "zip");
+    r.open();
+    r.choose("Alpha");
+    r.driver.dialogs.push_back([](QDialog* d) {
+      for (QCheckBox* c : d->findChildren<QCheckBox*>("deleteInstancePathCheck")) {
+        c->setChecked(true);
+      }
+      click(d, "Move to Recycle Bin");
+    });
+    r.driver.answers = {answer};
+    r.button("deleteInstance")->click();
+    CHECK(r.driver.saw("Other instances use these folders") == expectWarning);
+    CHECK(g_removals.empty() == (expectWarning && answer == QMessageBox::No));
+    CHECK(QFileInfo::exists(alphaUses + "/archive.7z") ==
+          (expectWarning && answer == QMessageBox::No));
+  };
+  run(shared, shared, QMessageBox::No, true);
+  run(shared, shared, QMessageBox::Yes, true);
+  // the other's folder inside the one that goes
+  run(shared, shared + "/Skyrim", QMessageBox::No, true);
+  // the one that goes inside the other's folder
+  run(shared + "/Skyrim", shared, QMessageBox::No, true);
+  // a sibling with a longer name is another folder
+  run(shared, shared + " SE", QMessageBox::Yes, false);
+
+  // nothing ticked: nothing to delete
+  Rig n;
+  n.open();
+  n.choose("Alpha");
+  n.driver.dialogs.push_back([](QDialog* d) {
+    for (QCheckBox* c : d->findChildren<QCheckBox*>("deleteInstancePathCheck")) {
+      c->setChecked(false);
+    }
+    click(d, "Move to Recycle Bin");
+  });
+  n.button("deleteInstance")->click();
+  CHECK(n.driver.saw("Nothing to delete."));
+  CHECK(g_removals.empty());
+
+  // the portable instance in MO2's folder keeps the global ones listed: it stays
+  Rig root;
+  kit::write(g_app + "/ModOrganizer.ini", "[General]\ngameName=Fake Game\n");
+  QFile::remove(g_app + "/portable.txt");
+  root.open();
+  root.choose("Portable");
+  CHECK(!root.button("deleteInstance")->isEnabled());
+  CHECK(!root.button("instanceIconButton")->isEnabled());
+  CHECK(!root.button("duplicateInstance")->isEnabled());
+  root.dialog->deleteInstance();
+  CHECK(root.driver.saw("keeps the instances in the GlobalInstances folder listed"));
+  root.driver.clear();
+  root.dialog->rename();
+  CHECK(root.driver.saw("can't be renamed") || root.driver.saw("cannot be renamed"));
+  CHECK(g_removals.empty());
+  kit::write(g_app + "/portable.txt", "x");
+}
+
+// ---- Nolvus: an instance that uses Nolvus' folders never offers them for deletion
+
+void deletingNolvus()
+{
+  Rig r;
+  const QString nolvus = g_root + "/nolvus/Instances/Awakening";
+  kit::write(nolvus + "/MODS/mods/X/x.esp", "x");
+  r.make(Rig::portable("Linked"),
+         "mod_directory=" + nolvus + "/MODS/mods\n"
+         "profiles_directory=" + nolvus + "/MODS/profiles\n"
+         "[Nolvus]\nroot=" + g_root + "/nolvus\ninstallPath=" + nolvus +
+             "\nmo2Path=" + nolvus + "/MO2\nmodsPath=" + nolvus +
+             "/MODS\nname=Awakening\n");
+  const auto link = Nolvus::readLink(Rig::portable("Linked") + "/ModOrganizer.ini");
+  CHECK(link.valid);
+  r.open();
+  CHECK(r.caption("Linked").contains("Portable"));
+  r.choose("Linked");
+  QStringList offered;
+  bool noted = false;
+  r.driver.dialogs.push_back([&](QDialog* d) {
+    for (QCheckBox* c : d->findChildren<QCheckBox*>("deleteInstancePathCheck")) {
+      offered << clean(c->toolTip());
+      c->setChecked(true);
+    }
+    for (QLabel* l : d->findChildren<QLabel*>()) {
+      noted = noted || l->text().contains("Nolvus' own folders");
+    }
+    click(d, "Move to Recycle Bin");
+  });
+  r.driver.answers = {QMessageBox::Yes};
+  r.button("deleteInstance")->click();
+  CHECK(noted && !offered.isEmpty());
+  for (const QString& path : offered) {
+    CHECK(!path.startsWith(clean(g_root + "/nolvus")));
+  }
+  CHECK(QFileInfo::exists(nolvus + "/MODS/mods/X/x.esp"));
+  CHECK(!QFileInfo::exists(Rig::portable("Linked")));
+
+  // its menu offers Nolvus' commands
+  Rig m;
+  m.make(Rig::portable("Linked"),
+         "[Nolvus]\nroot=" + g_root + "/nolvus\ninstallPath=" + nolvus +
+             "\nname=Awakening\n");
+  m.open();
+  m.menuOn("Linked");
+  CHECK(m.driver.menuEntries.contains("Copy Nolvus' profiles again…"));
+  CHECK(m.driver.menuEntries.contains("Transfer to MO2 Revamped…"));
+  CHECK(!m.driver.menuEntries.contains("Undo the Nolvus transfer…"));
+  m.choose("Linked");
+  m.driver.answers = {QMessageBox::Cancel};
+  m.dialog->copyNolvusProfilesAgain();
+  CHECK(m.driver.saw("The profiles of Linked are replaced"));
+  m.driver.clear();
+  m.driver.answers = {QMessageBox::Ok, QMessageBox::Ok};
+  m.dialog->copyNolvusProfilesAgain();   // nothing of Nolvus' is there to copy
+  CHECK(m.driver.texts.size() == 2);
+  CHECK(QFileInfo::exists(Rig::portable("Linked") + "/profiles/Default/modlist.txt"));
+  // the current one is refused
+  m.setCurrent("Portable - Linked");
+  InstanceManager::singleton().setCurrentInstance(
+      Instance(Rig::portable("Linked"), true));
+  m.driver.clear();
+  m.dialog->copyNolvusProfilesAgain();
+  m.dialog->transferSelectedNolvus();
+  m.dialog->undoNolvusTransfer();
+  CHECK(m.driver.titles.size() == 3);
+  m.setCurrent("Beta");
+  m.driver.clear();
+  m.driver.answers = {QMessageBox::Cancel};
+  m.dialog->undoNolvusTransfer();
+  CHECK(m.driver.saw("go back to Nolvus"));
+}
+
+// ---- renaming
+
+void renaming()
+{
+  Rig r;
+  const QString alpha = Rig::global("Alpha");
+  r.make(alpha, "download_directory=" + alpha + "/dl\nmod_directory=" + alpha + "/mods");
+  GlobalSettings::setInstanceValue("InstanceGroups", "Alpha", "Mine");
+  GlobalSettings::setInstanceValue("InstanceNotes", "Alpha", "note");
+  r.open();
+  r.choose("Beta");
+  r.dialog->rename();
+  CHECK(r.driver.saw("The active instance cannot be renamed."));
+  r.choose("Alpha");
+  r.dialog->toggleShortcut();
+
+  // the names it refuses
+  QStringList errors;
+  QList<bool> enabled;
+  r.driver.dialogs.push_back([&](QDialog* d) {
+    auto* edit  = d->findChild<QLineEdit*>("instanceNameEdit");
+    auto* error = d->findChild<QLabel*>("instanceNameValidation");
+    QPushButton* ok = nullptr;
+    for (QPushButton* b : d->findChildren<QPushButton*>()) {
+      if (b->text() == "Rename") {
+        ok = b;
+      }
+    }
+    for (const char* name : {"Alpha", "", "   ", "a<b", "con", "nul.txt", "BETA",
+                             "alpha", "  Delta  "}) {
+      edit->setText(name);
+      errors << error->text();
+      enabled << ok->isEnabled();
+    }
+    click(d, "Cancel");
+  });
+  r.dialog->rename();
+  CHECK(enabled == QList<bool>({false, false, false, false, false, false, false, true,
+                                true}));
+  CHECK(errors.value(3).contains("valid folder name"));
+  CHECK(errors.value(4).contains("valid folder name"));
+  CHECK(errors.value(6).contains("already exists"));
+  CHECK(QFileInfo::exists(alpha));
+
+  // renamed: the folder moves, the paths and everything about it follow
+  r.answerName("  Delta ", "Rename");
+  r.dialog->rename();
+  const QString delta = Rig::global("Delta");
+  CHECK(!QFileInfo::exists(alpha));
+  CHECK(QFileInfo::exists(delta + "/mods/A/plugin.esp"));
+  CHECK(clean(Rig::ini(delta, "Settings/download_directory")) == clean(delta + "/dl"));
+  CHECK(clean(Rig::ini(delta, "Settings/mod_directory")) == clean(delta + "/mods"));
+  CHECK(clean(Rig::ini(delta, "gamePath")) == clean(g_root + "/game"));
+  CHECK(Rig::group("Delta") == "Mine" && Rig::notes("Delta") == "note");
+  CHECK(Rig::group("Alpha").isEmpty() && Rig::notes("Alpha").isEmpty());
+  CHECK(Rig::shortcuts().size() == 1 && Rig::shortcuts().value(0).contains("Delta"));
+  CHECK(r.selected() == "Delta");
+  CHECK(r.rows().contains("Delta") && !r.rows().contains("Alpha"));
+
+  // only the case
+  r.answerName("delta", "Rename");
+  r.dialog->rename();
+  CHECK(QDir(g_app + "/GlobalInstances").entryList(QDir::Dirs).contains("delta"));
+
+  // a file held open inside: nothing moves
+  {
+    HANDLE held = ::CreateFileW(
+        QDir::toNativeSeparators(Rig::global("delta") + "/mods/A/plugin.esp")
+            .toStdWString()
+            .c_str(),
+        GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    r.driver.clear();
+    r.answerName("Epsilon", "Rename");
+    r.dialog->rename();
+    ::CloseHandle(held);
+    CHECK(r.driver.saw("Failed to rename"));
+    CHECK(QFileInfo::exists(Rig::global("delta") + "/ModOrganizer.ini"));
+    CHECK(!QFileInfo::exists(Rig::global("Epsilon")));
+    CHECK(Rig::group("delta") == "Mine");
+  }
+
+  // another instance uses a folder inside it: asked first
+  Rig u;
+  u.make(Rig::global("Beta"),
+         "download_directory=" + Rig::global("Alpha") + "/downloads");
+  u.open();
+  u.choose("Alpha");
+  u.answerName("Omega", "Rename");
+  u.driver.answers = {QMessageBox::No};
+  u.dialog->rename();
+  CHECK(u.driver.saw("These instances use folders of this one: Beta"));
+  CHECK(QFileInfo::exists(Rig::global("Alpha")));
+  u.answerName("Omega", "Rename");
+  u.driver.answers = {QMessageBox::Yes};
+  u.dialog->rename();
+  CHECK(QFileInfo::exists(Rig::global("Omega") + "/ModOrganizer.ini"));
+
+  // a settings file that can't be updated is said
+  Rig w;
+  w.open();
+  w.choose("Alpha");
+  const QString ini = Rig::global("Alpha") + "/ModOrganizer.ini";
+  QFile::setPermissions(ini, QFile::ReadOwner | QFile::ReadUser);
+  w.answerName("Locked", "Rename");
+  w.dialog->rename();
+  CHECK(w.driver.saw("its settings file could not be updated"));
+  QFile::setPermissions(Rig::global("Locked") + "/ModOrganizer.ini",
+                        QFile::ReadOwner | QFile::WriteOwner);
+}
+
+// ---- duplicating
+
+void duplicating()
+{
+  Rig r;
+  const QString alpha  = Rig::global("Alpha");
+  const QString shared = g_root + "/shared/Downloads";
+  r.make(alpha, "download_directory=" + shared + "\nmod_directory=" + alpha +
+                    "/mods\noverwrite_directory=" + alpha + "/overwrite");
+  kit::write(alpha + "/nolvus-transfer.jsonl", "{}");
+  kit::write(shared + "/archive.7z", "zip");
+  GlobalSettings::setInstanceValue("InstanceNotes", "Alpha", "note");
+  r.open();
+  r.choose("Alpha");
+
+  r.answer("Cancel");
+  r.button("duplicateInstance")->click();
+  // what is copied and what stays shared is said
+  CHECK(r.driver.saw("copies of: Settings, Profiles, Mods, Overwrite."));
+  CHECK(r.driver.saw("Downloads: " + QDir::toNativeSeparators(shared)));
+  CHECK(!QFileInfo::exists(Rig::global("Alpha copy")));
+
+  r.driver.clear();
+  r.answerName("Copied", "Duplicate");
+  r.button("duplicateInstance")->click();
+  const QString copy = Rig::global("Copied");
+  CHECK(QFileInfo::exists(copy + "/mods/A/plugin.esp"));
+  CHECK(QFileInfo::exists(alpha + "/mods/A/plugin.esp"));
+  CHECK(clean(Rig::ini(copy, "Settings/mod_directory")) == clean(copy + "/mods"));
+  CHECK(clean(Rig::ini(copy, "Settings/download_directory")) == clean(shared));
+  CHECK(clean(Rig::ini(alpha, "Settings/mod_directory")) == clean(alpha + "/mods"));
+  // the transfer record would undo the original's transfer
+  CHECK(!QFileInfo::exists(copy + "/nolvus-transfer.jsonl"));
+  CHECK(QFileInfo::exists(alpha + "/nolvus-transfer.jsonl"));
+  CHECK(Rig::notes("Copied") == "note" && Rig::notes("Alpha") == "note");
+  CHECK(r.selected() == "Copied");
+
+  // profiles kept outside the instance folder: the copy gets its own, also when an old
+  // profiles folder was left in the instance (which came along with the copy)
+  for (const bool leftover : {false, true}) {
+    Rig p;
+    const QString profiles = g_root + "/shared/Profiles";
+    p.make(Rig::global("Alpha"), "profiles_directory=" + profiles);
+    if (!leftover) {
+      QDir(Rig::global("Alpha") + "/profiles").removeRecursively();
+    }
+    kit::write(profiles + "/Main/modlist.txt", "+A\r\n");
+    p.open();
+    p.choose("Alpha");
+    p.answerName("Own", "Duplicate");
+    p.button("duplicateInstance")->click();
+    const QString own = Rig::global("Own");
+    CHECK(QFileInfo::exists(own + "/profiles/Main/modlist.txt"));
+    CHECK(clean(Rig::ini(own, "Settings/profiles_directory")) ==
+          clean(own + "/profiles"));
+    CHECK(clean(Rig::ini(Rig::global("Alpha"), "Settings/profiles_directory")) ==
+          clean(profiles));
+    CHECK(QFileInfo::exists(profiles + "/Main/modlist.txt"));
+    CHECK(QFileInfo::exists(own + "/profiles-old/Default/modlist.txt") == leftover);
+    CHECK(p.driver.texts.filter("shares its mod lists").isEmpty());
+  }
+}
+
+// ---- opening another instance
+
+void switching()
+{
+  Rig r;
+  Settings current(Rig::global("Beta") + "/ModOrganizer.ini", true);
+  current.interface().setShowChangeGameConfirmation(true);
+  r.open();
+  r.choose("Alpha");
+  r.answer("Cancel");
+  r.button("switchToInstance")->click();
+  CHECK(r.driver.titles.contains("Restart to open Alpha?"));
+  CHECK(g_exits == 0 && r.dialog->isVisible());
+  // MO2 refuses to close: the current instance doesn't change
+  g_exitAllowed = false;
+  r.answer("Restart");
+  r.button("switchToInstance")->click();
+  CHECK(g_exits == 1 && r.dialog->isVisible());
+  CHECK(InstanceManager::singleton().currentInstance()->displayName() == "Beta");
+  g_exitAllowed = true;
+  r.driver.dialogs.push_back([](QDialog* d) {
+    d->findChild<QCheckBox*>("switchInstanceDontAsk")->setChecked(true);
+    click(d, "Restart");
+  });
+  r.button("switchToInstance")->click();
+  CHECK(g_exits == 2 && !r.dialog->isVisible());
+  CHECK(InstanceManager::singleton().currentInstance()->displayName() == "Alpha");
+  CHECK(!current.interface().showChangeGameConfirmation());
+
+  // not asked again
+  r.driver.clear();
+  r.open();
+  r.choose("Gamma");
+  r.button("switchToInstance")->click();
+  CHECK(r.driver.titles.isEmpty() && g_exits == 3);
+  // the current one just closes the window
+  r.open();
+  r.dialog->openSelectedInstance();
+  CHECK(g_exits == 3 && r.dialog->result() == QDialog::Accepted);
+  // its settings gone since the list was filled: said, and listed anew
+  r.open();
+  r.choose("Alpha");
+  QFile::remove(Rig::global("Alpha") + "/ModOrganizer.ini");
+  r.dialog->openSelectedInstance();
+  CHECK(r.driver.saw("no longer exists"));
+  CHECK(g_exits == 3 && r.dialog->isVisible());
+
+  // at startup nothing restarts
+  Rig s;
+  s.open();
+  s.dialog->setRestartOnSelect(false);
+  s.choose("Beta");
+  CHECK(s.button("switchToInstance")->text() == "Open");
+  s.choose("Alpha");
+  current.interface().setShowChangeGameConfirmation(false);
+  s.button("switchToInstance")->click();
+  CHECK(g_exits == 0 &&
+        InstanceManager::singleton().currentInstance()->displayName() == "Alpha");
+}
+
+// ---- groups, notes, search, order, the menus and new instances
+
+void organizing()
+{
+  Rig r;
+  r.open();
+  r.choose("Alpha");
+  r.answer("Cancel");
+  r.dialog->changeGroup();
+  CHECK(Rig::group("Alpha").isEmpty());
+  r.driver.dialogs.push_back([](QDialog* d) {
+    d->findChild<QComboBox*>("instanceGroupCombo")->setCurrentText("Mods");
+    click(d, "Move");
+  });
+  r.dialog->changeGroup();
+  CHECK(Rig::group("Alpha") == "Mods");
+  CHECK(r.rows() ==
+        QStringList({"Mods (1)", "Alpha", "No group (2)", "Beta", "Gamma"}));
+  CHECK(r.selected() == "Alpha");
+
+  r.answer("Cancel");
+  r.dialog->editNotes();
+  r.driver.dialogs.push_back([](QDialog* d) {
+    d->findChild<QPlainTextEdit*>("instanceNotesEdit")->setPlainText("first run\nhard");
+    click(d, "Save");
+  });
+  r.dialog->editNotes();
+  CHECK(Rig::notes("Alpha") == "first run\nhard");
+  CHECK(r.value("first run hard"));
+
+  // the search looks at names, captions and notes, and hides empty headings
+  auto* filter = r.dialog->findChild<QLineEdit*>("instanceFilter");
+  filter->setText("hard");
+  CHECK(r.rows() == QStringList({"Mods (1)", "Alpha"}));
+  filter->setText("portable");
+  CHECK(r.rows() == QStringList({"No group (2)", "Gamma"}));
+  filter->clear();
+
+  // a group's own menu
+  r.menuOn("No group (2)");
+  CHECK(r.driver.menuEntries.isEmpty());
+  r.answer("Cancel");
+  r.menuOn("Mods (1)", "Rename group…");
+  r.driver.dialogs.push_back([](QDialog* d) {
+    d->findChild<QLineEdit*>()->setText("Playing");
+    click(d, "Rename");
+  });
+  r.menuOn("Mods (1)", "Rename group…");
+  CHECK(Rig::group("Alpha") == "Playing");
+  r.menuOn("Playing (1)", "Remove group");
+  CHECK(Rig::group("Alpha").isEmpty() && QFileInfo::exists(Rig::global("Alpha")));
+
+  r.view("Storage");
+  CHECK(r.rows() == QStringList({"Global (2)", "Alpha", "Beta", "Portable (1)",
+                                 "Gamma"}));
+  r.driver.clear();
+  r.menuOn("Global (2)");
+  CHECK(r.driver.menuEntries.isEmpty());
+  r.view("No groups");
+  CHECK(r.rows() == QStringList({"Alpha", "Beta", "Gamma"}));
+  CHECK(r.caption("Alpha") == "Global · Fake Game");
+  QFile log(Rig::portable("Gamma") + "/ModOrganizer.ini");
+  r.view("Last used");
+  CHECK(r.rows().size() == 3);
+  r.view("Name");
+  r.view("Game");
+
+  // an instance's menu acts on it
+  r.menuOn("Alpha");
+  for (const char* entry : {"Switch to this instance", "Rename…", "Duplicate…",
+                            "Desktop shortcut", "Move to group…", "Edit notes…",
+                            "Open folder/Mods", "Copy/Name", "Delete instance…"}) {
+    CHECK(r.driver.menuEntries.contains(entry));
+  }
+  g_explored.clear();
+  r.menuOn("Alpha", "Open folder/Mods");
+  CHECK(g_explored.size() == 1 &&
+        clean(g_explored.value(0)) == clean(Rig::global("Alpha") + "/mods"));
+  r.menuOn("Alpha", "Copy/Folder path");
+  CHECK(clean(QGuiApplication::clipboard()->text()) == clean(Rig::global("Alpha")));
+  r.menuOn("Alpha", "Desktop shortcut");
+  CHECK(Rig::shortcuts().size() == 1);
+  r.menuOn("Alpha", "Remove desktop shortcut");
+  CHECK(Rig::shortcuts().isEmpty());
+  r.menuOn("Beta");
+  CHECK(r.driver.disabled.contains("Rename…") &&
+        r.driver.disabled.contains("Delete instance…"));
+  emit r.list()->customContextMenuRequested(
+      QPoint(5, r.list()->viewport()->height() - 3));
+
+  // keys act on the selection, only when its button could
+  r.choose("Beta");
+  r.driver.clear();
+  r.list()->setFocus();
+  QTest::keyClick(r.list(), Qt::Key_Delete);
+  QTest::keyClick(r.list(), Qt::Key_F2);
+  QTest::qWait(50);
+  CHECK(r.driver.titles.isEmpty());
+  r.choose("Alpha");
+  QTest::keyClick(r.list(), Qt::Key_Delete);
+  QTest::qWait(50);
+  CHECK(r.driver.names.contains("DeleteInstanceDialog") && g_removals.empty());
+  QTest::keyClick(r.list(), Qt::Key_F2);
+  QTest::keyClick(r.list(), Qt::Key_D, Qt::ControlModifier);
+  QTest::qWait(50);
+  CHECK(r.driver.names.count("InstanceNameDialog") == 2);
+  QTest::keyClick(r.list(), Qt::Key_F, Qt::ControlModifier);
+  CHECK(filter->hasFocus());
+
+  // help
+  r.driver.clear();
+  for (QToolButton* b : r.dialog->findChildren<QToolButton*>()) {
+    if (b->text() == "What is an instance?") {
+      b->click();
+    }
+  }
+  CHECK(r.driver.titles == QStringList({"What is an instance?"}));
+
+  // the wizard: cancelled, then one made and selected, then one that restarts
+  r.button("createNew")->click();
+  CHECK(g_wizard.opened == 1 && r.rows().size() >= 3);
+  g_wizard.accept   = true;
+  g_wizard.dataPath = Rig::global("Wizard");
+  r.button("createNew")->click();
+  CHECK(r.selected() == "Wizard");
+  g_wizard.switches = true;
+  r.button("createNew")->click();
+  CHECK(!r.dialog->isVisible());
+
+  // another folder of Nolvus
+  Rig n;
+  n.open();
+  n.view("Find Nolvus instances in a folder…");
+  g_picked = g_root + "/shared";
+  n.view("Find Nolvus instances in a folder…");
+  CHECK(n.driver.saw("No Nolvus instance was found"));
+}
+}  // namespace
+
+int main(int argc, char** argv)
+{
+  kit::redirect(argc, argv);
+  QApplication app(argc, argv);
+  app.setQuitOnLastWindowClosed(false);
+  QStandardPaths::setTestModeEnabled(true);
+  kit::captureLog("instancedialog_test");
+  g_root    = kit::scratch("instancedialog");
+  g_app     = g_root + "/app";
+  g_desktop = g_root + "/desktop";
+  QDir().mkpath(g_app);
+  kit::write(g_app + "/portable.txt", "x");
+  InstanceManager::setApplicationDirectory(g_app);
+  GlobalSettings::setApplicationDirectory(g_app);
+  env::setShortcutFolders(
+      [] {
+        return g_desktop;
+      },
+      [] {
+        return g_root + "/startmenu";
+      });
+  Driver driver;
+  g_driver = &driver;
+
+  const std::pair<const char*, void (*)()> parts[] = {
+      {"listing", listing},
+      {"deleting", deleting},
+      {"deletingShared", deletingShared},
+      {"deletingNolvus", deletingNolvus},
+      {"renaming", renaming},
+      {"duplicating", duplicating},
+      {"switching", switching},
+      {"organizing", organizing}};
+  const QByteArray only = qgetenv("MO2R_ID_ONLY");
+  for (const auto& [name, part] : parts) {
+    if (!only.isEmpty() && !only.split(',').contains(name)) {
+      continue;
+    }
+    std::printf("-- %s\n", name);
+    part();
+  }
+  env::setShortcutFolders({}, {});
+  return kit::finish("instancedialog_test");
+}

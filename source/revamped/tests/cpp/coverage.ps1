@@ -740,6 +740,19 @@ if ($suites -contains 'organizer') {
        'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'categoriesdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Instances window: instancemanagerdialog.cpp is part of the test's own source (the Recycle
+  # Bin, Explorer and the folder picker are stand-ins), over real instances, settings, shortcuts and
+  # Nolvus detection on folders in the temp folder (instancedialog_fakes.h stands in for the plugins)
+  $org += @{ Name = 'instancedialog_test'; Logic = $true;
+     Moc = @('settings.h', 'instancemanagerdialog.h', 'fluentswitch.h', 'usertheme.h');
+     Flags = @("/FI$dir\instancedialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$Qt\include\QtQuickWidgets",
+       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('instancemanager.cpp', 'nolvus.cpp', 'nolvustransfer.cpp', 'envshortcut.cpp', 'settings.cpp', 'settingsutilities.cpp',
+       'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+       'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
+       'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'instancedialog_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
