@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -361,9 +362,12 @@ TEST(ApiSurfaceTest, CopyAndMove)
   COPYFILE2_EXTENDED_PARAMETERS ext{};
   ext.dwSize      = sizeof(ext);
   ext.dwCopyFlags = COPY_FILE_FAIL_IF_EXISTS;
-  EXPECT_TRUE(FAILED(CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext)));
+  EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_FILE_EXISTS),
+            CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext));
   ext.dwCopyFlags = 0;
   EXPECT_EQ(S_OK, CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext));
+  // without extended parameters an existing file is replaced, as in Windows
+  EXPECT_EQ(S_OK, CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), nullptr));
 
   const auto mv = data / "mv";
   ASSERT_TRUE(MoveFileW((mv / "a.txt").c_str(), (mv / "a2.txt").c_str()));
@@ -514,7 +518,14 @@ TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
   const DWORD n = GetCurrentDirectoryW(MAX_PATH, w);
   ASSERT_GT(n, 0u);
   EXPECT_EQ(docs.native(), std::wstring(w, n));
-  EXPECT_GT(GetCurrentDirectoryA(MAX_PATH, a), 0u);
+  // the ANSI variant counts like Windows: the length without the terminator, and the
+  // size needed (with it) when the buffer is too small or missing
+  const DWORD na = GetCurrentDirectoryA(MAX_PATH, a);
+  EXPECT_EQ(narrow(docs), std::string(a));
+  EXPECT_EQ(static_cast<DWORD>(strlen(a)), na);
+  EXPECT_EQ(na + 1, GetCurrentDirectoryA(0, nullptr));
+  char tinya[4]{};
+  EXPECT_EQ(na + 1, GetCurrentDirectoryA(4, tinya));
   wchar_t tiny[4]{};
   EXPECT_GT(GetCurrentDirectoryW(4, tiny), 4u);
 
@@ -530,6 +541,17 @@ TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
   EXPECT_GT(GetFullPathNameW((docs / "doc.txt").c_str(), MAX_PATH, full, &part), 0u);
   EXPECT_GT(GetFullPathNameA(narrow(docs / "doc.txt").c_str(), MAX_PATH, fulla, &parta),
             0u);
+  // a name rooted on the drive (\name) is under the drive's root, not under the
+  // current folder
+  const DWORD rn = GetFullPathNameW(L"\\usvfs-rooted.txt", MAX_PATH, full, &part);
+  EXPECT_EQ(docs.root_name().native() + L"\\usvfs-rooted.txt", std::wstring(full, rn));
+  const DWORD rna = GetFullPathNameA("\\usvfs-rooted.txt", MAX_PATH, fulla, &parta);
+  EXPECT_EQ(docs.root_name().string() + "\\usvfs-rooted.txt", std::string(fulla, rna));
+  // an ANSI name is read in the ANSI code page (n with tilde in 1252)
+  if (GetACP() == 1252) {
+    const DWORD an = GetFullPathNameA("\xF1.txt", MAX_PATH, fulla, &parta);
+    EXPECT_EQ(narrow(docs) + "\\\xF1.txt", std::string(fulla, an));
+  }
 
   ASSERT_TRUE(SetCurrentDirectoryA(narrow(data / "mv").c_str()));
   ASSERT_TRUE(SetCurrentDirectoryW(data.c_str()));
@@ -697,6 +719,20 @@ TEST(ApiSurfaceTest, NativeCalls)
   EXPECT_EQ(0, queryInfo(h, &io, buf, sizeof(buf), 48));
   EXPECT_NE(0, queryInfo(h, &io, buf, 8, 9));
   EXPECT_NE(0, queryInfo(h, &io, buf, 8, 48));
+  // when it doesn't fit, the length given back is the one of the virtual name, which
+  // the caller retries with (the name without the drive)
+  {
+    const ULONG virtualBytes =
+        static_cast<ULONG>((data / "mod.txt").native().substr(2).size() * sizeof(wchar_t));
+    ULONG* nameLength = reinterpret_cast<ULONG*>(buf);
+    *nameLength       = 0;
+    EXPECT_EQ(static_cast<LONG>(0x80000005L) /*STATUS_BUFFER_OVERFLOW*/,
+              queryInfo(h, &io, buf, 8, 9));
+    EXPECT_EQ(virtualBytes, *nameLength);
+    *nameLength = 0;
+    queryInfo(h, &io, buf, 8, 48);
+    EXPECT_EQ(virtualBytes, *nameLength);
+  }
   // FileAllInformation (18)
   queryInfo(h, &io, buf, sizeof(buf), 18);
   queryInfo(h, &io, buf, 120, 18);
@@ -798,6 +834,31 @@ TEST(ApiSurfaceTest, OpenDispositions)
   // new folders are made in overwrite too
   EXPECT_TRUE(open(data / "nowhere" / "new6.txt", GENERIC_WRITE, CREATE_NEW));
   EXPECT_TRUE(open(data / "new1.txt", GENERIC_READ, OPEN_EXISTING));
+
+  // a new file with a security descriptor in a folder that only a mod has (sdonly, in
+  // mod2): the folder is made in overwrite first, which used to take the descriptor for
+  // other parameters and fail
+  {
+    HANDLE token = nullptr;
+    ASSERT_TRUE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token));
+    alignas(8) char userBuf[256]{};
+    DWORD got = 0;
+    ASSERT_TRUE(GetTokenInformation(token, TokenUser, userBuf, sizeof(userBuf), &got));
+    CloseHandle(token);
+    SECURITY_DESCRIPTOR sd{};
+    ASSERT_TRUE(InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION));
+    ASSERT_TRUE(SetSecurityDescriptorOwner(
+        &sd, reinterpret_cast<TOKEN_USER*>(userBuf)->User.Sid, FALSE));
+    ASSERT_TRUE(SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE));
+    SECURITY_ATTRIBUTES sa{sizeof(sa), &sd, FALSE};
+    const auto sdFile = data / "sdonly" / "withsd.txt";
+    HANDLE h = CreateFileW(sdFile.c_str(), GENERIC_WRITE, 0, &sa, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    EXPECT_NE(INVALID_HANDLE_VALUE, h) << GetLastError();
+    if (h != INVALID_HANDLE_VALUE)
+      CloseHandle(h);
+    EXPECT_TRUE(exists(sdFile));
+  }
 
   // folders opened for listing, a file opened as a folder, a pipe (a device path)
   EXPECT_TRUE(open(data / "docs", GENERIC_READ, OPEN_EXISTING,
@@ -1222,6 +1283,30 @@ TEST(ApiSurfaceTest, CreateProcess)
   EXPECT_TRUE(run(nullptr, cmd + L" /c exit 0", 0));
   EXPECT_TRUE(run(nullptr, L"cmd.exe /c exit 0", CREATE_SUSPENDED));
   EXPECT_FALSE(run(nullptr, L"no-such-program-usvfs.exe /c", 0));
+
+  // a quote that is never closed: the program name runs to the end of the command line,
+  // and nothing after its terminator is read (here " /c", which would make whoami fail)
+  {
+    const std::wstring open = L"\"C:\\Windows\\System32\\whoami.exe";
+    wchar_t buffer[96];
+    std::fill(std::begin(buffer), std::end(buffer), L'A');
+    std::copy(open.begin(), open.end(), buffer);
+    buffer[open.size()]         = L'\0';
+    const std::wstring tail     = L" /c";
+    std::copy(tail.begin(), tail.end(), buffer + 60);
+    buffer[60 + tail.size()]    = L'\0';
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    ASSERT_TRUE(CreateProcessW(nullptr, buffer, nullptr, nullptr, FALSE, 0, nullptr,
+                               nullptr, &si, &pi));
+    WaitForSingleObject(pi.hProcess, 30000);
+    DWORD exitCode = 99;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    EXPECT_EQ(0u, exitCode);
+  }
 }
 
 int main(int argc, char* argv[])

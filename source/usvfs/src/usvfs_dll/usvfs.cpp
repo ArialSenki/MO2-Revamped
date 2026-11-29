@@ -1548,6 +1548,11 @@ BOOL WINAPI usvfsCreateProcessHooked(LPCWSTR lpApplicationName, LPWSTR lpCommand
       spdlog::get("usvfs")->error("failed to inject: {}", e.what());
       logExtInfo(e, LogLevel::Error);
       ::TerminateProcess(lpProcessInformation->hProcess, 1);
+      // the caller gets FALSE and never sees these handles: they were left open
+      ::CloseHandle(lpProcessInformation->hThread);
+      ::CloseHandle(lpProcessInformation->hProcess);
+      lpProcessInformation->hThread  = nullptr;
+      lpProcessInformation->hProcess = nullptr;
       ::SetLastError(ERROR_INVALID_PARAMETER);
       return FALSE;
     }

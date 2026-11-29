@@ -81,6 +81,22 @@ private:
 
 CurrentDirectoryTracker k32CurrentDirectoryTracker;
 
+// a relative name made absolute with the virtual current folder (of its drive, for
+// "C:name"), or empty to leave it to Windows. A name rooted on the drive ("\name") is
+// under the root of the current folder's drive, not under the folder itself.
+static std::wstring resolveWithCurrentDirectory(const std::wstring& name)
+{
+  std::wstring actualCWD;
+  if (!k32CurrentDirectoryTracker.get(actualCWD, name.c_str()))
+    return std::wstring();
+  const fs::path filePath = name;
+  if (filePath.is_absolute())
+    return std::wstring();
+  if (filePath.has_root_directory())
+    return (fs::path(actualCWD).root_name() / filePath).wstring();
+  return (actualCWD / filePath.relative_path()).wstring();
+}
+
 // attempts to copy source to destination and return the error code
 static inline DWORD copyFileDirect(LPCWSTR source, LPCWSTR destination, bool overwrite)
 {
@@ -216,6 +232,10 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
             int escaped = 0;
             for (++cend; *cend && (*cend != '"' || escaped % 2 != 0); ++cend)
               escaped = *cend == '\\' ? escaped + 1 : 0;
+            // a quote that is never closed: stop at the terminator instead of
+            // stepping over it, which read (and wrote) past the command line
+            if (!*cend)
+              break;
           }
 
         if (*(cend - 1) == '"')
@@ -1065,16 +1085,28 @@ DWORD WINAPI usvfs::hook_GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffe
 
   HOOK_START
 
-  std::wstring buffer;
-  buffer.resize(nBufferLength);
-
+  // the whole (virtual) folder first: its ANSI form decides what fits. Converting a
+  // part of the wide buffer read past it when the buffer was too small (or missing, to
+  // ask for the size), and the length counted the terminator
+  std::wstring wide(MAX_PATH, L'\0');
   PRE_REALCALL
-  res = GetCurrentDirectoryW(nBufferLength, &buffer[0]);
+  DWORD wideLength = GetCurrentDirectoryW(static_cast<DWORD>(wide.size()), wide.data());
+  if (wideLength >= wide.size()) {
+    wide.resize(wideLength);
+    wideLength = GetCurrentDirectoryW(static_cast<DWORD>(wide.size()), wide.data());
+  }
   POST_REALCALL
 
-  if (res > 0) {
-    res = WideCharToMultiByte(CP_ACP, 0, buffer.c_str(), res + 1, lpBuffer,
-                              nBufferLength, nullptr, nullptr);
+  if (wideLength > 0 && wideLength < wide.size()) {
+    wide.resize(wideLength);
+    const std::string ansi = ush::string_cast<std::string>(wide);
+    if (ansi.size() < nBufferLength && lpBuffer != nullptr) {
+      memcpy(lpBuffer, ansi.c_str(), ansi.size() + 1);
+      res = static_cast<DWORD>(ansi.size());
+    } else {
+      // too small: the size needed, terminator included
+      res = static_cast<DWORD>(ansi.size() + 1);
+    }
   }
 
   HOOK_END
@@ -1106,9 +1138,10 @@ DWORD WINAPI usvfs::hook_GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuff
     }
   }
 
-  if (nBufferLength)
+  // only what was written: when the buffer is too small, res is the size needed
+  if (nBufferLength && lpBuffer)
     LOG_CALL()
-        .PARAM(std::wstring(lpBuffer, res))
+        .PARAM(std::wstring(lpBuffer, std::min(res, nBufferLength - 1)))
         .PARAM(nBufferLength)
         .PARAM(actualCWD.size())
         .PARAM(res)
@@ -1271,14 +1304,13 @@ DWORD WINAPI usvfs::hook_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength
     // cov-exclude-end
   }
 
+  // the name is in the ANSI code page, as the result is (it was read as UTF-8)
   std::string resolvedWithCMD;
-
-  std::wstring actualCWD;
-  fs::path filePath = ush::string_cast<std::wstring>(lpFileName, CodePage::UTF8);
-  if (k32CurrentDirectoryTracker.get(actualCWD, filePath.wstring().c_str())) {
-    if (!filePath.is_absolute())
-      resolvedWithCMD = ush::string_cast<std::string>(
-          (actualCWD / filePath.relative_path()).wstring());
+  if (lpFileName != nullptr) {
+    const std::wstring resolved =
+        resolveWithCurrentDirectory(ush::string_cast<std::wstring>(lpFileName));
+    if (!resolved.empty())
+      resolvedWithCMD = ush::string_cast<std::string>(resolved);
   }
 
   PRE_REALCALL
@@ -1306,14 +1338,8 @@ DWORD WINAPI usvfs::hook_GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLengt
     // cov-exclude-end
   }
 
-  std::wstring resolvedWithCMD;
-
-  std::wstring actualCWD;
-  if (k32CurrentDirectoryTracker.get(actualCWD, lpFileName)) {
-    fs::path filePath = lpFileName;
-    if (!filePath.is_absolute())
-      resolvedWithCMD = (actualCWD / filePath.relative_path()).wstring();
-  }
+  const std::wstring resolvedWithCMD =
+      lpFileName != nullptr ? resolveWithCurrentDirectory(lpFileName) : std::wstring();
 
   PRE_REALCALL
   res =
@@ -1357,15 +1383,17 @@ DWORD WINAPI usvfs::hook_GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename,
         ush::string_cast<std::wstring>(buf.empty() ? lpFilename : buf.data()).c_str(),
         true);
     if (reroute.wasRerouted()) {
-      DWORD reroutedSize = static_cast<DWORD>(wcslen(reroute.fileName()));
+      // counted in ANSI bytes, not in wide characters: a character that takes two
+      // bytes (the code pages of Chinese, Japanese and Korean) cut the name short
+      const std::string rerouted = ush::string_cast<std::string>(reroute.fileName());
+      DWORD reroutedSize         = static_cast<DWORD>(rerouted.size());
       if (reroutedSize >= nSize) {
         reroutedSize = nSize - 1;
         callContext.updateLastError(ERROR_INSUFFICIENT_BUFFER);
         res = nSize;
       } else
         res = reroutedSize;
-      memcpy(lpFilename, ush::string_cast<std::string>(reroute.fileName()).c_str(),
-             reroutedSize * sizeof(lpFilename[0]));
+      memcpy(lpFilename, rerouted.c_str(), reroutedSize * sizeof(lpFilename[0]));
       lpFilename[reroutedSize] = 0;
 
       LOG_CALL()
@@ -1543,14 +1571,18 @@ HRESULT WINAPI usvfs::hook_CopyFile2(PCWSTR pwszExistingFileName,
   {
     auto context = READ_CONTEXT();
     readReroute  = RerouteW::create(context, callContext, pwszExistingFileName);
+    // no extended parameters means no flags: an existing file is replaced
     callOriginal = writeReroute.rerouteNew(
         context, callContext, pwszNewFileName,
-        pExtendedParameters &&
+        !pExtendedParameters ||
             (pExtendedParameters->dwCopyFlags & COPY_FILE_FAIL_IF_EXISTS) == 0,
         "hook_CopyFile2");
   }
 
-  if (callOriginal) {
+  if (!callOriginal) {
+    // the error of the refusal, as CopyFile2 reports it, rather than E_FAIL
+    res = HRESULT_FROM_WIN32(writeReroute.error());
+  } else {
     PRE_REALCALL
     res =
         CopyFile2(readReroute.fileName(), writeReroute.fileName(), pExtendedParameters);

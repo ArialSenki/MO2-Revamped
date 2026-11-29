@@ -227,6 +227,53 @@ TEST(InjectingTest, FindsTheThreadItself)
   }
 }
 
+TEST(InjectingTest, LeavesNoHandles)
+{
+  // the thread handle opened for the injection is closed again
+  auto injectOnce = [] {
+    HANDLE process, thread;
+    spawn(process, thread);
+    EXPECT_NO_THROW(InjectLib::InjectDLL(process, thread, INJECT_LIB));
+    TerminateProcess(process, 0);
+    WaitForSingleObject(process, 10000);
+    CloseHandle(process);
+    CloseHandle(thread);
+  };
+  injectOnce();
+  DWORD before = 0, after = 0;
+  ASSERT_TRUE(GetProcessHandleCount(GetCurrentProcess(), &before));
+  for (int i = 0; i < 5; ++i) {
+    injectOnce();
+  }
+  ASSERT_TRUE(GetProcessHandleCount(GetCurrentProcess(), &after));
+  EXPECT_LT(after, before + 3) << before << " -> " << after;
+}
+
+TEST(InjectingTest, FailureResumesTheThreads)
+{
+  // no thread handle and a process handle that can't write the stub: the injection
+  // fails, and the threads it stopped to find one run again
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  wchar_t command[] = L"C:\\Windows\\System32\\ping.exe -n 3 127.0.0.1";
+  ASSERT_TRUE(CreateProcessW(nullptr, command, nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                             nullptr, nullptr, &si, &pi));
+  ::Sleep(200);
+  HANDLE noRights = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE,
+                                pi.dwProcessId);
+  ASSERT_NE(nullptr, noRights);
+  EXPECT_THROW(InjectLib::InjectDLL(noRights, INVALID_HANDLE_VALUE, INJECT_LIB),
+               std::exception);
+  CloseHandle(noRights);
+  // SuspendThread gives the count before: 0 when nothing left the thread stopped
+  EXPECT_EQ(0u, SuspendThread(pi.hThread));
+  ResumeThread(pi.hThread);
+  TerminateProcess(pi.hProcess, 0);
+  CloseHandle(pi.hProcess);
+  CloseHandle(pi.hThread);
+}
+
 int main(int argc, char** argv)
 {
   auto logger = spdlog::stdout_logger_mt("usvfs");

@@ -463,6 +463,12 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationFile(
       auto requiredLength = prefixStructLength + 2 * (trackerInfo.size() - 6);
       if (Length < requiredLength) {
         res = STATUS_BUFFER_OVERFLOW;
+        // the length to retry with is the one of the virtual name; the real name's,
+        // left here by the system, made a caller retry with a buffer that is still too
+        // small when the virtual name is longer
+        if (Length >= prefixStructLength) {
+          info->FileNameLength = static_cast<ULONG>((trackerInfo.size() - 6) * 2);
+        }
       } else {
         // strip the \??\X: prefix (X being the drive name)
         LPCWSTR filenameFixed = static_cast<LPCWSTR>(trackerInfo) + 6;
@@ -755,9 +761,12 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
 
   ULONG originalDisposition = CreateDisposition;
   CreateRerouter rerouter;
-  if (rerouter.rerouteCreate(
-          READ_CONTEXT(), callContext, inPathW, convertedDisposition, convertedAccess,
-          (LPSECURITY_ATTRIBUTES)ObjectAttributes->SecurityDescriptor, true)) {
+  // the folders made in overwrite on the way get the default security (nullptr): the
+  // file's security descriptor was passed as SECURITY_ATTRIBUTES, a different structure,
+  // which made those folders fail (and the file with them) for a descriptor with an
+  // owner
+  if (rerouter.rerouteCreate(READ_CONTEXT(), callContext, inPathW, convertedDisposition,
+                             convertedAccess, nullptr, true)) {
     switch (convertedDisposition) {
     case CREATE_NEW:
       CreateDisposition = FILE_CREATE;

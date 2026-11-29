@@ -21,6 +21,26 @@
 - **Downloads:** a server that doesn't say a file's size no longer shows a
   negative or over-100 % progress, and resuming such a download can no longer
   close MO2.
+- Every program started through the virtual file system no longer leaves a
+  handle open in the program that started it (MO2 or the game), and a failed
+  injection no longer leaves the program frozen.
+- Older programs that ask for the current folder in ANSI get its right length,
+  and asking only for the size no longer reads past the end of a buffer.
+- A path that starts with a backslash (`\folder\file`) now points to the root of
+  the drive, not into the current folder, and older programs keep accented
+  letters in relative paths.
+- On Windows set to Chinese, Japanese or Korean, older programs get the whole
+  path of a DLL loaded from a mod instead of a cut one.
+- Copying a file over an existing one with `CopyFile2` (used by newer
+  programs) works again, and a refused copy reports the real reason.
+- A program started with an unclosed quote in its command line no longer has
+  memory past the command line read and changed (it could get wrong
+  arguments).
+- A program that asks for the name of an open mod file with a small buffer is
+  told the size it really needs, instead of retrying with one that is still too
+  small.
+- Creating a file with its own security settings inside a folder that only a
+  mod has no longer fails.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
