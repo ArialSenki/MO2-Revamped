@@ -1898,6 +1898,9 @@ void ModListViewActions::setPrimaryCategory(const QModelIndexList& selected,
     if (force || info->categorySet(category)) {
       info->setCategory(category, true);
       info->setPrimaryCategory(category);
+      // MO2 Revamped: the list is told, or it kept showing, sorting and
+      // filtering by the previous one
+      m_core.modList()->notifyChange(idx.data(ModList::IndexRole).toInt());
     }
   }
 

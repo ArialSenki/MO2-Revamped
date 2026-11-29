@@ -23,6 +23,8 @@
   inside its archive (BSA) no longer fails with "failed to move".
 - **Remap category (from Nexus):** the category it sets now shows in the list
   and in the category filters at once, not only after MO2 was restarted.
+- **Primary category:** choosing it from the mod list's right-click menu now
+  updates the list, its sorting and its filters at once.
 - **Downloads:** a server that doesn't say a file's size no longer shows a
   negative or over-100 % progress, and resuming such a download can no longer
   close MO2.

@@ -743,14 +743,20 @@ void testSetCategories()
   r.actions->setCategories({}, r.at(0), {{9, true}});
   CHECK(!a->categorySet(9));
 
-  // primary: on every mod, or only on those that have it
+  // primary: on every mod, or only on those that have it; the list is told about
+  // the mods it changed, for its filters and sorting
+  calls.clear();
   r.actions->setPrimaryCategory(r.rows({0, 1}), 2, false);
   CHECK(a->m_primary == 3);
   CHECK(b->m_primary == 2);
+  CHECK(calls == N{"notify 1"});
+  calls.clear();
   r.actions->setPrimaryCategory(r.rows({0, 1}), 7, true);
   CHECK(a->m_primary == 7);
   CHECK(a->categorySet(7));
   CHECK(b->m_primary == 7);
+  CHECK(calls == N{"notify 0", "notify 1"});
+  CHECK(r.view->selection->isRowSelected(0));
 }
 
 void testSorting()
