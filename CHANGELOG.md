@@ -7,6 +7,9 @@
 - **Sorting descending** did nothing in the Data tab and in the mod information
   window's conflict lists: the header arrow turned, and the rows stayed in
   ascending order (in the Data tab only the folders and files changed places).
+- **Mod information, Conflicts tab:** right after hiding or un-hiding files, the
+  Advanced list could show a mod of lower priority under "Overwritten by" until
+  the window was opened again.
 - **Sync to mods:** a file's old copy left behind as "name.mo2old" (when it
   couldn't be removed) no longer stops that file from being synced again; the
   leftover is kept and the next old copy gets a free name.

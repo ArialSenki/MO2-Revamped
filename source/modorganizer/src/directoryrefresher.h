@@ -91,6 +91,11 @@ public:
    */
   static void cleanStructure(MOShared::DirectoryEntry* structure);
 
+  // MO2 Revamped: reads one origin's folder again after its files were renamed or
+  // removed (Hide, Unhide and delete in the mod information window), and leaves
+  // its files' origins in priority order, as a full refresh does
+  static void reloadOrigin(MOShared::DirectoryEntry* structure, int originID);
+
   /**
    * @brief add files for a mod to the directory structure, including bsas
    * @param directoryStructure

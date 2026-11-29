@@ -169,6 +169,52 @@ void cleaning()
   CHECK(root.searchFile(L"textures\\sky.dds") != nullptr);
 }
 
+// a mod read again while the structure is in use (Hide and Unhide in the mod
+// information window): the Advanced conflicts list reads the alternatives in order
+void reloading()
+{
+  const QStringList names{"A", "B", "C"};
+  DirectoryStats stats;
+  DirectoryEntry root(L"data", nullptr, 0);
+  int priority = 1;
+  for (const QString& name : names) {
+    const QString dir = g_root + "/reload/" + name;
+    kit::write(dir + "/textures/same.dds");
+    kit::write(dir + "/textures/" + name + ".dds");
+    root.addFromOrigin(name.toStdWString(), W(dir), priority++, stats);
+  }
+  root.getFileRegister()->sortOrigins();
+
+  const auto order = [&] {
+    const auto file = root.searchFile(L"textures\\same.dds");
+    QStringList result;
+    for (const auto& alternative : file->getAlternatives()) {
+      result << QString::fromStdWString(
+          root.getOriginByID(alternative.originID()).getName());
+    }
+    result << QString::fromStdWString(
+        root.getOriginByID(file->getOrigin()).getName());
+    return result.join(",");
+  };
+  CHECK(order() == "A,B,C");
+
+  // the one in the middle, the lowest and the winner
+  for (const wchar_t* name : {L"B", L"A", L"C"}) {
+    const int id = root.getOriginByName(name).getID();
+    DirectoryRefresher::reloadOrigin(&root, id);
+    CHECK(order() == "A,B,C");
+  }
+
+  // a file renamed on disk is read under its new name, and the others are cleaned
+  const QString b = g_root + "/reload/B";
+  CHECK(QFile::rename(b + "/textures/same.dds", b + "/textures/same.dds.mohidden"));
+  kit::write(b + "/meta.ini", "[General]\n");
+  DirectoryRefresher::reloadOrigin(&root, root.getOriginByName(L"B").getID());
+  CHECK(order() == "A,C");
+  CHECK(winner(&root, L"textures\\same.dds.mohidden") == "B");
+  CHECK(winner(&root, L"meta.ini").isEmpty());
+}
+
 void archives()
 {
   DirectoryRefresher refresher(&g_core, 2);
@@ -407,6 +453,7 @@ int main(int argc, char** argv)
 
   const std::pair<const char*, void (*)()> tests[] = {{"reservedNames", reservedNames},
                                                       {"cleaning", cleaning},
+                                                      {"reloading", reloading},
                                                       {"archives", archives},
                                                       {"stealing", stealing},
                                                       {"refreshing", refreshing}};

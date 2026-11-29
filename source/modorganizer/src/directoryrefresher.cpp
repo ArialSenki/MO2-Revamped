@@ -170,6 +170,24 @@ void DirectoryRefresher::cleanStructure(DirectoryEntry* structure)
   }
 }
 
+void DirectoryRefresher::reloadOrigin(DirectoryEntry* structure, int originID)
+{
+  FilesOrigin& origin = structure->getOriginByID(originID);
+  origin.enable(false);
+
+  DirectoryStats dummy;
+  structure->addFromOrigin(origin.getName(), origin.getPath(), origin.getPriority(),
+                           dummy);
+
+  cleanStructure(structure);
+
+  // files added to a structure in use go in front of the origins of lower
+  // priority: the conflicts would list those as overwriting this one
+  for (const FileEntryPtr& file : origin.getFiles()) {
+    file->sortOrigins();
+  }
+}
+
 void DirectoryRefresher::addModBSAToStructure(DirectoryEntry* root,
                                               const QString& modName, int priority,
                                               const QString& directory,

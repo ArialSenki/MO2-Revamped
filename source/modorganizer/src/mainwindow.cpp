@@ -6503,14 +6503,7 @@ void MainWindow::languageChange(const QString& newLanguage)
 
 void MainWindow::originModified(int originID)
 {
-  FilesOrigin& origin = m_OrganizerCore.directoryStructure()->getOriginByID(originID);
-  origin.enable(false);
-
-  DirectoryStats dummy;
-  m_OrganizerCore.directoryStructure()->addFromOrigin(
-      origin.getName(), origin.getPath(), origin.getPriority(), dummy);
-
-  DirectoryRefresher::cleanStructure(m_OrganizerCore.directoryStructure());
+  DirectoryRefresher::reloadOrigin(m_OrganizerCore.directoryStructure(), originID);
 }
 
 void MainWindow::updateAvailable()
