@@ -491,6 +491,11 @@ ResumePlan planResume(const QStringList& urls, int currentUrl, bool errorState)
 
 int progressPercent(qint64 resumePos, qint64 bytesReceived, qint64 bytesTotal)
 {
+  // MO2 Revamped: a server that gives no length makes Qt report a total of -1
+  // (a negative or over-100 percentage, a division by zero on a resume at 1 byte)
+  if (bytesTotal < 0 || resumePos + bytesTotal <= 0) {
+    return 0;
+  }
   return ((resumePos + bytesReceived) * 100) / (resumePos + bytesTotal);
 }
 
@@ -501,7 +506,10 @@ double speedOf(double meanBytes, double meanMs)
 
 qint64 remainingMs(double speed, qint64 bytesTotal, qint64 bytesReceived)
 {
-  return speed > 0 ? static_cast<qint64>((bytesTotal - bytesReceived) / speed * 1000) : 0;
+  // no time left to show when the length is unknown (a total under what came in)
+  return speed > 0 && bytesTotal >= bytesReceived
+             ? static_cast<qint64>((bytesTotal - bytesReceived) / speed * 1000)
+             : 0;
 }
 
 bool progressShown(int oldPercent, int newPercent, qint64 elapsed, qint64 shownAt)

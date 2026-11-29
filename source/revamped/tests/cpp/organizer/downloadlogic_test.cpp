@@ -343,6 +343,12 @@ void testProgress()
   CHECK(remainingMs(100.0, 1000, 0) == 10000);
   CHECK(remainingMs(0.0, 1000, 0) == 0);
   CHECK(remainingMs(-5.0, 1000, 0) == 0);
+  // a server that gives no length (chunked): Qt reports a total of -1; no
+  // negative percentage or time, and no division by zero on a resume at 1 byte
+  CHECK(progressPercent(0, 5000, -1) == 0);
+  CHECK(progressPercent(1, 5000, -1) == 0);
+  CHECK(progressPercent(4000, 5000, -1) == 0);
+  CHECK(remainingMs(100.0, -1, 5000) == 0);
 
   CHECK(progressShown(10, 11, 0, 0));
   CHECK(!progressShown(10, 10, 100, 0));

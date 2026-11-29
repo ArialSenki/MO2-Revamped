@@ -9,6 +9,9 @@
   copy, and a mixed file was kept as checked.
 - **Collections:** going on with a collection after deleting one of its
   installed mods installs that mod again; it was counted as done.
+- **Downloads:** a server that doesn't say a file's size no longer shows a
+  negative or over-100 % progress, and resuming such a download can no longer
+  close MO2.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
