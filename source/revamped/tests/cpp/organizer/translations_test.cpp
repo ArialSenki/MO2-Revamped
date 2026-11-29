@@ -204,6 +204,30 @@ void updatesPlural(const QString& source)
   check(es == QStringList{"%n disponible", "%n disponibles"},
         "Spanish: " + es.join(" | "));
 }
+
+// no word is glued to the bold or red "Sobrescribir" of the Overwrite notice
+void overwriteSpaces(const QString& source)
+{
+  QFile file(source + "/upstream/translations/diagnose_basic_es.ts");
+  check(file.open(QIODevice::ReadOnly), file.fileName() + " can't be read");
+  QXmlStreamReader xml(&file);
+  const QRegularExpression glued(R"re(\p{L}<span|</span>\p{L})re",
+                                 QRegularExpression::UseUnicodePropertiesOption);
+  int notices = 0;
+  while (!xml.atEnd()) {
+    if (xml.readNext() == QXmlStreamReader::StartElement &&
+        xml.name() == u"translation") {
+      const QString text = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+      if (text.contains(u"Sobrescribir</span>")) {
+        ++notices;
+      }
+      const auto match = glued.match(text);
+      check(!match.hasMatch(), "diagnose_basic_es.ts: words glued at \"" +
+                                   text.mid(match.capturedStart() - 20, 50) + "\"");
+    }
+  }
+  check(notices > 0, "diagnose_basic_es.ts: the Overwrite notice wasn't read");
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -225,6 +249,7 @@ int main(int argc, char** argv)
   diagnosisName(source);
   contentNames(source);
   updatesPlural(source);
+  overwriteSpaces(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

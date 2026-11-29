@@ -177,6 +177,8 @@
   are now shown in the interface's language where MO2 has the translation.
 - **Dashboard:** one update reads "1 disponible" instead of "1 disponibles" (and
   the same in French, Italian and Portuguese).
+- **Spanish, Overwrite notification:** words stuck to "Sobrescribir"
+  ("enSobrescribir") are separated again.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
