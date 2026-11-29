@@ -1,7 +1,7 @@
 # MO2 Revamped: builds and runs the uibase unit tests (not shipped).
 #
 #   powershell -ExecutionPolicy Bypass -File run.ps1 [-Only <name>[,<name>]] [-Out <folder>]
-#                                                    [-Build <uibase build>] [-Direct]
+#                                                    [-Build <uibase build>] [-AllowStale] [-Direct]
 #
 # Builds each test_*.cpp here with cl (VS 2022 BuildTools) against the built
 # uibase.lib/uibase.dll and Qt 6.12, into -Out, then runs them. Tests run on the
@@ -10,18 +10,27 @@
 # number of tests that failed or didn't build.
 #
 # uibase itself is built by CMake:
-#   cmake --build D:\mo2build\wt-pyperf-upstream\build --config RelWithDebInfo --target uibase
+#   cmake --build <upstream build> --config RelWithDebInfo --target uibase
+# Without -Build, the newest build under D:\mo2build made from the same uibase sources as
+# this tree is used (..\builtlib.ps1); there is no fixed default that could go stale. A
+# -Build that is older than its sources, or made from other ones, stops the run unless
+# -AllowStale.
 param(
   [string[]]$Only,
   [string]$Out   = (Join-Path $env:TEMP 'mo2r-cpp-uibase'),
-  [string]$Build = 'D:\mo2build\wt-pyperf-upstream\build',
+  [string]$Build = '',
   [string]$Qt    = 'D:\mo2build\Qt\6.12.0\msvc2022_64',
+  [switch]$AllowStale,
   [switch]$Direct
 )
 $ErrorActionPreference = 'Continue'
 
 $here   = $PSScriptRoot
 $uibase = (Resolve-Path "$here\..\..\..\..\upstream\modorganizer_super\uibase\src").Path
+$source = (Resolve-Path "$here\..\..\..\..").Path
+. "$here\..\builtlib.ps1"
+if ($Build) { Assert-CurrentLibrary $Build 'uibase' $source -AllowStale:$AllowStale }
+else { $Build = Find-CurrentLibraryBuild 'uibase' $source }
 $libDir = "$Build\uibase\src\RelWithDebInfo"
 $vsDev  = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat'
 $desk   = 'D:\mo2build\scripts\vis\desk.ps1'

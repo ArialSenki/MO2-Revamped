@@ -1,19 +1,22 @@
 # Builds bsatk_reader_test.cpp with cl and runs it.
 #
-#   run.ps1                       links bsatk.lib from an existing CMake build
+#   run.ps1                       compiles bsatk's sources of this tree into the test
 #   run.ps1 -Asan                 compiles bsatk's sources in, with AddressSanitizer
 #                                 (catches out-of-bounds reads/writes the plain build
 #                                 can't see)
-#   run.ps1 -BsatkLib <lib>       another bsatk.lib (build it first, for example
-#                                 cmake --build <build> --config RelWithDebInfo --target bsatk)
+#   run.ps1 -BsatkLib <lib>       links a built bsatk.lib instead (build it first, for example
+#                                 cmake --build <build> --config RelWithDebInfo --target bsatk).
+#                                 A library older than its sources, or built from other ones,
+#                                 stops the run unless -AllowStale (..\builtlib.ps1)
 #
 # zlib, lz4 and boost come from the dependencies of the MO2 build (-Deps);
 # nothing is installed or downloaded. Output and test files go to -OutDir.
 param(
-  [string]$BsatkLib = 'D:\mo2build\wt-pyperf-upstream\build\bsatk\src\RelWithDebInfo\bsatk.lib',
+  [string]$BsatkLib = '',
   [string]$Deps = 'D:\mo2build\mo\build',
   [string]$OutDir = '',
-  [switch]$Asan
+  [switch]$Asan,
+  [switch]$AllowStale
 )
 $ErrorActionPreference = 'Continue'
 
@@ -42,14 +45,24 @@ $inc = @($bsatkSrc, $boost, (Join-Path $Deps 'DirectXTex\Include'), (Join-Path $
 
 $sources = @("`"$(Join-Path $here 'bsatk_reader_test.cpp')`"")
 $libs = @("`"$(Join-Path $zlib 'lib\zlibstatic.lib')`"", "`"$(Join-Path $lz4 'bin\liblz4.lib')`"")
+$prebuilt = $BsatkLib -and -not $Asan
+if ($prebuilt) {
+  if (-not (Test-Path $BsatkLib)) { throw "bsatk.lib not found: $BsatkLib" }
+  $BsatkLib = (Resolve-Path $BsatkLib).Path
+  # <build>\bsatk\src\<config>\bsatk.lib
+  $libBuild = $BsatkLib | Split-Path | Split-Path | Split-Path | Split-Path
+  . (Join-Path $here '..\builtlib.ps1')
+  Assert-CurrentLibrary $libBuild 'bsatk' (Join-Path $repo 'source') -AllowStale:$AllowStale
+}
 $flags = '/nologo /EHsc /std:c++20 /MD /O2 /Zi /W3 /permissive /DWIN32 /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /DBOOST_CONFIG_SUPPRESS_OUTDATED_MESSAGE'
 if ($Asan) {
   # boost_thread is built without ASan: the container annotations must match it
   $flags += ' /fsanitize=address /D_DISABLE_VECTOR_ANNOTATION /D_DISABLE_STRING_ANNOTATION'
-  $sources += Get-ChildItem $bsatkSrc -Filter *.cpp | ForEach-Object { "`"$($_.FullName)`"" }
-} else {
-  if (-not (Test-Path $BsatkLib)) { throw "bsatk.lib not found: $BsatkLib" }
+}
+if ($prebuilt) {
   $libs = @("`"$BsatkLib`"") + $libs
+} else {
+  $sources += Get-ChildItem $bsatkSrc -Filter *.cpp | ForEach-Object { "`"$($_.FullName)`"" }
 }
 
 $exe = Join-Path $build 'bsatk_reader_test.exe'

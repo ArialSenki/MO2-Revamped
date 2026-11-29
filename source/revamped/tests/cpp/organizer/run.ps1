@@ -1,7 +1,7 @@
 # MO2 Revamped: builds and runs the organizer's C++ unit tests (not shipped).
 # Each test compiles only the organizer sources it tests, against Qt Core and
 # the uibase build; nothing of the organizer is linked whole.
-#   powershell -ExecutionPolicy Bypass -File run.ps1 [-Out <folder>] [-Asan] [-Qt <msvc2022_64 folder>] [-UibaseBuild <folder with uibase.lib>]
+#   powershell -ExecutionPolicy Bypass -File run.ps1 [-Out <folder>] [-Asan] [-Qt <msvc2022_64 folder>] [-UibaseBuild <folder with uibase.lib>] [-AllowStale]
 # Exit code: 0 when every test passed.
 #
 # The logic tests that compile many organizer sources and open Qt widgets (shared_test,
@@ -108,7 +108,8 @@
 param(
   [string]$Out = (Join-Path $env:TEMP 'mo2r-cpp-organizer'),
   [string]$Qt = 'D:\mo2build\Qt\6.12.0\msvc2022_64',
-  [string]$UibaseBuild = 'D:\mo2build\wt-pyperf-upstream\build\uibase\src\RelWithDebInfo',
+  [string]$UibaseBuild = '',   # default: a current uibase build under D:\mo2build (..\builtlib.ps1)
+  [switch]$AllowStale,         # use a -UibaseBuild that isn't current for these sources anyway
   [switch]$Asan,
   [string[]]$Only,   # test names to build and run (default: all)
   [string]$VsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat'
@@ -119,6 +120,13 @@ $here = $PSScriptRoot
 $source = (Resolve-Path (Join-Path $here '..\..\..\..')).Path
 $src = Join-Path $source 'modorganizer\src'
 $uibaseSrc = Join-Path $source 'upstream\modorganizer_super\uibase\src'
+. (Join-Path $here '..\builtlib.ps1')
+if ($UibaseBuild) {
+  # <build>\uibase\src\<config>
+  Assert-CurrentLibrary ($UibaseBuild | Split-Path | Split-Path | Split-Path) 'uibase' $source -AllowStale:$AllowStale
+} else {
+  $UibaseBuild = (Find-CurrentLibraryBuild 'uibase' $source) + '\uibase\src\RelWithDebInfo'
+}
 
 # the compiler's environment, once per shell
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
