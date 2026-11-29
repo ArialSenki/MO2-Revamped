@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Categories of instances made before Mod Organizer 2.5** (with
+  `categories.dat` but no `nexuscatmap.dat`) got the default list added on top of
+  them, with the same numbers: wrong names, a broken parent tree, and the next
+  save kept the mix. They now load as they are.
 - **Sorting descending** did nothing in the Data tab and in the mod information
   window's conflict lists: the header arrow turned, and the rows stayed in
   ascending order (in the Data tab only the folders and files changed places).

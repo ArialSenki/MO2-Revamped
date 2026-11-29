@@ -146,11 +146,28 @@ void loadFiles(CategoryFactory& cf)
   CHECK(cf.getCategoryID("Pipe") == -1);  // the line has five cells, so it is refused
   CHECK(cf.numCategories() >= 5);
 
-  // categories but no mapping file: the defaults follow the saved ones
-  data("1|Alpha||0\n");
+  // categories but no mapping file (an instance from before 2.5): only the user's
+  // categories, never the defaults on top; the mappings in the old four-cell lines
+  // still come in, and a save writes the same categories back
+  data("1|Alpha|5|0\n"
+       "7|Child||1\n");
   cf.loadCategories();
-  CHECK(cf.getCategoryNameByID(1) == "Animations");  // the default list reused the id
-  CHECK(cf.numCategories() > 50);
+  CHECK(cf.numCategories() == 3);  // None, Alpha and Child
+  CHECK(cf.getCategoryNameByID(1) == "Alpha");
+  CHECK(cf.getCategoryID("Animations") == -1);
+  CHECK(cf.getCategoryID("Armour") == -1);
+  CHECK(cf.getParentID(cf.getCategoryIndex(7)) == 1);
+  CHECK(cf.hasChildren(cf.getCategoryIndex(1)));
+  CHECK(cf.resolveNexusID(5) == static_cast<unsigned>(cf.getCategoryIndex(1)));
+  cf.saveCategories();
+  CHECK(kit::read(g_dir + "/categories.dat") == "1|Alpha|0\n7|Child|1\n");
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat").contains("1|"));
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat").contains("|5\n"));
+
+  // an empty categories.dat without a mapping file stays empty
+  data("");
+  cf.loadCategories();
+  CHECK(cf.numCategories() == 1);
 
   // a mapping file but no categories
   data(nullptr, "1|Alpha Nexus|5\n");

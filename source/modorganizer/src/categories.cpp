@@ -118,10 +118,11 @@ void CategoryFactory::loadCategories()
     }
     categoryFile.close();
 
+    // MO2 Revamped: no mapping file (an instance from before 2.5, whose mappings
+    // are in categories.dat itself) leaves the user's categories as they are;
+    // upstream added the default list on top of them, with the same ids
     QFile nexusMapFile(nexusMappingFilePath());
-    if (!nexusMapFile.open(QIODevice::ReadOnly)) {
-      needLoad = true;
-    } else {
+    if (nexusMapFile.open(QIODevice::ReadOnly)) {
       int nexLineNum = 0;
       while (!nexusMapFile.atEnd()) {
         QByteArray nexLine = nexusMapFile.readLine();
