@@ -412,6 +412,9 @@ bool EditExecutablesDialog::checkOutputMods(const ExecutablesList& exes)
                  "Overwrite again.")
                   .arg(modName->value, e.title()));
           m_customOverwrites.setEnabled(e.title(), false);
+          // MO2 Revamped: the program on screen still showed the switch on, so
+          // its next change turned it on again and Apply then refused the mod
+          updateUI(selectedItem(), selectedExe());
           continue;
         }
         showExecutableNotice(

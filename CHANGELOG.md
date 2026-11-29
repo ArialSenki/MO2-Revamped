@@ -13,6 +13,9 @@
   open.
 - **Downloads:** pressing Delete on an archive of a read-only source (such as
   Nolvus' archives) no longer asks to delete it and then does nothing.
+- **Programs:** when the mod a program saves new files to no longer exists, the
+  window now shows "Save new files to a mod" switched off after saying so; it
+  stayed on, and the next change was refused.
 - A game or tool could take 30 seconds to close when one of its threads was
   killed at the wrong moment while reading mod files.
 - A program that created a file "inside" another file (data\mod.txt\x) no
