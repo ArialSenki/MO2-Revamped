@@ -43,6 +43,8 @@ SoloFiles = ("00_Solo.tpfbhd", "00_Solo.tpfbdt")
 # what MO2 writes beside Gideon's project once the images are made: the
 # project's own last-update.txt then, to tell an update that changed them
 StampFile = "mo2-ui-images.txt"
+# the images a kept-as-it-came Reforged had, while Gideon makes new ones
+PreviousSuffix = ".mo2-previous"
 # the archives are ~2.2 GB; Gideon writes the game's copy first, then its own
 NeededSpace = 4 * 1024**3
 # a 00_Solo.tpfbdt smaller than this is not a finished one
@@ -149,9 +151,14 @@ def other_providers(
     for name, root, active in mods:
         if not active:
             continue
-        folder = root / "menu" / "hi"
+        folders = [root / "menu" / "hi"]
         try:
-            if any((folder / file).is_file() for file in SoloFiles):
+            # a Reforged kept as it came has its images under mod/
+            if (root / "mod").is_dir():
+                kept = images_folder(root, find_gideon(root))
+                if kept != folders[0]:
+                    folders.append(kept)
+            if any((folder / file).is_file() for folder in folders for file in SoloFiles):
                 providers.append(name)
         except OSError:
             continue
@@ -494,13 +501,23 @@ def create_images(
         return False
     tool = find_gideon(mod_root)
     made = tool.parent.parent / "menu" / "hi"
+    # where the game reads them too (kept as it came): set aside, not deleted,
+    # so a failed or canceled run gives them back
+    keep = made == images_folder(mod_root, tool)
+    aside: list[tuple[Path, Path]] = []
     # Gideon builds on the archive it finds there: the game's own, fresh
     for name in SoloFiles:
         try:
-            (made / name).unlink()
+            if keep and (made / name).is_file():
+                backup = made / (name + PreviousSuffix)
+                os.replace(made / name, backup)
+                aside.append((backup, made / name))
+            else:
+                (made / name).unlink()
         except FileNotFoundError:
             pass
         except OSError as error:
+            _restore(aside)
             QMessageBox.warning(
                 parent, title,
                 _tr("MO2 couldn't remove the old {0}: {1}").format(made / name, error),
@@ -524,6 +541,7 @@ def create_images(
         run.start()
     except OSError as error:
         progress.deleteLater()
+        _restore(aside)
         QMessageBox.warning(parent, title, _tr("Gideon couldn't start: {0}").format(error))
         return False
     progress.show()
@@ -577,9 +595,11 @@ def create_images(
     qInfo(f"Elden Ring MO2: Gideon ended with {run.exit_code}: {log[-1500:]}")
     if state["canceled"]:
         _remove_partial(made)
+        _restore(aside)
         return False
     if not succeeded or not _archive_ready(made):
         _remove_partial(made)
+        _restore(aside)
         details = failure_text(text) or "\n".join(text.strip().splitlines()[-8:])
         box = QMessageBox(parent)
         box.setIcon(QMessageBox.Icon.Warning)
@@ -596,6 +616,11 @@ def create_images(
         box.exec()
         box.deleteLater()
         return False
+    for backup, _original in aside:
+        try:
+            backup.unlink()
+        except OSError as error:
+            qInfo(f"Elden Ring MO2: the previous {backup.name} stays: {error}")
     try:
         _place(tool, mod_root)
         (tool / "projects" / Project / StampFile).write_text(_project_version(tool), encoding="utf-8")
@@ -611,6 +636,14 @@ def create_images(
         except (AttributeError, RuntimeError, TypeError) as error:
             qWarning(f"Elden Ring MO2: could not refresh after the UI images: {error}")
     return True
+
+
+def _restore(aside: list[tuple[Path, Path]]) -> None:
+    for backup, original in aside:
+        try:
+            os.replace(backup, original)
+        except OSError as error:
+            qWarning(f"Elden Ring MO2: could not put back {original}: {error} (it is in {backup})")
 
 
 def _remove_partial(folder: Path) -> None:
