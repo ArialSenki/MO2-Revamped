@@ -190,6 +190,10 @@
   4 GB (one big file listed thousands of times, say) is refused as a damaged
   patch before anything is written, instead of filling the install's drive with
   a temporary file. Real merges join plugins and stay far below.
+- **Unfinished merges at start-up:** a merge record naming the mod `.` or `..`
+  (or a name ending in a dot or a space) is no longer offered to finish or undo,
+  so it can't move or remove files in the mods folder itself or the folder above
+  it. Its files stay where they are.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

@@ -165,8 +165,10 @@ std::vector<MergeLeftover> mergeLeftovers(const QString& modsDirectory,
         removeMergeSlot(path);
         continue;
       }
-      if (mod.isEmpty() || mod.contains('/') || mod.contains('\\') ||
-          !QFileInfo(mods + "/" + mod).isDir()) {
+      // one folder in the mods folder, by its own name: not "." or "..", and
+      // nothing Windows reads as another name (a final dot or space is dropped)
+      if (mod.isEmpty() || mod.contains('/') || mod.contains('\\') || mod.endsWith('.') ||
+          mod.endsWith(' ') || !QFileInfo(mods + "/" + mod).isDir()) {
         // the mod is gone or was renamed: the files stay for the user
         log::warn("the files of an unfinished merge into '{}' are in {}", mod, path);
         continue;

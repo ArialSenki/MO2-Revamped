@@ -278,6 +278,12 @@ void testMergeLeftovers()
   QDir().mkpath(QFileInfo(mods).absolutePath() + "/.m/8/new");
   // the case of the owner path differs: still ours
   const QString upper = mergeSlot(mods, 9, mods.toUpper(), "Other", true);
+  // the mods folder itself or its parent, and names Windows reads as another
+  // mod's (a final dot or space is dropped): never used either
+  const QString parent  = mergeSlot(mods, 10, mods, "..", true);
+  const QString self    = mergeSlot(mods, 11, mods, ".", true);
+  const QString dot     = mergeSlot(mods, 12, mods, "Mod.", true);
+  const QString space   = mergeSlot(mods, 13, mods, "Mod ", true);
 
   const auto found = mergeLeftovers(mods, ".m");
   CHECK(found.size() == 2);
@@ -294,6 +300,12 @@ void testMergeLeftovers()
   CHECK(QFileInfo::exists(evil));
   CHECK(QFileInfo::exists(evil2));
   CHECK(QFileInfo::exists(noMod));
+  for (const QString& slot : {parent, self, dot, space}) {
+    CHECK(QFileInfo::exists(slot + "/new/f.txt"));
+    for (const auto& l : found) {
+      CHECK(l.slot != slot);
+    }
+  }
   CHECK(QFileInfo::exists(QFileInfo(mods).absolutePath() + "/.m/8/new"));
   // asking again finds the same and removes nothing more
   CHECK(mergeLeftovers(mods, ".m").size() == 2);
