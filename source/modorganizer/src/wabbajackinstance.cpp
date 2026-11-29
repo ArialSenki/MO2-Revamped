@@ -59,6 +59,10 @@ constexpr auto CopyKey        = "Wabbajack/copy_game_files";
 // turned off; the manual steps turn them back on)
 constexpr auto WarnKey        = "Wabbajack/warn_missing_game_files";
 constexpr auto RemindKey      = "Wabbajack/remind_missing_game_files";
+// the programs and DLLs of the game's folder that aren't the list's and that
+// the user kept as they are, one "<relative, lower case>|<SHA-256>" each: that
+// content isn't asked about again, another one is
+constexpr auto AcceptedKey    = "Wabbajack/accepted_game_files";
 
 // the list's readme is opened by the shell: only a web address, never file:,
 // a network share or another protocol handler a list could point it at
@@ -991,6 +995,41 @@ QString copyPending(IWabbajackInstanceHost& host, const GameFilesState& state, i
   return {};
 }
 
+// what AcceptedKey keeps for the file now at that place in the game's folder;
+// empty when it can't be read
+QString acceptedEntry(const QDir& gameDir, const QString& relative)
+{
+  const QString path = gameDir.absoluteFilePath(relative);
+  const QByteArray hash = cachedDigest(path, QFileInfo(path));
+  if (hash.isEmpty()) {
+    return {};
+  }
+  return QDir::cleanPath(relative).toLower() + u'|' + QString::fromLatin1(hash.toHex());
+}
+
+// the files of the game's folder the user kept: AcceptedKey gets each one's
+// content now, in place of what it had for that file
+void acceptFiles(const QString& iniPath, const QDir& gameDir, const QStringList& files)
+{
+  QSettings ini(iniPath, QSettings::IniFormat);
+  QStringList entries = ini.value(AcceptedKey).toStringList();
+  for (const QString& relative : files) {
+    const QString entry = acceptedEntry(gameDir, relative);
+    if (entry.isEmpty()) {
+      continue;
+    }
+    const QString prefix = entry.left(entry.lastIndexOf(u'|') + 1);
+    entries.removeIf([&](const QString& e) {
+      return e.startsWith(prefix);
+    });
+    entries.append(entry);
+  }
+  ini.setValue(AcceptedKey, entries);
+  ini.sync();
+  log::info("wabbajack: {} programs or DLLs of the game folder kept as they are",
+            files.size());
+}
+
 }  // namespace
 
 GameFilesState gameFilesState(IWabbajackInstanceHost& host)
@@ -1007,6 +1046,17 @@ GameFilesState gameFilesState(IWabbajackInstanceHost& host)
     state.listed += one.listed;
     state.missing += one.missing;
     state.different += one.different;
+  }
+  // the ones the user kept, while their content stays what it was then
+  if (!state.different.isEmpty()) {
+    const QStringList accepted =
+        QSettings(host.settingsFile(), QSettings::IniFormat).value(AcceptedKey).toStringList();
+    if (!accepted.isEmpty()) {
+      const QSet<QString> kept(accepted.begin(), accepted.end());
+      state.different.removeIf([&](const QString& relative) {
+        return kept.contains(acceptedEntry(gameDir, relative));
+      });
+    }
   }
   return state;
 }
@@ -1094,7 +1144,21 @@ bool confirmManualFiles(QWidget* parent, IWabbajackInstanceHost& host, const QFi
   for (const QString& item : stateItems(state)) {
     dialog.body()->addWidget(richLabel(host, item, &dialog));
   }
-  auto* stop = new QCheckBox(Text::tr("Don't ask again for this instance"), &dialog);
+  // programs or DLLs that aren't the list's (an updated script extender): kept
+  // as they are, by their content
+  QCheckBox* keep = nullptr;
+  if (!state.different.isEmpty()) {
+    keep = new QCheckBox(
+        Text::tr("Keep these versions of the programs and DLLs: don't ask about them again "
+                 "(a different version asks again)"),
+        &dialog);
+    dialog.body()->addWidget(keep);
+  }
+  // beside the box above it says it isn't about those files only
+  auto* stop = new QCheckBox(keep != nullptr
+                                 ? Text::tr("Don't ask again for this instance, about any file")
+                                 : Text::tr("Don't ask again for this instance"),
+                             &dialog);
   dialog.body()->addWidget(stop);
   dialog.body()->addWidget(richLabel(
       host,
@@ -1131,6 +1195,10 @@ bool confirmManualFiles(QWidget* parent, IWabbajackInstanceHost& host, const QFi
     log::info("wabbajack: no more questions about the manual steps' files for this instance");
   }
   if (answer == StartAnswer) {
+    // Copy now puts the list's in their place: only a start keeps them
+    if (keep != nullptr && keep->isChecked() && host.managedGame() != nullptr) {
+      acceptFiles(file, host.managedGame()->gameDirectory(), state.different);
+    }
     return true;
   }
 

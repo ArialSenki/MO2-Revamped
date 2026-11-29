@@ -232,6 +232,13 @@
   for the game's folder" (still ticked), the question now names the programs
   and DLLs that would go there (the script extender, `dinput8.dll` and the
   like): the first six, and Show all for the rest.
+- **Wabbajack lists, the question before a start:** a program or DLL of the game's
+  folder that isn't the list's (a script extender you updated, also in instances
+  installed with beta 18) no longer asks before every start once you keep it:
+  tick "Keep these versions of the programs and DLLs" and press Start anyway.
+  MO2 remembers that exact content, so a different version asks again; a file
+  of the manual steps that is missing still asks. The instance's own "Don't ask
+  again" box still turns the question off for every file.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

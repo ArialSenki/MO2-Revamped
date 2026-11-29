@@ -22032,6 +22032,14 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <translation>No volver a preguntar en esta instancia</translation>
     </message>
     <message>
+      <source>Keep these versions of the programs and DLLs: don't ask about them again (a different version asks again)</source>
+      <translation>Conservar estas versiones de los programas y DLL: no volver a preguntar por ellas (otra versión vuelve a preguntar)</translation>
+    </message>
+    <message>
+      <source>Don't ask again for this instance, about any file</source>
+      <translation>No volver a preguntar en esta instancia, por ningún archivo</translation>
+    </message>
+    <message>
       <source>Tools &gt; Wabbajack lists &gt; Manual steps of this list turns the question back on.</source>
       <translation>Herramientas &gt; Listas de Wabbajack &gt; Pasos manuales de esta lista vuelve a activar la pregunta.</translation>
     </message>

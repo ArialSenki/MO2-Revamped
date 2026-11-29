@@ -952,6 +952,8 @@ QCheckBox* checkBox(QDialog* d, const QString& text)
 }
 
 const QString StopAsking = "Don't ask again for this instance";
+const QString KeepBox    = "Keep these versions of the programs and DLLs: don't ask about them "
+                           "again (a different version asks again)";
 const QString WarnBox    = "Warn me before starting the game while these files are missing";
 const QString RemindBox  = "Show a notification in the main window while they are missing";
 
@@ -1209,6 +1211,72 @@ void testLaunchQuestion()
       backedUp = read(it.next()) == "an older build";
     }
     CHECK(backedUp);
+  }
+  // a DLL the user updated (another SKSE build), as in an instance of beta 18: kept with its
+  // box and Start anyway, not asked about again while it stays the same; another build asks
+  // again; a file missing still asks; the instance's own box still turns it all off
+  {
+    Env e("wjinst-l6");
+    skyrimList(e);
+    Wabbajack::copyGameFilesIfSafe(e.host);
+    write(e.gameDir + "/skse64_1_6_1170.dll", "the user's newer build");
+    reset();
+    // ticked, then Cancel: nothing kept
+    g_script = {[](QDialog* d) {
+      CHECK(checkBox(d, StopAsking + ", about any file") != nullptr);
+      checkBox(d, KeepBox)->setChecked(true);
+      click(d, "Cancel");
+    }};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    CHECK(iniValue(e, "Wabbajack/accepted_game_files").isNull());
+    // Start anyway without the box: nothing kept either
+    g_script = {press("Start anyway")};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    CHECK(iniValue(e, "Wabbajack/accepted_game_files").isNull());
+    g_script = {[](QDialog* d) {
+      checkBox(d, KeepBox)->setChecked(true);
+      click(d, "Start anyway");
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    CHECK(iniValue(e, "Wabbajack/warn_missing_game_files").isNull());
+    CHECK(iniValue(e, "Wabbajack/accepted_game_files").toStringList().size() == 1);
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("kept", 3);
+    CHECK(!Wabbajack::gameFilesState(e.host).pending());
+    CHECK(Wabbajack::manualFilesReminder(e.host) == 0);
+    CHECK(read(e.gameDir + "/skse64_1_6_1170.dll") == "the user's newer build");
+    // another build: asked again; kept again, it takes the old one's place
+    Sleep(30);
+    write(e.gameDir + "/skse64_1_6_1170.dll", "an even newer build of it");
+    g_script = {[](QDialog* d) {
+      checkBox(d, KeepBox)->setChecked(true);
+      click(d, "Start anyway");
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("another build", 4);
+    CHECK(g_seen[3].text.contains("skse64_1_6_1170.dll"));
+    CHECK(iniValue(e, "Wabbajack/accepted_game_files").toStringList().size() == 1);
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("kept again", 4);
+    // a script of the list gone: asked, about it alone, with the instance's box only
+    QFile::remove(e.gameDir + "/Data/Scripts/a.pex");
+    g_script = {[](QDialog* d) {
+      for (QCheckBox* b : d->findChildren<QCheckBox*>()) {
+        CHECK(b->text() != KeepBox);
+      }
+      checkBox(d, StopAsking)->setChecked(true);
+      click(d, "Start anyway");
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("missing", 5);
+    CHECK(g_seen[4].text.contains("Data\\Scripts\\a.pex"));
+    CHECK(!g_seen[4].text.contains("aren't the list's"));
+    // the instance's box: no more questions, about any file
+    CHECK(iniValue(e, "Wabbajack/warn_missing_game_files").toBool() == false);
+    Sleep(30);
+    write(e.gameDir + "/skse64_1_6_1170.dll", "yet another build of the extender");
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("off", 5);
   }
   // the copy fails (the game is running): said, then Cancel or Start anyway
   {
