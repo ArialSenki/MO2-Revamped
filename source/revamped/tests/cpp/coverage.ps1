@@ -770,6 +770,13 @@ if ($suites -contains 'organizer') {
      Flags = @("/FI$dir\modfiletree_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\filetreetab");
      Moc = @('modinfodialogfiletree.h', 'modinfodialogtab.h', 'usertheme.h'); Src = @('filerenamer.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'modfiletree_test.log')); Desk = $true }
+  # the Text Files and INI Files tabs of the mod information window over real files and the real
+  # text editor (textfilestab_fakes.h; fixtures\textfilestab)
+  $org += @{ Name = 'textfilestab_test'; Logic = $true;
+     Flags = @("/FI$dir\textfilestab_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\textfilestab");
+     Moc = @('modinfodialogtextfiles.h', 'modinfodialogtab.h', 'texteditor.h', 'usertheme.h');
+     Src = @('modinfodialogtextfiles.cpp', 'texteditor.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'textfilestab_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

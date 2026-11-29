@@ -9,6 +9,10 @@
   leftover is kept and the next old copy gets a free name.
 - **Data tab:** "Un-hide" did nothing on a file whose hidden extension is in
   capitals ("name.MOHIDDEN"); it now un-hides it like any other.
+- **Mod information:** the INI Files tab no longer leaves out INI files whose
+  name ends in "meta.ini" (such as "Skymeta.ini") or a meta.ini inside a
+  subfolder, and no longer offers MO2's own meta.ini for editing when its name
+  has capitals.
 - **Saves:** when the saves folder of a newly chosen profile can't be read, the
   previous profile's saves are no longer left in the list, where they could be
   deleted as if they were the new profile's.

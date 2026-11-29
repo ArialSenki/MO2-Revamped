@@ -271,11 +271,17 @@ bool IniFilesTab::wantsFile(const QString& rootPath, const QString& fullPath) co
   static const QString extensions[] = {".ini"};
   static const QString meta("meta.ini");
 
+  // MO2 Revamped: only MO2's own meta.ini, in the mod's folder and in any case, is
+  // left out; "Skymeta.ini" and a meta.ini in a subfolder were left out too, and
+  // "Meta.ini" was shown for editing while MO2 writes it
+  const QString relative = fullPath.mid(rootPath.length() + 1);
+  if (relative.compare(meta, Qt::CaseInsensitive) == 0) {
+    return false;
+  }
+
   for (const auto& e : extensions) {
     if (fullPath.endsWith(e, Qt::CaseInsensitive)) {
-      if (!fullPath.endsWith(meta)) {
-        return true;
-      }
+      return true;
     }
   }
 
