@@ -372,7 +372,15 @@ class EldenRingArchiveInstaller(mobase.IPluginInstallerSimple):
             from basic_games.games.eldenring import reforged_ui
 
             root = Path(mod_root)
-            if reforged_ui.find_gideon(root) is None or reforged_ui.up_to_date(root):
+            tool = reforged_ui.find_gideon(root)
+            if tool is None or reforged_ui.up_to_date(root):
+                return
+            # MO2 runs a program of the archive here, without the user's
+            # click: asked once per Gideon.exe (Tools > Reforged UI images
+            # and the launch check run it from the user's own button)
+            if not reforged_ui.allowed_to_run(
+                self._parentWidget(), tool, self._organizer, self.name()
+            ):
                 return
             try:
                 game = Path(self._organizer.managedGame().gameDirectory().absolutePath())

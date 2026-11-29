@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -486,6 +487,71 @@ def check_before_run(mod_root: Path, game_directory: Path | None) -> str | None:
             "need about {0} GB, and {1} GB are free. Free some space and try again."
         ).format(NeededSpace // 1024**3, f"{free / 1024**3:.1f}")
     return None
+
+
+# the SHA-256 of each Gideon.exe the user let MO2 run after an install
+AllowedKey = "reforged_gideon_allowed"
+# hashes kept: one per Reforged update the user said yes to
+_AllowedLimit = 32
+
+
+def gideon_hash(tool: Path) -> str | None:
+    """SHA-256 of the Gideon.exe in this folder; None when unreadable."""
+    digest = hashlib.sha256()
+    try:
+        with open(tool / "Gideon.exe", "rb") as file:
+            for block in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(block)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _allowed_hashes(organizer, plugin_name: str) -> list[str]:
+    try:
+        stored = organizer.persistent(plugin_name, AllowedKey, "") or ""
+    except (AttributeError, RuntimeError):
+        return []
+    return [value for value in str(stored).split(",") if value]
+
+
+def allowed_to_run(parent, tool: Path, organizer, plugin_name: str) -> bool:
+    """Before MO2 runs Gideon on its own (after an install): the user's yes,
+    asked once per Gideon.exe (by its SHA-256). A no is not remembered."""
+    digest = gideon_hash(tool)
+    if digest is None:
+        qWarning(f"Elden Ring MO2: could not read {tool / 'Gideon.exe'}; Gideon not run.")
+        return False
+    allowed = _allowed_hashes(organizer, plugin_name)
+    if digest in allowed:
+        return True
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle(_tr("Reforged UI images"))
+    box.setText(
+        _tr("Reforged wants to run Gideon.exe to create its interface images. Allow it?")
+    )
+    box.setInformativeText(
+        _tr(
+            "Gideon is Reforged's own tool, in the mod's folder: {0}\n\n"
+            "MO2 asks once for each version of the file. Without it the mod is still "
+            "installed; you can create the images later from Tools > Reforged UI images..."
+        ).format(tool / "Gideon.exe")
+    )
+    allow = box.addButton(_tr("Allow"), QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(_tr("Not now"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(allow)
+    box.exec()
+    box.deleteLater()
+    if box.clickedButton() is not allow:
+        qInfo("Elden Ring MO2: Gideon not run after the install: the user said no.")
+        return False
+    allowed = [value for value in allowed if value != digest] + [digest]
+    try:
+        organizer.setPersistent(plugin_name, AllowedKey, ",".join(allowed[-_AllowedLimit:]))
+    except (AttributeError, RuntimeError) as error:
+        qWarning(f"Elden Ring MO2: could not save the permission for Gideon: {error}")
+    return True
 
 
 def create_images(

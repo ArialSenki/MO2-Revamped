@@ -568,6 +568,81 @@ class AfterInstall(UiCase):
         self.assertEqual(len(FakeRun.instances), 1)
         self.assertTrue(reforged_ui.up_to_date(root))
 
+    def _installer(self):
+        self.game = game_for(self.organizer)
+        installer = Installer()
+        self.assertTrue(installer.init(self.organizer))
+        return installer
+
+    def test_asks_before_running_gideon_and_remembers_that_file(self):
+        installer = self._installer()
+        root = reforged_mod(self.organizer)
+        gideon = root / "_ReforgedTools/menu/deploy/Gideon.exe"
+        gideon.write_bytes(b"MZ gideon 1")
+        with mock.patch.object(installer, "_parentWidget", return_value=None), \
+                quiet_ui(reforged_ui, answer=0) as box:
+            installer._create_reforged_ui_images("ELDEN RING Reforged", str(root))
+            self.assertEqual(len(FakeRun.instances), 1)
+            self.assertIn("Gideon.exe", box.shown[0][2])
+            stored = self.organizer.persistent(installer.name(), reforged_ui.AllowedKey, "")
+            self.assertEqual(stored, reforged_ui.gideon_hash(gideon.parent))
+            # the same file: no question
+            for name in reforged_ui.SoloFiles:
+                (root / "menu/hi" / name).unlink()
+            box.reset(answer=None)
+            installer._create_reforged_ui_images("ELDEN RING Reforged", str(root))
+            self.assertEqual(len(FakeRun.instances), 2)
+            self.assertFalse([shown for shown in box.shown if "Allow it?" in shown[2]])
+
+    def test_a_changed_gideon_asks_again_and_no_is_not_remembered(self):
+        installer = self._installer()
+        root = reforged_mod(self.organizer)
+        gideon = root / "_ReforgedTools/menu/deploy/Gideon.exe"
+        gideon.write_bytes(b"MZ gideon 1")
+        with mock.patch.object(installer, "_parentWidget", return_value=None), \
+                quiet_ui(reforged_ui, answer=0):
+            installer._create_reforged_ui_images("ELDEN RING Reforged", str(root))
+        first = self.organizer.persistent(installer.name(), reforged_ui.AllowedKey, "")
+        for name in reforged_ui.SoloFiles:
+            (root / "menu/hi" / name).unlink()
+        gideon.write_bytes(b"MZ gideon 2")
+        with mock.patch.object(installer, "_parentWidget", return_value=None), \
+                quiet_ui(reforged_ui, answer=1) as box:
+            installer._create_reforged_ui_images("ELDEN RING Reforged", str(root))
+            self.assertTrue(any("Allow it?" in shown[2] for shown in box.shown))
+            # declined: no run, nothing stored, the mod stays as installed
+            self.assertEqual(len(FakeRun.instances), 1)
+            self.assertEqual(
+                self.organizer.persistent(installer.name(), reforged_ui.AllowedKey, ""), first
+            )
+            self.assertTrue(gideon.is_file())
+            box.reset(answer=None)
+            installer._create_reforged_ui_images("ELDEN RING Reforged", str(root))
+            self.assertTrue(any("Allow it?" in shown[2] for shown in box.shown))
+            self.assertEqual(len(FakeRun.instances), 1)
+
+    def test_an_unreadable_gideon_is_not_run(self):
+        installer = self._installer()
+        root = reforged_mod(self.organizer)
+        with mock.patch.object(reforged_ui, "gideon_hash", return_value=None), \
+                mock.patch.object(installer, "_parentWidget", return_value=None), \
+                quiet_ui(reforged_ui) as box:
+            installer._create_reforged_ui_images("ELDEN RING Reforged", str(root))
+        self.assertEqual(FakeRun.instances, [])
+        self.assertEqual(box.shown, [])
+
+    def test_the_tools_entry_runs_without_the_question(self):
+        self.game = game_for(self.organizer)
+        root = reforged_mod(self.organizer)
+        tool, _diagnose = reforged_ui_tool.createPlugins()
+        self.assertTrue(tool.init(self.organizer))
+        self.organizer.refresh = mock.Mock()
+        with quiet_ui(reforged_ui_tool, reforged_ui, answer=0) as box:
+            tool.display()
+        self.assertEqual(len(FakeRun.instances), 1)
+        self.assertFalse([shown for shown in box.shown if "Allow it?" in shown[2]])
+        self.assertTrue(reforged_ui.up_to_date(root))
+
 
 class PluginFile(unittest.TestCase):
     def load(self, game):

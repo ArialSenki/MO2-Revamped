@@ -222,6 +222,12 @@
   the game, a failure in the second put back only that folder's files; the
   first folder's stayed in the game's folder although the message said the
   files already copied were put back. They are now put back too.
+- **Reforged UI images after an install:** MO2 now asks before it runs
+  Reforged's `Gideon.exe` at the end of an installation ("Allow" is the
+  default). The answer is kept for that exact file: the same `Gideon.exe` is
+  not asked about again, an updated one is. "Not now" leaves the mod installed
+  without the images, and isn't remembered. Tools > Reforged UI images... and
+  the check before a start still run it from their own button.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

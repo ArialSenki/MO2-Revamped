@@ -2845,6 +2845,26 @@ Si alguna tiene un progreso que quieres, cierra el juego y vuelve a copiarla.</t
 
 {0}</translation>
     </message>
+    <message>
+      <source>Reforged wants to run Gideon.exe to create its interface images. Allow it?</source>
+      <translation>Reforged quiere ejecutar Gideon.exe para crear sus imágenes de interfaz. ¿Lo permites?</translation>
+    </message>
+    <message>
+      <source>Gideon is Reforged's own tool, in the mod's folder: {0}
+
+MO2 asks once for each version of the file. Without it the mod is still installed; you can create the images later from Tools &gt; Reforged UI images...</source>
+      <translation>Gideon es la herramienta propia de Reforged, en la carpeta del mod: {0}
+
+MO2 pregunta una vez por cada versión del archivo. Sin ella el mod queda instalado igualmente; puedes crear las imágenes más tarde desde Herramientas &gt; Imágenes de interfaz de Reforged...</translation>
+    </message>
+    <message>
+      <source>Allow</source>
+      <translation>Permitir</translation>
+    </message>
+    <message>
+      <source>Not now</source>
+      <translation>Ahora no</translation>
+    </message>
 </context>
   <context>
     <name>EldenRingNativeProfile</name>
