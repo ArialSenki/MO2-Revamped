@@ -514,7 +514,14 @@ TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
   const DWORD n = GetCurrentDirectoryW(MAX_PATH, w);
   ASSERT_GT(n, 0u);
   EXPECT_EQ(docs.native(), std::wstring(w, n));
-  EXPECT_GT(GetCurrentDirectoryA(MAX_PATH, a), 0u);
+  // the ANSI variant counts like Windows: the length without the terminator, and the
+  // size needed (with it) when the buffer is too small or missing
+  const DWORD na = GetCurrentDirectoryA(MAX_PATH, a);
+  EXPECT_EQ(narrow(docs), std::string(a));
+  EXPECT_EQ(static_cast<DWORD>(strlen(a)), na);
+  EXPECT_EQ(na + 1, GetCurrentDirectoryA(0, nullptr));
+  char tinya[4]{};
+  EXPECT_EQ(na + 1, GetCurrentDirectoryA(4, tinya));
   wchar_t tiny[4]{};
   EXPECT_GT(GetCurrentDirectoryW(4, tiny), 4u);
 

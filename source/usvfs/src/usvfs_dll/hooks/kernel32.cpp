@@ -1065,16 +1065,28 @@ DWORD WINAPI usvfs::hook_GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffe
 
   HOOK_START
 
-  std::wstring buffer;
-  buffer.resize(nBufferLength);
-
+  // the whole (virtual) folder first: its ANSI form decides what fits. Converting a
+  // part of the wide buffer read past it when the buffer was too small (or missing, to
+  // ask for the size), and the length counted the terminator
+  std::wstring wide(MAX_PATH, L'\0');
   PRE_REALCALL
-  res = GetCurrentDirectoryW(nBufferLength, &buffer[0]);
+  DWORD wideLength = GetCurrentDirectoryW(static_cast<DWORD>(wide.size()), wide.data());
+  if (wideLength >= wide.size()) {
+    wide.resize(wideLength);
+    wideLength = GetCurrentDirectoryW(static_cast<DWORD>(wide.size()), wide.data());
+  }
   POST_REALCALL
 
-  if (res > 0) {
-    res = WideCharToMultiByte(CP_ACP, 0, buffer.c_str(), res + 1, lpBuffer,
-                              nBufferLength, nullptr, nullptr);
+  if (wideLength > 0 && wideLength < wide.size()) {
+    wide.resize(wideLength);
+    const std::string ansi = ush::string_cast<std::string>(wide);
+    if (ansi.size() < nBufferLength && lpBuffer != nullptr) {
+      memcpy(lpBuffer, ansi.c_str(), ansi.size() + 1);
+      res = static_cast<DWORD>(ansi.size());
+    } else {
+      // too small: the size needed, terminator included
+      res = static_cast<DWORD>(ansi.size() + 1);
+    }
   }
 
   HOOK_END
@@ -1106,9 +1118,10 @@ DWORD WINAPI usvfs::hook_GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuff
     }
   }
 
-  if (nBufferLength)
+  // only what was written: when the buffer is too small, res is the size needed
+  if (nBufferLength && lpBuffer)
     LOG_CALL()
-        .PARAM(std::wstring(lpBuffer, res))
+        .PARAM(std::wstring(lpBuffer, std::min(res, nBufferLength - 1)))
         .PARAM(nBufferLength)
         .PARAM(actualCWD.size())
         .PARAM(res)
