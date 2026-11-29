@@ -361,9 +361,12 @@ TEST(ApiSurfaceTest, CopyAndMove)
   COPYFILE2_EXTENDED_PARAMETERS ext{};
   ext.dwSize      = sizeof(ext);
   ext.dwCopyFlags = COPY_FILE_FAIL_IF_EXISTS;
-  EXPECT_TRUE(FAILED(CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext)));
+  EXPECT_EQ(HRESULT_FROM_WIN32(ERROR_FILE_EXISTS),
+            CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext));
   ext.dwCopyFlags = 0;
   EXPECT_EQ(S_OK, CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), &ext));
+  // without extended parameters an existing file is replaced, as in Windows
+  EXPECT_EQ(S_OK, CopyFile2((data / "copyme.txt").c_str(), copy2.c_str(), nullptr));
 
   const auto mv = data / "mv";
   ASSERT_TRUE(MoveFileW((mv / "a.txt").c_str(), (mv / "a2.txt").c_str()));

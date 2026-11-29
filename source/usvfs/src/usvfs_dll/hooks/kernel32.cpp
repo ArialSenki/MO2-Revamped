@@ -1567,14 +1567,18 @@ HRESULT WINAPI usvfs::hook_CopyFile2(PCWSTR pwszExistingFileName,
   {
     auto context = READ_CONTEXT();
     readReroute  = RerouteW::create(context, callContext, pwszExistingFileName);
+    // no extended parameters means no flags: an existing file is replaced
     callOriginal = writeReroute.rerouteNew(
         context, callContext, pwszNewFileName,
-        pExtendedParameters &&
+        !pExtendedParameters ||
             (pExtendedParameters->dwCopyFlags & COPY_FILE_FAIL_IF_EXISTS) == 0,
         "hook_CopyFile2");
   }
 
-  if (callOriginal) {
+  if (!callOriginal) {
+    // the error of the refusal, as CopyFile2 reports it, rather than E_FAIL
+    res = HRESULT_FROM_WIN32(writeReroute.error());
+  } else {
     PRE_REALCALL
     res =
         CopyFile2(readReroute.fileName(), writeReroute.fileName(), pExtendedParameters);

@@ -14,6 +14,8 @@
   letters in relative paths.
 - On Windows set to Chinese, Japanese or Korean, older programs get the whole
   path of a DLL loaded from a mod instead of a cut one.
+- Copying a file over an existing one with `CopyFile2` (used by newer
+  programs) works again, and a refused copy reports the real reason.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
