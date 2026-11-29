@@ -844,6 +844,16 @@ if ($suites -contains 'organizer') {
        'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'createinstance_test.log')); Desk = $true }
+  # the text editor, the "Save text" window and the "already installed" question: texteditor.cpp and
+  # savetextasdialog.cpp are part of the test's own source (Explorer and the file picker are
+  # stand-ins), offscreen (its own clipboard)
+  $org += @{ Name = 'textdialogs_test'; Logic = $true;
+     Moc = @('texteditor.h', 'savetextasdialog.h', 'queryoverwritedialog.h', 'fluentswitch.h', 'usertheme.h');
+     Uic = @('savetextasdialog', 'queryoverwritedialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml",
+       "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('queryoverwritedialog.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'textdialogs_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

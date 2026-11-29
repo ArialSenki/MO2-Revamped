@@ -139,6 +139,9 @@
 # folder is made there with portable.txt) and stand-ins for the plugins and the Nexus sign-in
 # (createinstance_fakes.h); its exe has a folder of its own, which an isolated copy copies (private desktop);
 # MO2R_CI_ONLY=names,creating runs some of its scenarios;
+# textdialogs_test has texteditor.cpp and savetextasdialog.cpp as part of its own source (Explorer and the file
+# picker are stand-ins) with queryoverwritedialog.cpp, on real files (private desktop, offscreen platform: its own
+# clipboard);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
