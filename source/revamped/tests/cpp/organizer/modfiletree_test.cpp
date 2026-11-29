@@ -508,6 +508,32 @@ void deleting()
   h.pressDelete();
   CHECK(closer.texts.size() == 3);
   ::CloseHandle(held);
+
+  // what a program removes while the question is open is left out, and nothing
+  // is said to have failed
+  {
+    Rig g({"gone.esp", "stays.esp"});
+    const auto removeMeanwhile = [&] {
+      closer.enabled = false;
+      closer.texts.clear();
+      closer.answers = {QMessageBox::Yes};
+      QTimer::singleShot(100, [&] {
+        CHECK(QFile::remove(at("gone.esp")));
+        closer.enabled = true;
+      });
+      g.pressDelete();
+    };
+    g.select({"gone.esp", "stays.esp"});
+    removeMeanwhile();
+    CHECK(g.removed() == QStringList({"stays.esp"}));
+    CHECK(closer.texts.size() == 1 && g.modified->size() == 1);
+    // all of it gone: nothing to remove, the mod is still read again
+    kit::write(at("gone.esp"), "x");
+    g.select({"gone.esp"});
+    removeMeanwhile();
+    CHECK(g_removals.size() == 1);
+    CHECK(closer.texts.size() == 1 && g.modified->size() == 2);
+  }
 }
 
 // ---- hiding

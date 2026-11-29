@@ -483,9 +483,23 @@ void FileTreeTab::onDelete()
     return;
   }
 
+  // what a program removed while the question was open is gone already, and the
+  // shell would stop at it
+  QStringList left;
+  for (const QString& path : paths) {
+    const QFileInfo info(path);
+    if (info.exists() || info.isSymLink()) {
+      left.append(path);
+    }
+  }
+
   // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
   // and said yes when a file in use was skipped
-  const QStringList targets = topmostPaths(paths);
+  const QStringList targets = topmostPaths(left);
+  if (targets.isEmpty()) {
+    emitOriginModified();
+    return;
+  }
   MOShared::ShellRemoveResult removal;
   {
     // Windows' own windows run meanwhile: nothing here can move to another mod

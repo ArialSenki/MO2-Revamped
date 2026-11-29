@@ -28,6 +28,9 @@
 - **Overwrite window:** MO2 could close if a program (such as the running game)
   removed a selected file while the right-click menu or the delete question was
   open.
+- **Mod information:** a file removed by a program while the Filetree tab's
+  delete question was open stopped the deletion with "couldn't be removed"; the
+  other selected files are now moved to the Recycle Bin without a message.
 - **Downloads:** pressing Delete on an archive of a read-only source (such as
   Nolvus' archives) no longer asks to delete it and then does nothing.
 - **Programs:** when the mod a program saves new files to no longer exists, the
