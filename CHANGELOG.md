@@ -16,6 +16,9 @@
   path of a DLL loaded from a mod instead of a cut one.
 - Copying a file over an existing one with `CopyFile2` (used by newer
   programs) works again, and a refused copy reports the real reason.
+- A program started with an unclosed quote in its command line no longer has
+  memory past the command line read and changed (it could get wrong
+  arguments).
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

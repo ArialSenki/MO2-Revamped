@@ -232,6 +232,10 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
             int escaped = 0;
             for (++cend; *cend && (*cend != '"' || escaped % 2 != 0); ++cend)
               escaped = *cend == '\\' ? escaped + 1 : 0;
+            // a quote that is never closed: stop at the terminator instead of
+            // stepping over it, which read (and wrote) past the command line
+            if (!*cend)
+              break;
           }
 
         if (*(cend - 1) == '"')

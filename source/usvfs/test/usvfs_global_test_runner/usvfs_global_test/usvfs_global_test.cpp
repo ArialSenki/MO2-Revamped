@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -1156,6 +1157,30 @@ TEST(ApiSurfaceTest, CreateProcess)
   EXPECT_TRUE(run(nullptr, cmd + L" /c exit 0", 0));
   EXPECT_TRUE(run(nullptr, L"cmd.exe /c exit 0", CREATE_SUSPENDED));
   EXPECT_FALSE(run(nullptr, L"no-such-program-usvfs.exe /c", 0));
+
+  // a quote that is never closed: the program name runs to the end of the command line,
+  // and nothing after its terminator is read (here " /c", which would make whoami fail)
+  {
+    const std::wstring open = L"\"C:\\Windows\\System32\\whoami.exe";
+    wchar_t buffer[96];
+    std::fill(std::begin(buffer), std::end(buffer), L'A');
+    std::copy(open.begin(), open.end(), buffer);
+    buffer[open.size()]         = L'\0';
+    const std::wstring tail     = L" /c";
+    std::copy(tail.begin(), tail.end(), buffer + 60);
+    buffer[60 + tail.size()]    = L'\0';
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    ASSERT_TRUE(CreateProcessW(nullptr, buffer, nullptr, nullptr, FALSE, 0, nullptr,
+                               nullptr, &si, &pi));
+    WaitForSingleObject(pi.hProcess, 30000);
+    DWORD exitCode = 99;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    EXPECT_EQ(0u, exitCode);
+  }
 }
 
 int main(int argc, char* argv[])
