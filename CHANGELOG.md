@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0-beta.20 (unreleased)
+
+### Fixes
+
+- **Wabbajack lists:** with two lists open on the same downloads folder, a file
+  taken from the browser's folder could delete or mix with the other window's
+  copy, and a mixed file was kept as checked.
+
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
 ### New

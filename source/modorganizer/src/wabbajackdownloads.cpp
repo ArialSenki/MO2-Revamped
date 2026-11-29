@@ -2229,8 +2229,21 @@ void DownloadQueue::copyAdopted(Adoption job, int row)
   // kept is what was checked, even if the user's file changed since its read
   const QString aside = QDir(stateFolder(m_folder)).filePath("adopting");
   QDir().mkpath(aside);
-  const QString copy = QDir(aside).filePath(QString::number(++m_adopted));
-  QFile::remove(copy);
+  // MO2 Revamped: a name no one has, made here at once: another window on
+  // these downloads (a second list) numbers its copies from 1 too. Removing
+  // "its" name deleted that window's copy, or both wrote into one file, and
+  // the mix was kept as checked (each hashed what it read, not the file)
+  QString copy;
+  for (int tries = 0; tries < 1000; ++tries) {
+    copy = QDir(aside).filePath(QString::number(++m_adopted));
+    QFile reserve(copy);
+    if (reserve.open(QIODevice::NewOnly)) {
+      break;
+    }
+    if (!QFileInfo::exists(copy)) {
+      break;  // can't be made at all (the folder isn't there): the copy fails below
+    }
+  }
 
   auto cancel   = m_cancelAdopt;
   auto* watcher = new QFutureWatcher<std::optional<uint64_t>>(this);
