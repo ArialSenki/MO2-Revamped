@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0-beta.20 (unreleased)
+
+### Fixes
+
+- Every program started through the virtual file system no longer leaves a
+  handle open in the program that started it (MO2 or the game), and a failed
+  injection no longer leaves the program frozen.
+
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
 ### New

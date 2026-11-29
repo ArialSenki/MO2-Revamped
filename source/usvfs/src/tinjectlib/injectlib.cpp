@@ -19,6 +19,7 @@ You should have received a copy of the GNU General Public License
 along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 */
 #include <cstdio>
+#include <memory>
 #include <stdexcept>
 
 #include <boost/filesystem.hpp>
@@ -351,6 +352,11 @@ void InjectDLLEIP(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dllName,
     throw windows_error("failed to open thread");
   }
 
+  // the handle opened above is this function's own: closed on every way out (it was
+  // left open, one handle and thread object for each process started)
+  std::unique_ptr<void, decltype(&::CloseHandle)> threadGuard(threadHandle,
+                                                              &::CloseHandle);
+
   CONTEXT threadContext;
   threadContext.ContextFlags = CONTEXT_CONTROL;
 
@@ -441,20 +447,31 @@ void InjectLib::InjectDLL(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dll
       }
       moreThreads = Thread32Next(snapshot, &threadInfo);
     }
-    if (injectThread != INVALID_HANDLE_VALUE) {
-      spdlog::get("usvfs")->debug("going to inject dll");
-      InjectDLLEIP(processHandle, injectThread, dllName, initFunction, userData,
-                   userDataSize, skipInit);
-    } else {
-      spdlog::get("usvfs")->critical("found no thread to use for injecting");
+    // the stopped threads run again and the handles are closed also when the
+    // injection fails: an exception used to leave the whole process stopped
+    auto resumeAll = [&] {
+      for (HANDLE hdl : threadHandles) {
+        spdlog::get("usvfs")->info("resuming thread {0}", ::GetThreadId(hdl));
+        ResumeThread(hdl);
+        CloseHandle(hdl);
+      }
+      CloseHandle(snapshot);
+    };
+
+    try {
+      if (injectThread != INVALID_HANDLE_VALUE) {
+        spdlog::get("usvfs")->debug("going to inject dll");
+        InjectDLLEIP(processHandle, injectThread, dllName, initFunction, userData,
+                     userDataSize, skipInit);
+      } else {
+        spdlog::get("usvfs")->critical("found no thread to use for injecting");
+      }
+    } catch (...) {
+      resumeAll();
+      throw;
     }
 
-    for (HANDLE hdl : threadHandles) {
-      spdlog::get("usvfs")->info("resuming thread {0}", ::GetThreadId(hdl));
-      ResumeThread(hdl);
-      CloseHandle(hdl);
-    }
-    CloseHandle(snapshot);
+    resumeAll();
   } else {
     InjectDLLEIP(processHandle, threadHandle, dllName, initFunction, userData,
                  userDataSize, skipInit);

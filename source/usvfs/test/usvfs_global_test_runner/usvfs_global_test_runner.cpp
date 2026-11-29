@@ -397,8 +397,33 @@ TEST_F(UsvfsGlobalTest, ApiStateTest)
     // one that can't start
     std::wstring bad = L"no-such-program-usvfs.exe";
     PROCESS_INFORMATION pi3{};
+    SetLastError(0);
     EXPECT_FALSE(usvfsCreateProcessHooked(nullptr, bad.data(), nullptr, nullptr, FALSE,
                                           0, nullptr, nullptr, &si, &pi3));
+    // the error of the failed start reaches the caller (MO2 offers to restart as
+    // administrator on ERROR_ELEVATION_REQUIRED)
+    EXPECT_EQ(static_cast<DWORD>(ERROR_FILE_NOT_FOUND), GetLastError());
+
+    // injecting leaves no handles behind in the process that starts the programs
+    {
+      auto runOnce = [&] {
+        std::wstring c = L"C:\\Windows\\System32\\cmd.exe /c exit 0";
+        PROCESS_INFORMATION p{};
+        ASSERT_TRUE(usvfsCreateProcessHooked(nullptr, c.data(), nullptr, nullptr, FALSE,
+                                             0, nullptr, nullptr, &si, &p));
+        WaitForSingleObject(p.hProcess, 30000);
+        CloseHandle(p.hProcess);
+        CloseHandle(p.hThread);
+      };
+      runOnce();
+      DWORD before = 0, after = 0;
+      ASSERT_TRUE(GetProcessHandleCount(GetCurrentProcess(), &before));
+      for (int i = 0; i < 6; ++i) {
+        runOnce();
+      }
+      ASSERT_TRUE(GetProcessHandleCount(GetCurrentProcess(), &after));
+      EXPECT_LT(after, before + 3) << before << " -> " << after;
+    }
   }
 
   // lists of processes while a hooked one runs
