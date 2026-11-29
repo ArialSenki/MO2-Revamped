@@ -941,8 +941,11 @@ void EditExecutablesDialog::on_reset_clicked()
     m_forcedLibraries.rename(from, to);
     trackRename(from, to);
     // as a profile without settings for it would give: on, the game's libraries
-    if (const auto* p = m_organizerCore.currentProfile()) {
-      m_forcedLibraries.set(from, true, p->gameForcedLoads());
+    const auto restored = m_executablesList.find(from);
+    const auto* p       = m_organizerCore.currentProfile();
+    if (p && restored != m_executablesList.end()) {
+      // under the plugin's title, which may differ from the user's in capitals
+      m_forcedLibraries.set(restored->title(), true, p->gameForcedLoads());
     }
   }
   fillList();

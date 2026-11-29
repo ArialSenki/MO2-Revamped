@@ -1017,6 +1017,15 @@ void restoringKeepsSettings()
   CHECK(r.stored("Default", "custom_overwrites/Tool (1)") == "Output");
   CHECK(!r.stored("Default", "custom_overwrites/Tool").isValid());
   CHECK(!r.profile->forcedLibrariesEnabled("Tool (1)"));
+
+  // an entry whose title differs from the game's only in capitals
+  Rig c;
+  c.game.programs = {ExecutableInfo("TOOL", QFileInfo(g_root + "/game/tool.exe"))};
+  c.open();
+  c.driver.answers = {QMessageBox::Ok};
+  c.add("Restore the game's programs…");
+  c.choose("TOOL");
+  CHECK(c.text("title") == "TOOL" && c.checked("forceLoadLibraries"));
 }
 
 void ordering()
