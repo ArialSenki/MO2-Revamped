@@ -777,6 +777,18 @@ if ($suites -contains 'organizer') {
      Moc = @('modinfodialogtextfiles.h', 'modinfodialogtab.h', 'texteditor.h', 'usertheme.h');
      Src = @('modinfodialogtextfiles.cpp', 'texteditor.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'textfilestab_test.log')); Desk = $true }
+  # the Conflicts tab of the mod information window: modinfodialogconflicts.cpp is part of the test's
+  # own source (Explorer a stand-in), over real files in a real directory structure, the real lists
+  # and renamer (conflictstab_fakes.h; fixtures\conflictstab)
+  $org += @{ Name = 'conflictstab_test'; Logic = $true;
+     Flags = @("/FI$dir\conflictstab_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\conflictstab");
+     Moc = @('modinfodialogconflicts.h', 'modinfodialogconflictsmodels.h', 'modinfodialogtab.h', 'usertheme.h');
+     Src = @('modinfodialogconflictsmodels.cpp', 'filerenamer.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'envfs.cpp', 'env.cpp',
+       'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp',
+       'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp',
+       'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+     Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'shell32.lib', 'ole32.lib', 'user32.lib');
+     Args = @('--out', (Join-Path $runs 'conflictstab_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
