@@ -1297,6 +1297,79 @@ void CollectionSession::buildEntries()
   for (int row = static_cast<int>(m_entries.size()) - 1; row >= 0; --row) {
     rowOfMod.insert(m_entries[row].mod, row);  // the first row of a mod wins
   }
+  // MO2 Revamped: the folders the state file names, so a mod found under a new
+  // name is never one another entry installed
+  QSet<QString> claimed;
+  for (const auto& v : saved) {
+    const QString name = v.toObject().value("modName").toString().toLower();
+    if (!name.isEmpty()) {
+      claimed.insert(name);
+    }
+  }
+  // what each mod of the instance was installed from, read from its meta.ini
+  // once, and only when a mod the collection installed is gone
+  struct Origin
+  {
+    QString name;
+    std::vector<std::pair<int, int>> files;  // (mod id, file id)
+    QString archive;                         // the installation archive's file name
+  };
+  std::optional<std::vector<Origin>> origins;
+  auto readOrigins = [&] {
+    std::vector<Origin> list;
+    for (const auto& row : m_host.modRows()) {
+      const QString path = row.regular && !row.separator ? m_host.modPath(row.name)
+                                                         : QString();
+      if (path.isEmpty() || !QFileInfo::exists(QDir(path).filePath("meta.ini"))) {
+        continue;
+      }
+      QSettings meta(QDir(path).filePath("meta.ini"), QSettings::IniFormat);
+      Origin origin;
+      origin.name    = row.name;
+      origin.archive = QFileInfo(meta.value("installationFile").toString()).fileName();
+      const int count = meta.beginReadArray("installedFiles");
+      for (int i = 0; i < count; ++i) {
+        meta.setArrayIndex(i);
+        origin.files.emplace_back(meta.value("modid").toInt(), meta.value("fileid").toInt());
+      }
+      meta.endArray();
+      list.push_back(std::move(origin));
+    }
+    return list;
+  };
+  // the mod an entry installed, under the name the user gave it since: the same
+  // Nexus file (mod and file id), or, when either side has no ids, the same
+  // installation archive; with more than one (installed twice), the first in the
+  // mod order; empty when there is none
+  auto renamedOf = [&](const Entry& e) -> QString {
+    if (!origins) {
+      origins = readOrigins();
+    }
+    const auto& mod     = m_manifest.mods[e.mod];
+    const bool hasIds   = mod.modId > 0 && mod.fileId > 0;
+    const QString file  = QFileInfo(!e.archive.isEmpty() ? e.archive : e.fileName).fileName();
+    QStringList matches;
+    for (const auto& origin : *origins) {
+      if (claimed.contains(origin.name.toLower())) {
+        continue;
+      }
+      bool match = false;
+      if (hasIds && !origin.files.empty()) {
+        match = std::find(origin.files.begin(), origin.files.end(),
+                          std::make_pair(mod.modId, mod.fileId)) != origin.files.end();
+      } else {
+        match = !file.isEmpty() && origin.archive.compare(file, Qt::CaseInsensitive) == 0;
+      }
+      if (match) {
+        matches.append(origin.name);
+      }
+    }
+    if (matches.size() > 1) {
+      log::info("collection {}: '{}' is installed more than once ({}); '{}' is taken",
+                m_link.slug, e.modName, matches.join(", "), matches.first());
+    }
+    return matches.isEmpty() ? QString() : matches.first();
+  };
   for (const auto& v : saved) {
     const QJsonObject o = v.toObject();
     const int mod       = o.value("mod").toInt(-1);
@@ -1320,7 +1393,16 @@ void CollectionSession::buildEntries()
       }
       // MO2 Revamped: a mod installed then but deleted since is installed
       // again; it was counted as done and left out of the order. One the user
-      // marked as done (perhaps with no mod at all) stays done
+      // only renamed is followed to its new name, and one the user marked as
+      // done (perhaps with no mod at all) stays done
+      QString renamed;
+      if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
+          !m_host.modExists(e.modName) && !(renamed = renamedOf(e)).isEmpty()) {
+        log::info("collection {}: '{}' was renamed to '{}'", m_link.slug, e.modName,
+                  renamed);
+        claimed.insert(renamed.toLower());
+        e.modName = renamed;
+      }
       if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
           !m_host.modExists(e.modName)) {
         log::info("collection {}: '{}' was installed before but is gone; it is "

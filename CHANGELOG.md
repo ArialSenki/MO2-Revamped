@@ -17,7 +17,8 @@
   taken from the browser's folder could delete or mix with the other window's
   copy, and a mixed file was kept as checked.
 - **Collections:** going on with a collection after deleting one of its
-  installed mods installs that mod again; it was counted as done.
+  installed mods installs that mod again; it was counted as done. A mod that
+  was only renamed is found under its new name and not installed twice.
 - **Downloads:** a server that doesn't say a file's size no longer shows a
   negative or over-100 % progress, and resuming such a download can no longer
   close MO2.

@@ -21,6 +21,7 @@
 #include <QProcess>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSettings>
 #include <QThread>
 
 #include <windows.h>
@@ -1394,6 +1395,67 @@ void testResumeDeletedMod()
   CHECK(entry(r, "Alpha Gone").status == Status::Pending);
   CHECK(entry(r, "Beta Here").status == Status::Installed);
   CHECK(entry(r, "Gamma Marked").status == Status::Installed);
+  r.s.reset();
+  QFile::remove(stateOf("my-col", 1));
+}
+
+// a mod's meta.ini as an install writes it: the archive and the Nexus files
+void writeMeta(Rig& r, const QString& modName, const QString& archive,
+               const std::vector<std::pair<int, int>>& files)
+{
+  QSettings meta(r.host.modPath(modName) + "/meta.ini", QSettings::IniFormat);
+  meta.setValue("installationFile", archive);
+  meta.beginWriteArray("installedFiles", static_cast<int>(files.size()));
+  for (int i = 0; i < static_cast<int>(files.size()); ++i) {
+    meta.setArrayIndex(i);
+    meta.setValue("modid", files[i].first);
+    meta.setValue("fileid", files[i].second);
+  }
+  meta.endArray();
+  meta.sync();
+}
+
+// a mod the state file says was installed but that the user renamed since: it
+// is found under its new name by its Nexus file (or by its archive when there
+// are no ids), not installed again; a mod that is really gone still is
+void testResumeRenamedMod()
+{
+  Scale scale(100);
+  Rig r("resume-renamed");
+  // Alpha (1, 11), renamed, and installed twice: the first in the order
+  r.host.addMod("Alpha New");
+  writeMeta(r, "Alpha New", "C:/dl/a.zip", {{1, 11}});
+  r.host.addMod("Alpha Copy");
+  writeMeta(r, "Alpha Copy", "C:/dl/a.zip", {{1, 11}});
+  // Beta (2, 22), renamed, a meta.ini with no ids: its archive
+  r.host.addMod("Beta Renamed");
+  writeMeta(r, "Beta Renamed", "b.zip", {});
+  // Gamma's folder holds Delta's file too, but it is Gamma's
+  r.host.addMod("Gamma Kept");
+  writeMeta(r, "Gamma Kept", "c.zip", {{4, 44}});
+  // another file of Delta's mod, and one with Delta's archive name but other ids
+  r.host.addMod("Delta Other File");
+  writeMeta(r, "Delta Other File", "d2.zip", {{4, 45}});
+  r.host.addMod("Same Archive Name");
+  writeMeta(r, "Same Archive Name", "d.zip", {{9, 99}});
+  QJsonArray entries;
+  entries.append(QJsonObject{{"mod", 0}, {"fileId", 11}, {"status", "installed"},
+                             {"modName", "Alpha Old"}});
+  entries.append(QJsonObject{{"mod", 1}, {"fileId", 22}, {"status", "installed"},
+                             {"modName", "Beta Old"}});
+  entries.append(QJsonObject{{"mod", 2}, {"fileId", 33}, {"status", "installed"},
+                             {"modName", "Gamma Kept"}});
+  entries.append(QJsonObject{{"mod", 3}, {"fileId", 44}, {"status", "installed"},
+                             {"modName", "Delta Gone"}});
+  QJsonObject o{{"slug", "my-col"}, {"revision", 1}, {"started", true},
+                {"target", "current"}, {"entries", entries}};
+  write(stateOf("my-col", 1), QJsonDocument(o).toJson());
+  readyFour(r);
+  CHECK(entry(r, "Alpha New").status == Status::Installed);
+  CHECK(entry(r, "Beta Renamed").status == Status::Installed);
+  CHECK(entry(r, "Gamma Kept").status == Status::Installed);
+  CHECK(entry(r, "Delta Gone").status == Status::Pending);
+  CHECK(r.host.installs.empty());
   r.s.reset();
   QFile::remove(stateOf("my-col", 1));
 }
@@ -3819,6 +3881,7 @@ int main(int argc, char** argv)
   run("testPremiumRun", testPremiumRun);
   run("testScan", testScan);
   run("testResumeDeletedMod", testResumeDeletedMod);
+  run("testResumeRenamedMod", testResumeRenamedMod);
   run("testResume", testResume);
   run("testPause", testPause);
   run("testFreeAccount", testFreeAccount);
