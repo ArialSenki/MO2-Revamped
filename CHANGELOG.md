@@ -20,6 +20,9 @@
   folder, with an old `profiles` folder still inside it, gave a copy that used
   and changed the original's profiles. The copy now gets its own (the old folder
   is kept as `profiles-old`).
+- **Mod information, Filetree tab:** deleting, hiding or un-hiding a folder
+  failed once the tree had shown folders inside it ("some files couldn't be
+  removed" or access denied).
 - A game or tool could take 30 seconds to close when one of its threads was
   killed at the wrong moment while reading mod files.
 - A program that created a file "inside" another file (data\mod.txt\x) no

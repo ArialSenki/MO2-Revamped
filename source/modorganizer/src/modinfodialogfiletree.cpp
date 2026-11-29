@@ -3,6 +3,7 @@
 #include "fluenticons.h"
 #include "menuutils.h"
 #include "filerenamer.h"
+#include "fsmodelrelease.h"
 #include "modinfodialog.h"
 #include "mo2foldericonprovider.h"
 #include "organizercore.h"
@@ -12,6 +13,7 @@
 #include <report.h>
 #include <utility.h>
 #include <QIcon>
+#include <QScopeGuard>
 #include <Windows.h>
 
 using namespace MOBase;
@@ -151,9 +153,7 @@ public:
 FileTreeTab::FileTreeTab(ModInfoDialogTabContext cx)
     : ModInfoDialogTab(std::move(cx)), m_fs(nullptr)
 {
-  m_fs = new FileTreeModel(this);
-  m_fs->setIconProvider(mo2FolderIconProvider());
-  m_fs->setReadOnly(false);
+  m_fs = createModel();
   ui->filetree->setModel(m_fs);
   ui->filetree->setColumnWidth(0, 300);
 
@@ -215,9 +215,24 @@ FileTreeTab::FileTreeTab(ModInfoDialogTabContext cx)
     onContextMenu(pos);
   });
 
+  // disable renaming on double click, open the file instead
+  ui->filetree->setEditTriggers(ui->filetree->editTriggers() &
+                                (~QAbstractItemView::DoubleClicked));
+
+  connect(ui->filetree, &QTreeView::activated, [&](auto&&) {
+    onActivated();
+  });
+}
+
+QFileSystemModel* FileTreeTab::createModel()
+{
+  auto* model = new FileTreeModel(this);
+  model->setIconProvider(mo2FolderIconProvider());
+  model->setReadOnly(false);
+
   // queued: the model is still inside the rename when it says so, and the
   // dialog may have moved on to another mod by then
-  connect(m_fs, &QFileSystemModel::fileRenamed, this, [this] {
+  connect(model, &QFileSystemModel::fileRenamed, this, [this] {
     const int id = origin() ? origin()->getID() : -1;
     QMetaObject::invokeMethod(
         this,
@@ -227,12 +242,20 @@ FileTreeTab::FileTreeTab(ModInfoDialogTabContext cx)
         Qt::QueuedConnection);
   });
 
-  // disable renaming on double click, open the file instead
-  ui->filetree->setEditTriggers(ui->filetree->editTriggers() &
-                                (~QAbstractItemView::DoubleClicked));
+  return model;
+}
 
-  connect(ui->filetree, &QTreeView::activated, [&](auto&&) {
-    onActivated();
+void FileTreeTab::whileUnwatched(const QStringList& paths,
+                                 const std::function<void()>& change)
+{
+  if (!FsModelRelease::haveSubfolders(paths)) {
+    change();
+    return;
+  }
+  FsModelRelease::withoutModel(ui->filetree, m_fs, change, [this] {
+    QFileSystemModel* model = createModel();
+    model->setRootPath(mod().absolutePath());
+    return model;
   });
 }
 
@@ -462,8 +485,19 @@ void FileTreeTab::onDelete()
 
   // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
   // and said yes when a file in use was skipped
-  const auto removal =
-      MOShared::shellRemove(topmostPaths(paths), true, parentWidget());
+  const QStringList targets = topmostPaths(paths);
+  MOShared::ShellRemoveResult removal;
+  {
+    // Windows' own windows run meanwhile: nothing here can move to another mod
+    parentWidget()->setEnabled(false);
+    const auto enable = qScopeGuard([this] {
+      parentWidget()->setEnabled(true);
+      ui->filetree->setFocus();
+    });
+    whileUnwatched(targets, [&] {
+      removal = MOShared::shellRemove(targets, true, parentWidget());
+    });
+  }
   if (!removal.removed()) {
     log::error("failed to delete {} (error {})", removal.remaining.join(", "),
                removal.error);
@@ -521,29 +555,29 @@ void FileTreeTab::changeVisibility(bool visible)
 
   FileRenamer renamer(parentWidget(), flags);
 
+  // as paths: the model can be replaced while they are renamed
+  QStringList paths;
   for (const auto& index : selection) {
-    if (stop) {
-      break;
-    }
-
-    const QString path = m_fs->filePath(index);
-    auto result        = FileRenamer::RESULT_CANCEL;
-
     if (isModMetaFile(index)) {
-      log::debug("keeping {}", path);
-      continue;
+      log::debug("keeping {}", m_fs->filePath(index));
+    } else {
+      paths.append(m_fs->filePath(index));
     }
+  }
+
+  const auto renameOne = [&](const QString& path) {
+    auto result = FileRenamer::RESULT_CANCEL;
 
     if (visible) {
       if (!canUnhideFile(false, path)) {
         log::debug("cannot unhide {}, skipping", path);
-        continue;
+        return;
       }
       result = unhideFile(renamer, path);
     } else {
       if (!canHideFile(false, path)) {
         log::debug("cannot hide {}, skipping", path);
-        continue;
+        return;
       }
       result = hideFile(renamer, path);
     }
@@ -566,7 +600,16 @@ void FileTreeTab::changeVisibility(bool visible)
       break;
     }
     }
-  }
+  };
+
+  whileUnwatched(paths, [&] {
+    for (const QString& path : paths) {
+      if (stop) {
+        break;
+      }
+      renameOne(path);
+    }
+  });
 
   log::debug("{} filetree files done", (visible ? "unhiding" : "hiding"));
 
