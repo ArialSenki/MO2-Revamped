@@ -29,6 +29,7 @@ along with Base Preview plugin.  If not, see <http://www.gnu.org/licenses/>.
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QScreen>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QtPlugin>
 #include <utility.h>
@@ -170,6 +171,15 @@ public:
       QObject::connect(&m_movie, &QMovie::frameChanged, this, [this] {
         m_picture = m_movie.currentPixmap();
         update();
+        // MO2 Revamped: a frame may give no delay (0, or 10 ms): QMovie then
+        // asks for the next one at once and keeps a processor core busy. Such
+        // a frame stays on screen for 100 ms, as in web browsers
+        if (m_movie.state() == QMovie::Running && m_movie.nextFrameDelay() <= 10) {
+          m_movie.setPaused(true);
+          QTimer::singleShot(100, this, [this] {
+            m_movie.setPaused(false);
+          });
+        }
       });
       m_movie.start();
       m_picture = m_movie.currentPixmap();

@@ -8,6 +8,8 @@
   French, Italian and Brazilian Portuguese: the Saves tab, several download,
   install and Wabbajack messages, the BSA preview, the Elden Ring and Seamless
   Co-op warnings and some older Italian and French texts.
+- **Preview:** an animated picture that gives no time between its frames (some
+  animated WebP files) no longer keeps a processor core busy.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
