@@ -109,6 +109,8 @@
 # (pluginmenu_fakes.h; private desktop, offscreen platform: its own clipboard);
 # syncoverwrite_test has syncoverwritedialog.cpp as part of its own source (the Recycle Bin is a stand-in) on a
 # real directory structure with a real archive (private desktop);
+# profilesdialog_test has profilesdialog.cpp as part of its own source (the Recycle Bin, Explorer, the running
+# programs and the shortcuts are stand-ins) over real profiles in the temp folder (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

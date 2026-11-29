@@ -665,6 +665,19 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'pluginmenu_test'; Logic = $true; Flags = @("/FI$dir\pluginmenu_fakes.h");
      Moc = @('pluginlistcontextmenu.h', 'usertheme.h'); Src = @('fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'pluginmenu_test.log')); Desk = $true }
+  # the Profiles window: profilesdialog.cpp is part of the test's own source (the Recycle Bin, the
+  # running programs, the shortcuts and the saves window are stand-ins), over real profiles
+  $org += @{ Name = 'profilesdialog_test'; Logic = $true;
+     Moc = @('settings.h', 'profile.h', 'modinfo.h', 'game_features.h', 'profilesdialog.h', 'profileinputdialog.h', 'fluentswitch.h', 'usertheme.h');
+     Uic = @('profileinputdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml",
+       "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('profile.cpp', 'modrules.cpp', 'testerevents.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+       'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
+       'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'profileinputdialog.cpp', 'fluentpanels.cpp',
+       'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'profilesdialog_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
