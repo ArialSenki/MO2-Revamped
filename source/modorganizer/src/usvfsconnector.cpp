@@ -257,6 +257,12 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
   progress.setLabelText(tr("Preparing the mods for the program"));
   progress.setMinimumWidth(420);
   progress.setMaximum(static_cast<int>(mapping.size()));
+  // MO2 Revamped: modal, for every MO2 window. The loop below keeps the events
+  // going, and the mod list, the profile or the settings could be changed while
+  // the mods were being linked from them. Messages from a second instance (a
+  // shortcut's start) still come in and are turned away above; the window goes,
+  // and the block with it, however this function ends
+  progress.setWindowModality(Qt::ApplicationModal);
   progress.show();
 
   std::atomic<int> value{0};

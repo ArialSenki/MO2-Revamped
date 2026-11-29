@@ -11,6 +11,8 @@
   as Windows gives.
 - Deleting from Overwrite: closing the window while the delete runs can no
   longer crash MO2.
+- While "Preparing the mods for the program" is shown, the mod list, profile
+  and settings can no longer be changed.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

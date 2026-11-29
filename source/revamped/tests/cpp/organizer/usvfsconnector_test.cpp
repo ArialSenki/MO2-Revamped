@@ -571,6 +571,7 @@ void testCancel()
   QString title, label;
   int maximum  = -1;
   bool pressed = false;
+  bool modal   = false;
   QTimer presser;
   presser.setInterval(10);
   QObject::connect(&presser, &QTimer::timeout, [&] {
@@ -584,6 +585,9 @@ void testCancel()
         title   = progress->windowTitle();
         label   = progress->labelText();
         maximum = progress->maximum();
+        // nothing else in MO2 can be clicked or typed into meanwhile
+        modal = progress->windowModality() == Qt::ApplicationModal &&
+                QApplication::activeModalWidget() == progress;
         progress->cancel();
         // the poll sees it within its next ticks
         QTimer::singleShot(300, [] {
@@ -607,6 +611,9 @@ void testCancel()
   fake::holdBatch = false;
 
   CHECK(pressed);
+  CHECK(modal);
+  // and Cancel, an error for the caller, lifts the block
+  CHECK(QApplication::activeModalWidget() == nullptr);
   CHECK(title == "Starting the program");
   CHECK(label == "Preparing the mods for the program");
   CHECK(maximum == 3);
@@ -636,7 +643,10 @@ void testSecondStart()
 
   bool tried = false;
   bool busy  = false;
+  bool modal = false;
   QString thrown;
+  // as a start forwarded by a second instance: it still arrives while the
+  // progress window blocks the rest of MO2
   QTimer second;
   second.setInterval(10);
   QObject::connect(&second, &QTimer::timeout, [&] {
@@ -645,6 +655,7 @@ void testSecondStart()
     }
     tried = true;
     busy  = connector.isUpdatingMapping();
+    modal = qobject_cast<QProgressDialog*>(QApplication::activeModalWidget()) != nullptr;
     try {
       connector.updateMapping({{"x", "y", true, false}});
     } catch (const UsvfsConnectorException& e) {
@@ -657,8 +668,9 @@ void testSecondStart()
   second.stop();
   fake::holdBatch = false;
 
-  CHECK(tried && busy);
+  CHECK(tried && busy && modal);
   CHECK(thrown == "VFS mapping already in progress");
+  CHECK(QApplication::activeModalWidget() == nullptr);
   CHECK(kit::logHas("not preparing the mods again while they are being prepared", false));
   // the first one's mappings only, cleared once
   CHECK(fake::take() == Calls{"clearMappings", "reserve 1", "batch 1",
