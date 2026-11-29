@@ -503,6 +503,16 @@ if ($suites -contains 'organizer') {
          'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
        Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'filetreemodel_test.log')); Desk = $true },
+    # the Data tab's commands: filetree.cpp is part of the test's own source (Explorer a stand-in),
+    # over the real model and renamer on real files (filetree_fakes.h stands in for the core)
+    @{ Name = 'filetree_test'; Logic = $true; Flags = @("/FI$dir\filetree_fakes.h");
+       Moc = @('filetree.h', 'filetreemodel.h', 'usertheme.h');
+       Src = @('filetreemodel.cpp', 'filetreeitem.cpp', 'filerenamer.cpp', 'envshell.cpp', 'fluenticons.cpp', 'usertheme.cpp',
+         'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp',
+         'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+       Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'shell32.lib', 'ole32.lib', 'user32.lib');
+       Args = @('--out', (Join-Path $runs 'filetree_test.log')); Desk = $true },
     # directoryrefresher.cpp makes its structure from real ModInfo objects, with the same stand-ins
     @{ Name = 'directoryrefresher_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
        Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',

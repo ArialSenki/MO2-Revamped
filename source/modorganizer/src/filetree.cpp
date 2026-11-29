@@ -429,10 +429,14 @@ void FileTree::toggleVisibility(bool visible, FileTreeItem* item)
   }
 
   const QString currentName = item->realPath();
+  // a refresh while a question of the renamer is open can delete the item
+  const int originID = item->originID();
   QString newName;
 
+  // MO2 Revamped: the menu offers Un-hide for "x.MOHIDDEN" too (isHidden() ignores
+  // case), and here it did nothing
   if (visible) {
-    if (!currentName.endsWith(ModInfo::s_HiddenExt)) {
+    if (!currentName.endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive)) {
       log::error("cannot unhide '{}', doesn't end with '{}'", currentName,
                  ModInfo::s_HiddenExt);
 
@@ -441,7 +445,7 @@ void FileTree::toggleVisibility(bool visible, FileTreeItem* item)
 
     newName = currentName.left(currentName.size() - ModInfo::s_HiddenExt.size());
   } else {
-    if (currentName.endsWith(ModInfo::s_HiddenExt)) {
+    if (currentName.endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive)) {
       log::error("cannot hide '{}', already ends with '{}'", currentName,
                  ModInfo::s_HiddenExt);
 
@@ -457,7 +461,7 @@ void FileTree::toggleVisibility(bool visible, FileTreeItem* item)
                       (visible ? FileRenamer::UNHIDE : FileRenamer::HIDE));
 
   if (renamer.rename(currentName, newName) == FileRenamer::RESULT_OK) {
-    emit originModified(item->originID());
+    emit originModified(originID);
     refresh();
   }
 }
