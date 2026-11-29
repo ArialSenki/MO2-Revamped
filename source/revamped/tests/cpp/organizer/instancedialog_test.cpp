@@ -43,7 +43,9 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProgressDialog>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QTest>
@@ -221,6 +223,35 @@ MOBase::shell::Result Rename(const QFileInfo& src, const QFileInfo& dest, bool o
 }
 }  // namespace testshell
 
+namespace
+{
+// the copies of the next calls: 0 for the real one, else the Windows error it fails with
+std::deque<DWORD> g_copyErrors;
+}  // namespace
+
+namespace MOBase
+{
+// a failing copy leaves a part of the settings behind, as a full disk does
+bool testShellCopy(const QStringList& from, const QStringList& to, QWidget* parent)
+{
+  DWORD error = 0;
+  if (!g_copyErrors.empty()) {
+    error = g_copyErrors.front();
+    g_copyErrors.pop_front();
+  }
+  if (error == 0) {
+    return shellCopy(from, to, parent);
+  }
+  const QString ini = from.value(0) + "/ModOrganizer.ini";
+  if (QFileInfo::exists(ini)) {
+    QDir().mkpath(to.value(0));
+    QFile::copy(ini, to.value(0) + "/ModOrganizer.ini");
+  }
+  ::SetLastError(error);
+  return false;
+}
+}  // namespace MOBase
+
 struct TestFileDialog
 {
   static QString getExistingDirectory(QWidget*, const QString&, const QString&)
@@ -232,7 +263,9 @@ struct TestFileDialog
 #define shellRemove testShellRemove
 #define shell testshell
 #define QFileDialog TestFileDialog
+#define shellCopy testShellCopy
 #include "instancemanagerdialog.cpp"
+#undef shellCopy
 #undef QFileDialog
 #undef shell
 #undef shellRemove
@@ -334,7 +367,8 @@ private:
       return;
     }
     QWidget* w = QApplication::activeModalWidget();
-    if (!w) {
+    // the Nolvus transfer's progress window closes by itself
+    if (!w || qobject_cast<QProgressDialog*>(w)) {
       return;
     }
     if (whileOpen) {
@@ -414,6 +448,7 @@ struct Rig
     g_explored.clear();
     g_opened.clear();
     g_picked.clear();
+    g_copyErrors.clear();
     g_exitAllowed = true;
     g_exits       = 0;
     g_wizard      = Wizard();
@@ -1092,6 +1127,357 @@ void duplicating()
   }
 }
 
+// ---- what a failed or cancelled duplicate leaves
+
+void duplicatingFailures()
+{
+  // cancelled in Windows' copy window: nothing said, what was copied is listed
+  Rig r;
+  const QString alpha = Rig::global("Alpha");
+  GlobalSettings::setInstanceValue("InstanceNotes", "Alpha", "note");
+  r.open();
+  r.choose("Alpha");
+  g_copyErrors = {ERROR_CANCELLED};
+  r.answerName("Half", "Duplicate");
+  r.dialog->duplicateInstance();
+  CHECK(!r.driver.saw("could not be copied"));
+  CHECK(r.rows().contains("Half"));
+  CHECK(Rig::notes("Half").isEmpty() && Rig::notes("Alpha") == "note");
+
+  // a copy that fails is said, and the original is as it was
+  r.driver.clear();
+  const QByteArray before = kit::read(alpha + "/ModOrganizer.ini");
+  r.choose("Alpha");
+  g_copyErrors = {ERROR_DISK_FULL};
+  r.answerName("Full", "Duplicate");
+  r.dialog->duplicateInstance();
+  CHECK(r.driver.saw("The instance could not be copied"));
+  CHECK(kit::read(alpha + "/ModOrganizer.ini") == before);
+  CHECK(QFileInfo::exists(alpha + "/mods/A/plugin.esp"));
+  CHECK(Rig::notes("Full").isEmpty());
+
+  // a settings file the copy can't update: said, the original untouched
+  Rig w;
+  w.make(Rig::global("Alpha"), "mod_directory=" + Rig::global("Alpha") + "/mods");
+  w.open();
+  w.choose("Alpha");
+  const QString ini = Rig::global("Alpha") + "/ModOrganizer.ini";
+  QFile::setPermissions(ini, QFile::ReadOwner | QFile::ReadUser);
+  w.answerName("Stuck", "Duplicate");
+  w.dialog->duplicateInstance();
+  CHECK(w.driver.saw("the copy's settings file could not be updated"));
+  CHECK(clean(Rig::ini(Rig::global("Alpha"), "Settings/mod_directory")) ==
+        clean(Rig::global("Alpha") + "/mods"));
+  QFile::setPermissions(ini, QFile::ReadOwner | QFile::WriteOwner);
+  QFile::setPermissions(Rig::global("Stuck") + "/ModOrganizer.ini",
+                        QFile::ReadOwner | QFile::WriteOwner);
+
+  // profiles elsewhere that can't be copied: said; the copy keeps using the original's,
+  // and an older leftover folder is not overwritten
+  Rig p;
+  const QString profiles = g_root + "/shared/Profiles";
+  p.make(Rig::global("Alpha"), "profiles_directory=" + profiles);
+  kit::write(Rig::global("Alpha") + "/profiles-old/Kept/modlist.txt", "+K\r\n");
+  kit::write(profiles + "/Main/modlist.txt", "+A\r\n");
+  p.open();
+  p.choose("Alpha");
+  g_copyErrors = {0, ERROR_ACCESS_DENIED};
+  p.answerName("Shared", "Duplicate");
+  p.dialog->duplicateInstance();
+  const QString copy = Rig::global("Shared");
+  CHECK(p.driver.saw("shares its mod lists with the original"));
+  CHECK(clean(Rig::ini(copy, "Settings/profiles_directory")) == clean(profiles));
+  CHECK(kit::read(profiles + "/Main/modlist.txt") == "+A\r\n");
+  CHECK(kit::read(copy + "/profiles-old/Kept/modlist.txt") == "+K\r\n");
+  CHECK(QFileInfo::exists(copy + "/profiles-old2/Default/modlist.txt"));
+}
+
+// ---- Nolvus from the window: opening a list, transferring it and giving it back
+
+// a Nolvus folder with one list, which the window finds
+QString makeNolvus()
+{
+  const QString root = g_root + "/nolvuslist";
+  QDir(root).removeRecursively();
+  const QString inst = root + "/Instances/Awakening";
+  kit::write(inst + "/MODS/mods/ModA/a.txt", "aaaa");
+  kit::write(inst + "/MODS/overwrite/ow.txt", "ow");
+  kit::write(inst + "/MODS/profiles/Default/modlist.txt", "+ModA\r\n");
+  kit::write(inst + "/MODS/profiles/Default/saves/a.ess", "save");
+  kit::write(inst + "/STOCK GAME/fake.exe", "exe");
+  kit::write(inst + "/MO2/ModOrganizer.ini",
+             QString("[General]\ngameName=Fake Game\ngamePath=@ByteArray(%1/STOCK GAME)\n"
+                     "selected_profile=@ByteArray(Default)\n")
+                 .arg(inst)
+                 .toUtf8());
+  GlobalSettings::setValue("Nolvus/defaultRoot", root);
+  GlobalSettings::setValue("Nolvus/roots", QVariant());
+  return root;
+}
+
+// the transfer wizard: picks a way, waits for the sizes and presses Transfer
+void answerWizard(Rig& r, int mode)
+{
+  auto action = std::make_shared<std::function<void(QDialog*)>>();
+  auto tries  = std::make_shared<int>(0);
+  Driver* driver = &r.driver;
+  std::weak_ptr<std::function<void(QDialog*)>> again = action;
+  *action = [driver, mode, tries, again](QDialog* d) {
+    auto* radio = d->findChild<QRadioButton*>(QString("nolvusTransferMode%1").arg(mode));
+    if (radio && !radio->isChecked()) {
+      radio->click();
+    }
+    for (QPushButton* b : d->findChildren<QPushButton*>()) {
+      if (b->text() == "Transfer") {
+        if (b->isEnabled()) {
+          b->click();
+        } else if (auto self = again.lock(); self && ++*tries < 1000) {
+          driver->dialogs.push_front([self](QDialog* next) {
+            (*self)(next);
+          });
+        } else {
+          d->reject();
+        }
+        return;
+      }
+    }
+    d->reject();
+  };
+  r.driver.dialogs.push_back([action](QDialog* d) {
+    (*action)(d);
+  });
+}
+
+// the buttons of the Nolvus card with that text (the rows it replaced are deleted later)
+QPushButton* named(QWidget* w, const QString& text)
+{
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  for (QPushButton* b : w->findChildren<QPushButton*>()) {
+    if (b->text() == text) {
+      return b;
+    }
+  }
+  return nullptr;
+}
+
+// a file held open so that nothing can move or read it
+HANDLE hold(const QString& path)
+{
+  return ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                       GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                       nullptr);
+}
+
+void nolvusOpening()
+{
+  Rig r;
+  // the settings of the instance in use: opening another one asks first
+  Settings current(Rig::global("Beta") + "/ModOrganizer.ini", true);
+  const QString root = makeNolvus();
+  const QString inst = root + "/Instances/Awakening";
+  r.open();
+  QPushButton* open = named(r.dialog.get(), "Open in MO2 Revamped…");
+  CHECK(open != nullptr);
+  if (!open) {
+    return;
+  }
+
+  // cancelled: nothing is made
+  r.answer("Cancel");
+  open->click();
+  CHECK(r.driver.names.contains("NolvusLinkDialog"));
+  CHECK(!QFileInfo::exists(Rig::portable("Awakening")));
+
+  // a profile that can't be read: said, nothing left half made
+  {
+    HANDLE held = hold(inst + "/MODS/profiles/Default/modlist.txt");
+    r.driver.clear();
+    r.answer("Make the instance");
+    r.dialog->openNolvus(0);
+    ::CloseHandle(held);
+    CHECK(r.driver.saw("The instance couldn't be made"));
+    CHECK(!QFileInfo::exists(Rig::portable("Awakening")));
+  }
+
+  // made, selected, and the switch offered; Nolvus' own files stay
+  r.driver.clear();
+  r.answer("Make the instance");
+  r.answer("Cancel");  // the restart
+  r.dialog->openNolvus(0);
+  CHECK(r.driver.names.size() == 2);
+  CHECK(QFileInfo::exists(Rig::portable("Awakening") + "/profiles/Default/modlist.txt"));
+  CHECK(r.selected() == "Awakening");
+  CHECK(g_exits == 0);
+  CHECK(kit::read(inst + "/MODS/profiles/Default/modlist.txt") == "+ModA\r\n");
+  // it has an instance now: no longer offered, and the folder search says so
+  g_picked = inst;  // an instance's own folder leads to the same place
+  r.driver.clear();
+  r.view("Find Nolvus instances in a folder…");
+  CHECK(r.driver.saw("already have an instance"));
+
+  // its profiles copied again: the saves stay, the old copy is kept
+  const QString profiles = Rig::portable("Awakening") + "/profiles";
+  kit::write(profiles + "/Default/saves/mine.ess", "mine");
+  kit::write(inst + "/MODS/profiles/Default/modlist.txt", "+ModB\r\n");
+  r.choose("Awakening");
+  r.driver.clear();
+  r.driver.answers = {QMessageBox::Ok};
+  r.dialog->copyNolvusProfilesAgain();
+  CHECK(r.driver.texts.size() == 1);
+  CHECK(kit::read(profiles + "/Default/modlist.txt") == "+ModB\r\n");
+  CHECK(kit::read(profiles + "/Default/saves/mine.ess") == "mine");
+  CHECK(QDir(Rig::portable("Awakening"))
+            .entryList({"profiles-backup-*"}, QDir::Dirs)
+            .size() == 1);
+
+  // the linked instance transferred in place: cancelled first, then done
+  const QByteArray linked = kit::read(Rig::portable("Awakening") + "/ModOrganizer.ini");
+  r.driver.clear();
+  r.answer("Cancel");
+  r.dialog->transferSelectedNolvus();
+  CHECK(r.driver.names == QStringList({"NolvusTransferDialog"}));
+  CHECK(kit::read(Rig::portable("Awakening") + "/ModOrganizer.ini") == linked);
+  r.driver.clear();
+  answerWizard(r, 2);
+  r.dialog->transferSelectedNolvus();
+  CHECK(r.driver.saw("is now a normal instance"));
+  CHECK(Nolvus::readLink(Rig::portable("Awakening") + "/ModOrganizer.ini").transferred);
+  CHECK(QFileInfo::exists(inst + "/MODS/mods/ModA/a.txt"));
+}
+
+void nolvusMoving()
+{
+  Rig r;
+  // the settings of the instance in use: opening another one asks first
+  Settings current(Rig::global("Beta") + "/ModOrganizer.ini", true);
+  const QString root = makeNolvus();
+  const QString inst = root + "/Instances/Awakening";
+  r.open();
+  QPushButton* transfer = named(r.dialog.get(), "Transfer to MO2 Revamped…");
+  CHECK(transfer != nullptr);
+  if (!transfer) {
+    return;
+  }
+  r.answer("Cancel");
+  transfer->click();
+  CHECK(r.driver.names.contains("NolvusTransferDialog"));
+  CHECK(QFileInfo::exists(inst + "/MODS/mods/ModA/a.txt"));
+  CHECK(!QFileInfo::exists(Rig::portable("Awakening")));
+
+  r.driver.clear();
+  answerWizard(r, 0);
+  r.answer("Cancel");  // the restart
+  r.dialog->transferNolvus(0);
+  const QString dir = Rig::portable("Awakening");
+  CHECK(r.driver.saw("is now a normal instance"));
+  CHECK(QFileInfo::exists(dir + "/mods/ModA/a.txt"));
+  CHECK(!QFileInfo::exists(inst + "/MODS/mods/ModA/a.txt"));
+  CHECK(r.selected() == "Awakening");
+
+  // deleting it says what that takes with it
+  bool warned = false;
+  r.driver.dialogs.push_back([&](QDialog* d) {
+    for (QLabel* l : d->findChildren<QLabel*>()) {
+      warned = warned || l->text().contains("moved out of Nolvus");
+    }
+    click(d, "Cancel");
+  });
+  r.dialog->deleteInstance();
+  CHECK(warned && g_removals.empty());
+
+  // renamed: the transfer's record follows, so it can still be undone
+  r.driver.clear();
+  r.answerName("Mine", "Rename");
+  r.dialog->rename();
+  const QString mine = Rig::portable("Mine");
+  CHECK(QFileInfo::exists(mine + "/mods/ModA/a.txt"));
+  CHECK(!kit::read(mine + "/nolvus-transfer.jsonl").contains("PortableInstances/Awakening"));
+
+  r.menuOn("Mine");
+  CHECK(r.driver.menuEntries.contains("Undo the Nolvus transfer…"));
+  r.choose("Mine");
+  r.driver.clear();
+  r.driver.answers = {QMessageBox::Cancel};
+  r.dialog->undoNolvusTransfer();
+  CHECK(QFileInfo::exists(mine + "/mods/ModA/a.txt"));
+
+  // a file in use: said, and it can be tried again
+  {
+    HANDLE held = hold(mine + "/mods/ModA/a.txt");
+    r.driver.clear();
+    r.driver.answers = {QMessageBox::Ok, QMessageBox::Ok};
+    r.dialog->undoNolvusTransfer();
+    ::CloseHandle(held);
+    CHECK(r.driver.saw("Some things couldn't be put back"));
+    CHECK(QFileInfo::exists(mine + "/mods/ModA/a.txt"));
+  }
+  r.choose("Mine");
+  r.driver.clear();
+  r.driver.answers = {QMessageBox::Ok};
+  r.dialog->undoNolvusTransfer();
+  CHECK(kit::read(inst + "/MODS/mods/ModA/a.txt") == "aaaa");
+  CHECK(kit::read(inst + "/MODS/profiles/Default/saves/a.ess") == "save");
+  CHECK(!r.rows().contains("Mine"));
+}
+
+void nolvusCutOff()
+{
+  Rig r;
+  // the settings of the instance in use: opening another one asks first
+  Settings current(Rig::global("Beta") + "/ModOrganizer.ini", true);
+  const QString root = makeNolvus();
+  const QString inst = root + "/Instances/Awakening";
+  r.open();
+  answerWizard(r, 0);
+  r.answer("Cancel");
+  r.dialog->transferNolvus(0);
+  const QString dir = Rig::portable("Awakening");
+  CHECK(QFileInfo::exists(dir + "/mods/ModA/a.txt"));
+
+  // as if MO2 had closed before it ended: no settings yet, the record unfinished
+  const QByteArray record = kit::read(dir + "/nolvus-transfer.jsonl");
+  QByteArray cut;
+  for (const QByteArray& line : record.split('\n')) {
+    if (!line.isEmpty() && !line.contains("\"finished\"")) {
+      cut += line + "\n";
+    }
+  }
+  kit::write(dir + "/nolvus-transfer.jsonl", cut);
+  QFile::remove(dir + "/ModOrganizer.ini");
+
+  r.dialog.reset();
+  r.open();
+  QPushButton* back = named(r.dialog.get(), "Put everything back…");
+  CHECK(back != nullptr);
+  if (!back) {
+    return;
+  }
+  r.driver.clear();
+  r.driver.answers = {QMessageBox::Cancel};
+  back->click();
+  CHECK(QFileInfo::exists(dir + "/mods/ModA/a.txt"));
+
+  // a file in use: said; the button stays for another try
+  {
+    HANDLE held = hold(dir + "/mods/ModA/a.txt");
+    r.driver.clear();
+    r.driver.answers = {QMessageBox::Ok, QMessageBox::Ok};
+    back->click();
+    ::CloseHandle(held);
+    CHECK(r.driver.texts.size() == 2);
+    CHECK(QFileInfo::exists(dir + "/mods/ModA/a.txt"));
+  }
+  back = named(r.dialog.get(), "Put everything back…");
+  CHECK(back != nullptr);
+  if (back) {
+    r.driver.clear();
+    r.driver.answers = {QMessageBox::Ok};
+    back->click();
+  }
+  CHECK(kit::read(inst + "/MODS/mods/ModA/a.txt") == "aaaa");
+  CHECK(!QFileInfo::exists(dir + "/mods/ModA/a.txt"));
+}
+
 // ---- opening another instance
 
 void switching()
@@ -1322,6 +1708,10 @@ int main(int argc, char** argv)
       {"deletingNolvus", deletingNolvus},
       {"renaming", renaming},
       {"duplicating", duplicating},
+      {"duplicatingFailures", duplicatingFailures},
+      {"nolvusOpening", nolvusOpening},
+      {"nolvusMoving", nolvusMoving},
+      {"nolvusCutOff", nolvusCutOff},
       {"switching", switching},
       {"organizing", organizing}};
   const QByteArray only = qgetenv("MO2R_ID_ONLY");
