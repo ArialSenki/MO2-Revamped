@@ -264,11 +264,12 @@ void testMove()
 
 void testFailures()
 {
-  // the old copy can't be set aside: both stay where they were
+  // a .mo2old left from an earlier sync is left alone: the old copy takes a free name
   fresh();
   kit::write(mod("A") + "/f.txt", "old");
   kit::write(over("f.txt"), "new");
   kit::write(mod("A") + "/f.txt.mo2old", "in the way");
+  kit::write(mod("A") + "/f.txt.mo2old2", "also in the way");
   {
     Rig r;
     r.load({"A"});
@@ -276,10 +277,32 @@ void testFailures()
     r.choose("f.txt", "A");
     kit::DialogCloser boxes;
     r.apply();
+    CHECK(boxes.texts.empty());
+    CHECK(kit::read(mod("A") + "/f.txt") == "new");
+    CHECK(kit::read(mod("A") + "/f.txt.mo2old") == "in the way");
+    CHECK(kit::read(mod("A") + "/f.txt.mo2old2") == "also in the way");
+    CHECK(!QFileInfo::exists(over("f.txt")));
+    CHECK(g_binned == N{mod("A") + "/f.txt.mo2old3=old"});
+  }
+
+  // the old copy can't be set aside (every name taken): both stay where they were
+  fresh();
+  kit::write(mod("A") + "/f.txt", "old");
+  kit::write(over("f.txt"), "new");
+  {
+    Rig r;
+    r.load({"A"});
+    r.open();
+    // folders on every name: rename() fails, nothing is overwritten
+    QDir().mkpath(mod("A") + "/f.txt.mo2old");
+    for (int n = 2; n < 1000; ++n) {
+      QDir().mkpath(mod("A") + QString("/f.txt.mo2old%1").arg(n));
+    }
+    kit::DialogCloser boxes;
+    r.apply();
     CHECK(boxes.texts.size() == 1);
     CHECK(!boxes.texts.empty() && boxes.texts[0].contains("failed to move"));
     CHECK(kit::read(mod("A") + "/f.txt") == "old");
-    CHECK(kit::read(mod("A") + "/f.txt.mo2old") == "in the way");
     CHECK(kit::read(over("f.txt")) == "new");
     CHECK(g_binned.isEmpty());
   }

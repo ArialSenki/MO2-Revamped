@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Sync to mods:** a file's old copy left behind as "name.mo2old" (when it
+  couldn't be removed) no longer stops that file from being synced again; the
+  leftover is kept and the next old copy gets a free name.
 - **Saves:** when the saves folder of a newly chosen profile can't be read, the
   previous profile's saves are no longer left in the list, where they could be
   deleted as if they were the new profile's.

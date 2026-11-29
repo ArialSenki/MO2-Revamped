@@ -178,8 +178,14 @@ void SyncOverwriteDialog::applyTo(QTreeWidgetItem* item, const QString& path,
             QDir().mkpath(QFileInfo(destination).absolutePath());
           }
 
-          const bool hadCopy    = QFile::exists(destination);
-          const QString oldCopy = destination + ".mo2old";
+          const bool hadCopy = QFile::exists(destination);
+          // MO2 Revamped: a .mo2old left from an earlier sync that couldn't be
+          // removed blocked this file for good; it's left alone and a free name
+          // is taken instead
+          QString oldCopy = destination + ".mo2old";
+          for (int n = 2; QFileInfo::exists(oldCopy) && n < 1000; ++n) {
+            oldCopy = destination + QString(".mo2old%1").arg(n);
+          }
 
           if (hadCopy && !move(destination, oldCopy)) {
             // both files are still where they were
