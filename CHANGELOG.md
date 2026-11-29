@@ -7,6 +7,8 @@
 - **Installs:** MO2 no longer freezes when an installer quietly extracts a file
   from an archive whose files need a password; the password question now
   appears.
+- **Plugins:** after a failed refresh of the mod files, plugins you switch on
+  or off by hand stay as you left them once a refresh works again.
 - **Merging a mod:** finishing a merge that was interrupted now updates the
   mod's archive and version, as a merge that ends at once does.
 - **Instance selector:** opening MO2 through the instance selector no longer

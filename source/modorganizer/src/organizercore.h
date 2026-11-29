@@ -369,8 +369,15 @@ public:
   QSet<QString> m_ActivateAfterRefresh;
   QString m_ActivateProfile;
   bool m_ActivateQueued = false;
-  // lower case: plugins the user switched off by hand while mods were waiting
+  // lower case: plugins the user switched off or on by hand while mods were waiting
+  // or after a failed refresh (nothing is saved then, and the next rebuild reads
+  // the files), and the profile they were switched in
   QSet<QString> m_HandDisabled;
+  QSet<QString> m_HandEnabled;
+  QString m_HandProfile;
+  // after a rebuild: those plugins as the user left them; true when one changed
+  bool reapplyHandToggles();
+  void clearHandToggles();
 
   void doAfterLogin(const std::function<void()>& function)
   {
