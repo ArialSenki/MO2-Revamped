@@ -1,4 +1,4 @@
-#ifndef FILESYSTEMUTILIITES_H
+#ifndef FILESYSTEMUTILITIES_H
 #define FILESYSTEMUTILITIES_H
 
 #include <QString>
@@ -33,4 +33,4 @@ QDLLEXPORT bool validFileName(const QString& name);
 
 }  // namespace MOBase
 
-#endif  // FILESYSTEM_H
+#endif  // FILESYSTEMUTILITIES_H

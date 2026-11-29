@@ -9,6 +9,9 @@
 #include <filesystemutilities.h>
 #include <modrepositoryfileinfo.h>
 #include <nxmurl.h>
+// again: a header whose include guard doesn't work redefines the default argument
+// in it, which doesn't compile
+#include <filesystemutilities.h>
 
 using namespace MOBase;
 
