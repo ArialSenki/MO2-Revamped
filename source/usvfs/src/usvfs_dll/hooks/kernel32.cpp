@@ -1379,15 +1379,17 @@ DWORD WINAPI usvfs::hook_GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename,
         ush::string_cast<std::wstring>(buf.empty() ? lpFilename : buf.data()).c_str(),
         true);
     if (reroute.wasRerouted()) {
-      DWORD reroutedSize = static_cast<DWORD>(wcslen(reroute.fileName()));
+      // counted in ANSI bytes, not in wide characters: a character that takes two
+      // bytes (the code pages of Chinese, Japanese and Korean) cut the name short
+      const std::string rerouted = ush::string_cast<std::string>(reroute.fileName());
+      DWORD reroutedSize         = static_cast<DWORD>(rerouted.size());
       if (reroutedSize >= nSize) {
         reroutedSize = nSize - 1;
         callContext.updateLastError(ERROR_INSUFFICIENT_BUFFER);
         res = nSize;
       } else
         res = reroutedSize;
-      memcpy(lpFilename, ush::string_cast<std::string>(reroute.fileName()).c_str(),
-             reroutedSize * sizeof(lpFilename[0]));
+      memcpy(lpFilename, rerouted.c_str(), reroutedSize * sizeof(lpFilename[0]));
       lpFilename[reroutedSize] = 0;
 
       LOG_CALL()

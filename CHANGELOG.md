@@ -12,6 +12,8 @@
 - A path that starts with a backslash (`\folder\file`) now points to the root of
   the drive, not into the current folder, and older programs keep accented
   letters in relative paths.
+- On Windows set to Chinese, Japanese or Korean, older programs get the whole
+  path of a DLL loaded from a mod instead of a cut one.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
