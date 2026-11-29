@@ -16,6 +16,9 @@
 - **Offline mode without a Nexus account:** a download link said "Download
   started" and asked Nexus about the file anyway; it now says that offline mode
   is on, as it does with an account.
+- **Wabbajack lists:** the list window's Close button and the Esc key did
+  nothing (only the title bar's X closed it), and a window closed during an
+  install stayed open after the install had stopped.
 - **Sync to mods:** a file's old copy left behind as "name.mo2old" (when it
   couldn't be removed) no longer stops that file from being synced again; the
   leftover is kept and the next old copy gets a free name.

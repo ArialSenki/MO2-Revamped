@@ -69,6 +69,7 @@ private:
   // counts a modal loop of this window while it runs (see hasModalOpen())
   class ModalScope;
   int m_modals = 0;
+  bool m_inCloseEvent = false;  // reject() from QDialog::closeEvent()
 
   OrganizerCore& m_core;
   QString m_path;

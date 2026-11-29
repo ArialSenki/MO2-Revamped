@@ -373,6 +373,19 @@ if ($suites -contains 'organizer') {
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib",
          "$Deps\DirectXTex\Lib\Release\DirectXTex.lib", 'd3d11.lib', 'dxgi.lib', 'dxguid.lib', 'windowscodecs.lib');
        Args = @('--out', (Join-Path $runs 'wabbajackinstaller_test.log')); Desk = $false },
+    # the window of a Wabbajack list over stand-ins for the core and the instances (private desktop)
+    @{ Name = 'wabbajackdialog_test'; Logic = $true;
+       Moc = @('wabbajackdialog.h', 'wabbajackdownloads.h', 'settings.h', 'screenfitter.h', 'usertheme.h');
+       Src = @('wabbajackdialog.cpp', 'wabbajackdownloads.cpp', 'wabbajackinstaller.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp',
+         'wabbajacklist.cpp', 'collectionfiles.cpp', 'testerevents.cpp', 'screenfitter.cpp', 'fluenticons.cpp', 'usertheme.cpp',
+         'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp',
+         'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp');
+       Flags = @("/I$Qt\include\QtConcurrent", "/I$Deps\libbsarch-0.0.12-release-x64", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+       Libs = $logicLibs + $bsatkLibs + @("$ArchiveDir\libs\archive.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib",
+         "$Deps\DirectXTex\Lib\Release\DirectXTex.lib", 'd3d11.lib', 'dxgi.lib', 'dxguid.lib', 'windowscodecs.lib',
+         "$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'wabbajackdialog_test.log')); Desk = $true },
     @{ Name = 'wabbajacklist_test'; Logic = $true; Src = @('wabbajacklist.cpp', 'wabbajackhash.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'wabbajacklist_test.log')); Desk = $false },
     @{ Name = 'wabbajackdownloads_test'; Logic = $true; Moc = @('wabbajackdownloads.h');

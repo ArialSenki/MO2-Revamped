@@ -39,6 +39,7 @@
 #include <QMenu>
 #include <QPixmap>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QScrollArea>
 #include <QStandardPaths>
@@ -290,6 +291,12 @@ void WabbajackDialog::rememberResume(bool running)
 
 void WabbajackDialog::reject()
 {
+  // QDialog::closeEvent() asks for it while the window closes: a close() made
+  // then does nothing, and the window stayed
+  if (m_inCloseEvent) {
+    QDialog::reject();
+    return;
+  }
   // Escape closes the window, but never stops downloads by accident: those
   // stop with Pause or the close button
   if (!isRunning()) {
@@ -725,6 +732,8 @@ void WabbajackDialog::closeEvent(QCloseEvent* e)
     m_queue->pause();
   }
   rememberResume(wasRunning);
+  // it calls reject(), which then only sets the result and hides
+  const QScopedValueRollback inClose(m_inCloseEvent, true);
   QDialog::closeEvent(e);
 }
 
