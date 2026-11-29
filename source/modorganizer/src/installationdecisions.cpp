@@ -141,6 +141,44 @@ void writeInstallMeta(const QString& metaIni, const MetaValues& v)
   }
 }
 
+bool saveMetaValues(const QString& path, const MetaValues& v)
+{
+  QSettings file(path, QSettings::IniFormat);
+  file.setValue("gameName", v.gameName);
+  file.setValue("modid", v.modID);
+  file.setValue("version", v.version);
+  file.setValue("newestVersion", v.newestVersion);
+  file.setValue("category", v.categoryID);
+  file.setValue("nexusFileStatus", v.fileCategoryID);
+  file.setValue("installationFile", v.installationFile);
+  file.setValue("repository", v.repository);
+  file.setValue("merge", v.merge);
+  file.sync();
+  return file.status() == QSettings::NoError;
+}
+
+std::optional<MetaValues> loadMetaValues(const QString& path)
+{
+  if (!QFileInfo(path).isFile()) {
+    return std::nullopt;
+  }
+  const QSettings file(path, QSettings::IniFormat);
+  if (file.status() != QSettings::NoError || !file.contains("installationFile")) {
+    return std::nullopt;
+  }
+  MetaValues v;
+  v.gameName         = file.value("gameName").toString();
+  v.modID            = file.value("modid").toInt();
+  v.version          = file.value("version").toString();
+  v.newestVersion    = file.value("newestVersion").toString();
+  v.categoryID       = file.value("category").toInt();
+  v.fileCategoryID   = file.value("nexusFileStatus", 1).toInt();
+  v.installationFile = file.value("installationFile").toString();
+  v.repository       = file.value("repository").toString();
+  v.merge            = file.value("merge", true).toBool();
+  return v;
+}
+
 std::optional<QString> existingInOtherCase(const QStringList& folders,
                                            const QString& guessed)
 {

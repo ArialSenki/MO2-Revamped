@@ -714,6 +714,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
 namespace
 {
 using InstallSlots::MergeManifestName;
+using InstallSlots::MergeMetaName;
 using InstallSlots::MergePlanName;
 using InstallSlots::ReplacedManifestName;
 }  // namespace
@@ -771,6 +772,11 @@ bool InstallationManager::finishMerge(const MergeLeftover& leftover)
     return false;
   }
   log::info("finished the merge into {}: {} more files", target, merged.moved);
+  // the archive and version of the install that stopped, as it would have written them
+  if (const auto values =
+          InstallDecisions::loadMetaValues(leftover.slot + "/" + MergeMetaName)) {
+    InstallDecisions::writeInstallMeta(target + "/meta.ini", *values);
+  }
   InstallSlots::removeMergeSlot(leftover.slot);
   return true;
 }
@@ -1004,12 +1010,27 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     }
   }
 
+  InstallDecisions::MetaValues values;
+  values.gameName         = gameName;
+  values.modID            = modID;
+  values.version          = version;
+  values.newestVersion    = newestVersion;
+  values.categoryID       = categoryID;
+  values.fileCategoryID   = fileCategoryID;
+  values.installationFile = m_CurrentFile;
+  values.repository       = repository;
+  values.merge            = merge;
+
   if (merge) {
     // if Mod Organizer doesn't live to finish the move, the next start can
     if (!MergeStaging::writePlan(extractDirectory, mergeSlot + "/" + MergePlanName)) {
       reportError(tr("The folder to extract the files to could not be created next to "
                      "the mods folder. The installed mod was not changed."));
       return {IPluginInstaller::RESULT_FAILED};
+    }
+    // and give the mod's meta.ini this archive and version as it does
+    if (!InstallDecisions::saveMetaValues(mergeSlot + "/" + MergeMetaName, values)) {
+      log::warn("the install's values could not be kept in {}", mergeSlot);
     }
     const MergeStaging::Result merged =
         MergeStaging::apply(extractDirectory, targetDirectory, mergeSlot + "/old");
@@ -1037,19 +1058,7 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     m_MergeUntouched = false;
   }
 
-  {
-    InstallDecisions::MetaValues values;
-    values.gameName         = gameName;
-    values.modID            = modID;
-    values.version          = version;
-    values.newestVersion    = newestVersion;
-    values.categoryID       = categoryID;
-    values.fileCategoryID   = fileCategoryID;
-    values.installationFile = m_CurrentFile;
-    values.repository       = repository;
-    values.merge            = merge;
-    InstallDecisions::writeInstallMeta(targetDirectory + "/meta.ini", values);
-  }
+  InstallDecisions::writeInstallMeta(targetDirectory + "/meta.ini", values);
 
   discardReplacedMod();
   m_NewModFolder.clear();
