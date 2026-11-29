@@ -25,6 +25,9 @@
   behaves as a plain game and the error is logged once.
 - **Origin games:** one unreadable or non-Latin game manifest no longer hides
   every Origin game from detection.
+- **BAIN wizard INI tweaks:** a tweak spelled with different capitals now
+  replaces the setting instead of adding a second line, and an INI saved as
+  UTF-8 no longer stops the install and keeps its encoding.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

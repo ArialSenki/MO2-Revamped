@@ -119,8 +119,65 @@ class Obscript(unittest.TestCase):
             "setGS h 4  ; (set by MO2 via Wizard)",
         ]))
 
+    def test_merge_matches_names_whatever_their_case(self):
+        # the game's script names are not case-sensitive: a tweak spelled
+        # differently replaces the line instead of adding a second one
+        text = self.merge("set fFoo to 1\nsetGS iBar 2\nset gone to 3\n", [
+            edit("set", "ffoo", 5),
+            edit("setgs", "IBAR", 6),
+            off("set", "GONE"),
+        ])
+        self.assertEqual(text.split("\n"), [
+            "set ffoo to 5  ; (set by MO2 via Wizard, was 1)",
+            "setGS IBAR 6  ; (set by MO2 via Wizard, was 2)",
+            ";-set gone to 3",
+        ])
+
+    def test_merge_of_a_utf8_file(self):
+        # "Ё" holds the byte 0x81, which the Western code page cannot read
+        text = self.merge("set sName to Ёлка ; ñ\n", [edit("set", "a", "ü")])
+        self.assertEqual(text.split("\n")[0], "set sName to Ёлка ; ñ")
+
+    def test_merge_of_a_code_page_file(self):
+        text = self.merge("set sName to Señor\n", [edit("set", "a", 1)], encoding="cp1252")
+        self.assertEqual(text.split("\n")[0], "set sName to Señor")
+
     def test_merge_of_an_empty_file(self):
         self.assertEqual(self.merge("", [edit("set", "a", 1)]), "\nset a to 1  ; (set by MO2 via Wizard)".lstrip("\n"))
+
+
+class Write(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix="ini write "))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def test_a_merge_keeps_the_original_encoding(self):
+        for encoding, raw in (
+            ("utf-8", "set a to Ёлка\n".encode("utf-8")),
+            ("utf-8-sig", "set a to ñ\n".encode("utf-8-sig")),
+            ("cp1252", "set a to Señor\n".encode("cp1252")),
+        ):
+            with self.subTest(encoding=encoding):
+                original = self.folder / f"orig-{encoding}.ini"
+                original.write_bytes(raw)
+                text = utils.merge_ini_tweaks([edit("set", "b", "ü")], original)
+                target = self.folder / f"new-{encoding}.ini"
+                utils.write_ini(target, text, original)
+                written = target.read_bytes()
+                self.assertEqual(written.decode(encoding).replace("\r\n", "\n"), text)
+                self.assertIn(b"\r\n", written)
+
+    def test_a_new_file_that_the_code_page_cannot_hold_is_utf8(self):
+        target = self.folder / "new.ini"
+        utils.write_ini(target, "[S]\nname = 名前")
+        self.assertEqual(target.read_bytes(), "[S]\r\nname = 名前".encode("utf-8"))
+
+    def test_a_new_file_is_in_the_code_page(self):
+        import locale
+
+        target = self.folder / "plain.ini"
+        utils.write_ini(target, "[S]\nk = ñ")
+        self.assertEqual(target.read_bytes(), "[S]\r\nk = ñ".encode(locale.getpreferredencoding(False)))
 
 
 if __name__ == "__main__":
