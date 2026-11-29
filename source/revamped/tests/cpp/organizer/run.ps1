@@ -117,6 +117,8 @@
 # stand-ins, overwrite_fakes.h) over real files and the real file system model (private desktop);
 # downloadlistview_test has downloadlistview.cpp as part of its own source (nothing is opened in Explorer) over the
 # real download model and groups with the stand-in download manager of downloadlist_fakes.h (private desktop);
+# modmenu_test has modlistcontextmenu.cpp as part of its own source over stand-ins for the mods, the list and its
+# commands (modmenu_fakes.h; private desktop, offscreen platform: its own clipboard);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

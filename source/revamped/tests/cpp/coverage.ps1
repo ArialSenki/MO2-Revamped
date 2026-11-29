@@ -706,6 +706,12 @@ if ($suites -contains 'organizer') {
        'shared/appconfig.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'downloadlistview_test.log')); Desk = $true }
+  # the mod list's right-click menu: modlistcontextmenu.cpp is part of the test's own source, over
+  # stand-ins for the mods, the list, the view and its commands (modmenu_fakes.h), offscreen (its
+  # own clipboard)
+  $org += @{ Name = 'modmenu_test'; Logic = $true; Flags = @("/FI$dir\modmenu_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Moc = @('modlistcontextmenu.h', "$dir\modmenu_fakes.h", 'usertheme.h'); Src = @('fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'modmenu_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
