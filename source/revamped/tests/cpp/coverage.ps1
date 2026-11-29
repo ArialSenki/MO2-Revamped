@@ -660,6 +660,11 @@ if ($suites -contains 'organizer') {
      Moc = @('modlistviewactions.h', "$dir\modlistactions_fakes.h");
      Src = @('csvbuilder.cpp', 'modelutils.cpp', 'filerenamer.cpp');
      Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'modlistactions_test.log')); Desk = $true }
+  # the plugin list's menu: pluginlistcontextmenu.cpp is part of the test's own source (nothing is
+  # opened in Explorer), over a stand-in list, view and mods (pluginmenu_fakes.h)
+  $org += @{ Name = 'pluginmenu_test'; Logic = $true; Flags = @("/FI$dir\pluginmenu_fakes.h");
+     Moc = @('pluginlistcontextmenu.h', 'usertheme.h'); Src = @('fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'pluginmenu_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

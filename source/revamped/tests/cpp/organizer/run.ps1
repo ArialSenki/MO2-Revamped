@@ -105,6 +105,8 @@
 # modlistactions_test has modlistviewactions.cpp as part of its own source (the shell's move and open are stand-ins)
 # with a stand-in core, lists, Nexus and windows (modlistactions_fakes.h), real files in the temp folder and its own
 # registry hive for the color window (private desktop);
+# pluginmenu_test has pluginlistcontextmenu.cpp as part of its own source with a stand-in list, view and mods
+# (pluginmenu_fakes.h; private desktop, offscreen platform: its own clipboard);
 # syncoverwrite_test has syncoverwritedialog.cpp as part of its own source (the Recycle Bin is a stand-in) on a
 # real directory structure with a real archive (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
