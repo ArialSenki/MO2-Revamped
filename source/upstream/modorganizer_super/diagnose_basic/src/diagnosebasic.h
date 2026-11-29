@@ -46,6 +46,7 @@ public: // IPlugin
 
   virtual bool init(MOBase::IOrganizer *moInfo);
   virtual QString name() const;
+  virtual QString localizedName() const;  // MO2 Revamped
   virtual QString author() const;
   virtual QString description() const;
   virtual MOBase::VersionInfo version() const;

@@ -100,6 +100,13 @@ QString DiagnoseBasic::name() const
   return "Basic diagnosis plugin";
 }
 
+// MO2 Revamped: Settings > Plugins lists it in the interface's language; name()
+// stays as it is, MO2 saves the plugin's settings under it
+QString DiagnoseBasic::localizedName() const
+{
+  return tr("Basic diagnosis plugin");
+}
+
 QString DiagnoseBasic::author() const
 {
   return "Tannin";

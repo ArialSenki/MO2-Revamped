@@ -148,6 +148,20 @@ void flagsColumns(const QString& source)
     check(flags == u"Indicadores", QString("%1's Flags column: %2").arg(context, flags));
   }
 }
+
+// Settings > Plugins shows localizedName(): the basic diagnosis plugin has one
+void diagnosisName(const QString& source)
+{
+  check(contents(source + "/upstream/modorganizer_super/diagnose_basic/src/"
+                          "diagnosebasic.cpp")
+            .contains(u"tr(\"Basic diagnosis plugin\")"),
+        "diagnose_basic doesn't translate its name");
+  const QStringList name =
+      translationsOf(source + "/revamped/translations/revamped_es.ts", "DiagnoseBasic",
+                     "Basic diagnosis plugin");
+  check(name == QStringList{"Diagnóstico básico"},
+        "the basic diagnosis plugin's Spanish name: " + name.join(' '));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -166,6 +180,7 @@ int main(int argc, char** argv)
   }
   offlineWords(source);
   flagsColumns(source);
+  diagnosisName(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

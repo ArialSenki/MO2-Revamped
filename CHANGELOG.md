@@ -170,6 +170,8 @@
   sin conexión" and "Ajustes", as the rest of the program does.
 - **Spanish, Plugins tab:** the "Flags" column is now "Indicadores", as in the
   mod list.
+- **Translations, Settings > Plugins:** "Basic diagnosis plugin" is shown in the
+  interface's language.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
