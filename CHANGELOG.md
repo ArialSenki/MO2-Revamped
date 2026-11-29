@@ -9,6 +9,9 @@
   longer leaves the game without any executables.
 - **The Witcher 2:** deleting or transferring a save in the Saves tab now acts
   on the save itself; MO2 looked for it in its own folder.
+- **Form 43 check (Skyrim SE):** an empty or damaged plugin file is no longer
+  reported as an old "form 0" plugin, and a plugin in use by another program
+  no longer breaks the check.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
