@@ -2234,15 +2234,19 @@ void DownloadQueue::copyAdopted(Adoption job, int row)
   // "its" name deleted that window's copy, or both wrote into one file, and
   // the mix was kept as checked (each hashed what it read, not the file)
   QString copy;
-  for (int tries = 0; tries < 1000; ++tries) {
+  bool reserved = false;
+  for (int tries = 0; tries < 1000 && !reserved; ++tries) {
     copy = QDir(aside).filePath(QString::number(++m_adopted));
     QFile reserve(copy);
-    if (reserve.open(QIODevice::NewOnly)) {
-      break;
-    }
-    if (!QFileInfo::exists(copy)) {
+    reserved = reserve.open(QIODevice::NewOnly);
+    if (!reserved && !QFileInfo::exists(copy)) {
       break;  // can't be made at all (the folder isn't there): the copy fails below
     }
+  }
+  if (!reserved) {
+    // every name tried is someone's: never written into nor removed, the copy
+    // fails below as one that can't be made
+    copy.clear();
   }
 
   auto cancel   = m_cancelAdopt;

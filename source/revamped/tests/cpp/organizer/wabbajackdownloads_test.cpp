@@ -2188,6 +2188,29 @@ void testAdopt()
     QFile other(g.dl + "/.mo2r/adopting/1");
     CHECK(other.open(QIODevice::ReadOnly) && other.readAll() == "another window's copy");
   }
+  // every name the copy may take is someone's: it fails, and none is written into
+  {
+    Fix g("wjd-adopt-allnames");
+    g.add(manualArchive("m.7z", d1));
+    g.make();
+    g.q->setFolder(g.dl);
+    QDir().mkpath(g.dl + "/.mo2r/adopting");
+    for (int n = 1; n <= 1000; ++n) {
+      write(g.dl + "/.mo2r/adopting/" + QString::number(n), "taken");
+    }
+    write(g.root + "/Downloads/m.7z", d1);
+    g.q->adoptFile(0, g.root + "/Downloads/m.7z");
+    CHECK(waitFor([&] {
+      return g.status(0) == S::Failed;
+    }));
+    CHECK(g.q->statusText(0).contains("couldn't be copied"));
+    bool untouched = true;
+    for (int n = 1; n <= 1000; ++n) {
+      QFile f(g.dl + "/.mo2r/adopting/" + QString::number(n));
+      untouched = untouched && f.open(QIODevice::ReadOnly) && f.readAll() == "taken";
+    }
+    CHECK(untouched);
+  }
   // the part file where the copy goes can't be replaced: the file isn't put in place
   {
     Fix g("wjd-adopt-inway");
