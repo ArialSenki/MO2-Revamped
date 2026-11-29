@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0-beta.20 (unreleased)
+
+### Fixes
+
+- **Translations:** texts that showed in English are now in Spanish, German,
+  French, Italian and Brazilian Portuguese: the Saves tab, several download,
+  install and Wabbajack messages, the BSA preview, the Elden Ring and Seamless
+  Co-op warnings and some older Italian and French texts.
+
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
 ### New

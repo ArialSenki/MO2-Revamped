@@ -1189,6 +1189,30 @@ Tem certeza de que deseja continuar?</translation>
       <source>…and %1 more</source>
       <translation>…e mais %1</translation>
     </message>
+    <message>
+      <source>There are no downloads to delete.</source>
+      <translation>Não há downloads para excluir.</translation>
+    </message>
+    <message>
+      <source>1 download will be moved to the Recycle Bin, even if the search or Hide keeps it out of the list:</source>
+      <translation>1 download será movido para a Lixeira, mesmo que a pesquisa ou Ocultar o deixe fora da lista:</translation>
+    </message>
+    <message>
+      <source>%1 downloads will be moved to the Recycle Bin, including any the search or Hide keeps out of the list:</source>
+      <translation>%1 downloads serão movidos para a Lixeira, incluindo os que a pesquisa ou Ocultar deixar fora da lista:</translation>
+    </message>
+    <message>
+      <source>Delete finished downloads?</source>
+      <translation>Excluir os downloads concluídos?</translation>
+    </message>
+    <message>
+      <source>Delete installed downloads?</source>
+      <translation>Excluir os downloads instalados?</translation>
+    </message>
+    <message>
+      <source>Delete uninstalled downloads?</source>
+      <translation>Excluir os downloads desinstalados?</translation>
+    </message>
   </context>
   <context>
     <name>ESPsTab</name>
@@ -2764,6 +2788,22 @@ Se algum tiver progresso que você quer, feche o jogo e copie-o de volta.</trans
     <message>
       <source>Fix makes them with Reforged's own tool, Gideon, from your game files (about 2 GB, under a minute). Tools &gt; Reforged UI images... does the same.</source>
       <translation>Corrigir as cria com a própria ferramenta do Reforged, o Gideon, a partir dos seus arquivos do jogo (cerca de 2 GB, menos de um minuto). Ferramentas &gt; Imagens de interface do Reforged... faz o mesmo.</translation>
+    </message>
+    <message>
+      <source>MO2 can&apos;t give {0} its own save file in this version of the game</source>
+      <translation>O MO2 não consegue dar ao {0} um arquivo de save próprio nesta versão do jogo</translation>
+    </message>
+    <message>
+      <source>{0} would use ER0000.sl2, the save of your other mods, instead of ER0000.{1}, and could overwrite it. This usually follows a game update: look for a new version of MO2 Revamped.</source>
+      <translation>O {0} usaria o ER0000.sl2, o save dos seus outros mods, em vez do ER0000.{1}, e poderia sobrescrevê-lo. Isso costuma acontecer após uma atualização do jogo: procure uma nova versão do MO2 Revamped.</translation>
+    </message>
+    <message>
+      <source>Seamless Co-op couldn&apos;t be set up for The Convergence, so the game was not started: it would save Convergence&apos;s characters into the co-op save it uses without Convergence.
+
+{0}</source>
+      <translation>Não foi possível configurar o Seamless Co-op para o The Convergence, então o jogo não foi iniciado: ele salvaria os personagens do Convergence no save cooperativo que usa sem o Convergence.
+
+{0}</translation>
     </message>
 </context>
   <context>
@@ -4853,6 +4893,10 @@ Os saves que ele estava substituindo estão guardados em:
       <translation>Uma restauração anterior nesta rota ainda não foi resolvida, então o MO2 não inicia outra. Abra esta janela de novo para resolvê-la primeiro. Os saves que ela estava substituindo estão guardados em:
 {path}</translation>
     </message>
+    <message>
+      <source>Convergence with Seamless Co-op</source>
+      <translation>Convergence com Seamless Co-op</translation>
+    </message>
 </context>
   <context>
     <name>EldenRingStartupOptions</name>
@@ -5492,6 +5536,26 @@ Os saves que ele estava substituindo estão guardados em:
     <message>
       <source>Opens the filters by category and state, combined with And or Or.</source>
       <translation>Abre os filtros por categoria e estado, combinados com E ou Ou.</translation>
+    </message>
+    <message>
+      <source>Filter options</source>
+      <translation>Opções de filtro</translation>
+    </message>
+    <message>
+      <source>Plugins</source>
+      <translation>Plugins</translation>
+    </message>
+    <message>
+      <source>Files</source>
+      <translation>Arquivos</translation>
+    </message>
+    <message>
+      <source>Saves</source>
+      <translation>Saves</translation>
+    </message>
+    <message>
+      <source>Downloads</source>
+      <translation>Downloads</translation>
     </message>
 </context>
   <context>
@@ -8235,6 +8299,10 @@ Se acontecer de novo, crie um relatório de erro e anexe-o, junto com este arqui
       <source>The bug report comes from the MO2 Revamped Information plugin, which is turned off. Turn it on in Settings &gt; Plugins and restart MO2.</source>
       <translation>O relatório de erro vem do plugin MO2 Revamped Information, que está desativado. Ative-o em Configurações &gt; Plugins e reinicie o MO2.</translation>
     </message>
+    <message>
+      <source>Failed to save the archive list: %1</source>
+      <translation>Não foi possível salvar a lista de arquivos BSA: %1</translation>
+    </message>
 </context>
   <context>
     <name>Mo2RevampedInfo</name>
@@ -10322,6 +10390,18 @@ Mova para um mod o que quiser manter antes de continuar.</translation>
       <source>Installation of %1 mods finished: %2 installed, %3 skipped, %4 failed.</source>
       <translation>Instalação de %1 mods concluída: %2 instalados, %3 ignorados, %4 com falha.</translation>
     </message>
+    <message>
+      <source>Offline mode is on, so nothing was downloaded. Turn it off in Settings and click the download on Nexus again.</source>
+      <translation>O modo offline está ativado, então nada foi baixado. Desative-o nas configurações e clique novamente no download no Nexus.</translation>
+    </message>
+    <message>
+      <source>MO2 is still preparing the mods for the program that is starting, so %1 wasn&apos;t started. Wait until that program has started, then try again.</source>
+      <translation>O MO2 ainda está preparando os mods para o programa que está iniciando, então %1 não foi iniciado. Espere esse programa iniciar e tente de novo.</translation>
+    </message>
+    <message>
+      <source>Files of the Wabbajack list&apos;s manual steps aren&apos;t in the game folder</source>
+      <translation>Faltam na pasta do jogo arquivos das etapas manuais da lista do Wabbajack</translation>
+    </message>
   </context>
   <context>
     <name>OverwriteInfoDialog</name>
@@ -12254,6 +12334,37 @@ Exemplos:
       <source>Theme</source>
       <translation>Tema</translation>
     </message>
+    <message>
+      <source>the folder can&apos;t be read</source>
+      <translation>não é possível ler a pasta</translation>
+    </message>
+    <message>
+      <source>the folder can&apos;t be created</source>
+      <translation>não é possível criar a pasta</translation>
+    </message>
+    <message>
+      <source>Mod Organizer couldn&apos;t check whether another copy is already open: %1</source>
+      <translation>O Mod Organizer não conseguiu verificar se já há outra cópia aberta: %1</translation>
+    </message>
+    <message numerus="yes">
+      <source>No instance was chosen, so the %n Nexus link(s) that came meanwhile weren&apos;t opened. Open them again from the browser.</source>
+      <translation>
+        <numerusform>Nenhuma instância foi escolhida, então o link do Nexus que chegou nesse meio-tempo não foi aberto. Abra-o de novo pelo navegador.</numerusform>
+        <numerusform>Nenhuma instância foi escolhida, então os %n links do Nexus que chegaram nesse meio-tempo não foram abertos. Abra-os de novo pelo navegador.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>Mod ID on Nexus</source>
+      <translation>ID do mod no Nexus</translation>
+    </message>
+    <message>
+      <source>Mod ID:</source>
+      <translation>ID do mod:</translation>
+    </message>
+    <message>
+      <source>Failed to save &apos;%1&apos;: %2 (error %3). The previous version of the file was kept.</source>
+      <translation>Não foi possível salvar &apos;%1&apos;: %2 (erro %3). A versão anterior do arquivo foi mantida.</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -12318,13 +12429,6 @@ p, li { white-space: pre-wrap; }
     <message>
       <source>Sends the installed mod&apos;s files to the Recycle Bin once this one is installed in their place</source>
       <translation>Envia os arquivos do mod instalado para a Lixeira depois que este for instalado no lugar deles</translation>
-    </message>
-    <message numerus="yes">
-      <source>No instance was chosen, so the %n Nexus link(s) that came meanwhile weren&apos;t opened. Open them again from the browser.</source>
-      <translation>
-        <numerusform>Nenhuma instância foi escolhida, então o link do Nexus que chegou nesse meio-tempo não foi aberto. Abra-o de novo pelo navegador.</numerusform>
-        <numerusform>Nenhuma instância foi escolhida, então os %n links do Nexus que chegaram nesse meio-tempo não foram abertos. Abra-os de novo pelo navegador.</numerusform>
-      </translation>
     </message>
   </context>
   <context>
@@ -12459,6 +12563,18 @@ p, li { white-space: pre-wrap; }
     <message>
       <source>The game&apos;s saves</source>
       <translation>Saves do jogo</translation>
+    </message>
+    <message>
+      <source>This game has no saves MO2 can show.</source>
+      <translation>Este jogo não tem saves que o MO2 possa mostrar.</translation>
+    </message>
+    <message>
+      <source>No saves in this folder yet.</source>
+      <translation>Ainda não há saves nesta pasta.</translation>
+    </message>
+    <message>
+      <source>The saves in this folder couldn&apos;t be read.</source>
+      <translation>Não foi possível ler os saves desta pasta.</translation>
     </message>
   </context>
   <context>
@@ -13348,6 +13464,12 @@ Remaining this hour: %3</source>
       <translation>Solicitações na fila: %1
 Restantes hoje: %2
 Restantes nesta hora: %3</translation>
+    </message>
+    <message>
+      <source>Nexus allows a number of requests per day and per hour;
+downloads, update checks and mod information use them.</source>
+      <translation>O Nexus permite um número de solicitações por dia e por hora;
+downloads, verificação de atualizações e informações dos mods as utilizam.</translation>
     </message>
   </context>
   <context>
@@ -14480,6 +14602,26 @@ Se o jogo precisar dessa versão (outra edição ou versão do jogo), restaure-o
       <source>MO2 can&apos;t install .%1 files: they aren&apos;t an archive it can open.</source>
       <translation>O MO2 não pode instalar arquivos .%1: não são um arquivo compactado que ele saiba abrir.</translation>
     </message>
+    <message>
+      <source>Failed to create backup: the folder &quot;%1&quot; could not be created. The installation was cancelled; the installed mod is unchanged.</source>
+      <translation>Não foi possível criar o backup: a pasta &quot;%1&quot; não pôde ser criada. A instalação foi cancelada; o mod instalado não mudou.</translation>
+    </message>
+    <message>
+      <source>Failed to create backup: &quot;%1&quot; could not be copied (%2). The installation was cancelled; the installed mod is unchanged.</source>
+      <translation>Não foi possível criar o backup: &quot;%1&quot; não pôde ser copiado (%2). A instalação foi cancelada; o mod instalado não mudou.</translation>
+    </message>
+    <message>
+      <source>The incomplete backup could not be removed: %1</source>
+      <translation>Não foi possível remover o backup incompleto: %1</translation>
+    </message>
+    <message>
+      <source>The folder for the mod &quot;%1&quot; could not be created in the mods folder.</source>
+      <translation>Não foi possível criar a pasta do mod &quot;%1&quot; na pasta de mods.</translation>
+    </message>
+    <message>
+      <source>%1 failed after the installation: %2</source>
+      <translation>%1 falhou após a instalação: %2</translation>
+    </message>
   </context>
 <context>
     <name>NexusTab</name>
@@ -14682,6 +14824,10 @@ Confira as opções do jogo antes de jogar.</translation>
     <message>
       <source>the connection ended before the whole file came</source>
       <translation>a conexão caiu antes de o arquivo chegar inteiro</translation>
+    </message>
+    <message>
+      <source>Nexus gave no usable download link for this file.</source>
+      <translation>O Nexus não forneceu um link de download utilizável para este arquivo.</translation>
     </message>
   </context>
   <context>
@@ -15324,6 +15470,10 @@ Confira as opções do jogo antes de jogar.</translation>
     <message>
       <source>It may be damaged, or in a format the preview doesn't read.</source>
       <translation>Ele pode estar danificado, ou em um formato que a pré-visualização não lê.</translation>
+    </message>
+    <message>
+      <source>OpenGL debug message: {0}</source>
+      <translation>Mensagem de depuração do OpenGL: {0}</translation>
     </message>
   </context>
   <context>
@@ -17026,6 +17176,10 @@ Extrair os arquivos deles no mod? Arquivos soltos seguem a ordem da lista de mod
       <source>These plugins were saved for the original Skyrim (form 43 or older) and not converted for Skyrim Special Edition, which uses form 44:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Parts of mods like these often don't work. Saving a plugin again in the Skyrim Special Edition Creation Kit converts it, but a plugin like this can also mean the whole mod wasn't ported: look for the mod's Special Edition version first.</source>
       <translation>Estes plugins foram salvos para o Skyrim original (form 43 ou anterior) e não convertidos para o Skyrim Special Edition, que usa o form 44:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Partes de mods assim costumam não funcionar. Salvar o plugin de novo no Creation Kit do Skyrim Special Edition o converte, mas um plugin assim também pode indicar que o mod inteiro não foi portado: procure primeiro a versão Special Edition do mod.</translation>
     </message>
+    <message>
+      <source>Form 43 Plugin Checker</source>
+      <translation>Verificador de plugins Form 43</translation>
+    </message>
   </context>
   <context>
     <name>ScriptExtenderPluginChecker</name>
@@ -17467,12 +17621,24 @@ Instale o .NET Desktop Runtime {1} para Windows x64 em {0} e depois abra o BG3 M
       <source>This plugin is past the game's limit of 4096 light plugins, so the game won't load it. Turn off some light plugins.</source>
       <translation>Este plugin passa do limite do jogo de 4096 plugins leves, então o jogo não vai carregá-lo. Desative alguns plugins leves.</translation>
     </message>
+    <message>
+      <source>Failed to save the plugin list: %1</source>
+      <translation>Não foi possível salvar a lista de plugins: %1</translation>
+    </message>
+    <message>
+      <source>Failed to save the locked plugin order: %1</source>
+      <translation>Não foi possível salvar a ordem bloqueada dos plugins: %1</translation>
+    </message>
   </context>
   <context>
     <name>DirectoryRefresher</name>
     <message>
       <source>The mod "%1" has a name Mod Organizer uses for the game's own files or for Overwrite, so its files are not used. Rename the mod to use them.</source>
       <translation>O mod "%1" tem um nome que o Mod Organizer usa para os arquivos do próprio jogo ou para o Overwrite, então os arquivos dele não são usados. Renomeie o mod para usá-los.</translation>
+    </message>
+    <message>
+      <source>The list of files could not be read: %1</source>
+      <translation>Não foi possível ler a lista de arquivos: %1</translation>
     </message>
   </context>
   <context>
@@ -20489,6 +20655,14 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Arquivos de Prog
       <source>The install folder holds an unfinished install of another list (%1).</source>
       <translation>A pasta de instalação tem uma instalação não terminada de outra lista (%1).</translation>
     </message>
+    <message>
+      <source>When the install finishes, copy the files the list leaves for the game&apos;s folder</source>
+      <translation>Ao terminar a instalação, copiar os arquivos que a lista deixa para a pasta do jogo</translation>
+    </message>
+    <message>
+      <source>Done when the new instance first opens, and only when no file in the game&apos;s folder would be replaced; otherwise its manual steps open for you to decide. None of the list&apos;s programs is run. Tools &gt; Wabbajack lists &gt; Manual steps of this list does it later too.</source>
+      <translation>Isso é feito na primeira vez que a nova instância é aberta, e só se nenhum arquivo da pasta do jogo for substituído; caso contrário, as etapas manuais dela são abertas para você decidir. Nenhum programa da lista é executado. Ferramentas &gt; Listas do Wabbajack &gt; Etapas manuais desta lista também faz isso depois.</translation>
+    </message>
 </context>
 <context>
     <name>Wabbajack</name>
@@ -21477,6 +21651,102 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Arquivos de Prog
       <source>Close</source>
       <translation>Fechar</translation>
     </message>
+    <message>
+      <source>%1 is running from the game folder: close it and try again.</source>
+      <translation>%1 está sendo executado a partir da pasta do jogo: feche-o e tente de novo.</translation>
+    </message>
+    <message>
+      <source>%1 would go outside the game folder, so nothing was copied.</source>
+      <translation>%1 iria para fora da pasta do jogo, então nada foi copiado.</translation>
+    </message>
+    <message numerus="yes">
+      <source>%n files the list leaves for the game&apos;s folder aren&apos;t there: %1.</source>
+      <translation>
+        <numerusform>%n arquivo que a lista deixa para a pasta do jogo não está lá: %1.</numerusform>
+        <numerusform>%n arquivos que a lista deixa para a pasta do jogo não estão lá: %1.</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>%n programs or DLLs in the game&apos;s folder aren&apos;t the list&apos;s: %1.</source>
+      <translation>
+        <numerusform>%n programa ou DLL na pasta do jogo não é o da lista: %1.</numerusform>
+        <numerusform>%n programas ou DLLs na pasta do jogo não são os da lista: %1.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>They are all in the game&apos;s folder.</source>
+      <translation>Todos estão na pasta do jogo.</translation>
+    </message>
+    <message>
+      <source>Warn me before starting the game while these files are missing</source>
+      <translation>Avisar antes de iniciar o jogo enquanto esses arquivos faltarem</translation>
+    </message>
+    <message>
+      <source>Show a notification in the main window while they are missing</source>
+      <translation>Mostrar uma notificação na janela principal enquanto faltarem</translation>
+    </message>
+    <message>
+      <source>This window opens again from Tools &gt; Wabbajack lists &gt; Manual steps of this list.</source>
+      <translation>Esta janela pode ser reaberta em Ferramentas &gt; Listas do Wabbajack &gt; Etapas manuais desta lista.</translation>
+    </message>
+    <message>
+      <source>Open the game folder</source>
+      <translation>Abrir a pasta do jogo</translation>
+    </message>
+    <message>
+      <source>Files of %1&apos;s manual steps aren&apos;t in the game folder</source>
+      <translation>Faltam na pasta do jogo arquivos das etapas manuais de %1</translation>
+    </message>
+    <message>
+      <source>Without them the game may start without the list&apos;s script extender, its scripts or its fixes. Copy now puts them in place (the files they replace are backed up); none of the list&apos;s programs is run.</source>
+      <translation>Sem eles, o jogo pode iniciar sem o script extender da lista, seus scripts ou suas correções. Copiar agora os coloca no lugar (é feito backup dos arquivos substituídos); nenhum programa da lista é executado.</translation>
+    </message>
+    <message>
+      <source>Don&apos;t ask again for this instance</source>
+      <translation>Não perguntar de novo nesta instância</translation>
+    </message>
+    <message>
+      <source>Tools &gt; Wabbajack lists &gt; Manual steps of this list turns the question back on.</source>
+      <translation>Ferramentas &gt; Listas do Wabbajack &gt; Etapas manuais desta lista reativa a pergunta.</translation>
+    </message>
+    <message>
+      <source>Copy now</source>
+      <translation>Copiar agora</translation>
+    </message>
+    <message>
+      <source>The files couldn&apos;t be copied</source>
+      <translation>Não foi possível copiar os arquivos</translation>
+    </message>
+    <message>
+      <source>%1 was installed from a Wabbajack list whose guide has you copy files into the game&apos;s folder, and some aren&apos;t there yet.</source>
+      <translation>%1 foi instalada a partir de uma lista do Wabbajack cujo guia manda copiar arquivos para a pasta do jogo, e alguns ainda não estão lá.</translation>
+    </message>
+    <message>
+      <source>Fix it opens the list&apos;s manual steps (also in Tools &gt; Wabbajack lists), where they can be copied, or this notification turned off if you installed them your own way.</source>
+      <translation>Corrigir abre as etapas manuais da lista (também em Ferramentas &gt; Listas do Wabbajack), onde os arquivos podem ser copiados, ou esta notificação desativada se você os instalou do seu jeito.</translation>
+    </message>
+    <message numerus="yes">
+      <source>MO2 Revamped copied %n files the list leaves for the game&apos;s folder into it: %1.</source>
+      <translation>
+        <numerusform>O MO2 Revamped copiou para a pasta do jogo %n arquivo que a lista deixa para ela: %1.</numerusform>
+        <numerusform>O MO2 Revamped copiou para a pasta do jogo %n arquivos que a lista deixa para ela: %1.</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>MO2 Revamped didn&apos;t copy the files the list leaves for the game&apos;s folder: %n files there aren&apos;t the list&apos;s and would be replaced (%1). Copy them below if the guide says so; what they replace is backed up.</source>
+      <translation>
+        <numerusform>O MO2 Revamped não copiou os arquivos que a lista deixa para a pasta do jogo: %n arquivo que está lá não é o da lista e seria substituído (%1). Copie-os abaixo se o guia pedir; é feito backup do que eles substituem.</numerusform>
+        <numerusform>O MO2 Revamped não copiou os arquivos que a lista deixa para a pasta do jogo: %n arquivos que estão lá não são os da lista e seriam substituídos (%1). Copie-os abaixo se o guia pedir; é feito backup do que eles substituem.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>The files the list leaves for the game&apos;s folder couldn&apos;t be copied: %1</source>
+      <translation>Não foi possível copiar os arquivos que a lista deixa para a pasta do jogo: %1</translation>
+    </message>
+    <message>
+      <source>The files the list leaves for the game&apos;s folder are already there.</source>
+      <translation>Os arquivos que a lista deixa para a pasta do jogo já estão lá.</translation>
+    </message>
 </context>
   <context>
     <name>Cyberpunk2077Game</name>
@@ -22443,6 +22713,18 @@ Baixar o LSLib do GitHub (github.com/Norbyte/lslib)? Sem ele, esses mods ficam f
       <source>%1 archive · 1 file · %2</source>
       <translation>Pacote de %1 · 1 arquivo · %2</translation>
     </message>
+    <message>
+      <source>Preview BSA</source>
+      <translation>Pré-visualização de BSA</translation>
+    </message>
+    <message>
+      <source>Supports previewing contents of Bethesda Archive files, BSAs and BA2s</source>
+      <translation>Permite pré-visualizar o conteúdo de arquivos da Bethesda, BSA e BA2</translation>
+    </message>
+    <message>
+      <source>Enable previewing of BSA file contents</source>
+      <translation>Ativar a pré-visualização do conteúdo de BSA</translation>
+    </message>
   </context>
   <context>
     <name>PluginOptionNames</name>
@@ -23332,6 +23614,20 @@ Para abri-los em outro programa, ative Usar um editor externo em Configurações
     <message>
       <source>Python plugin error</source>
       <translation>Erro de um plugin Python</translation>
+    </message>
+  </context>
+  <context>
+    <name>SimpleFileTreeModel</name>
+    <message>
+      <source>File Name</source>
+      <translation>Nome do arquivo</translation>
+    </message>
+  </context>
+  <context>
+    <name>PluginMessage</name>
+    <message>
+      <source>{0} ({1})</source>
+      <translation>{0} ({1})</translation>
     </message>
   </context>
 </TS>
