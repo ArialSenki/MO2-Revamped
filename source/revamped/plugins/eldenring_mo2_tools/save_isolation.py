@@ -963,6 +963,8 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                 for name in directories
                 if not cls._is_reparse_point(current_path / name)
                 and name.casefold() != cls.SaveProfilesDirectoryName
+                # Reforged's online saves: a route inside the route
+                and name.casefold() != cls._ReforgedOnlineSavesFolder
                 and not name.startswith(".")
             ]
             for filename in filenames:

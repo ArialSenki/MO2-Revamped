@@ -34,6 +34,9 @@
 - **Elden Ring and Nightreign, several MO2 installs:** one folder of another
   install that can't be read no longer hides the others' sessions, so MO2
   still stops a launch while another install has the Steam saves set aside.
+- **Elden Ring saves, Reforged online:** the online saves are no longer also
+  listed as ordinary saves of the route, so "Export all" copies them once and
+  a transfer no longer offers them as the route's own.
 - **Elden Ring Native DLL profile:** a DLL with brackets in its name
   (`tool [x64].dll`) moved to a subfolder of DLLs is found again instead of
   being dropped from the profile.
