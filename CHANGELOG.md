@@ -11,8 +11,8 @@
   as Windows gives.
 - Deleting from Overwrite: closing the window while the delete runs can no
   longer crash MO2.
-- While "Preparing the mods for the program" is shown, the mod list, profile
-  and settings can no longer be changed.
+- While "Preparing the mods for the program" is shown, the window no longer
+  lets you change the mod list, profile or settings.
 - **Wabbajack lists:** with two lists open on the same downloads folder, a file
   taken from the browser's folder could delete or mix with the other window's
   copy, and a mixed file was kept as checked.
@@ -33,7 +33,7 @@
 - On Windows set to Chinese, Japanese or Korean, older programs get the whole
   path of a DLL loaded from a mod instead of a cut one.
 - Copying a file over an existing one with `CopyFile2` (used by newer
-  programs) works again, and a refused copy reports the real reason.
+  programs) now works, and a refused copy reports the real reason.
 - A program started with an unclosed quote in its command line no longer has
   memory past the command line read and changed (it could get wrong
   arguments).
