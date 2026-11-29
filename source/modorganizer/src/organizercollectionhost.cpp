@@ -724,6 +724,41 @@ OrganizerCollectionHost::askExisting(const QStringList& names, int count)
                             : ExistingChoice::Cancel;
 }
 
+ICollectionHost::DeletedChoice
+OrganizerCollectionHost::askDeleted(const QStringList& names, int count)
+{
+  FluentContentDialog dlg(
+      qApp->activeWindow(), QStringLiteral("CollectionDeletedDialog"),
+      QCoreApplication::translate("CollectionSession", "Mods you deleted"),
+      QCoreApplication::translate(
+          "CollectionSession",
+          "%n mod(s) that this collection installed were deleted since. Install them "
+          "again, or leave them out of the collection? Left-out mods can be installed "
+          "later with Try again in their row.",
+          "", count));
+  auto* list = new QListWidget(&dlg);
+  list->addItems(names);
+  list->setSelectionMode(QAbstractItemView::NoSelection);
+  list->setMaximumHeight(180);
+  dlg.body()->addWidget(list);
+  auto* reinstall = dlg.addButton(QCoreApplication::translate("CollectionSession", "Install them again"), true);
+  auto* leaveOut  = dlg.addButton(QCoreApplication::translate("CollectionSession", "Leave them out"));
+  auto* cancel    = dlg.addButton(QCoreApplication::translate("CollectionSession", "Cancel"));
+  QPushButton* clicked = nullptr;
+  for (auto* b : {reinstall, leaveOut, cancel}) {
+    QObject::connect(b, &QPushButton::clicked, &dlg, [&dlg, &clicked, b] {
+      clicked = b;
+      dlg.accept();
+    });
+  }
+  dlg.askFirst(cancel);
+  dlg.exec();
+
+  return clicked == reinstall  ? DeletedChoice::Reinstall
+         : clicked == leaveOut ? DeletedChoice::LeaveOut
+                               : DeletedChoice::Cancel;
+}
+
 bool OrganizerCollectionHost::confirmLowSpace(const QStringList& lines)
 {
   FluentContentDialog dialog(

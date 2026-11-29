@@ -258,6 +258,8 @@ public:
   std::deque<Answer> yesNoCancels;
   std::deque<bool> restartAnswers;
   std::deque<ExistingChoice> existing;
+  std::deque<ICollectionHost::DeletedChoice> deleted;
+  std::vector<QStringList> deletedAsked;
   std::deque<bool> lowSpace;
   std::deque<bool> issuesAnswers;
   std::vector<QString> warned, informed, confirmed, notices, urls, asked;
@@ -758,6 +760,16 @@ public:
     }
     const auto a = existing.front();
     existing.pop_front();
+    return a;
+  }
+  DeletedChoice askDeleted(const QStringList& names, int) override
+  {
+    deletedAsked.push_back(names);
+    if (deleted.empty()) {
+      return DeletedChoice::Cancel;
+    }
+    const auto a = deleted.front();
+    deleted.pop_front();
     return a;
   }
   bool confirmLowSpace(const QStringList& lines) override

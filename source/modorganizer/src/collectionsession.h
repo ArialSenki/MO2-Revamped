@@ -85,6 +85,11 @@ public:
     QStringList notes;
     // the folder as installed, so an update knows it is still this one
     QString fingerprint;
+    // MO2 Revamped: installed by the collection and deleted by the user since;
+    // the next start asks whether to install it again (see askAboutDeleted)
+    bool deletedByUser = false;
+    // the user chose to leave it out after deleting it: skipped, until Try again
+    bool leftOut = false;
 
     // a Nexus file of another game than the instance's: never queued, the
     // user installs it by hand
@@ -413,6 +418,9 @@ private:
   bool prepareProfile();
   void startInNewInstance();
   bool askAboutExisting();
+  // the mods the user deleted since the collection installed them: installed
+  // again or left out, asked once; false when cancelled
+  bool askAboutDeleted();
   // enough free space for what's left to download and install, or the user's go
   bool confirmSpace();
   // what is likely to go wrong with this collection here (game version and

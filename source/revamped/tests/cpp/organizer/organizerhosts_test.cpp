@@ -1380,6 +1380,18 @@ void testCollections(OrganizerCore& core)
     });
     CHECK(h.askExisting({"a", "b"}, 2) == expected);
   }
+  const std::pair<QString, ICollectionHost::DeletedChoice> deletedAnswers[] = {
+      {"Install them again", ICollectionHost::DeletedChoice::Reinstall},
+      {"Leave them out", ICollectionHost::DeletedChoice::LeaveOut},
+      {"Cancel", ICollectionHost::DeletedChoice::Cancel}};
+  for (const auto& [text, expected] : deletedAnswers) {
+    onDialog([text](QWidget* w) {
+      auto* list = w->findChild<QListWidget*>();
+      CHECK(list != nullptr && list->count() == 3 && list->item(2)->text() == "c");
+      button(w, text)->click();
+    });
+    CHECK(h.askDeleted({"a", "b", "c"}, 3) == expected);
+  }
   {
     kit::ButtonClicker clicker;
     clicker.answers = {"Start anyway", "Cancel"};

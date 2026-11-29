@@ -247,6 +247,14 @@
   only because its installation file has the same name. A folder the collection
   installed and you renamed is still followed, also for bundled and external
   mods.
+- **Collections, continuing after you deleted some of its mods:** a mod the
+  collection had installed and you deleted since was installed again without
+  a word. Continue now asks once, with the list of those mods: "Install them
+  again" or "Leave them out" (Cancel changes nothing). The answer is kept in
+  the collection's progress, so the same mods aren't asked about again.
+  Left-out mods show "Left out: you deleted it" in their row, and Try again in
+  the row's menu installs one later. Mods that failed, were never installed or
+  are still waiting go on as before.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

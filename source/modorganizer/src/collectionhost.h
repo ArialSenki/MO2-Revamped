@@ -121,6 +121,14 @@ public:
     Cancel
   };
 
+  // what the user chose for the mods the collection installed and they deleted since
+  enum class DeletedChoice
+  {
+    Reinstall,
+    LeaveOut,
+    Cancel
+  };
+
   virtual ~ICollectionHost() = default;
 
   // the session takes the notices of the host (the answers of Nexus, the downloads, the
@@ -237,6 +245,7 @@ public:
   // a notice with Ok and Cancel
   virtual bool confirmRestart(const QString& title, const QString& text)  = 0;
   virtual ExistingChoice askExisting(const QStringList& names, int count) = 0;
+  virtual DeletedChoice askDeleted(const QStringList& names, int count)   = 0;
   virtual bool confirmLowSpace(const QStringList& lines)                  = 0;
   virtual bool confirmIssues(const QStringList& issues)                   = 0;
   // a notice that goes away by itself

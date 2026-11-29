@@ -105,6 +105,7 @@ public:
   Answer askYesNoCancel(const QString& title, const QString& text) override;
   bool confirmRestart(const QString& title, const QString& text) override;
   ExistingChoice askExisting(const QStringList& names, int count) override;
+  DeletedChoice askDeleted(const QStringList& names, int count) override;
   bool confirmLowSpace(const QStringList& lines) override;
   bool confirmIssues(const QStringList& issues) override;
   void status(const QString& text) override;

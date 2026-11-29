@@ -18151,6 +18151,14 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
       <translation>Omitido</translation>
     </message>
     <message>
+      <source>Left out: you deleted it</source>
+      <translation>Dejado fuera: lo borraste</translation>
+    </message>
+    <message>
+      <source>You deleted it: Continue asks about it</source>
+      <translation>Lo borraste: Continuar preguntará por él</translation>
+    </message>
+    <message>
       <source>Failed</source>
       <translation>Error</translation>
     </message>
@@ -18699,6 +18707,29 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
     <message>
       <source>Uses your mod "%1"</source>
       <translation>Usa tu mod «%1»</translation>
+    </message>
+    <message>
+      <source>Mods you deleted</source>
+      <translation>Mods que borraste</translation>
+    </message>
+    <message numerus="yes">
+      <source>%n mod(s) that this collection installed were deleted since. Install them again, or leave them out of the collection? Left-out mods can be installed later with Try again in their row.</source>
+      <translation>
+        <numerusform>%n mod que instaló esta colección se ha borrado desde entonces. ¿Instalarlo de nuevo o dejarlo fuera de la colección? Un mod dejado fuera se puede instalar más tarde con Reintentar en su fila.</numerusform>
+        <numerusform>%n mods que instaló esta colección se han borrado desde entonces. ¿Instalarlos de nuevo o dejarlos fuera de la colección? Los mods dejados fuera se pueden instalar más tarde con Reintentar en su fila.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>Install them again</source>
+      <translation>Instalarlos de nuevo</translation>
+    </message>
+    <message>
+      <source>Leave them out</source>
+      <translation>Dejarlos fuera</translation>
+    </message>
+    <message>
+      <source>Left out: you deleted it</source>
+      <translation>Dejado fuera: lo borraste</translation>
     </message>
     <message>
       <source>Collection</source>

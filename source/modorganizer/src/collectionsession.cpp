@@ -1393,11 +1393,15 @@ void CollectionSession::buildEntries()
       e.keptExisting = o.value("kept").toBool();
       e.markedDone   = o.value("markedDone").toBool();
       e.fingerprint  = o.value("fingerprint").toString();
+      e.leftOut      = e.status == Status::Skipped && o.value("leftOut").toBool();
+      e.deletedByUser = (e.status == Status::Pending || e.status == Status::Downloaded) &&
+                        o.value("deleted").toBool();
       for (const auto& n : o.value("notes").toArray()) {
         e.notes.append(n.toString());
       }
       // MO2 Revamped: a mod installed then but deleted since is installed
-      // again; it was counted as done and left out of the order. One the user
+      // again once the user says so at the next start (askAboutDeleted); it
+      // was counted as done and left out of the order. One the user
       // only renamed is followed to its new name, and one the user marked as
       // done (perhaps with no mod at all) stays done. Another mod of the same
       // Nexus file is used as the user's own: shown in the row, and left alone
@@ -1420,9 +1424,10 @@ void CollectionSession::buildEntries()
       }
       if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
           !m_host.modExists(e.modName)) {
-        log::info("collection {}: '{}' was installed before but is gone; it is "
-                  "installed again",
+        log::info("collection {}: '{}' was installed before but is gone; the next "
+                  "start asks whether to install it again",
                   m_link.slug, e.modName);
+        e.deletedByUser = true;
         e.status = !e.archive.isEmpty() && QFile::exists(e.archive) ? Status::Downloaded
                                                                     : Status::Pending;
         e.reason.clear();
@@ -1628,6 +1633,13 @@ QJsonObject CollectionSession::stateObject() const
       j.insert("markedDone", true);
     }
     j.insert("fingerprint", e.fingerprint);
+    // MO2 Revamped: still to be asked about, or left out by the user's answer
+    if (e.deletedByUser && (e.status == Status::Pending || e.status == Status::Downloaded)) {
+      j.insert("deleted", true);
+    }
+    if (e.leftOut && e.status == Status::Skipped) {
+      j.insert("leftOut", true);
+    }
     j.insert("modId", m_manifest.mods[e.mod].modId);
     j.insert("notes", QJsonArray::fromStringList(e.notes));
     entries.append(j);
@@ -2129,6 +2141,9 @@ void CollectionSession::retry(int row)
   }
   Entry& e = m_entries[row];
   e.selected      = true;
+  // the user asks for it: no question about it at the next start
+  e.leftOut       = false;
+  e.deletedByUser = false;
   e.retries       = 0;
   e.retryPending  = false;
   e.awaitingClick = false;
@@ -2300,6 +2315,40 @@ bool CollectionSession::askAboutExisting()
     }
   } else {
     return false;
+  }
+  saveState();
+  return true;
+}
+
+bool CollectionSession::askAboutDeleted()
+{
+  std::vector<int> rows;
+  QStringList names;
+  for (int row = 0; row < static_cast<int>(m_entries.size()); ++row) {
+    const Entry& e = m_entries[row];
+    if (e.deletedByUser && e.selected &&
+        (e.status == Status::Pending || e.status == Status::Downloaded)) {
+      rows.push_back(row);
+      names.append(e.modName);
+    }
+  }
+  if (rows.empty()) {
+    return true;
+  }
+
+  const auto choice = m_host.askDeleted(names, static_cast<int>(rows.size()));
+  if (choice == ICollectionHost::DeletedChoice::Cancel) {
+    return false;
+  }
+  for (int row : rows) {
+    Entry& e        = m_entries[row];
+    e.deletedByUser = false;
+    if (choice == ICollectionHost::DeletedChoice::LeaveOut) {
+      e.leftOut = true;
+      setStatus(row, Status::Skipped, tr("Left out: you deleted it"));
+      log::info("collection {}: '{}' is left out, as the user deleted it", m_link.slug,
+                e.modName);
+    }
   }
   saveState();
   return true;
@@ -2806,7 +2855,7 @@ void CollectionSession::start()
     return;
   }
 
-  if (!prepareProfile() || !askAboutExisting()) {
+  if (!prepareProfile() || !askAboutDeleted() || !askAboutExisting()) {
     return;
   }
 
@@ -3894,6 +3943,7 @@ void CollectionSession::prepareUpdate()
     QString status, modName, reason, fingerprint;
     bool kept       = false;
     bool markedDone = false;
+    bool leftOut    = false;
   };
   std::vector<RevisionFile> before;
   std::vector<Old> olds;
@@ -3902,7 +3952,8 @@ void CollectionSession::prepareUpdate()
     before.push_back({o.value("modId").toInt(), o.value("fileId").toInt()});
     olds.push_back({o.value("status").toString(), o.value("modName").toString(),
                     o.value("reason").toString(), o.value("fingerprint").toString(),
-                    o.value("kept").toBool(), o.value("markedDone").toBool()});
+                    o.value("kept").toBool(), o.value("markedDone").toBool(),
+                    o.value("leftOut").toBool()});
   }
   std::vector<RevisionFile> after;
   for (const auto& e : m_entries) {
@@ -3922,8 +3973,9 @@ void CollectionSession::prepareUpdate()
       e.markedDone   = olds[b].markedDone;
       e.reason       = olds[b].reason;
     } else if (olds[b].status == "skipped") {
-      e.status = Status::Skipped;
-      e.reason = olds[b].reason;
+      e.status  = Status::Skipped;
+      e.reason  = olds[b].reason;
+      e.leftOut = olds[b].leftOut;
     }
   }
   for (const auto& [b, a] : diff.changed) {

@@ -1374,13 +1374,13 @@ void testScan()
 
 // ---- the state file, and a session that goes on from it
 
-// a mod the state file says was installed but that was deleted since: it is
-// installed again, not counted as done; one the user marked done stays done
-void testResumeDeletedMod()
+// a mod the state file says was installed but that was deleted since: not
+// counted as done, and not installed again without asking. The next start asks
+// once (Cancel asks again), leaving out is kept in the state and shown in the
+// row, Try again brings it back; one the user marked done stays done, and one
+// that failed or was never installed isn't asked about
+void writeDeletedState(bool withFailed)
 {
-  Scale scale(100);
-  Rig r("resume-gone");
-  r.host.addMod("Beta Here");
   QJsonArray entries;
   entries.append(QJsonObject{{"mod", 0}, {"fileId", 11}, {"status", "installed"},
                              {"modName", "Alpha Gone"}, {"notes", QJsonArray{"n"}}});
@@ -1388,15 +1388,93 @@ void testResumeDeletedMod()
                              {"modName", "Beta Here"}});
   entries.append(QJsonObject{{"mod", 2}, {"fileId", 33}, {"status", "installed"},
                              {"modName", "Gamma Marked"}, {"markedDone", true}});
+  if (withFailed) {
+    entries.append(QJsonObject{{"mod", 3}, {"fileId", 44}, {"status", "failed"},
+                               {"modName", "Delta Failed"}, {"reason", "boom"}});
+  }
   QJsonObject o{{"slug", "my-col"}, {"revision", 1}, {"started", true},
                 {"target", "current"}, {"entries", entries}};
   write(stateOf("my-col", 1), QJsonDocument(o).toJson());
-  readyFour(r);
-  CHECK(entry(r, "Alpha Gone").status == Status::Pending);
-  CHECK(entry(r, "Beta Here").status == Status::Installed);
-  CHECK(entry(r, "Gamma Marked").status == Status::Installed);
-  r.s.reset();
-  QFile::remove(stateOf("my-col", 1));
+}
+
+void testResumeDeletedMod()
+{
+  using Deleted = ICollectionHost::DeletedChoice;
+  Scale scale(100);
+  {
+    Rig r("resume-gone");
+    r.host.addMod("Beta Here");
+    writeDeletedState(true);
+    readyFour(r);
+    CHECK(entry(r, "Alpha Gone").status == Status::Pending);
+    CHECK(entry(r, "Alpha Gone").deletedByUser && entry(r, "Alpha Gone").notes.isEmpty());
+    CHECK(entry(r, "Beta Here").status == Status::Installed && !entry(r, "Beta Here").deletedByUser);
+    CHECK(entry(r, "Gamma Marked").status == Status::Installed);
+    CHECK(entry(r, "Delta Failed").status == Status::Failed && !entry(r, "Delta Failed").deletedByUser);
+    // closed without starting: still to be asked
+    r.s.reset();
+    readyFour(r);
+    CHECK(entry(r, "Alpha Gone").deletedByUser);
+    // cancelled: nothing changes, nothing is installed
+    r.s->start();
+    CHECK(r.host.deletedAsked.size() == 1 &&
+          r.host.deletedAsked[0] == QStringList{"Alpha Gone"});
+    CHECK(r.s->stage() == Stage::Paused && r.host.installs.empty() && r.host.queued.empty());
+    CHECK(entry(r, "Alpha Gone").status == Status::Pending && entry(r, "Alpha Gone").deletedByUser);
+    // left out: skipped and said so, and not asked again, also when read again
+    r.host.deleted = {Deleted::LeaveOut};
+    r.s->start();
+    CHECK(r.host.deletedAsked.size() == 2);
+    CHECK(entry(r, "Alpha Gone").status == Status::Skipped && entry(r, "Alpha Gone").leftOut);
+    CHECK(entry(r, "Alpha Gone").reason == "Left out: you deleted it");
+    CHECK(!entry(r, "Alpha Gone").deletedByUser);
+    r.s->pause();
+    r.s.reset();
+    const QJsonObject saved = QJsonDocument::fromJson(kit::read(stateOf("my-col", 1))).object();
+    bool leftOutSaved = false;
+    for (const auto& v : saved["entries"].toArray()) {
+      leftOutSaved = leftOutSaved || (v.toObject()["modName"] == "Alpha Gone" &&
+                                      v.toObject()["leftOut"].toBool() &&
+                                      !v.toObject().contains("deleted"));
+    }
+    CHECK(leftOutSaved);
+    readyFour(r);
+    CHECK(entry(r, "Alpha Gone").status == Status::Skipped && entry(r, "Alpha Gone").leftOut);
+    r.s->start();
+    CHECK(r.host.deletedAsked.size() == 2);
+    CHECK(entry(r, "Alpha Gone").status == Status::Skipped);
+    r.s->pause();
+    // Try again in its row: back to install, without a question
+    r.s->retry(rowOf(r, "Alpha Gone"));
+    CHECK(entry(r, "Alpha Gone").status == Status::Pending && !entry(r, "Alpha Gone").leftOut);
+    r.s->start();
+    CHECK(r.host.deletedAsked.size() == 2);
+    r.s->pause();
+    r.s.reset();
+    QFile::remove(stateOf("my-col", 1));
+  }
+  // installed again: not asked a second time
+  {
+    Rig r("resume-gone-again");
+    r.host.addMod("Beta Here");
+    writeDeletedState(false);
+    readyFour(r);
+    r.host.deleted = {Deleted::Reinstall};
+    r.s->start();
+    CHECK(r.host.deletedAsked.size() == 1);
+    CHECK(r.s->stage() == Stage::Running);
+    CHECK(entry(r, "Alpha Gone").status != Status::Skipped && !entry(r, "Alpha Gone").leftOut &&
+          !entry(r, "Alpha Gone").deletedByUser);
+    r.s->pause();
+    r.s.reset();
+    readyFour(r);
+    CHECK(!entry(r, "Alpha Gone").deletedByUser);
+    r.s->start();
+    CHECK(r.host.deletedAsked.size() == 1);
+    r.s->pause();
+    r.s.reset();
+    QFile::remove(stateOf("my-col", 1));
+  }
 }
 
 // a mod's meta.ini as an install writes it: the archive and the Nexus files
