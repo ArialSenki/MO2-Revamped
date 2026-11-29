@@ -259,6 +259,9 @@
   goes in anyway could wait for good for room in the log when Mod Organizer
   wasn't reading it, so the program hung there. It now waits 200 ms at most,
   and is written once a minute at most.
+- **Text editor** (the Text Files and INI Files tabs): saving a file wrote its
+  no-break spaces back as ordinary spaces, and "Save" stayed on for the next
+  file after changes were thrown away.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

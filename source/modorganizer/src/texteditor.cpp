@@ -80,6 +80,9 @@ void TextEditor::clear()
   setPlainText("");
   dirty(false);
   document()->setModified(false);
+  // MO2 Revamped: said here, as onModified() is silent while loading: after
+  // changes were thrown away, Save stayed on for the next file
+  emit modified(false);
 
   emit loaded("");
 }
@@ -143,7 +146,12 @@ bool TextEditor::save()
   }
   QStringEncoder encoder(codec.value(), flags);
 
-  QString data           = toPlainText().replace("\n", "\r\n");
+  // MO2 Revamped: not toPlainText(), which writes every no-break space of the
+  // file back as an ordinary one
+  QString data = document()->toRawText();
+  data.replace(QChar::ParagraphSeparator, u'\n');
+  data.replace(QChar::LineSeparator, u'\n');
+  data.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
   const QByteArray bytes = encoder.encode(data);
 
   // MO2 Revamped: written beside it and swapped in at the end; a failed write
