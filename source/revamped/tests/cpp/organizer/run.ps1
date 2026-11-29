@@ -127,6 +127,10 @@
 # picker are stand-ins) over real instances, settings and desktop shortcuts in the temp folder (private desktop);
 # modfiletree_test has modinfodialogfiletree.cpp as part of its own source over real files and the real file system
 # model; the Recycle Bin is a folder the files are moved into (modfiletree_fakes.h; private desktop);
+# modlistview_test has modlistview.cpp as part of its own source (Explorer is a stand-in) over the real mod list,
+# its proxies, delegates and settings, with stand-ins for the core, the profile and the list's commands and menus
+# (modlistview_fakes.h, fixtures/modlistview), drawn in software on Qt's offscreen platform (its own cursor and
+# clipboard; private desktop); MO2R_MLV_ONLY=markers,mouse runs some of its scenarios;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

@@ -803,6 +803,25 @@ if ($suites -contains 'organizer') {
        'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
      Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'shell32.lib', 'ole32.lib', 'user32.lib');
      Args = @('--out', (Join-Path $runs 'conflictstab_test.log')); Desk = $true }
+  # the mod list view: modlistview.cpp is part of the test's own source (Explorer is a stand-in),
+  # over the real mod list, its proxies, delegates and settings, with stand-ins for the core, the
+  # profile and the list's commands and menus (modlistview_fakes.h; fixtures\modlistview),
+  # offscreen (its own cursor and clipboard)
+  $org += @{ Name = 'modlistview_test'; Logic = $true;
+     Flags = @("/FI$dir\modlistview_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\modlistview");
+     Moc = @("$dir\modlistview_fakes.h", 'modlistview.h', 'modlist.h', 'modlistsortproxy.h', 'qtgroupingproxy.h', 'modlistbypriorityproxy.h',
+       'modinfo.h', 'categories.h', 'settings.h', 'usertheme.h', 'icondelegate.h', 'modflagicondelegate.h', 'modconflicticondelegate.h',
+       'modcontenticondelegate.h', 'copyeventfilter.h', 'drophint.h', 'lcdnumber.h', 'fluentswitch.h');
+     Src = @('modlist.cpp', 'modrules.cpp', 'modlistsortproxy.cpp', 'qtgroupingproxy.cpp', 'modlistbypriorityproxy.cpp', 'modlistdropinfo.cpp',
+       'categories.cpp', 'modelutils.cpp', 'viewmarkingscrollbar.cpp', 'copyeventfilter.cpp', 'icondelegate.cpp', 'modflagicondelegate.cpp',
+       'modconflicticondelegate.cpp', 'modcontenticondelegate.cpp', 'modlistversiondelegate.cpp', 'fluentstatusdelegate.cpp',
+       'lcdnumber.cpp', 'drophint.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'settings.cpp',
+       'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'executableslist.cpp', 'executableslist_settings.cpp',
+       'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+       'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp',
+       'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+     Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'modlistview_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
