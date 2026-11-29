@@ -100,6 +100,8 @@
 # dialogs run, HKEY_CURRENT_USER is a private hive in the temp folder;
 # windowfit_test runs dialogplacement.cpp and screenfitter.cpp on the offscreen platform with two screens it
 # describes in a file; usertheme_test runs usertheme.cpp on themes in the temp folder, with a temp folder of its own;
+# syncoverwrite_test has syncoverwritedialog.cpp as part of its own source (the Recycle Bin is a stand-in) on a
+# real directory structure with a real archive (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

@@ -636,6 +636,16 @@ if ($suites -contains 'organizer') {
   # your own themes: reading, recoloring and writing them
   $org += @{ Name = 'usertheme_test'; Logic = $true; Moc = @('usertheme.h'); Src = @('usertheme.cpp'); Libs = $logicLibs;
      Args = @('--out', (Join-Path $runs 'usertheme_test.log')); Desk = $true }
+  # the window that moves Overwrite's files back into the mods: syncoverwritedialog.cpp is part of
+  # the test's own source (the Recycle Bin is a stand-in), on a real directory structure
+  $org += @{ Name = 'syncoverwrite_test'; Logic = $true; Moc = @('syncoverwritedialog.h'); Uic = @('syncoverwritedialog');
+     Flags = @("/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration",
+       "/I$Qt\include\QtOpenGL");
+     Src = @('envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+       'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp',
+       'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+     Libs = $logicLibs + $bsatkLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'syncoverwrite_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
