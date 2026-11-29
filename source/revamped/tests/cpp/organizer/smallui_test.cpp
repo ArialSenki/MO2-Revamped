@@ -45,6 +45,8 @@
 
 #include <Windows.h>
 
+#include <stdexcept>
+
 namespace
 {
 std::string g_usvfs;
@@ -790,7 +792,11 @@ void removingShownFolders(const QString& dir)
   FsModelRelease::withoutModel(
       &view, model,
       [&] {
-        CHECK(model == nullptr);
+        // the window's code may run meanwhile (the shell pumps events): it finds an
+        // empty model that isn't shown, where it found null, and can't close the window
+        CHECK(model != nullptr && view.model() != model);
+        CHECK(model->testOption(QFileSystemModel::DontWatchForChanges));
+        CHECK(!view.close() && view.isVisible());
         moved = QDir().rename(root + "/textures", bin + "/textures");
       },
       make);
@@ -807,6 +813,25 @@ void removingShownFolders(const QString& dir)
   CHECK(view.header()->sectionSize(0) == 321);
   CHECK(view.header()->sortIndicatorSection() == 1);
   CHECK(view.header()->sortIndicatorOrder() == Qt::DescendingOrder);
+
+  // a change that throws still gets the new model, and the window closes again
+  bool thrown = false;
+  try {
+    FsModelRelease::withoutModel(
+        &view, model,
+        [] {
+          throw std::runtime_error("the removal failed");
+        },
+        make);
+  } catch (const std::runtime_error&) {
+    thrown = true;
+  }
+  CHECK(thrown);
+  CHECK(model != nullptr && view.model() == model);
+  CHECK(view.rootIndex() == model->index(root));
+  CHECK(QTest::qWaitFor([&] { return listed("meshes/armor") == 1; }, 10000));
+  CHECK(view.isExpanded(model->index(root + "/meshes/armor")));
+  CHECK(view.close() && !view.isVisible());
   delete model;
 }
 }  // namespace

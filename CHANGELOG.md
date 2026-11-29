@@ -9,6 +9,8 @@
 - A program that created a file "inside" another file (data\mod.txt\x) no
   longer got folders named like the file in Overwrite; it gets the same error
   as Windows gives.
+- Deleting from Overwrite: closing the window while the delete runs can no
+  longer crash MO2.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

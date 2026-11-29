@@ -28,9 +28,31 @@ inline bool haveSubfolders(const QStringList& paths)
   return false;
 }
 
+// keeps a window open: a close (its title bar, Alt+F4) is turned down
+class KeepOpen : public QObject
+{
+public:
+  explicit KeepOpen(QWidget* window) { window->installEventFilter(this); }
+
+protected:
+  bool eventFilter(QObject*, QEvent* event) override
+  {
+    if (event->type() == QEvent::Close) {
+      event->ignore();
+      return true;
+    }
+    return false;
+  }
+};
+
 // runs change with the view's model deleted, and so nothing watched, then gives
 // the view a new one from makeModel() (its root path set) with the same root,
-// columns, sorting and open folders. model is null while change runs.
+// columns, sorting and open folders, also when change throws.
+//
+// change can pump events (the shell's progress and confirmation windows do), so
+// the window's own code can run meanwhile: model then points to an empty stand-in
+// that watches nothing and isn't shown (it was null, and anything that reached it
+// crashed), the view has no model, and the window can't be closed.
 inline void withoutModel(QTreeView* view, QFileSystemModel*& model,
                          const std::function<void()>& change,
                          const std::function<QFileSystemModel*()>& makeModel)
@@ -60,25 +82,39 @@ inline void withoutModel(QTreeView* view, QFileSystemModel*& model,
   view->setModel(nullptr);
   delete selection;
   delete model;
-  model = nullptr;
 
-  change();
+  QFileSystemModel standIn;
+  standIn.setOption(QFileSystemModel::DontWatchForChanges);
+  model = &standIn;
 
-  model     = makeModel();
-  selection = view->selectionModel();
-  view->setModel(model);
-  delete selection;
-  view->setRootIndex(model->index(root));
-  header->restoreState(columns);
-  if (view->isSortingEnabled()) {
-    view->sortByColumn(sortColumn, sortOrder);
-  }
-  for (const QString& path : open) {
-    const QModelIndex index = model->index(path);
-    if (index.isValid()) {
-      view->expand(index);
+  const auto restore = [&] {
+    model     = makeModel();
+    selection = view->selectionModel();
+    view->setModel(model);
+    delete selection;
+    view->setRootIndex(model->index(root));
+    header->restoreState(columns);
+    if (view->isSortingEnabled()) {
+      view->sortByColumn(sortColumn, sortOrder);
+    }
+    for (const QString& path : open) {
+      const QModelIndex index = model->index(path);
+      if (index.isValid()) {
+        view->expand(index);
+      }
+    }
+  };
+
+  {
+    const KeepOpen keepOpen(view->window());
+    try {
+      change();
+    } catch (...) {
+      restore();
+      throw;
     }
   }
+  restore();
 }
 
 }  // namespace FsModelRelease

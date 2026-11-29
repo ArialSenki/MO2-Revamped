@@ -39,6 +39,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QLocale>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QIcon>
@@ -235,8 +236,13 @@ void OverwriteInfoDialog::whileUnwatched(const QStringList& paths,
     return;
   }
   m_FileSelection.clear();
-  // nothing to click while there is no model
+  // nothing to click while there is no model (the window can't close either, see
+  // withoutModel()); usable again also when the removal throws
   setEnabled(false);
+  const auto enable = qScopeGuard([this] {
+    setEnabled(true);
+    ui->filesView->setFocus();
+  });
   FsModelRelease::withoutModel(ui->filesView, m_FileSystemModel, removal, [this] {
     QFileSystemModel* model = createModel();
     if (m_search != nullptr) {
@@ -246,8 +252,6 @@ void OverwriteInfoDialog::whileUnwatched(const QStringList& paths,
     model->setRootPath(m_ModInfo->absolutePath());
     return model;
   });
-  setEnabled(true);
-  ui->filesView->setFocus();
 }
 
 void OverwriteInfoDialog::buildFluentLayout()
@@ -335,7 +339,7 @@ void OverwriteInfoDialog::buildFluentLayout()
   connect(collapse, &QToolButton::clicked, ui->filesView, &QTreeView::collapseAll);
   connect(search, &QLineEdit::textChanged, this, [this](const QString& text) {
     if (m_FileSystemModel == nullptr) {
-      return;  // a removal is running; the next model reads the field
+      return;  // not even during a removal (a stand-in then); the next model reads the field
     }
     const QStringList filters = searchFilters(text);
     m_FileSystemModel->setNameFilters(filters);
