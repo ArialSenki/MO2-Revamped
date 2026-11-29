@@ -351,14 +351,31 @@ QList<ManualFolder> scanFolders(const QString& base)
     folder.path    = QDir(base).filePath(name);
     folder.forGame = forGameFolder(name);
     const QDir dir(folder.path);
-    QDirIterator it(folder.path, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-      const QString relative = dir.relativeFilePath(it.next());
+    // folder by folder: QDirIterator goes down into junctions, whose files
+    // would come out as the list's
+    QStringList pending{folder.path};
+    QFileInfoList entries;
+    while (!pending.isEmpty()) {
+      const QFileInfoList level =
+          QDir(pending.takeLast())
+              .entryInfoList(QDir::Dirs | QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot);
+      for (const QFileInfo& entry : level) {
+        // a link in the list's folder isn't one of its files, nor a folder of them
+        if (entry.isSymLink() || entry.isJunction()) {
+          continue;
+        }
+        if (entry.isDir()) {
+          pending.append(entry.absoluteFilePath());
+        } else {
+          entries.append(entry);
+        }
+      }
+    }
+    for (const QFileInfo& entry : entries) {
+      const QString relative = dir.relativeFilePath(entry.absoluteFilePath());
       const QString lower    = relative.toLower();
-      // a link in the list's folder isn't one of its files; a path out of it
-      // can't go into the game's folder
-      if (it.fileInfo().isSymLink() || it.fileInfo().isJunction() ||
-          relative.split(u'/').contains(QStringLiteral("..")) || QDir::isAbsolutePath(relative)) {
+      // a path out of it can't go into the game's folder
+      if (relative.split(u'/').contains(QStringLiteral("..")) || QDir::isAbsolutePath(relative)) {
         continue;
       }
       const bool top         = !relative.contains(u'/');

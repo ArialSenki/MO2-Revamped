@@ -23,6 +23,7 @@
 #include <QDirIterator>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QProcess>
 #include <QPushButton>
 #include <QSettings>
 #include <QTimer>
@@ -1068,6 +1069,35 @@ void testAutoCopy()
   }
 }
 
+// a junction (a folder that is a link) in the list's game files, to a folder outside the
+// install: what is behind it is never listed or copied into the game's folder
+void testJunctionInGameFiles()
+{
+  Env e("wjinst-j0");
+  skyrimList(e);
+  extenderInPlace(e);
+  const QString outside = e.root + "/outside";
+  write(outside + "/secret.dll", "not the list's");
+  const QString link = e.base + "/" + GameFiles + "/Data/j";
+  QProcess::execute("cmd.exe", {"/c", "mklink", "/J", QDir::toNativeSeparators(link),
+                                QDir::toNativeSeparators(outside)});
+  CHECK(QFileInfo(link).isJunction());
+
+  const auto state = Wabbajack::gameFilesState(e.host);
+  CHECK(state.listed == 5);
+  CHECK(!state.missing.join(u'|').contains("secret"));
+  const auto result = Wabbajack::copyGameFilesIfSafe(e.host);
+  CHECK(result.error.isEmpty());
+  CHECK(result.copied.size() == 5);
+  CHECK(!result.copied.join(u'|').contains("secret"));
+  CHECK(!QFileInfo::exists(e.gameDir + "/Data/j/secret.dll"));
+  CHECK(QFileInfo::exists(e.gameDir + "/Data/Scripts/a.pex"));
+
+  // the link only goes, never what it points to
+  QDir().rmdir(link);
+  CHECK(QFileInfo::exists(outside + "/secret.dll"));
+}
+
 // a program of the game's folder running: found, and nothing is copied while it runs
 void testGameRunning()
 {
@@ -1360,6 +1390,7 @@ int main(int argc, char** argv)
   std::printf("copy failures\n");
   testGameFilesState();
   testAutoCopy();
+  testJunctionInGameFiles();
   testGameRunning();
   std::printf("game files\n");
   testLaunchQuestion();

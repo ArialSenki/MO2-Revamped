@@ -198,6 +198,9 @@
   (`-password value`, `--token "two words"`, `--api-key value`) is now removed
   from the report's copy of `ModOrganizer.ini`, like `password=value` already
   was.
+- **Wabbajack lists, manual steps:** a junction (a folder that is a link) inside
+  a folder of files for the game is no longer followed, so files from outside
+  the install can't be listed or copied into the game's folder through it.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
