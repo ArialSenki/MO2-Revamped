@@ -1776,9 +1776,14 @@ void ModListViewActions::remapCategory(const QModelIndexList& indices) const
       }
     }
     unsigned int categoryIndex = CategoryFactory::instance().resolveNexusID(categoryID);
-    if (categoryIndex != 0)
-      modInfo->setPrimaryCategory(
-          CategoryFactory::instance().getCategoryID(categoryIndex));
+    // MO2 Revamped: also one of the mod's categories, as meta.ini reads back, and
+    // the list is told: until a restart the category filters missed the mod
+    if (categoryIndex != 0) {
+      const int id = CategoryFactory::instance().getCategoryID(categoryIndex);
+      modInfo->setCategory(id, true);
+      modInfo->setPrimaryCategory(id);
+      m_core.modList()->notifyChange(idx.data(ModList::IndexRole).toInt());
+    }
   }
 }
 

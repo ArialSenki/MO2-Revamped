@@ -21,6 +21,8 @@
   was only renamed is found under its new name and not installed twice.
 - **Sync to mods:** moving a file from Overwrite into a mod that only had it
   inside its archive (BSA) no longer fails with "failed to move".
+- **Remap category (from Nexus):** the category it sets now shows in the list
+  and in the category filters at once, not only after MO2 was restarted.
 - **Downloads:** a server that doesn't say a file's size no longer shows a
   negative or over-100 % progress, and resuming such a download can no longer
   close MO2.
