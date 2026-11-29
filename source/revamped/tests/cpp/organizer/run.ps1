@@ -2,7 +2,8 @@
 # Each test compiles only the organizer sources it tests, against Qt Core and
 # the uibase build; nothing of the organizer is linked whole.
 #   powershell -ExecutionPolicy Bypass -File run.ps1 [-Out <folder>] [-Asan] [-Qt <msvc2022_64 folder>] [-UibaseBuild <folder with uibase.lib>] [-AllowStale]
-# Exit code: 0 when every test passed.
+# Exit code: 0 when every test passed. -Only <name>[,<name>] runs some of the tests this script
+# builds; for any other (see below) it stops and says to use coverage.ps1.
 #
 # The logic tests that compile many organizer sources and open Qt widgets (shared_test,
 # categories_test, moshortcut_test, filerenamer_test, executableslist_test,
@@ -120,6 +121,42 @@ $here = $PSScriptRoot
 $source = (Resolve-Path (Join-Path $here '..\..\..\..')).Path
 $src = Join-Path $source 'modorganizer\src'
 $uibaseSrc = Join-Path $source 'upstream\modorganizer_super\uibase\src'
+$fixtures = Join-Path $Out 'fixtures'
+
+# the tests this script builds, and what each is started with
+$runs = @(
+  @{ Name = 'collection_names_test'; Args = @((Join-Path $Out 'work-names')) },
+  @{ Name = 'download_url_test'; Args = @() },
+  @{ Name = 'nexus_oauth_test'; Args = @() },
+  @{ Name = 'wabbajack_merge_test'; Args = @((Join-Path $Out 'work-wabbajack-merge')) },
+  @{ Name = 'rootlaunch_test'; Args = @($fixtures, (Join-Path $Out 'work-rootlaunch')) },
+  @{ Name = 'merge_staging_test'; Args = @((Join-Path $Out 'work-merge')) },
+  @{ Name = 'download_drop_test'; Args = @() },
+  @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) },
+  @{ Name = 'collection_files_test'; Args = @() },
+  @{ Name = 'collection_manifest_test'; Args = @() },
+  @{ Name = 'rootcopy_test'; Args = @((Join-Path $Out 'work-rootcopy')) },
+  @{ Name = 'importpatch_test'; Args = @($fixtures, (Join-Path $Out 'work-importpatch')) },
+  @{ Name = 'csv_server_test'; Args = @() },
+  @{ Name = 'bbcode_test'; Args = @() },
+  @{ Name = 'downloadrules_test'; Args = @() },
+  @{ Name = 'installslots_test'; Args = @((Join-Path $Out 'work-installslots')) },
+  @{ Name = 'modrules_test'; Args = @() },
+  @{ Name = 'pluginorder_test'; Args = @() },
+  @{ Name = 'downloadgroups_test'; Args = @((Join-Path $Out 'work-downloadgroups')) }
+)
+# -Only must not pass by skipping: a test this script doesn't build is an error
+$notHere = @($Only | Where-Object { $_ -and ($runs.Name -notcontains $_) })
+if ($notHere) {
+  $inCoverage = @($notHere | Where-Object { Test-Path (Join-Path $here "$_.cpp") })
+  $unknown = @($notHere | Where-Object { $inCoverage -notcontains $_ })
+  if ($inCoverage) {
+    Write-Host "run.ps1 doesn't build $($inCoverage -join ', '). Use:"
+    Write-Host "  ..\coverage.ps1 -Only organizer -OnlyTests $($inCoverage -join ',') -Out <folder>"
+  }
+  if ($unknown) { Write-Host "there is no organizer test named $($unknown -join ', ')" }
+  exit 1
+}
 . (Join-Path $here '..\builtlib.ps1')
 if ($UibaseBuild) {
   # <build>\uibase\src\<config>
@@ -137,7 +174,6 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
 }
 
 New-Item -ItemType Directory -Force $Out | Out-Null
-$fixtures = Join-Path $Out 'fixtures'
 New-Item -ItemType Directory -Force $fixtures | Out-Null
 
 $common = @('/nologo', '/std:c++20', '/EHsc', '/permissive-', '/utf-8', '/MD', '/Zi', '/W3', '/Zc:__cplusplus',
@@ -214,27 +250,6 @@ if (-not $Only -or $Only -contains 'downloadgroups_test') {
 # Qt and uibase from their own folders
 $env:PATH = "$Qt\bin;$UibaseBuild;$env:PATH"
 $failed = 0
-$runs = @(
-  @{ Name = 'collection_names_test'; Args = @((Join-Path $Out 'work-names')) },
-  @{ Name = 'download_url_test'; Args = @() },
-  @{ Name = 'nexus_oauth_test'; Args = @() },
-  @{ Name = 'wabbajack_merge_test'; Args = @((Join-Path $Out 'work-wabbajack-merge')) },
-  @{ Name = 'rootlaunch_test'; Args = @($fixtures, (Join-Path $Out 'work-rootlaunch')) },
-  @{ Name = 'merge_staging_test'; Args = @((Join-Path $Out 'work-merge')) },
-  @{ Name = 'download_drop_test'; Args = @() },
-  @{ Name = 'testerevents_test'; Args = @((Join-Path $Out 'work-tester')) },
-  @{ Name = 'collection_files_test'; Args = @() },
-  @{ Name = 'collection_manifest_test'; Args = @() },
-  @{ Name = 'rootcopy_test'; Args = @((Join-Path $Out 'work-rootcopy')) },
-  @{ Name = 'importpatch_test'; Args = @($fixtures, (Join-Path $Out 'work-importpatch')) },
-  @{ Name = 'csv_server_test'; Args = @() },
-  @{ Name = 'bbcode_test'; Args = @() },
-  @{ Name = 'downloadrules_test'; Args = @() },
-  @{ Name = 'installslots_test'; Args = @((Join-Path $Out 'work-installslots')) },
-  @{ Name = 'modrules_test'; Args = @() },
-  @{ Name = 'pluginorder_test'; Args = @() },
-  @{ Name = 'downloadgroups_test'; Args = @((Join-Path $Out 'work-downloadgroups')) }
-)
 foreach ($t in $runs) {
   if ($Only -and ($Only -notcontains $t.Name)) { continue }
   & (Join-Path $Out "$($t.Name).exe") @($t.Args) | Out-Host
