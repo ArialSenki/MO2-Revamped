@@ -172,6 +172,9 @@
   mod list.
 - **Translations, Settings > Plugins:** "Basic diagnosis plugin" is shown in the
   interface's language.
+- **Translations, Bethesda games:** the content filters and the content column's
+  tooltip ("Optional Plugins", "Interface", "Meshes"...) were in English; they
+  are now shown in the interface's language where MO2 has the translation.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

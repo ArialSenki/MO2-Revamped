@@ -7743,7 +7743,7 @@ Archivos perdidos:
     </message>
     <message>
         <source>Script Extender Files</source>
-        <translation>Script Extender Archivos</translation>
+        <translation>Archivos de Script Extender</translation>
     </message>
     <message>
         <source>Meshes</source>
@@ -7759,7 +7759,7 @@ Archivos perdidos:
     </message>
     <message>
         <source>Optional Plugins</source>
-        <translation> Plugins Opcionales</translation>
+        <translation>Plugins opcionales</translation>
     </message>
     <message>
         <source>ModGroup Files</source>
@@ -7788,6 +7788,10 @@ Archivos perdidos:
     <message>
         <source>Script Extender Plugin</source>
         <translation>Script Extender Plugin</translation>
+    </message>
+    <message>
+        <source>Materials</source>
+        <translation>Materiales</translation>
     </message>
 </context>
 <context>

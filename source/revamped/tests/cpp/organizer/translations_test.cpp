@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QXmlStreamReader>
 
 #include <cstdio>
@@ -162,6 +163,26 @@ void diagnosisName(const QString& source)
   check(name == QStringList{"Diagnóstico básico"},
         "the basic diagnosis plugin's Spanish name: " + name.join(' '));
 }
+
+// the content filters ("Contains Meshes"): the Bethesda plugins translate every
+// name, in the context MO2's files have them under
+void contentNames(const QString& source)
+{
+  const QString code =
+      contents(source + "/revamped/games/bethesda/content/datachecker.cpp");
+  check(code.contains(u"translate(\"GamebryoModDataContent\""),
+        "the content names aren't translated");
+  auto names = QRegularExpression(R"re(QT_TR_NOOP\("([^"]+)"\))re").globalMatch(code);
+  int count  = 0;
+  while (names.hasNext()) {
+    const QString name = names.next().captured(1);
+    const QString es   = spanish(source, "GamebryoModDataContent", name);
+    check(!es.isEmpty() && es == es.trimmed(),
+          QString("content \"%1\" in Spanish: \"%2\"").arg(name, es));
+    ++count;
+  }
+  check(count == 16, QString("%1 content names read, not 16").arg(count));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -181,6 +202,7 @@ int main(int argc, char** argv)
   offlineWords(source);
   flagsColumns(source);
   diagnosisName(source);
+  contentNames(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

@@ -10,6 +10,7 @@
 #include <igamefeatures.h>
 #include <scriptextender.h>
 
+#include <QCoreApplication>
 #include <QtGlobal>
 
 namespace mo2r::bethesda
@@ -119,12 +120,18 @@ std::vector<BethesdaDataContent::Content> BethesdaDataContent::getAllContents() 
       {id(bethesda::Content::FaceGen), QT_TR_NOOP("FaceGen Data"), ":/MO/gui/content/facegen"},
       {id(bethesda::Content::ModGroup), QT_TR_NOOP("ModGroup Files"),
        ":/MO/gui/content/modgroup"},
-      // Fallout 4's, last; its old plugin never had the name translated
-      {id(bethesda::Content::Material), "Materials", ":/MO/gui/content/material"}};
+      // Fallout 4's, last
+      {id(bethesda::Content::Material), QT_TR_NOOP("Materials"),
+       ":/MO/gui/content/material"}};
   std::vector<Content> out;
   for (const Content& c : all) {
     if (enabled(c.id())) {
-      out.push_back(c);
+      // shown in the filters and the content column's tooltip; the context is the
+      // one MO2's translation files have these names under
+      out.emplace_back(c.id(),
+                       QCoreApplication::translate("GamebryoModDataContent",
+                                                   c.name().toUtf8().constData()),
+                       c.icon(), c.isOnlyForFilter());
     }
   }
   return out;
