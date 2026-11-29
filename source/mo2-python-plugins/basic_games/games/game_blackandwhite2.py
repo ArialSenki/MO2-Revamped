@@ -291,12 +291,14 @@ class BlackAndWhite2Game(BasicGame):
         """
         workaroundPath = self._gamePath + "/" + self.GameBinary[:-4] + ".bat"
 
-        try:
-            workaround = open(workaroundPath, "rt")
-        except FileNotFoundError:
-            with open(workaroundPath, "wt") as workaround:
-                workaround.write('start "" "' + self.GameBinary + '"')
-        workaround.close()
+        # MO2 Revamped: a game folder MO2 can't write in (Program Files without
+        # admin rights) raised here, and the game got no executables at all
+        if not os.path.isfile(workaroundPath):
+            try:
+                with open(workaroundPath, "wt") as workaround:
+                    workaround.write('start "" "' + self.GameBinary + '"')
+            except OSError:
+                return execs
 
         execs.append(
             mobase.ExecutableInfo(

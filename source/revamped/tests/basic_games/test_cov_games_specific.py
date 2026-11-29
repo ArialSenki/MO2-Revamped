@@ -568,6 +568,22 @@ class BlackAndWhite(unittest.TestCase):
             saves = rig.game.listSaves(QDir(str(profiles)))
             self.assertEqual([s.getName() for s in saves], ["Hero ü"])
 
+    def test_executables_in_a_read_only_game_folder(self) -> None:
+        module = load_named("game_blackandwhite2")
+        with Rig(module.BlackAndWhite2Game) as rig:
+            real_open = open
+
+            def refusing(path, mode="r", *args, **kwargs):
+                if "w" in mode:
+                    raise PermissionError(13, "Access is denied", str(path))
+                return real_open(path, mode, *args, **kwargs)
+
+            with mock.patch("builtins.open", refusing):
+                execs = rig.game.executables()
+            # no bat: no entry pointing at a missing file, and no exception
+            self.assertFalse(any(e.title().endswith("Modded Exec") for e in execs))
+            self.assertFalse((rig.gamedir / "white.bat").exists())
+
     def test_executables_make_a_bat(self) -> None:
         module = load_named("game_blackandwhite2")
         for cls in (module.BlackAndWhite2Game, module.BOTGGame):

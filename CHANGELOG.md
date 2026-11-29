@@ -5,6 +5,8 @@
 ### Fixes
 
 - **Black & White 2:** one damaged save no longer empties the whole save list.
+- **Black & White 2:** a game folder MO2 can't write in (Program Files) no
+  longer leaves the game without any executables.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
