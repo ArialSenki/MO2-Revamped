@@ -866,10 +866,12 @@ class SyncOverwriteDialog
 {
 public:
   QString path;
-  SyncOverwriteDialog(const QString& p, MOShared::DirectoryEntry* structure, QWidget*)
+  SyncOverwriteDialog(const QString& p, MOShared::DirectoryEntry* structure,
+                      const QString& modsDirectory, QWidget*)
       : path(p)
   {
     oc_fakes::note(QString("sync overwrite %1 %2").arg(p).arg(structure != nullptr));
+    oc_fakes::note("sync choices from " + modsDirectory);
   }
   int exec()
   {

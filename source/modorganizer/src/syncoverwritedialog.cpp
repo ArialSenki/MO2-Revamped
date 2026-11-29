@@ -38,9 +38,10 @@ using namespace MOShared;
 
 SyncOverwriteDialog::SyncOverwriteDialog(const QString& path,
                                          DirectoryEntry* directoryStructure,
-                                         QWidget* parent)
+                                         const QString& modDirectory, QWidget* parent)
     : TutorableDialog("SyncOverwrite", parent), ui(new Ui::SyncOverwriteDialog),
-      m_SourcePath(path), m_DirectoryStructure(directoryStructure)
+      m_SourcePath(path), m_DirectoryStructure(directoryStructure),
+      m_ModDirectory(modDirectory)
 {
   ui->setupUi(this);
   refresh(path);
@@ -60,11 +61,15 @@ SyncOverwriteDialog::~SyncOverwriteDialog()
   delete ui;
 }
 
-static void addToComboBox(QComboBox* box, const QString& name, const QVariant& userData)
+static void addToComboBox(QComboBox* box, const QString& modDirectory,
+                          const QString& name, const QVariant& userData)
 {
-  // neither Overwrite itself nor the game's own files (data) are mods to move to
+  // neither Overwrite itself nor the game's own files (data) are mods to move to.
+  // MO2 Revamped: nor is anything else without a folder among the mods (DLC and
+  // other content MO2 doesn't manage): moving a file there failed
   if (QString::compare(name, "overwrite", Qt::CaseInsensitive) != 0 &&
-      QString::compare(name, "data", Qt::CaseInsensitive) != 0) {
+      QString::compare(name, "data", Qt::CaseInsensitive) != 0 &&
+      QFileInfo(modDirectory + "/" + name).isDir()) {
     box->addItem(name, userData);
   }
 }
@@ -103,13 +108,13 @@ void SyncOverwriteDialog::readTree(const QString& path,
       if (entry.get() != nullptr) {
         bool ignore;
         int origin = entry->getOrigin(ignore);
-        addToComboBox(combo,
+        addToComboBox(combo, m_ModDirectory,
                       ToQString(m_DirectoryStructure->getOriginByID(origin).getName()),
                       origin);
         const auto& alternatives = entry->getAlternatives();
         for (const auto& alt : alternatives) {
           addToComboBox(
-              combo,
+              combo, m_ModDirectory,
               ToQString(m_DirectoryStructure->getOriginByID(alt.originID()).getName()),
               alt.originID());
         }

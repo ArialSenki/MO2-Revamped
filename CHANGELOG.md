@@ -20,7 +20,9 @@
   installed mods installs that mod again; it was counted as done. A mod that
   was only renamed is found under its new name and not installed twice.
 - **Sync to mods:** moving a file from Overwrite into a mod that only had it
-  inside its archive (BSA) no longer fails with "failed to move".
+  inside its archive (BSA) no longer fails with "failed to move". DLC and other
+  content MO2 doesn't manage is no longer offered (or preselected) as a
+  destination.
 - **Remap category (from Nexus):** the category it sets now shows in the list
   and in the category filters at once, not only after MO2 was restarted.
 - **Primary category:** choosing it from the mod list's right-click menu now

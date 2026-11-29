@@ -3065,10 +3065,11 @@ void OrganizerCore::syncOverwrite()
   waitForDirectoryRefresh();
 
   ModInfo::Ptr modInfo = ModInfo::getOverwrite();
-  SyncOverwriteDialog syncDialog(modInfo->absolutePath(), m_DirectoryStructure,
+  const QString mods   = QDir::fromNativeSeparators(m_Settings.paths().mods());
+  SyncOverwriteDialog syncDialog(modInfo->absolutePath(), m_DirectoryStructure, mods,
                                  qApp->activeWindow());
   if (syncDialog.exec() == QDialog::Accepted) {
-    syncDialog.apply(QDir::fromNativeSeparators(m_Settings.paths().mods()));
+    syncDialog.apply(mods);
     modInfo->diskContentModified();
     if (m_DirectoryUpdate) {
       m_RefreshPending = true;

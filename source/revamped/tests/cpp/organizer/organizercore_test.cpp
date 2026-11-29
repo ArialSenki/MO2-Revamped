@@ -2749,6 +2749,7 @@ void overwriteSync()
   clearFakes();
   core.syncOverwrite();
   CHECK(oc_fakes::called("sync apply " + QDir::fromNativeSeparators(w.mods)));
+  CHECK(oc_fakes::called("sync choices from " + QDir::fromNativeSeparators(w.mods)));
   w.settle();
   CHECK(w.winner(L"made.txt") == "Overwrite");
   oc_fakes::acceptSync = false;

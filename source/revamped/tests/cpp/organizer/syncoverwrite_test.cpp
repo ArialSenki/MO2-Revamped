@@ -102,7 +102,10 @@ struct Rig
     root->getFileRegister()->sortOrigins();
   }
 
-  void open() { dialog = std::make_unique<SyncOverwriteDialog>(over(), root.get()); }
+  void open()
+  {
+    dialog = std::make_unique<SyncOverwriteDialog>(over(), root.get(), modsDir());
+  }
 
   QTreeWidget* tree() { return dialog->findChild<QTreeWidget*>("syncTree"); }
 
@@ -341,28 +344,61 @@ void testArchiveOnly()
   CHECK(!QFileInfo::exists(over("textures/x.dds")));
 }
 
-// an origin with no folder in the mods folder (content the game manages): the move fails and
-// nothing is made in the mods folder
+// origins with no folder in the mods folder (content the game manages, a second data folder
+// of the game) can't receive files, so they aren't offered
 void testNoModFolder()
 {
   fresh();
   kit::write(g_root + "/elsewhere/textures/dlc.dds", "dlc");
+  kit::write(g_root + "/elsewhere/textures/both.dds", "dlc");
+  kit::write(g_root + "/second/textures/second.dds", "second");
+  kit::write(mod("A") + "/textures/both.dds", "A");
   kit::write(over("textures/dlc.dds"), "new dlc");
+  kit::write(over("textures/both.dds"), "new both");
+  kit::write(over("textures/second.dds"), "new second");
 
   Rig r;
   DirectoryStats stats;
-  r.load({});
-  r.root->addFromOrigin(L"DLC Pack", W(g_root + "/elsewhere"), 1, stats);
+  r.load({"A"});
+  r.root->addFromOrigin(L"game_data", W(g_root + "/second"), 0, stats);
+  // above the mod, so that it would be the one chosen
+  r.root->addFromOrigin(L"DLC: Pack", W(g_root + "/elsewhere"), 5, stats);
   r.root->getFileRegister()->sortOrigins();
   r.open();
-  CHECK(r.chosen("textures/dlc.dds") == "DLC Pack");
+  CHECK(r.choices("textures/dlc.dds") == N{"Don't sync"});
+  CHECK(r.chosen("textures/dlc.dds") == "Don't sync");
+  CHECK(r.choices("textures/second.dds") == N{"Don't sync"});
+  // the mod below it is the one chosen
+  CHECK(r.choices("textures/both.dds") == N{"Don't sync", "A"});
+  CHECK(r.chosen("textures/both.dds") == "A");
+  kit::DialogCloser boxes;
+  r.apply();
+  CHECK(boxes.texts.empty());
+  CHECK(kit::read(mod("A") + "/textures/both.dds") == "new both");
+  CHECK(kit::read(over("textures/dlc.dds")) == "new dlc");
+  CHECK(kit::read(over("textures/second.dds")) == "new second");
+  CHECK(kit::read(g_root + "/elsewhere/textures/both.dds") == "dlc");
+}
+
+// a mod whose folder is gone by the time the window applies: the move fails and the folder
+// isn't made again
+void testModGone()
+{
+  fresh();
+  kit::write(mod("A") + "/textures/f.dds", "A");
+  kit::write(over("textures/f.dds"), "new f");
+
+  Rig r;
+  r.load({"A"});
+  r.open();
+  CHECK(r.chosen("textures/f.dds") == "A");
+  CHECK(QDir(mod("A")).removeRecursively());
   kit::DialogCloser boxes;
   r.apply();
   CHECK(boxes.texts.size() == 1);
   CHECK(!boxes.texts.empty() && boxes.texts[0].contains("failed to move"));
-  CHECK(!QFileInfo::exists(mod("DLC Pack")));
-  CHECK(kit::read(over("textures/dlc.dds")) == "new dlc");
-  CHECK(kit::read(g_root + "/elsewhere/textures/dlc.dds") == "dlc");
+  CHECK(!QFileInfo::exists(mod("A")));
+  CHECK(kit::read(over("textures/f.dds")) == "new f");
 }
 }  // namespace
 
@@ -379,6 +415,7 @@ int main(int argc, char** argv)
   testFailures();
   testArchiveOnly();
   testNoModFolder();
+  testModGone();
 
   return kit::finish("syncoverwrite_test");
 }
