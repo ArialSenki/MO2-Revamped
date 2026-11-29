@@ -1026,6 +1026,59 @@ void events(MOApplication& app)
   }
 }
 
+// a change of the display (a game's fullscreen mode coming and going): the
+// windows shown get a new size and their own back, at once and a moment later
+void displayChange()
+{
+  // the heights Windows gives it: Qt may deliver two sizes in a row as none
+  struct Resized : QWidget
+  {
+    QList<int> heights;
+    bool nativeEvent(const QByteArray&, void* message, qintptr*) override
+    {
+      const auto* msg = static_cast<const MSG*>(message);
+      if (msg->message == WM_SIZE) {
+        heights << HIWORD(msg->lParam);
+      }
+      return false;
+    }
+  };
+  Resized window;
+  window.resize(200, 100);
+  window.show();
+  QWidget minimized;
+  minimized.showMinimized();
+  QWidget hidden;
+  // sized for a larger screen than the one it is on: left alone
+  Resized larger;
+  larger.show();
+  const QSize screen = larger.screen()->geometry().size();
+  larger.resize(screen.width() + 200, 300);
+  pump(300);
+  window.heights.clear();
+  larger.heights.clear();
+  const QRect before = window.geometry();
+  const HWND handle  = reinterpret_cast<HWND>(window.winId());
+  RECT client{};
+  ::GetClientRect(handle, &client);
+  const int h = client.bottom;
+  // two windows hear of one change: one pass follows, not one each
+  ::SendMessageW(handle, WM_DISPLAYCHANGE, 32, MAKELPARAM(1920, 1080));
+  ::SendMessageW(handle, WM_DISPLAYCHANGE, 32, MAKELPARAM(1920, 1080));
+  CHECK(waitFor([&] {
+    return window.heights.size() >= 4;
+  }));
+  pump(300);
+  CHECK(window.heights == (QList<int>{h + 1, h, h + 1, h}));
+  for (const int height : std::as_const(window.heights)) {
+    std::printf("display change: height %d (was %d)\n", height, h);
+  }
+  CHECK(window.geometry() == before);
+  CHECK(larger.heights.isEmpty());
+  CHECK(minimized.isMinimized());
+  CHECK(!hidden.isVisible());
+}
+
 void focusRing()
 {
   QWidget window;
@@ -1770,6 +1823,7 @@ int main(int argc, char** argv)
   helpers(app);
   proxyStyle();
   events(app);
+  displayChange();
   focusRing();
   selection();
   performanceLog();

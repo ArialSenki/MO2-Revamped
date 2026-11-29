@@ -114,10 +114,14 @@ bool ScreenFitter::eventFilter(QObject* watched, QEvent* e)
       }
     } else if (e->type() == QEvent::Resize && e->spontaneous() && !m_fitting &&
                m_window->isVisible() && !m_window->isMaximized() &&
-               !m_window->isMinimized() && !m_window->isFullScreen() &&
-               static_cast<QResizeEvent*>(e)->size() != m_applied) {
-      // the user dragged its edge (a maximize or a restore isn't a size of theirs)
-      m_userSized = true;
+               !m_window->isMinimized() && !m_window->isFullScreen()) {
+      const QSize change = static_cast<QResizeEvent*>(e)->size() - m_applied;
+      // the user dragged its edge (a maximize or a restore isn't a size of
+      // theirs, nor the pixel more after a change of the display, see
+      // MOApplication)
+      if (change.width() != 0 || qAbs(change.height()) > 1) {
+        m_userSized = true;
+      }
     }
   }
   return QObject::eventFilter(watched, e);

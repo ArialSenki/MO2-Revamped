@@ -19,6 +19,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "moapplication.h"
 #include <QAbstractButton>
+#include <QAbstractNativeEventFilter>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QElapsedTimer>
@@ -586,9 +587,91 @@ void addDllsToPath()
   env::prependToPath(dllsPath);
 }
 
+#ifdef Q_OS_WIN
+namespace
+{
+// MO2 Revamped: a game's fullscreen mode lowers the screen's resolution and
+// leaves the other windows as large as they were. What MO2 draws meanwhile
+// leaves its window cut to the smaller screen, and it stays so when the screen
+// comes back: drawing it again doesn't help, only a new size does. So after the
+// display changes each window is made one pixel taller and put back, right away
+// and once more when the driver has settled
+class DisplayChangeRepaint : public QObject, public QAbstractNativeEventFilter
+{
+public:
+  explicit DisplayChangeRepaint(QObject* parent) : QObject(parent)
+  {
+    // every window is told of the change: the timers make one pass of it
+    for (QTimer* timer : {&m_soon, &m_settled}) {
+      timer->setSingleShot(true);
+      connect(timer, &QTimer::timeout, this, &DisplayChangeRepaint::resizeWindows);
+    }
+    m_soon.setInterval(0);
+    m_settled.setInterval(1500);
+  }
+
+  bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
+  {
+    const auto* msg = static_cast<const MSG*>(message);
+    if (msg != nullptr && msg->message == WM_DISPLAYCHANGE) {
+      m_soon.start();
+      m_settled.start();
+    }
+    return false;
+  }
+
+private:
+  static void resizeWindows()
+  {
+    for (QWidget* window : QApplication::topLevelWidgets()) {
+      // a minimized window gets its surface when it comes back
+      if (!window->isVisible() || window->isMinimized() ||
+          !window->testAttribute(Qt::WA_WState_Created)) {
+        continue;
+      }
+      const HWND handle = reinterpret_cast<HWND>(window->winId());
+      RECT r{};
+      MONITORINFO screen{};
+      screen.cbSize = sizeof(screen);
+      if (!::GetWindowRect(handle, &r) ||
+          !::GetMonitorInfoW(::MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST),
+                             &screen)) {
+        continue;  // cov-exclude: a shown window has a rectangle and a screen
+      }
+      const int width  = r.right - r.left;
+      const int height = r.bottom - r.top;
+      // only a window whose size suits the screen as it is now. While a game
+      // has the screen at another size, a maximized window made smaller or
+      // larger here would keep that size; it gets its turn when the screen is
+      // back. The 64 pixels are the frame a maximized window hides off screen
+      if (width > screen.rcMonitor.right - screen.rcMonitor.left + 64 ||
+          height > screen.rcMonitor.bottom - screen.rcMonitor.top + 64 ||
+          (::IsZoomed(handle) &&
+           (width < screen.rcWork.right - screen.rcWork.left ||
+            height < screen.rcWork.bottom - screen.rcWork.top))) {
+        continue;
+      }
+      // a maximized or snapped window stays so
+      constexpr UINT flags =
+          SWP_NOMOVE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
+      ::SetWindowPos(handle, nullptr, 0, 0, width, height + 1, flags);
+      ::SetWindowPos(handle, nullptr, 0, 0, width, height, flags);
+    }
+  }
+
+  QTimer m_soon;
+  QTimer m_settled;
+};
+}  // namespace
+#endif
+
 MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
 {
   TimeThis tt("MOApplication()");
+
+#ifdef Q_OS_WIN
+  installNativeEventFilter(new DisplayChangeRepaint(this));
+#endif
 
   qputenv("QML_DISABLE_DISK_CACHE", "true");
 

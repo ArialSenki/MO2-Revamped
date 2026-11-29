@@ -132,6 +132,8 @@
 - "Allow the write once" in the text viewer makes the file read-only again.
 - When creating an instance, the default profile is preselected.
 - Fixed Spanish texts and the description under a switch in Settings > Plugins.
+- Leaving a fullscreen game that lowered the screen's resolution no longer
+  leaves MO2's window drawn at the game's size.
 
 ### Games and tools
 
