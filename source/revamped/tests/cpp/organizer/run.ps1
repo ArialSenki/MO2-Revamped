@@ -134,6 +134,11 @@
 # modinfotabs_test runs the Optional Plugins, Categories and Notes tabs of the mod information window
 # (modinfodialogesps.cpp, modinfodialogcategories.cpp, modinfodialogtab.cpp) over real files, categories and the
 # real text editor (modinfotabs_fakes.h, fixtures/modinfotabs; private desktop);
+# createinstance_test runs the instance creation wizard (createinstancedialog.cpp, createinstancedialogpages.cpp,
+# createinstancedialogui.cpp) with real instances, settings and desktop shortcuts in the temp folder (the program's
+# folder is made there with portable.txt) and stand-ins for the plugins and the Nexus sign-in
+# (createinstance_fakes.h); its exe has a folder of its own, which an isolated copy copies (private desktop);
+# MO2R_CI_ONLY=names,creating runs some of its scenarios;
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

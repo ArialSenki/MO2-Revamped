@@ -830,6 +830,20 @@ if ($suites -contains 'organizer') {
      Src = @('modinfodialogesps.cpp', 'modinfodialogcategories.cpp', 'modinfodialogtab.cpp', 'texteditor.cpp', 'categories.cpp',
        'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'modinfotabs_test.log')); Desk = $true }
+  # the instance creation wizard: its three sources over real instances, settings and shortcuts in
+  # the temp folder, with stand-ins for the plugins and the Nexus sign-in (createinstance_fakes.h);
+  # the exe has a folder of its own: an isolated copy is a copy of it
+  $org += @{ Name = 'createinstance_test'; Logic = $true; Folder = 'createinstance';
+     Flags = @("/FI$dir\createinstance_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$Qt\include\QtQuickWidgets",
+       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Moc = @('settings.h', 'createinstancedialog.h', 'createinstancedialogui.h', 'fluentswitch.h', 'usertheme.h');
+     Src = @('createinstancedialog.cpp', 'createinstancedialogpages.cpp', 'createinstancedialogui.cpp', 'instancemanager.cpp',
+       'testerevents.cpp', 'envshortcut.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp',
+       'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+       'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluentpanels.cpp',
+       'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'createinstance_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
