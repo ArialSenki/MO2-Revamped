@@ -131,6 +131,22 @@ class Sessions(Base):
         (session / "session.json").write_text("[]")
         self.assertFalse(self.game._swap_not_returned(session))
 
+    def test_one_unreadable_folder_hides_no_other_session(self):
+        live = self.other_install({"global_save_root": str(self.steam), "install_root": str(self.organizer.base)})
+        locked_install = self.game._save_quarantine_root().parent / ("0" * 24)
+        (locked_install / "s").mkdir(parents=True)
+        vanished = self.other_install({"global_save_root": str(self.steam)}, name="1" * 24)
+        real = Path.iterdir
+
+        def iterdir(path):
+            # another MO2 removing its session, or a folder MO2 may not list
+            if path in (locked_install, vanished):
+                raise PermissionError(13, "denied", str(path))
+            return real(path)
+
+        with mock.patch.object(Path, "iterdir", iterdir):
+            self.assertEqual(self.game._foreign_pending_sessions(), [live])
+
     def test_other_installs(self):
         live = self.other_install({"global_save_root": str(self.steam), "install_root": str(self.organizer.base)})
         gone = self.other_install({"global_save_root": str(self.steam), "install_root": "Z:/home/user/gone"},
