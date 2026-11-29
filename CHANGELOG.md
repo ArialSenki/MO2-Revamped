@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0-beta.20 (unreleased)
+
+### Fixes
+
+- **Black & White 2:** one damaged save no longer empties the whole save list.
+
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
 ### New

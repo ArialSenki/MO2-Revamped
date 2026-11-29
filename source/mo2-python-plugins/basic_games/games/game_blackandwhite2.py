@@ -326,7 +326,15 @@ class BlackAndWhite2Game(BasicGame):
 
             profiles.append(path)
 
-        return [BlackAndWhite2SaveGame(path) for path in profiles]
+        # MO2 Revamped: one damaged SaveGame.inf (cut short, a name that isn't
+        # UTF-16) raised here and the whole list was lost
+        saves: list[mobase.ISaveGame] = []
+        for path in profiles:
+            try:
+                saves.append(BlackAndWhite2SaveGame(path))
+            except (OSError, ValueError, struct.error):
+                continue
+        return saves
 
 
 class BOTGGame(BlackAndWhite2Game):

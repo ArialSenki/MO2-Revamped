@@ -556,6 +556,18 @@ class BlackAndWhite(unittest.TestCase):
             self.assertEqual(meta["Elapsed time"], "1:02:05")
             self.assertEqual(meta["Profile"], "Player 1")
 
+    def test_a_damaged_save_does_not_hide_the_others(self) -> None:
+        module = load_named("game_blackandwhite2")
+        with Rig(module.BlackAndWhite2Game) as rig:
+            profiles = Path(rig.game.savesDirectory().absolutePath())
+            self.make_save(profiles / "Player 1" / "Saved Games" / "Slot1")
+            broken = profiles / "Player 1" / "Saved Games" / "Slot2"
+            broken.mkdir(parents=True)
+            # cut short: no date, no elapsed time
+            (broken / "SaveGame.inf").write_bytes(b"\0" * 0x30)
+            saves = rig.game.listSaves(QDir(str(profiles)))
+            self.assertEqual([s.getName() for s in saves], ["Hero ü"])
+
     def test_executables_make_a_bat(self) -> None:
         module = load_named("game_blackandwhite2")
         for cls in (module.BlackAndWhite2Game, module.BOTGGame):
