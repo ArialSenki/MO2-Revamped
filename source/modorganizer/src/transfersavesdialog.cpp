@@ -83,7 +83,7 @@ void TransferSavesDialog::buildFluentLayout()
 
     auto* layout = qobject_cast<QVBoxLayout*>(panel->layout());
     if (layout == nullptr) {
-      return;
+      return;  // cov-exclude: both cards of the form have a vertical layout
     }
     // the heading gets the folder button at its right
     const int index = layout->indexOf(heading);

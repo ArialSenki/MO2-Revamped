@@ -646,6 +646,14 @@ if ($suites -contains 'organizer') {
        'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
      Libs = $logicLibs + $bsatkLibs + @('psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'syncoverwrite_test.log')); Desk = $true }
+  # the window that copies and moves saves between the game and a profile: transfersavesdialog.cpp
+  # is part of the test's own source (the shell is a stand-in), the profile is transfersaves_fakes.h
+  $org += @{ Name = 'transfersaves_test'; Logic = $true; Moc = @('transfersavesdialog.h', 'fluentswitch.h', 'usertheme.h');
+     Uic = @('transfersavesdialog');
+     Flags = @("/FI$dir\transfersaves_fakes.h", "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml",
+       "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'transfersaves_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
