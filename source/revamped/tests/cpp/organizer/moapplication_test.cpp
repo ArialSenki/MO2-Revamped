@@ -1034,9 +1034,15 @@ void displayChange()
   struct Resized : QWidget
   {
     QList<int> heights;
-    bool nativeEvent(const QByteArray&, void* message, qintptr*) override
+    bool nativeEvent(const QByteArray&, void* message, qintptr* result) override
     {
       const auto* msg = static_cast<const MSG*>(message);
+      // with a single screen Windows would cut a window to little more than it
+      if (msg->message == WM_GETMINMAXINFO) {
+        reinterpret_cast<MINMAXINFO*>(msg->lParam)->ptMaxTrackSize = {30000, 30000};
+        *result = 0;
+        return true;
+      }
       if (msg->message == WM_SIZE) {
         heights << HIWORD(msg->lParam);
       }
