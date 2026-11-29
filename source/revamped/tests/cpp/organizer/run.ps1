@@ -125,6 +125,8 @@
 # in the temp folder (private desktop, offscreen platform: its own clipboard);
 # instancedialog_test has instancemanagerdialog.cpp as part of its own source (the Recycle Bin, Explorer and the folder
 # picker are stand-ins) over real instances, settings and desktop shortcuts in the temp folder (private desktop);
+# modfiletree_test has modinfodialogfiletree.cpp as part of its own source over real files and the real file system
+# model; the Recycle Bin is a folder the files are moved into (modfiletree_fakes.h; private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

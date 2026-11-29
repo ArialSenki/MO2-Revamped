@@ -753,6 +753,13 @@ if ($suites -contains 'organizer') {
        'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'instancedialog_test.log')); Desk = $true }
+  # the Filetree tab of the mod information window: modinfodialogfiletree.cpp is part of the test's
+  # own source (the Recycle Bin is a folder the files are moved into, Explorer a stand-in), over real
+  # files, the real file system model and renamer (modfiletree_fakes.h; fixtures\filetreetab)
+  $org += @{ Name = 'modfiletree_test'; Logic = $true;
+     Flags = @("/FI$dir\modfiletree_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\filetreetab");
+     Moc = @('modinfodialogfiletree.h', 'modinfodialogtab.h', 'usertheme.h'); Src = @('filerenamer.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'modfiletree_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
