@@ -178,15 +178,18 @@ ExecutablesList::getPluginExecutables(MOBase::IPluginGame const* game) const
   return v;
 }
 
-void ExecutablesList::resetFromPlugin(MOBase::IPluginGame const* game)
+std::vector<std::pair<QString, QString>>
+ExecutablesList::resetFromPlugin(MOBase::IPluginGame const* game)
 {
   log::debug("resetting plugin executables");
 
   Q_ASSERT(game != nullptr);
 
+  std::vector<std::pair<QString, QString>> renamed;
   for (const auto& exe : getPluginExecutables(game)) {
-    setExecutable(exe, MoveExisting);
+    setExecutable(exe, MoveExisting, &renamed);
   }
+  return renamed;
 }
 
 // MO2 Revamped: whether `before` and `after` are the same file inside a mod
@@ -406,7 +409,8 @@ void ExecutablesList::setExecutable(const Executable& exe)
   setExecutable(exe, MergeExisting);
 }
 
-void ExecutablesList::setExecutable(const Executable& exe, SetFlags flags)
+void ExecutablesList::setExecutable(const Executable& exe, SetFlags flags,
+                                    std::vector<std::pair<QString, QString>>* renamed)
 {
   auto itor = find(exe.title());
 
@@ -427,6 +431,9 @@ void ExecutablesList::setExecutable(const Executable& exe, SetFlags flags)
       log::warn("executable '{}' was in the way and was renamed to '{}'", itor->title(),
                 *newTitle);
 
+      if (renamed != nullptr) {
+        renamed->emplace_back(itor->title(), *newTitle);
+      }
       itor->title(*newTitle);
       itor = end();
     }

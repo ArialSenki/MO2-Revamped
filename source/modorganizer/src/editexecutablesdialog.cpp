@@ -933,7 +933,18 @@ void EditExecutablesDialog::on_reset_clicked()
     return;
   }
 
-  m_executablesList.resetFromPlugin(m_organizerCore.managedGame());
+  // the user's entries renamed to make room keep their output mod and forced
+  // libraries; the game's programs come back without any
+  const auto renamed = m_executablesList.resetFromPlugin(m_organizerCore.managedGame());
+  for (const auto& [from, to] : renamed) {
+    m_customOverwrites.rename(from, to);
+    m_forcedLibraries.rename(from, to);
+    trackRename(from, to);
+    // as a profile without settings for it would give: on, the game's libraries
+    if (const auto* p = m_organizerCore.currentProfile()) {
+      m_forcedLibraries.set(from, true, p->gameForcedLoads());
+    }
+  }
   fillList();
 
   setDirty(true);

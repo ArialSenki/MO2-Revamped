@@ -995,6 +995,30 @@ void restoring()
   CHECK(r.text("binary") == QDir::toNativeSeparators(g_root + "/game/tool.exe"));
 }
 
+// the user's entry renamed by the restore keeps its output mod and libraries
+void restoringKeepsSettings()
+{
+  Rig r;
+  kit::write(g_root + "/game/tool.exe");
+  r.game.programs = {ExecutableInfo("Tool", QFileInfo(g_root + "/game/tool.exe"))};
+  r.profile->storeSetting("custom_overwrites", "Tool", "Output");
+  r.profile->setForcedLibrariesEnabled("Tool", false);
+  r.open();
+  r.driver.answers = {QMessageBox::Ok};
+  r.add("Restore the game's programs…");
+  CHECK(r.titles().contains("Tool") && r.titles().contains("Tool (1)"));
+  r.choose("Tool (1)");
+  CHECK(r.checked("createFilesInMod") && r.mods()->currentText() == "Output");
+  CHECK(!r.checked("forceLoadLibraries"));
+  r.choose("Tool");
+  CHECK(!r.checked("createFilesInMod"));
+  CHECK(r.checked("forceLoadLibraries"));
+  r.apply();
+  CHECK(r.stored("Default", "custom_overwrites/Tool (1)") == "Output");
+  CHECK(!r.stored("Default", "custom_overwrites/Tool").isValid());
+  CHECK(!r.profile->forcedLibrariesEnabled("Tool (1)"));
+}
+
 void ordering()
 {
   Rig r;
@@ -1128,7 +1152,8 @@ int main(int argc, char** argv)
   const std::pair<const char*, void (*)()> parts[] = {
       {"showing", showing},     {"storing", storing},     {"outputMods", outputMods},
       {"renaming", renaming},   {"adding", adding},       {"removing", removing},
-      {"restoring", restoring}, {"ordering", ordering},   {"libraries", libraries},
+      {"restoring", restoring}, {"restoringKeepsSettings", restoringKeepsSettings},
+      {"ordering", ordering},   {"libraries", libraries},
       {"shortcutAndMenu", shortcutAndMenu}};
   const QByteArray only = qgetenv("MO2R_EE_ONLY");
   for (const auto& [name, part] : parts) {

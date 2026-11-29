@@ -263,7 +263,9 @@ void pluginPrograms(const QString& gameDir)
 
   // reset: the ones in the way are renamed, the plugin's come back
   list.get("Game").arguments("user's");
-  list.resetFromPlugin(&game);
+  const auto renamed = list.resetFromPlugin(&game);
+  CHECK(std::find(renamed.begin(), renamed.end(),
+                  std::pair<QString, QString>("Game", "Game (1)")) != renamed.end());
   CHECK(list.get("Game").arguments().isEmpty());
   CHECK(list.get("Game (1)").arguments() == "user's");
   CHECK(kit::logHas("was in the way and was renamed to 'Game (1)'", true));

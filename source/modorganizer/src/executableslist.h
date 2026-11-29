@@ -128,8 +128,10 @@ public:
   /**
    * @brief re-adds all the executables from the plugin and renames existing
    *        executables that are in the way
+   * @return the renamed entries, as (old title, new title)
    **/
-  void resetFromPlugin(MOBase::IPluginGame const* game);
+  std::vector<std::pair<QString, QString>>
+  resetFromPlugin(MOBase::IPluginGame const* game);
 
   /**
    * @brief adds the plugin's executables that are not in the list yet, as on
@@ -255,7 +257,9 @@ private:
    * @brief add a new executable to the list
    * @param executable
    */
-  void setExecutable(const Executable& exe, SetFlags flags);
+  // `renamed`, if given, gets (old title, new title) of an entry MoveExisting renamed
+  void setExecutable(const Executable& exe, SetFlags flags,
+                     std::vector<std::pair<QString, QString>>* renamed = nullptr);
 
   /**
    * called when MO is still using the old custom executables from 2.2.0
