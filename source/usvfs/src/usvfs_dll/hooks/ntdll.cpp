@@ -761,9 +761,12 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
 
   ULONG originalDisposition = CreateDisposition;
   CreateRerouter rerouter;
-  if (rerouter.rerouteCreate(
-          READ_CONTEXT(), callContext, inPathW, convertedDisposition, convertedAccess,
-          (LPSECURITY_ATTRIBUTES)ObjectAttributes->SecurityDescriptor)) {
+  // the folders made in overwrite on the way get the default security (nullptr): the
+  // file's security descriptor was passed as SECURITY_ATTRIBUTES, a different structure,
+  // which made those folders fail (and the file with them) for a descriptor with an
+  // owner
+  if (rerouter.rerouteCreate(READ_CONTEXT(), callContext, inPathW, convertedDisposition,
+                             convertedAccess, nullptr)) {
     switch (convertedDisposition) {
     case CREATE_NEW:
       CreateDisposition = FILE_CREATE;

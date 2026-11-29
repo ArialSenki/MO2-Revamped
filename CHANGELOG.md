@@ -22,6 +22,8 @@
 - A program that asks for the name of an open mod file with a small buffer is
   told the size it really needs, instead of retrying with one that is still too
   small.
+- Creating a file with its own security settings inside a folder that only a
+  mod has no longer fails.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

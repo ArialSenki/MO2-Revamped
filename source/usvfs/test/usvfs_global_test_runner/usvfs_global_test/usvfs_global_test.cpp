@@ -835,6 +835,31 @@ TEST(ApiSurfaceTest, OpenDispositions)
   EXPECT_TRUE(open(data / "nowhere" / "new6.txt", GENERIC_WRITE, CREATE_NEW));
   EXPECT_TRUE(open(data / "new1.txt", GENERIC_READ, OPEN_EXISTING));
 
+  // a new file with a security descriptor in a folder that only a mod has (sdonly, in
+  // mod2): the folder is made in overwrite first, which used to take the descriptor for
+  // other parameters and fail
+  {
+    HANDLE token = nullptr;
+    ASSERT_TRUE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token));
+    alignas(8) char userBuf[256]{};
+    DWORD got = 0;
+    ASSERT_TRUE(GetTokenInformation(token, TokenUser, userBuf, sizeof(userBuf), &got));
+    CloseHandle(token);
+    SECURITY_DESCRIPTOR sd{};
+    ASSERT_TRUE(InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION));
+    ASSERT_TRUE(SetSecurityDescriptorOwner(
+        &sd, reinterpret_cast<TOKEN_USER*>(userBuf)->User.Sid, FALSE));
+    ASSERT_TRUE(SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE));
+    SECURITY_ATTRIBUTES sa{sizeof(sa), &sd, FALSE};
+    const auto sdFile = data / "sdonly" / "withsd.txt";
+    HANDLE h = CreateFileW(sdFile.c_str(), GENERIC_WRITE, 0, &sa, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    EXPECT_NE(INVALID_HANDLE_VALUE, h) << GetLastError();
+    if (h != INVALID_HANDLE_VALUE)
+      CloseHandle(h);
+    EXPECT_TRUE(exists(sdFile));
+  }
+
   // folders opened for listing, a file opened as a folder, a pipe (a device path)
   EXPECT_TRUE(open(data / "docs", GENERIC_READ, OPEN_EXISTING,
                    FILE_FLAG_BACKUP_SEMANTICS));
