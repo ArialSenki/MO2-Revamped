@@ -52,6 +52,9 @@ public:
     QString error;
     // none: the information is incomplete
     std::shared_ptr<MOBase::ModRepositoryFileInfo> info;
+    // only the view asks these (downloadlistview_test)
+    bool hidden   = false;
+    bool readOnly = false;
   };
 
   std::vector<Download> downloads;
@@ -83,6 +86,38 @@ public:
   const MOBase::ModRepositoryFileInfo* getFileInfo(int index) const
   {
     return downloads.at(index).info.get();
+  }
+
+  // ---- what downloadlistview.cpp asks besides
+  QString outputDirectory = "C:/dl";
+  bool showHidden         = false;
+  // the removals it asked for
+  std::vector<std::pair<QStringList, bool>> removals;
+  std::vector<std::tuple<QString, int, int>> removedPending;
+
+  QString getOutputDirectory() const { return outputDirectory; }
+  bool showsHidden() const { return showHidden; }
+  bool isHidden(int index) const { return downloads.at(index).hidden; }
+  bool isReadOnly(int index) const { return downloads.at(index).readOnly; }
+  QString getFilePath(int index) const { return getArchivePath(index); }
+  std::pair<int, QString> getProgress(int) const { return {40, "40%"}; }
+  int indexByArchive(const QString& path) const
+  {
+    for (int i = 0; i < numTotalDownloads(); ++i) {
+      if (getArchivePath(i).compare(path, Qt::CaseInsensitive) == 0) {
+        return i;
+      }
+    }
+    return -1;
+  }
+  int indexByName(const QString& name) const { return indexByArchive("C:/dl/" + name); }
+  void removePendingDownload(const std::tuple<QString, int, int>& which)
+  {
+    removedPending.push_back(which);
+  }
+  void removeDownloads(const QStringList& archives, bool deleteFile)
+  {
+    removals.push_back({archives, deleteFile});
   }
 
 signals:

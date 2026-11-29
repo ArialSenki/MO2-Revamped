@@ -695,6 +695,17 @@ if ($suites -contains 'organizer') {
        "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'overwriteinfo_test.log')); Desk = $true }
+  # the downloads panel: downloadlistview.cpp is part of the test's own source (nothing is opened
+  # in Explorer), over the real model and groups and a stand-in download manager
+  $org += @{ Name = 'downloadlistview_test'; Logic = $true;
+     Flags = @("/FI$dir\downloadlist_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Moc = @('downloadlistview.h', 'downloadlist.h', 'downloadgroups.h', 'settings.h', 'usertheme.h', "$dir\downloadlist_fakes.h");
+     Src = @('downloaddrop.cpp', 'downloadlist.cpp', 'downloadgroups.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'settings.cpp',
+       'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp',
+       'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp',
+       'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'downloadlistview_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

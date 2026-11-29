@@ -115,6 +115,8 @@
 # game, profile, core and main window (fixtures/savestab), real save files and the real folder watcher (private desktop);
 # overwriteinfo_test has overwriteinfodialog.cpp as part of its own source (the Recycle Bin and Explorer are
 # stand-ins, overwrite_fakes.h) over real files and the real file system model (private desktop);
+# downloadlistview_test has downloadlistview.cpp as part of its own source (nothing is opened in Explorer) over the
+# real download model and groups with the stand-in download manager of downloadlist_fakes.h (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
