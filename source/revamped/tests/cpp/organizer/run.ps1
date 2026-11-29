@@ -102,6 +102,9 @@
 # describes in a file; usertheme_test runs usertheme.cpp on themes in the temp folder, with a temp folder of its own;
 # transfersaves_test has transfersavesdialog.cpp as part of its own source (the shell's copy and move are
 # stand-ins) with a fake game and a stand-in profile (transfersaves_fakes.h; private desktop);
+# modlistactions_test has modlistviewactions.cpp as part of its own source (the shell's move and open are stand-ins)
+# with a stand-in core, lists, Nexus and windows (modlistactions_fakes.h), real files in the temp folder and its own
+# registry hive for the color window (private desktop);
 # syncoverwrite_test has syncoverwritedialog.cpp as part of its own source (the Recycle Bin is a stand-in) on a
 # real directory structure with a real archive (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:

@@ -654,6 +654,12 @@ if ($suites -contains 'organizer') {
        "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'transfersaves_test.log')); Desk = $true }
+  # what the mod list's menus do: modlistviewactions.cpp is part of the test's own source (the
+  # shell is a stand-in), over stand-ins for the core and the windows (modlistactions_fakes.h)
+  $org += @{ Name = 'modlistactions_test'; Logic = $true; Flags = @("/FI$dir\modlistactions_fakes.h");
+     Moc = @('modlistviewactions.h', "$dir\modlistactions_fakes.h");
+     Src = @('csvbuilder.cpp', 'modelutils.cpp', 'filerenamer.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'modlistactions_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
