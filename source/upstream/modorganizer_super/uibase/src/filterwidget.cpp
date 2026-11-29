@@ -72,7 +72,10 @@ void FilterWidgetProxyModel::sort(int column, Qt::SortOrder order)
   if (m_filter.useSourceSort()) {
     // without this, the proxy seems to sometimes ignore the sorting done below,
     // no idea why
-    QSortFilterProxyModel::sort(-1, order);
+    // MO2 Revamped: always ascending, the source's own order. With Qt 6 a
+    // descending order here also reverses the rows of an unsorted proxy, which
+    // turned a descending sort back into an ascending one
+    QSortFilterProxyModel::sort(-1, Qt::AscendingOrder);
 
     sourceModel()->sort(column, order);
   } else {

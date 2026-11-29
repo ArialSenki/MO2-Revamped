@@ -298,9 +298,12 @@ static void sorting()
   CHECK(fw.useSourceSort());
   view.model()->sort(0, Qt::AscendingOrder);
   CHECK(fw.sourceModel()->index(0, 0).data().toString() == "Apple pie");
+  CHECK(shown(&view).first() == "Apple pie");
   view.model()->sort(0, Qt::DescendingOrder);
   CHECK(fw.sourceModel()->index(0, 0).data().toString() == "apple tart" ||
         fw.sourceModel()->index(0, 0).data().toString() == "Zucchini bread");
+  // the view shows the source's order, not that order reversed
+  CHECK(shown(&view).first() == fw.sourceModel()->index(0, 0).data().toString());
   fw.setUseSourceSort(false);
 
   // own predicate: by length of the name

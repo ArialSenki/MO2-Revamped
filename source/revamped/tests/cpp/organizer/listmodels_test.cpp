@@ -21,6 +21,7 @@
 
 #include <QAbstractProxyModel>
 #include <QApplication>
+#include <QCollator>
 #include <QDir>
 #include <QLineEdit>
 #include <QMainWindow>
@@ -693,6 +694,21 @@ void testConflictSelection()
         std::pair{1, Qt::AscendingOrder}, std::pair{1, Qt::DescendingOrder}}) {
     proxy->sort(column, order);
     CHECK(selected() == before);
+    // and the rows are shown in the order asked for, descending included
+    QStringList shownRows;
+    for (int row = 0; row < proxy->rowCount(); ++row) {
+      shownRows << proxy->index(row, column).data().toString();
+    }
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    CHECK(shownRows.size() == 40);
+    CHECK(std::is_sorted(shownRows.begin(), shownRows.end(),
+                         [&](const QString& a, const QString& b) {
+                           return order == Qt::AscendingOrder
+                                      ? collator.compare(a, b) < 0
+                                      : collator.compare(a, b) > 0;
+                         }));
   }
 }
 
