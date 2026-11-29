@@ -20963,6 +20963,32 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <source>Done when the new instance first opens, and only when no file in the game's folder would be replaced; otherwise its manual steps open for you to decide. None of the list's programs is run. Tools &gt; Wabbajack lists &gt; Manual steps of this list does it later too.</source>
       <translation>Se hace la primera vez que se abre la nueva instancia, y solo si no se reemplazaría ningún archivo de la carpeta del juego; si no, se abren sus pasos manuales para que decidas tú. No se ejecuta ningún programa de la lista. Herramientas &gt; Listas de Wabbajack &gt; Pasos manuales de esta lista también lo hace después.</translation>
     </message>
+    <message numerus="yes">
+      <source>Programs and DLLs it would copy into the game's folder (%n): %1</source>
+      <translation>
+        <numerusform>Programas y DLL que copiaría en la carpeta del juego (%n): %1</numerusform>
+        <numerusform>Programas y DLL que copiaría en la carpeta del juego (%n): %1</numerusform>
+      </translation>
+    </message>
+    <message numerus="yes">
+      <source>and %n more.</source>
+      <translation>
+        <numerusform>y %n más.</numerusform>
+        <numerusform>y %n más.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>Programs and DLLs for the game's folder</source>
+      <translation>Programas y DLL para la carpeta del juego</translation>
+    </message>
+    <message>
+      <source>Show all</source>
+      <translation>Mostrar todos</translation>
+    </message>
+    <message>
+      <source>Hide the list</source>
+      <translation>Ocultar la lista</translation>
+    </message>
 </context>
 <context>
     <name>Wabbajack</name>

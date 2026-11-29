@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMap>
 #include <QSet>
 #include <QTemporaryDir>
 
@@ -695,6 +696,8 @@ std::optional<ModList> readModList(const QString& path, QString* error,
   };
   std::vector<PluginUse> plugins;
   QSet<QString> profiles;
+  // lower case -> as the list spells it (QMap: sorted, and one per file)
+  QMap<QString, QString> gamePrograms;
 
   StreamHandler* handler = nullptr;
   json::parse_options options;
@@ -784,6 +787,23 @@ std::optional<ModList> readModList(const QString& path, QString* error,
       list.longestPath = qMax(list.longestPath, int(d.to.size()));
       if (d.to.endsWith(u".exe", Qt::CaseInsensitive)) {
         list.programs.insert(QString(d.to).replace(u'/', u'\\').toLower());
+      }
+      // the folders whose files go into the game's folder (wabbajackinstance.cpp's
+      // forGameFolder; its sources and debug symbols stay out, as there)
+      const QString to = QString(d.to).replace(u'/', u'\\');
+      const int slash  = to.indexOf(u'\\');
+      if (slash > 0 && slash + 1 < to.size()) {
+        const QString top  = to.left(slash);
+        const QString rest = to.mid(slash + 1);
+        const QString low  = rest.toLower();
+        const bool forGame =
+            top.compare(u"__Files Requiring Manual Install", Qt::CaseInsensitive) == 0 ||
+            top.compare(u"Game Folder Files", Qt::CaseInsensitive) == 0 ||
+            top.compare(u"Manual Game Files", Qt::CaseInsensitive) == 0;
+        if (forGame && !low.startsWith(u"src\\") &&
+            (low.endsWith(u".exe") || low.endsWith(u".dll") || low.endsWith(u".asi"))) {
+          gamePrograms.insert(low, rest);
+        }
       }
     }
 
@@ -882,6 +902,7 @@ std::optional<ModList> readModList(const QString& path, QString* error,
   list.profiles.sort(Qt::CaseInsensitive);
   list.unknownTypes = unknown.values();
   list.unknownTypes.sort();
+  list.gameFolderPrograms = gamePrograms.values();
 
   log::debug("wabbajack: read '{}': {} archives, {} directives", list.name,
              list.archives.size(), list.directiveCount);

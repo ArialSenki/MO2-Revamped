@@ -241,6 +241,10 @@ struct ModList
   // the programs the list writes (their paths, lower case, with backslashes):
   // a Stock Game the list fills itself has its game exe among them
   QSet<QString> programs;
+  // the programs and DLLs (.exe, .dll, .asi) the list leaves for the game's
+  // folder ("__Files Requiring Manual Install" and the like), as they go
+  // there (relative, backslashes), sorted: what the install question names
+  QStringList gameFolderPrograms;
   // MO2 plugins the list adds from archives other than Mod Organizer's own
   QStringList extraPlugins;
   // directive and source types this doesn't know

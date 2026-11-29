@@ -38,6 +38,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QScreen>
@@ -1342,6 +1343,53 @@ void WabbajackDialog::startInstall()
          "list's programs is run. Tools > Wabbajack lists > Manual steps of this list does it later "
          "too."));
   layout->addWidget(copyGameFiles);
+  // the programs and DLLs among them, named: they go outside the VFS, where
+  // every launcher and other instances of the game see them
+  const QStringList& programs = m_list->gameFolderPrograms;
+  if (!programs.isEmpty()) {
+    constexpr int Shown = 6;
+    QStringList first;
+    for (int i = 0; i < programs.size() && i < Shown; ++i) {
+      first.append(programs[i]);
+    }
+    QString text =
+        tr("Programs and DLLs it would copy into the game's folder (%n): %1", nullptr,
+           int(programs.size()))
+            .arg(first.join(QStringLiteral(", ")));
+    if (programs.size() > Shown) {
+      text += QStringLiteral(" ") +
+              tr("and %n more.", nullptr, int(programs.size()) - Shown);
+    }
+    auto* programsLabel = new QLabel(text, &ask);
+    programsLabel->setTextFormat(Qt::PlainText);
+    programsLabel->setWordWrap(true);
+    programsLabel->setObjectName(QStringLiteral("instanceDetailCaption"));
+    programsLabel->setAccessibleName(tr("Programs and DLLs for the game's folder"));
+    layout->addWidget(programsLabel);
+    if (programs.size() > Shown) {
+      auto* showAll = new QPushButton(tr("Show all"), &ask);
+      showAll->setObjectName(QStringLiteral("wabbajackGameProgramsShowAll"));
+      showAll->setAutoDefault(false);
+      showAll->setCheckable(true);
+      auto* all = new QPlainTextEdit(programs.join(u'\n'), &ask);
+      all->setObjectName(QStringLiteral("wabbajackGameProgramsList"));
+      all->setReadOnly(true);
+      all->setLineWrapMode(QPlainTextEdit::NoWrap);
+      all->setMaximumHeight(160);
+      all->setAccessibleName(tr("Programs and DLLs for the game's folder"));
+      all->hide();
+      auto* row = new QHBoxLayout;
+      row->addWidget(showAll);
+      row->addStretch(1);
+      layout->addLayout(row);
+      layout->addWidget(all);
+      connect(showAll, &QPushButton::toggled, &ask, [&ask, all, showAll](bool on) {
+        all->setVisible(on);
+        showAll->setText(on ? tr("Hide the list") : tr("Show all"));
+        ask.resize(ask.width(), ask.sizeHint().height());
+      });
+    }
+  }
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &ask);
   buttons->button(QDialogButtonBox::Ok)->setText(tr("Install"));
   layout->addWidget(buttons);

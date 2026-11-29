@@ -228,6 +228,10 @@
   not asked about again, an updated one is. "Not now" leaves the mod installed
   without the images, and isn't remembered. Tools > Reforged UI images... and
   the check before a start still run it from their own button.
+- **Wabbajack lists, install question:** under "copy the files the list leaves
+  for the game's folder" (still ticked), the question now names the programs
+  and DLLs that would go there (the script extender, `dinput8.dll` and the
+  like): the first six, and Show all for the rest.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

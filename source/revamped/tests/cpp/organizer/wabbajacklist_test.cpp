@@ -492,6 +492,43 @@ void testDirectives()
   CHECK(lean->installSize == list->installSize && lean->archives[0].isModOrganizer);
 }
 
+// the programs and DLLs the list leaves for the game's folder, which the install
+// question names (sorted, once each, without sources, symbols or other folders)
+void testGameFolderPrograms()
+{
+  QString error;
+  Spec s;
+  const QByteArray arc = "manual files";
+  s.archives.append(archiveOf(arc, "skse.7z", withType("HttpDownloader", {{"Url", "http://x.test/s"}})));
+  auto& d = s.directives;
+  d.append(fromArchive(arc, {"a"}, "__Files Requiring Manual Install\\skse64_loader.exe", "a"));
+  d.append(fromArchive(arc, {"b"}, "__Files Requiring Manual Install\\skse64_1_6_1170.dll", "b"));
+  d.append(fromArchive(arc, {"c"}, "__Files Requiring Manual Install\\Data\\Scripts\\Actor.pex", "c"));
+  d.append(fromArchive(arc, {"d"}, "__Files Requiring Manual Install\\src\\skse64\\x.dll", "d"));
+  d.append(fromArchive(arc, {"e"}, "__Files Requiring Manual Install\\skse64_loader.pdb", "e"));
+  d.append(fromArchive(arc, {"f"}, "Game Folder Files/dinput8.dll", "f"));
+  d.append(fromArchive(arc, {"g"}, "manual game files\\plugins\\Engine.ASI", "g"));
+  d.append(fromArchive(arc, {"h"}, "Game Folder Files\\DINPUT8.dll", "h"));
+  d.append(fromArchive(arc, {"i"}, "__Geck Patcher\\FNVpatch.exe", "i"));
+  d.append(fromArchive(arc, {"j"}, "mods\\SKSE\\skse64_loader.exe", "j"));
+  d.append(fromArchive(arc, {"k"}, "Game Folder Files", "k"));
+  auto list = wj::readModList(s.write(at("gamefolder.wabbajack")), &error, false);
+  CHECK(list.has_value());
+  if (!list) {
+    return;
+  }
+  CHECK(list->gameFolderPrograms ==
+        QStringList({"DINPUT8.dll", "plugins\\Engine.ASI", "skse64_1_6_1170.dll",
+                     "skse64_loader.exe"}));
+
+  // a list without such folders names none
+  Spec plain;
+  plain.archives.append(archiveOf(arc, "skse.7z", withType("HttpDownloader", {{"Url", "http://x.test/s"}})));
+  plain.directives.append(fromArchive(arc, {"a"}, "mods\\A\\a.dll", "a"));
+  auto none = wj::readModList(plain.write(at("nogamefolder.wabbajack")), &error, false);
+  CHECK(none && none->gameFolderPrograms.isEmpty());
+}
+
 // ---- long values, read in blocks ---------------------------------------------------------
 
 QByteArray bigString(int n, char c = 'x')
@@ -614,6 +651,7 @@ int main(int argc, char** argv)
   testTop();
   testArchives();
   testDirectives();
+  testGameFolderPrograms();
   testStream();
   testStopWhileReading();
   return kit::finish("wabbajacklist_test");
