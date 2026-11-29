@@ -1,12 +1,14 @@
-// MO2 Revamped: tests for filetree.cpp (not shipped), the Data tab's commands: hiding and
+// MO2 Revamped: tests for filetree.cpp and datatab.cpp (not shipped), the Data tab: hiding and
 // un-hiding files (which renames the real files), opening, previewing and running them, adding
-// one as a program, showing it in Explorer, opening its mod and the right-click menus. Real files
-// in the temp folder read into a real directory structure under the real model and the real
-// renamer; the core, the mods, the program runner, the programs list and the settings are
-// stand-ins (filetree_fakes.h). Explorer is a stand-in: filetree.cpp is part of this source.
+// one as a program, showing it in Explorer, opening its mod, the right-click menus, saving the
+// list as text, and the tab's options and filter. Real files in the temp folder read into a real
+// directory structure under the real model and the real renamer; the core, the mods, the program
+// runner, the programs list and the settings are stand-ins (filetree_fakes.h). Explorer, the
+// shell's menu and the save picker are stand-ins: filetree.cpp is part of this source.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests filetree_test
 #include "filetree.h"
 
+#include "datatab.h"
 #include "envshell.h"
 #include "filetreeitem.h"
 #include "filetreemodel.h"
@@ -19,6 +21,7 @@
 #include "testdialogs.h"
 #include "testkit.h"
 #include "testlog.h"
+#include "ui_mainwindow.h"   // fixtures/datatab: only the widgets the Data tab uses
 
 #include <iplugingame.h>
 #include <log.h>
@@ -30,8 +33,10 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QSignalSpy>
+#include <QTest>
 #include <QTimer>
 #include <QTreeView>
+#include <QVBoxLayout>
 
 #include <deque>
 
@@ -89,10 +94,68 @@ void testExplore(const QString& path)
 }
 }  // namespace MOBase::shell
 
+// ---- the shell's own menu and the save picker: only what they were given is kept (Windows'
+// menu offers Delete, which must never run here)
+
+namespace
+{
+struct ShellShown
+{
+  QStringList files;      // of a single menu
+  QStringList captions;   // of a merged menu
+  QString details;
+  int single = 0, merged = 0;
+};
+ShellShown g_shell;
+QString g_saveAs;
+}  // namespace
+
+namespace env
+{
+class TestShellMenu
+{
+public:
+  explicit TestShellMenu(QMainWindow*) {}
+  void addFile(QFileInfo info)
+  {
+    m_files << QDir::fromNativeSeparators(info.filePath());
+  }
+  int fileCount() const { return int(m_files.size()); }
+  void exec(const QPoint&)
+  {
+    ++g_shell.single;
+    g_shell.files = m_files;
+  }
+
+private:
+  QStringList m_files;
+};
+
+class TestShellMenuCollection
+{
+public:
+  explicit TestShellMenuCollection(QMainWindow*) {}
+  void add(QString name, TestShellMenu) { g_shell.captions << name; }
+  void addDetails(QString s) { g_shell.details = s; }
+  void exec(const QPoint&) { ++g_shell.merged; }
+};
+}  // namespace env
+
+struct TestFileDialog
+{
+  static QString getSaveFileName(QWidget*) { return g_saveAs; }
+};
+
 // filetree.cpp asks the settings for interface()
 #undef interface
 #define Explore testExplore
+#define ShellMenu TestShellMenu
+#define ShellMenuCollection TestShellMenuCollection
+#define QFileDialog TestFileDialog
 #include "filetree.cpp"
+#undef QFileDialog
+#undef ShellMenuCollection
+#undef ShellMenu
 #undef Explore
 
 using namespace MOShared;
@@ -637,6 +700,366 @@ void testAddProgram()
   CHECK(r.core.m_programs.list.size() == 2 &&
         r.core.m_programs.list[1].m_title == "Tool 2");
 }
+
+// the commands without an item act on the one selected row, and the menu's entries run them
+void testSelectionCommands()
+{
+  fresh();
+  kit::write(game("game.esm"), "game");
+  kit::write(mod("A", "readme.txt"), "r");
+  kit::write(mod("A", "tool.exe"), "MZ");
+  kit::write(mod("A", "textures/t.dds"), "t");
+
+  Rig r;
+  ModInfo::s_mods = {"A"};
+  Answerer answers;
+
+  // nothing selected, or two rows: nothing runs, nothing is renamed
+  for (const QStringList& selection :
+       {QStringList{}, QStringList{"readme.txt", "tool.exe"}}) {
+    r.select(selection);
+    r.tree->open();
+    r.tree->openHooked();
+    r.tree->preview();
+    r.tree->addAsExecutable();
+    r.tree->exploreOrigin();
+    r.tree->openModInfo();
+    r.tree->hide();
+  }
+  CHECK(fake::calls.isEmpty() && g_explored.isEmpty() && r.modInfo->isEmpty());
+  CHECK(answers.asked == 0 && answers.texts.isEmpty());
+  CHECK(QFileInfo::exists(mod("A", "readme.txt")));
+
+  r.select({"readme.txt"});
+  r.tree->open();
+  r.tree->openHooked();
+  r.tree->preview();
+  r.tree->exploreOrigin();
+  r.tree->openModInfo();
+  CHECK(fake::calls.size() == 3);
+  CHECK(fake::calls.value(0) == "run readme.txt plain");
+  CHECK(fake::calls.value(1) == "run readme.txt vfs");
+  CHECK(fake::calls.value(2).startsWith("preview "));
+  CHECK(explored(mod("A", "readme.txt")));
+  CHECK(r.modInfo->size() == 1);
+  fake::calls.clear();
+
+  // through the menu
+  MenuPicker picker;
+  r.select({"tool.exe"});
+  picker.choose = {"&Execute"};
+  r.menu();
+  picker.choose = {"Execute with &VFS"};
+  r.menu();
+  CHECK(fake::calls == N({"run tool.exe plain", "run tool.exe vfs"}));
+  fake::calls.clear();
+  answers.names = {"From menu"};
+  picker.choose = {"&Add as executable"};
+  r.menu();
+  CHECK(fake::calls.value(0) == "add program From menu tool.exe");
+  fake::calls.clear();
+  r.select({"readme.txt"});
+  picker.choose = {"&Open"};
+  r.menu();
+  picker.choose = {"Open with &VFS"};
+  r.menu();
+  CHECK(fake::calls == N({"run readme.txt plain", "run readme.txt vfs"}));
+  fake::calls.clear();
+  r.plugins.previews.suffixes = {"txt"};
+  picker.choose = {"&Preview"};
+  r.menu();
+  CHECK(fake::calls.size() == 1 && fake::calls[0].startsWith("preview "));
+  fake::calls.clear();
+
+  // a double click in the view
+  emit r.view->activated(r.find("readme.txt"));
+  CHECK(fake::calls == N{"preview " + r.item("readme.txt")->dataRelativeFilePath()} ||
+        fake::calls == N{"run readme.txt plain"});
+  fake::calls.clear();
+  emit r.view->activated(QModelIndex());
+  CHECK(fake::calls.isEmpty());
+
+  // opening and closing folders is remembered in the item
+  r.view->expand(r.find("textures"));
+  r.view->collapse(r.find("textures"));
+  picker.choose = {"Ex&pand all"};
+  r.menu();
+  CHECK(r.view->isExpanded(r.find("textures")));
+  picker.choose = {"&Collapse all"};
+  r.menu();
+  CHECK(!r.view->isExpanded(r.find("textures")));
+  picker.choose = {"&Refresh"};
+  r.menu();
+  r.tree->ensureFullyLoaded();
+  CHECK(r.find("readme.txt").isValid());
+  r.tree->clear();
+  CHECK(r.model()->rowCount() == 0);
+}
+
+// a file another program holds can't be hidden: it stays, and no mod is said to change
+void testHideHeld()
+{
+  fresh();
+  kit::write(mod("A", "held.esp"), "held");
+  Rig r;
+  HANDLE held = ::CreateFileW(W(mod("A", "held.esp")).c_str(), GENERIC_READ,
+                              FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+  CHECK(held != INVALID_HANDLE_VALUE);
+  {
+    kit::DialogCloser boxes;
+    boxes.answers = {QMessageBox::Cancel};
+    r.tree->hide(r.item("held.esp"));
+    CHECK(boxes.texts.size() == 1);
+  }
+  ::CloseHandle(held);
+  CHECK(kit::read(mod("A", "held.esp")) == "held");
+  CHECK(!QFileInfo::exists(mod("A", "held.esp.mohidden")));
+  CHECK(r.modified->isEmpty());
+}
+
+void testSaveTree()
+{
+  fresh();
+  kit::write(game("game.esm"), "game");
+  kit::write(mod("A", "textures/t.dds"), "t");
+  Rig r;
+  MenuPicker picker;
+  const QString out = g_root + "/tree.txt";
+
+  // cancelled: nothing is written
+  g_saveAs.clear();
+  picker.choose = {"&Save tree as text…"};
+  r.menu();
+  CHECK(picker.menus == 1 && !QFileInfo::exists(out));
+
+  g_saveAs = out;
+  kit::write(out, QByteArray(500, 'o'));
+  picker.choose = {"&Save tree as text…"};
+  r.menu();
+  const QByteArray text = kit::read(out);
+  CHECK(text.contains("Data\\game.esm\t(data)\r\n"));
+  CHECK(text.contains("Data\\textures\\t.dds\t(A)\r\n"));
+  CHECK(!text.contains("oooo"));
+
+  // a file that can't be written is logged and left as it is
+  kit::write(out, "keep");
+  CHECK(QFile::setPermissions(out, QFile::ReadOwner | QFile::ReadUser));
+  kit::logLines().clear();
+  picker.choose = {"&Save tree as text…"};
+  r.menu();
+  CHECK(kit::read(out) == "keep");
+  CHECK(kit::logHas("failed to write list"));
+  QFile::setPermissions(out, QFile::ReadOwner | QFile::WriteOwner);
+}
+
+// Shift + right click: the Windows menu of the selected files, one per mod that has them
+void testShellMenu()
+{
+  fresh();
+  kit::write(game("game.esm"), "game");
+  kit::write(mod("A", "a.esp"), "a");
+  kit::write(mod("A", "both.txt"), "from A");
+  kit::write(mod("B", "both.txt"), "from B");
+  kit::write(mod("A", "textures/t.dds"), "t");
+  Rig r({"A", "B"});
+  MenuPicker picker;
+  r.view->resize(600, 400);
+  r.view->show();
+  QApplication::processEvents();
+
+  const auto shiftMenu = [&](const QString& at) {
+    g_shell = ShellShown();
+    QTest::keyPress(r.view.get(), Qt::Key_Shift, Qt::ShiftModifier);
+    emit r.view->customContextMenuRequested(
+        r.view->visualRect(r.find(at)).center());
+    QTest::keyRelease(r.view.get(), Qt::Key_Shift, Qt::NoModifier);
+  };
+
+  // a row that isn't selected becomes the selection
+  r.select({"game.esm"});
+  shiftMenu("a.esp");
+  CHECK(g_shell.single == 1 && g_shell.files == N{mod("A", "a.esp")});
+  CHECK(r.view->selectionModel()->selectedRows().size() == 1);
+  CHECK(picker.menus == 0);
+
+  // a file two mods have: a menu for each, and the one only one has is said
+  r.select({"a.esp", "both.txt"});
+  shiftMenu("a.esp");
+  CHECK(g_shell.merged == 1 && g_shell.captions.size() == 2);
+  CHECK(g_shell.captions.filter("(only has 1 file(s))").size() == 1);
+  CHECK(g_shell.details == "2 file(s) selected");
+
+  // a folder has none: the usual menu opens
+  r.select({"textures"});
+  shiftMenu("textures");
+  CHECK(g_shell.single == 0 && g_shell.merged == 0 && picker.menus == 1);
+
+  // a file removed since the list was read is said in the log
+  r.select({"a.esp"});
+  QFile::remove(mod("A", "a.esp"));
+  kit::logLines().clear();
+  shiftMenu("a.esp");
+  CHECK(kit::logHas("does not exist"));
+}
+
+// the tab around the tree: its saved layout and options, when it reads the files, the filter
+struct TabRig
+{
+  OrganizerCore core;
+  PluginContainer plugins;
+  std::unique_ptr<DirectoryEntry> root;
+  std::unique_ptr<QWidget> window;
+  Ui::MainWindow ui;
+  std::unique_ptr<DataTab> tab;
+
+  TabRig()
+  {
+    fake::calls.clear();
+    core.m_game.data      = game();
+    core.m_settings.ini   = g_root + "/tab.ini";
+    DirectoryStats stats;
+    root = std::make_unique<DirectoryEntry>(L"data", nullptr, 0);
+    root->addFromOrigin(L"data", W(game()), 0, stats);
+    root->addFromOrigin(L"A", W(mod("A")), 1, stats);
+    root->addFromOrigin(L"B", W(mod("B")), 2, stats);
+    root->getFileRegister()->sortOrigins();
+    core.directory = root.get();
+    make();
+  }
+
+  void make()
+  {
+    tab.reset();
+    window                      = std::make_unique<QWidget>();
+    auto* layout                = new QVBoxLayout(window.get());
+    ui.tabWidget                = new QTabWidget(window.get());
+    auto* other                 = new QWidget;
+    ui.dataTab                  = new QWidget;
+    ui.tabWidget->addTab(other, "Other");
+    ui.tabWidget->addTab(ui.dataTab, "Data");
+    auto* page                  = new QVBoxLayout(ui.dataTab);
+    ui.dataTabRefresh           = new QPushButton("Refresh");
+    ui.dataTree                 = new QTreeView;
+    ui.dataTabShowOnlyConflicts = new QCheckBox("Conflicts");
+    ui.dataTabShowFromArchives  = new QCheckBox("Archives");
+    ui.dataTabFilter            = new QLineEdit;
+    ui.dataTabShowOnlyConflicts->setObjectName("conflicts");
+    ui.dataTabShowFromArchives->setObjectName("archives");
+    for (QWidget* w : std::initializer_list<QWidget*>{
+             ui.dataTabRefresh, ui.dataTree, ui.dataTabShowOnlyConflicts,
+             ui.dataTabShowFromArchives, ui.dataTabFilter}) {
+      page->addWidget(w);
+    }
+    layout->addWidget(ui.tabWidget);
+    window->resize(700, 500);
+    window->show();
+    tab = std::make_unique<DataTab>(core, plugins, window.get(), &ui);
+  }
+
+  // the names shown at the top of the tree
+  QStringList names()
+  {
+    QStringList result;
+    auto* m = ui.dataTree->model();
+    for (int row = 0; row < m->rowCount(); ++row) {
+      if (!ui.dataTree->isRowHidden(row, {})) {
+        result << m->index(row, 0).data().toString();
+      }
+    }
+    result.sort();
+    return result;
+  }
+};
+
+void testDataTab()
+{
+  fresh();
+  kit::write(game("game.esm"), "game");
+  kit::write(mod("A", "a.esp"), "a");
+  kit::write(mod("A", "both.txt"), "from A");
+  kit::write(mod("B", "both.txt"), "from B");
+  kit::write(mod("A", "textures/deep.dds"), "t");
+
+  TabRig r;
+  r.tab->restoreState(r.core.m_settings);
+  auto* header = r.ui.dataTree->header();
+  // archives shown until told otherwise, conflicts not
+  CHECK(r.ui.dataTabShowFromArchives->isChecked());
+  CHECK(!r.ui.dataTabShowOnlyConflicts->isChecked());
+  CHECK(header->isSectionHidden(FileTreeModel::FileType));
+  CHECK(header->isSectionHidden(FileTreeModel::LastModified));
+  CHECK(!header->isSectionHidden(FileTreeModel::ModName));
+
+  // read only when the tab is shown
+  r.tab->updateTree();
+  CHECK(r.ui.dataTree->model()->rowCount() == 0);
+  r.ui.tabWidget->setCurrentWidget(r.ui.dataTab);
+  r.tab->activated();
+  CHECK(r.names() == N({"a.esp", "both.txt", "game.esm", "textures"}));
+  r.tab->activated();
+  CHECK(r.names().size() == 4);
+
+  // only conflicts
+  r.ui.dataTabShowOnlyConflicts->setChecked(true);
+  CHECK(r.names() == N{"both.txt"});
+  r.ui.dataTabShowOnlyConflicts->setChecked(false);
+  CHECK(r.names().size() == 4);
+  r.ui.dataTabShowFromArchives->setChecked(false);
+  CHECK(r.names().size() == 4);
+
+  // the filter finds files in folders that weren't opened
+  r.ui.dataTabFilter->setText("deep");
+  QTest::qWait(900);
+  CHECK(r.names() == N{"textures"});
+  r.tab->updateTree();
+  CHECK(r.names() == N{"textures"});
+  r.ui.dataTabFilter->clear();
+  QTest::qWait(900);
+  CHECK(r.names().size() == 4);
+
+  // Refresh asks the core to read the files again; with Shift the list is emptied first
+  r.ui.dataTabRefresh->click();
+  CHECK(fake::calls == N{"refresh structure"});
+  CHECK(r.names().size() == 4);
+  fake::calls.clear();
+  QTest::keyPress(r.window.get(), Qt::Key_Shift, Qt::ShiftModifier);
+  r.ui.dataTabRefresh->click();
+  QTest::keyRelease(r.window.get(), Qt::Key_Shift, Qt::NoModifier);
+  CHECK(fake::calls == N{"refresh structure"});
+  CHECK(r.ui.dataTree->model()->rowCount() == 0);
+  r.tab->updateTree();
+  CHECK(r.names().size() == 4);
+
+  // hiding from the tab's menu renames the file and tells the window
+  QSignalSpy modified(r.tab.get(), &DataTab::originModified);
+  MenuPicker picker;
+  auto* m = r.ui.dataTree->model();
+  for (int row = 0; row < m->rowCount(); ++row) {
+    if (m->index(row, 0).data().toString() == "a.esp") {
+      r.ui.dataTree->selectionModel()->select(
+          m->index(row, 0),
+          QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
+  }
+  picker.choose = {"&Hide"};
+  emit r.ui.dataTree->customContextMenuRequested(QPoint(5, 5));
+  CHECK(kit::read(mod("A", "a.esp.mohidden")) == "a");
+  CHECK(modified.size() == 1);
+
+  // saved, and the user's own columns stay as left
+  header->setSectionHidden(FileTreeModel::FileType, false);
+  header->resizeSection(FileTreeModel::ModName, 300);
+  r.ui.dataTabShowOnlyConflicts->setChecked(true);
+  r.tab->saveState(r.core.m_settings);
+  r.make();
+  r.tab->restoreState(r.core.m_settings);
+  header = r.ui.dataTree->header();
+  CHECK(!header->isSectionHidden(FileTreeModel::FileType));
+  CHECK(header->sectionSize(FileTreeModel::ModName) == 300);
+  CHECK(r.ui.dataTabShowOnlyConflicts->isChecked());
+  CHECK(!r.ui.dataTabShowFromArchives->isChecked());
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -650,6 +1073,11 @@ int main(int argc, char** argv)
   testMenus();
   testOpen();
   testAddProgram();
+  testSelectionCommands();
+  testHideHeld();
+  testSaveTree();
+  testShellMenu();
+  testDataTab();
 
   return kit::finish("filetree_test");
 }

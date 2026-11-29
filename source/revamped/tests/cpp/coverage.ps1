@@ -517,11 +517,13 @@ if ($suites -contains 'organizer') {
          'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
        Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'filetreemodel_test.log')); Desk = $true },
-    # the Data tab's commands: filetree.cpp is part of the test's own source (Explorer a stand-in),
-    # over the real model and renamer on real files (filetree_fakes.h stands in for the core)
-    @{ Name = 'filetree_test'; Logic = $true; Flags = @("/FI$dir\filetree_fakes.h");
-       Moc = @('filetree.h', 'filetreemodel.h', 'usertheme.h');
-       Src = @('filetreemodel.cpp', 'filetreeitem.cpp', 'filerenamer.cpp', 'envshell.cpp', 'fluenticons.cpp', 'usertheme.cpp',
+    # the Data tab and its commands: filetree.cpp is part of the test's own source (Explorer, the
+    # shell's menu and the save picker are stand-ins), with datatab.cpp, over the real model and
+    # renamer on real files (filetree_fakes.h stands in for the core, fixtures\datatab for the window)
+    @{ Name = 'filetree_test'; Logic = $true; MocPrelude = @('datatab.h', 'fixtures\datatab\moc_prelude.h');
+       Flags = @("/FI$dir\filetree_fakes.h", "/I$dir\fixtures\datatab", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+       Moc = @('filetree.h', 'filetreemodel.h', 'datatab.h', 'usertheme.h');
+       Src = @('datatab.cpp', 'filetreemodel.cpp', 'filetreeitem.cpp', 'filerenamer.cpp', 'envshell.cpp', 'fluenticons.cpp', 'usertheme.cpp',
          'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
          'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp', 'shared/directoryentry.cpp',
          'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;

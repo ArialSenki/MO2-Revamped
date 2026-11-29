@@ -1,11 +1,12 @@
 // MO2 Revamped: the mod list, the core, the program runner, the programs list, the settings and
-// the plugins as the Data tab (filetree.cpp) sees them, for filetree_test (not shipped). Each
+// the plugins as the Data tab (filetree.cpp, datatab.cpp) sees them, for filetree_test (not shipped). Each
 // command only notes what it was asked. Force-included by coverage.ps1 into every translation
 // unit of the test; the include guards keep the program's headers out.
 #pragma once
 
 #define MODINFO_H
 #define ORGANIZERCORE_H
+#define SETTINGS_H
 
 #include <Windows.h>
 #include <objbase.h>
@@ -16,13 +17,17 @@
 
 #include <utility.h>
 
+#include <QAbstractButton>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
+#include <QHeaderView>
 #include <QSharedPointer>
 #include <QString>
 #include <QStringList>
 
 #include <climits>
+#include <optional>
 #include <vector>
 
 // Windows' headers define "interface", which the settings use as a name: undone for these
@@ -115,9 +120,45 @@ public:
   bool doubleClicksOpenPreviews() const { return previews; }
 };
 
+// what the Data tab saves and restores: the header's layout and the two check boxes
+class GeometrySettings
+{
+public:
+  QByteArray* header;
+  void saveState(const QHeaderView* view) { *header = view->saveState(); }
+  bool restoreState(QHeaderView* view) const
+  {
+    return !header->isEmpty() && view->restoreState(*header);
+  }
+};
+
+class WidgetSettings
+{
+public:
+  QHash<QString, bool>* checks;
+  void saveChecked(const QAbstractButton* b)
+  {
+    checks->insert(b->objectName(), b->isChecked());
+  }
+  void restoreChecked(QAbstractButton* b, std::optional<bool> def = {}) const
+  {
+    if (checks->contains(b->objectName())) {
+      b->setChecked(checks->value(b->objectName()));
+    } else if (def) {
+      b->setChecked(*def);
+    }
+  }
+};
+
 class Settings
 {
 public:
+  QString ini;
+  QByteArray header;
+  QHash<QString, bool> checks;
+  QString filename() const { return ini; }
+  GeometrySettings geometry() { return {&header}; }
+  WidgetSettings widgets() { return {&checks}; }
   bool parsing = false;
   InterfaceSettings m_interface;
   bool archiveParsing() const { return parsing; }
@@ -192,6 +233,7 @@ public:
   ExecutablesList m_programs;
   FakeGame m_game;
 
+  void refreshDirectoryStructure() { fake::calls << "refresh structure"; }
   MOShared::DirectoryEntry* directoryStructure() const { return directory; }
   Settings& settings() { return m_settings; }
   ProcessRunner processRunner() { return {}; }
