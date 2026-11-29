@@ -181,14 +181,19 @@ class ManifestGame(BasicGame):
 
     def gameDirectory(self):
         if "setGamePath" in self._manifest_entry.get("overrides", []) and self._gamePath:
-            return self._real().gameDirectory()
+            real = self._real_or_none()
+            if real is not None:
+                return real.gameDirectory()
         return BasicGame.gameDirectory(self)
 
     def _detect_game_now(self) -> None:
         # a class with its own detectGame() (Black & White 2 reads a shortcut)
         # answers through the real object, at the time the path is first read
         if "detectGame" in self._manifest_entry.get("overrides", []):
-            real = self._real()
+            real = self._real_or_none()
+            if real is None:
+                BasicGame._detect_game_now(self)
+                return
             real.detectGame()
             path = real._gamePath
             if path:
@@ -214,6 +219,25 @@ class ManifestGame(BasicGame):
         # a store error met while the real game was made, shown with no lock
         _report_store_errors()
         return real
+
+    def _real_or_none(self) -> BasicGame | None:
+        """The real game, or None when its module can't be loaded (or its
+        init() fails). MO2 Revamped: imported at the start, such a module is
+        left out with a message; loaded on demand, its error reached MO2 from
+        every call handed to it. The stub then answers as a plain BasicGame
+        with the class's attributes, and the error is printed once."""
+        if self.__dict__.get("_real_failed"):
+            return None
+        try:
+            return self._real()
+        except Exception as error:
+            self.__dict__["_real_failed"] = True
+            print(
+                f"basic_games: {self._manifest_module} couldn't be loaded for "
+                f"{self._manifest_class}: {error!r}",
+                file=sys.stderr,
+            )
+            return None
 
     def _make_real(self) -> BasicGame:
         if self._real_game is None:
@@ -275,7 +299,10 @@ def _init_probe_says_so(probe: Any) -> bool:
 
 def _forward(name: str):
     def method(self, *args, **kwargs):
-        return getattr(self._real(), name)(*args, **kwargs)
+        real = self._real_or_none()
+        if real is None and hasattr(BasicGame, name):
+            return getattr(BasicGame, name)(self, *args, **kwargs)
+        return getattr(real if real is not None else self._real(), name)(*args, **kwargs)
 
     method.__name__ = name
     return method

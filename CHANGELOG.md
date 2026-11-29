@@ -20,6 +20,9 @@
 - **The Witcher 3 mod check:** script conflicts and menu warnings are checked
   again after a refresh (F5, files hidden or deleted in a mod); they stayed
   until MO2 was restarted.
+- **Game plugins loaded on demand:** a game plugin that fails to load no longer
+  sends its error to MO2 at every call (the instance window, detection); it
+  behaves as a plain game and the error is logged once.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

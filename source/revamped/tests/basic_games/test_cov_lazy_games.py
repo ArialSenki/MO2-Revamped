@@ -259,6 +259,26 @@ class LazyGamesTest(StoreLists):
         empty.executables()
         self.assertFalse(empty.isInstalled())
 
+    def test_a_module_that_fails_to_load_on_demand(self) -> None:
+        # with every module imported at the start, one that fails is left
+        # out; loaded on demand, its error reached MO2 from every call
+        entry = stub_entry(overrides=["detectGame", "executables", "setGamePath", "init"])
+        stub = lazy_games.make_stub_class(".games._cov_missing_module", entry)()
+        stub.init(None)
+        stub.setGamePath(self.tmp)
+        err = io.StringIO()
+        with redirect_stderr(err):
+            stub.detectGame()
+            self.assertEqual(Path(stub.gameDirectory().absolutePath()), self.tmp)
+            self.assertTrue(stub.isInstalled())
+            self.assertEqual(
+                [e.title() for e in stub.executables()],
+                [e.title() for e in BasicGame.executables(stub)],
+            )
+            stub.executables()
+        # said once, not at every call
+        self.assertEqual(err.getvalue().count("couldn't be loaded"), 1, err.getvalue())
+
     def test_game_directory_through_the_real_class(self) -> None:
         stub = self.stub(overrides=["setGamePath"])
         self.assertEqual(stub.gameDirectory().path(), QDir("").path())
