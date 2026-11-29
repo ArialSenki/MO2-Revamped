@@ -167,7 +167,9 @@ HandlerStorage *loadStorage(bool forceReg, bool startupRegistration)
         QMessageBox::Yes | QMessageBox::No | QMessageBox::Save);
     registerBox.button(QMessageBox::Save)
         ->setText(QCoreApplication::translate("NxmHandler", "No, don't ask again"));
-    registerBox.setDefaultButton(QMessageBox::Yes);
+    // MO2 Revamped: "No" by default; the box can come in front while the user is
+    // typing, and an Enter meant for something else must not take the links over
+    registerBox.setDefaultButton(QMessageBox::No);
     // MO2 Revamped: Mod Organizer starts "reg" at every start and instance
     // switch and doesn't wait for it. Unanswered (MO2 hidden, on another
     // desktop, the box behind its window), each one stayed alive for good and

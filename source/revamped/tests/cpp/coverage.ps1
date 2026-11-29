@@ -30,7 +30,8 @@ param(
   [string[]]$OnlyTests,   # organizer test names to build and run (with -KeepRuns the other runs stay in the merge)
   [string]$Qt = 'D:\mo2build\Qt\6.12.0\msvc2022_64',
   [string]$Deps = 'D:\mo2build\mo\build',
-  [string]$UibaseBuild = 'D:\mo2build\wt-pyperf-upstream\build\uibase\src',
+  [string]$UibaseBuild = '',   # <build>\uibase\src, for its moc output; default: a current one under D:\mo2build (builtlib.ps1)
+  [switch]$AllowStale,   # use a -UibaseBuild that isn't current for these sources anyway
   [string]$Python = 'C:\Program Files\Python312\python.exe',
   [string]$VsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat',
   [string]$MemGuard = 'D:\mo2build\scripts\memguard.ps1',
@@ -125,6 +126,12 @@ $needUibase = (($suites -contains 'uibase') -or ($suites -contains 'organizer'))
 
 # ---- uibase.dll, coverage copy (sources + moc from the CMake build, flags of uibase.vcxproj)
 if ($needUibase) {
+  . (Join-Path $here 'builtlib.ps1')
+  if ($UibaseBuild) {
+    Assert-CurrentLibrary ($UibaseBuild | Split-Path | Split-Path) 'uibase' $source -AllowStale:$AllowStale
+  } else {
+    $UibaseBuild = (Find-CurrentLibraryBuild 'uibase' $source) + '\uibase\src'
+  }
   $autogen = Join-Path $UibaseBuild 'uibase_autogen'
   $mocs = Join-Path $autogen 'mocs_compilation_RelWithDebInfo.cpp'
   if (-not (Test-Path $mocs)) { throw "no moc output in ${autogen}: configure/build uibase with CMake first" }

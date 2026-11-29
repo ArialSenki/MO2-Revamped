@@ -487,10 +487,26 @@ void summary()
   CHECK(bridge->parent() == view);
   CHECK(view->property("quickSeeThrough").toBool());
   CHECK(view->quickWindow()->color().alpha() == 0);
-  // follows what QQuickWindow::graphicsApi() names, which in Qt 6.12 is the GPU API even
-  // when the software backend draws
-  CHECK(view->testAttribute(Qt::WA_AlwaysStackOnTop) ==
-        (QQuickWindow::graphicsApi() != QSGRendererInterface::Software));
+  // drawn in software the view is painted like any widget: not asked to stay on top
+  // (QQuickWindow::graphicsApi() names the GPU API here too, so it isn't what decides)
+  CHECK(view->quickWindow()->rendererInterface()->graphicsApi() ==
+        QSGRendererInterface::Software);
+  CHECK(!view->testAttribute(Qt::WA_AlwaysStackOnTop));
+  // and what is behind the row still shows between its tiles
+  {
+    QPalette green = host->palette();
+    green.setColor(QPalette::Window, Qt::green);
+    host->setPalette(green);
+    host->setAutoFillBackground(true);
+    host->resize(400, 60);
+    view->setGeometry(0, 0, 400, 60);
+    host->show();
+    CHECK(waitFor([&] {
+      return host->grab().toImage().pixelColor(5, 5) == QColor("gray");
+    }));
+    CHECK(host->grab().toImage().pixelColor(300, 40) == QColor(Qt::green));
+    host->hide();
+  }
   CHECK(view->height() == 60 || view->maximumHeight() == 60);
   CHECK(view->focusPolicy() == Qt::TabFocus);
 
@@ -1028,12 +1044,16 @@ int child(QApplication* app, const QString& mode)
     CHECK(QuickUi::viewApi() == QSGRendererInterface::Unknown);
     CHECK(kit::logHas("drawing with default"));
   } else if (mode == "gpu") {
-    // not drawn in software: the summary row has to be composed on top
+    // not drawn in software: the summary row has to be composed on top. The offscreen
+    // platform would draw in software unless a backend is named
+    QQuickWindow::setSceneGraphBackend(QStringLiteral("rhi"));
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Null);
     QWidget host;
     auto* bridge       = new SummaryQuickBridge({}, nullptr);
     QQuickWidget* view = bridge->createView(&host);
     CHECK(view != nullptr);
+    CHECK(view != nullptr && view->quickWindow()->rendererInterface()->graphicsApi() ==
+                                 QSGRendererInterface::Null);
     CHECK(view != nullptr && view->testAttribute(Qt::WA_AlwaysStackOnTop));
     delete view;
   } else if (mode == "quit") {

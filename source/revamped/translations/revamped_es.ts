@@ -1225,6 +1225,30 @@ Are you absolutely sure you want to proceed?</source>
       <source>…and %1 more</source>
       <translation>…y %1 más</translation>
     </message>
+    <message>
+      <source>There are no downloads to delete.</source>
+      <translation>No hay descargas que eliminar.</translation>
+    </message>
+    <message>
+      <source>1 download will be moved to the Recycle Bin, even if the search or Hide keeps it out of the list:</source>
+      <translation>1 descarga se enviará a la Papelera de reciclaje, aunque la búsqueda u Ocultar la dejen fuera de la lista:</translation>
+    </message>
+    <message>
+      <source>%1 downloads will be moved to the Recycle Bin, including any the search or Hide keeps out of the list:</source>
+      <translation>%1 descargas se enviarán a la Papelera de reciclaje, incluidas las que la búsqueda u Ocultar dejen fuera de la lista:</translation>
+    </message>
+    <message>
+      <source>Delete finished downloads?</source>
+      <translation>¿Eliminar las descargas terminadas?</translation>
+    </message>
+    <message>
+      <source>Delete installed downloads?</source>
+      <translation>¿Eliminar las descargas instaladas?</translation>
+    </message>
+    <message>
+      <source>Delete uninstalled downloads?</source>
+      <translation>¿Eliminar las descargas desinstaladas?</translation>
+    </message>
   </context>
   <context>
     <name>ESPsTab</name>
@@ -2804,6 +2828,22 @@ Si alguna tiene un progreso que quieres, cierra el juego y vuelve a copiarla.</t
     <message>
       <source>Fix makes them with Reforged's own tool, Gideon, from your game files (about 2 GB, under a minute). Tools &gt; Reforged UI images... does the same.</source>
       <translation>Corregir las crea con la propia herramienta de Reforged, Gideon, a partir de tus archivos del juego (unos 2 GB, menos de un minuto). Herramientas &gt; Imágenes de interfaz de Reforged... hace lo mismo.</translation>
+    </message>
+    <message>
+      <source>MO2 can&apos;t give {0} its own save file in this version of the game</source>
+      <translation>MO2 no puede dar a {0} su propio archivo de partida en esta versión del juego</translation>
+    </message>
+    <message>
+      <source>{0} would use ER0000.sl2, the save of your other mods, instead of ER0000.{1}, and could overwrite it. This usually follows a game update: look for a new version of MO2 Revamped.</source>
+      <translation>{0} usaría ER0000.sl2, la partida de tus otros mods, en lugar de ER0000.{1}, y podría sobrescribirla. Suele pasar después de una actualización del juego: busca una versión nueva de MO2 Revamped.</translation>
+    </message>
+    <message>
+      <source>Seamless Co-op couldn&apos;t be set up for The Convergence, so the game was not started: it would save Convergence&apos;s characters into the co-op save it uses without Convergence.
+
+{0}</source>
+      <translation>No se pudo preparar Seamless Co-op para The Convergence, así que no se ha iniciado el juego: guardaría los personajes de Convergence en la partida cooperativa que usa sin Convergence.
+
+{0}</translation>
     </message>
 </context>
   <context>
@@ -4893,6 +4933,10 @@ Las partidas que estaba reemplazando se guardan en:
       <translation>Una restauración anterior en esta ruta aún no está resuelta, así que MO2 no empieza otra. Vuelve a abrir esta ventana para resolverla primero. Las partidas que estaba reemplazando se guardan en:
 {path}</translation>
     </message>
+    <message>
+      <source>Convergence with Seamless Co-op</source>
+      <translation>Convergence con Seamless Co-op</translation>
+    </message>
 </context>
   <context>
     <name>EldenRingStartupOptions</name>
@@ -5532,6 +5576,26 @@ Las partidas que estaba reemplazando se guardan en:
     <message>
       <source>Opens the filters by category and state, combined with And or Or.</source>
       <translation>Abre los filtros por categoría y estado, combinados con Y u O.</translation>
+    </message>
+    <message>
+      <source>Filter options</source>
+      <translation>Opciones de filtro</translation>
+    </message>
+    <message>
+      <source>Plugins</source>
+      <translation>Plugins</translation>
+    </message>
+    <message>
+      <source>Files</source>
+      <translation>Archivos</translation>
+    </message>
+    <message>
+      <source>Saves</source>
+      <translation>Partidas</translation>
+    </message>
+    <message>
+      <source>Downloads</source>
+      <translation>Descargas</translation>
     </message>
 </context>
   <context>
@@ -8283,6 +8347,10 @@ Si vuelve a pasar, crea un informe de errores y adjúntalo, junto con este archi
       <source>The bug report comes from the MO2 Revamped Information plugin, which is turned off. Turn it on in Settings &gt; Plugins and restart MO2.</source>
       <translation>El informe de errores lo crea el plugin MO2 Revamped Information, que está desactivado. Actívalo en Ajustes &gt; Plugins y reinicia MO2.</translation>
     </message>
+    <message>
+      <source>Failed to save the archive list: %1</source>
+      <translation>No se pudo guardar la lista de archivos BSA: %1</translation>
+    </message>
 </context>
   <context>
     <name>Mo2RevampedInfo</name>
@@ -9207,10 +9275,6 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <translation>No se pudieron quitar estos mods. Cierra los programas que usan sus archivos y vuelve a intentarlo.
 
 %1</translation>
-    </message>
-    <message>
-      <source>Failed to save the archive list: %1</source>
-      <translation>No se pudo guardar la lista de archivos BSA: %1</translation>
     </message>
   </context>
   <context>
@@ -12456,6 +12520,25 @@ Ejemplo:
       <source>Failed to save &apos;%1&apos;: %2 (error %3). The previous version of the file was kept.</source>
       <translation>No se pudo guardar «%1»: %2 (error %3). Se ha conservado la versión anterior del archivo.</translation>
     </message>
+    <message>
+      <source>Mod Organizer couldn&apos;t check whether another copy is already open: %1</source>
+      <translation>Mod Organizer no pudo comprobar si ya hay otra copia abierta: %1</translation>
+    </message>
+    <message numerus="yes">
+      <source>No instance was chosen, so the %n Nexus link(s) that came meanwhile weren&apos;t opened. Open them again from the browser.</source>
+      <translation>
+        <numerusform>No se eligió ninguna instancia, así que el enlace de Nexus que llegó mientras tanto no se abrió. Ábrelo de nuevo desde el navegador.</numerusform>
+        <numerusform>No se eligió ninguna instancia, así que los %n enlaces de Nexus que llegaron mientras tanto no se abrieron. Ábrelos de nuevo desde el navegador.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>Mod ID on Nexus</source>
+      <translation>ID del mod en Nexus</translation>
+    </message>
+    <message>
+      <source>Mod ID:</source>
+      <translation>ID del mod:</translation>
+    </message>
   </context>
   <context>
     <name>QueryOverwriteDialog</name>
@@ -12520,13 +12603,6 @@ p, li { white-space: pre-wrap; }
     <message>
       <source>Sends the installed mod&apos;s files to the Recycle Bin once this one is installed in their place</source>
       <translation>Envía los archivos del mod instalado a la Papelera de reciclaje cuando este se haya instalado en su lugar</translation>
-    </message>
-    <message numerus="yes">
-      <source>No instance was chosen, so the %n Nexus link(s) that came meanwhile weren&apos;t opened. Open them again from the browser.</source>
-      <translation>
-        <numerusform>No se eligió ninguna instancia, así que el enlace de Nexus que llegó mientras tanto no se abrió. Ábrelo de nuevo desde el navegador.</numerusform>
-        <numerusform>No se eligió ninguna instancia, así que los %n enlaces de Nexus que llegaron mientras tanto no se abrieron. Ábrelos de nuevo desde el navegador.</numerusform>
-      </translation>
     </message>
   </context>
   <context>
@@ -12661,6 +12737,18 @@ p, li { white-space: pre-wrap; }
     <message>
       <source>The game&apos;s saves</source>
       <translation>Partidas del juego</translation>
+    </message>
+    <message>
+      <source>This game has no saves MO2 can show.</source>
+      <translation>Este juego no tiene partidas que MO2 pueda mostrar.</translation>
+    </message>
+    <message>
+      <source>No saves in this folder yet.</source>
+      <translation>Todavía no hay partidas en esta carpeta.</translation>
+    </message>
+    <message>
+      <source>The saves in this folder couldn&apos;t be read.</source>
+      <translation>No se pudieron leer las partidas de esta carpeta.</translation>
     </message>
   </context>
   <context>
@@ -13590,6 +13678,12 @@ Remaining this hour: %3</source>
       <translation>Solicitudes en cola: %1
 Restantes hoy: %2
 Restantes esta hora: %3</translation>
+    </message>
+    <message>
+      <source>Nexus allows a number of requests per day and per hour;
+downloads, update checks and mod information use them.</source>
+      <translation>Nexus permite un número de peticiones al día y por hora;
+las descargas, la búsqueda de actualizaciones y la información de los mods las usan.</translation>
     </message>
   </context>
   <context>
@@ -14746,6 +14840,10 @@ Si el juego necesita esa versión (otra edición u otra versión del juego), res
       <source>%1 failed after the installation: %2</source>
       <translation>%1 falló después de la instalación: %2</translation>
     </message>
+    <message>
+      <source>The folder for the mod &quot;%1&quot; could not be created in the mods folder.</source>
+      <translation>No se pudo crear la carpeta del mod «%1» en la carpeta de mods.</translation>
+    </message>
   </context>
   <context>
     <name>DiagnoseBasic</name>
@@ -15125,6 +15223,10 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>the connection ended before the whole file came</source>
       <translation>la conexión se cortó antes de llegar el archivo entero</translation>
+    </message>
+    <message>
+      <source>Nexus gave no usable download link for this file.</source>
+      <translation>Nexus no dio ningún enlace de descarga utilizable para este archivo.</translation>
     </message>
   </context>
   <context>
@@ -15789,6 +15891,10 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>It may be damaged, or in a format the preview doesn't read.</source>
       <translation>Puede estar dañado, o en un formato que la vista previa no lee.</translation>
+    </message>
+    <message>
+      <source>OpenGL debug message: {0}</source>
+      <translation>Mensaje de depuración de OpenGL: {0}</translation>
     </message>
   </context>
   <context>
@@ -17806,6 +17912,10 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
     <message>
       <source>The mod "%1" has a name Mod Organizer uses for the game's own files or for Overwrite, so its files are not used. Rename the mod to use them.</source>
       <translation>El mod «%1» tiene un nombre que Mod Organizer usa para los archivos del propio juego o para Overwrite, así que sus archivos no se usan. Cámbiale el nombre para usarlos.</translation>
+    </message>
+    <message>
+      <source>The list of files could not be read: %1</source>
+      <translation>No se pudo leer la lista de archivos: %1</translation>
     </message>
   </context>
   <context>
@@ -22880,6 +22990,18 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <source>%1 archive · 1 file · %2</source>
       <translation>Paquete de %1 · 1 archivo · %2</translation>
     </message>
+    <message>
+      <source>Preview BSA</source>
+      <translation>Vista previa de BSA</translation>
+    </message>
+    <message>
+      <source>Supports previewing contents of Bethesda Archive files, BSAs and BA2s</source>
+      <translation>Permite ver el contenido de los archivos de Bethesda, BSA y BA2</translation>
+    </message>
+    <message>
+      <source>Enable previewing of BSA file contents</source>
+      <translation>Activar la vista previa del contenido de los BSA</translation>
+    </message>
   </context>
   <context>
     <name>PluginOptionNames</name>
@@ -23773,6 +23895,20 @@ Para abrirlos en otro programa, activa Usar un editor externo en Ajustes &gt; Pl
     <message>
       <source>Python plugin error</source>
       <translation>Error de un plugin de Python</translation>
+    </message>
+  </context>
+  <context>
+    <name>SimpleFileTreeModel</name>
+    <message>
+      <source>File Name</source>
+      <translation>Nombre del archivo</translation>
+    </message>
+  </context>
+  <context>
+    <name>PluginMessage</name>
+    <message>
+      <source>{0} ({1})</source>
+      <translation>{0} ({1})</translation>
     </message>
   </context>
 </TS>

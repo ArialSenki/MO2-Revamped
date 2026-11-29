@@ -92,8 +92,11 @@ QQuickWidget* SummaryQuickBridge::createView(QWidget* parent)
   view->setClearColor(Qt::transparent);
   // drawn on the GPU (MO2R_QUICK_BACKEND), the view is a texture the window
   // composes, which needs this to be see-through; in software it is painted
-  // like any widget and needs nothing
-  if (QQuickWindow::graphicsApi() != QSGRendererInterface::Software) {
+  // like any widget and needs nothing. The view's own renderer is asked:
+  // QQuickWindow::graphicsApi() names the GPU's API even when software draws
+  const auto* renderer = view->quickWindow()->rendererInterface();
+  if (renderer == nullptr ||
+      renderer->graphicsApi() != QSGRendererInterface::Software) {
     view->setAttribute(Qt::WA_AlwaysStackOnTop);
   }
   view->setFixedHeight(RowHeight);
