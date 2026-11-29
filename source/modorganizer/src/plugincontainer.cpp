@@ -1351,6 +1351,8 @@ void PluginContainer::writePluginGames()
   std::map<QString, QString> paths;
   std::map<QString, QString> masterFile;
   std::map<QString, QJsonObject> gameInfo;
+  // game DLLs this container can't describe (no organizer: their init() didn't run)
+  std::set<QString> undescribed;
 
   for (const auto& [plugin, requirements] : m_Requirements) {
     const QString path = filepath(plugin);
@@ -1374,6 +1376,8 @@ void PluginContainer::writePluginGames()
         } else {
           gameInfo[name] = QJsonObject();  // two games, or not one MO2 can stand in for
         }
+      } else if (!pluginProxy(plugin)) {
+        undescribed.insert(name);
       }
       continue;
     }
@@ -1434,6 +1438,16 @@ void PluginContainer::writePluginGames()
     entry["games"] = list;
     if (gameInfo.count(name) && !gameInfo[name].isEmpty()) {
       entry["game"] = gameInfo[name];
+    } else if (undescribed.count(name) && !gameInfo.count(name)) {
+      // MO2 Revamped: the instance selector has no organizer, so its game plugins
+      // say nothing about themselves; what an earlier start found stays while the
+      // file is the same (dropped, every start through the selector loaded each
+      // game's DLL)
+      const QJsonObject old = m_PluginGames.value(name).toObject();
+      if (old.contains("game") && old.value("size") == entry.value("size") &&
+          old.value("modified") == entry.value("modified")) {
+        entry["game"] = old.value("game");
+      }
     }
     files[name] = entry;
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0-beta.20 (unreleased)
+
+### Fixes
+
+- **Instance selector:** opening MO2 through the instance selector no longer
+  makes the next start load every game plugin's DLL.
+
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
 ### New

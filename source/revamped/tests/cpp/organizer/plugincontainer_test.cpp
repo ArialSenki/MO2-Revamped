@@ -575,6 +575,26 @@ void realDlls()
                                 .value("files")
                                 .toObject();
   CHECK(again.contains("game2.dll") && !again.value("game2.dll").toObject().contains("game"));
+
+  // the instance selector's container (no organizer, so no game plugin's init() runs) keeps
+  // what an earlier start found of the game plugin
+  w.pc.reset();
+  QCoreApplication::processEvents();
+  useStatic({});
+  // the second copies would take the names (a loaded DLL can be renamed, not deleted)
+  CHECK(QFile::rename(pf("game2.dll"), pf("game2.dll.off")));
+  CHECK(QFile::rename(pf("again/tool_plugin2.dll"), pf("again/tool_plugin2.off")));
+  {
+    PluginContainer selector{std::unique_ptr<IPluginHost>()};
+    selector.loadPlugins();
+  }
+  const QJsonObject kept = QJsonDocument::fromJson(kit::read(pf("plugin-games.json")))
+                               .object()
+                               .value("files")
+                               .toObject();
+  CHECK(kept.value("game_plugin.dll").toObject().value("game").toObject().value("gameName") ==
+        "DllGame");
+  CHECK(!kept.contains("game2.dll"));
   kit::logLines().clear();
 }
 
