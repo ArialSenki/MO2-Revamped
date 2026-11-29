@@ -2564,8 +2564,21 @@ void InstanceManagerDialog::duplicateInstance()
         (profiles + QStringLiteral("/")).startsWith(source + QStringLiteral("/"),
                                                     Qt::CaseInsensitive);
 
-    if (!inSource && QDir(profiles).exists() && !QFileInfo::exists(copied)) {
-      if (shellCopy(QStringList{QDir::toNativeSeparators(profiles)},
+    if (!inSource && QDir(profiles).exists()) {
+      // an old "profiles" folder left in the instance (from before its profiles
+      // were set elsewhere) came along with the copy, which then kept using the
+      // original's profiles without saying so: it is set aside
+      if (QFileInfo::exists(copied)) {
+        QString aside = copied + QStringLiteral("-old");
+        for (int n = 2; QFileInfo::exists(aside); ++n) {
+          aside = copied + QStringLiteral("-old%1").arg(n);
+        }
+        if (!QDir().rename(copied, aside)) {
+          log::error("can't set the old profiles folder {} aside", copied);
+        }
+      }
+      if (!QFileInfo::exists(copied) &&
+          shellCopy(QStringList{QDir::toNativeSeparators(profiles)},
                     QStringList{QDir::toNativeSeparators(copied)}, this)) {
         Settings s(newIni);
         s.paths().setProfiles(copied);

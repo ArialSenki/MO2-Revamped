@@ -16,6 +16,10 @@
 - **Programs:** when the mod a program saves new files to no longer exists, the
   window now shows "Save new files to a mod" switched off after saying so; it
   stayed on, and the next change was refused.
+- **Instances:** duplicating an instance whose profiles are kept in another
+  folder, with an old `profiles` folder still inside it, gave a copy that used
+  and changed the original's profiles. The copy now gets its own (the old folder
+  is kept as `profiles-old`).
 - A game or tool could take 30 seconds to close when one of its threads was
   killed at the wrong moment while reading mod files.
 - A program that created a file "inside" another file (data\mod.txt\x) no
