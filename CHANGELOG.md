@@ -11,6 +11,8 @@
 - **Overwrite window:** MO2 could close if a program (such as the running game)
   removed a selected file while the right-click menu or the delete question was
   open.
+- **Downloads:** pressing Delete on an archive of a read-only source (such as
+  Nolvus' archives) no longer asks to delete it and then does nothing.
 - A game or tool could take 30 seconds to close when one of its threads was
   killed at the wrong moment while reading mod files.
 - A program that created a file "inside" another file (data\mod.txt\x) no

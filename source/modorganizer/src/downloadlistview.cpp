@@ -638,7 +638,9 @@ void DownloadListView::keyPressEvent(QKeyEvent* event)
     if (state >= DownloadManager::STATE_READY) {
       if (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return) {
         issueInstall(row);
-      } else if (event->key() == Qt::Key_Delete) {
+      } else if (event->key() == Qt::Key_Delete && !m_Manager->isReadOnly(row)) {
+        // MO2 Revamped: a read-only source's archive is never deleted (the menu
+        // offers no Delete either); the key asked and then nothing happened
         issueDelete(row);
       }
     } else if (state == DownloadManager::STATE_DOWNLOADING) {
