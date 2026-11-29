@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Saves:** when the saves folder of a newly chosen profile can't be read, the
+  previous profile's saves are no longer left in the list, where they could be
+  deleted as if they were the new profile's.
 - **Profiles:** duplicating a profile under the name of a folder that was
   already in the profiles folder but not listed (one without a mod list, such as
   an old backup) showed it as the new copy without copying anything; MO2 now

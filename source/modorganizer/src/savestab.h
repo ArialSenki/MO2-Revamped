@@ -68,6 +68,8 @@ private:
   void updateRoute(const QDir& savesDir);
   MOBase::FilterWidget m_filter;
   std::vector<std::shared_ptr<const MOBase::ISaveGame>> m_SaveGames;
+  // the folder m_SaveGames was read from (clean path), empty when nothing is listed
+  QString m_listedFolder;
   MOBase::ISaveGameInfoWidget* m_CurrentSaveView;
   bool m_SaveListRefreshQueued = false;
 

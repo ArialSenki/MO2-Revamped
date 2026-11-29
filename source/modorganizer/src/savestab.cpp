@@ -383,6 +383,7 @@ void SavesTab::refreshSaveListNow()
   if (!gameHasSaves()) {
     m_SaveGames.clear();
     ui.list->clear();
+    m_listedFolder.clear();
     // the label paints its own copy of the text: clear() would leave it
     if (m_route != nullptr) {
       static_cast<FluentPanels::ElidedLabel*>(m_route)->setFullText({});
@@ -408,6 +409,7 @@ void SavesTab::refreshSaveListNow()
               });
 
     ui.list->clear();
+    m_listedFolder = QDir::cleanPath(savesDir.absolutePath());
 
     // a third column shows when each save was written, newest first
     if (ui.list->columnCount() < 3) {
@@ -452,6 +454,13 @@ void SavesTab::refreshSaveListNow()
     TesterEvents::record(QStringLiteral("saves.list"), TesterEvents::Result::Failed,
                          QString::fromUtf8(e.what()));
     log::error("{}", e.what());
+    // what was listed stays only for the same folder: after a profile change the
+    // old folder's saves would be shown, and deleted, under the new profile
+    if (QDir::cleanPath(savesDir.absolutePath()) != m_listedFolder) {
+      m_SaveGames.clear();
+      ui.list->clear();
+      m_listedFolder.clear();
+    }
     m_empty->setText(tr("The saves in this folder couldn't be read."));
     m_empty->setVisible(ui.list->topLevelItemCount() == 0);
   }

@@ -523,7 +523,23 @@ void list()
   r.refresh();
   CHECK(r.names().size() == 3);
   CHECK(kit::logHas("the save folder can't be read"));
-  r.game.fail = false;
+  // another folder (a profile change) that can't be read: the old folder's
+  // saves are not shown, nor deleted, under the new one
+  r.profile.m_local = true;
+  r.refresh();
+  CHECK(r.names().isEmpty());
+  CHECK(!r.empty()->isHidden() &&
+        r.empty()->text() == "The saves in this folder couldn't be read.");
+  {
+    kit::DialogCloser closer;
+    r.ui.savegameList->selectAll();
+    r.pressDelete();
+    CHECK(closer.texts.empty() && g_deletes.empty());
+  }
+  r.profile.m_local = false;
+  r.game.fail       = false;
+  r.refresh();
+  CHECK(r.names().size() == 3);
 
   // no saves
   QDir(r.game.m_saves).removeRecursively();
