@@ -419,8 +419,16 @@ QByteArray digest(const QString& path)
 // the folder's files into the game's folder. What they replace is copied
 // first into the install's state folder; a failure on the way puts the
 // replaced files back. Returns an error for people, empty when it worked.
+// a file copied into the game's folder and what it replaced (empty: nothing),
+// to undo it
+struct CopiedFile
+{
+  QString to, backup;
+};
+
 QString copyIntoGame(const ManualFolder& folder, const QDir& gameDir, const QString& base,
-                     int* copied, QString* backupFolder)
+                     int* copied, QString* backupFolder,
+                     QList<CopiedFile>* undo = nullptr)
 {
   *copied = 0;
   // the game (or another program of its folder) running: its files can't
@@ -524,6 +532,11 @@ QString copyIntoGame(const ManualFolder& folder, const QDir& gameDir, const QStr
               item.backup.isEmpty() ? QString() : QStringLiteral(" (backed up)"));
   }
   *copied = int(items.size());
+  if (undo != nullptr) {
+    for (const Item& item : items) {
+      undo->append({item.to, item.backup});
+    }
+  }
   for (const Item& item : items) {
     if (!item.backup.isEmpty()) {
       *backupFolder = backups.absolutePath();
@@ -943,6 +956,7 @@ QString copyPending(IWabbajackInstanceHost& host, const GameFilesState& state, i
   for (const QString& f : state.missing + state.different) {
     wanted.insert(f.toLower());
   }
+  QList<CopiedFile> done;
   for (ManualFolder folder : scanFolders(base)) {
     if (!folder.forGame) {
       continue;
@@ -955,9 +969,22 @@ QString copyPending(IWabbajackInstanceHost& host, const GameFilesState& state, i
     }
     int n = 0;
     QString backups;
-    const QString error = copyIntoGame(folder, gameDir, base, &n, &backups);
+    const QString error = copyIntoGame(folder, gameDir, base, &n, &backups, &done);
     *copied += n;
     if (!error.isEmpty()) {
+      // MO2 Revamped: the failing folder put its own files back; the folders
+      // copied before it are undone too, as the message says (last first)
+      for (auto it = done.crbegin(); it != done.crend(); ++it) {
+        QFile::remove(it->to);
+        if (!it->backup.isEmpty()) {
+          QFile::copy(it->backup, it->to);
+        }
+      }
+      if (!done.isEmpty()) {
+        log::warn("wabbajack: {} files of earlier folders put back after the failure",
+                  done.size());
+      }
+      *copied = 0;
       return error;
     }
   }

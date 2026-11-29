@@ -218,6 +218,10 @@
   from a spot over no group left the keyboard captured by the download list:
   typing in the search box, shortcuts and other windows got no keys until
   another drag inside the list ended. The list now lets the keyboard go.
+- **Wabbajack lists, "Copy now" before a start:** with two folders of files for
+  the game, a failure in the second put back only that folder's files; the
+  first folder's stayed in the game's folder although the message said the
+  files already copied were put back. They are now put back too.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

@@ -1261,6 +1261,31 @@ void testLaunchQuestion()
     CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
     expect("asked again", 3);
   }
+  // two folders for the game, the second fails: the first one's files are put
+  // back too, as the message says
+  {
+    Env e("wjinst-l5");
+    e.info("L", "1.0");
+    e.folder("Game Folder Files", {"Data/Scripts/a.pex"});
+    e.folder("Manual Game Files", {"Data/Scripts/b.pex", "c.dll"});
+    e.finish();
+    write(e.gameDir + "/c.dll", "an older build");
+    // c.dll can be opened to be read and written but not deleted
+    Hold hold(e.gameDir + "/c.dll", FILE_SHARE_READ | FILE_SHARE_WRITE);
+    CHECK(hold.ok());
+    reset();
+    QString status;
+    g_script = {press("Copy now"), [&](QDialog* d) {
+                  status = allText(d);
+                  click(d, "Cancel");
+                }};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("second folder failed", 2);
+    CHECK(status.contains("the files already copied were put back"));
+    CHECK(!QFileInfo::exists(e.gameDir + "/Data/Scripts/a.pex"));
+    CHECK(!QFileInfo::exists(e.gameDir + "/Data/Scripts/b.pex"));
+    CHECK(read(e.gameDir + "/c.dll") == "an older build");
+  }
 }
 
 void testReminder()
