@@ -135,5 +135,31 @@ class TesterReport(unittest.TestCase):
         self.assertEqual(self.redact(text), text)
 
 
+class ProgramArguments(unittest.TestCase):
+    """A secret given to a program as "-password value" (a space, not "=") in
+    ModOrganizer.ini's customExecutables, as QSettings writes them."""
+
+    def setUp(self) -> None:
+        self.redact = mo2_revamped_info._Redactor()
+
+    def test_flags_with_a_value(self) -> None:
+        ini = ('[customExecutables]\n'
+               '1\\arguments="-password hunter2 --token \\"a b\\" -windowed"\n'
+               '2\\arguments=--api-key k3y-v4lue -pwd s3cr3t\n'
+               '3\\arguments=--secret "x y"\n')
+        out = self.redact(ini)
+        for secret in ("hunter2", "a b", "k3y-v4lue", "s3cr3t", "x y"):
+            self.assertNotIn(secret, out, secret)
+        self.assertIn("-password <removed>", out)
+        self.assertIn("-windowed", out)
+        self.assertIn("2\\arguments=--api-key <removed> -pwd <removed>", out)
+
+    def test_other_arguments_stay(self) -> None:
+        for text in ("1\\arguments=-windowed -skipintro --keyboard us",
+                     "1\\arguments=--passive mode -keyfile x.txt",
+                     "1\\arguments=-password"):
+            self.assertEqual(self.redact(text), text)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

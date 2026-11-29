@@ -1510,6 +1510,12 @@ class _Redactor:
             # line's middle, JSON, after a byte-order mark), not only at its start
             (re.compile(r"(?i)(\bcooppassword[\"']?[ \t]*[=:][ \t]*[\"']?)[^\r\n\"']+"),
              r"\1" + self.Removed),
+            # a program's command line: "-password value", "--token \"two words\""
+            # (a space, not "="; QSettings writes the inner quotes as \")
+            (re.compile(r"(?i)((?<![\w-])--?(?:password|passwd|pass|pwd|token|apikey|"
+                        r"api[-_]key|key|secret)(?![\w-])[ \t]+)"
+                        r"(?:\\?\"[^\"\r\n]*?\\?\"|[^\s\"]+)"),
+             r"\1" + self.Removed),
             # headers with keys and cookies, to the end of the line
             (re.compile(r"(?im)^(.*?\b(?:cookie|set-cookie|authorization|apikey)\s*:\s*).*$"),
              r"\1" + self.Removed),

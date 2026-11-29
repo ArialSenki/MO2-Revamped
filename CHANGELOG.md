@@ -194,6 +194,10 @@
   (or a name ending in a dot or a space) is no longer offered to finish or undo,
   so it can't move or remove files in the mods folder itself or the folder above
   it. Its files stay where they are.
+- **Tester mode report:** a secret in a program's arguments written with a space
+  (`-password value`, `--token "two words"`, `--api-key value`) is now removed
+  from the report's copy of `ModOrganizer.ini`, like `password=value` already
+  was.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
