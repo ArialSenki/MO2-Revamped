@@ -53,6 +53,12 @@ bool readMergeSources(const QByteArray& extra, std::vector<MergeSource>* sources
 // isn't one to read (a path out of the install folder, say)
 using MergeSourcePath = std::function<QString(const QString& relative, QString* why)>;
 
+// the most a merge's sources may add up to. zEdit merges join plugins, and the
+// merged plugin is never written past the collections' cap of 1 GB, so real
+// sources stay far below; a list that names more (one big file many times,
+// say) would only fill the disk with the joined file
+constexpr qint64 MaxMergeSourcesSize = qint64(4) << 30;
+
 struct MergeRequest
 {
   QByteArray sources;    // Directive::extra

@@ -228,6 +228,7 @@ bool buildMergedPatch(const MergeRequest& request, const MergeSourcePath& source
 
   // the sources, in the list's order: all there before anything is written
   QStringList paths;
+  qint64 total = 0;
   for (const MergeSource& s : sources) {
     QString why;
     const QString path = sourcePath(s.relativePath, &why);
@@ -237,8 +238,15 @@ bool buildMergedPatch(const MergeRequest& request, const MergeSourcePath& source
                              : why;
       return false;
     }
-    if (!QFileInfo(path).isFile()) {
+    const QFileInfo info(path);
+    if (!info.isFile()) {
       *error = tr("its source %1 isn't there (it wasn't installed)").arg(s.relativePath);
+      return false;
+    }
+    // more than any merge joins: nothing is written
+    total += info.size();
+    if (total > MaxMergeSourcesSize) {
+      *error = tr("the patch is damaged");
       return false;
     }
     paths.append(path);

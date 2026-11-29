@@ -768,6 +768,64 @@ void testMergeFailures(const QString& work)
   }
 }
 
+void testSourcesTooBig(const QString& work)
+{
+  // a list naming one installed file thousands of times: more than any merge
+  // joins, refused before the joined file is written at all
+  Fixture f = makeFixture(work, "toobig");
+  const QString big = installPath(f.install, QStringLiteral("mods\\Big\\Big.bsa"));
+  write(big, QByteArray(1024 * 1024, 'x'));
+  const int copies = int(MaxMergeSourcesSize / (1024 * 1024)) + 1000;
+  QJsonArray list;
+  for (int i = 0; i < copies; ++i) {
+    QJsonObject o;
+    o.insert("RelativePath", QStringLiteral("mods\\Big\\Big.bsa"));
+    list.append(o);
+  }
+  QJsonObject root;
+  root.insert("Sources", list);
+  MergeRequest r = f.request();
+  r.sources      = QJsonDocument(root).toJson(QJsonDocument::Compact);
+
+  // the joined file appearing at all is the failure; the watcher then stops the
+  // build, so the old code doesn't write gigabytes before the test can tell
+  std::atomic_bool cancel{false};
+  std::atomic_bool done{false};
+  std::atomic_bool joinedSeen{false};
+  std::thread watcher([&] {
+    while (!done) {
+      if (QFileInfo::exists(f.joined)) {
+        joinedSeen = true;
+        cancel     = true;
+        return;
+      }
+    }
+  });
+  QString why;
+  const bool ok = buildMergedPatch(r, inInstall(f.install), &cancel, &why);
+  done          = true;
+  watcher.join();
+  CHECK(!ok);
+  CHECK(!joinedSeen.load());
+  CHECK_MSG(why.contains(QStringLiteral("damaged")), why);
+  CHECK(!QFileInfo::exists(f.joined));
+  CHECK(!QFileInfo::exists(f.target));
+
+  // the same file a few times, well under the limit: joined as usual
+  QJsonArray few;
+  for (int i = 0; i < 3; ++i) {
+    QJsonObject o;
+    o.insert("RelativePath", QStringLiteral("mods\\Big\\Big.bsa"));
+    few.append(o);
+  }
+  root.insert("Sources", few);
+  r.sources = QJsonDocument(root).toJson(QJsonDocument::Compact);
+  why.clear();
+  CHECK(!buildMergedPatch(r, inInstall(f.install), nullptr, &why));  // not the list's patch
+  CHECK_MSG(!why.isEmpty(), why);
+  CHECK(!QFileInfo::exists(f.joined));
+}
+
 void testInstallPath(const QString& work)
 {
   const QString install = QDir(work).filePath("paths");
@@ -864,6 +922,7 @@ int main(int argc, char** argv)
   testCopyAndHash(work);
   testPatchErrors(work);
   testMergeFailures(work);
+  testSourcesTooBig(work);
   testInstallPath(work);
   testCancelLate(work);
   testHashFailsLate(work);

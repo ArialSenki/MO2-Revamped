@@ -186,6 +186,10 @@
 - **Offline mode, Settings > Nexus:** with a saved account the log said
   "Connected." while the account fields showed N/A; it now says that offline mode
   is on and the account isn't checked.
+- **Wabbajack lists, zEdit merges:** a merge whose sources add up to more than
+  4 GB (one big file listed thousands of times, say) is refused as a damaged
+  patch before anything is written, instead of filling the install's drive with
+  a temporary file. Real merges join plugins and stay far below.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
