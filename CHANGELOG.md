@@ -37,6 +37,9 @@
 - **Elden Ring saves, Reforged online:** the online saves are no longer also
   listed as ordinary saves of the route, so "Export all" copies them once and
   a transfer no longer offers them as the route's own.
+- **Elden Ring new instance with a starting save:** when a game save profile
+  of the chosen name already exists, MO2 now says that the save was not
+  copied; it only wrote it to the log.
 - **Elden Ring Native DLL profile:** a DLL with brackets in its name
   (`tool [x64].dll`) moved to a subfolder of DLLs is found again instead of
   being dropped from the profile.

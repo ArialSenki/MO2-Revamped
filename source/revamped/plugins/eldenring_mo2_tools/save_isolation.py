@@ -3669,6 +3669,10 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                                 f"named '{save_profile_name}' already exists; it was "
                                 "kept unchanged and the selected source save was not imported."
                             )
+                            save_not_copied = _tr(
+                                "A game save profile named '{0}' already exists; "
+                                "MO2 kept it as it was."
+                            ).format(save_profile_name)
                     else:
                         source_path = None
                         source_root = None
