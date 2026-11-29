@@ -126,6 +126,17 @@ class DarkMessiah(unittest.TestCase):
             self.assertIsNone(read(save))  # not 24 bits
             rig.touch("SAVE/slot 1 ü.tga", b"short")
             self.assertIsNone(read(save))  # cut short
+            # a header bigger than its pixels: Qt read past the end of the data
+            big = b"\0" * 8 + struct.pack("<HHHHBB", 0, 0, 64, 64, 24, 0)
+            rig.touch("SAVE/slot 1 ü.tga", big + b"\x01\x02\x03" * 2)
+            self.assertIsNone(read(save))
+            # rows of 3 bytes: each row starts right after the one before (Qt
+            # took rows as 4-byte aligned without being told the line length)
+            tall = b"\0" * 8 + struct.pack("<HHHHBB", 0, 0, 1, 2, 24, 0)
+            rig.touch("SAVE/slot 1 ü.tga", tall + b"\x01\x02\x03\x04\x05\x06")
+            image = read(save)
+            self.assertEqual((image.width(), image.height()), (1, 2))
+            self.assertEqual(image.pixelColor(0, 1).getRgb()[:3], (4, 5, 6))
 
 
 class Kerbal(unittest.TestCase):

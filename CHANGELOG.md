@@ -15,6 +15,8 @@
 - **Script extender plugin check:** a log with paths in other alphabets
   (Cyrillic, for example) is read again; the check ignored the whole log and
   missed the plugins that failed to load.
+- **Dark Messiah of Might & Magic:** save pictures are no longer skewed, and a
+  damaged picture file no longer makes MO2 read past its end.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
