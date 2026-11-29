@@ -283,7 +283,7 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
 
         from .dialog import WizardInstallerDialog
         from .runner import make_interpreter
-        from .utils import make_ini_tweaks, merge_ini_tweaks
+        from .utils import make_ini_tweaks, merge_ini_tweaks, write_ini
 
         to_extract = self._getEntriesToExtract(tree)
 
@@ -386,8 +386,7 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
                 else:
                     data = merge_ini_tweaks(tweaks, Path(o_filename))
 
-                with open(filepath, "w") as fp:
-                    fp.write(data)
+                write_ini(filepath, data, o_filename)
 
             # mark stuff for saving
             self._installerUsed = True

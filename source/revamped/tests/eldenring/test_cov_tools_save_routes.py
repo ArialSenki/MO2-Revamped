@@ -427,6 +427,19 @@ class SaveLists(ToolCase):
         self.assertEqual(len(both), 4)
         self.assertEqual(Tool._list_transferable_saves(root / "missing"), [])
 
+    def test_reforged_online_saves_are_a_route_of_their_own(self):
+        # Reforged's online folder starts as a copy of the route's loose
+        # files: they are not the route's saves (an export took them twice)
+        root = self.steam
+        write(root / ACCOUNT / "ER0000.sl2")
+        write(root / "Reforged_Online" / "ER0000.sl2")
+        write(root / "reforged_online" / ACCOUNT / "ER0000.sl2")
+        found = [p.relative_to(root).as_posix() for p in Tool._list_transferable_saves(root)]
+        self.assertEqual(found, [f"{ACCOUNT}/ER0000.sl2"])
+        online = [p.relative_to(root / "reforged_online").as_posix()
+                  for p in Tool._list_transferable_saves(root / "reforged_online")]
+        self.assertEqual(online, [f"{ACCOUNT}/ER0000.sl2", "ER0000.sl2"])
+
     def test_reparse_points_are_skipped(self):
         self.assertFalse(Tool._is_reparse_point(self.steam / "missing"))
         root = self.steam

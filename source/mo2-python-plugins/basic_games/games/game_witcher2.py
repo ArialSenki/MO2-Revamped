@@ -11,10 +11,16 @@ from ..basic_game import BasicGame
 
 class Witcher2SaveGame(BasicGameSaveGame):
     def allFiles(self):
-        return [
-            self._filepath.name,
-            self._filepath.name.replace(".sav", "_640x360.bmp"),
-        ]
+        # MO2 Revamped: full paths, as MO2 deletes and transfers them; the bare
+        # names were taken relative to MO2's own folder. The picture only when
+        # there is one.
+        files = [str(self._filepath)]
+        picture = self._filepath.with_name(
+            self._filepath.name.replace(".sav", "_640x360.bmp")
+        )
+        if picture.is_file():
+            files.append(str(picture))
+        return files
 
 
 class Witcher2Game(BasicGame):

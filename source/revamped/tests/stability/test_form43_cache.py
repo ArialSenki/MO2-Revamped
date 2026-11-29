@@ -183,6 +183,21 @@ class Details(unittest.TestCase):
         self.organizer.refresh()
         self.assertEqual(self.check.activeProblems(), [])
 
+    def test_files_too_short_or_not_plugins_are_not_problems(self):
+        # an empty or cut plugin read as "form 0", and anything without a TES4
+        # header was taken for an old plugin
+        (self.dir / "empty.esp").write_bytes(b"")
+        (self.dir / "cut.esp").write_bytes(b"TES4" + bytes(10))
+        (self.dir / "other.esp").write_bytes(b"PK\x03\x04" + bytes(30))
+        self.organizer.files = [str(self.dir / n) for n in ("empty.esp", "cut.esp", "other.esp")]
+        self.assertEqual(self.check.activeProblems(), [])
+        self.assertNotIn("form 0", self.check.fullDescription(0))
+
+    def test_a_plugin_that_cannot_be_opened_is_not_a_crash(self):
+        self.organizer.files = [plugin(self.dir / "locked.esp", 43)]
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "in use")):
+            self.assertEqual(self.check.activeProblems(), [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

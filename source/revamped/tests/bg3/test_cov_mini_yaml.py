@@ -104,6 +104,25 @@ class RoundTrip(unittest.TestCase):
 
 
 class Reading(unittest.TestCase):
+    def test_document_markers_only_at_the_first_column(self):
+        # inside a block they are its text
+        self.assertEqual(mini_yaml.loads("a: |\n  x\n  ---\n  y\n"), {"a": "x\n---\ny\n"})
+        self.assertEqual(mini_yaml.loads("a: |\n  x\n  ...\n  y\nb: 1\n"), {"a": "x\n...\ny\n", "b": 1})
+        # a marker with the document on its line, or a comment after it
+        self.assertEqual(mini_yaml.loads("--- {a: 1}\n"), {"a": 1})
+        self.assertEqual(mini_yaml.loads("--- |\n  text\n"), "text\n")
+        self.assertEqual(mini_yaml.loads("--- # first\na: 1\n... # end\n"), {"a": 1})
+        with self.assertRaises(ValueError):
+            mini_yaml.loads("a: 1\n---\nb: 2\n")
+
+    def test_hash_lines_in_a_block_are_its_text(self):
+        self.assertEqual(mini_yaml.loads("a: |\n  # head\n    code\n"), {"a": "# head\n  code\n"})
+        self.assertEqual(mini_yaml.loads("a: |\n  # only\nb: 1\n"), {"a": "# only\n", "b": 1})
+        self.assertEqual(mini_yaml.loads("a: >\n  # x\n  y\n"), {"a": "# x y\n"})
+        # a comment less indented than the text is not the block's
+        self.assertEqual(mini_yaml.loads("a: |\n  x\n # note\nb: 1\n"), {"a": "x\n", "b": 1})
+        self.assertEqual(mini_yaml.loads("a: |\n  x\n  # kept\nb: 1\n"), {"a": "x\n# kept\n", "b": 1})
+
     def test_comments(self):
         text = "# top\na: 1 # c\nb: 'x # not' # c\nc: \"y # no\"\nd: x#y\n# end\n"
         self.assertEqual(mini_yaml.loads(text), {"a": 1, "b": "x # not", "c": "y # no", "d": "x#y"})

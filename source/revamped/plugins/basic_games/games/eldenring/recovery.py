@@ -110,10 +110,20 @@ class SaveRecoveryMixin:
         own_saves = self.savesDirectory().absolutePath()
         sessions: list[tuple[Path, bool]] = []
         try:
-            for install in own.parent.iterdir():
+            installs = list(own.parent.iterdir())
+        except OSError:
+            return sessions
+        # one folder that can't be listed (another MO2 removing its session
+        # right now) hides none of the others
+        for install in installs:
+            try:
                 if not install.is_dir() or os.path.normcase(str(install)) == os.path.normcase(str(own)):
                     continue
-                for session in install.iterdir():
+                install_sessions = list(install.iterdir())
+            except OSError:
+                continue
+            for session in install_sessions:
+                try:
                     if not session.is_dir() or not (
                         any(
                             child.is_dir() and child.name != self.UnroutedSaveDirectoryName
@@ -122,29 +132,32 @@ class SaveRecoveryMixin:
                         or self._swap_not_returned(session)
                     ):
                         continue
-                    try:
-                        manifest = json.loads(
-                            (session / self.SaveRecoveryManifestName).read_text(encoding="utf-8")
-                        )
-                        owner = manifest.get("install_root", "")
-                        hidden_from = str(manifest.get("global_save_root", ""))
-                    except (OSError, UnicodeError, ValueError, AttributeError):
-                        continue
-                    if hidden_from and os.path.normcase(
-                        os.path.abspath(hidden_from)
-                    ) != os.path.normcase(os.path.abspath(own_saves)):
-                        continue
-                    # a record without its install (older releases), or of an
-                    # install that was moved or removed: nothing else will
-                    # ever put these saves back
+                except OSError:
+                    continue
+                try:
+                    manifest = json.loads(
+                        (session / self.SaveRecoveryManifestName).read_text(encoding="utf-8")
+                    )
+                    owner = manifest.get("install_root", "")
+                    hidden_from = str(manifest.get("global_save_root", ""))
+                except (OSError, UnicodeError, ValueError, AttributeError):
+                    continue
+                if hidden_from and os.path.normcase(
+                    os.path.abspath(hidden_from)
+                ) != os.path.normcase(os.path.abspath(own_saves)):
+                    continue
+                # a record without its install (older releases), or of an
+                # install that was moved or removed: nothing else will
+                # ever put these saves back
+                try:
                     owner_exists = (
                         isinstance(owner, str)
                         and bool(owner.strip())
                         and Path(owner).is_dir()
                     )
-                    sessions.append((session, owner_exists))
-        except OSError:
-            pass
+                except (OSError, ValueError):
+                    owner_exists = False
+                sessions.append((session, owner_exists))
         return sessions
 
     def _foreign_pending_sessions(self) -> list[Path]:

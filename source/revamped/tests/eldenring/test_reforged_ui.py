@@ -390,6 +390,51 @@ class Create(UiCase):
         self.assertEqual((root / "menu/hi/00_Solo.tpfbdt").stat().st_mtime_ns, before)
         self.assertFalse((root / "_ReforgedTools/menu/hi/00_Solo.tpfbdt").exists())
 
+    def kept_layout(self, name="ELDEN RING Reforged"):
+        deploy = "mod/menu/deploy"
+        root = self.organizer.add_mod(name, [
+            "mod/menu/hi/01_common.tpf.dcx", f"{deploy}/Gideon.exe",
+            f"{deploy}/projects/ELDENRINGReforged/project.ini",
+        ])
+        (root / deploy / "projects/ELDENRINGReforged/last-update.txt").write_text("1", encoding="utf-8")
+        write_images(root / "mod/menu/hi", reforged_ui._MinimumArchive + 7)
+        return root
+
+    def test_kept_layout_keeps_its_images_when_gideon_fails(self):
+        for outcome, canceled in (("fail", False), ("hang", True)):
+            with self.subTest(outcome=outcome):
+                root = self.kept_layout(f"Reforged {outcome}")
+                FakeRun.outcome, FakeProgress.canceled = outcome, canceled
+                result, _shown = self.create(root)
+                self.assertFalse(result)
+                images = root / "mod/menu/hi"
+                self.assertEqual((images / "00_Solo.tpfbdt").stat().st_size, reforged_ui._MinimumArchive + 7)
+                self.assertTrue((images / "00_Solo.tpfbhd").is_file())
+                self.assertEqual(sorted(p.name for p in images.iterdir()),
+                                 ["00_Solo.tpfbdt", "00_Solo.tpfbhd", "01_common.tpf.dcx"])
+
+    def test_kept_layout_made_again(self):
+        root = self.kept_layout()
+        result, _shown = self.create(root)
+        self.assertTrue(result)
+        images = root / "mod/menu/hi"
+        # Gideon started from the game's own copy, and nothing is left beside it
+        self.assertEqual((images / "00_Solo.tpfbdt").stat().st_size, reforged_ui._MinimumArchive)
+        self.assertEqual(sorted(p.name for p in images.iterdir()),
+                         ["00_Solo.tpfbdt", "00_Solo.tpfbhd", "01_common.tpf.dcx"])
+
+    def test_kept_layout_is_a_provider(self):
+        root = self.kept_layout()
+        self.organizer.add_mod("The Convergence", ["menu/hi/00_Solo.tpfbhd"])
+        mods = [(name, self.organizer.mods / name, name in self.organizer.active) for name in self.organizer.mod_order]
+        self.assertEqual(reforged_ui.other_providers(mods, "ELDEN RING Reforged"),
+                         (["The Convergence"], "The Convergence"))
+        # Reforged above it: the game reads Reforged's
+        mods.reverse()
+        self.assertEqual(reforged_ui.other_providers(mods, "ELDEN RING Reforged"),
+                         (["The Convergence"], "ELDEN RING Reforged"))
+        self.assertTrue(root.is_dir())
+
     def test_refused_before_running(self):
         root = reforged_mod(self.organizer, tools=False)
         result, shown = self.create(root)

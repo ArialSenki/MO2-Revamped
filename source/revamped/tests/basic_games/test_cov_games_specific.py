@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -125,6 +126,17 @@ class DarkMessiah(unittest.TestCase):
             self.assertIsNone(read(save))  # not 24 bits
             rig.touch("SAVE/slot 1 ü.tga", b"short")
             self.assertIsNone(read(save))  # cut short
+            # a header bigger than its pixels: Qt read past the end of the data
+            big = b"\0" * 8 + struct.pack("<HHHHBB", 0, 0, 64, 64, 24, 0)
+            rig.touch("SAVE/slot 1 ü.tga", big + b"\x01\x02\x03" * 2)
+            self.assertIsNone(read(save))
+            # rows of 3 bytes: each row starts right after the one before (Qt
+            # took rows as 4-byte aligned without being told the line length)
+            tall = b"\0" * 8 + struct.pack("<HHHHBB", 0, 0, 1, 2, 24, 0)
+            rig.touch("SAVE/slot 1 ü.tga", tall + b"\x01\x02\x03\x04\x05\x06")
+            image = read(save)
+            self.assertEqual((image.width(), image.height()), (1, 2))
+            self.assertEqual(image.pixelColor(0, 1).getRgb()[:3], (4, 5, 6))
 
 
 class Kerbal(unittest.TestCase):
@@ -375,8 +387,19 @@ class Witcher(unittest.TestCase):
 
     def test_witcher_2_save_files(self) -> None:
         module = load_named("game_witcher2")
-        save = module.Witcher2SaveGame(Path("C:/saves/Quick ü.sav"))
-        self.assertEqual(save.allFiles(), ["Quick ü.sav", "Quick ü_640x360.bmp"])
+        with tempfile.TemporaryDirectory() as folder:
+            saves = Path(folder) / "gamesaves ü"
+            saves.mkdir()
+            (saves / "Quick ü.sav").write_bytes(b"save")
+            save = module.Witcher2SaveGame(saves / "Quick ü.sav")
+            # full paths: MO2 deletes and transfers these, and a bare name was
+            # taken relative to MO2's own folder
+            self.assertEqual(save.allFiles(), [str(saves / "Quick ü.sav")])
+            (saves / "Quick ü_640x360.bmp").write_bytes(b"BM")
+            self.assertEqual(
+                save.allFiles(),
+                [str(saves / "Quick ü.sav"), str(saves / "Quick ü_640x360.bmp")],
+            )
 
 
 class BladeAndSorcery(unittest.TestCase):
@@ -555,6 +578,34 @@ class BlackAndWhite(unittest.TestCase):
             self.assertEqual(meta["Name"], "Hero ü")
             self.assertEqual(meta["Elapsed time"], "1:02:05")
             self.assertEqual(meta["Profile"], "Player 1")
+
+    def test_a_damaged_save_does_not_hide_the_others(self) -> None:
+        module = load_named("game_blackandwhite2")
+        with Rig(module.BlackAndWhite2Game) as rig:
+            profiles = Path(rig.game.savesDirectory().absolutePath())
+            self.make_save(profiles / "Player 1" / "Saved Games" / "Slot1")
+            broken = profiles / "Player 1" / "Saved Games" / "Slot2"
+            broken.mkdir(parents=True)
+            # cut short: no date, no elapsed time
+            (broken / "SaveGame.inf").write_bytes(b"\0" * 0x30)
+            saves = rig.game.listSaves(QDir(str(profiles)))
+            self.assertEqual([s.getName() for s in saves], ["Hero ü"])
+
+    def test_executables_in_a_read_only_game_folder(self) -> None:
+        module = load_named("game_blackandwhite2")
+        with Rig(module.BlackAndWhite2Game) as rig:
+            real_open = open
+
+            def refusing(path, mode="r", *args, **kwargs):
+                if "w" in mode:
+                    raise PermissionError(13, "Access is denied", str(path))
+                return real_open(path, mode, *args, **kwargs)
+
+            with mock.patch("builtins.open", refusing):
+                execs = rig.game.executables()
+            # no bat: no entry pointing at a missing file, and no exception
+            self.assertFalse(any(e.title().endswith("Modded Exec") for e in execs))
+            self.assertFalse((rig.gamedir / "white.bat").exists())
 
     def test_executables_make_a_bat(self) -> None:
         module = load_named("game_blackandwhite2")

@@ -963,6 +963,8 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                 for name in directories
                 if not cls._is_reparse_point(current_path / name)
                 and name.casefold() != cls.SaveProfilesDirectoryName
+                # Reforged's online saves: a route inside the route
+                and name.casefold() != cls._ReforgedOnlineSavesFolder
                 and not name.startswith(".")
             ]
             for filename in filenames:
@@ -3667,6 +3669,10 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                                 f"named '{save_profile_name}' already exists; it was "
                                 "kept unchanged and the selected source save was not imported."
                             )
+                            save_not_copied = _tr(
+                                "A game save profile named '{0}' already exists; "
+                                "MO2 kept it as it was."
+                            ).format(save_profile_name)
                     else:
                         source_path = None
                         source_root = None

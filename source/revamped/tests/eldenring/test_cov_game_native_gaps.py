@@ -107,6 +107,16 @@ class LayoutSearch(ProfileBase):
             data = self.resolve("native_1 = natives/tool.dll\nmod_1 = C\n")
         self.assertEqual(data["entries"], [])
 
+    def test_a_dll_found_in_the_layout(self):
+        # its name is a file name, not a pattern: [ ] would not match itself
+        for index, name in enumerate(("tool.dll", "tool[1].dll", "Tool [x64].dll")):
+            with self.subTest(name=name):
+                mod = f"C{index}"
+                self.organizer.add_mod(mod, [f"DLLs/Moved/{name}"])
+                data = self.resolve(f"native_1 = natives/{name}\nmod_1 = {mod}\n")
+                self.assertIsNone(data["error"])
+                self.assertEqual([e["virtual_path"] for e in data["entries"]], [f"DLLs/Moved/{name}"])
+
     def test_a_folder_that_cant_be_searched(self):
         self.organizer.add_mod("C", ["DLLs/Moved/tool.dll"])
         with mock.patch.object(Path, "rglob", side_effect=OSError("denied")):

@@ -374,7 +374,9 @@ class SaveSwapMixin:
     def _split_arguments(args: str) -> list[str]:
         """Splits an executable's argument line as Windows does: spaces part
         the arguments, double quotes keep one together (and are dropped), and
-        \\" is a literal quote. PyQt6 has no QProcess.splitCommand."""
+        backslashes count only before a quote: 2n of them give n and the quote
+        opens or closes, 2n+1 give n and a literal quote. PyQt6 has no
+        QProcess.splitCommand."""
         arguments: list[str] = []
         current: list[str] = []
         quoted = False
@@ -382,10 +384,23 @@ class SaveSwapMixin:
         index = 0
         while index < len(args):
             character = args[index]
-            if character == "\\" and index + 1 < len(args) and args[index + 1] == '"':
-                current.append('"')
+            if character == "\\":
+                end = index
+                while end < len(args) and args[end] == "\\":
+                    end += 1
+                count = end - index
                 started = True
-                index += 2
+                if end < len(args) and args[end] == '"':
+                    current.append("\\" * (count // 2))
+                    if count % 2:
+                        current.append('"')
+                        index = end + 1
+                    else:
+                        # the quote opens or closes, below
+                        index = end
+                    continue
+                current.append("\\" * count)
+                index = end
                 continue
             if character == '"':
                 quoted = not quoted

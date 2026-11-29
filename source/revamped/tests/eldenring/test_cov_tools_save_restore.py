@@ -582,6 +582,17 @@ class PendingModes(ToolCase):
         self.assertEqual(Tool._read_save_profile_id_directory(self.profile, Tool.InstanceShared), existing)
         self.assertEqual(len(Tool._read_named_save_profiles(self.profile, Tool.InstanceShared)), 1)
 
+    def test_a_starting_save_left_out_for_an_existing_named_profile_is_told(self):
+        existing = self.tool._create_named_save_profile(self.profile, Tool.InstanceShared, "Run")
+        write(Tool._pending_modes_path(), json.dumps([self.item(mode=Tool.InstanceShared,
+                                                                game_save_profile_name="Run")]))
+        with mock.patch.object(Tool, "_notify_later") as notify:
+            self.tool._apply_pending_mode_to_active_profile()
+        self.assertEqual(Tool._read_save_profile_id_directory(self.profile, Tool.InstanceShared), existing)
+        # the profile is kept as it was, and the user hears the save wasn't copied
+        self.assertEqual(notify.call_count, 1)
+        self.assertIn("Run", notify.call_args[0][1])
+
     def test_apply_with_a_lost_save_still_makes_the_profile(self):
         write(Tool._pending_modes_path(), json.dumps([
             self.item(game_save_profile_name="Run", save_source_path=str(self.source_root / "gone.sl2"))

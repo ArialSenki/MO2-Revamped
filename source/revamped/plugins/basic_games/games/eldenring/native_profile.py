@@ -8,6 +8,7 @@ whose EldenRingMo2Game takes it as a mixin.
 from __future__ import annotations
 
 import configparser
+import glob
 import json
 import os
 from pathlib import Path
@@ -409,7 +410,8 @@ class NativeProfileMixin:
                     if dll_root.is_dir():
                         try:
                             matches = []
-                            for candidate_path in dll_root.rglob(relative_path.name):
+                            # the name is a file name, not a pattern ("[1]")
+                            for candidate_path in dll_root.rglob(glob.escape(relative_path.name)):
                                 try:
                                     resolved = candidate_path.resolve(strict=True)
                                     resolved.relative_to(mod_root)

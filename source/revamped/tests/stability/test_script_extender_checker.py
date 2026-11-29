@@ -241,6 +241,18 @@ class Checker(unittest.TestCase):
         path.unlink()
         self.assertEqual(self.check.activeProblems(), [])
 
+    def test_a_path_in_utf8_does_not_hide_the_log(self):
+        # "с" (Cyrillic) is D1 81 in UTF-8, and 81 has no cp1252 character:
+        # the whole log was dropped and no failed plugin was reported
+        path = self.log("skse.log")
+        other = line("C:/Игры/Skyrim/Data/SKSE/Plugins/русский.dll", "loaded correctly")
+        path.write_bytes(
+            other.encode("utf-8")
+            + self.entry("bad.dll", "disabled, bad version data").encode("cp1252")
+        )
+        self.assertEqual(self.check.activeProblems(), [0])
+        self.assertIn("bad.dll", self.check.fullDescription(0))
+
     def test_an_unreadable_log_is_only_logged(self):
         path = self.log("skse.log")
         path.write_bytes(b"\xff\xfe" + self.entry("bad.dll", "x").encode("cp1252"))

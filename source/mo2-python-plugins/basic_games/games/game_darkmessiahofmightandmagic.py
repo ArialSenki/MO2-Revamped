@@ -44,7 +44,13 @@ class DarkMessiahOfMightAndMagicGame(BasicGame):
             return None
         if bpp != 24:
             return None
-        return QImage(data[18:], w, h, QImage.Format.Format_RGB888)
+        # MO2 Revamped: Qt was given neither the line length (it took rows as
+        # 4-byte aligned) nor a check that the pixels are all there (a header
+        # bigger than its file was read past the end); the copy owns its pixels
+        pixels = data[18 : 18 + w * h * 3]
+        if w == 0 or h == 0 or len(pixels) < w * h * 3:
+            return None
+        return QImage(pixels, w, h, w * 3, QImage.Format.Format_RGB888).copy()
 
     def init(self, organizer: mobase.IOrganizer):
         super().init(organizer)

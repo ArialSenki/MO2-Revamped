@@ -71,7 +71,20 @@ class Witcher3Check(mobase.IPluginDiagnose):
         # its output while it runs
         mod_list.onModMoved(lambda *_: self._changed())
         organizer.onFinishedRun(lambda *_: self._changed())
+        # MO2 Revamped: a refresh (F5, files hidden or deleted in a mod,
+        # Overwrite made into a mod) changes no mod's state: the last answer
+        # stayed until MO2 restarted. MO2 skips the callback while the plugin
+        # is off, so turning it on again forgets too
+        organizer.onPluginEnabled(self.name(), self._changed)
+        self._watch_next_refresh()
         return True
+
+    def _watch_next_refresh(self) -> None:
+        self._organizer.onNextRefresh(self._refreshed, False)
+
+    def _refreshed(self) -> None:
+        self._changed()
+        self._watch_next_refresh()
 
     def name(self) -> str:
         return "The Witcher 3 Mod Check"

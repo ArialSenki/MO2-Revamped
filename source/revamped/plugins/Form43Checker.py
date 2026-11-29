@@ -108,9 +108,17 @@ class Form43Checker(mobase.IPluginDiagnose):
         cached = self.__forms.get(file)
         if cached is not None and cached[0] == key:
             return cached[1]
-        with open(file, mode="rb") as fp:
-            fp.seek(20)
-            form = int.from_bytes(fp.read(2), byteorder="little")
+        # MO2 Revamped: a file cut short or that isn't a plugin (no TES4
+        # header) read as "form 0" and was reported; one that can't be opened
+        # (in use) raised out of the problem check
+        try:
+            with open(file, mode="rb") as fp:
+                header = fp.read(22)
+        except OSError:
+            return "invalid"
+        if len(header) < 22 or header[:4] != b"TES4":
+            return "invalid"
+        form = int.from_bytes(header[20:22], byteorder="little")
         self.__forms[file] = (key, form)
         return form
 

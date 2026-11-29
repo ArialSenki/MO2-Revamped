@@ -216,6 +216,35 @@ class LaunchHelpers(unittest.TestCase):
         self.assertEqual(split(r'x \"y\"'), ["x", '"y"'])
         self.assertEqual(split(""), [])
 
+    def test_split_arguments_as_windows_does(self):
+        # backslashes count only before a quote: 2n give n and the quote
+        # opens or closes, 2n+1 give n and a literal quote
+        import ctypes
+        from ctypes import wintypes
+
+        shell32 = ctypes.WinDLL("shell32")
+        shell32.CommandLineToArgvW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+        shell32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+
+        def windows(line):
+            count = ctypes.c_int()
+            argv = shell32.CommandLineToArgvW("x.exe " + line, ctypes.byref(count))
+            try:
+                return [argv[i] for i in range(1, count.value)]
+            finally:
+                kernel32.LocalFree(ctypes.cast(argv, ctypes.c_void_p))
+
+        split = er.EldenRingMo2Game._split_arguments
+        for line in (
+            r'--dir "C:\Games\\" -x', r'a\\\\"b c" d', r'a\\\"b c', r'C:\a\b "c d\e"',
+            r'"a b\\\\" c', r'a "" b', r'\\server\share x', r'"\"quoted\"" end',
+            r'tab	sep', 'trailing\\',
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(split(line), windows(line))
+
     def test_launch_methods(self):
         cls = er.EldenRingMo2Game
         self.assertEqual(cls.launch_method_for(r"C:\x\ReforgedLauncher.exe", {}), ("swap", False))

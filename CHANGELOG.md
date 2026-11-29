@@ -41,6 +41,51 @@
   small.
 - Creating a file with its own security settings inside a folder that only a
   mod has no longer fails.
+- **Black & White 2:** one damaged save no longer empties the whole save list.
+- **Black & White 2:** a game folder MO2 can't write in (Program Files) no
+  longer leaves the game without any executables.
+- **The Witcher 2:** deleting or transferring a save in the Saves tab now acts
+  on the save itself; MO2 looked for it in its own folder.
+- **Form 43 check (Skyrim SE):** an empty or damaged plugin file is no longer
+  reported as an old "form 0" plugin, and a plugin in use by another program
+  no longer breaks the check.
+- **Script extender plugin check:** a log with paths in other alphabets
+  (Cyrillic, for example) is read again; the check ignored the whole log and
+  missed the plugins that failed to load.
+- **Dark Messiah of Might & Magic:** save pictures are no longer skewed, and a
+  damaged picture file no longer makes MO2 read past its end.
+- **The Witcher 3 mod check:** script conflicts and menu warnings are checked
+  again after a refresh (F5, files hidden or deleted in a mod); they stayed
+  until MO2 was restarted.
+- **Game plugins loaded on demand:** a game plugin that fails to load no longer
+  sends its error to MO2 at every call (the instance window, detection); it
+  behaves as a plain game and the error is logged once.
+- **Origin games:** one unreadable or non-Latin game manifest no longer hides
+  every Origin game from detection.
+- **BAIN wizard INI tweaks:** a tweak spelled with different capitals now
+  replaces the setting instead of adding a second line, and an INI saved as
+  UTF-8 no longer stops the install and keeps its encoding.
+- **Reforged UI images (Keep original layout):** if Gideon fails or is
+  canceled, the images Reforged had are put back instead of being lost, and
+  the check for other mods bringing their own UI images sees Reforged's.
+- **Elden Ring and Nightreign, several MO2 installs:** one folder of another
+  install that can't be read no longer hides the others' sessions, so MO2
+  still stops a launch while another install has the Steam saves set aside.
+- **Elden Ring saves, Reforged online:** the online saves are no longer also
+  listed as ordinary saves of the route, so "Export all" copies them once and
+  a transfer no longer offers them as the route's own.
+- **Elden Ring new instance with a starting save:** when a game save profile
+  of the chosen name already exists, MO2 now says that the save was not
+  copied; it only wrote it to the log.
+- **Elden Ring Native DLL profile:** a DLL with brackets in its name
+  (`tool [x64].dll`) moved to a subfolder of DLLs is found again instead of
+  being dropped from the profile.
+- **Baldur's Gate 3 YAML files (without PyYAML):** a `---` line or a line
+  starting with `#` inside a `|` or `>` text is read as that text; the file
+  was refused as two documents or the line lost its `#`.
+- **Elden Ring tools launched by swapping files:** arguments ending in a
+  backslash inside quotes (`"C:\Games\\"`) are split as Windows does; the rest
+  of the line was glued to them.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
