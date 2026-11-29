@@ -167,6 +167,12 @@ void SyncOverwriteDialog::applyTo(QTreeWidgetItem* item, const QString& path,
             return false;
           };
 
+          // MO2 Revamped: a mod that has the file only inside its archive may
+          // not have the folder yet, and the move failed
+          if (QDir(modDirectory + "/" + ToQString(origin.getName())).exists()) {
+            QDir().mkpath(QFileInfo(destination).absolutePath());
+          }
+
           const bool hadCopy    = QFile::exists(destination);
           const QString oldCopy = destination + ".mo2old";
 
