@@ -27,6 +27,21 @@ static bool threadEnded(DWORD threadId)
   return ended;
 }
 
+// whether the process is calling its DLLs' detach routines on its way out. By then
+// ExitProcess has killed every other thread (ntdll ends any thread that starts
+// later at once), so no thread but this one can ever be inside again. A killed
+// thread can leave the lock in a state no check above can read: one that took the
+// semaphore in the kernel, or got the counter, and died before writing its id
+// leaves the owner at 0, which counts as running, and the thread ending the
+// process waited the full LiveOwnerGiveUpMs before each later lock.
+static bool processShuttingDown()
+{
+  using Fn        = BOOLEAN(NTAPI*)();
+  static Fn query = reinterpret_cast<Fn>(::GetProcAddress(
+      ::GetModuleHandleW(L"ntdll.dll"), "RtlDllShutdownInProgress"));
+  return query != nullptr && query() != FALSE;
+}
+
 // The semaphore starts at 0: the first thread goes in through the counter alone,
 // and each later one waits for a release. It used to start at 1, so the first
 // thread to wait went straight in next to the owner and from then on there was
@@ -55,10 +70,26 @@ void RecursiveBenaphore::wait(DWORD timeout)
       const ULONGLONG start = ::GetTickCount64();
       bool warned           = false;
 
-      while (::WaitForSingleObject(m_Semaphore, timeout) != WAIT_OBJECT_0) {
+      while (true) {
+        if (processShuttingDown()) {
+          // the last thread: whatever the others left, nobody else comes in
+          m_Recursion = 0;
+          break;
+        }
+        if (::WaitForSingleObject(m_Semaphore, timeout) == WAIT_OBJECT_0) {
+          break;
+        }
+
         const DWORD owner = m_OwnerId;
 
-        if (threadEnded(owner)) {
+        // Two waiters can see the same ended owner. Only the one that swaps its
+        // own id in takes over; the other keeps waiting for that one. Both used
+        // to go in, and the second gave back the share of the first.
+        if (threadEnded(owner) &&
+            ::_InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&m_OwnerId),
+                                          static_cast<LONG>(tid),
+                                          static_cast<LONG>(owner)) ==
+                static_cast<LONG>(owner)) {
           // the ended owner never takes back its share of the counter; without
           // this, the next release would let a waiter in next to the new owner
           ::_InterlockedExchangeAdd(&m_Counter, -static_cast<LONG>(m_Recursion));

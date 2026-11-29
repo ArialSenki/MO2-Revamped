@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0-beta.20 (unreleased)
+
+### Fixes
+
+- A game or tool could take 30 seconds to close when one of its threads was
+  killed at the wrong moment while reading mod files.
+
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
 ### New
