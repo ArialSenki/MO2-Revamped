@@ -5445,9 +5445,12 @@ Die Spielstände, die ersetzt wurden, liegen in:
       <source>None</source>
       <translation>Keine</translation>
     </message>
-    <message>
-      <source>%1 available</source>
-      <translation>%1 verfügbar</translation>
+    <message numerus="yes">
+      <source>%n available</source>
+      <translation>
+        <numerusform>%n verfügbar</numerusform>
+        <numerusform>%n verfügbar</numerusform>
+      </translation>
     </message>
     <message>
       <source>Up to date</source>

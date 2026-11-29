@@ -5437,9 +5437,12 @@ Os saves que ele estava substituindo estão guardados em:
       <source>None</source>
       <translation>Nenhum</translation>
     </message>
-    <message>
-      <source>%1 available</source>
-      <translation>%1 disponível(is)</translation>
+    <message numerus="yes">
+      <source>%n available</source>
+      <translation>
+        <numerusform>%n disponível</numerusform>
+        <numerusform>%n disponíveis</numerusform>
+      </translation>
     </message>
     <message>
       <source>Up to date</source>

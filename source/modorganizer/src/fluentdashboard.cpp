@@ -646,7 +646,7 @@ void FluentDashboard::countMods()
   m_conflictsAction->setVisible(conflicts > 0);
 
 
-  m_updates->setValue(updates > 0 ? tr("%1 available").arg(updates) : tr("None found"),
+  m_updates->setValue(updates > 0 ? tr("%n available", nullptr, updates) : tr("None found"),
                       updates > 0 ? QStringLiteral("accent") : QStringLiteral("neutral"));
   m_updatesAction->setVisible(updates > 0);
   quickChanged();

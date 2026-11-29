@@ -175,6 +175,8 @@
 - **Translations, Bethesda games:** the content filters and the content column's
   tooltip ("Optional Plugins", "Interface", "Meshes"...) were in English; they
   are now shown in the interface's language where MO2 has the translation.
+- **Dashboard:** one update reads "1 disponible" instead of "1 disponibles" (and
+  the same in French, Italian and Portuguese).
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

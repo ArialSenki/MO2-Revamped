@@ -183,6 +183,27 @@ void contentNames(const QString& source)
   }
   check(count == 16, QString("%1 content names read, not 16").arg(count));
 }
+
+// the dashboard's updates card says "1 disponible", not "1 disponibles"
+void updatesPlural(const QString& source)
+{
+  check(contents(source + "/modorganizer/src/fluentdashboard.cpp")
+            .contains(u"tr(\"%n available\", nullptr, updates)"),
+        "the dashboard's count has no plural");
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+    const QStringList forms = translationsOf(
+        source + "/revamped/translations/revamped_" + language + ".ts", "FluentDashboard",
+        "%n available");
+    check(forms.size() == 2 && forms.filter("%n").size() == 2,
+          QString("%1: plural forms of \"%n available\": %2")
+              .arg(language, forms.join(" | ")));
+  }
+  const QStringList es =
+      translationsOf(source + "/revamped/translations/revamped_es.ts", "FluentDashboard",
+                     "%n available");
+  check(es == QStringList{"%n disponible", "%n disponibles"},
+        "Spanish: " + es.join(" | "));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -203,6 +224,7 @@ int main(int argc, char** argv)
   flagsColumns(source);
   diagnosisName(source);
   contentNames(source);
+  updatesPlural(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

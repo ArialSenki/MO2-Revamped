@@ -5477,9 +5477,12 @@ Las partidas que estaba reemplazando se guardan en:
       <source>None</source>
       <translation>Ninguno</translation>
     </message>
-    <message>
-      <source>%1 available</source>
-      <translation>%1 disponibles</translation>
+    <message numerus="yes">
+      <source>%n available</source>
+      <translation>
+        <numerusform>%n disponible</numerusform>
+        <numerusform>%n disponibles</numerusform>
+      </translation>
     </message>
     <message>
       <source>Up to date</source>

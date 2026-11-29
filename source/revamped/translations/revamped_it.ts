@@ -5633,9 +5633,12 @@ I salvataggi che stava sostituendo sono conservati in:
       <source>None</source>
       <translation>Nessuno</translation>
     </message>
-    <message>
-      <source>%1 available</source>
-      <translation>%1 disponibili</translation>
+    <message numerus="yes">
+      <source>%n available</source>
+      <translation>
+        <numerusform>%n disponibile</numerusform>
+        <numerusform>%n disponibili</numerusform>
+      </translation>
     </message>
     <message>
       <source>Up to date</source>
