@@ -712,6 +712,20 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'modmenu_test'; Logic = $true; Flags = @("/FI$dir\modmenu_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
      Moc = @('modlistcontextmenu.h', "$dir\modmenu_fakes.h", 'usertheme.h'); Src = @('fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'modmenu_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Programs window: editexecutablesdialog.cpp is part of the test's own source (Explorer, the
+  # file pickers, the forced libraries window and the desktop shortcut are stand-ins), over the real
+  # programs list, profiles and settings
+  $org += @{ Name = 'editexecutables_test'; Logic = $true;
+     Moc = @('settings.h', 'profile.h', 'modinfo.h', 'game_features.h', 'editexecutablesdialog.h', 'fluentswitch.h', 'usertheme.h');
+     Uic = @('editexecutablesdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml",
+       "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('profile.cpp', 'modrules.cpp', 'testerevents.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+       'modelutils.cpp', 'executableslist.cpp', 'executableslist_settings.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+       'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluentpanels.cpp',
+       'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'editexecutables_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
