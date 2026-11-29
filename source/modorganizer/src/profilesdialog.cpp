@@ -853,7 +853,11 @@ void ProfilesDialog::copyProfile()
     return;
   }
 
-  if (profileNameTaken(m_list, name)) {
+  // MO2 Revamped: also a folder the list doesn't show (no mod list in it): the
+  // copy took that folder as the new profile, with none of this one's files, and
+  // said nothing
+  if (profileNameTaken(m_list, name) ||
+      QFileInfo::exists(Settings::instance().paths().profiles() + "/" + name)) {
     showProfileNotice(this, tr("Duplicate profile"), QMessageBox::Warning, tr("That name is already in use"),
                       tr("Choose another name for this profile."));
     return;
