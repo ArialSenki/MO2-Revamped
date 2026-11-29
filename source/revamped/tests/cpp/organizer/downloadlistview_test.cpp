@@ -586,6 +586,15 @@ void deletingOne()
   CHECK(r.driver.dialogs == 0 && r.asked.isEmpty());
   r.key(Qt::Key_Delete, "nolvus.7z");
   CHECK(r.driver.dialogs == 0 && r.asked.isEmpty());
+  // the current row taken out of the selection (Ctrl+click) isn't deleted
+  r.driver.buttons = {"Move to the Recycle Bin"};
+  r.select({"paused.7z", "error.7z"});
+  r.view->selectionModel()->select(r.find("paused.7z"), QItemSelectionModel::Deselect |
+                                                            QItemSelectionModel::Rows);
+  CHECK(r.view->currentIndex().row() == r.find("paused.7z").row());
+  QTest::keyClick(r.view.get(), Qt::Key_Delete);
+  CHECK(r.driver.dialogs == 0 && r.asked.isEmpty());
+  r.driver.clear();
 
   // the list changes while the question is open: the file asked about is the one deleted
   r.driver.buttons   = {"Move to the Recycle Bin"};

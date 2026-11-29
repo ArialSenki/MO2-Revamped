@@ -10,6 +10,8 @@
 - **Programs:** "Restore the game's programs" renames your own entry with the
   same name to "Name (1)"; its mod for new files and forced libraries now go with
   it instead of staying with the restored game program.
+- **Downloads:** Delete (and Enter or Space) no longer act on a download you took
+  out of the selection with Ctrl+click.
 - **Profiles:** duplicating a profile under the name of a folder that was
   already in the profiles folder but not listed (one without a mod list, such as
   an old backup) showed it as the new copy without copying anything; MO2 now

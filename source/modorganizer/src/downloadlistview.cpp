@@ -618,7 +618,9 @@ void DownloadListView::keyPressEvent(QKeyEvent* event)
     event->accept();
     return;
   }
-  if (selectionModel()->hasSelection()) {
+  // the keys act on the current row only while it is selected: Ctrl+click takes
+  // it out of the selection but leaves it current
+  if (selectionModel()->hasSelection() && selectionModel()->isSelected(currentIndex())) {
     const int row = downloadRow(currentIndex());
     // a pending row (an nxm link still resolving) has no state yet; Delete
     // takes it off the list (MO2 Revamped)
