@@ -228,6 +228,22 @@ void overwriteSpaces(const QString& source)
   }
   check(notices > 0, "diagnose_basic_es.ts: the Overwrite notice wasn't read");
 }
+
+// Settings > Nexus in offline mode doesn't say "Connected." over empty account fields
+void offlineAccount(const QString& source)
+{
+  const QString message =
+      "Offline mode is on: the saved Nexus account isn't checked.";
+  check(contents(source + "/modorganizer/src/settingsdialognexus.cpp")
+            .contains("tr(\"" + message + "\")"),
+        "Settings > Nexus has no offline message");
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+    const QStringList found = translationsOf(
+        source + "/revamped/translations/revamped_" + language + ".ts",
+        "NexusConnectionUI", message);
+    check(found.size() == 1, QString("%1: the offline account's message").arg(language));
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -250,6 +266,7 @@ int main(int argc, char** argv)
   contentNames(source);
   updatesPlural(source);
   overwriteSpaces(source);
+  offlineAccount(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

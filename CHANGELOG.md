@@ -179,6 +179,9 @@
   the same in French, Italian and Portuguese).
 - **Spanish, Overwrite notification:** words stuck to "Sobrescribir"
   ("enSobrescribir") are separated again.
+- **Offline mode, Settings > Nexus:** with a saved account the log said
+  "Connected." while the account fields showed N/A; it now says that offline mode
+  is on and the account isn't checked.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

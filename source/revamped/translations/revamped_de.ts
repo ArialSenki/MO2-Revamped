@@ -22980,6 +22980,10 @@ Um sie in einem anderen Programm zu öffnen, aktiviere Externen Editor verwenden
       <source>Signed out of Nexus Mods. The stored API key is used again.</source>
       <translation>Von Nexus Mods abgemeldet. Der gespeicherte API-Schlüssel wird wieder verwendet.</translation>
     </message>
+    <message>
+      <source>Offline mode is on: the saved Nexus account isn&apos;t checked.</source>
+      <translation>Der Offline-Modus ist aktiv: Das gespeicherte Nexus-Konto wird nicht geprüft.</translation>
+    </message>
   </context>
   <context>
     <name>QObject</name>

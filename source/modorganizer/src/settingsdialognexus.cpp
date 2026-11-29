@@ -266,10 +266,13 @@ NexusConnectionUI::NexusConnectionUI(QWidget* parent, Settings* s,
     }
   }
 
-  if (GlobalSettings::hasNexusCredentials()) {
-    addLog(tr("Connected."));
-  } else {
+  if (!GlobalSettings::hasNexusCredentials()) {
     addLog(tr("Not connected."));
+  } else if (s != nullptr && s->network().offlineMode()) {
+    // MO2 Revamped: nothing is asked of Nexus, so the account fields stay empty
+    addLog(tr("Offline mode is on: the saved Nexus account isn't checked."));
+  } else {
+    addLog(tr("Connected."));
   }
 
   updateState();
