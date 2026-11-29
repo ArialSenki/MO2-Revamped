@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -375,8 +376,19 @@ class Witcher(unittest.TestCase):
 
     def test_witcher_2_save_files(self) -> None:
         module = load_named("game_witcher2")
-        save = module.Witcher2SaveGame(Path("C:/saves/Quick ü.sav"))
-        self.assertEqual(save.allFiles(), ["Quick ü.sav", "Quick ü_640x360.bmp"])
+        with tempfile.TemporaryDirectory() as folder:
+            saves = Path(folder) / "gamesaves ü"
+            saves.mkdir()
+            (saves / "Quick ü.sav").write_bytes(b"save")
+            save = module.Witcher2SaveGame(saves / "Quick ü.sav")
+            # full paths: MO2 deletes and transfers these, and a bare name was
+            # taken relative to MO2's own folder
+            self.assertEqual(save.allFiles(), [str(saves / "Quick ü.sav")])
+            (saves / "Quick ü_640x360.bmp").write_bytes(b"BM")
+            self.assertEqual(
+                save.allFiles(),
+                [str(saves / "Quick ü.sav"), str(saves / "Quick ü_640x360.bmp")],
+            )
 
 
 class BladeAndSorcery(unittest.TestCase):
