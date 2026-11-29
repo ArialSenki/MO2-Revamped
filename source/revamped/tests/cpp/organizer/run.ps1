@@ -170,6 +170,7 @@ $runs = @(
   @{ Name = 'installslots_test'; Args = @((Join-Path $Out 'work-installslots')) },
   @{ Name = 'modrules_test'; Args = @() },
   @{ Name = 'pluginorder_test'; Args = @() },
+  @{ Name = 'translations_test'; Args = @($source) },
   @{ Name = 'downloadgroups_test'; Args = @((Join-Path $Out 'work-downloadgroups')) }
 )
 # -Only must not pass by skipping: a test this script doesn't build is an error
@@ -261,6 +262,7 @@ Build-Test 'downloadrules_test' @("$src\downloadrules.cpp") @($qtCore)
 Build-Test 'installslots_test' @("$src\installslots.cpp") @($qtCore, $uibase)
 Build-Test 'modrules_test' @("$src\modrules.cpp") @($qtCore, $uibase)
 Build-Test 'pluginorder_test' @() @($qtCore)
+Build-Test 'translations_test' @() @($qtCore)
 Build-Test 'bbcode_test' @("$src\bbcode.cpp") @($qtCore, $uibase)
 
 # a header with Q_OBJECT goes through moc first

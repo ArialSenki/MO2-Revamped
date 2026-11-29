@@ -459,8 +459,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>此程序需要以管理员权限运行。但是 Mod Organizer 本身并未以管理员运行，所以无法执行该程序。只要游戏和 Mod Organizer 被安装在 &quot;Program Files&quot; 文件夹之外，大部分程序就不需要以管理员权限运行。&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>此程序需要以管理员权限运行。但是 Mod Organizer 本身并未以管理员运行，所以无法执行该程序。只要游戏和 Mod Organizer 被安装在 &quot;Program Files&quot; 文件夹之外，大部分程序就不需要以管理员权限运行。
+
 您可以尝试以管理员身份重启 Mod Organizer。</translation>
     </message>
     <message>

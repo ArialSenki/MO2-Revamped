@@ -441,8 +441,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>이 프로그램이 관리자 권한으로 실행을 요구하나 모드 오거나이저가 관리자 권한으로 실행되고 있지 않습니다.  일반적으로 게임과 모드 오거나이저가 &quot;Program Files&quot;에 설치되어있지 않은 이상 관리자 권한으로 실행을 요구하지 않습니다.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>이 프로그램이 관리자 권한으로 실행을 요구하나 모드 오거나이저가 관리자 권한으로 실행되고 있지 않습니다.  일반적으로 게임과 모드 오거나이저가 &quot;Program Files&quot;에 설치되어있지 않은 이상 관리자 권한으로 실행을 요구하지 않습니다.
+
 모드 오거나이저를 관리자 권한으로 재시작 후 프로그램을 다시 실행해 보십시오.</translation>
     </message>
     <message>
@@ -570,8 +570,8 @@ You can restart Mod Organizer as administrator and try launching the program aga
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>스팀을 관리자 권한으로 실행하는 것은 일반적으로 요구되지 않으며 모드 오거나이저 또한 관리자 권한으로 실행하지 않았을 경우 문제가 발생할 수 있습니다.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>스팀을 관리자 권한으로 실행하는 것은 일반적으로 요구되지 않으며 모드 오거나이저 또한 관리자 권한으로 실행하지 않았을 경우 문제가 발생할 수 있습니다.
+
 모드 오거나이저를 관리자 권한으로 재시작 후 프로그램을 다시 실행해 보십시오.</translation>
     </message>
     <message>
@@ -787,12 +787,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>파일 %1 이름 변경 실패.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-원본:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-목표:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>파일 %1 이름 변경 실패.
+
+원본:
+&quot;%2&quot;
+
+목표:
 &quot;%3&quot;</translation>
     </message>
     <message>

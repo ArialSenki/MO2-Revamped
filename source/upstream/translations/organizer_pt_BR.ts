@@ -473,8 +473,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Este programa está pedindo para ser rodado como administrado mas o Mod Organizer 2 em si não está rodando como administrador. Rodar programas como administrador é normalmente desnecessário enquanto o jogo e o Mod Organizer 2 estejam instalados fora dos &quot;Arquivos de Programa&quot;.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Este programa está pedindo para ser rodado como administrado mas o Mod Organizer 2 em si não está rodando como administrador. Rodar programas como administrador é normalmente desnecessário enquanto o jogo e o Mod Organizer 2 estejam instalados fora dos &quot;Arquivos de Programa&quot;.
+
 Você pode reiniciar o Mod Organizer 2 como administrador e tentar rodar o programa novamente.</translation>
     </message>
     <message>
@@ -605,8 +605,8 @@ Você pode reiniciar o Mod Organizer 2 como administrador e tentar rodar o progr
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Rodar o Steam como administrador é geralmente desnecessário e pode causar problemas quando o Mod Organizer 2 não está rodando como administrador.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Rodar o Steam como administrador é geralmente desnecessário e pode causar problemas quando o Mod Organizer 2 não está rodando como administrador.
+
 Você pode tentar reiniciar o Mod Organizer 2 como administrador e tentar rodar o programa novamente.</translation>
     </message>
     <message>
@@ -873,12 +873,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Falha ao renomear arquivo: %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Fonte:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Destino:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Falha ao renomear arquivo: %1.
+
+Fonte:
+&quot;%2&quot;
+
+Destino:
 &quot;%3&quot;</translation>
     </message>
     <message>

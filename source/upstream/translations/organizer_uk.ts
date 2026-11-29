@@ -467,8 +467,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Ця програма запитує запуск з правами адміністратора, але Mod Organizer не запускається таким способом. Запуск програм з правами адміністратора зазвичай не потрібно, поки гра й Mod Organizer були встановлені поза «Програмними файлами».&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Ця програма запитує запуск з правами адміністратора, але Mod Organizer не запускається таким способом. Запуск програм з правами адміністратора зазвичай не потрібно, поки гра й Mod Organizer були встановлені поза «Програмними файлами».
+
 Ви можете перезапустити Mod Organizer з правами адміністратора й спробувати запустити програму знову.</translation>
     </message>
     <message>
@@ -595,8 +595,8 @@ You can restart Mod Organizer as administrator and try launching the program aga
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Запуск Steam з правами адміністратора зазвичай не потрібний й може спричинити проблеми, якщо Mod Organizer не запускається з правами адміністратора.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Запуск Steam з правами адміністратора зазвичай не потрібний й може спричинити проблеми, якщо Mod Organizer не запускається з правами адміністратора.
+
 Ви можете перезапустити Mod Organizer з правами адміністратора й спробувати запустити програму знову.</translation>
     </message>
     <message>
@@ -829,12 +829,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Не вдалося перейменувати файл: %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Джерело:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Мета:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Не вдалося перейменувати файл: %1.
+
+Джерело:
+&quot;%2&quot;
+
+Мета:
 &quot;%3&quot;</translation>
     </message>
     <message>

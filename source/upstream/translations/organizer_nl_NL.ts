@@ -465,9 +465,9 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Dit programma verzoekt om gestart te worden in Administrator modus maar Mod Organizer is niet in die modus gestart. Het is vaak niet nodig om programma&apos;s als administrator te starten wanneer Mod Organizer en het spel niet in &quot;Program Files&quot; is geïnstalleerd.&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Dit programma verzoekt om gestart te worden in Administrator modus maar Mod Organizer is niet in die modus gestart. Het is vaak niet nodig om programma&apos;s als administrator te starten wanneer Mod Organizer en het spel niet in &quot;Program Files&quot; is geïnstalleerd.
 
-&lt;byte value=&quot;xd&quot;/&gt;
+
 Je kunt Mod Organizer als administrator herstarten en proberen het programma opnieuw te lanceren.</translation>
     </message>
     <message>
@@ -594,8 +594,8 @@ Je kunt Mod Organizer als administrator herstarten en proberen het programma opn
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Steam starten als administrator is over algemeen niet nodig en kan problemen veroorzaken wanneer Mod Organizer niet als administrator is gestart.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Steam starten als administrator is over algemeen niet nodig en kan problemen veroorzaken wanneer Mod Organizer niet als administrator is gestart.
+
 Je kunt Mod Organizer herstarten als administrator en het programma opnieuw starten.</translation>
     </message>
     <message>
@@ -828,12 +828,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Kon %1 niet hernoemen.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Bron:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Doel:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Kon %1 niet hernoemen.
+
+Bron:
+&quot;%2&quot;
+
+Doel:
 &quot;%3&quot;</translation>
     </message>
     <message>

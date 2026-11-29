@@ -473,8 +473,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Este programa solicita ejecutarse como administrador, pero Mod Organizer no se ejecuta como administrador. Ejecutar programas como administrador generalmente es innecesario siempre que el juego y Mod Organizer se hayan instalado fuera de &quot;Archivos de programa&quot;.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Este programa solicita ejecutarse como administrador, pero Mod Organizer no se ejecuta como administrador. Ejecutar programas como administrador generalmente es innecesario siempre que el juego y Mod Organizer se hayan instalado fuera de &quot;Archivos de programa&quot;.
+
 Puede reiniciar Mod Organizer como administrador e intente iniciar el programa nuevamente.</translation>
     </message>
     <message>
@@ -605,8 +605,8 @@ Puede reiniciar Mod Organizer como administrador e intente iniciar el programa n
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Ejecutar Steam como administrador suele ser innecesario y puede causar problemas cuando Mod Organizer no se ejecuta como administrador.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Ejecutar Steam como administrador suele ser innecesario y puede causar problemas cuando Mod Organizer no se ejecuta como administrador.
+
 Puede reiniciar Mod Organizer como administrador e intente iniciar el programa nuevamente.</translation>
     </message>
     <message>
@@ -869,12 +869,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Error al cambiar el nombre del archivo: %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Fuente:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Destino:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Error al cambiar el nombre del archivo: %1.
+
+Fuente:
+&quot;%2&quot;
+
+Destino:
 &quot;%3&quot;</translation>
     </message>
     <message>

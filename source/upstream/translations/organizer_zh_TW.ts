@@ -459,8 +459,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>此程式須以系統管理員身份才可執行，然而 Mod Organizer 並非以系統管理員身份執行。Mod Organizer 在安裝在「Program Files」資料夾外的情況下，基本上不太需要以系統管理員身份執行程式。&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>此程式須以系統管理員身份才可執行，然而 Mod Organizer 並非以系統管理員身份執行。Mod Organizer 在安裝在「Program Files」資料夾外的情況下，基本上不太需要以系統管理員身份執行程式。
+
 您可以重新以系統管理員身份執行 Mod Organizer 後再度嘗試執行此程式。</translation>
     </message>
     <message>
@@ -583,8 +583,8 @@ You can restart Mod Organizer as administrator and try launching the program aga
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>在 Mod Organizer 為以系統管理員身份執行時，用系統管理員身分執行 Steam 不但不必要，可能會造成部分問題。&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>在 Mod Organizer 為以系統管理員身份執行時，用系統管理員身分執行 Steam 不但不必要，可能會造成部分問題。
+
 您可以以系統管理員啟動 Mod Organizer 並常識重新執行程式。</translation>
     </message>
     <message>
@@ -808,12 +808,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>無法重新命名檔案： %1。&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-來源：&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-目標：&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>無法重新命名檔案： %1。
+
+來源：
+&quot;%2&quot;
+
+目標：
 &quot;%3&quot;</translation>
     </message>
     <message>

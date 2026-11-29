@@ -459,8 +459,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>このプログラムは管理者として実行するよう要求していますが、Mod Organizer自体は管理者として実行されていません。ゲームとMod Organizerが &quot;Program Files&quot; の外にインストールされている場合、一般的に管理者としてこのプログラムを実行する必要はありません。&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>このプログラムは管理者として実行するよう要求していますが、Mod Organizer自体は管理者として実行されていません。ゲームとMod Organizerが &quot;Program Files&quot; の外にインストールされている場合、一般的に管理者としてこのプログラムを実行する必要はありません。
+
 Mod Organizerを管理者として再起動してください。</translation>
     </message>
     <message>
@@ -587,8 +587,8 @@ Mod Organizerを管理者として再起動してください。</translation>
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>通常、Steamを管理者として実行する必要はありません。しかし、今回のケースではMod Organizerも管理者権限で実行しないと問題が発生することがあります。&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>通常、Steamを管理者として実行する必要はありません。しかし、今回のケースではMod Organizerも管理者権限で実行しないと問題が発生することがあります。
+
 Mod Organizerを管理者として起動し直してください。</translation>
     </message>
     <message>
@@ -821,12 +821,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>ファイル名の変更に失敗しました: %1。&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-変更元:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-変更先:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>ファイル名の変更に失敗しました: %1。
+
+変更元:
+&quot;%2&quot;
+
+変更先:
 &quot;%3&quot;</translation>
     </message>
     <message>

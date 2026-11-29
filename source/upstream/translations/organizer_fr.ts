@@ -449,8 +449,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Ce programme demande d&apos;être exécuté en tant qu&apos;administrateur mais Mod Organizer lui-même n&apos;est pas exécuté en tant qu&apos;administrateur. L&apos;exécution de programmes en tant qu&apos;administrateur n&apos;est généralement pas nécessaire tant que le jeu et Mod Organizer sont installés en dehors de &quot;Program Files&quot;.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Ce programme demande d&apos;être exécuté en tant qu&apos;administrateur mais Mod Organizer lui-même n&apos;est pas exécuté en tant qu&apos;administrateur. L&apos;exécution de programmes en tant qu&apos;administrateur n&apos;est généralement pas nécessaire tant que le jeu et Mod Organizer sont installés en dehors de &quot;Program Files&quot;.
+
 Vous pouvez redémarrer Mod Organizer en tant qu&apos;administrateur et essayer de relancer le programme.</translation>
     </message>
     <message>
@@ -577,8 +577,8 @@ Vous pouvez redémarrer Mod Organizer en tant qu&apos;administrateur et essayer 
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Exécuter Steam en tant qu&apos;administrateur est généralement inutile et peut causer des problèmes lorsque Mod Organizer lui-même n&apos;est pas exécuté en tant qu&apos;administrateur.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Exécuter Steam en tant qu&apos;administrateur est généralement inutile et peut causer des problèmes lorsque Mod Organizer lui-même n&apos;est pas exécuté en tant qu&apos;administrateur.
+
 Vous pouvez redémarrer Mod Organizer en tant qu&apos;administrateur et essayer de relancer le programme.</translation>
     </message>
     <message>
@@ -803,12 +803,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Impossible de renommer le fichier : %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Source :&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Destination :&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Impossible de renommer le fichier : %1.
+
+Source :
+&quot;%2&quot;
+
+Destination :
 &quot;%3&quot;</translation>
     </message>
     <message>

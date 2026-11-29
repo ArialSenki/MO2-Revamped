@@ -309,6 +309,7 @@ if ($suites -contains 'organizer') {
        Args = @((Join-Path $runs 'work-installslots')) },
     @{ Name = 'modrules_test'; Src = @('modrules.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
     @{ Name = 'pluginorder_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
+    @{ Name = 'translations_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @($source) },
     @{ Name = 'shared_test'; Logic = $true; Src = @('shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp',
          'shared/directoryentry.cpp', 'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp',
          'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp') + $bsatkAll;

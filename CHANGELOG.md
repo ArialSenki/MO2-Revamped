@@ -10,6 +10,9 @@
 - **Mod information, Conflicts tab:** right after hiding or un-hiding files, the
   Advanced list could show a mod of lower priority under "Overwritten by" until
   the window was opened again.
+- **Translations:** the questions about restarting MO2 as administrator and
+  some error messages showed `<byte value="xd"/>` between their lines in every
+  language but English (an old fault of the 2.5.2 translations).
 - **Sync to mods:** a file's old copy left behind as "name.mo2old" (when it
   couldn't be removed) no longer stops that file from being synced again; the
   leftover is kept and the next old copy gets a free name.

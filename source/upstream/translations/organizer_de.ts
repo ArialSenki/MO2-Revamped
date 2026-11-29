@@ -473,8 +473,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Dieses Programm fordert die Ausführung als Administrator an, aber Mod Organizer selbst wird nicht als Administrator ausgeführt. Das Ausführen von Programmen als Administrator ist normalerweise nicht erforderlich, solange das Spiel und der Mod Organizer außerhalb von &quot;Programme&quot; installiert wurden.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Dieses Programm fordert die Ausführung als Administrator an, aber Mod Organizer selbst wird nicht als Administrator ausgeführt. Das Ausführen von Programmen als Administrator ist normalerweise nicht erforderlich, solange das Spiel und der Mod Organizer außerhalb von &quot;Programme&quot; installiert wurden.
+
 Sie können Mod Organizer als Administrator neu starten und versuchen, das Programm erneut zu starten.</translation>
     </message>
     <message>
@@ -872,12 +872,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Fehler beim umbennen der Datei: %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Ursprung:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Ziel:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Fehler beim umbennen der Datei: %1.
+
+Ursprung:
+&quot;%2&quot;
+
+Ziel:
 &quot;%3&quot;</translation>
     </message>
     <message>

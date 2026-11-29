@@ -475,8 +475,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Данная программа запрашивает запуск от имени администратора, но Mod Organizer не запущен от имени администратора. Запуск программ от имени администратора обычно не требуется пока игра и Mod Organizer установлены вне папки &quot;Program Files&quot;.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Данная программа запрашивает запуск от имени администратора, но Mod Organizer не запущен от имени администратора. Запуск программ от имени администратора обычно не требуется пока игра и Mod Organizer установлены вне папки &quot;Program Files&quot;.
+
 Вы можете перезапустить Mod Organizer от имени администратора и попробовать повторно запустить программу.</translation>
     </message>
     <message>
@@ -608,8 +608,8 @@ You can restart Mod Organizer as administrator and try launching the program aga
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
         <translation>Запуск Steam от имени администратора обычно не требуется и может доставить проблемы, если Mod Organizer не запущен от имени администратора. 
-&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+
+
 Вы можете перезапустить Mod Organizer от имени администратора и попробовать повторно запустить программу.</translation>
     </message>
     <message>
@@ -876,12 +876,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Не удалось переименовать файл: %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Исходный:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Результат:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Не удалось переименовать файл: %1.
+
+Исходный:
+&quot;%2&quot;
+
+Результат:
 &quot;%3&quot;</translation>
     </message>
     <message>

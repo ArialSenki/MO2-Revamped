@@ -447,8 +447,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Ten program wymaga uruchomienia z uprawnieniami administratora ale Mod Organizer nie jest uruchomiony w ten sposób. Uruchamianie programów jako administrator jest zazwyczaj niewymagane gdy gra i Mod Organizer zostały zainstalowane poza &quot;Program Files&quot;.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Ten program wymaga uruchomienia z uprawnieniami administratora ale Mod Organizer nie jest uruchomiony w ten sposób. Uruchamianie programów jako administrator jest zazwyczaj niewymagane gdy gra i Mod Organizer zostały zainstalowane poza &quot;Program Files&quot;.
+
 Możesz restartować Mod Organizer jako administrator i spróbować uruchomić program ponownie.</translation>
     </message>
     <message>
@@ -575,8 +575,8 @@ Możesz restartować Mod Organizer jako administrator i spróbować uruchomić p
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Uruchomienie Steam jako administrator jest zazwyczaj niewymagane i może powodować problemy gdy Mod Organizer nie jest uruchomiony jako administrator:&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Uruchomienie Steam jako administrator jest zazwyczaj niewymagane i może powodować problemy gdy Mod Organizer nie jest uruchomiony jako administrator:
+
 Możesz zrestartować Mod Organizer jako administrator i uruchomić program ponownie.</translation>
     </message>
     <message>
@@ -793,12 +793,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Nieudana zmiana nazwy pliku file: %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Źródło:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Cel:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Nieudana zmiana nazwy pliku file: %1.
+
+Źródło:
+&quot;%2&quot;
+
+Cel:
 &quot;%3&quot;</translation>
     </message>
     <message>

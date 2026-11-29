@@ -445,8 +445,8 @@
         <source>This program is requesting to run as administrator but Mod Organizer itself is not running as administrator. Running programs as administrator is typically unnecessary as long as the game and Mod Organizer have been installed outside &quot;Program Files&quot;.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Questo programma sta chiedendo di essere eseguito come amministratore ma Mod Organizer non è stato eseguito come amministratore. Generalmente eseguire programmi come amministratore non è necessario a meno che il gioco e/o Mod Organizer non siano stato installati all&apos;interno di &quot;Programmi&quot; .&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Questo programma sta chiedendo di essere eseguito come amministratore ma Mod Organizer non è stato eseguito come amministratore. Generalmente eseguire programmi come amministratore non è necessario a meno che il gioco e/o Mod Organizer non siano stato installati all&apos;interno di &quot;Programmi&quot; .
+
 Puoi riavviare Mod Organizer come amministratore e riprovare a lanciare il programma.</translation>
     </message>
     <message>
@@ -573,8 +573,8 @@ Puoi riavviare Mod Organizer come amministratore e riprovare a lanciare il progr
         <source>Running Steam as administrator is typically unnecessary and can cause problems when Mod Organizer itself is not running as administrator.<byte value="xd"/>
 <byte value="xd"/>
 You can restart Mod Organizer as administrator and try launching the program again.</source>
-        <translation>Generalmente eseguire Steam come amministratore non è necessario e può causare problemi se lo stesso Mod Organizer non viene avviato come amministratore&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Generalmente eseguire Steam come amministratore non è necessario e può causare problemi se lo stesso Mod Organizer non viene avviato come amministratore
+
 Puoi riavviare Mod Organizer come amministratore e riprovare ad aparire il gioco.</translation>
     </message>
     <message>
@@ -791,12 +791,12 @@ Source:<byte value="xd"/>
 <byte value="xd"/>
 Destination:<byte value="xd"/>
 &quot;%3&quot;</source>
-        <translation>Impossibile rinominare il file: %1.&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Origine:&lt;byte value=&quot;xd&quot;/&gt;
-&quot;%2&quot;&lt;byte value=&quot;xd&quot;/&gt;
-&lt;byte value=&quot;xd&quot;/&gt;
-Destinazione:&lt;byte value=&quot;xd&quot;/&gt;
+        <translation>Impossibile rinominare il file: %1.
+
+Origine:
+&quot;%2&quot;
+
+Destinazione:
 &quot;%3&quot;</translation>
     </message>
     <message>
