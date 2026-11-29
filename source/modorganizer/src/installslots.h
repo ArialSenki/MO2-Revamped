@@ -19,6 +19,8 @@ inline const QString ReplacedManifestName = QStringLiteral("replaced.ini");
 // in a merge's numbered folder: whose it is, and the files that were moving
 inline const QString MergeManifestName = QStringLiteral("merging.ini");
 inline const QString MergePlanName     = QStringLiteral("moving.txt");
+// and what the install writes into the mod's meta.ini once the files are in
+inline const QString MergeMetaName = QStringLiteral("install-meta.ini");
 
 // where the numbered folders go: beside the mods folder, so they never show as
 // a mod, and inside it (the mod list skips them) for a mods folder that is on

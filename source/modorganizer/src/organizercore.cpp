@@ -165,15 +165,30 @@ OrganizerCore::OrganizerCore(Settings& settings)
           &m_DownloadManager, SLOT(managedGameChanged(MOBase::IPluginGame const*)));
   connect(&m_PluginList, &PluginList::writePluginsList, &m_PluginListsWriter,
           &DelayedFileWriterBase::write);
-  // MO2 Revamped: while mods wait for their plugins to be switched on, the ones
-  // the user switches off by hand are remembered and stay off
+  // MO2 Revamped: while mods wait for their plugins to be switched on, and after
+  // a failed refresh (the lists aren't saved then), the plugins the user switches
+  // on or off by hand are remembered and stay as they were left
   connect(&m_PluginList, &PluginList::userToggledPlugins, this,
           [this](const QStringList& names, bool enabled) {
+            const bool remember = !m_ActivateAfterRefresh.isEmpty() || m_LastRefreshFailed;
+            const QString profile =
+                m_CurrentProfile != nullptr ? m_CurrentProfile->name() : QString();
+            if (remember && profile != m_HandProfile) {
+              clearHandToggles();
+              m_HandProfile = profile;
+            }
             for (const QString& name : names) {
+              const QString lower = name.toLower();
               if (enabled) {
-                m_HandDisabled.remove(name.toLower());
-              } else if (!m_ActivateAfterRefresh.isEmpty()) {
-                m_HandDisabled.insert(name.toLower());
+                m_HandDisabled.remove(lower);
+                if (remember) {
+                  m_HandEnabled.insert(lower);
+                }
+              } else {
+                m_HandEnabled.remove(lower);
+                if (remember) {
+                  m_HandDisabled.insert(lower);
+                }
               }
             }
           });
@@ -2236,8 +2251,11 @@ void OrganizerCore::activateModsAfterRefresh(const QStringList& names)
       m_CurrentProfile != nullptr ? m_CurrentProfile->name() : QString();
   if (profile != m_ActivateProfile) {
     m_ActivateAfterRefresh.clear();
-    m_HandDisabled.clear();
     m_ActivateProfile = profile;
+  }
+  // switched by hand in another profile
+  if (profile != m_HandProfile) {
+    clearHandToggles();
   }
   for (const QString& name : names) {
     m_ActivateAfterRefresh.insert(name);
@@ -2272,6 +2290,37 @@ void OrganizerCore::activateModsAfterRefresh(const QStringList& names)
       RefreshCallbackGroup::CORE, RefreshCallbackMode::FORCE_WAIT_FOR_REFRESH);
 }
 
+bool OrganizerCore::reapplyHandToggles()
+{
+  if (m_HandDisabled.isEmpty() && m_HandEnabled.isEmpty()) {
+    return false;
+  }
+  if (m_CurrentProfile == nullptr || m_CurrentProfile->name() != m_HandProfile) {
+    clearHandToggles();
+    return false;
+  }
+  bool changed = false;
+  for (const QString& plugin : std::as_const(m_HandDisabled)) {
+    if (m_PluginList.isEnabled(plugin)) {
+      m_PluginList.enableESP(plugin, false);
+      changed = true;
+    }
+  }
+  for (const QString& plugin : std::as_const(m_HandEnabled)) {
+    if (m_PluginList.state(plugin) == IPluginList::STATE_INACTIVE) {
+      m_PluginList.enableESP(plugin, true);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+void OrganizerCore::clearHandToggles()
+{
+  m_HandDisabled.clear();
+  m_HandEnabled.clear();
+}
+
 void OrganizerCore::activatePendingMods()
 {
   // another refresh started meanwhile: its end does them
@@ -2281,7 +2330,7 @@ void OrganizerCore::activatePendingMods()
   }
   if (m_CurrentProfile == nullptr || m_CurrentProfile->name() != m_ActivateProfile) {
     m_ActivateAfterRefresh.clear();
-    m_HandDisabled.clear();
+    clearHandToggles();
     return;
   }
   // by name: mods installed meanwhile moved the indices. A mod the
@@ -2312,7 +2361,7 @@ void OrganizerCore::activatePendingMods()
   }
   if (indices.isEmpty()) {
     if (waiting.isEmpty()) {
-      m_HandDisabled.clear();
+      clearHandToggles();
     }
     return;
   }
@@ -2321,20 +2370,14 @@ void OrganizerCore::activatePendingMods()
   updateModsActiveState(indices, true);
   // the rebuild read the files, which may be older than what the user chose
   // while the mods waited (after a failed refresh nothing is saved)
-  bool keptOff = false;
-  for (const QString& plugin : std::as_const(m_HandDisabled)) {
-    if (m_PluginList.isEnabled(plugin)) {
-      m_PluginList.enableESP(plugin, false);
-      keptOff = true;
-    }
-  }
+  const bool kept = reapplyHandToggles();
   m_PluginList.blockSignals(false);
-  if (keptOff) {
+  if (kept) {
     m_PluginList.refreshLoadOrder();
     m_PluginListsWriter.writeImmediately(false);
   }
   if (waiting.isEmpty()) {
-    m_HandDisabled.clear();
+    clearHandToggles();
   }
   refreshBSAList();
   if (m_UserInterface != nullptr) {
@@ -2669,6 +2712,19 @@ void OrganizerCore::onDirectoryRefreshed()
     } else {
       log::debug("refreshing lists");
       refreshLists();
+    }
+    // MO2 Revamped: the plugins switched by hand after a failed refresh, which the
+    // rebuild read back from the files as they were; saved now that it works
+    m_PluginList.blockSignals(true);
+    const bool kept = reapplyHandToggles();
+    m_PluginList.blockSignals(false);
+    if (kept) {
+      m_PluginList.refreshLoadOrder();
+      m_PluginListsWriter.writeImmediately(false);
+    }
+    // mods still waiting for their plugins keep them until they are done
+    if (m_ActivateAfterRefresh.isEmpty()) {
+      clearHandToggles();
     }
   }
 

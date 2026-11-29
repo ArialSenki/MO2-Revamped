@@ -78,6 +78,11 @@ struct MetaValues
 // writes the install's keys into the mod's meta.ini, keeping what was set by hand
 void writeInstallMeta(const QString& metaIni, const MetaValues& values);
 
+// an install's values kept beside a merge that may be finished at a later start, and
+// read back then (nullopt when there is no such file)
+bool saveMetaValues(const QString& path, const MetaValues& values);
+std::optional<MetaValues> loadMetaValues(const QString& path);
+
 // the existing folder that names the mod in another case, when the guess differs
 // from it only in case
 std::optional<QString> existingInOtherCase(const QStringList& folders,

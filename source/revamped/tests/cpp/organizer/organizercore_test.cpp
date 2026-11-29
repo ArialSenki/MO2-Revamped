@@ -2588,6 +2588,72 @@ void togglingDuringRefresh()
   w.settle();
 }
 
+// plugins switched on or off by hand after a failed refresh: nothing is saved then, and the
+// next refresh reads the files, which still have the old states
+void handTogglesAfterFailedRefresh()
+{
+  World w("handtoggles");
+  OrganizerCore& core = *w.core;
+  w.load();
+  Ui ui;
+  ui.attach(core);
+  CHECK(w.esps().state("a.esp") == IPluginList::STATE_INACTIVE);
+
+  // the files the refreshes read until the lists are saved again
+  int savesAtFailure = 0;
+  std::map<QString, bool> onDisk;
+  w.esps().afterRefresh = [&] {
+    if (w.esps().saves != savesAtFailure) {
+      return;
+    }
+    for (const auto& [name, enabled] : onDisk) {
+      if (auto found = w.esps().plugins.find(name); found != w.esps().plugins.end()) {
+        found->second.enabled = enabled;
+      }
+    }
+  };
+
+  // nothing waits: switched on by hand, it stays on
+  emit core.directoryRefresher()->refreshFailed();
+  savesAtFailure = w.esps().saves;
+  onDisk         = {{"a.esp", false}};
+  w.esps().enableESP("a.esp", true);
+  emit w.esps().userToggledPlugins({"a.esp"}, true);
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(w.esps().isEnabled("a.esp"));
+  CHECK(w.esps().saves != savesAtFailure);
+
+  // and switched off by hand, it stays off
+  emit core.directoryRefresher()->refreshFailed();
+  savesAtFailure = w.esps().saves;
+  onDisk         = {{"a.esp", true}};
+  w.esps().enableESP("a.esp", false);
+  emit w.esps().userToggledPlugins({"a.esp"}, false);
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(!w.esps().isEnabled("a.esp"));
+
+  // a mod ticked meanwhile waits for its plugins: one switched on by hand stays on too
+  emit core.directoryRefresher()->refreshFailed();
+  savesAtFailure = w.esps().saves;
+  onDisk         = {{"a.esp", false}};
+  w.profile()->setModEnabled(w.mod("ModB"), true);
+  w.esps().enableESP("a.esp", true);
+  emit w.esps().userToggledPlugins({"a.esp"}, true);
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(w.esps().isEnabled("b.esl"));
+  CHECK(w.esps().isEnabled("a.esp"));
+
+  // once saved, a later refresh doesn't put them back
+  w.esps().enableESP("a.esp", false);
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(!w.esps().isEnabled("a.esp"));
+  w.esps().afterRefresh = nullptr;
+}
+
 void pluginsMissingFiles()
 {
   World w("missing");
@@ -3388,6 +3454,7 @@ int main(int argc, char** argv)
       {"toggling", toggling},
       {"restoringhidden", restoringHidden},
       {"togglingDuringRefresh", togglingDuringRefresh},
+      {"handTogglesAfterFailedRefresh", handTogglesAfterFailedRefresh},
       {"pluginsMissingFiles", pluginsMissingFiles},
       {"overwriteSync", overwriteSync},
       {"problems", problems},

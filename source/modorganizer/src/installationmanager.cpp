@@ -51,6 +51,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QStorageInfo>
 #include <QTextDocument>
 #include <QTimer>
+#include <QThread>
+#include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <Shellapi.h>
@@ -205,6 +207,20 @@ void InstallationManager::queryPassword()
   m_Password          = typed.value_or(QString());
 }
 
+bool InstallationManager::askThroughSilentWait()
+{
+  std::unique_lock lock(m_SilentMutex);
+  if (!m_SilentWaiting) {
+    return false;
+  }
+  m_SilentAsking = true;
+  m_SilentWake.notify_all();
+  m_SilentWake.wait(lock, [this] {
+    return !m_SilentAsking;
+  });
+  return true;
+}
+
 bool InstallationManager::extractFiles(QString extractPath, QString title,
                                        bool showFilenames, bool silent)
 {
@@ -221,10 +237,59 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
   QFuture<bool> future;
 
   if (silent) {
-    future = QtConcurrent::run([&]() -> bool {
+    // MO2 Revamped: waiting in the program's thread, the password questions of the
+    // extraction are answered here (a queued one would never run)
+    const bool programThread = QThread::currentThread() == QApplication::instance()->thread();
+    bool finished            = false;
+    if (programThread) {
+      std::lock_guard lock(m_SilentMutex);
+      m_SilentWaiting = true;
+      m_SilentAsking  = false;
+    }
+    // a pool of their own: in a busy global pool the extraction would wait in the queue,
+    // where only waitForFinished() could have run it
+    static QThreadPool silentPool;
+    future = QtConcurrent::run(&silentPool, [&]() -> bool {
+      struct Done
+      {
+        InstallationManager* self;
+        bool programThread;
+        bool& finished;
+        ~Done()
+        {
+          if (programThread) {
+            std::lock_guard lock(self->m_SilentMutex);
+            finished = true;
+            self->m_SilentWake.notify_all();
+          }
+        }
+      } done{this, programThread, finished};
       return m_ArchiveHandler->extract(extractPath.toStdWString(), nullptr, nullptr,
                                        errorCallback);
     });
+    if (programThread) {
+      std::unique_lock lock(m_SilentMutex);
+      for (;;) {
+        m_SilentWake.wait(lock, [&] {
+          return finished || m_SilentAsking;
+        });
+        if (!m_SilentAsking) {
+          break;
+        }
+        lock.unlock();
+        try {
+          queryPassword();
+        } catch (const std::exception& e) {
+          log::error("the password question failed: {}", e.what());
+          m_PasswordCancelled = true;
+          m_Password          = QString();
+        }
+        lock.lock();
+        m_SilentAsking = false;
+        m_SilentWake.notify_all();
+      }
+      m_SilentWaiting = false;
+    }
     future.waitForFinished();
   } else {
     // MO2 Revamped: a collection's installs show their progress in the
@@ -649,6 +714,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
 namespace
 {
 using InstallSlots::MergeManifestName;
+using InstallSlots::MergeMetaName;
 using InstallSlots::MergePlanName;
 using InstallSlots::ReplacedManifestName;
 }  // namespace
@@ -706,6 +772,11 @@ bool InstallationManager::finishMerge(const MergeLeftover& leftover)
     return false;
   }
   log::info("finished the merge into {}: {} more files", target, merged.moved);
+  // the archive and version of the install that stopped, as it would have written them
+  if (const auto values =
+          InstallDecisions::loadMetaValues(leftover.slot + "/" + MergeMetaName)) {
+    InstallDecisions::writeInstallMeta(target + "/meta.ini", *values);
+  }
   InstallSlots::removeMergeSlot(leftover.slot);
   return true;
 }
@@ -939,12 +1010,27 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     }
   }
 
+  InstallDecisions::MetaValues values;
+  values.gameName         = gameName;
+  values.modID            = modID;
+  values.version          = version;
+  values.newestVersion    = newestVersion;
+  values.categoryID       = categoryID;
+  values.fileCategoryID   = fileCategoryID;
+  values.installationFile = m_CurrentFile;
+  values.repository       = repository;
+  values.merge            = merge;
+
   if (merge) {
     // if Mod Organizer doesn't live to finish the move, the next start can
     if (!MergeStaging::writePlan(extractDirectory, mergeSlot + "/" + MergePlanName)) {
       reportError(tr("The folder to extract the files to could not be created next to "
                      "the mods folder. The installed mod was not changed."));
       return {IPluginInstaller::RESULT_FAILED};
+    }
+    // and give the mod's meta.ini this archive and version as it does
+    if (!InstallDecisions::saveMetaValues(mergeSlot + "/" + MergeMetaName, values)) {
+      log::warn("the install's values could not be kept in {}", mergeSlot);
     }
     const MergeStaging::Result merged =
         MergeStaging::apply(extractDirectory, targetDirectory, mergeSlot + "/old");
@@ -972,19 +1058,7 @@ InstallationResult InstallationManager::doInstall(GuessedValue<QString>& modName
     m_MergeUntouched = false;
   }
 
-  {
-    InstallDecisions::MetaValues values;
-    values.gameName         = gameName;
-    values.modID            = modID;
-    values.version          = version;
-    values.newestVersion    = newestVersion;
-    values.categoryID       = categoryID;
-    values.fileCategoryID   = fileCategoryID;
-    values.installationFile = m_CurrentFile;
-    values.repository       = repository;
-    values.merge            = merge;
-    InstallDecisions::writeInstallMeta(targetDirectory + "/meta.ini", values);
-  }
+  InstallDecisions::writeInstallMeta(targetDirectory + "/meta.ini", values);
 
   discardReplacedMod();
   m_NewModFolder.clear();
@@ -1310,7 +1384,9 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
     // so the emit "call" is actually blocking. We cannot use emit if we are in the
     // even thread, otherwize we have a deadlock.
     if (QThread::currentThread() != QApplication::instance()->thread()) {
-      emit passwordRequested();
+      if (!askThroughSilentWait()) {
+        emit passwordRequested();
+      }
     } else {
       queryPassword();
     }

@@ -18,6 +18,7 @@
 #include <QProgressDialog>
 #include <QSettings>
 #include <QTextDocument>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <atomic>
@@ -1026,6 +1027,53 @@ void testMergeLeftovers()
   CHECK(logged("stopped at"));
 }
 
+// a merge that stopped half way and is finished later: meta.ini gets the archive and the
+// version of that install, as when the merge ends at once
+void testMergeFinishMeta()
+{
+  Env e("im-merge7");
+  write(e.mod("Versioned/zzz/inside.txt"), "x");
+  write(e.mod("Versioned/meta.ini"),
+        "[General]\nversion=1.0\nmodid=1\ninstallationFile=Versioned-1-1-0.zip\n");
+  e.host.script.afterExtract = [&](const QString& dir) {
+    for (int i = 0; i < 300; ++i) {
+      write(dir + QString("/b%1.txt").arg(i, 4, 10, QChar('0')), "new");
+    }
+    write(dir + "/a-new.txt", "new a");
+    write(dir + "/zzz", "a file where the mod has a folder");
+  };
+  std::atomic_bool stop{false};
+  std::atomic<HANDLE> held{INVALID_HANDLE_VALUE};
+  std::thread watcher([&] {
+    while (!stop && held == INVALID_HANDLE_VALUE) {
+      if (QFileInfo::exists(e.mod("Versioned/a-new.txt"))) {
+        held = hold(e.mod("Versioned/a-new.txt"));
+      }
+    }
+  });
+  e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{Act::Merge, false});
+  const auto r = e.install(e.zip("Versioned-1-2-0.zip", {{"x.txt", "x"}}));
+  stop         = true;
+  watcher.join();
+  CHECK(r.result() == R::RESULT_FAILED);
+  if (held == INVALID_HANDLE_VALUE) {
+    std::printf("the watcher was too slow, the finished merge's meta.ini was not tested\n");
+    return;
+  }
+  CHECK(e.meta("Versioned", "version").toString() == "1.0");
+  release(held);
+  // the folder where the archive has a file goes, so the merge can be finished
+  QDir(e.mod("Versioned/zzz")).removeRecursively();
+  const auto leftovers = e.mgr->mergeLeftovers();
+  CHECK(leftovers.size() == 1 && leftovers[0].mod == "Versioned");
+  CHECK(!leftovers.empty() && e.mgr->finishMerge(leftovers[0]));
+  CHECK(e.read(e.mod("Versioned/zzz")) == "a file where the mod has a folder");
+  CHECK(e.meta("Versioned", "version").toString() == "2.0");
+  CHECK(e.meta("Versioned", "installationFile").toString().endsWith("Versioned-1-2-0.zip"));
+  CHECK(e.meta("Versioned", "modid").toInt() == 1);
+  CHECK(e.mgr->mergeLeftovers().empty());
+}
+
 // ---------------------------------------------------------------------------------------------
 void testInstallFailures()
 {
@@ -1114,6 +1162,38 @@ void testPasswords()
   j.host.script.openPassword = L"abc";
   j.host.texts.push_back(std::nullopt);
   CHECK(j.install(j.zip("Locked.zip", simpleFiles()), "Locked").result() == R::RESULT_CANCELED);
+
+  // an installer's silent extraction of an encrypted file: the password is asked for while
+  // the program's thread waits for the extraction (it hung there, the question queued to the
+  // thread that waited for its answer)
+  Env k("im-password7");
+  k.host.texts.push_back(QString("secret"));
+  k.host.texts.push_back(QString("secret"));
+  QByteArray silentText;
+  k.simple.m_Do = [&](GuessedValue<QString>&, std::shared_ptr<MOBase::IFileTree>& tree) {
+    const QString file = k.mgr->extractFile(tree->find("readme.txt"), true);
+    silentText         = file.isEmpty() ? QByteArray() : k.read(file);
+  };
+  std::atomic_bool finished{false};
+  std::thread watchdog([&] {
+    for (int i = 0; i < 400 && !finished; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    if (!finished) {
+      std::printf("FAIL line %d: the silent extraction with a password hung\n", __LINE__);
+      std::fflush(stdout);
+      ::TerminateProcess(::GetCurrentProcess(), 3);
+    }
+  });
+  // no idle thread in the pool, as after half a minute without one: the extraction gets a
+  // new thread and can't be run by the waiting thread itself
+  QThreadPool::globalInstance()->waitForDone();
+  const auto r7 = k.install(k.zip("Locked.zip", simpleFiles(), "secret"), "Locked");
+  finished      = true;
+  watchdog.join();
+  CHECK(r7 && silentText == "hello");
+  CHECK(!k.host.asked.empty() && k.host.asked[0].title == "Password required");
+  CHECK(k.read(k.mod("Locked/readme.txt")) == "hello");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1561,6 +1641,7 @@ int main(int argc, char** argv)
   run("testReplaceFailures", testReplaceFailures);
   run("testMergeInstall", testMergeInstall);
   run("testMergeLeftovers", testMergeLeftovers);
+  run("testMergeFinishMeta", testMergeFinishMeta);
   run("testInstallFailures", testInstallFailures);
   run("testPasswords", testPasswords);
   run("testWinRAR", testWinRAR);

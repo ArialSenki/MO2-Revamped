@@ -86,6 +86,15 @@
 - **Elden Ring tools launched by swapping files:** arguments ending in a
   backslash inside quotes (`"C:\Games\\"`) are split as Windows does; the rest
   of the line was glued to them.
+- **Installs:** MO2 no longer freezes when an installer quietly extracts a file
+  from an archive whose files need a password; the password question now
+  appears.
+- **Plugins:** after a failed refresh of the mod files, plugins you switch on
+  or off by hand stay as you left them once a refresh works again.
+- **Merging a mod:** finishing a merge that was interrupted now updates the
+  mod's archive and version, as a merge that ends at once does.
+- **Instance selector:** opening MO2 through the instance selector no longer
+  makes the next start load every game plugin's DLL.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
