@@ -18697,6 +18697,10 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
       <translation>Se conservó el mod instalado</translation>
     </message>
     <message>
+      <source>Uses your mod "%1"</source>
+      <translation>Usa tu mod «%1»</translation>
+    </message>
+    <message>
       <source>Collection</source>
       <translation>Colección</translation>
     </message>

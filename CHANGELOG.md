@@ -239,6 +239,14 @@
   MO2 remembers that exact content, so a different version asks again; a file
   of the manual steps that is missing still asks. The instance's own "Don't ask
   again" box still turns the question off for every file.
+- **Collections, a mod whose folder is gone:** when you continue a collection,
+  another installed mod stands in for it only when it comes from the exact same
+  Nexus file (mod and file id), and its row now says so: "Uses your mod "X"".
+  Such a mod counts as yours, as one kept at the start: the collection's file
+  replacements, categories and updates leave it alone. A mod is no longer taken
+  only because its installation file has the same name. A folder the collection
+  installed and you renamed is still followed, also for bundled and external
+  mods.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

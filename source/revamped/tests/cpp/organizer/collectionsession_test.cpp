@@ -1415,9 +1415,23 @@ void writeMeta(Rig& r, const QString& modName, const QString& archive,
   meta.sync();
 }
 
-// a mod the state file says was installed but that the user renamed since: it
-// is found under its new name by its Nexus file (or by its archive when there
-// are no ids), not installed again; a mod that is really gone still is
+// what the session keeps of a folder as it installs it (folderFingerprint)
+QString fingerprintOf(Rig& r, const QString& modName)
+{
+  const QString path = r.host.modPath(modName);
+  QSettings meta(path + "/meta.ini", QSettings::IniFormat);
+  return QString("%1|%2|%3|%4")
+      .arg(QFileInfo(path).birthTime().toMSecsSinceEpoch())
+      .arg(meta.value("modid").toString())
+      .arg(meta.value("version").toString())
+      .arg(meta.value("installationFile").toString());
+}
+
+// a mod the state file says was installed but whose folder is gone: the
+// collection's own folder renamed by the user is followed (its fingerprint),
+// another mod of the exact same Nexus file is used as the user's own and says
+// so; a mod with only the same archive name is not taken, and the entry is
+// installed again
 void testResumeRenamedMod()
 {
   Scale scale(100);
@@ -1427,9 +1441,11 @@ void testResumeRenamedMod()
   writeMeta(r, "Alpha New", "C:/dl/a.zip", {{1, 11}});
   r.host.addMod("Alpha Copy");
   writeMeta(r, "Alpha Copy", "C:/dl/a.zip", {{1, 11}});
-  // Beta (2, 22), renamed, a meta.ini with no ids: its archive
+  // Beta (2, 22), the collection's folder renamed: a meta.ini with no ids, but
+  // the folder it installed
   r.host.addMod("Beta Renamed");
   writeMeta(r, "Beta Renamed", "b.zip", {});
+  const QString betaPrint = fingerprintOf(r, "Beta Renamed");
   // Gamma's folder holds Delta's file too, but it is Gamma's
   r.host.addMod("Gamma Kept");
   writeMeta(r, "Gamma Kept", "c.zip", {{4, 44}});
@@ -1442,21 +1458,62 @@ void testResumeRenamedMod()
   entries.append(QJsonObject{{"mod", 0}, {"fileId", 11}, {"status", "installed"},
                              {"modName", "Alpha Old"}});
   entries.append(QJsonObject{{"mod", 1}, {"fileId", 22}, {"status", "installed"},
-                             {"modName", "Beta Old"}});
+                             {"modName", "Beta Old"}, {"fingerprint", betaPrint}});
   entries.append(QJsonObject{{"mod", 2}, {"fileId", 33}, {"status", "installed"},
                              {"modName", "Gamma Kept"}});
   entries.append(QJsonObject{{"mod", 3}, {"fileId", 44}, {"status", "installed"},
-                             {"modName", "Delta Gone"}});
+                             {"modName", "Delta Gone"}, {"fingerprint", "not any folder"}});
   QJsonObject o{{"slug", "my-col"}, {"revision", 1}, {"started", true},
                 {"target", "current"}, {"entries", entries}};
   write(stateOf("my-col", 1), QJsonDocument(o).toJson());
   readyFour(r);
+  // the same Nexus file: the user's mod, said in the row
   CHECK(entry(r, "Alpha New").status == Status::Installed);
+  CHECK(entry(r, "Alpha New").keptExisting);
+  CHECK(entry(r, "Alpha New").reason == "Uses your mod \"Alpha New\"");
+  CHECK(rowOf(r, "Alpha Copy") < 0);
+  // its own folder: still the collection's
   CHECK(entry(r, "Beta Renamed").status == Status::Installed);
+  CHECK(!entry(r, "Beta Renamed").keptExisting && entry(r, "Beta Renamed").reason.isEmpty());
   CHECK(entry(r, "Gamma Kept").status == Status::Installed);
+  CHECK(!entry(r, "Gamma Kept").keptExisting);
+  // the same archive name, or another file of the mod: not taken
   CHECK(entry(r, "Delta Gone").status == Status::Pending);
   CHECK(r.host.installs.empty());
+  // saved so: the next time the row is the same
   r.s.reset();
+  readyFour(r);
+  CHECK(entry(r, "Alpha New").keptExisting &&
+        entry(r, "Alpha New").reason == "Uses your mod \"Alpha New\"");
+  CHECK(entry(r, "Beta Renamed").status == Status::Installed);
+  r.s.reset();
+  QFile::remove(stateOf("my-col", 1));
+
+  // mods with no Nexus ids (bundled, external): only their own folder, never
+  // another one with the same archive or name
+  Rig b("resume-renamed-bundle");
+  b.host.addMod("One Renamed");
+  writeMeta(b, "One Renamed", "", {});
+  const QString onePrint = fingerprintOf(b, "One Renamed");
+  b.host.addMod("Two Lookalike");
+  writeMeta(b, "Two Lookalike", "two.zip", {});
+  QJsonArray bundled;
+  bundled.append(QJsonObject{{"mod", 0}, {"status", "installed"}, {"modName", "One"},
+                             {"fingerprint", onePrint}});
+  bundled.append(QJsonObject{{"mod", 1}, {"status", "installed"}, {"modName", "Two"},
+                             {"archive", "C:/dl/two.zip"}, {"fingerprint", "another folder"}});
+  write(stateOf("my-col", 1),
+        QJsonDocument(QJsonObject{{"slug", "my-col"}, {"revision", 1}, {"started", true},
+                                  {"target", "current"}, {"entries", bundled}})
+            .toJson());
+  QJsonArray mods{modJson("One", "bundle"), withSource(modJson("Two", "direct"), "url",
+                                                       "https://example.test/two.zip")};
+  readyWith(b, archiveOf(manifestOf(mods)), {});
+  CHECK(entry(b, "One Renamed").status == Status::Installed &&
+        !entry(b, "One Renamed").keptExisting);
+  CHECK(entry(b, "Two").status == Status::Pending);
+  CHECK(rowOf(b, "Two Lookalike") < 0);
+  b.s.reset();
   QFile::remove(stateOf("my-col", 1));
 }
 

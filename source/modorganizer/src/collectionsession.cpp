@@ -1312,7 +1312,7 @@ void CollectionSession::buildEntries()
   {
     QString name;
     std::vector<std::pair<int, int>> files;  // (mod id, file id)
-    QString archive;                         // the installation archive's file name
+    QString fingerprint;                     // see folderFingerprint()
   };
   std::optional<std::vector<Origin>> origins;
   auto readOrigins = [&] {
@@ -1325,9 +1325,9 @@ void CollectionSession::buildEntries()
       }
       QSettings meta(QDir(path).filePath("meta.ini"), QSettings::IniFormat);
       Origin origin;
-      origin.name    = row.name;
-      origin.archive = QFileInfo(meta.value("installationFile").toString()).fileName();
-      const int count = meta.beginReadArray("installedFiles");
+      origin.name        = row.name;
+      origin.fingerprint = folderFingerprint(row.name);
+      const int count    = meta.beginReadArray("installedFiles");
       for (int i = 0; i < count; ++i) {
         meta.setArrayIndex(i);
         origin.files.emplace_back(meta.value("modid").toInt(), meta.value("fileid").toInt());
@@ -1337,32 +1337,37 @@ void CollectionSession::buildEntries()
     }
     return list;
   };
-  // the mod an entry installed, under the name the user gave it since: the same
-  // Nexus file (mod and file id), or, when either side has no ids, the same
-  // installation archive; with more than one (installed twice), the first in the
-  // mod order; empty when there is none
-  auto renamedOf = [&](const Entry& e) -> QString {
+  // MO2 Revamped: the mod an entry stands for now that its folder is gone,
+  // never one found by its archive's name alone (review D3):
+  // - the collection's own folder, renamed by the user: the fingerprint taken
+  //   when it was installed (when it was made, and its meta.ini) is the same.
+  //   For a bundled or external mod, which has no Nexus ids, this is the only
+  //   way to know it again;
+  // - another mod of the exact same Nexus file (mod and file id): the user's
+  //   own, which the entry uses as one kept at the start (*own is false).
+  // With more than one, the first in the mod order; empty when there is none
+  auto replacementOf = [&](const Entry& e, bool* own) -> QString {
     if (!origins) {
       origins = readOrigins();
     }
-    const auto& mod     = m_manifest.mods[e.mod];
-    const bool hasIds   = mod.modId > 0 && mod.fileId > 0;
-    const QString file  = QFileInfo(!e.archive.isEmpty() ? e.archive : e.fileName).fileName();
-    QStringList matches;
+    const auto& mod   = m_manifest.mods[e.mod];
+    const bool hasIds = mod.modId > 0 && mod.fileId > 0;
+    QStringList same, matches;
     for (const auto& origin : *origins) {
       if (claimed.contains(origin.name.toLower())) {
         continue;
       }
-      bool match = false;
-      if (hasIds && !origin.files.empty()) {
-        match = std::find(origin.files.begin(), origin.files.end(),
-                          std::make_pair(mod.modId, mod.fileId)) != origin.files.end();
-      } else {
-        match = !file.isEmpty() && origin.archive.compare(file, Qt::CaseInsensitive) == 0;
-      }
-      if (match) {
+      if (!e.fingerprint.isEmpty() && origin.fingerprint == e.fingerprint) {
+        same.append(origin.name);
+      } else if (hasIds && std::find(origin.files.begin(), origin.files.end(),
+                                     std::make_pair(mod.modId, mod.fileId)) !=
+                               origin.files.end()) {
         matches.append(origin.name);
       }
+    }
+    *own = !same.isEmpty();
+    if (*own) {
+      return same.first();
     }
     if (matches.size() > 1) {
       log::info("collection {}: '{}' is installed more than once ({}); '{}' is taken",
@@ -1394,13 +1399,23 @@ void CollectionSession::buildEntries()
       // MO2 Revamped: a mod installed then but deleted since is installed
       // again; it was counted as done and left out of the order. One the user
       // only renamed is followed to its new name, and one the user marked as
-      // done (perhaps with no mod at all) stays done
+      // done (perhaps with no mod at all) stays done. Another mod of the same
+      // Nexus file is used as the user's own: shown in the row, and left alone
+      // by the file overrides, the categories and an update
       QString renamed;
+      bool own = false;
       if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
-          !m_host.modExists(e.modName) && !(renamed = renamedOf(e)).isEmpty()) {
-        log::info("collection {}: '{}' was renamed to '{}'", m_link.slug, e.modName,
-                  renamed);
+          !m_host.modExists(e.modName) && !(renamed = replacementOf(e, &own)).isEmpty()) {
         claimed.insert(renamed.toLower());
+        if (own) {
+          log::info("collection {}: '{}' was renamed to '{}'", m_link.slug, e.modName,
+                    renamed);
+        } else {
+          log::info("collection {}: '{}' is gone; '{}' has the same Nexus file and is used",
+                    m_link.slug, e.modName, renamed);
+          e.keptExisting = true;
+          e.reason       = tr("Uses your mod \"%1\"").arg(renamed);
+        }
         e.modName = renamed;
       }
       if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
