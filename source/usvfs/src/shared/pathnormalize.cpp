@@ -24,6 +24,22 @@ namespace
     return true;
   }
 
+  // the end of the component that starts at pos
+  size_t componentEnd(std::wstring_view path, size_t pos)
+  {
+    while (pos < path.size() && !isSeparator(path[pos])) {
+      ++pos;
+    }
+    return pos;
+  }
+
+  // the end of `server\share` starting at pos
+  size_t shareEnd(std::wstring_view path, size_t pos)
+  {
+    pos = componentEnd(path, pos);
+    return pos < path.size() ? componentEnd(path, pos + 1) : pos;
+  }
+
   std::wstring currentDirectory()
   {
     std::wstring result(MAX_PATH, L'\0');
@@ -121,6 +137,28 @@ std::wstring normalizePathLexically(std::wstring_view path)
   }
 
   return result;
+}
+
+std::wstring pathRootName(std::wstring_view path)
+{
+  if (hasPrefix(path, LR"(\\?\)") || hasPrefix(path, LR"(\??\)") ||
+      hasPrefix(path, LR"(\\.\)")) {
+    if (hasPrefix(path.substr(4), L"UNC") && path.size() > 7 && isSeparator(path[7])) {
+      return std::wstring(path.substr(0, shareEnd(path, 8)));
+    }
+    if (path.size() >= 6 && path[5] == L':') {
+      return std::wstring(path.substr(0, 6));
+    }
+    // a volume or a device
+    return std::wstring(path.substr(0, componentEnd(path, 4)));
+  }
+  if (path.size() >= 2 && path[1] == L':') {
+    return std::wstring(path.substr(0, 2));
+  }
+  if (path.size() >= 2 && isSeparator(path[0]) && isSeparator(path[1])) {
+    return std::wstring(path.substr(0, shareEnd(path, 2)));
+  }
+  return {};
 }
 
 std::wstring normalizePath(std::wstring_view path)

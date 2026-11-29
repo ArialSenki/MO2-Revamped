@@ -490,6 +490,28 @@ TEST(PathNormalizeTest, RelativeAndRooted)
   EXPECT_EQ(parent, normalizePath(L".."));
 }
 
+// the root a name rooted on it goes under: the whole share for UNC folders, the
+// long forms kept as they are
+TEST(PathNormalizeTest, RootName)
+{
+  using usvfs::shared::pathRootName;
+  EXPECT_EQ(L"C:", pathRootName(LR"(C:\Games\Skyrim)"));
+  EXPECT_EQ(L"d:", pathRootName(L"d:"));
+  EXPECT_EQ(LR"(\\server\share)", pathRootName(LR"(\\server\share\dir\sub)"));
+  EXPECT_EQ(LR"(\\server\share)", pathRootName(LR"(\\server\share)"));
+  EXPECT_EQ(LR"(//server/share)", pathRootName(LR"(//server/share/dir)"));
+  EXPECT_EQ(LR"(\\server)", pathRootName(LR"(\\server)"));
+  EXPECT_EQ(LR"(\\?\C:)", pathRootName(LR"(\\?\C:\Games)"));
+  EXPECT_EQ(LR"(\??\C:)", pathRootName(LR"(\??\C:\Games)"));
+  EXPECT_EQ(LR"(\\.\C:)", pathRootName(LR"(\\.\C:\Games)"));
+  EXPECT_EQ(LR"(\\?\UNC\server\share)", pathRootName(LR"(\\?\UNC\server\share\dir)"));
+  EXPECT_EQ(LR"(\\?\unc\server\share)", pathRootName(LR"(\\?\unc\server\share)"));
+  EXPECT_EQ(LR"(\\?\Volume{0a1b})", pathRootName(LR"(\\?\Volume{0a1b}\dir)"));
+  EXPECT_EQ(L"", pathRootName(LR"(\dir)"));
+  EXPECT_EQ(L"", pathRootName(L"dir"));
+  EXPECT_EQ(L"", pathRootName(L""));
+}
+
 // the same results as the boost based normalization it replaces; they differ only
 // for `..` above a root, which boost kept (`C:\..`, `C:\..\..\Games`) and Windows
 // drops, as normalizePath() does now

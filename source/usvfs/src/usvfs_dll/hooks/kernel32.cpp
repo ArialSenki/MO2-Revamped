@@ -7,11 +7,14 @@
 #include <formatters.h>
 #include <inject.h>
 #include <loghelpers.h>
+#include <pathnormalize.h>
 #include <stringcast.h>
 #include <stringutils.h>
 #include <usvfs.h>
 #include <winapi.h>
 #include <winbase.h>
+
+#include <algorithm>
 
 namespace ush = usvfs::shared;
 using ush::CodePage;
@@ -92,8 +95,15 @@ static std::wstring resolveWithCurrentDirectory(const std::wstring& name)
   const fs::path filePath = name;
   if (filePath.is_absolute())
     return std::wstring();
-  if (filePath.has_root_directory())
-    return (fs::path(actualCWD).root_name() / filePath).wstring();
+  if (filePath.has_root_directory()) {
+    // the root of a share is \\server\share, not root_name()'s \\server
+    const std::wstring root = ush::pathRootName(actualCWD);
+    if (root.empty())
+      return std::wstring();  // cov-exclude: the tracker keeps only folders with a root
+    std::wstring rooted = name;
+    std::replace(rooted.begin(), rooted.end(), L'/', L'\\');  // \\?\ takes no /
+    return root + rooted;
+  }
   return (actualCWD / filePath.relative_path()).wstring();
 }
 

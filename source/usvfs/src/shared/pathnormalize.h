@@ -25,4 +25,10 @@ std::wstring normalizePath(std::wstring_view path);
 // the lexical part of normalizePath() alone, for a path that's already absolute
 std::wstring normalizePathLexically(std::wstring_view path);
 
+// the root a name rooted on it (`\name`) goes under, with no trailing separator:
+// `C:` for `C:\dir`, `\\server\share` for `\\server\share\dir` (not `\\server`, as
+// boost's and std's root_name() give), `\\?\C:` and `\\?\UNC\server\share` for the
+// long forms (`\??\` and `\\.\` alike); empty for a path with no root name
+std::wstring pathRootName(std::wstring_view path);
+
 }  // namespace usvfs::shared
