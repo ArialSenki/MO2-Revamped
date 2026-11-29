@@ -113,6 +113,8 @@
 # programs and the shortcuts are stand-ins) over real profiles in the temp folder (private desktop);
 # savestab_test has savestab.cpp as part of its own source (the Recycle Bin and Explorer are stand-ins) with a fake
 # game, profile, core and main window (fixtures/savestab), real save files and the real folder watcher (private desktop);
+# overwriteinfo_test has overwriteinfodialog.cpp as part of its own source (the Recycle Bin and Explorer are
+# stand-ins, overwrite_fakes.h) over real files and the real file system model (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
