@@ -204,6 +204,12 @@
 - **Virtual file system:** a path given as `\\localhost\C$` alone now means the
   root of C:, not the drive's current folder, and shares that only start like a
   drive's (`\\localhost\C$x`, `\\localhost\1$`) are no longer read as a drive.
+- **Plugins, moving several at once** (dragging them, or Send to > Top, Bottom
+  or Priority): they could end up in reverse or mixed order among themselves,
+  depending on the order they were selected in or on the column the list was
+  sorted by, and that order was saved. They now keep their order, also when
+  the masters stand between them and the top or some come from above the drop
+  and some from below (a regression of beta 19).
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

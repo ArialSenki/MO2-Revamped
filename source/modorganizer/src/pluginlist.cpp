@@ -2070,10 +2070,22 @@ void PluginList::changePluginPriority(std::vector<int> rows, int newPriority)
   // past the force-enabled plugins, inside the list (see pluginorder.h)
   newPriority = PluginOrder::batchTarget(m_ESPs, rows, newPriority);
 
-  // the indices are rebuilt once for the whole batch
-  for (std::vector<int>::const_iterator iter = rows.begin(); iter != rows.end();
-       ++iter) {
-    setPluginPriority(*iter, newPriority, false, true);
+  // MO2 Revamped: the plugins keep their order among themselves, whatever order
+  // the selection gives them in. They move by ascending priority (batchTarget
+  // sorts only its copy): those above the target go down to it one after another,
+  // each pushing the earlier ones up by one; the others go up behind them, each
+  // right after where the one before it settled (its masters or the masters'
+  // block can hold it lower than asked)
+  std::sort(rows.begin(), rows.end(), [this](int a, int b) {
+    return m_ESPs[a].priority < m_ESPs[b].priority;
+  });
+  int upTarget = newPriority;
+  for (int row : rows) {
+    const bool down = m_ESPs[row].priority < newPriority;
+    int request     = down ? newPriority : upTarget;
+    // the indices are rebuilt once for the whole batch
+    setPluginPriority(row, request, false, true);
+    upTarget = down ? std::max(upTarget, newPriority + 1) : m_ESPs[row].priority + 1;
   }
   updateIndices();
 

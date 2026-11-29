@@ -839,6 +839,77 @@ void testDrop()
   CHECK(r.list->flags(QModelIndex()) & Qt::ItemIsDropEnabled);
   CHECK(g_modelFailures == 0);
 }
+// several plugins moved at once keep their order among themselves, whatever
+// order the selection gives them in
+void testBatchOrder()
+{
+  Rig r("pluginlist-batchorder");
+  standard(r);
+  r.plugin("ModB", "E.esp");
+  r.plugin("ModB", "F.esp");
+  r.refresh();
+  r.list->setEnabledAll(true);
+  const QStringList start = {"Skyrim.esm", "Update.esm", "A.esp", "B.esp",
+                             "C.esp",      "D.esp",      "E.esp", "F.esp"};
+  r.list->setLoadOrder(start);
+  CHECK(order(r) == start);
+
+  // dragged down to the end, the lower one selected first
+  CHECK(!drop(r, {"E.esp", "C.esp"}, -1));
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "A.esp", "B.esp", "D.esp",
+                                 "F.esp", "C.esp", "E.esp"}));
+  // dragged up, three apart, in a mixed order
+  r.list->setLoadOrder(start);
+  CHECK(!drop(r, {"E.esp", "C.esp", "F.esp"}, rowOf(r, "A.esp")));
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "C.esp", "E.esp", "F.esp",
+                                 "A.esp", "B.esp", "D.esp"}));
+  // Send to > priority, up, the lower one first
+  r.list->setLoadOrder(start);
+  r.list->sendToPriority(ixs(r, {"F.esp", "D.esp"}), 3);
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "A.esp", "D.esp", "F.esp",
+                                 "B.esp", "C.esp", "E.esp"}));
+  // Send to > bottom and top
+  r.list->setLoadOrder(start);
+  r.list->sendToPriority(ixs(r, {"D.esp", "C.esp"}), INT_MAX);
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "A.esp", "B.esp", "E.esp",
+                                 "F.esp", "C.esp", "D.esp"}));
+  // A can't pass its child B: it stays, and D still goes to the end
+  r.list->setLoadOrder(start);
+  r.list->sendToPriority(ixs(r, {"D.esp", "A.esp"}), INT_MAX);
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "A.esp", "B.esp", "C.esp",
+                                 "E.esp", "F.esp", "D.esp"}));
+  // one from above the drop and one from below land together, in their order
+  r.list->setLoadOrder(start);
+  CHECK(!drop(r, {"F.esp", "C.esp"}, rowOf(r, "E.esp")));
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "A.esp", "B.esp", "D.esp",
+                                 "C.esp", "F.esp", "E.esp"}));
+  // the top, past the masters, with the game's plugin in the selection
+  r.list->setLoadOrder(start);
+  r.list->sendToPriority(ixs(r, {"F.esp", "Skyrim.esm", "D.esp"}), 0);  // the forced one stays
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "D.esp", "F.esp", "A.esp",
+                                 "B.esp", "C.esp", "E.esp"}));
+  // Send to > priority with the final priority, down
+  r.list->setLoadOrder(start);
+  r.list->sendToPriority(ixs(r, {"E.esp", "C.esp"}), 6, true);
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "A.esp", "B.esp", "D.esp",
+                                 "C.esp", "E.esp", "F.esp"}));
+  // and up
+  r.list->setLoadOrder(start);
+  r.list->sendToPriority(ixs(r, {"F.esp", "D.esp"}), 2, true);
+  CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "D.esp", "F.esp", "A.esp",
+                                 "B.esp", "C.esp", "E.esp"}));
+  // a locked one in the batch goes back to its place; the others keep their order
+  r.list->setLoadOrder(start);
+  r.list->refreshLoadOrder();  // the load order numbers the lock takes
+  r.list->lockESPIndex(rowOf(r, "D.esp"), true);
+  r.list->sendToPriority(ixs(r, {"F.esp", "D.esp", "C.esp"}), 2);
+  CHECK(r.list->priority("D.esp") == 5);
+  CHECK(order(r).indexOf("C.esp") < order(r).indexOf("F.esp"));
+  CHECK(order(r).indexOf("F.esp") < order(r).indexOf("A.esp"));
+  CHECK(order(r).first() == "Skyrim.esm");
+  CHECK(g_modelFailures == 0);
+}
+
 void testStatesFile()
 {
   Rig r("pluginlist-statesfile");
@@ -1617,7 +1688,7 @@ int main(int argc, char** argv)
   g_oldHandler = qInstallMessageHandler(countFailures);
 
   testStatics();
-  testRefreshFlags();testEnable();testNotifyThrows();testPriorities();testDrop();testStatesFile();testLocked();testSaveLoadOrder();testRefreshGuards();testRefreshRows();testHighlight();testHeaderCache();testSpellings();testBadFiles();testLongPath();testData();testForcedOff();testLoot();testOffThread();testLimits();
+  testRefreshFlags();testEnable();testNotifyThrows();testPriorities();testDrop();testBatchOrder();testStatesFile();testLocked();testSaveLoadOrder();testRefreshGuards();testRefreshRows();testHighlight();testHeaderCache();testSpellings();testBadFiles();testLongPath();testData();testForcedOff();testLoot();testOffThread();testLimits();
 
   CHECK(g_modelFailures == 0);
   return kit::finish("pluginlist_test");
