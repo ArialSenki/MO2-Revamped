@@ -154,6 +154,21 @@ void usvfs::sinks::shm_sink::closeForProcessExit()
     // cov-exclude-end
 }
 
+// the thread whose error lines are sent like warnings, see beginBoundedSends()
+static std::atomic<DWORD> s_BoundedSendThread{0};
+
+bool usvfs::sinks::shm_sink::beginBoundedSends()
+{
+  DWORD none = 0;
+  return s_BoundedSendThread.compare_exchange_strong(none, ::GetCurrentThreadId());
+}
+
+void usvfs::sinks::shm_sink::endBoundedSends()
+{
+  DWORD self = ::GetCurrentThreadId();
+  s_BoundedSendThread.compare_exchange_strong(self, 0);
+}
+
 void usvfs::sinks::shm_sink::sink_it_(const spdlog::details::log_msg& msg)
 {
   struct InFlight
@@ -213,9 +228,12 @@ void usvfs::sinks::shm_sink::output(spdlog::level::level_enum lev,
     sent = m_LogQueue.try_send(message.c_str(), static_cast<unsigned int>(count), 0);
   } break;
   case spdlog::level::err:
-  case spdlog::level::critical: {
-    m_LogQueue.send(message.c_str(), static_cast<unsigned int>(count), 0);
-  } break;
+  case spdlog::level::critical:
+    if (s_BoundedSendThread.load() != ::GetCurrentThreadId()) {
+      m_LogQueue.send(message.c_str(), static_cast<unsigned int>(count), 0);
+      break;
+    }
+    [[fallthrough]];
   default: {
     boost::posix_time::ptime time =
         microsec_clock::universal_time() + boost::posix_time::milliseconds(200);

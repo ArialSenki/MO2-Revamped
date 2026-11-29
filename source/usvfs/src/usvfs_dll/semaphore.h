@@ -23,8 +23,12 @@ private:
   // benaphore_test puts the lock in the states a killed thread leaves
   friend struct BenaphoreTestAccess;
 
+  void logGivingUp(DWORD owner, ULONGLONG waited);
+
   LONG m_Counter;
   DWORD m_OwnerId;
   int m_Recursion;
   HANDLE m_Semaphore;
+  // when the last line about giving up on an owner was written, 0 for never
+  volatile LONG64 m_LastGivingUpLine = 0;
 };

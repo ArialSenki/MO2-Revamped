@@ -255,6 +255,10 @@
   Left-out mods show "Left out: you deleted it" in their row, and Try again in
   the row's menu installs one later. Mods that failed, were never installed or
   are still waiting go on as before.
+- **usvfs log, a thread that waited 30 s for a stuck one:** the line saying it
+  goes in anyway could wait for good for room in the log when Mod Organizer
+  wasn't reading it, so the program hung there. It now waits 200 ms at most,
+  and is written once a minute at most.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

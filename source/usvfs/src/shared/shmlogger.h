@@ -41,6 +41,14 @@ public:
   // usvfsDisconnectForProcessExit()
   static void closeForProcessExit();
 
+  // Between these two calls, the error lines of the calling thread wait at most
+  // 200 ms for room in the queue, as warnings do, instead of for good: for a line
+  // written where blocking would hang the program (the hook context lock giving up
+  // on its owner, when Mod Organizer may not be reading). One thread at a time:
+  // begin returns false, and the caller writes nothing, while another is in it.
+  static bool beginBoundedSends();
+  static void endBoundedSends();
+
 protected:
   void sink_it_(const spdlog::details::log_msg& msg) override;
   void output(spdlog::level::level_enum lev, const std::string& message);

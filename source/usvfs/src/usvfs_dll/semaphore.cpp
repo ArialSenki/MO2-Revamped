@@ -1,5 +1,6 @@
 #include "semaphore.h"
 #include "exceptionex.h"
+#include <shmlogger.h>
 
 // A thread that waits this long for an owner that is still running writes a
 // warning, and after the second limit it gives up and goes in anyway, as the
@@ -7,6 +8,9 @@
 // never comes close; it would take a real deadlock.
 static constexpr ULONGLONG LiveOwnerWarnMs   = 5000;
 static constexpr ULONGLONG LiveOwnerGiveUpMs = 30000;
+
+// at most one line a minute about giving up, see logGivingUp()
+static constexpr ULONGLONG GivingUpLineEveryMs = 60000;
 
 // whether the thread is known to have ended; an id of 0 (the owner is just
 // coming or going) or one that can't be checked counts as running
@@ -102,8 +106,7 @@ void RecursiveBenaphore::wait(DWORD timeout)
         const ULONGLONG waited = ::GetTickCount64() - start;
         if (waited >= LiveOwnerGiveUpMs) {
           m_Recursion = 0;
-          spdlog::get("usvfs")->error(
-              "thread {} kept the mutex for {} ms, going in anyway", owner, waited);
+          logGivingUp(owner, waited);
           break;
         }
 
@@ -117,6 +120,32 @@ void RecursiveBenaphore::wait(DWORD timeout)
   }
   m_OwnerId = tid;
   ++m_Recursion;
+}
+
+// The line that says a thread went in next to a live owner. Several threads waiting
+// on the same stuck owner give up at about the same moment, so one line a minute at
+// most. Writing it must not hang the thread that has just waited 30 s: the error
+// line waited for room in the shared queue for ever, and Mod Organizer may not be
+// reading it (busy, or the very thing that is stuck); now it waits 200 ms at most and
+// is dropped then. Nothing on the way takes this lock or calls a hooked function.
+void RecursiveBenaphore::logGivingUp(DWORD owner, ULONGLONG waited)
+{
+  const ULONGLONG now  = ::GetTickCount64();
+  const LONG64 last    = m_LastGivingUpLine;
+  if (last != 0 && now - static_cast<ULONGLONG>(last) < GivingUpLineEveryMs) {
+    return;
+  }
+  if (::_InterlockedCompareExchange64(&m_LastGivingUpLine, static_cast<LONG64>(now),
+                                      last) != last) {
+    return;  // cov-exclude: another thread gave up in the same moment and writes it
+  }
+
+  auto logger = spdlog::get("usvfs");
+  if (!logger || !usvfs::sinks::shm_sink::beginBoundedSends()) {
+    return;  // cov-exclude: no logger, or another thread already sending bounded lines
+  }
+  logger->error("thread {} kept the mutex for {} ms, going in anyway", owner, waited);
+  usvfs::sinks::shm_sink::endBoundedSends();
 }
 
 void RecursiveBenaphore::signal()

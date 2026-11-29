@@ -1,13 +1,16 @@
 ﻿#include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <spdlog/sinks/null_sink.h>
+#include <spdlog/sinks/ringbuffer_sink.h>
 
 #include "semaphore.h"
+#include <shmlogger.h>
 #include <windows_sane.h>
 
 using namespace std::chrono_literals;
@@ -135,6 +138,110 @@ TEST(BenaphoreTest, OwnerThatNeverLetsGoIsGivenUpOn)
 
   EXPECT_GE(waited, 29s);
   EXPECT_LT(waited, 32s);
+}
+
+// Giving up on a live owner leaves one line in the usvfs log, and writing it never
+// waits for good: here the shared queue is full and nobody reads it (Mod Organizer
+// busy or gone). The error line used to wait for room for ever, so the thread that
+// had already waited 30 s hung there. Three threads give up at the same moment and
+// only one line is written.
+TEST(BenaphoreTest, GivingUpLeavesOneLineThatNeverBlocks)
+{
+  const std::string instance = "benaphore_test_" + std::to_string(::GetCurrentProcessId());
+  SHMLogger& reader          = SHMLogger::create(instance.c_str());
+
+  auto filler = std::make_shared<spdlog::logger>(
+      "filler", std::make_shared<usvfs::sinks::shm_sink>(instance.c_str()));
+  filler->set_level(spdlog::level::debug);
+  for (size_t i = 0; i < SHMLogger::MESSAGE_COUNT; ++i) {
+    filler->info("filler {}", i);
+  }
+  {
+    message_queue_interop queue(boost::interprocess::open_only,
+                                ("__shm_sink_" + instance).c_str());
+    ASSERT_EQ(SHMLogger::MESSAGE_COUNT, queue.get_num_msg());
+  }
+
+  auto lines  = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(64);
+  auto logger = std::make_shared<spdlog::logger>(
+      "usvfs", spdlog::sinks_init_list{
+                   lines, std::make_shared<usvfs::sinks::shm_sink>(instance.c_str())});
+  logger->set_level(spdlog::level::debug);
+  auto previous = spdlog::get("usvfs");
+  spdlog::drop("usvfs");
+  spdlog::register_logger(logger);
+
+  RecursiveBenaphore lock;
+  std::atomic<bool> held{false}, ownerLeft{false};
+  std::thread owner([&] {
+    lock.wait(HookTimeout);
+    held = true;
+    std::this_thread::sleep_for(34s);
+    ownerLeft = true;
+    lock.signal();
+  });
+  while (!held) {
+    std::this_thread::yield();
+  }
+
+  std::atomic<int> done{0}, enteredBeside{0};
+  std::atomic<long long> longest{0};
+  std::vector<std::thread> waiters;
+  for (int t = 0; t < 3; ++t) {
+    waiters.emplace_back([&] {
+      const auto start = std::chrono::steady_clock::now();
+      lock.wait(HookTimeout);
+      const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - start)
+                               .count();
+      if (!ownerLeft) {
+        ++enteredBeside;
+      }
+      long long seen = longest.load();
+      while (ms > seen && !longest.compare_exchange_weak(seen, ms)) {
+      }
+      lock.signal();
+      ++done;
+    });
+  }
+
+  // the old code hung here for good; don't hang the whole test run with it
+  const auto deadline = std::chrono::steady_clock::now() + 33s;
+  while (done < 3 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(50ms);
+  }
+  if (done < 3) {
+    ADD_FAILURE() << "a thread that gave up on the owner hung writing its line";
+    std::fflush(nullptr);
+    ::TerminateProcess(::GetCurrentProcess(), 3);
+  }
+  for (auto& w : waiters) {
+    w.join();
+  }
+  owner.join();
+
+  EXPECT_EQ(3, enteredBeside.load()) << "the owner was still inside";
+  EXPECT_LT(longest.load(), 31500) << "milliseconds the slowest one waited";
+
+  int givingUp = 0;
+  for (const std::string& line : lines->last_formatted()) {
+    if (line.find("going in anyway") != std::string::npos) {
+      ++givingUp;
+    }
+  }
+  EXPECT_EQ(1, givingUp);
+
+  // the queue is still sound: the filler lines come out, and no more
+  char buffer[SHMLogger::MESSAGE_SIZE + 1];
+  size_t read = 0;
+  while (reader.tryGet(buffer, sizeof(buffer))) {
+    ++read;
+  }
+  EXPECT_EQ(SHMLogger::MESSAGE_COUNT, read);
+
+  spdlog::drop("usvfs");
+  spdlog::register_logger(previous);
+  SHMLogger::free();
 }
 
 TEST(BenaphoreTest, SameThreadCanEnterAgain)
