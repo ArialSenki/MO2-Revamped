@@ -960,6 +960,23 @@ void links()
   emit access.validateSuccessful(true);
   CHECK(oc_fakes::count("nxm ") == 0);
   CHECK(oc_fakes::messages.isEmpty());
+
+  // offline without an account too: said, and nothing is asked of Nexus
+  w.settings->network().setOfflineMode(true);
+  access.attempted   = false;
+  access.isValidated = false;
+  access.stored      = false;
+  clearFakes();
+  core.downloadRequestedNXM("nxm://skyrimse/mods/1/files/6");
+  CHECK(said("Offline mode is on"));
+  CHECK(oc_fakes::count("nxm ") == 0);
+  CHECK(oc_fakes::count("nexus ") == 0);
+  // a check already made (and refused) changes nothing
+  access.attempted = true;
+  oc_fakes::messages.clear();
+  core.downloadRequestedNXM("nxm://skyrimse/mods/1/files/7");
+  CHECK(said("Offline mode is on"));
+  CHECK(oc_fakes::count("nxm ") == 0);
 }
 
 void signInFails()

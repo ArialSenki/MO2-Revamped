@@ -526,15 +526,16 @@ void OrganizerCore::downloadRequestedNXM(const QString& url)
     log::debug("taken by the Wabbajack list's downloads");
     return;
   }
+  // MO2 Revamped: offline the sign-in it would wait for never happens, and
+  // without an account Nexus would still be asked about the file
+  if (m_Settings.network().offlineMode()) {
+    MessageDialog::showMessage(
+        tr("Offline mode is on, so nothing was downloaded. Turn it off in "
+           "Settings and click the download on Nexus again."),
+        qApp->activeWindow(), true);
+    return;
+  }
   if (nexusApi()) {
-    // MO2 Revamped: offline the sign-in it would wait for never happens
-    if (m_Settings.network().offlineMode()) {
-      MessageDialog::showMessage(
-          tr("Offline mode is on, so nothing was downloaded. Turn it off in "
-             "Settings and click the download on Nexus again."),
-          qApp->activeWindow(), true);
-      return;
-    }
     m_PendingDownloads.append(url);
   } else {
     const bool claimed = m_CollectionClaims && m_CollectionClaims(url);
