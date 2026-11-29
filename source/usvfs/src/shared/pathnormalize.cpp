@@ -167,12 +167,17 @@ std::wstring normalizePath(std::wstring_view path)
     return normalizePathLexically(path.substr(4));
   }
 
+  // a drive's administrative share: a letter and "$", then a separator or the end
+  // ("\\localhost\C$" is the drive's root; "C$x" or "1$" are ordinary shares)
   if ((hasPrefix(path, LR"(\\localhost\)") || hasPrefix(path, LR"(\\127.0.0.1\)")) &&
-      path.size() > 13 && path[13] == L'$') {
+      path.size() > 13 && path[13] == L'$' &&
+      ((path[12] >= L'A' && path[12] <= L'Z') || (path[12] >= L'a' && path[12] <= L'z')) &&
+      (path.size() == 14 || isSeparator(path[14]))) {
     std::wstring local;
-    local.reserve(path.size() - 12);
+    local.reserve(path.size() - 11);
     local += towupper(path[12]);
     local += L':';
+    local += L'\\';
     local.append(path.substr(14));
     return normalizePathLexically(local);
   }

@@ -201,6 +201,9 @@
 - **Wabbajack lists, manual steps:** a junction (a folder that is a link) inside
   a folder of files for the game is no longer followed, so files from outside
   the install can't be listed or copied into the game's folder through it.
+- **Virtual file system:** a path given as `\\localhost\C$` alone now means the
+  root of C:, not the drive's current folder, and shares that only start like a
+  drive's (`\\localhost\C$x`, `\\localhost\1$`) are no longer read as a drive.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

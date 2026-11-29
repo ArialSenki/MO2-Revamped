@@ -454,6 +454,12 @@ TEST(PathNormalizeTest, Spellings)
       {LR"(\\?\UNC\server\share\a)", LR"(UNC\server\share\a)"},
       {LR"(\\localhost\C$\Games\Data)", LR"(C:\Games\Data)"},
       {LR"(\\127.0.0.1\d$\Games\..\Data\)", LR"(D:\Data)"},
+      // the drive's share alone is the drive's root, not the drive's current folder
+      {LR"(\\localhost\C$)", LR"(C:\)"},
+      {LR"(\\localhost\C$\)", LR"(C:\)"},
+      // a share that only starts like a drive's ("C$x", "1$") is an ordinary share
+      {LR"(\\localhost\C$x\a)", LR"(\\localhost\C$x\a)"},
+      {LR"(\\localhost\1$\a)", LR"(\\localhost\1$\a)"},
       {LR"(\\server\share\Games\..\Data\a.esp)", LR"(\\server\share\Data\a.esp)"},
       {LR"(\\server\share\)", LR"(\\server\share)"},
       {LR"(//server/share/x)", LR"(\\server\share\x)"},
