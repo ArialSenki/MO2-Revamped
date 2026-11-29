@@ -1318,6 +1318,22 @@ void CollectionSession::buildEntries()
       for (const auto& n : o.value("notes").toArray()) {
         e.notes.append(n.toString());
       }
+      // MO2 Revamped: a mod installed then but deleted since is installed
+      // again; it was counted as done and left out of the order. One the user
+      // marked as done (perhaps with no mod at all) stays done
+      if (e.status == Status::Installed && !e.markedDone && !e.modName.isEmpty() &&
+          !m_host.modExists(e.modName)) {
+        log::info("collection {}: '{}' was installed before but is gone; it is "
+                  "installed again",
+                  m_link.slug, e.modName);
+        e.status = !e.archive.isEmpty() && QFile::exists(e.archive) ? Status::Downloaded
+                                                                    : Status::Pending;
+        e.reason.clear();
+        e.notes.clear();
+        e.presetResult.clear();
+        e.keptExisting = false;
+        e.fingerprint.clear();
+      }
       if (e.status == Status::Downloaded && !QFile::exists(e.archive)) {
         e.status = Status::Pending;
         e.archive.clear();

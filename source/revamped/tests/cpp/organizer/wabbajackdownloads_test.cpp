@@ -2160,7 +2160,9 @@ void testAdopt()
     g.add(manualArchive("m.7z", d1));
     g.make();
     g.q->setFolder(g.dl);
-    QDir().mkpath(g.dl + "/.mo2r/adopting/1");
+    // a file where the copies' folder goes: no copy can be made
+    QDir().mkpath(g.dl + "/.mo2r");
+    write(g.dl + "/.mo2r/adopting", "in the way");
     write(g.root + "/Downloads/m.7z", d1);
     g.q->adoptFile(0, g.root + "/Downloads/m.7z");
     CHECK(waitFor([&] {
@@ -2168,6 +2170,23 @@ void testAdopt()
     }));
     CHECK(g.q->statusText(0).contains("couldn't be copied"));
     CHECK(g.said("couldn't be copied"));
+  }
+  // another window's copy in the same folder (a second list on these
+  // downloads): never removed nor written into, the copy takes another name
+  {
+    Fix g("wjd-adopt-other");
+    g.add(manualArchive("m.7z", d1));
+    g.make();
+    g.q->setFolder(g.dl);
+    QDir().mkpath(g.dl + "/.mo2r/adopting");
+    write(g.dl + "/.mo2r/adopting/1", "another window's copy");
+    write(g.root + "/Downloads/m.7z", d1);
+    g.q->adoptFile(0, g.root + "/Downloads/m.7z");
+    CHECK(waitFor([&] {
+      return g.status(0) == S::Verified;
+    }));
+    QFile other(g.dl + "/.mo2r/adopting/1");
+    CHECK(other.open(QIODevice::ReadOnly) && other.readAll() == "another window's copy");
   }
   // the part file where the copy goes can't be replaced: the file isn't put in place
   {
