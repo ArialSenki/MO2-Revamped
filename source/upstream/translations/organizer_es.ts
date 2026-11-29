@@ -2897,7 +2897,7 @@ iSi desactiva esta función, MO sólo mostrará DLCs oficiales de esta manera. T
     </message>
     <message>
         <source>Offline Mode</source>
-        <translation>Modo Desconectado</translation>
+        <translation>Modo sin conexión</translation>
     </message>
     <message>
         <source>Reset Colors</source>
@@ -6865,7 +6865,7 @@ Si se descarga de todos modos no hay información (es decir, la versión) se aso
     </message>
     <message>
         <source>Offline mode is on, so nothing was downloaded. Turn it off in Settings and click the download on Nexus again.</source>
-        <translation>El modo desconectado está activado, así que no se ha descargado nada. Desactívelo en Configuración y vuelva a pulsar la descarga en Nexus.</translation>
+        <translation>El modo sin conexión está activado, así que no se ha descargado nada. Desactívalo en Ajustes y vuelve a pulsar la descarga en Nexus.</translation>
     </message>
 </context>
 <context>
@@ -7282,7 +7282,7 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
         <source>Note: You are currently in offline mode and LOOT will not update the master list.</source>
-        <translation>Nota: Actualmente se encuentra en modo fuera de línea y LOOT no actualizará la lista maestra.</translation>
+        <translation>Nota: estás en modo sin conexión y LOOT no actualizará la lista maestra.</translation>
     </message>
     <message>
         <source>&lt;table cellspacing=&quot;6&quot;&gt;&lt;tr&gt;&lt;th&gt;Type&lt;/th&gt;&lt;th&gt;Active      &lt;/th&gt;&lt;th&gt;Total&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;All plugins:&lt;/td&gt;&lt;td align=right&gt;%1    &lt;/td&gt;&lt;td align=right&gt;%2&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESMs:&lt;/td&gt;&lt;td align=right&gt;%3    &lt;/td&gt;&lt;td align=right&gt;%4&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESPs:&lt;/td&gt;&lt;td align=right&gt;%7    &lt;/td&gt;&lt;td align=right&gt;%8&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESMs+ESPs:&lt;/td&gt;&lt;td align=right&gt;%9    &lt;/td&gt;&lt;td align=right&gt;%10&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESHs:&lt;/td&gt;&lt;td align=right&gt;%11   &lt;/td&gt;&lt;td align=right&gt;%12&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;ESLs:&lt;/td&gt;&lt;td align=right&gt;%5    &lt;/td&gt;&lt;td align=right&gt;%6&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</source>

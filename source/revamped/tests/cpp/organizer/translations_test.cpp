@@ -61,6 +61,84 @@ int noTagsAsText(const QString& path)
         QString("%1: %2 translations show <byte .../> as text").arg(name).arg(broken));
   return translations;
 }
+
+// the translations of one message, empty if the file doesn't have it
+QStringList translationsOf(const QString& path, const QString& context,
+                           const QString& message)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    check(false, path + " can't be read");
+    return {};
+  }
+  QXmlStreamReader xml(&file);
+  QString inContext, source;
+  QStringList out;
+  while (!xml.atEnd()) {
+    if (xml.readNext() != QXmlStreamReader::StartElement) {
+      continue;
+    }
+    if (xml.name() == u"name") {
+      inContext = xml.readElementText();
+    } else if (xml.name() == u"source") {
+      // the 2.5.2 sources hold <byte .../> elements
+      source = xml.readElementText(QXmlStreamReader::SkipChildElements);
+    } else if (xml.name() == u"translation" && inContext == context &&
+               source == message) {
+      // plain text, or one <numerusform> per plural form
+      while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isCharacters() && !xml.isWhitespace()) {
+          out.append(xml.text().toString());
+        } else if (xml.isEndElement() && xml.name() == u"translation") {
+          return out;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// what a Spanish interface shows: Revamped's translator answers before MO2's
+QString spanish(const QString& source, const QString& context, const QString& message)
+{
+  for (const char* file :
+       {"/revamped/translations/revamped_es.ts", "/upstream/translations/organizer_es.ts"}) {
+    const QStringList found = translationsOf(source + file, context, message);
+    if (!found.isEmpty()) {
+      return found.first();
+    }
+  }
+  return {};
+}
+
+QString contents(const QString& path)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    check(false, path + " can't be read");
+    return {};
+  }
+  return QString::fromUtf8(file.readAll());
+}
+
+// offline mode is "modo sin conexión", turned off in "Ajustes", and said as tú
+void offlineWords(const QString& source)
+{
+  const QString notice = spanish(
+      source, "OrganizerCore",
+      "Offline mode is on, so nothing was downloaded. Turn it off in Settings and "
+      "click the download on Nexus again.");
+  check(notice.contains(u"modo sin conexión") && notice.contains(u"en Ajustes") &&
+            notice.contains(u"Desactívalo") && notice.contains(u"vuelve"),
+        "offline notice: " + notice);
+  const QString loot = spanish(
+      source, "PluginListView",
+      "Note: You are currently in offline mode and LOOT will not update the master list.");
+  check(loot.contains(u"modo sin conexión"), "LOOT's offline note: " + loot);
+  const QString title = spanish(source, "SettingsDialog", "Offline Mode");
+  check(title == u"Modo sin conexión", "offline mode's name: " + title);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -77,6 +155,7 @@ int main(int argc, char** argv)
     }
     check(translations > 0, QString("no translations read in ") + dir.path());
   }
+  offlineWords(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

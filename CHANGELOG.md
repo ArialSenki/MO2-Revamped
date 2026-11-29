@@ -166,6 +166,8 @@
   animated WebP files) no longer keeps a processor core busy.
 - **Nexus links:** the question to handle nxm links now has "No" as the default
   button, so pressing Enter by accident no longer registers MO2.
+- **Spanish, offline mode:** the notice shown instead of a download says "modo
+  sin conexión" and "Ajustes", as the rest of the program does.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
