@@ -775,6 +775,9 @@ private:
   // MO2 Revamped: the plugin list is saved at once, not after a running
   // refresh (before a profile switch)
   bool m_SavePluginListNow = false;
+  // MO2 Revamped: the last save of the plugin list failed; the next profile
+  // switch or reload writes it again although nothing else is pending
+  bool m_PluginListSaveFailed = false;
   UsvfsConnector m_USVFS;
 
   UILocker m_UILocker;

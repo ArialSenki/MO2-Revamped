@@ -943,19 +943,19 @@ void testStatesFile()
 
   // saved and read again, it comes back as it was
   r.list->setEnabled(ixs(r, {"C.esp", "D.esp"}), true);
-  r.list->saveTo(r.locked);
+  CHECK(r.list->saveTo(r.locked));
   CHECK(r.plugins->written == 1);
   // a list that can't be saved is reported, and the other is still written
   // (before, the exception reached the event loop and closed MO2)
   r.plugins->throwOnWrite = true;
   QFile::remove(r.locked);
-  r.list->saveTo(r.locked);
+  CHECK(!r.list->saveTo(r.locked));
   r.plugins->throwOnWrite = false;
   CHECK(r.host.errors.size() == 1 &&
         r.host.errors[0] == "Failed to save the plugin list: plugins.txt is held");
   CHECK(QFileInfo::exists(r.locked));
   r.host.errors.clear();
-  r.list->saveTo(r.root + "/no/such/folder/lockedorder.txt");
+  CHECK(!r.list->saveTo(r.root + "/no/such/folder/lockedorder.txt"));
   CHECK(r.host.errors.size() == 1 &&
         r.host.errors[0].startsWith("Failed to save the locked plugin order: Failed to save '"));
   r.host.errors.clear();

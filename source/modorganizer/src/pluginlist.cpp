@@ -978,16 +978,18 @@ void PluginList::writeLockedOrder(const QString& fileName) const
   file.commit();
 }
 
-void PluginList::saveTo(const QString& lockedOrderFileName) const
+bool PluginList::saveTo(const QString& lockedOrderFileName) const
 {
   // MO2 Revamped: a list that can't be saved throws (the old file stays and is
   // written again at the next save); that reached the event loop and closed
   // MO2. Each list is tried on its own and the failure is reported
+  bool saved       = true;
   auto gamePlugins = m_Host.gamePlugins();
   if (gamePlugins) {
     try {
       gamePlugins->writePluginLists(m_Host.gamePluginList());
     } catch (const std::exception& e) {
+      saved = false;
       m_Host.reportError(tr("Failed to save the plugin list: %1").arg(e.what()));
     }
   }
@@ -995,8 +997,10 @@ void PluginList::saveTo(const QString& lockedOrderFileName) const
   try {
     writeLockedOrder(lockedOrderFileName);
   } catch (const std::exception& e) {
+    saved = false;
     m_Host.reportError(tr("Failed to save the locked plugin order: %1").arg(e.what()));
   }
+  return saved;
 }
 
 bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,

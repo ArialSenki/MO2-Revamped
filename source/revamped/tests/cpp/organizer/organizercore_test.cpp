@@ -2254,6 +2254,22 @@ void saving()
     CHECK(answers.saw("failed to save load order"));
   }
   w.esps().throwOnSave = false;
+  // a list that couldn't be written is written again before the profile changes
+  // or is read again, though nothing else changed since
+  w.esps().failSave = true;
+  clearFakes();
+  core.savePluginList();
+  CHECK(oc_fakes::count("save lists ") == 1);
+  w.esps().failSave = false;
+  clearFakes();
+  core.setCurrentProfile(core.profileName(), true);
+  CHECK(oc_fakes::count("save lists ") == 1);
+  w.settle();
+  // once written, a switch doesn't write it again
+  clearFakes();
+  core.setCurrentProfile(core.profileName(), true);
+  CHECK(oc_fakes::count("save lists ") == 0);
+  w.settle();
 
   core.refreshDirectoryStructure();
   kit::logHas("", true);

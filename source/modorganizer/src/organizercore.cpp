@@ -853,10 +853,12 @@ void OrganizerCore::setCurrentProfile(const QString& profileName, bool reload)
     m_CurrentProfile->writeModlistNow(true);
     // MO2 Revamped: and the plugin list's, into this profile's plugins.txt,
     // now even while a refresh runs (it would then wait, and find another
-    // profile current)
+    // profile current); one that failed is tried again
     m_SavePluginListNow = true;
-    m_PluginListsWriter.writeImmediately(true);
+    m_PluginListsWriter.writeImmediately(!m_PluginListSaveFailed);
     m_SavePluginListNow = false;
+    // what still failed stays with the old profile (already reported)
+    m_PluginListSaveFailed = false;
   }
 
   // first: one that can't be read throws here, and the current one stays
@@ -3212,7 +3214,8 @@ void OrganizerCore::savePluginList()
 
         QElapsedTimer stage;
         stage.start();
-        m_PluginList.saveTo(m_CurrentProfile->getLockedOrderFileName());
+        m_PluginListSaveFailed =
+            !m_PluginList.saveTo(m_CurrentProfile->getLockedOrderFileName());
         const qint64 tLists = stage.restart();
 
         // MO2 Revamped: the plugins whose file time (their load order, for the

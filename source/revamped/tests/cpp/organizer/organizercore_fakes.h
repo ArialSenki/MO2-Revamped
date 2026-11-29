@@ -677,12 +677,15 @@ public:
     }
   }
   void refreshLoadOrder() { oc_fakes::note("load order"); }
-  void saveTo(const QString& lockedOrder) const
+  // false: a list couldn't be written (the real one has reported it)
+  bool failSave = false;
+  bool saveTo(const QString& lockedOrder) const
   {
     oc_fakes::note("save lists " + lockedOrder);
     if (throwOnSave) {
       throw std::runtime_error("the lists can't be written");
     }
+    return !failSave;
   }
   bool saveLoadOrder(MOShared::DirectoryEntry&, QStringList* undated)
   {

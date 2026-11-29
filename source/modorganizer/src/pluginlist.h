@@ -172,8 +172,9 @@ public:
    * @brief save the plugin status to the specified file
    *
    * @param lockedOrderFileName path of the lockedorder.txt to write to
+   * @return false when a list couldn't be written (it has been reported)
    **/
-  void saveTo(const QString& lockedOrderFileName) const;
+  bool saveTo(const QString& lockedOrderFileName) const;
 
   /**
    * @brief save the current load order

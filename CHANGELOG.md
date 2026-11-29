@@ -210,6 +210,10 @@
   sorted by, and that order was saved. They now keep their order, also when
   the masters stand between them and the top or some come from above the drop
   and some from below (a regression of beta 19).
+- **Plugin list that couldn't be saved** (plugins.txt held by another program):
+  switching to another profile, or reloading the profile after the profiles
+  window, didn't try to write it again, so the change was lost unless something
+  else changed. It is now written again first.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
