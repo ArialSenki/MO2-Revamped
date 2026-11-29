@@ -121,6 +121,8 @@
 # commands (modmenu_fakes.h; private desktop, offscreen platform: its own clipboard);
 # editexecutables_test has editexecutablesdialog.cpp as part of its own source (Explorer, the file pickers and the
 # desktop shortcut are stand-ins) over the real programs list, profiles and settings (private desktop);
+# categoriesdialog_test has categoriesdialog.cpp as part of its own source over the real categories and settings on files
+# in the temp folder (private desktop, offscreen platform: its own clipboard);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

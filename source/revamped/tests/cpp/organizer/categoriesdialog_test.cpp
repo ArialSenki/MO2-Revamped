@@ -1,0 +1,928 @@
+// MO2 Revamped: tests for categoriesdialog.cpp and categoryimportdialog.cpp (not shipped), the
+// categories window: what it shows of the saved categories, what OK writes to categories.dat,
+// nexuscatmap.dat and the mods (and that nothing changes without it), editing, ordering and
+// removing categories, the Nexus mappings, a Nexus answer and importing it. The real categories
+// and Settings on files in the temp folder; the mods are made here and the notice at the bottom of
+// the window is a stand-in. categoriesdialog.cpp is part of this source.
+// Build and run: coverage.ps1 -Only organizer -OnlyTests categoriesdialog_test
+#include "categories.h"
+#include "categoriesdialog.h"
+#include "categoryimportdialog.h"
+#include "fluentdialogs.h"
+#include "fluenticons.h"
+#include "fluentpanels.h"
+#include "instancemanager.h"
+#include "messagedialog.h"
+#include "menuutils.h"
+#include "selfupdater.h"
+#include "settings.h"
+#include "test_modinfo.h"
+#include "testkit.h"
+#include "testlog.h"
+
+#include <tutorialmanager.h>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QStandardPaths>
+#include <QTableWidget>
+#include <QTest>
+#include <QTimer>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+#include <deque>
+
+using namespace MOBase;
+
+void setExceptionHandlers() {}
+
+// ---- what settings.cpp and the windows ask of the rest of the program
+
+InstanceManager::InstanceManager() {}
+
+InstanceManager& InstanceManager::singleton()
+{
+  static InstanceManager manager;
+  return manager;
+}
+
+QString InstanceManager::globalInstancesRootPath() const
+{
+  return {};
+}
+
+UpdateChannel SelfUpdater::buildChannel()
+{
+  return UpdateChannel::Stable;
+}
+
+namespace
+{
+QStringList g_notices;
+}
+
+void MessageDialog::showMessage(const QString& text, QWidget*, bool)
+{
+  g_notices << text;
+}
+
+FluentContentDialog::FluentContentDialog(QWidget* parent, const QString& objectName,
+                                         const QString& title, const QString&)
+    : QDialog(parent), m_body(new QVBoxLayout(this)), m_text(nullptr), m_buttons(nullptr)
+{
+  setObjectName(objectName);
+  setWindowTitle(title);
+}
+
+QPushButton* FluentContentDialog::addButton(const QString& text, bool)
+{
+  auto* b = new QPushButton(text, this);
+  m_body->addWidget(b);
+  return b;
+}
+
+QSize FluentContentDialog::sizeHint() const
+{
+  return QDialog::sizeHint();
+}
+
+#include "categoriesdialog.cpp"
+
+namespace
+{
+QString g_root;
+using Nexus = CategoryFactory::NexusCategory;
+
+// answers the windows: the question by a button, the import window by what to choose in it,
+// menus by an entry's text
+class Driver : public QObject
+{
+public:
+  std::deque<QMessageBox::StandardButton> answers;
+  // the import window: "merge" or "replace", then "noassign", "remap"; "cancel"
+  std::deque<QString> imports;
+  std::deque<QString> menu;
+  QStringList texts;
+  QStringList menuEntries;
+  QStringList disabled;
+  QStringList titles;
+  bool remapWasEnabled = false;
+
+  Driver()
+  {
+    m_timer.setInterval(10);
+    connect(&m_timer, &QTimer::timeout, this, [this] {
+      m_timer.start();
+      tick();
+    });
+    m_timer.start();
+  }
+
+  void clear()
+  {
+    answers.clear();
+    imports.clear();
+    menu.clear();
+    texts.clear();
+    menuEntries.clear();
+    disabled.clear();
+    titles.clear();
+    g_notices.clear();
+  }
+
+private:
+  void tick()
+  {
+    if (auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+      menuEntries.clear();
+      disabled.clear();
+      const QString wanted = menu.empty() ? QString() : menu.front();
+      if (!menu.empty()) {
+        menu.pop_front();
+      }
+      QAction* target = nullptr;
+      const std::function<void(QMenu*, const QString&)> walk = [&](QMenu* m,
+                                                                   const QString& prefix) {
+        for (QAction* a : m->actions()) {
+          if (a->isSeparator()) {
+            continue;
+          }
+          const QString path = prefix + a->text().section('\t', 0, 0);
+          menuEntries << path;
+          if (!a->isEnabled()) {
+            disabled << path;
+          }
+          if (path == wanted) {
+            target = a;
+          }
+          if (a->menu()) {
+            walk(a->menu(), path + "/");
+          }
+        }
+      };
+      walk(popup, {});
+      popup->close();
+      if (target) {
+        target->trigger();
+      }
+      return;
+    }
+    QWidget* w = QApplication::activeModalWidget();
+    if (auto* box = qobject_cast<QMessageBox*>(w)) {
+      texts << box->text();
+      QAbstractButton* target = nullptr;
+      if (!answers.empty()) {
+        target = box->button(answers.front());
+        answers.pop_front();
+      }
+      if (!target) {
+        target = box->defaultButton();
+      }
+      target->click();
+    } else if (auto* import = qobject_cast<CategoryImportDialog*>(w)) {
+      const QString wanted = imports.empty() ? "cancel" : imports.front();
+      if (!imports.empty()) {
+        imports.pop_front();
+      }
+      if (wanted == "cancel") {
+        import->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+        return;
+      }
+      auto* assign = import->findChild<QCheckBox*>("assignOption");
+      auto* remap  = import->findChild<QCheckBox*>("remapOption");
+      if (wanted.contains("replace")) {
+        import->findChild<QRadioButton*>("replaceOption")->click();
+      } else {
+        import->findChild<QRadioButton*>("replaceOption")->click();
+        import->findChild<QRadioButton*>("mergeOption")->click();
+      }
+      if (wanted.contains("noassign")) {
+        assign->click();
+      }
+      remapWasEnabled = remap->isEnabled();
+      if (wanted.contains("remap")) {
+        remap->click();
+      }
+      import->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    } else if (auto* help = dynamic_cast<FluentContentDialog*>(w)) {
+      titles << help->windowTitle();
+      help->accept();
+    }
+  }
+
+  QTimer m_timer;
+};
+
+Driver* g_driver = nullptr;
+
+QString datPath()
+{
+  return g_root + "/categories.dat";
+}
+
+QString mapPath()
+{
+  return g_root + "/nexuscatmap.dat";
+}
+
+// the lines of a saved file
+QStringList lines(const QString& path)
+{
+  return QString::fromUtf8(kit::read(path)).split('\n', Qt::SkipEmptyParts);
+}
+
+struct Rig
+{
+  CategoryFactory& factory = CategoryFactory::instance();
+  std::unique_ptr<CategoriesDialog> dialog;
+  Driver& driver;
+  QByteArray savedCategories;
+  QByteArray savedMap;
+
+  // Armour (1) with Boots (2) inside, Weapons (3), Mine (4); Nexus "Armour" mapped to 1 and
+  // "Swords" to 3; mods using them
+  explicit Rig(bool withMap = true) : driver(*g_driver)
+  {
+    driver.clear();
+    Settings::instance().nexus().setCategoryMappings(true);
+    kit::write(datPath(), "1|Armour|0\n2|Boots|1\n3|Weapons|0\n4|Mine|0\n");
+    kit::write(mapPath(), withMap ? "1|Armour|54\n3|Swords|36\n" : "");
+    factory.loadCategories();
+    savedCategories = kit::read(datPath());
+    savedMap        = kit::read(mapPath());
+
+    TestMod::collection().clear();
+    TestMod::reindex();
+    auto a = TestMod::add("A");
+    a->setCategory(1, true);
+    a->setCategory(2, true);
+    TestMod::add("B")->setCategory(2, true);
+    TestMod::add("C")->setCategory(3, true);
+    TestMod::reindex();
+  }
+
+  void open()
+  {
+    dialog = std::make_unique<CategoriesDialog>();
+    dialog->show();
+    dialog->activateWindow();
+    settle();
+  }
+
+  void settle() { QTest::qWait(20); }
+
+  std::set<int> categoriesOf(const QString& mod)
+  {
+    return ModInfo::getByIndex(ModInfo::getIndex(mod))->getCategories();
+  }
+
+  QTreeWidget* tree() { return dialog->findChild<QTreeWidget*>("categoryTree"); }
+
+  // "Armour(Boots) Weapons Mine"
+  QString shape(QTreeWidgetItem* parent = nullptr)
+  {
+    QStringList parts;
+    const int count = parent ? parent->childCount() : tree()->topLevelItemCount();
+    for (int i = 0; i < count; ++i) {
+      QTreeWidgetItem* item = parent ? parent->child(i) : tree()->topLevelItem(i);
+      if (item->isHidden()) {
+        continue;
+      }
+      const QString inside = shape(item);
+      parts << item->text(0) + (inside.isEmpty() ? QString() : "(" + inside + ")");
+    }
+    return parts.join(' ');
+  }
+
+  QTreeWidgetItem* item(const QString& name)
+  {
+    const auto found =
+        tree()->findItems(name, Qt::MatchExactly | Qt::MatchRecursive, 0);
+    return found.value(0);
+  }
+
+  void choose(const QString& name)
+  {
+    tree()->setCurrentItem(item(name));
+    settle();
+  }
+
+  QString current()
+  {
+    return tree()->currentItem() ? tree()->currentItem()->text(0) : QString();
+  }
+
+  QString caption(const QString& name)
+  {
+    return item(name)->data(0, FluentPanels::CaptionRole).toString();
+  }
+
+  QLineEdit* nameEdit() { return dialog->findChild<QLineEdit*>("categoryNameEdit"); }
+  QComboBox* parentBox() { return dialog->findChild<QComboBox*>("categoryParentBox"); }
+  QComboBox* picker() { return dialog->findChild<QComboBox*>("categoryNexusPicker"); }
+
+  QStringList entries(QComboBox* box)
+  {
+    QStringList result;
+    for (int i = 0; i < box->count(); ++i) {
+      result << box->itemText(i);
+    }
+    return result;
+  }
+
+  // types into the name field, as the user does
+  void type(const QString& text)
+  {
+    nameEdit()->setFocus();
+    nameEdit()->selectAll();
+    QTest::keyClick(nameEdit(), Qt::Key_Delete);
+    QTest::keyClicks(nameEdit(), text);
+    settle();
+  }
+
+  void pick(QComboBox* box, const QString& entry)
+  {
+    const int index = box->findText(entry);
+    box->setCurrentIndex(index);
+    emit box->activated(index);
+    settle();
+  }
+
+  QStringList values()
+  {
+    QStringList result;
+    for (QLabel* l : dialog->findChildren<QLabel*>()) {
+      auto* e = dynamic_cast<FluentPanels::ElidedLabel*>(l);
+      // rows being replaced are hidden until deleted
+      if (e && !e->parentWidget()->isHidden()) {
+        result << e->fullText();
+      }
+    }
+    return result;
+  }
+
+  // the cards' button (the hidden table's card has some of the same names)
+  QPushButton* button(const QString& text)
+  {
+    for (auto* b : dialog->findChildren<QPushButton*>()) {
+      if (b->text() == text && b->isVisible()) {
+        return b;
+      }
+    }
+    return nullptr;
+  }
+
+  void press(const QString& text)
+  {
+    button(text)->click();
+    settle();
+  }
+
+  QStringList mappingsOf(const QString& name)
+  {
+    choose(name);
+    QStringList result;
+    for (const QString& v : values()) {
+      if (v.startsWith("Nexus ID ")) {
+        result << v.mid(9);
+      }
+    }
+    return result;
+  }
+
+  void menuAt(const QString& name, const QString& choose = {})
+  {
+    driver.menu = {choose};
+    QPoint pos(5, tree()->viewport()->height() - 3);
+    if (!name.isEmpty()) {
+      tree()->scrollToItem(item(name));
+      pos = tree()->visualItemRect(item(name)).center();
+    }
+    emit tree()->customContextMenuRequested(pos);
+    settle();
+  }
+
+  void ok()
+  {
+    dialog->findChild<QDialogButtonBox*>("buttonBox")->button(QDialogButtonBox::Ok)->click();
+    CHECK(dialog->result() == QDialog::Accepted);
+    dialog->commitChanges();
+  }
+
+  bool filesUnchanged()
+  {
+    return kit::read(datPath()) == savedCategories && kit::read(mapPath()) == savedMap;
+  }
+};
+
+// ---- what is shown, and closing without saving
+
+void showing()
+{
+  Rig r;
+  r.open();
+  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+  CHECK(r.current() == "Armour");
+  CHECK(r.caption("Armour") == "1 mod · 1 Nexus category");
+  CHECK(r.caption("Boots") == "2 mods");
+  CHECK(r.caption("Mine") == "0 mods");
+  CHECK(r.nameEdit()->text() == "Armour");
+  CHECK(r.values().contains("1 mod uses this category"));
+  CHECK(r.values().contains("1"));
+  CHECK(r.mappingsOf("Armour") == QStringList({"54"}));
+  // a category can go inside any but itself and those inside it
+  r.choose("Armour");
+  CHECK(r.entries(r.parentBox()) ==
+        QStringList({"Nothing (top level)", "Mine", "Weapons"}));
+  r.choose("Boots");
+  CHECK(r.parentBox()->currentText() == "Armour");
+  CHECK(r.values().contains("2 mods use this category"));
+  CHECK(r.values().contains("Mods from Nexus do not get this category by themselves"));
+  r.choose("Mine");
+  CHECK(r.values().contains("No mod uses this category"));
+  // the Nexus ones to add say where they are now
+  CHECK(r.entries(r.picker()).contains("Armour (now in Armour)"));
+  CHECK(r.entries(r.picker()).contains("Swords (now in Weapons)"));
+  // the ID can be copied
+  for (auto* b : r.dialog->findChildren<QToolButton*>()) {
+    if (b->toolTip() == "Copy the ID") {
+      b->click();
+    }
+  }
+  CHECK(QGuiApplication::clipboard()->text() == "4");
+
+  // searching shows the matches and what they are inside
+  auto* search = r.dialog->findChild<QLineEdit*>("instanceFilter");
+  search->setText("boot");
+  r.settle();
+  CHECK(r.shape() == "Armour(Boots)");
+  search->clear();
+  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+
+  // help
+  for (auto* b : r.dialog->findChildren<QToolButton*>()) {
+    if (b->text() == "What are categories for?") {
+      b->click();
+    }
+  }
+  CHECK(r.driver.titles == QStringList({"What are categories for?"}));
+  // the window keeps its size across uses
+  QTimer::singleShot(50, r.dialog.get(), [&] { r.dialog->reject(); });
+  CHECK(r.dialog->exec() == QDialog::Rejected);
+
+  // changes without OK: nothing is written, no mod changes
+  r.open();
+  r.choose("Boots");
+  r.type("Shoes");
+  r.press("Remove");
+  r.press("New category");
+  r.dialog->reject();
+  CHECK(r.filesUnchanged());
+  CHECK(r.categoriesOf("B") == std::set<int>({2}));
+  CHECK(r.factory.getCategoryNameByID(2) == "Boots");
+
+  // OK with nothing touched keeps everything as it was
+  r.open();
+  r.ok();
+  CHECK(lines(datPath()) ==
+        QStringList({"1|Armour|0", "2|Boots|1", "3|Weapons|0", "4|Mine|0"}));
+  QStringList map = lines(mapPath());
+  map.sort();
+  CHECK(map == QStringList({"1|Armour|54", "3|Swords|36"}));
+  CHECK(r.categoriesOf("A") == std::set<int>({1, 2}));
+}
+
+// ---- editing
+
+void editing()
+{
+  Rig r;
+  r.open();
+  r.choose("Boots");
+  r.type("Foot|wear");
+  CHECK(r.nameEdit()->text() == "Footwear");
+  CHECK(r.current() == "Footwear");
+  // pasted: the cursor stays where it was
+  r.nameEdit()->setCursorPosition(4);
+  r.nameEdit()->insert("|||");
+  CHECK(r.nameEdit()->text() == "Footwear" && r.nameEdit()->cursorPosition() == 4);
+
+  // a new one, then one inside it
+  r.press("New category");
+  CHECK(r.current() == "New category" && r.nameEdit()->hasFocus());
+  r.type("Hats");
+  r.press("New subcategory");
+  r.type("Helmets");
+  CHECK(r.shape() == "Armour(Footwear) Weapons Mine Hats(Helmets)");
+  r.choose("Mine");
+  r.pick(r.parentBox(), "Weapons");
+  CHECK(r.shape() == "Armour(Footwear) Weapons(Mine) Hats(Helmets)");
+  r.pick(r.parentBox(), "Nothing (top level)");
+  CHECK(r.shape() == "Armour(Footwear) Weapons Mine Hats(Helmets)");
+
+  // a name left empty is not saved empty
+  r.choose("Mine");
+  r.type("");
+  CHECK(r.current() == "(no name)");
+
+  r.ok();
+  CHECK(lines(datPath()) == QStringList({"1|Armour|0", "2|Footwear|1", "3|Weapons|0",
+                                         "4|New category|0", "5|Hats|0", "6|Helmets|5"}));
+  CHECK(r.factory.getCategoryNameByID(6) == "Helmets");
+  CHECK(r.categoriesOf("A") == std::set<int>({1, 2}));
+}
+
+void removing()
+{
+  Rig r;
+  r.open();
+  // what was inside moves up; the mods lose only the removed one, at OK
+  r.choose("Armour");
+  r.press("Remove");
+  CHECK(r.shape() == "Boots Weapons Mine");
+  CHECK(r.categoriesOf("A") == std::set<int>({1, 2}));
+  // the Delete key
+  r.choose("Weapons");
+  r.tree()->setFocus();
+  QTest::keyClick(r.tree(), Qt::Key_Delete);
+  r.settle();
+  CHECK(r.shape() == "Boots Mine");
+  // a new category never takes the number of a removed one
+  r.press("New category");
+  r.type("Fresh");
+  r.ok();
+  CHECK(lines(datPath()) == QStringList({"2|Boots|0", "4|Mine|0", "5|Fresh|0"}));
+  CHECK(r.categoriesOf("A") == std::set<int>({2}));
+  CHECK(r.categoriesOf("B") == std::set<int>({2}));
+  CHECK(r.categoriesOf("C").empty());
+
+  // all removed
+  Rig all;
+  all.open();
+  for (const char* name : {"Boots", "Armour", "Weapons", "Mine"}) {
+    all.choose(name);
+    all.press("Remove");
+  }
+  CHECK(all.shape().isEmpty());
+  CHECK(!all.button("Remove")->isEnabled() && !all.button("New subcategory")->isEnabled());
+  all.ok();
+  CHECK(lines(datPath()).isEmpty());
+  CHECK(all.categoriesOf("A").empty());
+}
+
+void menus()
+{
+  Rig r;
+  r.open();
+  r.menuAt("");
+  CHECK(r.driver.menuEntries == QStringList({"New category", "Sort A to Z"}));
+  r.menuAt("Armour");
+  CHECK(r.driver.disabled == QStringList({"Move up"}));
+  r.menuAt("Mine");
+  CHECK(r.driver.disabled.contains("Move down"));
+  CHECK(r.driver.disabled.contains("Remove Nexus mappings"));
+  r.menuAt("Mine", "Move up");
+  CHECK(r.shape() == "Armour(Boots) Mine Weapons" && r.current() == "Mine");
+  r.menuAt("Mine", "Move down");
+  r.menuAt("Armour", "Move down");
+  CHECK(r.shape() == "Weapons Armour(Boots) Mine");
+  r.menuAt("", "Sort A to Z");
+  CHECK(r.shape() == "Armour(Boots) Mine Weapons");
+  r.menuAt("Mine", "New subcategory");
+  r.type("Inside mine");
+  CHECK(r.shape() == "Armour(Boots) Mine(Inside mine) Weapons");
+  r.menuAt("Boots", "Rename");
+  CHECK(r.nameEdit()->selectedText() == "Boots");
+  r.menuAt("Weapons", "Copy/Name");
+  CHECK(QGuiApplication::clipboard()->text() == "Weapons");
+  r.menuAt("Weapons", "Remove Nexus mappings");
+  CHECK(r.mappingsOf("Weapons").isEmpty());
+  r.menuAt("Boots", "Remove");
+  CHECK(r.shape() == "Armour Mine(Inside mine) Weapons");
+  r.menuAt("", "New category");
+  CHECK(r.current() == "New category");
+
+  // the order shown is the order saved
+  r.ok();
+  CHECK(lines(datPath()) == QStringList({"1|Armour|0", "4|Mine|0", "3|Weapons|0",
+                                         "5|Inside mine|4", "6|New category|0"}));
+  // an unmapped Nexus category stays in the list, with no category
+  QStringList map = lines(mapPath());
+  map.sort();
+  CHECK(map == QStringList({"-1|Swords|36", "1|Armour|54"}));
+
+  // keys
+  Rig k;
+  k.open();
+  auto* search = k.dialog->findChild<QLineEdit*>("instanceFilter");
+  QTest::keyClick(k.dialog.get(), Qt::Key_F, Qt::ControlModifier);
+  CHECK(search->hasFocus());
+  k.choose("Weapons");
+  QTest::keyClick(k.tree(), Qt::Key_F2);
+  CHECK(k.nameEdit()->hasFocus() && k.nameEdit()->selectedText() == "Weapons");
+  QTest::keyClick(k.dialog.get(), Qt::Key_N, Qt::ControlModifier);
+  k.settle();
+  CHECK(k.current() == "New category");
+}
+
+// the old table's own menu and buttons still work on the data
+void tableCommands()
+{
+  Rig r;
+  r.open();
+  auto* table = r.dialog->findChild<QTableWidget*>("categoriesTable");
+  table->parentWidget()->show();
+  QApplication::processEvents();
+  const auto menuOn = [&](int row, const QString& entry) {
+    r.driver.menu = {entry};
+    const QPoint pos = row < 0 ? QPoint(5, table->height() - 3)
+                               : QPoint(5, table->rowViewportPosition(row) + 3);
+    emit table->customContextMenuRequested(pos);
+    r.settle();
+  };
+  menuOn(0, "Remove Nexus mappings");
+  CHECK(r.mappingsOf("Armour").isEmpty());
+  menuOn(2, "Remove category");
+  CHECK(r.shape() == "Armour(Boots) Mine");
+  menuOn(0, "Add category");
+  CHECK(r.shape().startsWith("new Armour"));
+  auto* add    = r.dialog->findChild<QPushButton*>("addCategoryButton");
+  auto* remove = r.dialog->findChild<QPushButton*>("removeCategoryButton");
+  add->click();
+  r.settle();
+  CHECK(r.shape().endsWith("new"));
+  table->setCurrentCell(0, 1);
+  CHECK(remove->isEnabled());
+  remove->click();
+  r.settle();
+  CHECK(r.shape() == "Armour(Boots) Mine new");
+}
+
+// ---- Nexus mappings
+
+void mappings()
+{
+  Rig r;
+  r.open();
+  // a Nexus category belongs to one category: choosing it moves it
+  r.choose("Mine");
+  r.pick(r.picker(), "Swords (now in Weapons)");
+  CHECK(r.mappingsOf("Mine") == QStringList({"36"}));
+  CHECK(r.mappingsOf("Weapons").isEmpty());
+  CHECK(r.caption("Mine").contains("1 Nexus category"));
+  // taken off with its row's button
+  r.choose("Armour");
+  for (auto* b : r.dialog->findChildren<QToolButton*>()) {
+    if (b->toolTip() == "Take this Nexus category off" && b->isVisible()) {
+      b->click();
+      break;
+    }
+  }
+  r.settle();
+  CHECK(r.mappingsOf("Armour").isEmpty());
+  // the placeholder does nothing
+  r.pick(r.picker(), "Choose a Nexus category");
+  CHECK(r.mappingsOf("Armour").isEmpty());
+  r.ok();
+  CHECK(lines(mapPath()).filter("|36") == QStringList({"4|Swords|36"}));
+
+  // mapping switched off in Settings: shown, not changed
+  Rig off;
+  Settings::instance().nexus().setCategoryMappings(false);
+  off.open();
+  off.choose("Armour");
+  CHECK(!off.picker()->isEnabled());
+  for (auto* b : off.dialog->findChildren<QToolButton*>()) {
+    if (b->toolTip() == "Take this Nexus category off") {
+      CHECK(!b->isEnabled());
+    }
+  }
+  off.choose("Mine");
+  CHECK(off.values().contains("Nexus category mapping is disabled in Settings."));
+  CHECK(!off.dialog->findChild<QPushButton*>("nexusRefresh")->isEnabled());
+  off.menuAt("Armour");
+  CHECK(!off.driver.menuEntries.contains("Remove Nexus mappings"));
+  off.ok();
+  QStringList map = lines(mapPath());
+  map.sort();
+  CHECK(map == QStringList({"1|Armour|54", "3|Swords|36"}));
+  Settings::instance().nexus().setCategoryMappings(true);
+
+  // nothing loaded from Nexus
+  Rig none(false);
+  none.open();
+  CHECK(!none.picker()->isEnabled());
+  CHECK(none.picker()->currentText() == "Load the list from Nexus first");
+  none.driver.clear();
+  none.press("Import…");
+  CHECK(g_notices.size() == 1 && g_notices.value(0).contains("The Nexus list is empty"));
+}
+
+QVariant answer(const QList<std::pair<QString, int>>& categories)
+{
+  QVariantList list;
+  for (const auto& [name, id] : categories) {
+    QVariantMap category;
+    category["name"]        = name;
+    category["category_id"] = id;
+    list.append(category);
+  }
+  QVariantMap result;
+  result["categories"] = list;
+  return result;
+}
+
+void nexusAnswer()
+{
+  Rig r;
+  r.open();
+  int asked = 0;
+  QObject::connect(&r.factory, &CategoryFactory::nexusCategoryRefresh,
+                   r.dialog.get(), [&](CategoriesDialog* d) {
+                     ++asked;
+                     d->setNexusRequest(7);
+                   });
+  r.press("Load from Nexus");
+  CHECK(asked == 1);
+  const auto statusSays = [&](const QString& part) {
+    for (auto* l : r.dialog->findChildren<QLabel*>()) {
+      if (l->text().contains(part)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  CHECK(statusSays("Loading"));
+  // another request's answer isn't this window's
+  r.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"Potions", 90}}), 8);
+  CHECK(!r.entries(r.picker()).join(' ').contains("Potions"));
+  r.dialog->nxmRequestFailed({}, 0, 0, {}, 8, 500, "no");
+  CHECK(g_notices.isEmpty());
+  // an empty one keeps what there was
+  r.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"", 90}, {"skyrimse", 91}}), 7);
+  CHECK(statusSays("no valid categories"));
+  CHECK(r.mappingsOf("Armour") == QStringList({"54"}));
+
+  // a real one: names that match are mapped, the others kept
+  r.press("Load from Nexus");
+  r.dialog->nxmGameInfoAvailable(
+      "skyrimse", {},
+      answer({{"Armour", 54}, {"Boots", 55}, {"Potions", 90}, {"Potions", 90}}), 7);
+  r.settle();
+  CHECK(statusSays("Loaded 3 Nexus categories"));
+  CHECK(r.mappingsOf("Armour") == QStringList({"54"}));
+  CHECK(r.mappingsOf("Boots") == QStringList({"55"}));
+  CHECK(r.mappingsOf("Weapons") == QStringList({"36"}));
+  r.choose("Mine");
+  CHECK(r.entries(r.picker()).contains("Potions"));
+  CHECK(!r.entries(r.picker()).join(' ').contains("Swords"));
+  r.pick(r.picker(), "Potions");
+  r.ok();
+  QStringList map = lines(mapPath());
+  map.sort();
+  CHECK(map.contains("4|Potions|90") && map.contains("2|Boots|55") &&
+        map.contains("1|Armour|54") && map.contains("3|Swords|36"));
+
+  // failed, or never sent
+  Rig f;
+  f.open();
+  f.dialog->setNexusRequest(3);
+  f.dialog->nxmRequestFailed({}, 0, 0, {}, 3, 500, "server down");
+  CHECK(g_notices.size() == 1 && g_notices.value(0).contains("server down"));
+  f.dialog->setNexusRequest(-1);
+  bool said = false;
+  for (auto* l : f.dialog->findChildren<QLabel*>()) {
+    said = said || l->text().contains("Could not refresh");
+  }
+  CHECK(said);
+  f.dialog->nxmGameInfoAvailable("skyrimse", {}, answer({{"Potions", 90}}), -1);
+  CHECK(!f.entries(f.picker()).join(' ').contains("Potions"));
+}
+
+// ---- importing the Nexus list
+
+void importing()
+{
+  const auto reply = [](Rig& r) {
+    r.dialog->setNexusRequest(1);
+    r.dialog->nxmGameInfoAvailable(
+        "skyrimse", {},
+        answer({{"Armour", 54}, {"Weapons", 40}, {"Potions", 90}, {"Swords", 36}}), 1);
+    r.settle();
+  };
+
+  Rig r;
+  r.open();
+  reply(r);
+  r.driver.imports = {"cancel"};
+  r.press("Import…");
+  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+
+  // add what is missing: "Swords" is already mapped to Weapons, so it isn't made again
+  r.driver.imports = {"merge"};
+  r.press("Import…");
+  CHECK(r.driver.remapWasEnabled);
+  CHECK(r.shape() == "Armour(Boots) Weapons Mine Potions");
+  CHECK(r.mappingsOf("Potions") == QStringList({"90"}));
+  CHECK(r.mappingsOf("Armour") == QStringList({"54"}));
+  QStringList weapons = r.mappingsOf("Weapons");
+  weapons.sort();
+  CHECK(weapons == QStringList({"36", "40"}));
+  r.ok();
+  CHECK(lines(datPath()).size() == 5 && lines(datPath()).contains("5|Potions|0"));
+  CHECK(r.categoriesOf("A") == std::set<int>({1, 2}));
+
+  // replacing the mappings: each matching category gets the Nexus one, and "Swords" is made
+  Rig m;
+  m.open();
+  reply(m);
+  m.driver.imports = {"merge remap"};
+  m.press("Import…");
+  CHECK(m.mappingsOf("Weapons") == QStringList({"40"}));
+  CHECK(m.shape() == "Armour(Boots) Weapons Mine Potions Swords");
+  CHECK(m.mappingsOf("Swords") == QStringList({"36"}));
+
+  // without linking: only the categories
+  Rig n(false);
+  n.open();
+  reply(n);
+  n.driver.imports = {"merge noassign"};
+  n.press("Import…");
+  CHECK(!n.driver.remapWasEnabled);
+  CHECK(n.shape() == "Armour(Boots) Weapons Mine Potions Swords");
+  CHECK(n.mappingsOf("Potions").isEmpty());
+
+  // replacing the list asks when mods use it
+  Rig x;
+  x.open();
+  reply(x);
+  x.driver.imports = {"replace"};
+  x.driver.answers = {QMessageBox::No};
+  x.press("Import…");
+  CHECK(x.driver.texts.size() == 1 &&
+        x.driver.texts.value(0).contains("Mods using a category from the current list: 3"));
+  CHECK(x.shape() == "Armour(Boots) Weapons Mine");
+  x.driver.imports = {"replace"};
+  x.driver.answers = {QMessageBox::Yes};
+  x.press("Import…");
+  CHECK(x.shape() == "Armour Weapons Potions Swords");
+  x.ok();
+  // new numbers, so no mod gets another category by accident
+  CHECK(lines(datPath()) == QStringList({"5|Armour|0", "6|Weapons|0", "7|Potions|0",
+                                         "8|Swords|0"}));
+  CHECK(x.categoriesOf("A").empty() && x.categoriesOf("B").empty() &&
+        x.categoriesOf("C").empty());
+  // none used: no question
+  Rig q;
+  TestMod::collection().clear();
+  TestMod::reindex();
+  q.open();
+  reply(q);
+  q.driver.imports = {"replace"};
+  q.press("Import…");
+  CHECK(q.driver.texts.isEmpty() && q.shape() == "Armour Weapons Potions Swords");
+}
+}  // namespace
+
+int main(int argc, char** argv)
+{
+  kit::redirect(argc, argv);
+  QApplication app(argc, argv);
+  app.setQuitOnLastWindowClosed(false);
+  QStandardPaths::setTestModeEnabled(true);
+  kit::captureLog("categoriesdialog_test");
+  g_root = kit::scratch("categoriesdialog");
+  app.setProperty("dataPath", g_root);
+  MOBase::TutorialManager::init(QString(), nullptr);
+  Settings settings(g_root + "/settings/ModOrganizer.ini", true);
+  Driver driver;
+  g_driver = &driver;
+
+  const std::pair<const char*, void (*)()> parts[] = {
+      {"showing", showing},   {"editing", editing},         {"removing", removing},
+      {"menus", menus},       {"tableCommands", tableCommands},
+      {"mappings", mappings}, {"nexusAnswer", nexusAnswer}, {"importing", importing}};
+  const QByteArray only = qgetenv("MO2R_CD_ONLY");
+  for (const auto& [name, part] : parts) {
+    if (!only.isEmpty() && !only.split(',').contains(name)) {
+      continue;
+    }
+    std::printf("-- %s\n", name);
+    part();
+  }
+  TestMod::collection().clear();
+  TestMod::reindex();
+  return kit::finish("categoriesdialog_test");
+}

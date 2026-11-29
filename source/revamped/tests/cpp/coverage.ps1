@@ -726,6 +726,20 @@ if ($suites -contains 'organizer') {
        'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'editexecutables_test.log')); Desk = $true }
+  # the categories window: categoriesdialog.cpp is part of the test's own source, over the real
+  # categories and settings on files in the temp folder, offscreen (its own clipboard)
+  $org += @{ Name = 'categoriesdialog_test'; Logic = $true;
+     Moc = @('settings.h', 'categories.h', 'modinfo.h', 'categoriesdialog.h', 'categoryimportdialog.h', 'categoriestable.h', 'messagedialog.h',
+       'fluentswitch.h', 'usertheme.h');
+     Uic = @('categoriesdialog', 'categoryimportdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml",
+       "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('categories.cpp', 'categoriestable.cpp', 'categoryimportdialog.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+       'modelutils.cpp', 'executableslist.cpp', 'executableslist_settings.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+       'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluentpanels.cpp',
+       'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'categoriesdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
