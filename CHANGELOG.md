@@ -8,6 +8,9 @@
   already in the profiles folder but not listed (one without a mod list, such as
   an old backup) showed it as the new copy without copying anything; MO2 now
   says the name is in use.
+- **Overwrite window:** MO2 could close if a program (such as the running game)
+  removed a selected file while the right-click menu or the delete question was
+  open.
 - A game or tool could take 30 seconds to close when one of its threads was
   killed at the wrong moment while reading mod files.
 - A program that created a file "inside" another file (data\mod.txt\x) no

@@ -545,15 +545,24 @@ void OverwriteInfoDialog::setModInfo(ModInfo::Ptr modInfo)
   }
 }
 
-void OverwriteInfoDialog::deleteFiles(const QModelIndexList& indexes)
+QStringList OverwriteInfoDialog::selectedPaths() const
 {
-  if (indexes.isEmpty()) {
+  QStringList paths;
+  for (const QModelIndex& index : ui->filesView->selectionModel()->selectedRows(0)) {
+    paths.append(m_FileSystemModel->filePath(index));
+  }
+  return paths;
+}
+
+void OverwriteInfoDialog::deleteFiles(const QStringList& paths)
+{
+  if (paths.isEmpty()) {
     return;
   }
 
   const QString message =
-      indexes.count() == 1
-          ? tr("Move \"%1\" to the Recycle Bin?").arg(m_FileSystemModel->fileName(indexes[0]))
+      paths.size() == 1
+          ? tr("Move \"%1\" to the Recycle Bin?").arg(QFileInfo(paths[0]).fileName())
           : tr("Move the selected files to the Recycle Bin?");
 
   if (QMessageBox::question(this, tr("Confirm"), message,
@@ -562,14 +571,22 @@ void OverwriteInfoDialog::deleteFiles(const QModelIndexList& indexes)
     return;
   }
 
-  QStringList paths;
-  for (const QModelIndex& index : indexes) {
-    paths.append(m_FileSystemModel->filePath(index));
+  // what a program removed while the question was open is gone already, and the
+  // shell would stop at it
+  QStringList left;
+  for (const QString& path : paths) {
+    const QFileInfo info(path);
+    if (info.exists() || info.isSymLink()) {
+      left.append(path);
+    }
   }
 
   // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
   // and said yes when a file in use was skipped
-  const QStringList targets = topmostPaths(paths);
+  const QStringList targets = topmostPaths(left);
+  if (targets.isEmpty()) {
+    return;
+  }
   MOShared::ShellRemoveResult removal;
   whileUnwatched(targets, [&] {
     removal = MOShared::shellRemove(targets, true, this);
@@ -587,7 +604,7 @@ void OverwriteInfoDialog::deleteFiles(const QModelIndexList& indexes)
 void OverwriteInfoDialog::delete_activated()
 {
   if (ui->filesView->hasFocus()) {
-    deleteFiles(ui->filesView->selectionModel()->selectedRows());
+    deleteFiles(selectedPaths());
   }
 }
 
@@ -598,8 +615,7 @@ void OverwriteInfoDialog::deleteTriggered()
 
 void OverwriteInfoDialog::renameTriggered()
 {
-  QModelIndex selection = m_FileSelection.at(0);
-  QModelIndex index     = selection.sibling(selection.row(), 0);
+  const QModelIndex index = m_FileSystemModel->index(m_FileSelection.value(0));
   if (!index.isValid() || m_FileSystemModel->isReadOnly()) {
     return;
   }
@@ -607,21 +623,19 @@ void OverwriteInfoDialog::renameTriggered()
   ui->filesView->edit(index);
 }
 
-void OverwriteInfoDialog::openFile(const QModelIndex& index)
-{
-  shell::Open(m_FileSystemModel->filePath(index));
-}
-
 void OverwriteInfoDialog::openTriggered()
 {
-  foreach (QModelIndex idx, m_FileSelection) {
-    openFile(idx);
+  for (const QString& path : m_FileSelection) {
+    shell::Open(path);
   }
 }
 
 void OverwriteInfoDialog::createDirectoryTriggered()
 {
-  QModelIndex selection = m_FileSelection.at(0);
+  const QModelIndex selection = m_FileSystemModel->index(m_FileSelection.value(0));
+  if (!selection.isValid()) {
+    return;
+  }
 
   QModelIndex index =
       m_FileSystemModel->isDir(selection) ? selection : selection.parent();
@@ -655,13 +669,12 @@ void OverwriteInfoDialog::on_explorerButton_clicked()
 void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& pos)
 {
   QItemSelectionModel* selectionModel = ui->filesView->selectionModel();
-  m_FileSelection                     = selectionModel->selectedRows(0);
 
   // on empty space the menu is for the folder, not for what stayed selected
   if (!ui->filesView->indexAt(pos).isValid()) {
     ui->filesView->selectionModel()->clearSelection();
-    m_FileSelection.clear();
   }
+  m_FileSelection = selectedPaths();
 
   QMenu menu(ui->filesView);
   menu.setToolTipsVisible(true);
@@ -670,8 +683,8 @@ void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& 
 
   bool hasFiles = false;
 
-  foreach (QModelIndex idx, m_FileSelection) {
-    if (m_FileSystemModel->fileInfo(idx).isFile()) {
+  for (const QString& path : m_FileSelection) {
+    if (QFileInfo(path).isFile()) {
       hasFiles = true;
       break;
     }
@@ -683,7 +696,7 @@ void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& 
       menu.addAction(m_OpenAction);
     }
     if (m_FileSelection.size() == 1) {
-      const QString path = m_FileSystemModel->filePath(m_FileSelection[0]);
+      const QString path = m_FileSelection[0];
       menu.addAction(menuGlyph(MenuGlyphs::Folder), tr("Show in folder"), [path] {
         shell::Explore(path);
       });
@@ -694,8 +707,7 @@ void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& 
     menu.addSeparator();
     menu.addAction(m_DeleteAction);
   } else {
-    m_FileSelection.clear();
-    m_FileSelection.append(m_FileSystemModel->index(m_FileSystemModel->rootPath(), 0));
+    m_FileSelection = {m_FileSystemModel->rootPath()};
   }
 
   menu.exec(ui->filesView->viewport()->mapToGlobal(pos));

@@ -72,8 +72,8 @@ private:
   // which would keep a folder with subfolders where it is
   void whileUnwatched(const QStringList& paths, const std::function<void()>& removal);
 
-  void openFile(const QModelIndex& index);
-  void deleteFiles(const QModelIndexList& indexes);
+  void deleteFiles(const QStringList& paths);
+  QStringList selectedPaths() const;
 
 private slots:
 
@@ -90,7 +90,10 @@ private slots:
 private:
   Ui::OverwriteInfoDialog* ui;
   QFileSystemModel* m_FileSystemModel;
-  QModelIndexList m_FileSelection;
+  // what the menu was opened on, as paths: a program writing to Overwrite (the
+  // game running) can remove a file meanwhile, and its index pointed at freed
+  // memory (MO2 closed)
+  QStringList m_FileSelection;
   QAction* m_DeleteAction;
   QAction* m_RenameAction;
   QAction* m_OpenAction;
