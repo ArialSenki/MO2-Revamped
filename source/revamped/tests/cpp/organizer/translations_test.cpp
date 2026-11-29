@@ -139,6 +139,15 @@ void offlineWords(const QString& source)
   const QString title = spanish(source, "SettingsDialog", "Offline Mode");
   check(title == u"Modo sin conexión", "offline mode's name: " + title);
 }
+
+// the Plugins list's column is named as the mod list's
+void flagsColumns(const QString& source)
+{
+  for (const char* context : {"ModList", "PluginList"}) {
+    const QString flags = spanish(source, context, "Flags");
+    check(flags == u"Indicadores", QString("%1's Flags column: %2").arg(context, flags));
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -156,6 +165,7 @@ int main(int argc, char** argv)
     check(translations > 0, QString("no translations read in ") + dir.path());
   }
   offlineWords(source);
+  flagsColumns(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

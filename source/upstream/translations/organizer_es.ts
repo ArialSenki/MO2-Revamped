@@ -5418,7 +5418,7 @@ Esto es probablemente debido a una descarga corrupta o incompatible o formato de
     </message>
     <message>
         <source>Flags</source>
-        <translation>Flags</translation>
+        <translation>Indicadores</translation>
     </message>
     <message>
         <source>WARNING: This plugin is both light and medium flagged. This could indicate that the file was saved improperly and may have mismatched record references. Use it at your own risk.</source>
