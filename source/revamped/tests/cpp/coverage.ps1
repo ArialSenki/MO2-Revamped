@@ -678,6 +678,15 @@ if ($suites -contains 'organizer') {
        'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'profilesdialog_test.log')); Desk = $true }
+  # the Saves tab: savestab.cpp is part of the test's own source (the Recycle Bin and Explorer are
+  # stand-ins), over a fake game, profile and core and real save files
+  $org += @{ Name = 'savestab_test'; Logic = $true;
+     Moc = @('savestab.h', 'activatemodsdialog.h', 'fluentswitch.h', 'usertheme.h'); Uic = @('activatemodsdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick",
+       "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL", "/I$dir\fixtures\savestab");
+     Src = @('activatemodsdialog.cpp', 'testerevents.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp',
+       'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'savestab_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
