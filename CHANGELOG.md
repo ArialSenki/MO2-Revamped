@@ -34,6 +34,9 @@
 - **Elden Ring and Nightreign, several MO2 installs:** one folder of another
   install that can't be read no longer hides the others' sessions, so MO2
   still stops a launch while another install has the Steam saves set aside.
+- **Elden Ring Native DLL profile:** a DLL with brackets in its name
+  (`tool [x64].dll`) moved to a subfolder of DLLs is found again instead of
+  being dropped from the profile.
 - **Baldur's Gate 3 YAML files (without PyYAML):** a `---` line or a line
   starting with `#` inside a `|` or `>` text is read as that text; the file
   was refused as two documents or the line lost its `#`.
