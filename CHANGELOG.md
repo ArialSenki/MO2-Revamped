@@ -34,6 +34,9 @@
 - **Elden Ring and Nightreign, several MO2 installs:** one folder of another
   install that can't be read no longer hides the others' sessions, so MO2
   still stops a launch while another install has the Steam saves set aside.
+- **Baldur's Gate 3 YAML files (without PyYAML):** a `---` line or a line
+  starting with `#` inside a `|` or `>` text is read as that text; the file
+  was refused as two documents or the line lost its `#`.
 - **Elden Ring tools launched by swapping files:** arguments ending in a
   backslash inside quotes (`"C:\Games\\"`) are split as Windows does; the rest
   of the line was glued to them.

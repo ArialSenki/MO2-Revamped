@@ -410,7 +410,15 @@ class _Block:
             ind, content, raw = self.lines[self.pos]
             if content and (ind <= indent or (indicator and ind < block_indent)):
                 break
-            if block_indent is None and content:
+            # MO2 Revamped: a line starting with "#" is the block's text (its
+            # content here had it cut as a comment); only one less indented
+            # than the text is a real comment
+            if not content and raw.strip() and (
+                ind <= indent or (block_indent is not None and ind < block_indent)
+            ):
+                self.pos += 1
+                continue
+            if block_indent is None and raw.strip():
                 block_indent = ind
             body.append(raw)
             self.pos += 1
@@ -539,16 +547,25 @@ def _loads(text: str) -> Any:
         raw = raw.removesuffix("\r")
         if "\t" in raw[: len(raw) - len(raw.lstrip())]:
             raise ValueError("tabs in indentation")
-        stripped = raw.strip()
-        if stripped.startswith("%") and not started:
+        # MO2 Revamped: directives and document markers count only at the
+        # first column ("  ---" inside a | block is its text), and a marker
+        # may have a comment or the document itself after it ("--- |")
+        if raw.startswith("%") and not started:
             continue
-        if stripped == "..." and started:
-            ended = True
-            continue
-        if stripped in ("---", "..."):
-            if started:
+        marker = re.match(r"(---|\.\.\.)(?=\s|$)", raw)
+        if marker:
+            rest = raw[3:]
+            after = _strip_comment(rest).strip()
+            if marker[1] == "..." and not after:
+                if started:
+                    ended = True
+                continue
+            if started or ended or (marker[1] == "..." and after):
                 raise ValueError("more than one document")
-            continue
+            if not after:
+                continue
+            # the root node: its block text is indented under the marker
+            raw = rest.lstrip()
         content = _strip_comment(raw).strip()
         indent = len(raw) - len(raw.lstrip(" "))
         if content:
