@@ -223,6 +223,23 @@ class PluginTest(unittest.TestCase):
         check._changed()
         self.assertEqual(check.activeProblems(), [SCRIPT_CONFLICTS])
 
+    def test_check_reads_the_mods_again_after_a_refresh(self) -> None:
+        # a file hidden or deleted inside a mod is no change to the mod list:
+        # the conflict stayed listed until MO2 restarted
+        self.install()
+        self.organizer.add_mod("Mod A", ["modA/content/scripts/game/r4Player.ws"])
+        self.organizer.add_mod("Mod B", ["modB/content/scripts/game/r4Player.ws"])
+        check = Witcher3Check()
+        check.init(self.organizer)
+        self.assertEqual(check.activeProblems(), [SCRIPT_CONFLICTS])
+        (self.organizer.mods / "Mod B/modB/content/scripts/game/r4Player.ws").unlink()
+        self.organizer.refresh()
+        self.assertEqual(check.activeProblems(), [])
+        # and the refresh after that one too
+        (self.organizer.mods / "Mod B/modB/content/scripts/game/r4Player.ws").write_text("x")
+        self.organizer.refresh()
+        self.assertEqual(check.activeProblems(), [SCRIPT_CONFLICTS])
+
 
 if __name__ == "__main__":
     unittest.main()

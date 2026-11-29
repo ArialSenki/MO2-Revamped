@@ -17,6 +17,9 @@
   missed the plugins that failed to load.
 - **Dark Messiah of Might & Magic:** save pictures are no longer skewed, and a
   damaged picture file no longer makes MO2 read past its end.
+- **The Witcher 3 mod check:** script conflicts and menu warnings are checked
+  again after a refresh (F5, files hidden or deleted in a mod); they stayed
+  until MO2 was restarted.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
