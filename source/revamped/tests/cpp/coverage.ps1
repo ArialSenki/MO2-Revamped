@@ -18,8 +18,7 @@
 # info must stay real), and every x64 exe plus usvfs_x64.dll is instrumented. The suites run: tvfs_test,
 # shared_test, benaphore_test, thooklib_test, tinjectlib_test, maptracker_test, usvfs_test_runner and
 # usvfs_global_test_runner (the x86 and ops32 cases need a 32-bit build and are filtered out). collect also follows the child processes the
-# runners start and the processes usvfs is injected into. The reference logs of usvfs_test_runner
-# that are not in git come from -UsvfsRef (D:\mo2build\usv-copy).
+# runners start and the processes usvfs is injected into.
 #
 # uibase tests run on the private desktop (D:\mo2build\scripts\vis\desk.ps1) as run.ps1 does;
 # the moc output comes from the uibase CMake build (-UibaseBuild), read only.
@@ -37,7 +36,6 @@ param(
   [string]$MemGuard = 'D:\mo2build\scripts\memguard.ps1',
   [string]$Desk = 'D:\mo2build\scripts\vis\desk.ps1',
   [string]$UsvfsDeps = 'D:\mo2build\usvfs-beta19-out\build64\vcpkg_installed',   # vcpkg packages (x64-windows-static-md, with gtest)
-  [string]$UsvfsRef = 'D:\mo2build\usv-copy',   # a usvfs checkout that already ran usvfs_test_runner: its reference *.log files
   [string]$ArchiveDir = 'D:\mo2build\upstream-out-612\install',   # archive.lib (libs) and archive.dll + 7z.dll (bin\dlls), for installationmanager_test
   [string]$VcpkgRoot = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg',
   [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer
@@ -698,12 +696,10 @@ if ($suites -contains 'usvfs') {
   # the copy (build outputs and test leftovers stay out; the exes are deleted below so they relink uninstrumented)
   & robocopy.exe $usvfsSrc $copy /MIR /XD bin lib vsbuild32 vsbuild64 temp .git /XF *.log /NFL /NDL /NJH /NJS /NP | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "robocopy of usvfs failed ($LASTEXITCODE)" }
-  $refFixtures = Join-Path $UsvfsRef 'test\fixtures'
-  if (Test-Path $refFixtures) {
-    Get-ChildItem $refFixtures -Recurse -Filter *.log | ForEach-Object {
-      $dest = Join-Path $copy ('test\fixtures' + $_.FullName.Substring($refFixtures.Length))
-      if (Test-Path (Split-Path $dest)) { Copy-Item $_.FullName $dest -Force }
-    }
+  # the reference logs of usvfs_test_runner are the only logs the copy wants
+  $refFixtures = Join-Path $usvfsSrc 'test\fixtures'
+  Get-ChildItem $refFixtures -Recurse -Filter *.log | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $copy ('test\fixtures' + $_.FullName.Substring($refFixtures.Length))) -Force
   }
   # no reproducible-build flags: /pathmap would rewrite the source paths the coverage data names; no /OPT:ICF or /OPT:REF
   $cm = Join-Path $copy 'CMakeLists.txt'

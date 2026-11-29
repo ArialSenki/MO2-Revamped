@@ -148,9 +148,12 @@ class USVFSTestAuto : public testing::Test
 public:
   void SetUp()
   {
+    // the DLL's logger first: without it these tests crashed when run on their own
+    // (--gtest_filter), as only the other fixtures set it up
+    SHMLogger::create("usvfs");
+    usvfsInitLogging();
     auto params = defaultUsvfsParams();
     usvfsConnectVFS(params.get());
-    SHMLogger::create("usvfs");
   }
 
   void TearDown()

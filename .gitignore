@@ -8,6 +8,8 @@
 *.pdb
 *.ilk
 *.log
+# the reference logs usvfs_test_runner asks for
+!/source/usvfs/test/fixtures/usvfs_test/*/*.log
 *.pyc
 __pycache__/
 

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <string>
 
 namespace test
 {
@@ -126,6 +127,14 @@ path path_of_usvfs_lib(const path& relative = path());
 
 std::string platform_dependant_executable(const char* name, const char* ext = "exe",
                                           const char* platform = nullptr);
+
+// a path as one word of a command line: the tests also run from folders with spaces,
+// where an unquoted path starts whatever its first word names (a stray file
+// D:\Mods stopped the runners of a tree under "D:\Mods something")
+inline std::wstring quoted_path(const path& p)
+{
+  return L"\"" + p.native() + L"\"";
+}
 
 // if full_path is a subfolder of base returns only the relative path,
 // if full_path and base are the same folder "." is returned,

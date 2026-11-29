@@ -34,7 +34,7 @@ DWORD spawn_usvfs_hooked_process(
 {
   using namespace usvfs::shared;
 
-  std::wstring command      = app;
+  std::wstring command      = test::quoted_path(app);
   std::filesystem::path cwd = working_directory.value_or(app.parent_path());
   std::vector<wchar_t> env;
 
@@ -197,7 +197,8 @@ int UsvfsGlobalTest::Run() const
 
   const auto res = spawn_usvfs_hooked_process(
       path_to_usvfs_global_test(), {std::format(L"--gtest_filter={}.*", m_group),
-                                    L"--gtest_brief=1", m_data_folder.native()});
+                                    L"--gtest_brief=1",
+                                    test::quoted_path(m_data_folder)});
 
   // TODO: try to do this with gtest itself?
   if (m_force_usvfs_logs || res != 0) {
