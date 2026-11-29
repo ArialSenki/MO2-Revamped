@@ -19,6 +19,9 @@
 - A program started with an unclosed quote in its command line no longer has
   memory past the command line read and changed (it could get wrong
   arguments).
+- A program that asks for the name of an open mod file with a small buffer is
+  told the size it really needs, instead of retrying with one that is still too
+  small.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

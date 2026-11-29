@@ -463,6 +463,12 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryInformationFile(
       auto requiredLength = prefixStructLength + 2 * (trackerInfo.size() - 6);
       if (Length < requiredLength) {
         res = STATUS_BUFFER_OVERFLOW;
+        // the length to retry with is the one of the virtual name; the real name's,
+        // left here by the system, made a caller retry with a buffer that is still too
+        // small when the virtual name is longer
+        if (Length >= prefixStructLength) {
+          info->FileNameLength = static_cast<ULONG>((trackerInfo.size() - 6) * 2);
+        }
       } else {
         // strip the \??\X: prefix (X being the drive name)
         LPCWSTR filenameFixed = static_cast<LPCWSTR>(trackerInfo) + 6;

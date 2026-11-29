@@ -719,6 +719,20 @@ TEST(ApiSurfaceTest, NativeCalls)
   EXPECT_EQ(0, queryInfo(h, &io, buf, sizeof(buf), 48));
   EXPECT_NE(0, queryInfo(h, &io, buf, 8, 9));
   EXPECT_NE(0, queryInfo(h, &io, buf, 8, 48));
+  // when it doesn't fit, the length given back is the one of the virtual name, which
+  // the caller retries with (the name without the drive)
+  {
+    const ULONG virtualBytes =
+        static_cast<ULONG>((data / "mod.txt").native().substr(2).size() * sizeof(wchar_t));
+    ULONG* nameLength = reinterpret_cast<ULONG*>(buf);
+    *nameLength       = 0;
+    EXPECT_EQ(static_cast<LONG>(0x80000005L) /*STATUS_BUFFER_OVERFLOW*/,
+              queryInfo(h, &io, buf, 8, 9));
+    EXPECT_EQ(virtualBytes, *nameLength);
+    *nameLength = 0;
+    queryInfo(h, &io, buf, 8, 48);
+    EXPECT_EQ(virtualBytes, *nameLength);
+  }
   // FileAllInformation (18)
   queryInfo(h, &io, buf, sizeof(buf), 18);
   queryInfo(h, &io, buf, 120, 18);
