@@ -271,6 +271,17 @@ class Origin(Tmp):
         with mock.patch.dict(os.environ, {"PROGRAMDATA": str(self.tmp / "missing")}):
             self.assertEqual(origin_utils.find_games(), {})
 
+    def test_bad_manifest_keeps_the_others(self) -> None:
+        # a folder named like a manifest cannot be opened, and raw UTF-8 bytes
+        # (0x81 in "Ё") are not valid in the local code page: neither may hide
+        # the other games
+        (self.tmp / "Origin" / "LocalContent" / "a" / "locked.mfst").mkdir(parents=True)
+        self.mfst("good.mfst", "?id=OFB-EAST%3a1&dipinstallpath=C%3a%5cG")
+        self.mfst("utf8.mfst", "?id=OFB-EAST:4&dipinstallpath=C:/Игры/Ё")
+        with mock.patch.dict(os.environ, {"PROGRAMDATA": str(self.tmp)}):
+            games = origin_utils.find_games()
+        self.assertEqual(games, {"OFB-EAST:1": Path("C:\\G"), "OFB-EAST:4": Path("C:/Игры/Ё")})
+
 
 class FakeProc:
     def __init__(self, name):

@@ -23,6 +23,8 @@
 - **Game plugins loaded on demand:** a game plugin that fails to load no longer
   sends its error to MO2 at every call (the instance window, detection); it
   behaves as a plain game and the error is logged once.
+- **Origin games:** one unreadable or non-Latin game manifest no longer hides
+  every Origin game from detection.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
