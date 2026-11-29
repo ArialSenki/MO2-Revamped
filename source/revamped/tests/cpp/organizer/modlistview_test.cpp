@@ -1954,7 +1954,6 @@ void hovering()
 
 void layout()
 {
-  QString saved;
   {
     Rig r("layout");
     ModListView& v   = *r.view;
@@ -2011,11 +2010,11 @@ void layout()
     h->resizeSection(ModList::COL_NOTES, 90);
     v.invalidateFilter();
     CHECK(v.isModVisible(r.id("A1")));
-    r.settings->geometry().saveState(h);
-    r.settings->sync();
-    saved = r.root + "/settings/ModOrganizer.ini";
-    QFile::remove(QDir::tempPath() + "/mo2r-modlistview-saved.ini");
-    CHECK(QFile::copy(saved, QDir::tempPath() + "/mo2r-modlistview-saved.ini"));
+    // saveState() keeps the columns, and restoreState() brings them back
+    v.saveState(*r.settings);
+    h->resizeSection(ModList::COL_NOTES, 20);
+    v.restoreState(*r.settings);
+    CHECK(h->sectionSize(ModList::COL_NOTES) == 90);
   }
   {
     // an older Fluent layout with Flags hidden shows it once, after the name
