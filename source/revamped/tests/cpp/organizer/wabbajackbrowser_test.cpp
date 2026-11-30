@@ -831,10 +831,10 @@ void testReplaceFails()
   }
 }
 
-// Stop and the title bar's X stop a download and keep the window
+// Stop, the title bar's X and Esc stop a download and keep the window
 void testStop()
 {
-  const char* ways[] = {"button", "close"};
+  const char* ways[] = {"button", "close", "escape"};
   for (const QString way : ways) {
     Rig r("stop-" + way);
     r.ready();
@@ -844,8 +844,10 @@ void testStop()
     CHECK(running);
     if (way == "button") {
       r.button("Stop")->click();
-    } else {
+    } else if (way == "close") {
       r.w->close();
+    } else {
+      QTest::keyClick(r.w.data(), Qt::Key_Escape);
     }
     pump(60);
     CHECK(!r.w.isNull() && r.w->isVisible());
@@ -858,7 +860,7 @@ void testStop()
     CHECK(r.button("Close") != nullptr && r.installButton()->isEnabled());
     CHECK(r.opened.isEmpty());
     // and the next one closes it
-    if (way == "close") {
+    if (way == "escape") {
       QTest::keyClick(r.w.data(), Qt::Key_Escape);
     } else {
       r.button("Close")->click();

@@ -1079,6 +1079,16 @@ void ListBrowser::finishDownload(bool ok, const QString& error, bool keepPart)
   close();
 }
 
+void ListBrowser::reject()
+{
+  // as Stop: the download ends and the window stays
+  if (m_download) {
+    close();
+    return;
+  }
+  QDialog::reject();
+}
+
 void ListBrowser::closeEvent(QCloseEvent* e)
 {
   // a check of a file already here ends with the window: its answer opens

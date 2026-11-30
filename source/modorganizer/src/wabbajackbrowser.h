@@ -55,6 +55,11 @@ public:
               std::function<bool(const QString&)> inUse, QWidget* parent);
   ~ListBrowser() override;
 
+public slots:
+  // Esc: through closeEvent() while a file downloads (since Qt 6.3
+  // QDialog::reject() closes without one)
+  void reject() override;
+
 protected:
   void closeEvent(QCloseEvent* e) override;
 

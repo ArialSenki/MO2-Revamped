@@ -279,6 +279,9 @@
 - **Wabbajack lists gallery:** when a downloaded list file couldn't take the
   place of the one already there (a virus scanner reading the new one), the old
   file stayed moved into the "replaced" folder. It is now put back.
+- **Wabbajack lists gallery, Esc during a download:** it closed the window and
+  left the partial file in the downloads folder. It now does the same as
+  "Stop": the download ends, the partial file is removed and the window stays.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
