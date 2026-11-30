@@ -187,6 +187,8 @@
 # and the screen reader's alert is only counted (private desktop, offscreen platform);
 # updatenotice_test has updatenoticedialog.cpp as part of its own source (the browser is a stand-in) with a stand-in
 # for the settings; no address is opened (private desktop, offscreen platform);
+# listdialog_test has listdialog.cpp as part of its own source with a stand-in for the settings (private desktop,
+# offscreen platform);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);

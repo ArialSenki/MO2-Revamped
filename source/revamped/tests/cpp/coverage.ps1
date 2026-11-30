@@ -1069,6 +1069,13 @@ if ($suites -contains 'organizer') {
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'updatenotice_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the list a thing is chosen from: listdialog.cpp is part of the test's own source, with a
+  # stand-in for the settings; offscreen
+  $org += @{ Name = 'listdialog_test'; Logic = $true; Moc = @('listdialog.h', 'fluentswitch.h', 'usertheme.h'); Uic = @('listdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'listdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
