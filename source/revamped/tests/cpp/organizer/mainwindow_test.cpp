@@ -28,7 +28,25 @@ MOShared::ShellRemoveResult testRecycle(const QStringList& paths, bool recycle, 
   return result;
 }
 #define shellRemove testRecycle
+// the tests may run elevated: whether the process is, as the window asks it (drag and
+// drop's line in the log); -1: Windows' own answer
+namespace mw
+{
+inline int elevation = -1;
+}
+BOOL testTokenInformation(HANDLE token, TOKEN_INFORMATION_CLASS asked, LPVOID info,
+                          DWORD size, PDWORD needed)
+{
+  if (mw::elevation >= 0 && asked == TokenElevation && size >= sizeof(TOKEN_ELEVATION)) {
+    static_cast<TOKEN_ELEVATION*>(info)->TokenIsElevated = mw::elevation;
+    *needed = sizeof(TOKEN_ELEVATION);
+    return TRUE;
+  }
+  return ::GetTokenInformation(token, asked, info, size, needed);
+}
+#define GetTokenInformation testTokenInformation
 #include "mainwindow.cpp"
+#undef GetTokenInformation
 #undef shellRemove
 
 #include "../shell_seam.h"
@@ -58,6 +76,7 @@ MOShared::ShellRemoveResult testRecycle(const QStringList& paths, bool recycle, 
 #include <QWheelEvent>
 
 #include <cstring>
+#include <thread>
 
 // ---- stand-ins for the free functions of the rest of the program the window calls (in
 // this file: defined once). Each notes its call; what it answers is in mw::
@@ -195,7 +214,9 @@ public:
   QString m_nexus = "skyrimspecialedition";
   // where the saves are, when not in the documents' "saves" folder
   QString m_saves;
+  SortMechanism m_sort = SortMechanism::NONE;
   Game() : FakeGame("Skyrim Special Edition") {}
+  SortMechanism sortMechanism() const override { return m_sort; }
   QString gameName() const override { return "Skyrim Special Edition"; }
   QString displayGameName() const override { return m_display; }
   QStringList primarySources() const override { return m_primary; }
@@ -1340,6 +1361,7 @@ void filterShortcuts()
 #include "mainwindow_profiles.inc"
 #include "mainwindow_backups.inc"
 #include "mainwindow_menus.inc"
+#include "mainwindow_nexus.inc"
 
 }  // namespace
 
@@ -1494,6 +1516,19 @@ int main(int argc, char** argv)
       {"collectionProfile", collectionProfile},
       {"profileRowsMoved", profileRowsMoved},
       {"wabbajackWindows", wabbajackWindows},
+      {"languageChanged", languageChanged},
+      {"updateNotices", updateNotices},
+      {"sortButton", sortButton},
+      {"endorsing", endorsing},
+      {"nexusEndorsements", nexusEndorsements},
+      {"nexusUpdateInfo", nexusUpdateInfo},
+      {"nexusUpdatedFiles", nexusUpdatedFiles},
+      {"nexusModInfo", nexusModInfo},
+      {"nexusTracked", nexusTracked},
+      {"nexusServers", nexusServers},
+      {"nexusCategoryImport", nexusCategoryImport},
+      {"nexusFailures", nexusFailures},
+      {"dragDropState", dragDropState},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

@@ -35,7 +35,8 @@
 //   earlier run left half done, the script extender's offer, drag and drop;
 //   mainwindow_menus.inc: the folders menu, the shortcuts, what Settings changed, the
 //   categories, Nexus, the crash and first steps notices, collections and Wabbajack
-//   lists),
+//   lists; mainwindow_nexus.inc: the language, the update notice, endorsing, Nexus'
+//   answers and failures, drag and drop's line in the log),
 //   included at the end of mainwindow_test.cpp's namespace. World::restart() reads the
 //   settings file again, and the offscreen screen is 1920 x 1080 (main()).
 #pragma once
@@ -525,11 +526,19 @@ public:
     return text.startsWith("known problem ") ? text.mid(14) : QString();
   }
 
+  // as the real one, the receiver's slots get the answer and the failures
   int requestToggleEndorsement(const QString& game, int modID, const QString& version,
-                               bool endorse, QObject*, const QVariant&, const QString&,
-                               const MOBase::IPluginGame* = nullptr)
+                               bool endorse, QObject* receiver, const QVariant&,
+                               const QString&, const MOBase::IPluginGame* = nullptr)
   {
     mw::note(QString("nexus endorse %1 %2 %3 %4").arg(game).arg(modID).arg(version).arg(endorse));
+    connect(this, SIGNAL(nxmEndorsementToggled(QString, int, QVariant, QVariant, int)),
+            receiver, SLOT(nxmEndorsementToggled(QString, int, QVariant, QVariant, int)),
+            Qt::UniqueConnection);
+    connect(
+        this, SIGNAL(nxmRequestFailed(QString, int, int, QVariant, int, int, QString)),
+        receiver, SLOT(nxmRequestFailed(QString, int, int, QVariant, int, int, QString)),
+        Qt::UniqueConnection);
     return sendRequests ? nextRequest++ : -1;
   }
   int requestGameInfo(const QString& game, QObject*, const QVariant&, const QString&)
@@ -562,6 +571,10 @@ signals:
                                 QVariant resultData, int requestID);
   void needLogin();
   void nxmApiV2Available(QVariant userData, QVariant resultData, int requestID);
+  void nxmEndorsementToggled(QString gameName, int modID, QVariant userData,
+                             QVariant resultData, int requestID);
+  void nxmRequestFailed(QString gameName, int modID, int fileID, QVariant userData,
+                        int requestID, int errorCode, const QString& errorMessage);
   void requestsChanged(const APIStats& stats, const APIUserAccount& user);
   void requestsPaused(const QDateTime& until);
 };

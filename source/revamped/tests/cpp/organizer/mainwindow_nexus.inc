@@ -1,0 +1,1003 @@
+// MO2 Revamped: the main window's tests of the language, the update notice, supporting
+// MO2 Revamped on Nexus and what Nexus answers (mods, endorsements, tracked mods,
+// servers, categories, refusals), and what the log says about drag and drop (not
+// shipped). Part of mainwindow_test.cpp, after mainwindow_menus.inc; uses
+// mainwindow_window.inc's helpers and Dialogs. Nexus is the stand-in: its answers are
+// given to the window as NexusInterface would.
+
+MAINWINDOW_MEMBER(logDragDropState, void (MainWindow::*)())
+MAINWINDOW_MEMBER(m_fluentOverflowAction, QAction* MainWindow::*)
+MAINWINDOW_MEMBER(m_endorseBarAction, QAction* MainWindow::*)
+MAINWINDOW_MEMBER(m_UpdateNotice, QPointer<QDialog> MainWindow::*)
+MAINWINDOW_MEMBER(m_FilterOptionsDialog, QDialog* MainWindow::*)
+
+// ---- helpers
+
+QDialog* updateNotice(MainWindow& win)
+{
+  return (win.*member(m_UpdateNoticeMember{})).data();
+}
+
+int openNotices(MainWindow& win)
+{
+  int n = 0;
+  for (auto* d : win.findChildren<UpdateNoticeDialog*>()) {
+    n += d->isVisible() ? 1 : 0;
+  }
+  return n;
+}
+
+const auto GitHubRepository = "shell https://github.com/ArialSenki/MO2-Revamped";
+
+// a mod of the instance, with its meta.ini
+void nexusMod(World& w, const QString& name, const QString& game, int modID,
+              const QString& more = {})
+{
+  kit::write(w.instance + "/mods/" + name + "/meta.ini",
+             QString("[General]\ngameName=%1\nmodid=%2\n%3")
+                 .arg(game)
+                 .arg(modID)
+                 .arg(more)
+                 .toUtf8());
+}
+
+void readMods(World& w)
+{
+  ModInfo::updateFromDisc(w.instance + "/mods", *w.core, false, 1);
+}
+
+ModInfo::Ptr mod(const char* name)
+{
+  ModInfo::Ptr found = ModInfo::getByName(name);
+  if (found == nullptr) {
+    std::printf("FAIL no mod %s\n", name);
+    ++kit::failed;
+    found = ModInfo::getByIndex(0);
+  }
+  return found;
+}
+
+// another game plugin beside the managed one
+std::unique_ptr<Game> otherGame(World& w, const QString& shortName, const QString& domain)
+{
+  auto game         = std::make_unique<Game>();
+  game->m_shortName = shortName;
+  game->m_nexus     = domain;
+  w.plugins.games.push_back(game.get());
+  return game;
+}
+
+QString daysAgo(int days)
+{
+  return QDateTime::currentDateTimeUtc().addDays(-days).toString(Qt::ISODate);
+}
+
+// what Nexus answers, given to the window
+void endorsementsAnswer(MainWindow& win, const QVariantList& list)
+{
+  CHECK(QMetaObject::invokeMethod(&win, "nxmEndorsementsAvailable", Qt::DirectConnection,
+                                  Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, QVariant(list)), Q_ARG(int, 1)));
+}
+
+QVariantMap endorsement(const char* domain, int modID, const char* status)
+{
+  return {{"domain_name", domain}, {"mod_id", modID}, {"status", status}};
+}
+
+void updateInfoAnswer(MainWindow& win, const QString& domain, const QVariantList& list,
+                      bool oldToo = false)
+{
+  CHECK(QMetaObject::invokeMethod(&win, "nxmUpdateInfoAvailable", Qt::DirectConnection,
+                                  Q_ARG(QString, domain), Q_ARG(QVariant, QVariant(oldToo)),
+                                  Q_ARG(QVariant, QVariant(list)), Q_ARG(int, 1)));
+}
+
+void updatesAnswer(MainWindow& win, const QString& domain, int modID,
+                   const QVariantList& files, const QVariantList& chain = {})
+{
+  const QVariantMap result{{"files", files}, {"file_updates", chain}};
+  CHECK(QMetaObject::invokeMethod(&win, "nxmUpdatesAvailable", Qt::DirectConnection,
+                                  Q_ARG(QString, domain), Q_ARG(int, modID),
+                                  Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, QVariant(result)), Q_ARG(int, 1)));
+}
+
+QVariantMap file(const char* name, int id, int category, const char* version)
+{
+  return {{"file_name", name},
+          {"file_id", id},
+          {"category_id", category},
+          {"version", version}};
+}
+
+QVariantMap replaced(const char* oldName, int oldID, int newID)
+{
+  return {{"old_file_name", oldName}, {"old_file_id", oldID}, {"new_file_id", newID}};
+}
+
+void modInfoAnswer(MainWindow& win, const QString& domain, int modID,
+                   const QVariantMap& result)
+{
+  CHECK(QMetaObject::invokeMethod(&win, "nxmModInfoAvailable", Qt::DirectConnection,
+                                  Q_ARG(QString, domain), Q_ARG(int, modID),
+                                  Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, QVariant(result)), Q_ARG(int, 1)));
+}
+
+void trackedAnswer(MainWindow& win, const QVariantList& list)
+{
+  CHECK(QMetaObject::invokeMethod(&win, "nxmTrackedModsAvailable", Qt::DirectConnection,
+                                  Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, QVariant(list)), Q_ARG(int, 1)));
+}
+
+QVariantMap trackedMod(const char* domain, int modID)
+{
+  return {{"domain_name", domain}, {"mod_id", modID}};
+}
+
+void gameInfoAnswer(MainWindow& win, const QString& domain, const QVariantList& categories,
+                    int request)
+{
+  const QVariantMap result{{"categories", categories}};
+  CHECK(QMetaObject::invokeMethod(&win, "nxmGameInfoAvailable", Qt::DirectConnection,
+                                  Q_ARG(QString, domain), Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, QVariant(result)), Q_ARG(int, request)));
+}
+
+QVariantMap category(const char* name, int id)
+{
+  return {{"name", name}, {"category_id", id}};
+}
+
+void failure(MainWindow& win, int request, int code, const QString& text,
+             const QString& domain = "fallout4", int modID = 0, int fileID = 0)
+{
+  CHECK(QMetaObject::invokeMethod(&win, "nxmRequestFailed", Qt::DirectConnection,
+                                  Q_ARG(QString, domain), Q_ARG(int, modID),
+                                  Q_ARG(int, fileID), Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(int, request), Q_ARG(int, code),
+                                  Q_ARG(QString, text)));
+}
+
+// =============================================================================
+// the language changed while the window is up
+
+void languageChanged()
+{
+  World w("language");
+  w.plugins.fileNames = {"plugins/one.py", "plugins/two.dll"};
+  MainWindow& win     = w.open();
+  win.show();
+  QTest::qWait(60);
+  w.core->selfUpdater.releases = {{"v9.0.0", "Nine", "New"}};
+  emit w.core->selfUpdater.updateAvailable();
+  closeAll<UpdateNoticeDialog>(win);
+
+  auto* update   = act(win, "actionUpdate");
+  auto* overflow = win.*member(m_fluentOverflowActionMember{});
+  auto* filters  = win.*member(m_FilterOptionsDialogMember{});
+  CHECK(overflow != nullptr && filters != nullptr);
+  if (overflow == nullptr || filters == nullptr) {
+    return;
+  }
+  const QStringList labels = {"filterCriteriaHeading", "filterActionsHeading",
+                              "filterBehaviorHeading", "filterMatchLabel",
+                              "filterSeparatorsLabel"};
+  QStringList before;
+  for (const QString& name : labels) {
+    auto* label = filters->findChild<QLabel*>(name);
+    CHECK(label != nullptr);
+    before << (label ? label->text() : QString());
+    if (label != nullptr) {
+      label->setText("other");
+    }
+  }
+  filters->setWindowTitle("other");
+  auto* box = filters->findChild<QDialogButtonBox*>();
+  CHECK(box != nullptr);
+  box->button(QDialogButtonBox::Close)->setText("other");
+  overflow->setText("other");
+  auto* profiles = child<QComboBox>(win, "profileBox");
+  profiles->setItemText(0, "other");
+  auto* options = child<QPushButton>(win, "listOptionsBtn");
+  auto* folders = child<QPushButton>(win, "openFolderMenu");
+  QPointer<QMenu> oldOptions = options->menu(), oldFolders = folders->menu();
+  CHECK(oldOptions != nullptr && oldFolders != nullptr);
+  auto* start = child<QAbstractButton>(win, "startButton");
+
+  mw::calls.clear();
+  kit::logLines().clear();
+  CHECK(QMetaObject::invokeMethod(&win, "languageChange", Qt::DirectConnection,
+                                  Q_ARG(QString, "en_US")));
+  CHECK(kit::logHas("loaded language en_US"));
+  for (int i = 0; i < labels.size(); ++i) {
+    auto* label = filters->findChild<QLabel*>(labels[i]);
+    CHECK(label != nullptr && label->text() == before[i]);
+  }
+  CHECK(filters->windowTitle() == "Filter options");
+  CHECK(box->button(QDialogButtonBox::Close)->text() == "Close");
+  CHECK(overflow->text() == "More");
+  CHECK(overflow->toolTip() == "Links, updates and help");
+  CHECK(profiles->itemText(0) == QString::fromUtf8("Manage profiles\xe2\x80\xa6"));
+  CHECK(start->text() == "Run");
+  // a waiting update's command keeps saying it
+  CHECK(update->text() == "MO2 Revamped 9.0.0 is out");
+  // the endorse menu is built again, and the downloads and the dashboard retranslated
+  CHECK(child<QAction>(win, "revampedWontEndorseAction") != nullptr);
+  CHECK(mw::called("dashboard retranslated"));
+  CHECK(mw::called("downloads tab update"));
+  // the buttons' menus are new ones; the old ones go
+  CHECK(options->menu() != nullptr && options->menu() != oldOptions);
+  CHECK(folders->menu() != nullptr && folders->menu() != oldFolders);
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  CHECK(oldOptions.isNull() && oldFolders.isNull());
+
+  // the update gone, then the language changed: the command's own text
+  w.core->selfUpdater.releases.clear();
+  emit w.core->selfUpdater.updateAvailable();
+  emit w.settings->languageChanged("en_US");
+  CHECK(update->text() == "MO2 Revamped on &GitHub");
+}
+
+// =============================================================================
+// a newer release: the status bar, the Update command and the notice
+
+void updateNotices()
+{
+  World w("updates");
+  MainWindow& win = w.open();
+  auto* status    = static_cast<StatusBar*>(child<QStatusBar>(win, "statusBar"));
+  auto* update    = act(win, "actionUpdate");
+  auto& releases  = w.core->selfUpdater.releases;
+  const QString text = update->text(), tip = update->toolTip();
+  const auto newest  = [&](const char* tag) {
+    releases = {{tag, "A release", "Changes"}};
+    emit w.core->selfUpdater.updateAvailable();
+  };
+  // no release: the command opens the repository
+  mw::calls.clear();
+  update->trigger();
+  CHECK(mw::called(GitHubRepository));
+  CHECK(openNotices(win) == 0);
+  // an answer with nothing newer, with nothing shown before
+  emit w.core->selfUpdater.updateAvailable();
+  CHECK(!status->updateAvailable);
+  CHECK(update->text() == text);
+
+  // while the window isn't up the notice waits, one wait for two answers
+  mw::calls.clear();
+  newest("v9.0.0");
+  newest("v9.0.0");
+  CHECK(status->updateAvailable);
+  CHECK(update->isEnabled());
+  CHECK(update->text() == "MO2 Revamped 9.0.0 is out");
+  CHECK(update->toolTip() == "MO2 Revamped 9.0.0 is out. Click to see what it changes.");
+  CHECK(update->statusTip() == update->toolTip());
+  QTest::qWait(1200);
+  CHECK(mw::count("update notice") == 0);
+  win.show();
+  waitFor([&] { return openNotices(win) > 0; }, 2500);
+  QTest::qWait(1100);
+  CHECK(mw::count("update notice 1.1.0-test") == 1);
+  CHECK(openNotices(win) == 1);
+  QDialog* first = updateNotice(win);
+  CHECK(first != nullptr);
+  // asked for while it is open: that one comes up
+  update->trigger();
+  CHECK(mw::count("update notice") == 1);
+  CHECK(updateNotice(win) == first);
+
+  // a new answer replaces it
+  QPointer<QDialog> old = first;
+  newest("V9.1.0");
+  CHECK(mw::count("update notice") == 2);
+  CHECK(old.isNull() || !old->isVisible());
+  CHECK(update->text() == "MO2 Revamped 9.1.0 is out");
+
+  // an answer with nothing newer: the notice, the status bar and the command go back
+  old = updateNotice(win);
+  releases.clear();
+  emit w.core->selfUpdater.updateAvailable();
+  QTest::qWait(30);
+  CHECK(old.isNull() || !old->isVisible());
+  CHECK(!status->updateAvailable);
+  CHECK(update->text() == text && update->toolTip() == tip && update->statusTip() == tip);
+
+  // a release the user skipped is only in the status bar, until asked for
+  w.settings->setSkippedUpdate("v9.2.0");
+  mw::calls.clear();
+  kit::logLines().clear();
+  newest("v9.2.0");
+  CHECK(status->updateAvailable);
+  CHECK(mw::count("update notice") == 0);
+  CHECK(kit::logHas("v9.2.0 was skipped"));
+  update->trigger();
+  CHECK(mw::count("update notice") == 1);
+  closeAll<UpdateNoticeDialog>(win);
+
+  // while a question is open the notice waits for its answer
+  w.settings->setSkippedUpdate({});
+  QDialog question(&win);
+  question.setModal(true);
+  question.show();
+  QTest::qWait(30);
+  mw::calls.clear();
+  newest("v9.3.0");
+  QTest::qWait(300);
+  CHECK(mw::count("update notice") == 0);
+  question.close();
+  waitFor([&] { return openNotices(win) > 0; }, 2500);
+  CHECK(mw::count("update notice") == 1);
+  closeAll<UpdateNoticeDialog>(win);
+}
+
+// the Sort button of a game with a sorting tool, and of one without
+void sortButton()
+{
+  World w("sort");
+  MainWindow& win = w.open();
+  auto* sort      = child<QPushButton>(win, "sortButton");
+  CHECK(!sort->isEnabled());
+  CHECK(sort->toolTip().startsWith("There is no supported sort mechanism"));
+  w.game.m_sort = MOBase::IPluginGame::SortMechanism::LOOT;
+  emit w.core->refreshTriggered();
+  CHECK(sort->isEnabled());
+  CHECK(sort->toolTip() == "Sort the plugins using LOOT.");
+}
+
+// =============================================================================
+// supporting MO2 Revamped: the Endorse button and menu
+
+void endorsing()
+{
+  World w("endorsing");
+  auto& nexus = NexusInterface::instance();
+  forgetListing();
+  nexus.user               = APIUserAccount();
+  nexus.access.isValidated = true;
+  s_endorseRequest         = -1;
+  w.settings->nexus().setEndorsementIntegration(true);
+  w.settings->nexus().setEndorsementState(EndorsementState::NoDecision);
+  MainWindow& win = w.open();
+  win.show();
+  QTest::qWait(60);
+  auto* menuAction = act(win, "actionEndorseMO");
+  auto* bar        = win.*member(m_endorseBarActionMember{});
+  CHECK(bar != nullptr);
+  auto* endorse = child<QAction>(win, "revampedEndorseAction");
+  auto* second  = child<QAction>(win, "revampedWontEndorseAction");
+  auto* menu    = menuAction->menu();
+  const auto state = [&] { return w.settings->nexus().endorsementState(); };
+  CHECK(menuAction->isVisible() && bar->isVisible());
+  CHECK(second->text() == "Won't Endorse");
+  // each press on its own, past the double click's moment
+  const auto trigger = [&](QAction* a) {
+    s_lastEndorsePress.invalidate();
+    mw::calls.clear();
+    MessageDialog::shown.clear();
+    a->trigger();
+  };
+  const QString asked =
+      QString("nexus endorse site %1 1.1.0-test ").arg(MO2R_NEXUS_MOD_ID);
+  const auto answer = [&](const QVariantMap& result, int modID = MO2R_NEXUS_MOD_ID,
+                          const char* domain = "site") {
+    emit nexus.nxmEndorsementToggled(domain, modID, QVariant(), result, s_endorseRequest);
+  };
+
+  // cancelled: nothing sent
+  {
+    Dialogs d({press("Cancel")});
+    trigger(endorse);
+    CHECK(d.done() && d.saw("Support MO2 Revamped"));
+    CHECK(mw::count("nexus endorse") == 0);
+  }
+  // a double click asks once
+  {
+    Dialogs d;
+    mw::calls.clear();
+    endorse->trigger();
+    second->trigger();
+    QTest::qWait(60);
+    CHECK(d.extra == 0);
+    CHECK(mw::count("nexus endorse") == 0);
+  }
+  // endorsed: the buttons wait for the answer
+  {
+    Dialogs d({press("Endorse")});
+    trigger(endorse);
+    CHECK(d.done());
+  }
+  CHECK(mw::called(asked + "1"));
+  CHECK(!menu->isEnabled() && !bar->isEnabled());
+  {
+    Dialogs d;
+    trigger(endorse);
+    trigger(second);
+    QTest::qWait(60);
+    CHECK(d.extra == 0 && mw::count("nexus endorse") == 0);
+  }
+  // another mod's endorsement, on any page, isn't MO2 Revamped's
+  const int waiting = s_endorseRequest;
+  answer({{"status", "Endorsed"}}, MO2R_NEXUS_MOD_ID + 1);
+  answer({{"status", "Endorsed"}}, MO2R_NEXUS_MOD_ID, "fallout4");
+  CHECK(s_endorseRequest == waiting);
+  CHECK(state() == EndorsementState::NoDecision);
+  {
+    Dialogs d({press("OK")});
+    kit::logLines().clear();
+    answer({{"status", "Endorsed"}}, MO2R_NEXUS_MOD_ID, "SITE");
+    CHECK(d.done() && d.saw("Thank you for your endorsement!"));
+    CHECK(!kit::logHas("failed to disconnect"));
+  }
+  CHECK(state() == EndorsementState::Accepted);
+  CHECK(menu->isEnabled() && !bar->isVisible());
+  CHECK(second->text() == "Withdraw endorsement");
+  CHECK(menuAction->toolTip() == "Thank you for endorsing MO2 Revamped! :)");
+  // the answer's slot is gone until the next press
+  MessageDialog::shown.clear();
+  emit nexus.nxmEndorsementToggled("site", MO2R_NEXUS_MOD_ID, QVariant(),
+                                   QVariantMap{{"status", "Abstained"}}, 0);
+  CHECK(state() == EndorsementState::Accepted);
+
+  // endorsing again: only said
+  trigger(endorse);
+  CHECK(MessageDialog::shown ==
+        QStringList({"You've already endorsed MO2 Revamped. Thank you!"}));
+  CHECK(mw::count("nexus endorse") == 0);
+
+  // taken back
+  {
+    Dialogs d({press("Cancel")});
+    trigger(second);
+    CHECK(d.done() && d.saw("Withdraw your endorsement"));
+    CHECK(mw::count("nexus endorse") == 0);
+  }
+  {
+    Dialogs d({press("Withdraw")});
+    trigger(second);
+    CHECK(d.done());
+  }
+  CHECK(mw::called(asked + "0"));
+  MessageDialog::shown.clear();
+  answer({{"status", "Abstained"}});
+  CHECK(MessageDialog::shown ==
+        QStringList({"Your endorsement of MO2 Revamped was withdrawn."}));
+  CHECK(state() == EndorsementState::Refused);
+  CHECK(second->text() == "Won't Endorse");
+  CHECK(menuAction->statusTip() ==
+        "You chose not to endorse MO2 Revamped on Nexus Mods.");
+  trigger(second);
+  CHECK(MessageDialog::shown.value(0).startsWith(
+      "You already chose not to endorse MO2 Revamped."));
+  CHECK(mw::count("nexus endorse") == 0);
+
+  // not decided: "won't endorse" is recorded, with no further notice
+  w.settings->nexus().setEndorsementState(EndorsementState::NoDecision);
+  {
+    Dialogs d({press("Won't Endorse")});
+    trigger(second);
+    CHECK(d.done() && d.saw("Don't endorse MO2 Revamped"));
+  }
+  CHECK(mw::called(asked + "0"));
+  MessageDialog::shown.clear();
+  kit::logLines().clear();
+  answer({{"status", "Abstained"}});
+  CHECK(MessageDialog::shown.isEmpty());
+  CHECK(kit::logHas("will not be endorsed"));
+  CHECK(state() == EndorsementState::Refused);
+
+  // endorsed after all; Nexus says it already was
+  {
+    Dialogs d({press("Endorse")});
+    trigger(endorse);
+    CHECK(d.done());
+  }
+  {
+    Dialogs d;
+    MessageDialog::shown.clear();
+    answer({{"status", "Endorsed"}, {"message", "ALREADY_ENDORSED"}});
+    QTest::qWait(40);
+    CHECK(d.extra == 0);
+    CHECK(MessageDialog::shown ==
+          QStringList({"You've already endorsed MO2 Revamped. Thank you!"}));
+  }
+  CHECK(state() == EndorsementState::Accepted);
+
+  // answers that say nothing usable leave the decision alone
+  w.settings->nexus().setEndorsementState(EndorsementState::NoDecision);
+  for (const QVariantMap& bad : {QVariantMap{}, QVariantMap{{"status", "Perhaps"}}}) {
+    {
+      Dialogs d({press("Endorse")});
+      trigger(endorse);
+      CHECK(d.done());
+    }
+    kit::logLines().clear();
+    answer(bad);
+    CHECK(kit::logHas(bad.isEmpty() ? "endorsement response has no status"
+                                    : "bad status 'Perhaps'"));
+    CHECK(s_endorseRequest == -1);
+    CHECK(menu->isEnabled());
+    CHECK(state() == EndorsementState::NoDecision);
+  }
+  // an answer that came without its sender: there is nothing to disconnect
+  kit::logLines().clear();
+  CHECK(QMetaObject::invokeMethod(
+      &win, "nxmEndorsementToggled", Qt::DirectConnection, Q_ARG(QString, "site"),
+      Q_ARG(int, MO2R_NEXUS_MOD_ID), Q_ARG(QVariant, QVariant()),
+      Q_ARG(QVariant, QVariant(QVariantMap{{"status", "Abstained"}})), Q_ARG(int, 0)));
+  CHECK(kit::logHas("failed to disconnect endorsement slot"));
+
+  // not signed in
+  nexus.access.isValidated = false;
+  trigger(endorse);
+  CHECK(MessageDialog::shown == QStringList({"known problem UNAUTHORIZED"}));
+  CHECK(mw::count("nexus endorse") == 0);
+  nexus.access.isValidated = true;
+  // the account that uploaded the page: no button, and the menu entry goes
+  nexus.user = account("5", "Author");
+  rememberListingOwner("5", true);
+  trigger(endorse);
+  CHECK(MessageDialog::shown == QStringList({"known problem IS_OWN_MOD"}));
+  CHECK(mw::count("nexus endorse") == 0);
+  emit nexus.access.credentialsReceived(nexus.user);
+  CHECK(!menuAction->isVisible() && !bar->isVisible());
+  forgetListing();
+  nexus.user = APIUserAccount();
+  // the endorsement integration off: nothing to see
+  w.settings->nexus().setEndorsementState(EndorsementState::NoDecision);
+  emit nexus.access.credentialsReceived(APIUserAccount());
+  CHECK(menuAction->isVisible() && bar->isVisible());
+  w.settings->nexus().setEndorsementIntegration(false);
+  emit nexus.access.credentialsReceived(APIUserAccount());
+  CHECK(!menuAction->isVisible() && !bar->isVisible());
+  w.settings->nexus().setEndorsementIntegration(true);
+  nexus.access.isValidated = false;
+  s_endorseRequest         = -1;
+}
+
+// =============================================================================
+// the account's endorsements
+
+void nexusEndorsements()
+{
+  World w("nexusendorsements");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  // one of the games it takes mods from has no plugin
+  w.game.m_valid = {"NotLoaded"};
+  nexusMod(w, "Liked", "Fallout4", 10);
+  nexusMod(w, "Never", "Fallout4", 11);
+  nexusMod(w, "Undecided", "Fallout4", 12, "endorsed=1\n");
+  nexusMod(w, "Unlisted", "Fallout4", 13);
+  readMods(w);
+  w.settings->nexus().setEndorsementIntegration(true);
+  w.settings->nexus().setEndorsementState(EndorsementState::Accepted);
+  MainWindow& win  = w.open();
+  const auto state = [&] { return w.settings->nexus().endorsementState(); };
+  const auto before = mod("Unlisted")->endorsedState();
+
+  // no word about MO2 Revamped: not decided
+  endorsementsAnswer(win, {endorsement("fallout4", 10, "Endorsed"),
+                           endorsement("fallout4", 11, "Abstained"),
+                           endorsement("fallout4", 12, "Undecided"),
+                           endorsement("skyrim", 13, "Endorsed")});
+  CHECK(state() == EndorsementState::NoDecision);
+  CHECK(mod("Liked")->endorsedState() == MOBase::EndorsedState::ENDORSED_TRUE);
+  CHECK(mod("Never")->endorsedState() == MOBase::EndorsedState::ENDORSED_NEVER);
+  CHECK(mod("Undecided")->endorsedState() == MOBase::EndorsedState::ENDORSED_FALSE);
+  CHECK(mod("Unlisted")->endorsedState() == before);
+  // the old page's decision counts; the Modding Tools page's decides over it
+  const QVariantMap old =
+      endorsement(MO2R_NEXUS_OLD_DOMAIN, MO2R_NEXUS_OLD_MOD_ID, "Abstained");
+  endorsementsAnswer(win, {old});
+  CHECK(state() == EndorsementState::Refused);
+  endorsementsAnswer(
+      win, {old, endorsement(MO2R_NEXUS_DOMAIN, MO2R_NEXUS_MOD_ID, "Endorsed")});
+  CHECK(state() == EndorsementState::Accepted);
+  // with the integration off the setting stays
+  w.settings->nexus().setEndorsementIntegration(false);
+  endorsementsAnswer(win, {old});
+  CHECK(state() == EndorsementState::Accepted);
+  w.settings->nexus().setEndorsementIntegration(true);
+}
+
+// =============================================================================
+// the check for mod updates
+
+void nexusUpdateInfo()
+{
+  World w("nexusupdateinfo");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  const auto other   = otherGame(w, "Oblivion", "oblivion");
+  const QString recent =
+      QDateTime::currentDateTimeUtc().addSecs(-60).toString(Qt::ISODate);
+  nexusMod(w, "Stale", "Fallout4", 20, "lastNexusUpdate=" + daysAgo(10) + "\n");
+  nexusMod(w, "Fresh", "Fallout4", 21, "lastNexusUpdate=" + recent + "\n");
+  readMods(w);
+  MainWindow& win = w.open();
+  const qint64 now = QDateTime::currentSecsSinceEpoch();
+  const auto listed = [&](int modID) {
+    return QVariantMap{{"mod_id", modID}, {"latest_file_update", now}};
+  };
+  const auto waitLog = [](const char* text) {
+    waitFor([&] { return kit::logHas(text, false); }, 3000);
+    return kit::logHas(text, false);
+  };
+
+  // a mod with a newer file is asked about
+  mw::calls.clear();
+  updateInfoAnswer(win, "fallout4", {listed(20)});
+  CHECK(mw::called("modlist invalidate"));
+  waitFor([] { return mw::count("nexus updates") > 0; }, 3000);
+  CHECK(mw::count("nexus updates") == 1);
+  CHECK(mw::called("nexus updates fallout4 20"));
+  // only mods looked at a moment ago
+  kit::logLines().clear();
+  mw::calls.clear();
+  updateInfoAnswer(win, "fallout4", {listed(21)});
+  CHECK(waitLog("All of your mods have been checked recently."));
+  CHECK(mw::count("nexus updates") == 0);
+  // nothing listed
+  kit::logLines().clear();
+  updateInfoAnswer(win, "fallout4", {});
+  CHECK(waitLog("None of your Fallout4 mods appear to have had recent file updates."));
+  CHECK(mw::count("nexus updates") == 0);
+  // a domain no plugin has: no mod of anyone's
+  kit::logLines().clear();
+  mw::calls.clear();
+  updateInfoAnswer(win, "unknown", {listed(20)});
+  CHECK(waitLog("mods appear to have had recent file updates."));
+  CHECK(mw::count("nexus updates") == 0);
+}
+
+// a mod's files, as Nexus lists them
+void nexusUpdatedFiles()
+{
+  World w("nexusfiles");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  const auto other   = otherGame(w, "Oblivion", "oblivion");
+  const auto installed = [&](const QString& name, int modID, const QString& archive) {
+    nexusMod(w, name, "Fallout4", modID,
+             archive.isEmpty()
+                 ? QString("version=1.0\n")
+                 : QString("version=1.0\ninstallationFile=%1\n").arg(archive));
+  };
+  installed("No file", 30, {});
+  installed("Main", 31, "C:/downloads/Main-1.7z");
+  installed("Optional", 32, "opt.7z");
+  installed("Misc", 33, "misc.7z");
+  installed("Gone", 34, "gone.7z");
+  installed("Chain", 35, "chain1.7z");
+  installed("Dead end", 36, "dead1.7z");
+  installed("Archived", 37, "arch.7z");
+  readMods(w);
+  MainWindow& win = w.open();
+  const auto info = [](int id) { return QString("nexus mod info Fallout4 %1").arg(id); };
+  const auto version = [](const char* name) {
+    return mod(name)->newestVersion().canonicalString();
+  };
+  const auto status = [](const char* name) { return mod(name)->getNexusFileStatus(); };
+  using Nexus       = NexusInterface;
+
+  // installed from no file: only the mod's own version tells
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 30, {file("a.7z", 1, Nexus::MAIN, "2.0")});
+  CHECK(mw::called(info(30)));
+  CHECK(mw::called("modlist invalidate"));
+  // the main file, still current: its version, and the mod's page is asked
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 31, {file("main-1.7z", 2, Nexus::MAIN, "1.5")});
+  CHECK(version("Main") == VersionInfo("1.5").canonicalString());
+  CHECK(status("Main") == Nexus::MAIN);
+  CHECK(mod("Main")->getLastNexusUpdate().secsTo(QDateTime::currentDateTimeUtc()) < 30);
+  CHECK(mw::called(info(31)));
+  // optional and miscellaneous files keep to themselves
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 32, {file("opt.7z", 3, Nexus::OPTIONAL_FILE, "1.1")});
+  updatesAnswer(win, "fallout4", 33, {file("misc.7z", 4, Nexus::MISCELLANEOUS, "1.2")});
+  CHECK(status("Optional") == Nexus::OPTIONAL_FILE);
+  CHECK(status("Misc") == Nexus::MISCELLANEOUS);
+  CHECK(version("Optional") == VersionInfo("1.1").canonicalString());
+  CHECK(mw::count("nexus mod info") == 0);
+  // not listed at all: hidden as archived
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 34, {file("other.7z", 5, Nexus::MAIN, "9.0")});
+  CHECK(status("Gone") == Nexus::ARCHIVED_HIDDEN);
+  CHECK(version("Gone") != VersionInfo("9.0").canonicalString());
+  CHECK(mw::called(info(34)));
+  // replaced twice: the newest file that is still there
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 35,
+                {file("chain1.7z", 10, Nexus::OLD_VERSION, "1.0"),
+                 file("chain2.7z", 11, Nexus::REMOVED, "2.0"),
+                 file("chain3.7z", 12, Nexus::MAIN, "3.0")},
+                {replaced("other.7z", 90, 91), replaced("Chain1.7z", 10, 11),
+                 replaced("chain2.7z", 11, 12)});
+  CHECK(status("Chain") == Nexus::OLD_VERSION);
+  CHECK(version("Chain") == VersionInfo("3.0").canonicalString());
+  CHECK(mw::count("nexus mod info") == 0);
+  // replaced by files that are gone too: the mod's page is asked
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 36,
+                {file("dead1.7z", 20, Nexus::OLD_VERSION, "1.0"),
+                 file("dead2.7z", 21, Nexus::ARCHIVED, "2.0"),
+                 file("dead3.7z", 22, Nexus::OLD_VERSION, "3.0")},
+                {replaced("dead1.7z", 20, 21), replaced("dead2.7z", 21, 22),
+                 replaced("dead3.7z", 22, 23)});
+  CHECK(version("Dead end") != VersionInfo("3.0").canonicalString());
+  CHECK(version("Dead end") != VersionInfo("2.0").canonicalString());
+  CHECK(mw::called(info(36)));
+  // archived, with nothing in its place
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 37, {file("arch.7z", 30, Nexus::ARCHIVED, "4.0")});
+  CHECK(status("Archived") == Nexus::ARCHIVED);
+  CHECK(version("Archived") != VersionInfo("4.0").canonicalString());
+  CHECK(mw::called(info(37)));
+}
+
+void nexusModInfo()
+{
+  World w("nexusmodinfo");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  const auto other   = otherGame(w, "Oblivion", "oblivion");
+  nexusMod(w, "Main", "Fallout4", 40, "version=1.0\n");
+  nexusMod(w, "Optional", "Fallout4", 40, "version=1.0\nnexusFileStatus=3\n");
+  nexusMod(w, "Misc", "Fallout4", 40, "version=1.0\nnexusFileStatus=5\n");
+  nexusMod(w, "Never", "Fallout4", 40, "version=1.0\n");
+  readMods(w);
+  mod("Never")->setNeverEndorse();
+  MainWindow& win = w.open();
+  const auto answer = [&](const QString& version, const char* endorsed) {
+    QVariantMap result{{"version", version},
+                       {"description", "About it"},
+                       {"category_id", 7},
+                       {"updated_timestamp", 1700000000}};
+    if (endorsed != nullptr) {
+      result["endorsement"] = QVariantMap{{"endorse_status", endorsed}};
+    }
+    mw::calls.clear();
+    modInfoAnswer(win, "fallout4", 40, result);
+  };
+  using MOBase::EndorsedState;
+  answer("2.0", "Endorsed");
+  CHECK(mod("Main")->newestVersion().canonicalString() ==
+        VersionInfo("2.0").canonicalString());
+  CHECK(mod("Optional")->newestVersion().canonicalString() !=
+        VersionInfo("2.0").canonicalString());
+  CHECK(mod("Misc")->newestVersion().canonicalString() !=
+        VersionInfo("2.0").canonicalString());
+  for (const char* name : {"Main", "Optional", "Misc", "Never"}) {
+    CHECK(mod(name)->getNexusDescription() == "About it");
+    CHECK(mod(name)->getNexusCategory() == 7);
+    CHECK(mod(name)->getNexusLastModified().toSecsSinceEpoch() == 1700000000);
+    CHECK(mod(name)->getLastNexusQuery().secsTo(QDateTime::currentDateTimeUtc()) < 30);
+    CHECK(mod(name)->getLastNexusUpdate().secsTo(QDateTime::currentDateTimeUtc()) < 30);
+  }
+  CHECK(mod("Main")->endorsedState() == EndorsedState::ENDORSED_TRUE);
+  CHECK(mod("Never")->endorsedState() == EndorsedState::ENDORSED_NEVER);
+  CHECK(mw::count("modlist change") == 4);
+  CHECK(mw::called("modlist invalidate"));
+  answer("", "Undecided");
+  CHECK(mod("Main")->endorsedState() == EndorsedState::ENDORSED_FALSE);
+  CHECK(!mw::called("modlist invalidate"));
+  answer("", nullptr);
+  CHECK(mod("Main")->endorsedState() == EndorsedState::ENDORSED_FALSE);
+  answer("", "Abstained");
+  CHECK(mod("Main")->endorsedState() == EndorsedState::ENDORSED_NEVER);
+  // a domain no plugin has
+  mw::calls.clear();
+  modInfoAnswer(win, "unknown", 40, {{"version", "9.0"}});
+  CHECK(mw::count("modlist change") == 0);
+}
+
+void nexusTracked()
+{
+  World w("nexustracked");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  nexusMod(w, "Tracked", "Fallout4", 50);
+  nexusMod(w, "Dropped", "Fallout4", 51, "tracked=true\n");
+  nexusMod(w, "Own", "Fallout4", 0, "tracked=true\n");
+  readMods(w);
+  MainWindow& win = w.open();
+  trackedAnswer(win, {trackedMod("fallout4", 50), trackedMod("skyrim", 51)});
+  CHECK(mod("Tracked")->trackedState() == MOBase::TrackedState::TRACKED_TRUE);
+  CHECK(mod("Dropped")->trackedState() == MOBase::TrackedState::TRACKED_FALSE);
+  // without a Nexus page: left as it is
+  CHECK(mod("Own")->trackedState() == MOBase::TrackedState::TRACKED_TRUE);
+  const auto saved = [&](const char* name) {
+    return QSettings(w.instance + "/mods/" + name + "/meta.ini", QSettings::IniFormat)
+        .value("tracked")
+        .toBool();
+  };
+  CHECK(saved("Tracked") && !saved("Dropped"));
+}
+
+// the download servers Nexus offers
+void nexusServers()
+{
+  World w("nexusservers");
+  MainWindow& win   = w.open();
+  const auto answer = [&](const QVariantList& list) {
+    CHECK(QMetaObject::invokeMethod(&win, "nxmDownloadURLs", Qt::DirectConnection,
+                                    Q_ARG(QString, "skyrimspecialedition"), Q_ARG(int, 1),
+                                    Q_ARG(int, 2), Q_ARG(QVariant, QVariant()),
+                                    Q_ARG(QVariant, QVariant(list)), Q_ARG(int, 3)));
+  };
+  const auto server = [](const char* shortName, const char* name) {
+    return QVariantMap{{"short_name", shortName}, {"name", name}};
+  };
+  answer({server("Nexus CDN", "Nexus Global Content Delivery Network"),
+          server("Paris", "Paris (Premium)")});
+  const auto find = [&](const char* name) -> std::optional<ServerInfo> {
+    for (const auto& s : w.settings->network().servers()) {
+      if (s.name() == name) {
+        return s;
+      }
+    }
+    return std::nullopt;
+  };
+  CHECK(w.settings->network().servers().size() == 2);
+  CHECK(find("Nexus CDN") && find("Nexus CDN")->preferred() == 1 &&
+        !find("Nexus CDN")->isPremium());
+  CHECK(find("Paris") && find("Paris")->preferred() == 0 && find("Paris")->isPremium());
+  CHECK(find("Paris") && find("Paris")->lastSeen() == QDate::currentDate());
+  // known ones are brought up to date, not added again
+  answer({server("Paris", "Paris"), server("London", "London")});
+  CHECK(w.settings->network().servers().size() == 3);
+  CHECK(find("Paris") && !find("Paris")->isPremium());
+  CHECK(find("Nexus CDN") && find("Nexus CDN")->preferred() == 1);
+}
+
+// the first start's import of Nexus' categories
+void nexusCategoryImport()
+{
+  World w("nexusimport");
+  auto& nexus        = NexusInterface::instance();
+  auto& factory      = CategoryFactory::instance();
+  const QString data = qApp->property("dataPath").toString();
+  kit::write(data + "/categories.dat", "5|Mine||0\n");
+  factory.loadCategories();
+  MainWindow& win = w.open();
+  const QVariantList answer = {category("Skyrim Special Edition", 1),
+                               category("Root", 0), category("Armour", 54),
+                               category("Weapons", 55)};
+  const auto names = [&] {
+    QStringList list;
+    for (unsigned int i = 0; i < factory.numCategories(); ++i) {
+      list << factory.getCategoryName(i);
+    }
+    list.sort();
+    return list;
+  };
+  const QStringList mine = names();
+  // nothing was asked: an answer is someone else's
+  gameInfoAnswer(win, "skyrimspecialedition", answer, -1);
+  CHECK(names() == mine);
+  importFromNexus(win);
+  const int request = nexus.nextRequest - 1;
+  gameInfoAnswer(win, "skyrimspecialedition", answer, request + 100);
+  CHECK(names() == mine);
+  gameInfoAnswer(win, "skyrimspecialedition", answer, request);
+  CHECK(names() == QStringList({"Armour", "None", "Weapons"}));
+  CHECK(factory.resolveNexusID(54) == factory.getCategoryID("Armour"));
+  // answered once
+  gameInfoAnswer(win, "skyrimspecialedition", {category("Later", 60)}, request);
+  CHECK(names() == QStringList({"Armour", "None", "Weapons"}));
+  QFile::remove(data + "/categories.dat");
+  QFile::remove(data + "/nexuscatmap.dat");
+  factory.loadCategories();
+}
+
+// =============================================================================
+// requests Nexus refused or that failed
+
+void nexusFailures()
+{
+  World w("nexusfailures");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  forgetListing();
+  auto& nexus = NexusInterface::instance();
+  nexus.user  = account("9", "Nine");
+  w.settings->nexus().setEndorsementIntegration(true);
+  MainWindow& win  = w.open();
+  const auto state = [&] { return w.settings->nexus().endorsementState(); };
+  const auto quiet = [&](int request, int code, const QString& text) {
+    MessageDialog::shown.clear();
+    kit::logLines().clear();
+    failure(win, request, code, text);
+    return MessageDialog::shown.isEmpty();
+  };
+
+  // who uploaded the page: said in the log only
+  s_ownerCheckRequest = 501;
+  CHECK(quiet(501, 500, "server error"));
+  CHECK(kit::logHas("couldn't ask Nexus who uploaded"));
+  CHECK(s_ownerCheckRequest == -1);
+
+  // MO2 Revamped's own endorsement
+  const auto refused = [&](int code, const QString& text) {
+    w.settings->nexus().setEndorsementState(EndorsementState::NoDecision);
+    s_endorseRequest = 502;
+    MessageDialog::shown.clear();
+    kit::logLines().clear();
+    failure(win, 502, code, text, "site", MO2R_NEXUS_MOD_ID);
+    CHECK(s_endorseRequest == -1);
+    CHECK(kit::logHas("MO2 Revamped endorsement:"));
+    return MessageDialog::shown;
+  };
+  CHECK(refused(401, "Error transferring x - server replied: Unauthorized") ==
+        QStringList({"known problem UNAUTHORIZED"}));
+  CHECK(refused(403, "known problem NOT_DOWNLOADED_MOD") ==
+        QStringList({"known problem NOT_DOWNLOADED_MOD"}));
+  CHECK(refused(403, "known problem ALREADY_ENDORSED") ==
+        QStringList({"You've already endorsed MO2 Revamped. Thank you!"}));
+  CHECK(state() == EndorsementState::Accepted);
+  CHECK(refused(403, "known problem ALREADY_ABSTAINED")
+            .value(0)
+            .startsWith("You already chose not to endorse MO2 Revamped."));
+  CHECK(state() == EndorsementState::Refused);
+  CHECK(refused(500, "Error transferring https://x - server replied: Try later ") ==
+        QStringList({"Nexus didn't accept the endorsement: Try later"}));
+  CHECK(refused(0, "empty response") ==
+        QStringList({"Nexus didn't accept the endorsement: empty response"}));
+  CHECK(!ownsRevampedListing());
+  CHECK(refused(403, "known problem IS_OWN_MOD") ==
+        QStringList({"known problem IS_OWN_MOD"}));
+  CHECK(ownsRevampedListing());
+  forgetListing();
+  nexus.user = APIUserAccount();
+
+  // another mod's refusal that Nexus explains: its sentence alone
+  MessageDialog::shown.clear();
+  failure(win, 600, 403, "known problem TOO_SOON_AFTER_DOWNLOAD", "fallout4", 12);
+  CHECK(MessageDialog::shown ==
+        QStringList({"known problem TOO_SOON_AFTER_DOWNLOAD"}));
+  // the request limit had its notice already
+  CHECK(quiet(601, 429, "too many"));
+  CHECK(kit::logHas("Error 429: Request to Nexus failed: too many"));
+  // anything else is shown
+  MessageDialog::shown.clear();
+  failure(win, 602, 500, "broken");
+  CHECK(MessageDialog::shown ==
+        QStringList({"Error 500: Request to Nexus failed: broken"}));
+}
+
+// =============================================================================
+// what the log says about dragging files into the window
+
+void dragDropState()
+{
+  World w("dragstate");
+  MainWindow& win  = w.open();
+  const auto state = [&] { (win.*member(logDragDropStateMember{}))(); };
+  const auto said  = [](const char* text) { return kit::logHas(text, false); };
+  // run as administrator
+  mw::elevation = 1;
+  kit::logLines().clear();
+  state();
+  CHECK(said("as administrator") && !said("may not work"));
+  CHECK(said("elevated true"));
+  // not elevated, in a thread like MO2's (single-threaded apartment, which the
+  // offscreen platform of the test doesn't set up): nothing to say. In one that can't
+  // take OLE's drops: said
+  mw::elevation = 0;
+  for (const DWORD model : {COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED}) {
+    kit::logLines().clear();
+    std::thread([&] {
+      CHECK(SUCCEEDED(::CoInitializeEx(nullptr, model)));
+      state();
+      ::CoUninitialize();
+    }).join();
+    CHECK(!said("as administrator"));
+    CHECK(said("may not work") == (model == COINIT_MULTITHREADED));
+    CHECK(said("elevated false"));
+  }
+  mw::elevation = -1;
+}
