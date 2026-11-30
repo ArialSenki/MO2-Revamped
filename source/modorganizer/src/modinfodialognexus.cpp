@@ -338,6 +338,12 @@ void NexusTab::refreshData(int modID)
 {
   if (tryRefreshData(modID)) {
     m_requestStarted = true;
+
+    // MO2 Revamped: the answer may take a while, or never come: nothing of the
+    // mod or page shown before stays meanwhile
+    updateVersionColor();
+    updateTracking();
+    updateActions();
   } else {
     onModChanged();
   }

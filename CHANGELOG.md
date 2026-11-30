@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Mod information, Nexus tab:** while Nexus was being asked about a mod (after
+  moving to another mod or changing the Mod ID), the version kept the color and
+  tooltip of the one shown before, and the Track button and the browser button's
+  tooltip could still show the previous page's.
 - **About, Licenses:** clicking a link in the third-party notices blanked them.
   Web links now open in the browser, and the links to the license files open
   them.

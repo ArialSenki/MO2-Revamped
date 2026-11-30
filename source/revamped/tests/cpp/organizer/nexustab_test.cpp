@@ -235,6 +235,7 @@ void testFields()
   CHECK(r.tab->hasData());
   CHECK(r.ui.showDescription->isEnabled() && r.ui.visitNexus->isEnabled());
   CHECK(r.ui.refresh->isEnabled() && r.ui.track->isEnabled() && r.ui.endorse->isEnabled());
+  CHECK(r.ui.visitNexus->toolTip() == "https://nexus.invalid/skyrim/mods/100");
   CHECK(r.ui.showDescription->toolTip().contains("in its own window"));
   // filled when the page is first shown
   CHECK(r.ui.version->text().isEmpty());
@@ -375,6 +376,35 @@ void testVersion()
   CHECK(fake::calls == QStringList{"A: category 12"});
 }
 
+// nothing of the mod shown before stays while Nexus is asked about the next
+void testNoLeftovers()
+{
+  Rig r;
+  auto a       = mod("A");
+  a->m_newest  = "2.0";
+  a->m_tracked = TrackedState::TRACKED_TRUE;
+  r.show(a);
+  CHECK(state(r) == "update" && r.ui.track->isChecked());
+
+  auto b         = mod("B", 200);
+  b->m_lastQuery = {};
+  r.show(b);
+  CHECK(state(r).isEmpty());
+  CHECK(r.ui.version->toolTip().isEmpty());
+  CHECK(!r.ui.track->isChecked());
+
+  // nor of the old page when the ID changes
+  auto c        = mod("C", 300);
+  c->m_newest   = "2.0";
+  c->m_tracked  = TrackedState::TRACKED_TRUE;
+  c->m_endorsed = EndorsedState::ENDORSED_TRUE;
+  r.show(c);
+  CHECK(state(r) == "update" && r.ui.track->isChecked() && !r.ui.endorse->isEnabled());
+  edit(r.ui.modID, "301");
+  CHECK(state(r).isEmpty() && r.ui.version->toolTip().isEmpty());
+  CHECK(!r.ui.track->isChecked() && r.ui.track->text() == "Untracked");
+}
+
 void testModID()
 {
   Rig r;
@@ -420,6 +450,7 @@ void testSourceGame()
   r.ui.sourceGame->setCurrentIndex(1);
   CHECK(fake::calls ==
         QStringList({"A: game Skyrim", "A: query time", "A: request Skyrim 100"}));
+  CHECK(r.ui.visitNexus->toolTip() == "https://nexus.invalid/skyrim/mods/100");
 
   // a name no game has is nobody's
   fake::calls.clear();
@@ -666,6 +697,7 @@ int main(int argc, char** argv)
   testFields();
   testActivation();
   testVersion();
+  testNoLeftovers();
   testModID();
   testSourceGame();
   testCustomPage();
