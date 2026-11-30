@@ -235,7 +235,8 @@
 - **Wabbajack lists, the question before a start:** a program or DLL of the game's
   folder that isn't the list's (a script extender you updated, also in instances
   installed with beta 18) no longer asks before every start once you keep it:
-  tick "Keep these versions of the programs and DLLs" and press Start anyway.
+  tick "Keep these versions of the programs and DLLs", then press Start anyway,
+  or Copy now, which leaves those files as they are and copies only the others.
   MO2 remembers that exact content, so a different version asks again; a file
   of the manual steps that is missing still asks. The instance's own "Don't ask
   again" box still turns the question off for every file.

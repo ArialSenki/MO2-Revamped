@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QProcess>
 #include <QPushButton>
@@ -1277,6 +1278,35 @@ void testLaunchQuestion()
     write(e.gameDir + "/skse64_1_6_1170.dll", "yet another build of the extender");
     CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
     expect("off", 5);
+  }
+  // the box ticked: no button copies over the files it keeps, Copy now copies only the
+  // others. Also by Enter on the box (the real dialog presses nothing there, see
+  // askFirst; this stand-in keeps Copy now as the default, so here Enter reaches it)
+  for (const bool enter : {false, true}) {
+    Env e(enter ? "wjinst-l7b" : "wjinst-l7");
+    skyrimList(e);
+    Wabbajack::copyGameFilesIfSafe(e.host);
+    write(e.gameDir + "/skse64_1_6_1170.dll", "the user's newer build");
+    QFile::remove(e.gameDir + "/Data/Scripts/a.pex");
+    reset();
+    g_script = {[enter](QDialog* d) {
+      QCheckBox* box = checkBox(d, KeepBox);
+      box->setChecked(true);
+      if (!enter) {
+        click(d, "Copy now");
+        return;
+      }
+      box->setFocus();
+      QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      QApplication::sendEvent(box, &press);
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("kept with Copy now", 1);
+    CHECK(read(e.gameDir + "/skse64_1_6_1170.dll") == "the user's newer build");
+    CHECK(read(e.gameDir + "/Data/Scripts/a.pex") == "list Data/Scripts/a.pex");
+    CHECK(iniValue(e, "Wabbajack/accepted_game_files").toStringList().size() == 1);
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("not asked again", 1);
   }
   // the copy fails (the game is running): said, then Cancel or Start anyway
   {

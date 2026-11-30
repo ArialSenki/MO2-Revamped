@@ -1194,16 +1194,19 @@ bool confirmManualFiles(QWidget* parent, IWabbajackInstanceHost& host, const QFi
     ini.sync();
     log::info("wabbajack: no more questions about the manual steps' files for this instance");
   }
+  // the versions the user keeps, whichever button goes on: Copy now then copies
+  // only the other files
+  GameFilesState toCopy = state;
+  if (keep != nullptr && keep->isChecked() && host.managedGame() != nullptr) {
+    acceptFiles(file, host.managedGame()->gameDirectory(), state.different);
+    toCopy.different.clear();
+  }
   if (answer == StartAnswer) {
-    // Copy now puts the list's in their place: only a start keeps them
-    if (keep != nullptr && keep->isChecked() && host.managedGame() != nullptr) {
-      acceptFiles(file, host.managedGame()->gameDirectory(), state.different);
-    }
     return true;
   }
 
   int copied          = 0;
-  const QString error = copyPending(host, state, &copied);
+  const QString error = copyPending(host, toCopy, &copied);
   if (error.isEmpty()) {
     log::info("wabbajack: {} files of the manual steps copied before the start", copied);
     return true;
