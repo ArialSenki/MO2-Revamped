@@ -484,6 +484,8 @@ void testCustomPage()
   CHECK(fake::calls == QStringList{"A: custom on"});
   CHECK(r.ui.customURL->isEnabled() && r.ui.visitCustomURL->isEnabled());
   CHECK(r.tab->hasData());
+  // the button says where it goes
+  CHECK(r.ui.visitCustomURL->toolTip() == "https://example.invalid/a");
   r.ui.visitCustomURL->click();
   CHECK(g_opened == QStringList{"https://example.invalid/a"});
 

@@ -656,6 +656,7 @@ void NexusTab::onCustomURLToggled()
   mod().setHasCustomURL(ui->hasCustomURL->isChecked());
   ui->customURL->setEnabled(mod().hasCustomURL());
   ui->visitCustomURL->setEnabled(mod().hasCustomURL());
+  ui->visitCustomURL->setToolTip(mod().parseCustomURL().toString());
   setHasData(isValidModID(mod().nexusId()) || mod().hasCustomURL());
 }
 

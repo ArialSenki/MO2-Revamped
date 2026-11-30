@@ -13,6 +13,8 @@
   for a day.
 - **Mod information, Nexus tab:** clicking Track flipped the button before Nexus
   had answered, and it stayed that way without a sign-in.
+- **Mod information, Nexus tab:** after ticking "Use Custom URL", the browser
+  button beside it didn't show the address in its tooltip.
 - **About, Licenses:** clicking a link in the third-party notices blanked them.
   Web links now open in the browser, and the links to the license files open
   them.
