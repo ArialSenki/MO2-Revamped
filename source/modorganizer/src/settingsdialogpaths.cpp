@@ -393,8 +393,10 @@ void PathsSettingsTab::update()
       }
     }
 
-    if (QFileInfo(realPath) !=
-        QFileInfo(basePath + "/" + QString::fromStdWString(defaultName))) {
+    // MO2 Revamped: compared as paths: QFileInfo takes two folders that don't
+    // exist for the same one, so OK dropped a folder on an unplugged drive back
+    // to the default
+    if (!samePath(realPath, basePath + "/" + QString::fromStdWString(defaultName))) {
       (settings().paths().*setter)(path);
     } else {
       (settings().paths().*setter)("");

@@ -262,6 +262,10 @@
 - **Text editor** (the Text Files and INI Files tabs): saving a file wrote its
   no-break spaces back as ordinary spaces, and "Save" stayed on for the next
   file after changes were thrown away.
+- **Settings, Paths:** with a mods, downloads, cache, profiles or overwrite
+  folder on a drive that wasn't connected (or deleted meanwhile), pressing OK
+  could forget it and go back to the default folder in the instance, without
+  a word.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
