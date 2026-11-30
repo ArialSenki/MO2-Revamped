@@ -1082,6 +1082,11 @@ if ($suites -contains 'organizer') {
      Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @('fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'previewdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the delegate of the icons a model gives for a cell: genericicondelegate.cpp is part of the
+  # test's own source; offscreen
+  $org += @{ Name = 'genericicondelegate_test'; Logic = $true; Moc = @('icondelegate.h', 'genericicondelegate.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @('icondelegate.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'genericicondelegate_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
