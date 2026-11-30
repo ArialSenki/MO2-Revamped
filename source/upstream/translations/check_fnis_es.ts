@@ -5,7 +5,7 @@
     <name>CheckFNIS</name>
     <message>
         <source>Run FNIS before %1?</source>
-        <translation>Ejecuta FNIS antes %1?</translation>
+        <translation>¿Ejecutar FNIS antes de %1?</translation>
     </message>
     <message>
         <source>FNIS reported a %1, do you want to run the application anyway?</source>
@@ -21,11 +21,11 @@
     </message>
     <message>
         <source>Start %1?</source>
-        <translation>Iniciar %1?</translation>
+        <translation>¿Iniciar %1?</translation>
     </message>
     <message>
         <source>FNIS source data has been changed. You should run GenerateFNIS.exe now.</source>
-        <translation>Datos de origen de FNIS han cambiado. Debe ejecutar GenerateFNIS.exe ahora.</translation>
+        <translation>Los datos de origen de FNIS han cambiado. Debes ejecutar GenerateFNIS.exe ahora.</translation>
     </message>
     <message>
         <source>Failed to determine FNIS exit code, do you want to run the application anyway?</source>
@@ -41,7 +41,7 @@
     </message>
     <message>
         <source>FNIS reported a %1. Do you want to assume it worked?</source>
-        <translation>FNIS reportó un % 1. Quieres asumir que funcionó?</translation>
+        <translation>FNIS ha informado de un %1. ¿Quieres asumir que funcionó?</translation>
     </message>
     <message>
         <source>Checks if FNIS behaviours need to be updated whenever you start the game. This is only relevant for Skyrim and if FNIS is installed.&lt;br&gt;</source>

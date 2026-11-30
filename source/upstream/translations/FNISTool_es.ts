@@ -9,7 +9,7 @@
     </message>
     <message>
         <source>When output-to-mod is enabled, the path to the mod to use.</source>
-        <translation>Cuando la salida-a-mod está habilitada, la ruta al mod para usar.</translation>
+        <translation>Cuando la salida-a-mod está activada, la ruta al mod para usar.</translation>
     </message>
     <message>
         <source>FNIS/Run FNIS</source>
@@ -21,11 +21,11 @@
     </message>
     <message>
         <source>FNIS Integration Tool</source>
-        <translation>Herramienta de Integración FNIS</translation>
+        <translation>Herramienta de integración de FNIS</translation>
     </message>
     <message>
         <source>Output to a mod?</source>
-        <translation>Salida a un mod?</translation>
+        <translation>¿Salida a un mod?</translation>
     </message>
     <message>
         <source>Mod not empty</source>
@@ -69,7 +69,7 @@
     </message>
     <message>
         <source>The selected mod already contains files. Are you sure want to use it as the output mod?</source>
-        <translation>El mod seleccionado ya contiene archivos. Seguro que quieres usarlo como mod de salida?</translation>
+        <translation>El mod seleccionado ya contiene archivos. ¿Seguro que quieres usarlo como mod de salida?</translation>
     </message>
     <message>
         <source>Output mod not set</source>
@@ -81,11 +81,11 @@
     </message>
     <message>
         <source>Output logs to a mod?</source>
-        <translation>Registros de salida a un mod?</translation>
+        <translation>¿Registros de salida a un mod?</translation>
     </message>
     <message>
         <source>When output-logs-to-mod is enabled, the path to the mod to use.</source>
-        <translation>Cuando se habilita la salida de registros a mod, la ruta al mod para usar.</translation>
+        <translation>Cuando se activa la salida de registros a mod, la ruta al mod para usar.</translation>
     </message>
     <message>
         <source>Incompatible Python version.</source>
@@ -93,7 +93,7 @@
     </message>
     <message>
         <source>Fore&apos;s New Idles in Skyrim can output either to Mod Organizer&apos;s VFS (potentially overwriting files from multiple mods) or to a separate mod. Would you like FNIS to output to a separate mod? This setting can be updated in the Plugins tab of the Mod Organizer Settings menu.</source>
-        <translation>Los nuevos Fore&apos;s Idles en Skyrim pueden enviarse a VFS de Mod Organizer (potencialmente sobrescribiendo archivos de múltiples mods) o a un mod por separado. Le gustaría que FNIS produzca un mod por separado? Esta configuración se puede actualizar en la pestaña Complementos del menú Configuración de Mod Organizer.</translation>
+        <translation>Los nuevos Fore&apos;s Idles en Skyrim pueden enviarse a VFS de Mod Organizer (potencialmente sobrescribiendo archivos de múltiples mods) o a un mod por separado. ¿Quieres que FNIS genere un mod por separado? Esta configuración se puede actualizar en la pestaña Complementos del menú Configuración de Mod Organizer.</translation>
     </message>
     <message>
         <source>FNISTool plugin requires a Python 3 interpreter, but is running on a Python 2 interpreter.</source>
@@ -172,7 +172,7 @@
     </message>
     <message>
         <source>Note: Some patches may be automatically enabled or disabled by Fore&apos;s New Idles in Skyrim, so don&apos;t be surprised if its list differs from this one.</source>
-        <translation>Nota: Algunos de los parches pueden habilitarse o deshabilitarse automáticamente por Fores New Idles en Skyrim, así que no se sorprenda si su lista difiere de esta.</translation>
+        <translation>Nota: Algunos de los parches pueden activarse o desactivarse automáticamente por Fores New Idles en Skyrim, así que no te sorprendas si tu lista difiere de esta.</translation>
     </message>
     <message>
         <source>This version of the FNIS Patches plugin requires a Python 3 interpreter, but Mod Organizer has provided a Python 2 interpreter. You should check for an updated version, including in the Mod Organizer 2 Development Discord Server.</source>
@@ -192,7 +192,7 @@
     </message>
     <message>
         <source>FNIS Patches Tool</source>
-        <translation>Herramienta de Parches FNIS</translation>
+        <translation>Herramienta de parches de FNIS</translation>
     </message>
     <message>
         <source>Select Patches</source>
@@ -207,7 +207,7 @@
     <name>FNISToolReset</name>
     <message>
         <source>Reset settings?</source>
-        <translation>Reiniciar ajustes?</translation>
+        <translation>¿Reiniciar ajustes?</translation>
     </message>
     <message>
         <source>Provides an easier way to reset the FNIS integration tool settings when needed.</source>
@@ -215,7 +215,7 @@
     </message>
     <message>
         <source>Would you like to reset the options that pop up when you first ran &quot;{}&quot;?</source>
-        <translation>Desea restablecer las opciones que aparecen cuando ejecutó por primera vez? &quot;{}&quot;?</translation>
+        <translation>¿Quieres restablecer las opciones que aparecieron cuando ejecutaste por primera vez &quot;{}&quot;?</translation>
     </message>
     <message>
         <source>FNIS/Reset FNIS Settings</source>
@@ -223,7 +223,7 @@
     </message>
     <message>
         <source>FNIS Integration Tool Reset</source>
-        <translation>Restablecimiento de la Herramienta de Integración FNIS</translation>
+        <translation>Restablecimiento de la herramienta de integración de FNIS</translation>
     </message>
 </context>
 </TS>

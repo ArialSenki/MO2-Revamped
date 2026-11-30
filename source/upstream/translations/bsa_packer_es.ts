@@ -5,7 +5,7 @@
     <name>QObject</name>
     <message>
         <source>Specify a semi-colon seperated list of file extensions to ignore when packing.</source>
-        <translation>Especifique una lista separada de punto y coma de las extensiones de archivo que se omitirán al empaquetar.</translation>
+        <translation>Especifica una lista, separada por puntos y comas, de las extensiones de archivo que se omitirán al empaquetar.</translation>
     </message>
     <message>
         <source>Choose a mod to pack:</source>
@@ -13,7 +13,7 @@
     </message>
     <message>
         <source>Create a dummy plugin to load the archive if one does not exist.</source>
-        <translation>Cree un plugin ficticio para cargar el archivo si no existe.</translation>
+        <translation>Crea un plugin ficticio para cargar el archivo si no existe.</translation>
     </message>
     <message>
         <source>Choose a name for the packed archive:</source>
@@ -21,27 +21,27 @@
     </message>
     <message>
         <source>File &quot;</source>
-        <translation>Fichero &quot;</translation>
+        <translation>Archivo &quot;</translation>
     </message>
     <message>
         <source>BSA Packer</source>
-        <translation>BSA Empaquetado</translation>
+        <translation>BSA empaquetado</translation>
     </message>
     <message>
         <source>After creating the archive, set loose assets to hidden.</source>
-        <translation>Después de crear el archivo, configure los activos sueltos como ocultos.</translation>
+        <translation>Después de crear el archivo, configura los activos sueltos como ocultos.</translation>
     </message>
     <message>
         <source>Writing Archive</source>
-        <translation>Archivo de Escritura</translation>
+        <translation>Escribiendo el archivo</translation>
     </message>
     <message>
         <source>Archive name (no file extension):</source>
-        <translation>Nombre de archivo (sin extensión de fichero):</translation>
+        <translation>Nombre de archivo (sin extensión de archivo):</translation>
     </message>
     <message>
         <source>&quot; already exists. Overwrite?</source>
-        <translation>&quot; ya existe. Sobrescribir?</translation>
+        <translation>&quot; ya existe. ¿Sobrescribir?</translation>
     </message>
     <message>
         <source>Compress archives if they do not contain incompressible files.</source>
@@ -60,11 +60,11 @@
     <name>BsaPacker::Bsa_Packer</name>
     <message>
         <source>BSA Packer</source>
-        <translation>BSA Empaquetado</translation>
+        <translation>BSA empaquetado</translation>
     </message>
     <message>
         <source>Transform loose files into a Bethesda Softworks Archive file (.bsa/.ba2).</source>
-        <translation>Transforme archivos sueltos en un archivo Bethesda Softworks Archive (.bsa/.ba2).</translation>
+        <translation>Transforma archivos sueltos en un archivo Bethesda Softworks Archive (.bsa/.ba2).</translation>
     </message>
 </context>
 </TS>

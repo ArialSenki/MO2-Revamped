@@ -5,7 +5,7 @@
     <name>ProxyPython</name>
     <message>
         <source>The Python plugin DLL is invalid, maybe your antivirus is blocking it. Re-installing MO2 and adding exclusions for it to your AV might fix the problem.</source>
-        <translation>La DLL del plugin Python no es válida, tal vez su antivirus la esté bloqueando. Reinstalar MO2 y agregarle exclusiones a su AV podría solucionar el problema.</translation>
+        <translation>La DLL del plugin Python no es válida, tal vez tu antivirus la esté bloqueando. Reinstalar MO2 y agregarle exclusiones a tu antivirus podría solucionar el problema.</translation>
     </message>
     <message>
         <source>The initialization of the Python plugin DLL failed, unfortunately without any details.</source>
@@ -25,7 +25,7 @@
     </message>
     <message>
         <source>The Python plugin DLL was not found, maybe your antivirus deleted it. Re-installing MO2 might fix the problem.</source>
-        <translation>No se encontró la DLL del plugin Python, tal vez su antivirus la eliminó. Reinstalar MO2 podría solucionar el problema.</translation>
+        <translation>No se encontró la DLL del plugin Python, tal vez tu antivirus la eliminó. Reinstalar MO2 podría solucionar el problema.</translation>
     </message>
     <message>
         <source>Python Proxy</source>
@@ -49,7 +49,7 @@ Do you want to try initializing python again (at the risk of another crash)?
  Suggestion: Select &quot;no&quot;, and click the warning sign for further help.Afterwards you have to re-enable the python plugin.</source>
         <translation>En un inicio anterior, el complemento Python no pudo inicializarse.
 ¿Quieres intentar inicializar Python nuevamente (a riesgo de sufrir otro bloqueo)?
-Sugerencia: seleccione &quot;no&quot; y haga clic en la señal de advertencia para obtener más ayuda. Luego debe volver a habilitar el plugin de Python.</translation>
+Sugerencia: selecciona &quot;no&quot; y haz clic en la señal de advertencia para obtener más ayuda. Luego debes volver a activar el plugin de Python.</translation>
     </message>
     <message>
         <source>Proxy Plugin to allow plugins written in python to be loaded</source>

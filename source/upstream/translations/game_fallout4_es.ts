@@ -29,7 +29,7 @@
     </message>
     <message>
         <source>Save #</source>
-        <translation>Salvar #</translation>
+        <translation>Partida #</translation>
     </message>
     <message>
         <source>Character</source>
@@ -52,11 +52,11 @@
     </message>
     <message>
         <source>Sound or Music</source>
-        <translation>Sonido o Música</translation>
+        <translation>Sonido o música</translation>
     </message>
     <message>
         <source>Script Extender Files</source>
-        <translation>Ficheros Extensores de Script</translation>
+        <translation>Archivos del extensor de scripts</translation>
     </message>
     <message>
         <source>Meshes</source>
@@ -72,15 +72,15 @@
     </message>
     <message>
         <source>Optional Plugins</source>
-        <translation>Plugins Opcionales</translation>
+        <translation>Plugins opcionales</translation>
     </message>
     <message>
         <source>ModGroup Files</source>
-        <translation>Agrupar Ficheros Mod</translation>
+        <translation>Archivos ModGroup</translation>
     </message>
     <message>
         <source>SkyProc Patcher</source>
-        <translation>SkyProc Patcher</translation>
+        <translation>Parcheador SkyProc</translation>
     </message>
     <message>
         <source>Interface</source>
@@ -88,7 +88,7 @@
     </message>
     <message>
         <source>INI Files</source>
-        <translation>Ficheros INI</translation>
+        <translation>Archivos INI</translation>
     </message>
     <message>
         <source>Textures</source>
@@ -107,11 +107,11 @@
     <name>GameFallout4</name>
     <message>
         <source>Fallout 4 Support Plugin</source>
-        <translation>Plugin de Soporte de Fallout 4</translation>
+        <translation>Plugin de soporte de Fallout 4</translation>
     </message>
     <message>
         <source>&lt;p&gt;You have sTestFile settings in your Fallout4Custom.ini. These must be removed or the game will not read the plugins.txt file. Management is disabled.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Tienes la configuración de sTestFile en tu Fallout4Custom.ini. Estos deben eliminarse o el juego no leerá el archivo plugins.txt. La gestión está deshabilitada.&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;Tienes la configuración de sTestFile en tu Fallout4Custom.ini. Estos deben eliminarse o el juego no leerá el archivo plugins.txt. La gestión está desactivada.&lt;/p&gt;</translation>
     </message>
     <message>
         <source>sTestFile entries are present</source>
@@ -132,7 +132,7 @@ Splash de %1</translation>
     </message>
     <message>
         <source>Some of your plugins have invalid names! These plugins can not be loaded by the game. Please see mo_interface.log for a list of affected plugins and rename them.</source>
-        <translation>Algunos de los plugins tienen nombres no válidos! Estos plugins no pueden ser cargados por el juego. Por favor, consulte mo_interface.log para ver una lista de plugins afectados y cambiarles el nombre.</translation>
+        <translation>¡Algunos de los plugins tienen nombres no válidos! El juego no puede cargar estos plugins. Consulta mo_interface.log para ver la lista de los plugins afectados y cámbiales el nombre.</translation>
     </message>
     <message>
         <source>%1, #%2, Level %3, %4</source>
@@ -140,7 +140,7 @@ Splash de %1</translation>
     </message>
     <message>
         <source>wrong file format - expected %1 got %2</source>
-        <translation>formato de fichero incorrecto - esperado %1 Tiene %2</translation>
+        <translation>formato de archivo incorrecto - esperado %1 Tiene %2</translation>
     </message>
     <message>
         <source>failed to open %1</source>

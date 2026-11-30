@@ -80,7 +80,7 @@
     </message>
     <message>
         <source>If enabled, log OpenGL errors and debug messages. May decrease performance.</source>
-        <translation>Si está habilitado, registra los errores de OpenGL y los mensajes de depuración. Puede disminuir el rendimiento.</translation>
+        <translation>Si está activado, registra los errores de OpenGL y los mensajes de depuración. Puede disminuir el rendimiento.</translation>
     </message>
     <message>
         <source>Green channel of background colour</source>

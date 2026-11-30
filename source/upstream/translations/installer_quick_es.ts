@@ -21,7 +21,7 @@
     </message>
     <message>
         <source>Quick Install</source>
-        <translation>Instalación Rápida</translation>
+        <translation>Instalación rápida</translation>
     </message>
     <message>
         <source>Opens a Dialog that allows custom modifications.</source>
@@ -36,7 +36,7 @@
     </message>
     <message>
         <source>Simple Installer</source>
-        <translation>Instalador Simple</translation>
+        <translation>Instalador simple</translation>
     </message>
 </context>
 </TS>

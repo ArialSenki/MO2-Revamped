@@ -22,12 +22,12 @@
 To refresh the script extender logs, you will need to run the game and/or editor again!
 
 The failed plugins are:{0}</source>
-        <translation>Tiene uno o más complementos de extensión de secuencias de comandos que no se pudieron cargar!
+        <translation>¡Tienes uno o más complementos de extensión de secuencias de comandos que no se pudieron cargar!
 
-Si desea que esta notificación desaparezca, aquí hay algunos pasos que puede seguir:
-• Busque actualizaciones del mod o del complemento específico incluido en el mod.
-• Deshabilite el mod que contiene el complemento.
-• Ocultar o eliminar el complemento del mod.
+Si quieres que esta notificación desaparezca, aquí tienes algunos pasos que puedes seguir:
+• Busca actualizaciones del mod o del complemento específico incluido en el mod.
+• Desactiva el mod que contiene el complemento.
+• Oculta o elimina el complemento del mod.
 
 Para actualizar los registros del extensor de secuencias de comandos, deberás ejecutar el juego y/o el editor nuevamente.
 
@@ -42,7 +42,7 @@ Los complementos fallidos son:{0}</translation>
     <name>NormalPluginMessage</name>
     <message>
         <source>disabled, requires newer script extender</source>
-        <translation>deshabilitado, requiere un extensor de secuencia de comandos más nuevo</translation>
+        <translation>desactivado, requiere un extensor de scripts más nuevo</translation>
     </message>
     <message>
         <source>disabled, address library needs to be updated</source>
@@ -54,23 +54,23 @@ Los complementos fallidos son:{0}</translation>
     </message>
     <message>
         <source>disabled, bad version data</source>
-        <translation>deshabilitado, datos de versión incorrecta</translation>
+        <translation>desactivado, datos de versión incorrecta</translation>
     </message>
     <message>
         <source>disabled, unsupported version independence method</source>
-        <translation>método de independencia de versión deshabilitado, no compatible</translation>
+        <translation>método de independencia de versión desactivado, no compatible</translation>
     </message>
     <message>
         <source>disabled, incompatible with current runtime version</source>
-        <translation>deshabilitado, incompatible con la versión actual en tiempo de ejecución</translation>
+        <translation>desactivado, incompatible con la versión actual en tiempo de ejecución</translation>
     </message>
     <message>
         <source>disabled, fatal error occurred while loading plugin</source>
-        <translation>deshabilitado, se produjo un error fatal al cargar el complemento</translation>
+        <translation>desactivado, se produjo un error fatal al cargar el complemento</translation>
     </message>
     <message>
         <source>disabled, fatal error occurred while checking plugin compatibility</source>
-        <translation>deshabilitado, se produjo un error fatal al verificar la compatibilidad del complemento</translation>
+        <translation>desactivado, se produjo un error fatal al verificar la compatibilidad del complemento</translation>
     </message>
     <message>
         <source>reported as incompatible during query</source>
@@ -78,11 +78,11 @@ Los complementos fallidos son:{0}</translation>
     </message>
     <message>
         <source>disabled, no name specified</source>
-        <translation>despeciado, deshabilitado, sin nombre</translation>
+        <translation>desactivado, no se indicó ningún nombre</translation>
     </message>
     <message>
         <source>disabled, fatal error occurred while querying plugin</source>
-        <translation>deshabilitado, se produjo un error fatal al consultar el complemento</translation>
+        <translation>desactivado, se produjo un error fatal al consultar el complemento</translation>
     </message>
     <message>
         <source>reported as incompatible during load</source>

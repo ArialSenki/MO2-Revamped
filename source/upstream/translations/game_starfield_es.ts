@@ -29,7 +29,7 @@
     </message>
     <message>
         <source>Save #</source>
-        <translation>Salvar #</translation>
+        <translation>Partida #</translation>
     </message>
     <message>
         <source>Character</source>
@@ -67,11 +67,11 @@
     </message>
     <message>
         <source>Sound or Music</source>
-        <translation>Sonido o Música</translation>
+        <translation>Sonido o música</translation>
     </message>
     <message>
         <source>Script Extender Files</source>
-        <translation>Ficheros Extensores de Script</translation>
+        <translation>Archivos del extensor de scripts</translation>
     </message>
     <message>
         <source>Meshes</source>
@@ -87,15 +87,15 @@
     </message>
     <message>
         <source>Optional Plugins</source>
-        <translation>Plugins Opcionales</translation>
+        <translation>Plugins opcionales</translation>
     </message>
     <message>
         <source>ModGroup Files</source>
-        <translation>Agrupar Ficheros Mod</translation>
+        <translation>Archivos ModGroup</translation>
     </message>
     <message>
         <source>SkyProc Patcher</source>
-        <translation>SkyProc Patcher</translation>
+        <translation>Parcheador SkyProc</translation>
     </message>
     <message>
         <source>Interface</source>
@@ -103,7 +103,7 @@
     </message>
     <message>
         <source>INI Files</source>
-        <translation>Ficheros INI</translation>
+        <translation>Archivos INI</translation>
     </message>
     <message>
         <source>Textures</source>
@@ -122,7 +122,7 @@
     <name>QObject</name>
     <message>
         <source>ContentCatalog.txt appears to be corrupt: %1</source>
-        <translation>Contenido Catalog.text parece estar dañado:% 1</translation>
+        <translation>ContentCatalog.txt parece estar dañado: %1</translation>
     </message>
     <message>
         <source>failed to query registry path (read): %1</source>
@@ -130,7 +130,7 @@
     </message>
     <message>
         <source>Some of your plugins have invalid names! These plugins can not be loaded by the game. Please see mo_interface.log for a list of affected plugins and rename them.</source>
-        <translation>Algunos de los plugins tienen nombres no válidos! Estos plugins no pueden ser cargados por el juego. Por favor, consulte mo_interface.log para ver una lista de plugins afectados y cambiarles el nombre.</translation>
+        <translation>¡Algunos de los plugins tienen nombres no válidos! El juego no puede cargar estos plugins. Consulta mo_interface.log para ver la lista de los plugins afectados y cámbiales el nombre.</translation>
     </message>
     <message>
         <source>%1, #%2, Level %3, %4</source>
@@ -138,7 +138,7 @@
     </message>
     <message>
         <source>wrong file format - expected %1 got %2</source>
-        <translation>formato de fichero incorrecto - esperado %1 Tiene %2</translation>
+        <translation>formato de archivo incorrecto - esperado %1 Tiene %2</translation>
     </message>
     <message>
         <source>failed to open %1</source>
@@ -165,11 +165,11 @@
     </message>
     <message>
         <source>&lt;p&gt;ESP plugins are not ideal for Starfield. In addition to being unable to sort them alongside ESM or master-flagged plugins, certain record references are always kept loaded by the game. This consumes unnecessary resources and limits the game&apos;s ability to load what it needs.&lt;/p&gt;&lt;p&gt;Ideally, plugins should be saved as ESM files upon release. It can also be released as an ESL plugin, however there are additional concerns with the way light plugins are currently handled and should only be used when absolutely certain about what you&apos;re doing.&lt;/p&gt;&lt;p&gt;Notably, xEdit does not currently support saving ESP files.&lt;/p&gt;&lt;h4&gt;Current ESPs:&lt;/h4&gt;&lt;p&gt;%1&lt;/p&gt;</source>
-        <translation>&lt;p&gt;ESP Los plugins no son ideales para Starfield. Además de no poder ordenarlos junto con ESM o plugins marcados como maestros, el juego siempre mantiene cargadas ciertas referencias de registros. Esto consume recursos innecesarios y limita la capacidad del juego para cargar lo que necesita.&lt;/p&gt;&lt;p&gt;Lo ideal es que los  plugins se guarden como archivos ESM al momento de su lanzamiento. También se puede lanzar como un  plugins, de ESL sin embargo, existen preocupaciones adicionales con la forma en que se manejan actualmente los  plugins ligeros y solo deben usarse cuando esté absolutamente seguro de lo que está haciendo.&lt;/p&gt;&lt;p&gt;En particular, xEdit actualmente no admite guardar archivos ESP.&lt;/p&gt;&lt;h4&gt;Actual ESPs:&lt;/h4&gt;&lt;p&gt;%1&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;Los plugins ESP no son ideales para Starfield. Además de no poder ordenarlos junto con ESM o plugins marcados como maestros, el juego siempre mantiene cargadas ciertas referencias de registros. Esto consume recursos innecesarios y limita la capacidad del juego para cargar lo que necesita.&lt;/p&gt;&lt;p&gt;Lo ideal es que los plugins se guarden como archivos ESM al momento de su lanzamiento. También se puede lanzar como un plugin ESL; sin embargo, existen preocupaciones adicionales con la forma en que se manejan actualmente los plugins ligeros y solo deben usarse cuando esté absolutamente seguro de lo que está haciendo.&lt;/p&gt;&lt;p&gt;En particular, xEdit actualmente no admite guardar archivos ESP.&lt;/p&gt;&lt;h4&gt;Actual ESPs:&lt;/h4&gt;&lt;p&gt;%1&lt;/p&gt;</translation>
     </message>
     <message>
         <source>Show a warning when ESP plugins are enabled in the load order.</source>
-        <translation>Muestra una advertencia cuando los plugins ESP están habilitados en el orden de carga.</translation>
+        <translation>Muestra una advertencia cuando los plugins ESP están activados en el orden de carga.</translation>
     </message>
     <message>
         <source>You have active ESP plugins in Starfield</source>
@@ -181,11 +181,11 @@
     </message>
     <message>
         <source>&lt;p&gt;You have plugin managment enabled but you still have sTestFile settings in your StarfieldCustom.ini. These must be removed or the game will not read the plugins.txt file. Management is still disabled.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Tiene habilitada la administración de plugin pero aún tiene la configuración de sTestFile en su StarfieldCustom.ini. Estos deben eliminarse o el juego no leerá el archivo plugins.txt. La administración aún está deshabilitada.&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;Tienes activada la administración de plugins, pero aún tienes la configuración de sTestFile en tu StarfieldCustom.ini. Estos deben eliminarse o el juego no leerá el archivo plugins.txt. La administración aún está desactivada.&lt;/p&gt;</translation>
     </message>
     <message>
         <source>Utilize Starfield.ccc to affix core plugin load order (will override existing file).</source>
-        <translation>Utilice Starfield.ccc para fijar el orden de carga del plugin principal (anulará el archivo existente).</translation>
+        <translation>Usa Starfield.ccc para fijar el orden de carga del plugin principal (anulará el archivo existente).</translation>
     </message>
 </context>
 </TS>

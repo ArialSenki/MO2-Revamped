@@ -22,8 +22,8 @@
     <message>
         <source>This mod contains at least one BSA. Do you want to unpack it?
 (If you don&apos;t know about BSAs, just select no)</source>
-        <translation>Este mod contiene al menos un BSA. Quieres desembalarlo?
-(Si no conoce las BSAs, seleccione no)</translation>
+        <translation>Este mod contiene al menos un BSA. ¿Quieres desempaquetarlo?
+(Si no sabes qué son los BSA, selecciona no)</translation>
     </message>
     <message>
         <source>Remove extracted archives</source>
@@ -44,7 +44,7 @@
     <message>
         <source>Do you wish to remove BSAs after extraction completed?
 </source>
-        <translation>Desea eliminar BSAs después de completar la extracción?
+        <translation>¿Quieres eliminar los BSA después de completar la extracción?
 </translation>
     </message>
 </context>

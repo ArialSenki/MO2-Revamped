@@ -30,9 +30,9 @@
  
  You can change the INI Editor settings (in the main Mod Organizer settings under the plugins tab) to use an external text editor,
  either notepad or your windows associated program to .INI files.</source>
-        <translation> Edición de INIs específicos de perfil. Los archivos INI del juego específicos del perfil están habilitados.
+        <translation> Edición de INIs específicos de perfil. Los archivos INI del juego específicos del perfil están activados.
  
- Puede cambiar la configuración del Editor INI (en la configuración principal del Mod Organizer en la pestaña de complementos) para usar un editor de texto externo,
+ Puedes cambiar la configuración del Editor INI (en la configuración principal del Mod Organizer en la pestaña de complementos) para usar un editor de texto externo,
  ya sea un bloc de notas o su programa asociado de windows a archivos .INI</translation>
     </message>
     <message>

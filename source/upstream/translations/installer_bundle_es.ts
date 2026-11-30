@@ -5,7 +5,7 @@
     <name>InstallerBundle</name>
     <message>
         <source>Bundle Installer</source>
-        <translation>Instalador de Paquetes</translation>
+        <translation>Instalador de paquetes</translation>
     </message>
     <message>
         <source>Proxy-Installer to handle bundles containing the actual mod archive</source>

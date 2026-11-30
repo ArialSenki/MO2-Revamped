@@ -36,7 +36,7 @@
     </message>
     <message>
         <source>Create files under &quot;INI Tweaks&quot; in the mod folder with these settings.</source>
-        <translation>Cree ficheros en &quot;Ajustes INI&quot; en la carpeta de mod con esta configuración.</translation>
+        <translation>Crea archivos en &quot;Ajustes INI&quot; en la carpeta de mod con esta configuración.</translation>
     </message>
     <message>
         <source>Cancel the installation.</source>
@@ -64,7 +64,7 @@
     </message>
     <message>
         <source>Apply the settings to the INI files corresponding to the current profile.</source>
-        <translation>Aplicar la configuración a los ficheros INI correspondientes al perfil actual.</translation>
+        <translation>Aplicar la configuración a los archivos INI correspondientes al perfil actual.</translation>
     </message>
     <message>
         <source>Settings modification required</source>

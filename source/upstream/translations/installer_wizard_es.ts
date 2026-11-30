@@ -21,11 +21,11 @@
     </message>
     <message>
         <source>Graphics Extender</source>
-        <translation>Extensor de Gráficos</translation>
+        <translation>Extensor de gráficos</translation>
     </message>
     <message>
         <source>Script Extender</source>
-        <translation>Extensor de Scripts</translation>
+        <translation>Extensor de scripts</translation>
     </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Warning:&lt;/span&gt; The following version requirements are not met for using this installer.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
@@ -76,7 +76,7 @@
     </message>
     <message>
         <source>BAIN Wizard Installer</source>
-        <translation>Instalador del Asistente de BAIN</translation>
+        <translation>Instalador del asistente de BAIN</translation>
     </message>
 </context>
 <context>
@@ -99,7 +99,7 @@
     </message>
     <message>
         <source>INI Tweaks:</source>
-        <translation>INI Ajustes:</translation>
+        <translation>Ajustes INI:</translation>
     </message>
 </context>
 <context>
@@ -121,7 +121,7 @@
     </message>
     <message>
         <source>BAIN Wizard Installer</source>
-        <translation>Instalador del Asistente BAIN</translation>
+        <translation>Instalador del asistente de BAIN</translation>
     </message>
 </context>
 </TS>

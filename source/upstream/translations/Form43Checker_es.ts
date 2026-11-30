@@ -17,7 +17,7 @@
     </message>
     <message>
         <source>Checks plugins (.ESM/.ESP files) to see if any are lower than Form 44 (Skyrim SE).</source>
-        <translation>Comprueba los plugins (ficheros .ESM/.ESP) para ver si alguno es inferior al Formulario 44 (Skyrim SE).</translation>
+        <translation>Comprueba los plugins (archivos .ESM/.ESP) para ver si alguno es inferior al Formulario 44 (Skyrim SE).</translation>
     </message>
 </context>
 </TS>

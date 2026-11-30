@@ -21,7 +21,7 @@
     </message>
     <message>
         <source>A directory or file with that name already exists.</source>
-        <translation>Ya existe un directorio o fichero con ese nombre.</translation>
+        <translation>Ya existe un directorio o archivo con ese nombre.</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -73,7 +73,7 @@
     </message>
     <message>
         <source>Cannot create directory under a file.</source>
-        <translation>No se puede crear el directorio debajo de un fichero.</translation>
+        <translation>No se puede crear el directorio debajo de un archivo.</translation>
     </message>
     <message>
         <source>Content</source>

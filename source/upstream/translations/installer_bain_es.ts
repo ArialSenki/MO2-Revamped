@@ -50,7 +50,7 @@ Si hay un componente llamado &quot;Core 00&quot; generalmente es requerido. Opci
     <name>InstallerBAIN</name>
     <message>
         <source>This installer looks like it may contain a BAIN installer but I&apos;m not sure. Install as BAIN installer?</source>
-        <translation>Este instalador parece que puede contener un instalador de BAIN pero no es seguro. Instalar como instalador de BAIN?</translation>
+        <translation>Este instalador parece que puede contener un instalador de BAIN, pero no es seguro. ¿Instalar como instalador de BAIN?</translation>
     </message>
     <message>
         <source>May be BAIN installer</source>

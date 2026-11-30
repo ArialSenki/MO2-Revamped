@@ -324,6 +324,10 @@
   a button this version doesn't show. It now names "Enter API key manually".
 - **Data tab:** when "Save tree as text" can't write the file, the reason is
   Windows' own message, in the language of Windows; it was always in English.
+- **Spanish:** many old texts corrected: opening question and exclamation marks,
+  "Guardar" instead of "Salvar", "Bloquear el orden de carga", "Activar" and
+  "Desactivar" everywhere, "archivo" instead of "fichero", informal address,
+  sentence case, doubled spaces and a few broken placeholders.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

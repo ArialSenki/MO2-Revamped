@@ -10,6 +10,8 @@
 
 #include <cstdio>
 
+using namespace Qt::StringLiterals;
+
 namespace
 {
 int passed = 0;
@@ -299,6 +301,89 @@ void gideonQuestion(const QString& source)
         "the Gideon question in Spanish: " + es);
 }
 
+// what every Spanish translation keeps to: Spanish opening marks, "archivo", "activar",
+// "guardar", no doubled spaces the source doesn't have, and tú
+void spanishStyle(const QString& source)
+{
+  using Re           = QRegularExpression;
+  const auto options = Re::UseUnicodePropertiesOption | Re::CaseInsensitiveOption;
+  // a mark that closes a word; the "?" of a list of characters stands alone
+  const Re question(R"re((?<=[^\s\\])\?(?=\s|$|["'<)»”]))re", options);
+  const Re exclamation(R"re((?<=\w)!(?=\s|$|["'<)»”]))re", options);
+  const Re words(R"re(fichero|habilit|\bsalvar\b)re", options);
+  const Re spaces(R"re((?<=\S) {2,}(?=\S))re");
+  const Re formal(R"re(\b(usted|ustedes|Ingrese|Introduzca|Especifique|Utilice)\b)re",
+                  options);
+  const Re tags(R"re(<[^<>]*>)re");
+
+  QStringList files;
+  const QDir upstream(source + "/upstream/translations");
+  for (const QString& name : upstream.entryList({"*_es.ts"}, QDir::Files)) {
+    files.append(upstream.filePath(name));
+  }
+  files.append(source + "/revamped/translations/revamped_es.ts");
+
+  for (const QString& path : files) {
+    QFile file(path);
+    check(file.open(QIODevice::ReadOnly), path + " can't be read");
+    QXmlStreamReader xml(&file);
+    QString context, message;
+    QStringList faults;
+    while (!xml.atEnd()) {
+      if (xml.readNext() != QXmlStreamReader::StartElement) {
+        continue;
+      }
+      if (xml.name() == u"name") {
+        context = xml.readElementText();
+      } else if (xml.name() == u"source") {
+        message = xml.readElementText(QXmlStreamReader::SkipChildElements);
+      } else if (xml.name() == u"translation") {
+        const auto type = xml.attributes().value("type").toString();
+        const QString text =
+            xml.readElementText(QXmlStreamReader::IncludeChildElements);
+        // the tutorials' texts aren't shown any more; an untranslated one is English
+        if (!type.isEmpty() || context.startsWith("tutorial") || text == message) {
+          continue;
+        }
+        const QString plain = QString(text).replace(tags, " ");
+        if (plain.count(question) > plain.count(u'¿')) {
+          faults.append("no ¿: " + text);
+        }
+        if (plain.count(exclamation) > plain.count(u'¡')) {
+          faults.append("no ¡: " + text);
+        }
+        if (text.contains(words)) {
+          faults.append("word: " + text);
+        }
+        if (text.contains(spaces) && !message.contains(spaces)) {
+          faults.append("spaces: " + text);
+        }
+        if (plain.contains(formal)) {
+          faults.append("usted: " + text);
+        }
+      }
+    }
+    check(faults.isEmpty(), QString("%1: %2 faults, first: %3")
+                                .arg(QFileInfo(path).fileName())
+                                .arg(faults.size())
+                                .arg(faults.mid(0, 4).join(" || ").left(600)));
+  }
+
+  const auto is = [&](const char* context, const char* message, const QString& want) {
+    const QString es = spanish(source, context, message);
+    check(es == want, QString("%1 \"%2\": %3").arg(context, message, es));
+  };
+  is("QObject", "&Save", u"&Guardar"_s);
+  is("MOBase::TextViewer", "Save", u"Guardar"_s);
+  is("QObject", "Replace file?", u"¿Reemplazar el archivo?"_s);
+  is("PluginListContextMenu", "Lock load order", u"Bloquear el orden de carga"_s);
+  is("PluginListContextMenu", "Enable selected", u"Activar seleccionados"_s);
+  is("PluginListContextMenu", "Disable selected", u"Desactivar seleccionados"_s);
+  is("PluginListContextMenu", "Top", u"Parte superior"_s);
+  is("ModInfoDialog", "Optional ESPs", u"ESP opcionales"_s);
+  is("SettingsDialog", "Profile Defaults", u"Valores predeterminados del perfil"_s);
+}
+
 // the install question's list of programs says what copies them
 void gamePrograms(const QString& source)
 {
@@ -337,6 +422,7 @@ int main(int argc, char** argv)
   deletedQuestion(source);
   gideonQuestion(source);
   gamePrograms(source);
+  spanishStyle(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

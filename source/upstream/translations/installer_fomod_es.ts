@@ -33,7 +33,7 @@
     </message>
     <message>
         <source>Disabled</source>
-        <translation>Deshabilitado</translation>
+        <translation>Desactivado</translation>
     </message>
     <message>
         <source>Folder &apos;%1&apos;.</source>
@@ -53,23 +53,23 @@
     </message>
     <message>
         <source>No conditions were successful in an &apos;OR&apos; clause!</source>
-        <translation>Ninguna condición tuvo éxito en una cláusula &apos;OR&apos;!</translation>
+        <translation>¡Ninguna condición tuvo éxito en una cláusula &apos;OR&apos;!</translation>
     </message>
     <message>
         <source>Missing files or folders</source>
-        <translation>Faltan ficheros o carpetas</translation>
+        <translation>Faltan archivos o carpetas</translation>
     </message>
     <message>
         <source>It is recommended you enable this component</source>
-        <translation>Se recomienda habilitar este componente</translation>
+        <translation>Se recomienda activar este componente</translation>
     </message>
     <message>
         <source>At least one condition was successful in an &apos;OR&apos; clause!</source>
-        <translation>Al menos una condición fue exitosa en una cláusula &apos;OR&apos;!</translation>
+        <translation>¡Al menos una condición fue exitosa en una cláusula &apos;OR&apos;!</translation>
     </message>
     <message>
         <source>The following files or folders  were not found in the archive. This is likely due to an incorrect FOMOD installer. This mod may not work properly.</source>
-        <translation>Los siguientes ficheros o carpetas no se encontraron en el archivo. Esto probablemente se deba a un instalador incorrecto de FOMOD. Este mod puede no funcionar correctamente.</translation>
+        <translation>Los siguientes archivos o carpetas no se encontraron en el archivo. Esto probablemente se deba a un instalador incorrecto de FOMOD. Este mod puede no funcionar correctamente.</translation>
     </message>
     <message>
         <source>invalid plugin state %1</source>
@@ -113,7 +113,7 @@
     </message>
     <message>
         <source>File &apos;%1&apos;.</source>
-        <translation>Fichero &apos;%1&apos;.</translation>
+        <translation>Archivo &apos;%1&apos;.</translation>
     </message>
     <message>
         <source>This button is disabled because the following group(s) need a selection: </source>
@@ -125,7 +125,7 @@
     </message>
     <message>
         <source>Missing requirement: The file &apos;%1&apos; should be %2, but was %3!</source>
-        <translation>Falta el requisito: El archivo &apos;%1&apos; debiera ser %2, pero fue %3!</translation>
+        <translation>¡Falta el requisito: el archivo &apos;%1&apos; debería ser %2, pero era %3!</translation>
     </message>
     <message>
         <source>unsupported order type %1</source>
@@ -165,11 +165,11 @@
     </message>
     <message>
         <source>All conditions were successful in an &apos;AND&apos; clause!</source>
-        <translation>Todas las condiciones tuvieron éxito en una cláusula &apos;AND&apos;!</translation>
+        <translation>¡Todas las condiciones tuvieron éxito en una cláusula &apos;AND&apos;!</translation>
     </message>
     <message>
         <source>Website</source>
-        <translation>Página Web</translation>
+        <translation>Página web</translation>
     </message>
     <message>
         <source>&lt;a href=&quot;%1&quot;&gt;Link&lt;/a&gt;</source>
@@ -208,7 +208,7 @@
     </message>
     <message>
         <source>This indicates that files from dlls/imageformats are missing from your MO installation or outdated. Images in installers may not be displayed. Please re-install MO</source>
-        <translation>Esto indica que los archivos de los formatos DLLs/Imagen faltan en la instalación MO o están obsoletos. Es posible que no se visualicen imágenes en instaladores. Por favor vuelva a instalar MO</translation>
+        <translation>Esto indica que los archivos de los formatos DLLs/Imagen faltan en la instalación MO o están obsoletos. Es posible que no se visualicen imágenes en instaladores. Vuelve a instalar MO</translation>
     </message>
     <message>
         <source>image formats not supported.</source>

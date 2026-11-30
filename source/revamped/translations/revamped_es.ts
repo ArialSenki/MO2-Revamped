@@ -12175,7 +12175,7 @@ any executables launched by them.
 Example:
   Chrome.exe
   Firefox.exe</source>
-      <translation>Ingrese un ejecutable por línea que se incluirá en la lista negra del sistema de archivos virtual.
+      <translation>Introduce un ejecutable por línea que se incluirá en la lista negra del sistema de archivos virtual.
 Las modificaciones y otros archivos virtualizados no serán visibles para estos ejecutables y
 cualquier ejecutable lanzado por ellos.
 
@@ -13649,7 +13649,7 @@ Elige cuánto detalle escribe MO2 en ModOrganizer.log. Info es lo recomendado pa
     </message>
     <message>
       <source>Enter API key manually</source>
-      <translation>Introduzca manualmente la clave API</translation>
+      <translation>Introducir la clave API manualmente</translation>
     </message>
     <message>
       <source>Do not share the collapsed/expanded state of separators between profiles.</source>
