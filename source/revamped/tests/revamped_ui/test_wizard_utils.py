@@ -167,6 +167,13 @@ class Write(unittest.TestCase):
                 self.assertEqual(written.decode(encoding).replace("\r\n", "\n"), text)
                 self.assertIn(b"\r\n", written)
 
+    def test_an_original_that_cannot_be_read_writes_in_the_code_page(self):
+        import locale
+
+        target = self.folder / "plain.ini"
+        utils.write_ini(target, "[S]\nk = ñ", self.folder / "gone.ini")
+        self.assertEqual(target.read_bytes(), "[S]\r\nk = ñ".encode(locale.getpreferredencoding(False)))
+
     def test_a_new_file_that_the_code_page_cannot_hold_is_utf8(self):
         target = self.folder / "new.ini"
         utils.write_ini(target, "[S]\nname = 名前")

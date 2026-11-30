@@ -122,6 +122,102 @@ class RunFailures(UiCase):
         self.assertIn("disk full", shown[-1][2])
 
 
+class Permissions(UiCase):
+    """The yes to run Gideon, when the file or MO2's stored values fail."""
+
+    def setUp(self):
+        super().setUp()
+        self.tool = reforged_ui.find_gideon(reforged_mod(self.organizer))
+        (self.tool / "Gideon.exe").write_bytes(b"MZ gideon")
+
+    def ask(self, answer=0):
+        warning = mock.patch.object(reforged_ui, "qWarning")
+        with quiet_ui(reforged_ui, answer=answer) as box, warning as warn:
+            result = reforged_ui.allowed_to_run(None, self.tool, self.organizer, "Installer")
+        return result, box.shown, [call[0][0] for call in warn.call_args_list]
+
+    def test_a_gideon_that_cant_be_read_is_not_asked_about(self):
+        (self.tool / "Gideon.exe").unlink()
+        self.assertIsNone(reforged_ui.gideon_hash(self.tool))
+        result, shown, warnings = self.ask()
+        self.assertFalse(result)
+        self.assertEqual(shown, [])
+        self.assertIn("could not read", warnings[0])
+
+    def test_stored_permissions_that_cant_be_read_ask_again(self):
+        self.assertTrue(self.ask()[0])
+        with mock.patch.object(self.organizer, "persistent", side_effect=RuntimeError("closing")):
+            result, shown, _warnings = self.ask(answer=1)
+        self.assertFalse(result)
+        self.assertTrue(any("Allow it?" in entry[2] for entry in shown))
+
+    def test_a_yes_that_cant_be_saved_still_runs_this_time(self):
+        with mock.patch.object(self.organizer, "setPersistent", side_effect=RuntimeError("read only")):
+            result, _shown, warnings = self.ask()
+        self.assertTrue(result)
+        self.assertIn("could not save the permission for Gideon: read only", warnings[0])
+        # nothing was remembered: the next install asks again
+        self.assertTrue(any("Allow it?" in entry[2] for entry in self.ask(answer=1)[1]))
+
+
+class KeptImages(UiCase):
+    """A release kept as it came: Gideon writes where the mod's own images are,
+    which are set aside until the new ones are there."""
+
+    def setUp(self):
+        super().setUp()
+        deploy = "mod/menu/deploy"
+        self.root = self.organizer.add_mod("Kept", [
+            "mod/menu/hi/01_common.tpf.dcx", f"{deploy}/Gideon.exe",
+            f"{deploy}/projects/ELDENRINGReforged/project.ini",
+        ])
+        (self.root / deploy / "projects/ELDENRINGReforged/last-update.txt").write_text("1", encoding="utf-8")
+        self.images = self.root / "mod" / "menu" / "hi"
+        write_images(self.images, reforged_ui._MinimumArchive + 7)
+
+    def test_a_previous_archive_that_cant_be_deleted_stays_after_a_good_run(self):
+        real = Path.unlink
+
+        def unlink(path, *args, **kwargs):
+            if path.name.endswith(reforged_ui.PreviousSuffix):
+                raise PermissionError("in use")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", unlink), mock.patch.object(reforged_ui, "qInfo") as info:
+            result, _shown = self.create(self.root)
+        self.assertTrue(result)
+        for name in reforged_ui.SoloFiles:
+            self.assertTrue((self.images / name).is_file())
+            self.assertTrue((self.images / (name + reforged_ui.PreviousSuffix)).is_file())
+        self.assertEqual((self.images / "00_Solo.tpfbdt").stat().st_size, reforged_ui._MinimumArchive)
+        logged = [call[0][0] for call in info.call_args_list]
+        self.assertEqual(sum("stays: in use" in line for line in logged), len(reforged_ui.SoloFiles))
+
+    def test_images_that_cant_be_put_back_are_named_with_their_backup(self):
+        FakeRun.outcome = "fail"
+        real = os.replace
+
+        def replace(source, target):
+            if str(source).endswith(reforged_ui.PreviousSuffix):
+                raise PermissionError("in use")
+            return real(source, target)
+
+        with mock.patch("os.replace", replace), mock.patch.object(reforged_ui, "qWarning") as warn:
+            result, _shown = self.create(self.root)
+        self.assertFalse(result)
+        warnings = [call[0][0] for call in warn.call_args_list]
+        for name in reforged_ui.SoloFiles:
+            backup = self.images / (name + reforged_ui.PreviousSuffix)
+            # the user's images survive under the name the log gives
+            self.assertTrue(backup.is_file())
+            self.assertFalse((self.images / name).exists())
+            self.assertTrue(any(str(backup) in line and "could not put back" in line for line in warnings))
+        self.assertEqual(
+            (self.images / ("00_Solo.tpfbdt" + reforged_ui.PreviousSuffix)).stat().st_size,
+            reforged_ui._MinimumArchive + 7,
+        )
+
+
 class PseudoConsole(UiCase):
     """Windows refusing each step of the console Gideon runs in."""
 

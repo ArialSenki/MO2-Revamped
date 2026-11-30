@@ -4,6 +4,7 @@ removed, and a failed rollback."""
 
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from pathlib import Path
@@ -124,6 +125,28 @@ class Sessions(Base):
                 mock.patch.object(recovery, "qInfo") as info, no_game_running(self.game), quiet_ui(recovery):
             self.game._recover_stale_global_save_quarantines()
         self.assertTrue(any("unrouted output remains" in c[0][0] for c in info.call_args_list))
+
+
+class ForeignOwners(Base):
+    def test_an_owner_that_windows_refuses_to_check_counts_as_gone(self):
+        owner = self.appdata / "locked-install"
+        session = self.game._save_quarantine_root().parent / ("b" * 24) / "s"
+        (session / ACCOUNT).mkdir(parents=True)
+        (session / "session.json").write_text(
+            json.dumps({"global_save_root": str(self.steam), "install_root": str(owner)}),
+            encoding="utf-8",
+        )
+        real = Path.is_dir
+
+        def is_dir(path):
+            if path == owner:
+                raise PermissionError(13, "denied", str(path))
+            return real(path)
+
+        with mock.patch.object(Path, "is_dir", is_dir):
+            # nothing else could put these saves back: no wait for that install
+            self.assertEqual(self.game._orphaned_sessions(), [session])
+            self.assertEqual(self.game._foreign_pending_sessions(), [])
 
 
 class Processes(Base):
