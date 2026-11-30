@@ -1001,3 +1001,25 @@ void dragDropState()
   }
   mw::elevation = -1;
 }
+
+// =============================================================================
+// Nexus names a game's domain its own way (lower case, "newvegas" for FalloutNV)
+
+void endorsementsByDomain()
+{
+  World w("endorsementdomains");
+  const auto oblivion = otherGame(w, "Oblivion", "Oblivion");
+  const auto newVegas = otherGame(w, "FalloutNV", "newvegas");
+  w.game.m_valid      = {"Oblivion", "FalloutNV"};
+  nexusMod(w, "Special", "SkyrimSE", 60);
+  nexusMod(w, "Older", "Oblivion", 61);
+  nexusMod(w, "Vegas", "FalloutNV", 62);
+  readMods(w);
+  MainWindow& win = w.open();
+  endorsementsAnswer(win, {endorsement("skyrimspecialedition", 60, "Endorsed"),
+                           endorsement("oblivion", 61, "Endorsed"),
+                           endorsement("newvegas", 62, "Abstained")});
+  CHECK(mod("Special")->endorsedState() == MOBase::EndorsedState::ENDORSED_TRUE);
+  CHECK(mod("Older")->endorsedState() == MOBase::EndorsedState::ENDORSED_TRUE);
+  CHECK(mod("Vegas")->endorsedState() == MOBase::EndorsedState::ENDORSED_NEVER);
+}

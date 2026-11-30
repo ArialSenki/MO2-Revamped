@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Endorsements from Nexus:** "Check for updates" never marked the mods you had
+  endorsed (or chosen not to endorse) for Skyrim Special Edition, Fallout: New
+  Vegas, Oblivion, Morrowind, Nehrim and other games whose Nexus address differs
+  from the name MO2 gives them.
 - **Profiles:** if a profile made in the Profiles window sorted before the one
   in use and was chosen there, MO2 could switch to it without asking to pause a
   collection being installed (or while a mod was being installed); answering

@@ -6841,7 +6841,7 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
     const QString domainName     = endorsement["domain_name"].toString();
     const int modId              = endorsement["mod_id"].toInt();
     const QString status         = endorsement["status"].toString();
-    sorted.emplace(domainName, std::make_pair(modId, status));
+    sorted.emplace(domainName.toLower(), std::make_pair(modId, status));
 
     if (domainName.compare(QStringLiteral(MO2R_NEXUS_DOMAIN), Qt::CaseInsensitive) == 0 &&
         modId == kRevampedNexusModId) {
@@ -6865,10 +6865,13 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
     if (gamePlugin == nullptr) {
       continue;
     }
-    auto iter = sorted.equal_range(gamePlugin->gameNexusName());
+    // MO2 Revamped: Nexus writes domains in lower case, some plugins don't
+    // (Oblivion, Morrowind); the mods name their game by its short name, not by
+    // its domain (Skyrim Special Edition's mods got no endorsement state)
+    auto iter = sorted.equal_range(gamePlugin->gameNexusName().toLower());
     for (auto result = iter.first; result != iter.second; ++result) {
       std::vector<ModInfo::Ptr> modsList =
-          ModInfo::getByModID(result->first, result->second.first);
+          ModInfo::getByModID(gamePlugin->gameShortName(), result->second.first);
 
       for (auto mod : modsList) {
         if (result->second.second == "Endorsed")
