@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **Profiles:** if a profile made in the Profiles window sorted before the one
+  in use and was chosen there, MO2 could switch to it without asking to pause a
+  collection being installed (or while a mod was being installed); answering
+  "Keep installing" could also leave the profile box showing a profile that
+  wasn't the one in use.
 - **Plugin order backups:** a backup that failed half way (one of its files
   couldn't be copied) deleted the plugin list of the oldest complete backup, which
   then could no longer be restored. Older backups now go only once a new one is

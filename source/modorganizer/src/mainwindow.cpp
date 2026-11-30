@@ -4201,6 +4201,9 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
   QComboBox* profileBox = findChild<QComboBox*>("profileBox");
 
   QString currentProfileName = profileBox->currentText();
+  // the profile of the row the box was last switched to (0 is "Manage profiles…")
+  const QString shownProfile =
+      m_OldProfileIndex > 0 ? profileBox->itemText(m_OldProfileIndex) : QString();
 
   profileBox->blockSignals(true);
   profileBox->clear();
@@ -4231,6 +4234,16 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
 
   // now select one of the profiles, preferably the one that was selected before
   profileBox->blockSignals(false);
+
+  // MO2 Revamped: a profile made meanwhile moves the rows. The questions asked
+  // before a switch, and the way back from a refused one, go by the row of the
+  // profile in use
+  if (!shownProfile.isEmpty()) {
+    const int row = profileBox->findText(shownProfile, Qt::MatchFixedString);
+    if (row > 0) {
+      m_OldProfileIndex = row;
+    }
+  }
 
   if (selectProfile) {
     if (profileBox->count() > 1) {

@@ -1490,6 +1490,7 @@ int main(int argc, char** argv)
       {"collectionBrowsing", collectionBrowsing},
       {"collectionWindow", collectionWindow},
       {"collectionProfile", collectionProfile},
+      {"profileRowsMoved", profileRowsMoved},
       {"wabbajackWindows", wabbajackWindows},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);

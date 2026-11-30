@@ -1084,6 +1084,78 @@ void collectionProfile()
   w.core->profile = w.profile.get();
 }
 
+// profiles made while the window runs move the rows of the profile box: the questions
+// before a switch, and the way back, still go by the profile in use
+void profileRowsMoved()
+{
+  World w("profilerows");
+  const QString profiles = w.instance + "/profiles";
+  kit::write(profiles + "/Zeta/modlist.txt");
+  MainWindow& win = w.open();
+  auto* box       = child<QComboBox>(win, "profileBox");
+  (win.*member(openCollectionMember{}))(collectionPage("rows0001"), false, -1);
+  auto* dialog = win.findChild<CollectionDialog*>();
+  CHECK(dialog != nullptr);
+  if (dialog == nullptr) {
+    return;
+  }
+  // the Profiles window while a collection installs: a profile made that sorts before
+  // the one in use, and chosen; the question comes, and "keep installing" keeps both
+  dialog->pauseAnswer    = false;
+  ProfilesDialog::onExec = [&] { kit::write(profiles + "/Aaa/modlist.txt"); };
+  ProfilesDialog::selection = "Aaa";
+  mw::calls.clear();
+  act(win, "actionAdd_Profile")->trigger();
+  CHECK(boxItems(box) == QStringList({"Manage profiles…", "Aaa", "Default", "Zeta"}));
+  CHECK(mw::called("collection pause Switching profiles"));
+  CHECK(switches().isEmpty());
+  CHECK(box->currentText() == "Default");
+  // another one, further down: back to the one in use, not to the row it had
+  ProfilesDialog::onExec    = [&] { kit::write(profiles + "/Abb/modlist.txt"); };
+  ProfilesDialog::selection = "Zeta";
+  mw::calls.clear();
+  act(win, "actionAdd_Profile")->trigger();
+  CHECK(mw::called("collection pause Switching profiles"));
+  CHECK(switches().isEmpty());
+  CHECK(box->currentText() == "Default");
+  ProfilesDialog::onExec = nullptr;
+  ProfilesDialog::selection.reset();
+  // the collection's own switch while a mod installs, to a profile just made
+  dialog->pauseAnswer       = true;
+  w.core->installer.running = true;
+  kit::write(profiles + "/Abc/modlist.txt");
+  MessageDialog::shown.clear();
+  mw::calls.clear();
+  CHECK(!dialog->switchProfile("Abc"));
+  CHECK(switches().isEmpty());
+  CHECK(box->currentText() == "Default");
+  CHECK(MessageDialog::shown ==
+        QStringList({"A mod is being installed. Switch profiles once it has finished."}));
+  // a failed look for a profile, then a choice in the box: still asked
+  w.core->installer.running = false;
+  kit::write(profiles + "/Abd/modlist.txt");
+  CHECK(!dialog->switchProfile("Missing"));
+  dialog->pauseAnswer = false;
+  mw::calls.clear();
+  box->setCurrentIndex(box->findText("Abc"));
+  CHECK(mw::called("collection pause Switching profiles"));
+  CHECK(switches().isEmpty());
+  CHECK(box->currentText() == "Default");
+  // the profile in use renamed in the Profiles window: the new name is activated
+  dialog->pauseAnswer    = true;
+  ProfilesDialog::onExec = [&] {
+    CHECK(QDir().rename(profiles + "/Default", profiles + "/Renamed"));
+  };
+  ProfilesDialog::selection = "Renamed";
+  mw::calls.clear();
+  act(win, "actionAdd_Profile")->trigger();
+  CHECK(box->currentText() == "Renamed");
+  CHECK(switches() == QStringList({"profile Renamed 0"}));
+  CHECK(QDir().rename(profiles + "/Renamed", profiles + "/Default"));
+  ProfilesDialog::onExec = nullptr;
+  ProfilesDialog::selection.reset();
+}
+
 // =============================================================================
 // Wabbajack lists
 
