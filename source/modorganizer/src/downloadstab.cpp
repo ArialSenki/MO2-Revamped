@@ -90,7 +90,7 @@ void DownloadsTab::update()
 {
   // this means downloadTab initialization hasn't happened yet
   if (ui.list->model() == nullptr) {
-    return;
+    return;  // cov-exclude: the constructor gives the list its model before any update
   }
 
   // set the view attribute and default row sizes

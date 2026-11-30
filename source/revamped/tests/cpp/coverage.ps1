@@ -1095,6 +1095,19 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'genericicondelegate_test'; Logic = $true; Moc = @('icondelegate.h', 'genericicondelegate.h', 'usertheme.h');
      Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @('icondelegate.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'genericicondelegate_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the downloads panel's wiring: downloadstab.cpp over the real list view, model and groups, with
+  # stand-ins for the download manager and the core (downloadlist_fakes.h) and the main window's
+  # controls (fixtures\downloadstab); offscreen
+  $org += @{ Name = 'downloadstab_test'; Logic = $true;
+     Flags = @("/FI$dir\downloadlist_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\downloadstab");
+     Moc = @('downloadstab.h', 'downloadlistview.h', 'downloadlist.h', 'downloadgroups.h', 'settings.h', 'usertheme.h',
+       "$dir\downloadlist_fakes.h");
+     Src = @('downloadstab.cpp', 'downloadlistview.cpp', 'downloaddrop.cpp', 'downloadlist.cpp', 'downloadgroups.cpp',
+       'fluenticons.cpp', 'usertheme.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+       'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+       'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'downloadstab_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

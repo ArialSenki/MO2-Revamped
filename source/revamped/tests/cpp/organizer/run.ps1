@@ -195,6 +195,8 @@
 # (colortable_fakes.h; private desktop, offscreen platform);
 # genericicondelegate_test has genericicondelegate.cpp as part of its own source and paints picture files (private
 # desktop, offscreen platform);
+# downloadstab_test runs downloadstab.cpp over the real downloads list view, model and groups, with stand-ins for the
+# download manager and the core (downloadlist_fakes.h, fixtures/downloadstab; private desktop, offscreen platform);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);
