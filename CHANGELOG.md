@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
+  Revamped page, signing in with another account often didn't ask again, so the
+  button could show for the page's author until MO2 was restarted.
 - **Endorse button:** if MO2 restarted (a change of instance, of language) while
   an endorsement was still on its way, the Endorse button and menu stayed
   unusable until MO2 was closed.

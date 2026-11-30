@@ -288,8 +288,9 @@ const QString OwnListingUser    = QStringLiteral("revamped_listing/user");
 const QString OwnListingIsOwn   = QStringLiteral("revamped_listing/own");
 const QString OwnListingChecked = QStringLiteral("revamped_listing/checked");
 int s_ownerCheckRequest         = -1;
-// what waits for that check's answer; dropped once the check ends, answered or not
-QMetaObject::Connection s_ownerCheckAnswer;
+// what waits for that check's answer or failure; dropped once the check ends,
+// answered or not
+QMetaObject::Connection s_ownerCheckAnswer, s_ownerCheckFailure;
 // the endorsement request in flight (-1: none), and when the last press was:
 // the button and menu wait for its answer, and a second press within a moment
 // of the first is ignored
@@ -318,6 +319,7 @@ void endListingOwnerCheck()
 {
   s_ownerCheckRequest = -1;
   QObject::disconnect(s_ownerCheckAnswer);
+  QObject::disconnect(s_ownerCheckFailure);
 }
 
 // asks Nexus who uploaded the page unless this account was checked within a
@@ -366,6 +368,26 @@ void checkListingOwner(const APIUserAccount& user, QObject* context,
               endorsementStateFromString(status));
         }
         changed();
+      });
+  // MO2 Revamped: a request of this kind connects nothing for its failure; the
+  // window heard of it only after another request of its own, and without one
+  // no other account was asked about
+  s_ownerCheckFailure = QObject::connect(
+      &nexus, &NexusInterface::nxmRequestFailed, context,
+      [context](QString, int, int, QVariant, int requestID, int,
+                const QString& errorString) {
+        if (requestID != s_ownerCheckRequest) {
+          return;
+        }
+        // on the next turn: the window's own slot, when it is connected too,
+        // still knows the request as this check's and shows nothing
+        QTimer::singleShot(0, context, [requestID, errorString] {
+          if (requestID == s_ownerCheckRequest) {
+            endListingOwnerCheck();
+            log::debug("couldn't ask Nexus who uploaded the MO2 Revamped page: {}",
+                       errorString);
+          }
+        });
       });
   s_ownerCheckRequest = nexus.requestApiPath(
       QStringLiteral("/v1/games/%1/mods/%2.json")

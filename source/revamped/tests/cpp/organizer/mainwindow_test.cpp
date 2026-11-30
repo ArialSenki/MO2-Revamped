@@ -1537,6 +1537,7 @@ int main(int argc, char** argv)
       {"emptyCategoryImport", emptyCategoryImport},
       {"waitingNoticeWithdrawn", waitingNoticeWithdrawn},
       {"endorsementAfterRestart", endorsementAfterRestart},
+      {"listingOwnerCheckFailed", listingOwnerCheckFailed},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

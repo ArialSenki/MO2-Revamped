@@ -1200,3 +1200,57 @@ void endorsementAfterRestart()
   s_endorseRequest         = -1;
   nexus.access.isValidated = false;
 }
+
+// who uploaded the page couldn't be asked: the next sign-in asks again
+void listingOwnerCheckFailed()
+{
+  World w("ownercheckfailed");
+  auto& nexus = NexusInterface::instance();
+  forgetListing();
+  nexus.user               = APIUserAccount();
+  nexus.access.isValidated = true;
+  s_endorseRequest         = -1;
+  w.settings->nexus().setEndorsementIntegration(true);
+  w.settings->nexus().setEndorsementState(EndorsementState::NoDecision);
+  MainWindow& win = w.open();
+  // as the real NexusInterface says it: it reaches no slot of the window unless an
+  // earlier request of its own connected one
+  const auto fail = [&](int request) {
+    MessageDialog::shown.clear();
+    emit nexus.nxmRequestFailed("site", 0, 0, QVariant(), request, 500, "server error");
+    QCoreApplication::processEvents();
+  };
+  const auto signIn = [&](const char* id) {
+    mw::calls.clear();
+    emit nexus.access.credentialsReceived(account(id, id));
+    return mw::count("nexus api /v1/games/") == 1;
+  };
+  CHECK(signIn("11"));
+  // someone else's failure isn't this check's
+  const int first = s_ownerCheckRequest;
+  fail(first + 100);
+  CHECK(s_ownerCheckRequest == first);
+  fail(first);
+  CHECK(s_ownerCheckRequest == -1);
+  CHECK(MessageDialog::shown.isEmpty());
+  CHECK(signIn("12"));
+  // the window connected while the check waits (an endorsement sent): still quiet
+  s_lastEndorsePress.invalidate();
+  {
+    Dialogs d({press("Endorse")});
+    child<QAction>(win, "revampedEndorseAction")->trigger();
+    CHECK(d.done());
+  }
+  fail(s_ownerCheckRequest);
+  CHECK(s_ownerCheckRequest == -1);
+  CHECK(MessageDialog::shown.isEmpty());
+  // and connected before the next check
+  CHECK(signIn("13"));
+  fail(s_ownerCheckRequest);
+  CHECK(s_ownerCheckRequest == -1);
+  CHECK(MessageDialog::shown.isEmpty());
+  CHECK(signIn("14"));
+  forgetListing();
+  s_endorseRequest         = -1;
+  nexus.access.isValidated = false;
+}
