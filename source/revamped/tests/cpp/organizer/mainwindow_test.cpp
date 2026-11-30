@@ -1534,6 +1534,7 @@ int main(int argc, char** argv)
       {"trackedByDomain", trackedByDomain},
       {"updatesBySharedDomain", updatesBySharedDomain},
       {"removedFromNexus", removedFromNexus},
+      {"emptyCategoryImport", emptyCategoryImport},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

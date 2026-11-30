@@ -1110,3 +1110,28 @@ void removedFromNexus()
         QStringList({"Error 403: Request to Nexus failed: Forbidden",
                      "Error 404: Request to Nexus failed: Not Found"}));
 }
+
+// an answer without categories to import keeps the ones there are
+void emptyCategoryImport()
+{
+  World w("emptyimport");
+  auto& nexus        = NexusInterface::instance();
+  auto& factory      = CategoryFactory::instance();
+  const QString data = qApp->property("dataPath").toString();
+  kit::write(data + "/categories.dat", "5|Mine||0\n");
+  factory.loadCategories();
+  MainWindow& win = w.open();
+  for (const QVariantList& answer :
+       {QVariantList{}, QVariantList{category("Skyrim Special Edition", 1)}}) {
+    importFromNexus(win);
+    MessageDialog::shown.clear();
+    gameInfoAnswer(win, "skyrimspecialedition", answer, nexus.nextRequest - 1);
+    CHECK(factory.getCategoryID("Mine") == 5);
+    CHECK(MessageDialog::shown ==
+          QStringList({"Nexus returned no valid categories. The current list and "
+                       "mappings were kept."}));
+  }
+  QFile::remove(data + "/categories.dat");
+  QFile::remove(data + "/nexuscatmap.dat");
+  factory.loadCategories();
+}

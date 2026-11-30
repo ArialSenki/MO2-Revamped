@@ -7313,15 +7313,27 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
     gameNames << game->gameName() << game->gameShortName() << game->gameNexusName();
   }
 
+  categories.removeIf([&gameNames](const QVariant& category) {
+    const QVariantMap catMap = category.toMap();
+    return CategoryFactory::isNexusGameRootCategory(
+        catMap["name"].toString(), catMap["category_id"].toInt(), gameNames);
+  });
+  // MO2 Revamped: an answer with nothing to import emptied the categories; they
+  // are kept, as the categories window does
+  if (categories.isEmpty()) {
+    log::warn("Nexus returned no categories to import for {}", gameName);
+    MessageDialog::showMessage(
+        tr("Nexus returned no valid categories. The current list and mappings were "
+           "kept."),
+        this);
+    return;
+  }
+
   catFactory.reset();
   for (auto category : categories) {
     auto catMap = category.toMap();
     const QString categoryName = catMap["name"].toString();
     const int categoryID       = catMap["category_id"].toInt();
-    if (CategoryFactory::isNexusGameRootCategory(categoryName, categoryID,
-                                                 gameNames)) {
-      continue;
-    }
 
     std::vector<CategoryFactory::NexusCategory> nexusCat;
     nexusCat.push_back(CategoryFactory::NexusCategory(categoryName, categoryID));

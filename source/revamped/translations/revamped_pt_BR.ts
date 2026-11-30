@@ -8314,6 +8314,10 @@ Se acontecer de novo, crie um relatório de erro e anexe-o, junto com este arqui
       <source>Some files of %1 couldn&apos;t be extracted to %2. Check that the folder can be written to and that the disk has room.</source>
       <translation>Alguns arquivos de %1 não puderam ser extraídos para %2. Verifique se é possível gravar na pasta e se há espaço no disco.</translation>
     </message>
+    <message>
+      <source>Nexus returned no valid categories. The current list and mappings were kept.</source>
+      <translation>O Nexus não retornou categorias válidas. A lista e os mapeamentos atuais foram mantidos.</translation>
+    </message>
 </context>
   <context>
     <name>Mo2RevampedInfo</name>

@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Importing categories from Nexus:** an answer with no categories in it
+  deleted the instance's categories and their Nexus links, leaving only "None".
+  They are now kept, and MO2 says that Nexus returned none.
 - **Update check and removed mods:** every mod that had been removed or hidden
   on Nexus showed an "Error 404" or "Error 403: Request to Nexus failed"
   message, again at each check. It is now only noted in the log.

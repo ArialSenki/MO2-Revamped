@@ -8568,6 +8568,10 @@ Si cela se reproduit, crée un rapport de bug et joins-le, avec ce fichier, en s
       <source>Some files of %1 couldn&apos;t be extracted to %2. Check that the folder can be written to and that the disk has room.</source>
       <translation>Certains fichiers de %1 n&apos;ont pas pu être extraits dans %2. Vérifie que le dossier est accessible en écriture et qu&apos;il reste de la place sur le disque.</translation>
     </message>
+    <message>
+      <source>Nexus returned no valid categories. The current list and mappings were kept.</source>
+      <translation>Nexus n'a renvoyé aucune catégorie valide. La liste et les correspondances actuelles ont été conservées.</translation>
+    </message>
 </context>
   <context>
     <name>Mo2RevampedInfo</name>
