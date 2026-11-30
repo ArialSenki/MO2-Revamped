@@ -679,7 +679,7 @@ public:
         // docked, a window state left from a maximized float would come back
         // the next time it floats
         if (m_Dock->windowState() & Qt::WindowMaximized) {
-          m_Dock->setWindowState(m_Dock->windowState() & ~Qt::WindowMaximized);
+          m_Dock->setWindowState(m_Dock->windowState() & ~Qt::WindowMaximized);  // cov-exclude: Qt drops the maximized state itself before it reports the dock docked
         }
         // after the main window has laid the dock out again
         QTimer::singleShot(0, this, [this] { restoreDockedSize(); });
@@ -730,10 +730,12 @@ public:
       WINDOWPLACEMENT placement{};
       placement.length = sizeof(placement);
       if (GetWindowPlacement(reinterpret_cast<HWND>(m_Dock->winId()), &placement)) {
+        // cov-exclude-begin: a native window placement; the tests run offscreen, without Windows windows
         const RECT& r = placement.rcNormalPosition;
         if (r.right > r.left && r.bottom > r.top) {
           return QStringLiteral("%1 %2 %3 %4").arg(r.left).arg(r.top).arg(r.right).arg(r.bottom);
         }
+        // cov-exclude-end
       }
     }
 #endif
@@ -768,12 +770,14 @@ public:
       WINDOWPLACEMENT placement{};
       placement.length = sizeof(placement);
       if (GetWindowPlacement(handle, &placement)) {
+        // cov-exclude-begin: a native window placement; the tests run offscreen, without Windows windows
         placement.rcNormalPosition = {corners[0].toInt(), corners[1].toInt(),
                                       corners[2].toInt(), corners[3].toInt()};
         placement.showCmd = SW_SHOWNOACTIVATE;
         placement.flags   = 0;
         // Windows' normal place is never a maximized one
         placed = SetWindowPlacement(handle, &placement) != FALSE;
+        // cov-exclude-end
       }
     }
 #endif
@@ -1077,7 +1081,7 @@ private:
   {
     const QWidget* window = m_Dock->parentWidget();
     if (window == nullptr) {
-      return;
+      return;  // cov-exclude: the log always docks in the main window
     }
     const QRect area = window->geometry();
     const int width  = std::clamp(area.width() * 55 / 100, 640, 1100);
@@ -1151,7 +1155,7 @@ private:
   void setListFocusable(bool focusable)
   {
     if (dockContent() == nullptr) {
-      return;
+      return;  // cov-exclude: no content only while the window is being taken apart
     }
     for (auto* view : dockContent()->findChildren<QAbstractItemView*>()) {
       // keys must not keep going to a list that was folded away
@@ -1166,7 +1170,7 @@ private:
   {
     QWidget* content = dockContent();
     if (content == nullptr) {
-      return;
+      return;  // cov-exclude: no content only while the window is being taken apart
     }
 
     if (relax) {
@@ -1252,7 +1256,7 @@ private:
   void updateFloatControl(bool floating)
   {
     if (m_FloatButton == nullptr) {
-      return;
+      return;  // cov-exclude: the float button is made in the constructor, before any call
     }
 
     m_FloatButton->setFloating(floating);
@@ -1423,7 +1427,7 @@ private:
   void captureWidths()
   {
     if (m_header == nullptr || m_adjusting) {
-      return;
+      return;  // cov-exclude: only resizeColumns() sets m_adjusting, and nothing captures widths while it runs
     }
 
     m_weights.resize(m_header->count());
@@ -1526,7 +1530,7 @@ private:
         totalWeight += m_weights[column];
       }
       if (totalWeight <= 0.0) {
-        totalWeight = static_cast<double>(active.size());
+        totalWeight = static_cast<double>(active.size());  // cov-exclude: every weight is at least 1 (captureWidths)
       }
 
       bool fixedMinimum = false;

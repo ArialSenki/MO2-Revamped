@@ -1141,6 +1141,33 @@ if ($suites -contains 'organizer') {
      Src = @('fluenttabwidget.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'fluenttabwidget_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the main window: mainwindow.cpp is part of the test's own source (the helpers of its
+  # unnamed namespace are reached so), with fluentmainwindow.cpp, the real form (uic of
+  # mainwindow.ui), settings, profile, mods, categories, executables, log list and Fluent
+  # pieces; the core, the plugins, the lists, the managers, Nexus, the form's own widgets, the
+  # tabs, the windows it opens and Qt WebEngine are stand-ins (mainwindow_fakes.h, force-
+  # included; fixtures\mainwindow). Offscreen on the private desktop; a folder of its own (it
+  # puts a stand-in web engine helper beside itself)
+  $org += @{ Name = 'mainwindow_test'; Logic = $true; Folder = 'mainwindow'; Uic = @('mainwindow', 'selectiondialog');
+     Flags = @("/FI$dir\mainwindow_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', '/DDLLEXPORT=', "/I$dir\fixtures\mainwindow",
+       "/I$Qt\include\QtConcurrent", "/I$Deps\libbsarch-0.0.12-release-x64");
+     Moc = @('mainwindow.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
+       'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'usertheme.h', 'fluentswitch.h', 'themeeditordialog.h',
+       'lcdnumber.h', 'drophint.h', 'fluenttabwidget.h', 'loglist.h', 'copyeventfilter.h', 'selectiondialog.h',
+       "$dir\mainwindow_fakes.h");
+     Src = @('fluentmainwindow.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
+       'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'profile.cpp', 'categories.cpp', 'modrules.cpp',
+       'qdirfiletree.cpp', 'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'settings.cpp', 'settingsutilities.cpp',
+       'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'executableslist_settings.cpp',
+       'apiuseraccount.cpp', 'selectiondialog.cpp', 'fluenticons.cpp', 'fluentmotion.cpp', 'fluentdialogs.cpp', 'fluentchoices.cpp',
+       'fluentsettings.cpp', 'fluentswitch.cpp', 'themeeditordialog.cpp', 'usertheme.cpp', 'lcdnumber.cpp', 'drophint.cpp',
+       'fluenttabwidget.cpp', 'loglist.cpp', 'copyeventfilter.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+       'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
+       'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp', 'shared/originconnection.cpp',
+       'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+     Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6Concurrent.lib", 'psapi.lib', 'wbemuuid.lib',
+       'uuid.lib', 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'mainwindow_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

@@ -205,6 +205,11 @@
 # fluentmainwindow_test has fluentmainwindow.cpp (the main window's Fluent layer) as part of its own source with
 # stand-ins for the window, the core, the instances and the header (fixtures/fluentmainwindow; private desktop, where
 # it finds Windows' icon fonts);
+# mainwindow_test has mainwindow.cpp as part of its own source (with fluentmainwindow.cpp, the real form, settings,
+# profile, mods and Fluent pieces) and stand-ins for the core, the plugins, the lists, Nexus, the form's own widgets,
+# the tabs, the windows it opens and Qt WebEngine (mainwindow_fakes.h, which says how to extend them; fixtures/mainwindow);
+# the global settings sit beside a program folder in the temp folder, the shell and the browser are stood in for;
+# offscreen on the private desktop, from a folder of its own (MO2R_MW_ONLY=smoke,columnSizer runs some sections);
 # fluentscrollbar_test runs fluentscrollbar.cpp over scroll bars of its own and reads pictures of what is painted
 # (private desktop); fluenttabwidget_test does the same for fluenttabwidget.cpp's tabs (private desktop, offscreen
 # platform);
