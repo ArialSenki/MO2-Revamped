@@ -25,7 +25,13 @@
 //   World (mainwindow_test.cpp) gives each section a fresh core, settings and profile;
 // - in mainwindow_test.cpp: World opens the window (World::open), OnDialog answers the next
 //   modal dialog, the shell (uibase's ShellExecuteExW) and web links are noted, not opened,
-//   and a crash prints its stack into the log.
+//   and a crash prints its stack into the log;
+// - sections past the helpers' own go in a file of their kind beside the test
+//   (mainwindow_window.inc: construction and connections, with the shared helpers;
+//   mainwindow_bar.inc: the command bar, menus, notifications and Help;
+//   mainwindow_close.inc: showing, closing and the saved layout), included at the end of
+//   mainwindow_test.cpp's namespace. World::restart() reads the settings file again, and
+//   the offscreen screen is 1920 x 1080 (main()).
 #pragma once
 
 // ---- the headers kept out
@@ -130,10 +136,13 @@
 #include <QString>
 #include <QStringList>
 #include <QToolButton>
+#include <QThread>
 #include <QTreeView>
+#include <QUrl>
 #include <QVariant>
 #include <QWidget>
 
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -220,6 +229,115 @@ struct PluginRequirements
   MOBase::IPluginProxy* proxy() const { return m_proxy; }
 };
 
+// the plugins the tests register: moc'd here, so qobject_cast finds their interfaces
+namespace mw
+{
+class ToolPlugin : public MOBase::IPluginTool
+{
+  Q_OBJECT
+  Q_INTERFACES(MOBase::IPlugin MOBase::IPluginTool)
+
+public:
+  ToolPlugin(QString name, QString shown)
+      : m_name(std::move(name)), m_shown(std::move(shown))
+  {}
+  QString m_name, m_shown;
+  QIcon m_icon;
+  // what display() throws: nothing, a std::exception, or something else
+  int fails             = 0;
+  mutable int displayed = 0;
+  QWidget* window() const { return parentWidget(); }
+
+  bool init(MOBase::IOrganizer*) override { return true; }
+  QString name() const override { return m_name; }
+  QString author() const override { return {}; }
+  QString description() const override { return {}; }
+  MOBase::VersionInfo version() const override { return {}; }
+  QList<MOBase::PluginSetting> settings() const override { return {}; }
+  QString displayName() const override { return m_shown; }
+  QString tooltip() const override { return "about " + m_name; }
+  QIcon icon() const override { return m_icon; }
+  void display() const override
+  {
+    ++displayed;
+    if (fails == 1) {
+      throw std::runtime_error("broken tool");
+    }
+    if (fails == 2) {
+      throw 7;
+    }
+  }
+};
+
+class ModPagePlugin : public MOBase::IPluginModPage
+{
+  Q_OBJECT
+  Q_INTERFACES(MOBase::IPlugin MOBase::IPluginModPage)
+
+public:
+  explicit ModPagePlugin(QString shown) : m_shown(std::move(shown)) {}
+  QString m_shown;
+
+  bool init(MOBase::IOrganizer*) override { return true; }
+  QString name() const override { return m_shown; }
+  QString author() const override { return {}; }
+  QString description() const override { return {}; }
+  MOBase::VersionInfo version() const override { return {}; }
+  QList<MOBase::PluginSetting> settings() const override { return {}; }
+  QString displayName() const override { return m_shown; }
+  QIcon icon() const override { return {}; }
+  QUrl pageURL() const override { return QUrl("https://example.invalid/" + m_shown); }
+  bool useIntegratedBrowser() const override { return false; }
+  bool handlesDownload(const QUrl&, const QUrl&,
+                       MOBase::ModRepositoryFileInfo&) const override
+  {
+    return false;
+  }
+};
+
+class DiagnosePlugin : public QObject,
+                       public virtual MOBase::IPlugin,
+                       public MOBase::IPluginDiagnose
+{
+  Q_OBJECT
+  Q_INTERFACES(MOBase::IPlugin MOBase::IPluginDiagnose)
+
+public:
+  explicit DiagnosePlugin(QString name) : m_name(std::move(name)) {}
+  QString m_name;
+  std::atomic<int> problems{0};
+  mutable std::atomic<int> asked{0};
+  std::atomic<bool> fails{false};
+  // how long a check takes, ms
+  std::atomic<int> takes{0};
+  // the thread the last check ran on
+  mutable std::atomic<QThread*> thread{nullptr};
+
+  bool init(MOBase::IOrganizer*) override { return true; }
+  QString name() const override { return m_name; }
+  QString author() const override { return {}; }
+  QString description() const override { return {}; }
+  MOBase::VersionInfo version() const override { return {}; }
+  QList<MOBase::PluginSetting> settings() const override { return {}; }
+  std::vector<unsigned int> activeProblems() const override
+  {
+    thread = QThread::currentThread();
+    if (takes > 0) {
+      QThread::msleep(takes.load());
+    }
+    ++asked;
+    if (fails) {
+      throw std::runtime_error("broken check");
+    }
+    return std::vector<unsigned int>(problems.load(), 1u);
+  }
+  QString shortDescription(unsigned int) const override { return {}; }
+  QString fullDescription(unsigned int) const override { return {}; }
+  bool hasGuidedFix(unsigned int) const override { return false; }
+  void startGuidedFix(unsigned int) const override {}
+};
+}  // namespace mw
+
 class PluginContainer : public QObject
 {
   Q_OBJECT
@@ -234,6 +352,9 @@ public:
   QStringList fileNames;
   std::set<const MOBase::IPlugin*> disabled;
   mutable PluginRequirements m_requirements;
+  // the plugins that come from a proxy (Python)
+  std::set<const MOBase::IPlugin*> proxied;
+  mutable PluginRequirements m_proxiedRequirements;
   PreviewGenerator m_preview;
 
   GameFeatures& gameFeatures() const { return m_features; }
@@ -264,7 +385,16 @@ public:
     return dynamic_cast<T*>(plugin) != nullptr;
   }
 
-  const PluginRequirements& requirements(MOBase::IPlugin*) const { return m_requirements; }
+  const PluginRequirements& requirements(MOBase::IPlugin* plugin) const
+  {
+    if (proxied.contains(plugin)) {
+      // only whether there is a proxy is asked
+      m_proxiedRequirements.m_proxy = reinterpret_cast<MOBase::IPluginProxy*>(
+          const_cast<PluginContainer*>(this));
+      return m_proxiedRequirements;
+    }
+    return m_requirements;
+  }
   bool isEnabled(const MOBase::IPlugin* plugin) const { return !disabled.contains(plugin); }
   void startPlugins(IUserInterface*) { mw::note("plugins started"); }
 
@@ -787,7 +917,8 @@ public:
   DirectoryRefresher* directoryRefresher() { return &refresher; }
   SelfUpdater* updater() { return &selfUpdater; }
   ProcessRunner processRunner() { return ProcessRunner(); }
-  MOBase::VersionInfo getVersion() const { return MOBase::VersionInfo(1, 1, 0); }
+  static inline MOBase::VersionInfo version{1, 1, 0};
+  MOBase::VersionInfo getVersion() const { return version; }
   static std::wstring getGlobalCoreDumpPath() { return {}; }
 
   void setUserInterface(IUserInterface* u)
@@ -1007,7 +1138,13 @@ class DataTab : public QObject
   Q_OBJECT
 
 public:
-  DataTab(OrganizerCore&, PluginContainer&, QWidget*, Ui::MainWindow*) { mw::note("data tab"); }
+  // the window's tab
+  static inline DataTab* last = nullptr;
+  DataTab(OrganizerCore&, PluginContainer&, QWidget*, Ui::MainWindow*)
+  {
+    last = this;
+    mw::note("data tab");
+  }
   void saveState(Settings&) const { mw::note("data tab save"); }
   void restoreState(Settings&) { mw::note("data tab restore"); }
   void activated() { mw::note("data tab activated"); }
@@ -1161,10 +1298,15 @@ class ProblemsDialog : public QDialog
 public:
   explicit ProblemsDialog(PluginContainer const&, QWidget* parent = nullptr) : QDialog(parent)
   {}
+  // the user picks "manage Overwrite" while it is open
+  static inline bool askOverwrite = false;
   int exec() override
   {
     mw::note("problems exec");
-    return Rejected;
+    if (askOverwrite) {
+      emit manageOverwriteRequested();
+    }
+    return result();
   }
 
 signals:
@@ -1398,28 +1540,35 @@ public:
 namespace RevampedGuide
 {
 using Action = std::function<void(const QString& id)>;
+// what the open guide's buttons call
+inline Action lastAction;
+// the game's own page, when it has one
+inline QString topicOfGame;
 inline const QString FirstSteps    = QStringLiteral("first-steps");
 inline const QString SettingsTopic = QStringLiteral("settings");
-inline void show(QWidget*, const QString& topic = {}, const Action& = {}, const QString& = {})
+inline void show(QWidget*, const QString& topic = {}, const Action& action = {},
+                 const QString& = {})
 {
   mw::note("guide " + topic);
+  lastAction = action;
 }
-inline QString gameTopic(const MOBase::IPluginGame*) { return {}; }
+inline QString gameTopic(const MOBase::IPluginGame*) { return topicOfGame; }
 inline void applyWhatsThis(Ui::MainWindow*) { mw::note("whats this"); }
 }  // namespace RevampedGuide
 
 class BorderlessWindow
 {
 public:
-  static inline bool on = false;
-  static bool supported(const MOBase::IPluginGame*) { return false; }
+  static inline bool on = false, available = false;
+  static bool supported(const MOBase::IPluginGame*) { return available; }
   static bool enabled(OrganizerCore&) { return on; }
   static void setEnabled(OrganizerCore&, bool enabled) { on = enabled; }
 };
 
 namespace Nolvus
 {
-inline bool skipsNxmRegistration(const QString&) { return false; }
+inline bool keepsNxmHandler = false;
+inline bool skipsNxmRegistration(const QString&) { return keepsNxmHandler; }
 }  // namespace Nolvus
 
 class ModListGlobalContextMenu : public QMenu

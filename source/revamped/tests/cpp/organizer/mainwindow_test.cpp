@@ -18,10 +18,18 @@
 #include "testkit.h"
 #include "testlog.h"
 
+#include <dataarchives.h>
+#include <gameplugins.h>
+#include <localsavegames.h>
+
 #include <QDesktopServices>
+#include <QMimeData>
 #include <QMouseEvent>
+#include <QSignalSpy>
 #include <QStandardItemModel>
+#include <QStatusTipEvent>
 #include <QTest>
+#include <QWheelEvent>
 
 #include <cstring>
 
@@ -153,12 +161,15 @@ namespace
 class Game : public uitest::FakeGame
 {
 public:
-  QString m_dir, m_documents;
+  QString m_dir, m_documents, m_shortName = "SkyrimSE", m_support;
+  QStringList m_inis;
   Game() : FakeGame("Skyrim Special Edition") {}
   QString gameName() const override { return "Skyrim Special Edition"; }
   QString displayGameName() const override { return "Skyrim Special Edition"; }
   QString name() const override { return gameName(); }
-  QString gameShortName() const override { return "SkyrimSE"; }
+  QString gameShortName() const override { return m_shortName; }
+  QString getSupportURL() const override { return m_support; }
+  QStringList iniFiles() const override { return m_inis; }
   QString gameNexusName() const override { return "skyrimspecialedition"; }
   QDir gameDirectory() const override { return QDir(m_dir); }
   QDir dataDirectory() const override { return QDir(m_dir + "/Data"); }
@@ -194,19 +205,42 @@ struct World
     game.m_documents = root + "/documents";
     plugins.games    = {&game};
 
-    settings = std::make_unique<Settings>(instance + "/ModOrganizer.ini", true);
+    openSettings();
     settings->paths().setBase(instance);
     settings->setArchiveParsing(false);
-    settings->game().setPlugin(&game);
     // the first start's questions are a later section's
     settings->setFirstStart(false);
     GlobalSettings::setHideCategoryReminder(true);
-    core       = std::make_unique<OrganizerCore>(*settings, plugins);
-    core->game = &game;
-    profile    = std::make_unique<Profile>(QDir(instance + "/profiles/Default"), &game,
+    profile = std::make_unique<Profile>(QDir(instance + "/profiles/Default"), &game,
                                         plugins.gameFeatures());
-    core->profile = profile.get();
+    openCore();
     mw::instanceGame = &game;
+  }
+
+  void openSettings()
+  {
+    settings = std::make_unique<Settings>(instance + "/ModOrganizer.ini", true);
+    settings->game().setPlugin(&game);
+  }
+
+  void openCore()
+  {
+    core          = std::make_unique<OrganizerCore>(*settings, plugins);
+    core->game    = &game;
+    core->profile = profile.get();
+  }
+
+  // MO2 closed and started again: the window and the core go, the settings are read
+  // from the file again. The programs are the core's, so they are kept
+  void restart()
+  {
+    window.reset();
+    const ExecutablesList programs = core->executables;
+    core.reset();
+    settings.reset();
+    openSettings();
+    openCore();
+    core->executables = programs;
   }
 
   MainWindow& open()
@@ -1251,10 +1285,27 @@ void filterShortcuts()
   }
 }
 
+#include "mainwindow_window.inc"
+#include "mainwindow_bar.inc"
+#include "mainwindow_close.inc"
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
+  // a 1920 x 1080 screen: the offscreen platform's own is narrower than the main window.
+  // Its file is named relative to the working folder (the platform splits its arguments
+  // at ":", so a drive letter can't be in it)
+  const QString screens = kit::scratch("mainwindow-screen");
+  kit::write(screens + "/screen.json",
+             R"({"screens":[{"name":"test","x":0,"y":0,"width":1920,"height":1080}]})");
+  QDir::setCurrent(screens);
+  static char offscreen[] = "offscreen:configfile=screen.json";
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "offscreen") == 0) {
+      argv[i] = offscreen;
+    }
+  }
   QApplication app(argc, argv);
   kit::redirect(argc, argv);
   ::SetUnhandledExceptionFilter(reportCrash);
@@ -1324,6 +1375,32 @@ int main(int argc, char** argv)
       {"prompts", prompts},
       {"backupContents", backupContents},
       {"filterShortcuts", filterShortcuts},
+      {"webEngine", webEngine},
+      {"chrome", chrome},
+      {"gameTabs", gameTabs},
+      {"listColumns", listColumns},
+      {"wiring", wiring},
+      {"resumedList", resumedList},
+      {"modCategories", modCategories},
+      {"fixedInstance", fixedInstance},
+      {"updatedFromOlder", updatedFromOlder},
+      {"commandBar", commandBar},
+      {"viewMenus", viewMenus},
+      {"pinnedPrograms", pinnedPrograms},
+      {"toolsMenu", toolsMenu},
+      {"modPagePlugins", modPagePlugins},
+      {"problems", problems},
+      {"about", about},
+      {"helpMenu", helpMenu},
+      {"helpForGames", helpForGames},
+      {"firstShow", firstShow},
+      {"closing", closing},
+      {"exitQuestions", exitQuestions},
+      {"pluginRequests", pluginRequests},
+      {"eventsWatched", eventsWatched},
+      {"savedLayout", savedLayout},
+      {"savedProgram", savedProgram},
+      {"oldLayouts", oldLayouts},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

@@ -2543,6 +2543,7 @@ MainWindow::~MainWindow()
     delete ui;
     // this still filters the application's events while the children go
     ui = nullptr;
+    // cov-exclude-begin: only for what the teardown above doesn't catch itself
   } catch (std::exception& e) {
     QMessageBox::critical(
         nullptr, tr("Crash on exit"),
@@ -2550,6 +2551,7 @@ MainWindow::~MainWindow()
             .arg(e.what()),
         QMessageBox::Ok);
   }
+  // cov-exclude-end
 }
 
 void MainWindow::updateWindowTitle(const APIUserAccount& user)
@@ -2673,7 +2675,7 @@ void MainWindow::setupToolbar()
     ui->toolBar->insertWidget(m_linksSeparator, spacer);
 
   } else {
-    log::warn("no separator found on the toolbar, icons won't be right-aligned");
+    log::warn("no separator found on the toolbar, icons won't be right-aligned");  // cov-exclude: the form's command bar has a separator
   }
 
   if (!InstanceManager::singleton().allowedToChangeInstance()) {
@@ -2730,14 +2732,14 @@ void MainWindow::updatePinnedExecutables()
       exeAction->setStatusTip(exe.binaryInfo().filePath());
 
       if (!connect(exeAction, SIGNAL(triggered()), this, SLOT(startExeAction()))) {
-        log::debug("failed to connect trigger?");
+        log::debug("failed to connect trigger?");  // cov-exclude: the signal and the slot are this program's own
       }
 
       if (m_linksSeparator) {
         ui->toolBar->insertAction(m_linksSeparator, exeAction);
       } else {
         // separator wasn't found, add it to the end
-        ui->toolBar->addAction(exeAction);
+        ui->toolBar->addAction(exeAction);  // cov-exclude: the form's command bar has a separator
       }
 
       ui->menuRun->addAction(exeAction);
@@ -2936,7 +2938,7 @@ void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
       button->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
       stableSize = button->sizeHint();
       if (!stableSize.isValid()) {
-        continue;
+        continue;  // cov-exclude: a tool button always has a size hint
       }
       button->setProperty(SizeProperty, stableSize);
     }
@@ -3116,7 +3118,7 @@ void MainWindow::createEndorseMenu()
   auto* menu = ui->actionEndorseMO->menu();
   if (!menu) {
     // shouldn't happen
-    return;
+    return;  // cov-exclude: setupToolbar() makes the menu before the first call
   }
 
   menu->setObjectName(QStringLiteral("revampedEndorseMenu"));
@@ -3665,9 +3667,11 @@ void MainWindow::cleanup()
   m_SaveMetaTimer.stop();
   try {
     m_MetaSave.waitForFinished();
+    // cov-exclude-begin: the save catches each mod's own errors (saveModMetas())
   } catch (const std::exception& e) {
     log::error("saving the mods' meta.ini failed: {}", e.what());
   }
+  // cov-exclude-end
 
   m_UpdateProblemsTimer.stop();
   for (auto& f : m_ProblemChecks) {
@@ -3791,7 +3795,7 @@ void MainWindow::updateToolMenu()
                                      const auto* game =
                                          m_OrganizerCore.managedGame();
                                      if (!game) {
-                                       return false;
+                                       return false;  // cov-exclude: the window is only made for an instance's game
                                      }
 
                                      // nothing to pack or edit in a game
@@ -4761,7 +4765,7 @@ void MainWindow::storeSettings()
                    ui->logDock->isFloating() && ui->logDock->isVisible());
     saved.setValue("Settings/fluent_v4_log_float_maximized", logBar->floatMaximized());
     if (const QString placement = logBar->floatPlacement(); !placement.isEmpty()) {
-      saved.setValue("Settings/fluent_v4_log_float_placement", placement);
+      saved.setValue("Settings/fluent_v4_log_float_placement", placement);  // cov-exclude: a native window placement; the tests run offscreen
     }
   }
 
