@@ -1042,6 +1042,19 @@ if ($suites -contains 'organizer') {
        'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'filterlist_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Nexus tab of the mod information window: modinfodialognexus.cpp is part of the test's own
+  # source (the browser is a stand-in), over the real form, tab base and BBCode, with stand-ins for
+  # Qt WebEngine, the mod, the core and the games (nexustab_fakes.h); offscreen
+  $org += @{ Name = 'nexustab_test'; Logic = $true;
+     Moc = @('modinfodialognexus.h', 'modinfodialogtab.h', 'modidlineedit.h', 'texteditor.h', 'lcdnumber.h', 'usertheme.h',
+       "$dir\nexustab_fakes.h");
+     Uic = @('modinfodialog');
+     Flags = @("/FI$dir\nexustab_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets",
+       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('modinfodialogtab.cpp', 'texteditor.cpp', 'filerenamer.cpp', 'lcdnumber.cpp', 'modidlineedit.cpp', 'bbcode.cpp',
+       'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'nexustab_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

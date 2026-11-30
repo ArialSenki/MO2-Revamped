@@ -529,7 +529,7 @@ void NexusTab::loadDescription()
 void NexusTab::onModIDChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   const int oldID = mod().nexusId();
@@ -566,7 +566,7 @@ void NexusTab::onSourceGameChanged()
 void NexusTab::onVersionChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   // leaving the field untouched mustn't parse the version again
@@ -582,7 +582,7 @@ void NexusTab::onVersionChanged()
 void NexusTab::onCategoryChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   int category = ui->category->text().toInt();
@@ -650,7 +650,7 @@ void NexusTab::onCustomURLToggled()
 void NexusTab::onCustomURLChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   mod().setCustomURL(ui->customURL->text());

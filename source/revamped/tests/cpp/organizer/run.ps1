@@ -180,6 +180,9 @@
 # filterlist_test runs filterlist.cpp over the real categories and settings on files in the temp folder, with
 # stand-ins for the mods, the core and the categories window (filterlist_fakes.h, fixtures/filterlist; private
 # desktop, offscreen platform);
+# nexustab_test has modinfodialognexus.cpp as part of its own source (the browser is a stand-in) over the real form,
+# tab base and BBCode, with stand-ins for Qt WebEngine, the mod, the core and the games (nexustab_fakes.h); no web
+# engine starts and no address is opened (private desktop, offscreen platform);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);
