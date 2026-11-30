@@ -1533,6 +1533,7 @@ int main(int argc, char** argv)
       {"endorsementsByDomain", endorsementsByDomain},
       {"trackedByDomain", trackedByDomain},
       {"updatesBySharedDomain", updatesBySharedDomain},
+      {"updatesByOtherDomain", updatesByOtherDomain},
       {"removedFromNexus", removedFromNexus},
       {"emptyCategoryImport", emptyCategoryImport},
       {"waitingNoticeWithdrawn", waitingNoticeWithdrawn},

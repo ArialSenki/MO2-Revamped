@@ -234,8 +234,11 @@ void languageChanged()
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
   CHECK(oldOptions.isNull() && oldFolders.isNull());
 
-  // the update gone, then the language changed: the command's own text
+  // the releases gone with no word yet: the command keeps its own text
   w.core->selfUpdater.releases.clear();
+  emit w.settings->languageChanged("en_US");
+  CHECK(update->text() == "MO2 Revamped on &GitHub");
+  // the update gone, then the language changed
   emit w.core->selfUpdater.updateAvailable();
   emit w.settings->languageChanged("en_US");
   CHECK(update->text() == "MO2 Revamped on &GitHub");
@@ -1073,6 +1076,30 @@ void updatesBySharedDomain()
   modInfoAnswer(win, "grandtheftautothetrilogy", 66, {{"version", "2.0"}});
   CHECK(mod("Andreas")->newestVersion().canonicalString() ==
         VersionInfo("2.0").canonicalString());
+}
+
+// another game's domain: the game the managed one takes mods from, else the first
+// that has it
+void updatesByOtherDomain()
+{
+  World w("otherdomain");
+  w.game.m_shortName = "SkyrimVR";
+  w.game.m_nexus     = "";
+  w.game.m_valid     = {"SkyrimSE"};
+  const auto copy    = otherGame(w, "SkyrimCopy", "skyrimspecialedition");
+  const auto special = otherGame(w, "SkyrimSE", "skyrimspecialedition");
+  const auto first   = otherGame(w, "Oblivion", "Oblivion");
+  const auto second  = otherGame(w, "OblivionCopy", "oblivion");
+  nexusMod(w, "Special", "SkyrimSE", 67);
+  nexusMod(w, "Older", "Oblivion", 68);
+  readMods(w);
+  MainWindow& win = w.open();
+  modInfoAnswer(win, "skyrimspecialedition", 67, {{"version", "2.0"}});
+  modInfoAnswer(win, "oblivion", 68, {{"version", "3.0"}});
+  CHECK(mod("Special")->newestVersion().canonicalString() ==
+        VersionInfo("2.0").canonicalString());
+  CHECK(mod("Older")->newestVersion().canonicalString() ==
+        VersionInfo("3.0").canonicalString());
 }
 
 // a mod Nexus no longer has (or hides) isn't an error to show, and isn't asked about
