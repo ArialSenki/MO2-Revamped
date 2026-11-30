@@ -311,6 +311,8 @@
 - **Paths:** "%base_dir%" in small letters was accepted by Settings and saved
   as a folder with that name, relative to MO2's working folder. It now means
   the base folder, like "%BASE_DIR%".
+- **MO2 Revamped guide, First steps:** it told you to press "Connect to Nexus",
+  a button this version doesn't show. It now names "Enter API key manually".
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

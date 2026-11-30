@@ -150,6 +150,9 @@
 # browser, Explorer and the Recycle Bin (settingsdialog_fakes.h); the Windows credentials are kept in memory and the
 # only program started is tool.exe as the download links' helper (private desktop, offscreen platform);
 # MO2R_SD_ONLY=theme,cache runs some of its scenarios;
+# revampedguide_test has revampedguide.cpp as part of its own source (the browser is a stand-in; fixtures\guide
+# stands in for the main window's header) and reads settingsdialog.ui for the page names (private desktop,
+# offscreen platform);
 # modinfodialog_test has modinfodialog.cpp and modinfodialogimages.cpp as part of its own source (Explorer and the
 # browser are stand-ins) with the real Notes page over real files and pictures; the core, the mods and the other
 # pages are stand-ins (modinfodialog_fakes.h; private desktop, offscreen platform);

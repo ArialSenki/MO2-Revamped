@@ -19816,6 +19816,10 @@ Si MO2 Revamped est installé dans un dossier protégé comme Program Files, lan
       <translation>2. Connecter ton compte Nexus</translation>
     </message>
     <message>
+      <source>Settings &amp;gt; Nexus &amp;gt; &lt;b&gt;Enter API key manually&lt;/b&gt; links your account with the personal API key from your Nexus account page. Then the &lt;b&gt;Mod manager download&lt;/b&gt; buttons on Nexus send files to MO2.</source>
+      <translation>Paramètres &amp;gt; Nexus &amp;gt; &lt;b&gt;Entrez la clé API manuellement&lt;/b&gt; relie ton compte avec la clé API personnelle de la page de ton compte Nexus. Ensuite, les boutons &lt;b&gt;Mod manager download&lt;/b&gt; de Nexus envoient les fichiers à MO2.</translation>
+    </message>
+    <message>
       <source>Settings &amp;gt; Nexus &amp;gt; &lt;b&gt;Connect to Nexus&lt;/b&gt; links your account in the browser; &lt;b&gt;Enter API key manually&lt;/b&gt; works too. Then the &lt;b&gt;Mod manager download&lt;/b&gt; buttons on Nexus send files to MO2.</source>
       <translation>Paramètres &amp;gt; Nexus &amp;gt; &lt;b&gt;Se connecter à Nexus&lt;/b&gt; relie ton compte dans le navigateur ; &lt;b&gt;Entrez la clé API manuellement&lt;/b&gt; fonctionne aussi. Ensuite, les boutons &lt;b&gt;Mod manager download&lt;/b&gt; de Nexus envoient les fichiers à MO2.</translation>
     </message>

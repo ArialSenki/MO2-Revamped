@@ -3,6 +3,7 @@
 #include "fluenticons.h"
 #include "fluentnavigation.h"
 #include "fluentpanels.h"
+#include "revampedversion.h"
 #include "ui_mainwindow.h"
 
 #include <iplugingame.h>
@@ -78,6 +79,21 @@ Row runFromMo2(const QString& launchers)
               .arg(launchers)};
 }
 
+// "Connect to Nexus" is only there once Nexus has registered MO2 Revamped's
+// sign-in (see NexusConnectionUI); until then the guide names the API key
+QString connectNexus()
+{
+  if (QStringLiteral(MO2R_NEXUS_SSO_SLUG).isEmpty()) {
+    return Text::tr("Settings &gt; Nexus &gt; <b>Enter API key manually</b> links your "
+                    "account with the personal API key from your Nexus account page. "
+                    "Then the <b>Mod manager download</b> buttons on Nexus send files "
+                    "to MO2.");
+  }
+  return Text::tr("Settings &gt; Nexus &gt; <b>Connect to Nexus</b> links your account "
+                  "in the browser; <b>Enter API key manually</b> works too. Then the "
+                  "<b>Mod manager download</b> buttons on Nexus send files to MO2.");
+}
+
 std::vector<Topic> topics()
 {
   return {
@@ -91,9 +107,7 @@ std::vector<Topic> topics()
                   "<b>Global (recommended)</b>, the game, its edition and a name."),
          Text::tr("Manage instances"), QStringLiteral("instances")},
         {0xE774, Text::tr("2. Connect your Nexus account"),
-         Text::tr("Settings &gt; Nexus &gt; <b>Connect to Nexus</b> links your account "
-                  "in the browser; <b>Enter API key manually</b> works too. Then the "
-                  "<b>Mod manager download</b> buttons on Nexus send files to MO2."),
+         connectNexus(),
          Text::tr("Open Settings > Nexus"), QStringLiteral("settings:nexusTab")},
         {0xE896, Text::tr("3. Install mods"),
          Text::tr("Double-click an archive in <b>Downloads</b> to install it, or use "

@@ -928,6 +928,13 @@ if ($suites -contains 'organizer') {
        'fluentnavigation.cpp', 'fluentsettings.cpp', 'fluentmotion.cpp', 'fluentswitch.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'settingsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the guide: revampedguide.cpp is part of the test's own source (the browser is a stand-in;
+  # fixtures\guide stands in for the main window's header); offscreen
+  $org += @{ Name = 'revampedguide_test'; Logic = $true; Moc = @('fluentswitch.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$dir\fixtures\guide");
+     Src = @('fluentnavigation.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'revampedguide_test.log'), '--source', $source, '-platform', 'offscreen'); Desk = $true }
   # the mod information window and its Images page: modinfodialog.cpp and modinfodialogimages.cpp are
   # part of the test's own source (Explorer and the browser are stand-ins), with the real Notes page;
   # modinfodialog_fakes.h stands in for the core, the mods and the other pages; offscreen (its own
