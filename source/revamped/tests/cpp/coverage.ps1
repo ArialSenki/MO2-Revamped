@@ -868,6 +868,20 @@ if ($suites -contains 'organizer') {
        'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'settingstabs_test.log')); Desk = $true }
+  # the mod information window and its Images page: modinfodialog.cpp and modinfodialogimages.cpp are
+  # part of the test's own source (Explorer and the browser are stand-ins), with the real Notes page;
+  # modinfodialog_fakes.h stands in for the core, the mods and the other pages; offscreen (its own
+  # clipboard)
+  $org += @{ Name = 'modinfodialog_test'; Logic = $true;
+     Moc = @('modinfodialog.h', 'modinfodialogtab.h', 'modinfodialogimages.h', 'modidlineedit.h', 'texteditor.h', 'lcdnumber.h',
+       'fluentswitch.h', 'usertheme.h');
+     Uic = @('modinfodialog');
+     Flags = @("/FI$dir\modinfodialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets",
+       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('modinfodialogtab.cpp', 'texteditor.cpp', 'filerenamer.cpp', 'lcdnumber.cpp', 'modidlineedit.cpp',
+       'fluentnavigation.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'modinfodialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
