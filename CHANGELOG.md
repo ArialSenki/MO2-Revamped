@@ -282,6 +282,10 @@
 - **Wabbajack lists gallery, Esc during a download:** it closed the window and
   left the partial file in the downloads folder. It now does the same as
   "Stop": the download ends, the partial file is removed and the window stays.
+- **Wabbajack list window, quitting during an install:** after "Stop it and
+  quit", cancelling a later question (downloads in progress) left MO2 open with
+  the window stuck on "Stopping the install…" and Install switched off. It now
+  says the install stopped and can start again.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

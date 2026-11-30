@@ -250,6 +250,14 @@ void WabbajackDialog::stopInstallAndWait()
   }
   m_installer->waitForFinished();
   QApplication::restoreOverrideCursor();
+  // quitting can still be cancelled by a question that follows: the window
+  // says the install stopped, and another can start
+  m_installer->deleteLater();
+  m_installer         = nullptr;
+  m_closeAfterInstall = false;
+  m_status->setText(
+      tr("Install stopped. Installing again into the same folder starts it over."));
+  updateState();
 }
 
 bool WabbajackDialog::claimNxm(const QString& url)

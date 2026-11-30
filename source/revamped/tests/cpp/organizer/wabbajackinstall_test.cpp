@@ -912,6 +912,13 @@ void testStop()
       r.w->stopInstallAndWait();
       CHECK(!r.w->isInstalling());
       pumpFor(100);
+      // quitting can still be cancelled by a later question: the window says
+      // what happened and can install again
+      CHECK(r.status().startsWith("Install stopped."));
+      CHECK(r.button("wabbajackInstall")->text() == "Install" &&
+            r.button("wabbajackInstall")->isEnabled());
+      CHECK(r.button("wabbajackCheck")->isEnabled());
+      CHECK(!qApp->property("mo2r.wabbajackQuiet").toBool());
     }
     CHECK(CreateInstanceDialog::made().empty() && driver.boxes.isEmpty());
     CHECK(!Wabbajack::isFinishedInstall(r.install));
