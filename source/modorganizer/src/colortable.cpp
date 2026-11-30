@@ -10,6 +10,14 @@ ColorItem* colorItemForRow(QTableWidget* table, int row);
 void paintBackground(QTableWidget* table, QPainter* p,
                      const QStyleOptionViewItem& option, const QModelIndex& index);
 
+// MO2 Revamped: room for a cell's sample icons. The mod list's delegates give a
+// cell without a mod no width, which squeezed them into a sliver
+//
+static QSize sampleSize(std::size_t icons)
+{
+  return QSize(static_cast<int>(icons) * 40, 20);
+}
+
 // delegate for the sample text column; paints the background color
 //
 class ColoredBackgroundDelegate : public QStyledItemDelegate
@@ -50,6 +58,11 @@ public:
     ModFlagIconDelegate::paintIcons(painter, option, index, getIcons(index));
   }
 
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
+  {
+    return sampleSize(getNumIcons(index));
+  }
+
 protected:
   QList<QString> getIcons(const QModelIndex& index) const override
   {
@@ -80,6 +93,11 @@ public:
   {
     paintBackground(m_table, painter, option, index);
     ModFlagIconDelegate::paintIcons(painter, option, index, getIcons(index));
+  }
+
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
+  {
+    return sampleSize(getNumIcons(index));
   }
 
 protected:

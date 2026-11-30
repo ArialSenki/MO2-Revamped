@@ -108,6 +108,10 @@ void testRows()
     }
   }
   CHECK(r.settings.m_colors.saved.isEmpty());
+
+  // room for the four sample icons of each kind
+  CHECK(r.table->columnWidth(2) >= 4 * 20);
+  CHECK(r.table->columnWidth(3) >= 4 * 20);
 }
 
 void testHeight()

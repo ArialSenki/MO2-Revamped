@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Settings, highlight colors:** the sample conflict icons in the table of mod
+  and plugin highlight colors were squeezed into a column too narrow to show
+  them.
 - **Update notice:** clicking a heading in the list of versions scrolled the
   release notes back to the top.
 - **Update notice:** a web address in bold in the release notes made a broken
