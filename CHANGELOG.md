@@ -14,6 +14,8 @@
   and imported nothing, as did "Load from Nexus" in the Categories window on
   Fallout 4 VR. They now use the categories of the game each one takes its mods
   from.
+- **Nexus button on Fallout 4 VR:** the command bar's Nexus button (Ctrl+N)
+  didn't open Nexus Mods. It now opens the Fallout 4 page.
 - **Plugin order backups:** a backup that failed half way (one of its files
   couldn't be copied) deleted the plugin list of the oldest complete backup, which
   then could no longer be restored. Older backups now go only once a new one is

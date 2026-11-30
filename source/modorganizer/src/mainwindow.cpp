@@ -6437,11 +6437,8 @@ void MainWindow::on_actionNexus_triggered()
   if (UILocker::instance().locked()) {
     return;
   }
-  const IPluginGame* game = m_OrganizerCore.managedGame();
-  QString gameName        = game->gameShortName();
-  if (game->gameNexusName().isEmpty() && game->primarySources().count())
-    gameName = game->primarySources()[0];
-  shell::Open(QUrl(NexusInterface::instance().getGameURL(gameName)));
+  shell::Open(QUrl(NexusInterface::instance().getGameURL(
+      nexusPageGame(m_OrganizerCore.managedGame()))));
 }
 
 void MainWindow::installTranslator(const QString& name)

@@ -674,6 +674,23 @@ void pagelessCategories()
   }
 }
 
+void pagelessNexusButton()
+{
+  for (const Pageless& p : pageless()) {
+    World w(QString("button-") + p.game);
+    setPageless(w, p);
+    MainWindow& win   = w.open();
+    const QString url = "shell https://www.nexusmods.com/" + QString(p.page).toLower();
+    mw::calls.clear();
+    act(win, "actionNexus")->trigger();
+    CHECK(mw::called(url));
+    if (!mw::called(url)) {
+      std::printf("%s: %s\n", p.game, qUtf8Printable(mw::calls.join(" | ")));
+    }
+  }
+  NexusInterface::instance().withoutPage.clear();
+}
+
 void categoriesRemoved()
 {
   World w("removedcategories");
