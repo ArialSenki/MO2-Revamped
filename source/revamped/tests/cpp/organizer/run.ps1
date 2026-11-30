@@ -153,6 +153,9 @@
 # revampedguide_test has revampedguide.cpp as part of its own source (the browser is a stand-in; fixtures\guide
 # stands in for the main window's header) and reads settingsdialog.ui for the page names (private desktop,
 # offscreen platform);
+# fluentdialogs_test runs fluentdialogs.cpp, fluentchoices.cpp and themeeditordialog.cpp on themes in the temp
+# folder, with the global settings in memory and a stand-in Qt Quick theme question (private desktop, Windows' own
+# platform);
 # modinfodialog_test has modinfodialog.cpp and modinfodialogimages.cpp as part of its own source (Explorer and the
 # browser are stand-ins) with the real Notes page over real files and pictures; the core, the mods and the other
 # pages are stand-ins (modinfodialog_fakes.h; private desktop, offscreen platform);
