@@ -1254,3 +1254,21 @@ void listingOwnerCheckFailed()
   s_endorseRequest         = -1;
   nexus.access.isValidated = false;
 }
+
+// a chain of file updates that comes back on itself ends
+void updateChainLoop()
+{
+  World w("chainloop");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  nexusMod(w, "Loop", "Fallout4", 80, "version=1.0\ninstallationFile=one.7z\n");
+  readMods(w);
+  MainWindow& win = w.open();
+  mw::calls.clear();
+  updatesAnswer(win, "fallout4", 80,
+                {file("one.7z", 1, NexusInterface::OLD_VERSION, "1.0"),
+                 file("two.7z", 2, NexusInterface::MAIN, "2.0")},
+                {replaced("one.7z", 1, 2), replaced("two.7z", 2, 1)});
+  CHECK(mod("Loop")->newestVersion().canonicalString() ==
+        VersionInfo("2.0").canonicalString());
+}

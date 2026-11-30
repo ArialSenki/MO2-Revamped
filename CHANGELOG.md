@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Update check:** MO2 froze if a mod's page on Nexus listed file updates that
+  led back to an earlier file (one file replacing another that replaces it).
 - **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
   Revamped page, signing in with another account often didn't ask again, so the
   button could show for the page's author until MO2 was restarted.

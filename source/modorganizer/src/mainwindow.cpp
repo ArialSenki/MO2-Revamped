@@ -7059,9 +7059,12 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
       // there is at least one update
       if (currentUpdateId > 0) {
         bool lookForMoreUpdates = true;
+        std::set<int> followed;
 
         // follow the update chain until there are no more updates
-        while (lookForMoreUpdates) {
+        // MO2 Revamped: or it comes back to a file already followed, which hung
+        // MO2 for good
+        while (lookForMoreUpdates && followed.insert(currentUpdateId).second) {
           lookForMoreUpdates = false;
 
           for (auto& updateEntry : fileUpdates) {
