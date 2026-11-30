@@ -197,6 +197,17 @@ void PluginListView::fitColumnsToWidth()
     return;
   }
 
+  // a saved width from another language can cut a column's title: once per start,
+  // when the list is first seen, such a column gets the room its title needs
+  if (!m_titlesFitted && isVisible()) {
+    m_titlesFitted = true;
+    for (int i = 1; i < h->count(); ++i) {
+      if (!h->isSectionHidden(i) && h->sectionSize(i) < h->sectionSizeHint(i)) {
+        h->resizeSection(i, h->sectionSizeHint(i));
+      }
+    }
+  }
+
   const int available = viewport()->width();
   // the names need room for most plugin names, not the whole list
   const int nameWanted = std::max(160, available * 45 / 100);

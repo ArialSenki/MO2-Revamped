@@ -68,7 +68,9 @@ struct Rig
   Ui::MainWindow ui;
   View* view;
 
-  Rig()
+  // savedFlags: the Flags column's width as a saved layout restores it, before the
+  // window is shown
+  explicit Rig(int savedFlags = 0)
   {
     fake::calls.clear();
     g_lootWorks  = true;
@@ -109,6 +111,10 @@ struct Rig
     view->setRootIsDecorated(false);
     view->setup(core, nullptr, &ui);
     view->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    if (savedFlags > 0) {
+      view->header()->setMinimumSectionSize(1);
+      view->header()->resizeSection(PluginList::COL_FLAGS, savedFlags);
+    }
     window->resize(700, 600);
     window->show();
     window->activateWindow();
@@ -410,6 +416,22 @@ void selectionAndColumns()
   QTest::qWait(60);
   CHECK(h->sectionSize(PluginList::COL_FLAGS) == flags);
 }
+
+void savedColumnTitles()
+{
+  // a saved width too small for the title (made in another language) is widened once
+  Rig r(3);
+  QTest::qWait(60);
+  auto* h = r.view->header();
+  CHECK(h->sectionSizeHint(PluginList::COL_FLAGS) > 3);
+  CHECK(h->sectionSize(PluginList::COL_FLAGS) >=
+        h->sectionSizeHint(PluginList::COL_FLAGS));
+  // narrowed by hand afterwards, it stays narrow
+  h->resizeSection(PluginList::COL_FLAGS, 3);
+  r.view->setFixedWidth(640);
+  QTest::qWait(60);
+  CHECK(h->sectionSize(PluginList::COL_FLAGS) == 3);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -428,6 +450,7 @@ int main(int argc, char** argv)
     boxes.enabled = true;
     menu(boxes);
     selectionAndColumns();
+    savedColumnTitles();
   }
   return kit::finish("pluginlistview_test");
 }

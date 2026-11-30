@@ -78,7 +78,8 @@ private:
   // contents first (never grow)
   void fitColumnsToWidth();
   void queueFit();
-  bool m_fitQueued = false;
+  bool m_fitQueued    = false;
+  bool m_titlesFitted = false;
   struct PluginListViewUi
   {
     // the plguin counter

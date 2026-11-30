@@ -331,6 +331,8 @@
 - **Categories:** the "None" category and the Nexus categories without a name
   kept from before Mod Organizer 2.5 ("Unknown") are shown in the interface's
   language; the files keep them as they were.
+- **Plugins tab:** a column saved too narrow for its title in the current
+  language (such as "Indicadores" in Spanish) is widened when the list opens.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
