@@ -1530,6 +1530,7 @@ int main(int argc, char** argv)
       {"nexusFailures", nexusFailures},
       {"dragDropState", dragDropState},
       {"endorsementsByDomain", endorsementsByDomain},
+      {"trackedByDomain", trackedByDomain},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

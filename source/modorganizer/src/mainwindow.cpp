@@ -7221,9 +7221,11 @@ void MainWindow::nxmEndorsementToggled(QString gameName, int modID, QVariant,
 
 void MainWindow::nxmTrackedModsAvailable(QVariant userData, QVariant resultData, int)
 {
-  QMap<QString, QString> gameNames;
+  // MO2 Revamped: Nexus writes domains in lower case, some plugins don't
+  // (Oblivion, Morrowind), and several games may share one (the GTA trilogy)
+  QMultiHash<QString, QString> gameNames;
   for (auto game : m_PluginContainer.plugins<IPluginGame>()) {
-    gameNames[game->gameNexusName()] = game->gameShortName();
+    gameNames.insert(game->gameNexusName().toLower(), game->gameShortName().toLower());
   }
 
   // MO2 Revamped: the tracked mods in a set, read once, not the whole reply
@@ -7231,8 +7233,10 @@ void MainWindow::nxmTrackedModsAvailable(QVariant userData, QVariant resultData,
   std::set<std::pair<QString, int>> tracked;
   for (const auto& item : resultData.toList()) {
     const auto results = item.toMap();
-    tracked.emplace(gameNames.value(results["domain_name"].toString()).toLower(),
-                    results["mod_id"].toInt());
+    for (const QString& game :
+         gameNames.values(results["domain_name"].toString().toLower())) {
+      tracked.emplace(game, results["mod_id"].toInt());
+    }
   }
 
   for (unsigned int i = 0; i < ModInfo::getNumMods(); i++) {

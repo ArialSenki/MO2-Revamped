@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Tracked mods:** "Check for updates" could remove the "tracked" mark from
+  mods you track on Nexus: all of them for Oblivion, Morrowind and Nehrim, and
+  those of two of the three games of the GTA trilogy.
 - **Endorsements from Nexus:** "Check for updates" never marked the mods you had
   endorsed (or chosen not to endorse) for Skyrim Special Edition, Fallout: New
   Vegas, Oblivion, Morrowind, Nehrim and other games whose Nexus address differs

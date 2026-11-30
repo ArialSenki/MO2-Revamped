@@ -1023,3 +1023,23 @@ void endorsementsByDomain()
   CHECK(mod("Older")->endorsedState() == MOBase::EndorsedState::ENDORSED_TRUE);
   CHECK(mod("Vegas")->endorsedState() == MOBase::EndorsedState::ENDORSED_NEVER);
 }
+
+// ... and a domain may be several games' (the GTA trilogy)
+void trackedByDomain()
+{
+  World w("trackeddomains");
+  const auto oblivion = otherGame(w, "Oblivion", "Oblivion");
+  const auto first    = otherGame(w, "gta3de", "grandtheftautothetrilogy");
+  const auto second   = otherGame(w, "gtavcde", "grandtheftautothetrilogy");
+  nexusMod(w, "Older", "Oblivion", 63, "tracked=true\n");
+  nexusMod(w, "Liberty", "gta3de", 64);
+  nexusMod(w, "Vice", "gtavcde", 65);
+  readMods(w);
+  MainWindow& win = w.open();
+  trackedAnswer(win, {trackedMod("oblivion", 63),
+                      trackedMod("grandtheftautothetrilogy", 64),
+                      trackedMod("grandtheftautothetrilogy", 65)});
+  for (const char* name : {"Older", "Liberty", "Vice"}) {
+    CHECK(mod(name)->trackedState() == MOBase::TrackedState::TRACKED_TRUE);
+  }
+}
