@@ -18725,10 +18725,10 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
       <translation>Mods que borraste</translation>
     </message>
     <message numerus="yes">
-      <source>%n mod(s) that this collection installed were deleted since. Install them again, or leave them out of the collection? Left-out mods can be installed later with Try again in their row.</source>
+      <source>%n mod(s) that this collection installed were deleted since. Install them again, or leave them out of the collection? Left-out mods can be installed later with Try again in their row&apos;s right-click menu.</source>
       <translation>
-        <numerusform>%n mod que instaló esta colección se ha borrado desde entonces. ¿Instalarlo de nuevo o dejarlo fuera de la colección? Un mod dejado fuera se puede instalar más tarde con Reintentar en su fila.</numerusform>
-        <numerusform>%n mods que instaló esta colección se han borrado desde entonces. ¿Instalarlos de nuevo o dejarlos fuera de la colección? Los mods dejados fuera se pueden instalar más tarde con Reintentar en su fila.</numerusform>
+        <numerusform>%n mod que instaló esta colección se ha borrado desde entonces. ¿Instalarlo de nuevo o dejarlo fuera de la colección? Un mod dejado fuera se puede instalar más tarde con Reintentar en el menú del clic derecho de su fila.</numerusform>
+        <numerusform>%n mods que instaló esta colección se han borrado desde entonces. ¿Instalarlos de nuevo o dejarlos fuera de la colección? Los mods dejados fuera se pueden instalar más tarde con Reintentar en el menú del clic derecho de su fila.</numerusform>
       </translation>
     </message>
     <message>

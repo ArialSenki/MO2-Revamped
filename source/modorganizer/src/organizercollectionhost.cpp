@@ -734,7 +734,7 @@ OrganizerCollectionHost::askDeleted(const QStringList& names, int count)
           "CollectionSession",
           "%n mod(s) that this collection installed were deleted since. Install them "
           "again, or leave them out of the collection? Left-out mods can be installed "
-          "later with Try again in their row.",
+          "later with Try again in their row's right-click menu.",
           "", count));
   auto* list = new QListWidget(&dlg);
   list->addItems(names);

@@ -271,6 +271,19 @@ void deletedRow(const QString& source)
                              "You deleted it: you'll be asked at the next start");
   check(es == u"Lo borraste: se preguntará al empezar", "the deleted mod's row: " + es);
 }
+
+// the "Mods you deleted" question says where Try again is
+void deletedQuestion(const QString& source)
+{
+  const QStringList forms = translationsOf(
+      source + "/revamped/translations/revamped_es.ts", "CollectionSession",
+      "%n mod(s) that this collection installed were deleted since. Install them "
+      "again, or leave them out of the collection? Left-out mods can be installed "
+      "later with Try again in their row's right-click menu.");
+  check(forms.size() == 2 &&
+            forms.filter("Reintentar en el menú del clic derecho de su fila").size() == 2,
+        "the deleted mods' question: " + forms.join(" | "));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -296,6 +309,7 @@ int main(int argc, char** argv)
   offlineAccount(source);
   saveProfileExists(source);
   deletedRow(source);
+  deletedQuestion(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

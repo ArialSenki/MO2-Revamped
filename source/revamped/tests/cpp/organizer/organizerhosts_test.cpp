@@ -1388,6 +1388,12 @@ void testCollections(OrganizerCore& core)
     onDialog([text](QWidget* w) {
       auto* list = w->findChild<QListWidget*>();
       CHECK(list != nullptr && list->count() == 3 && list->item(2)->text() == "c");
+      // Try again is only in a row's right-click menu, and the question says so
+      bool told = false;
+      for (const QLabel* label : w->findChildren<QLabel*>()) {
+        told = told || label->text().contains("Try again in their row's right-click menu");
+      }
+      CHECK(told);
       button(w, text)->click();
     });
     CHECK(h.askDeleted({"a", "b", "c"}, 3) == expected);
