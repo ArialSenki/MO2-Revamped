@@ -33,7 +33,7 @@ void ViewMarkingScrollBar::watchModel()
 
   const auto* model = m_watchedModel.data();
   if (model == nullptr) {
-    return;
+    return;  // cov-exclude: paintEvent(), the only way here, returns first when the view has no model
   }
 
   connect(model, &QAbstractItemModel::dataChanged, this,

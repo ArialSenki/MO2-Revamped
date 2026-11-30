@@ -1,7 +1,8 @@
 // MO2 Revamped: tests for modlistview.cpp (not shipped), the left pane's tree: grouping and
 // collapsible separators, moving between mods, the counter and the filters, the conflict
 // marks, the switches and the separators' colors as painted, the mouse and the keyboard, the
-// context menu, drops from Explorer and the saved layout. The real mod list, its sort,
+// context menu, drops from Explorer and the saved layout, and what its delegates, counters,
+// scroll bar marks and drop card paint (modlistview_paint.inc). The real mod list, its sort,
 // priority and grouping proxies, delegates and settings; the core, the profile, the list's
 // commands and menus are stand-ins (modlistview_fakes.h) and Explorer is never opened.
 // modlistview.cpp is part of this source. Offscreen platform: its own cursor and clipboard.
@@ -25,6 +26,7 @@
 #include "modlistversiondelegate.h"
 #include "modlistview.h"
 #include "modrules.h"
+#include "nexusinterface.h"
 #include "qtgroupingproxy.h"
 #include "selfupdater.h"
 #include "settings.h"
@@ -49,14 +51,19 @@
 #include <QClipboard>
 #include <QCursor>
 #include <QDragEnterEvent>
+#include <QFontDatabase>
 #include <QFrame>
 #include <QHeaderView>
 #include <QHelpEvent>
 #include <QInputDialog>
 #include <QMimeData>
+#include <QPaintEngine>
 #include <QPainter>
+#include <QPainterPath>
+#include <QProxyStyle>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QTest>
 #include <QToolTip>
@@ -230,6 +237,10 @@ class ViewMod : public TestMod
 public:
   using TestMod::TestMod;
   std::set<unsigned int> over, under, archiveOver, archiveUnder, looseOver, looseUnder;
+  // how many other mods share files with this one
+  std::size_t conflictCount = 0;
+
+  std::size_t getConflictingModCount() const override { return conflictCount; }
 
   const std::set<unsigned int>& getModOverwrite() const override { return over; }
   const std::set<unsigned int>& getModOverwritten() const override { return under; }
@@ -2048,6 +2059,8 @@ void layout()
     CHECK(h->sectionSize(ModList::COL_NOTES) == 160);
   }
 }
+
+#include "modlistview_paint.inc"
 }  // namespace
 
 int main(int argc, char** argv)
@@ -2063,6 +2076,15 @@ int main(int argc, char** argv)
   app.setProperty("dataPath", g_root);
   GlobalSettings::setApplicationDirectory(g_root);
   FluentMotion::setEnabled(true);
+  // the offscreen platform has no fonts of its own: Windows' text and icon fonts, so
+  // that what the list writes and draws can be seen
+  const QString fonts = qEnvironmentVariable("WINDIR") + "/Fonts/";
+  for (const char* file : {"segoeui.ttf", "seguisb.ttf", "seguisym.ttf", "SegoeIcons.ttf",
+                           "segmdl2.ttf"}) {
+    QFontDatabase::addApplicationFont(fonts + file);
+  }
+  QApplication::setFont(QFont("Segoe UI", 9));
+  CHECK(FluentIcons::hasGlyphFont());
   ModListViewActions::describe = [](const QModelIndexList& indices) {
     QStringList names;
     for (const auto& i : indices) {
@@ -2095,7 +2117,18 @@ int main(int argc, char** argv)
       {"droppedArchives", droppedArchives},
       {"dragging", dragging},
       {"hovering", hovering},
-      {"layout", layout}};
+      {"layout", layout},
+      {"statusPills", statusPills},
+      {"statusBand", statusBand},
+      {"statusColumn", statusColumn},
+      {"iconDelegate", iconDelegate},
+      {"flagIcons", flagIcons},
+      {"conflictIcons", conflictIcons},
+      {"contentIcons", contentIconDelegate},
+      {"versionIcons", versionIcons},
+      {"counters", counters},
+      {"markBar", markBar},
+      {"dropCard", dropCard}};
   const QByteArray only = qgetenv("MO2R_MLV_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {
