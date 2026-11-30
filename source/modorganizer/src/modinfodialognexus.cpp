@@ -563,6 +563,8 @@ void NexusTab::onSourceGameChanged()
     if (game->gameName() == ui->sourceGame->currentText()) {
       mod().setGameName(game->gameShortName());
       mod().setLastNexusQuery(QDateTime::fromSecsSinceEpoch(0));
+      // MO2 Revamped: a question still on its way was about the other game
+      m_requestStarted = false;
       refreshData(mod().nexusId());
       return;
     }

@@ -452,6 +452,12 @@ void testSourceGame()
         QStringList({"A: game Skyrim", "A: query time", "A: request Skyrim 100"}));
   CHECK(r.ui.visitNexus->toolTip() == "https://nexus.invalid/skyrim/mods/100");
 
+  // changed again before the answer: the new game is asked about
+  fake::calls.clear();
+  r.ui.sourceGame->setCurrentIndex(0);
+  CHECK(fake::calls.filter("request") == QStringList{"A: request SkyrimSE 100"});
+  CHECK(r.ui.visitNexus->toolTip() == "https://nexus.invalid/skyrimse/mods/100");
+
   // a name no game has is nobody's
   fake::calls.clear();
   r.ui.sourceGame->addItem("Unknown game", "Unknown");

@@ -8,6 +8,9 @@
   moving to another mod or changing the Mod ID), the version kept the color and
   tooltip of the one shown before, and the Track button and the browser button's
   tooltip could still show the previous page's.
+- **Mod information, Nexus tab:** changing the source game before Nexus had
+  answered didn't ask about the new game, and the old game's answer then counted
+  for a day.
 - **About, Licenses:** clicking a link in the third-party notices blanked them.
   Web links now open in the browser, and the links to the license files open
   them.
