@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Log panel:** once the log was full (1000 lines), it did not keep your place
+  while you read further up: the text moved up a line with every new message.
 - **Categories of instances made before Mod Organizer 2.5** (with
   `categories.dat` but no `nexuscatmap.dat`) got the default list added on top of
   them, with the same numbers: wrong names, a broken parent tree, and the next

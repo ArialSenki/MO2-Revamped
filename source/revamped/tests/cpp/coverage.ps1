@@ -998,6 +998,13 @@ if ($suites -contains 'organizer') {
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'problemsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the log panel: loglist.cpp is part of the test's own source (Explorer, the console and the core
+  # are stand-ins); offscreen (its own clipboard)
+  $org += @{ Name = 'loglist_test'; Logic = $true; Moc = @('loglist.h', 'copyeventfilter.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('copyeventfilter.cpp', 'testerevents.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'loglist_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the LOOT window: lootdialog.cpp is part of the test's own source (the browser is a stand-in), with
   # stand-ins for Qt WebEngine, the LOOT run and the core (lootdialog_fakes.h; fixtures\lootdialog);
   # the exe has a folder of its own for the report page it reads; offscreen

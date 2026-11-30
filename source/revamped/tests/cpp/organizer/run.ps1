@@ -168,6 +168,8 @@
 # menu and LOOT (pluginlistview_fakes.h, fixtures/pluginlistview; private desktop, offscreen platform);
 # problemsdialog_test has problemsdialog.cpp as part of its own source (the browser is a stand-in) with stand-ins
 # for the plugin container, the settings and the game (private desktop, offscreen platform: its own clipboard);
+# loglist_test has loglist.cpp as part of its own source (Explorer, the console and the core are stand-ins), with
+# the real logger, Tester mode and log file in the temp folder (private desktop, offscreen platform);
 # lootdialog_test has lootdialog.cpp as part of its own source over stand-ins for Qt WebEngine, the LOOT run and the
 # core (lootdialog_fakes.h, fixtures/lootdialog); no web engine starts and no address is opened (private desktop,
 # offscreen platform);

@@ -175,6 +175,18 @@ LogList::LogList(QWidget* parent)
         return LogModel::instance().formattedMessage(index);
       })
 {
+  // a full log drops its oldest line for each new one; someone reading further
+  // up keeps the same line in view instead of watching the text creep up (the
+  // rows are moved back below). Connected before setModel(): the tree forgets
+  // its rows when one is about to go, and then it has no line at the top
+  connect(&LogModel::instance(), &LogModel::rowsAboutToBeRemoved, this,
+          [&](const QModelIndex&, int first) {
+            m_keepRow = -1;
+            if (first == 0 && !m_atEnd) {
+              m_keepRow = indexAt(QPoint(1, 1)).row();
+            }
+          });
+
   setModel(&LogModel::instance());
 
   header()->setMinimumSectionSize(0);
@@ -198,14 +210,6 @@ LogList::LogList(QWidget* parent)
     onNewEntry();
   });
 
-  // a full log drops its oldest line for each new one; someone reading further
-  // up keeps the same line in view instead of watching the text creep up
-  connect(model(), &LogModel::rowsAboutToBeRemoved, this, [&](const QModelIndex&, int first) {
-    m_keepRow = -1;
-    if (first == 0 && !m_atEnd) {
-      m_keepRow = indexAt(QPoint(1, 1)).row();
-    }
-  });
   connect(model(), &LogModel::rowsRemoved, this, [&](const QModelIndex&, int first, int last) {
     if (m_keepRow < 0) {
       return;
