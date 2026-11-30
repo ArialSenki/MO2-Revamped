@@ -197,6 +197,8 @@
 # desktop, offscreen platform);
 # downloadstab_test runs downloadstab.cpp over the real downloads list view, model and groups, with stand-ins for the
 # download manager and the core (downloadlist_fakes.h, fixtures/downloadstab; private desktop, offscreen platform);
+# uilocker_test has uilocker.cpp (the lock while a program runs) as part of its own source, over windows and
+# dialogs of its own (private desktop, offscreen platform);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);
