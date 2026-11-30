@@ -584,6 +584,7 @@ class AfterInstall(UiCase):
             installer._create_reforged_ui_images("ELDEN RING Reforged", str(root))
             self.assertEqual(len(FakeRun.instances), 1)
             self.assertIn("Gideon.exe", box.shown[0][2])
+            self.assertIn("If you choose Not now, the mod stays installed", box.shown[0][2])
             stored = self.organizer.persistent(installer.name(), reforged_ui.AllowedKey, "")
             self.assertEqual(stored, reforged_ui.gideon_hash(gideon.parent))
             # the same file: no question

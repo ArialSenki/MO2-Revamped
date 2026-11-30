@@ -284,6 +284,20 @@ void deletedQuestion(const QString& source)
             forms.filter("Reintentar en el menú del clic derecho de su fila").size() == 2,
         "the deleted mods' question: " + forms.join(" | "));
 }
+
+// the Gideon question says what "Not now" leaves
+void gideonQuestion(const QString& source)
+{
+  const QString es = spanish(
+      source, "EldenRingGame",
+      "Gideon is Reforged's own tool, in the mod's folder: {0}\n\n"
+      "MO2 asks once for each version of the file. If you choose Not now, the mod "
+      "stays installed; you can create the images later from Tools > Reforged UI "
+      "images...");
+  check(es.contains(u"Si eliges Ahora no, el mod queda instalado igualmente") &&
+            es.contains(u"{0}"),
+        "the Gideon question in Spanish: " + es);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -310,6 +324,7 @@ int main(int argc, char** argv)
   saveProfileExists(source);
   deletedRow(source);
   deletedQuestion(source);
+  gideonQuestion(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

@@ -534,8 +534,9 @@ def allowed_to_run(parent, tool: Path, organizer, plugin_name: str) -> bool:
     box.setInformativeText(
         _tr(
             "Gideon is Reforged's own tool, in the mod's folder: {0}\n\n"
-            "MO2 asks once for each version of the file. Without it the mod is still "
-            "installed; you can create the images later from Tools > Reforged UI images..."
+            "MO2 asks once for each version of the file. If you choose Not now, the mod "
+            "stays installed; you can create the images later from Tools > Reforged UI "
+            "images..."
         ).format(tool / "Gideon.exe")
     )
     allow = box.addButton(_tr("Allow"), QMessageBox.ButtonRole.AcceptRole)
