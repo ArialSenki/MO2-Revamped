@@ -1817,6 +1817,29 @@ void pluginsOnAndOff()
   CHECK(!r.plugins.isEnabled(&p.base) && !r.plugins.isEnabled(&p.needy));
   r.plugins.disabled.clear();
 
+  // off and on again before OK: the plugins that went with it come back too
+  run(
+      [&] {
+        g_boxes->answers = {QMessageBox::Yes};
+        toggle(r, "Base");
+        toggle(r, "Base");
+        auto* tree = r.w<QTreeWidget>("pluginsList");
+        CHECK(!row(tree, "Needs Base")->font(0).italic());
+      },
+      true);
+  CHECK(r.plugins.changes.isEmpty() && r.plugins.isEnabled(&p.needy));
+  // one turned off by its own switch stays off
+  run(
+      [&] {
+        toggle(r, "Needs Base");
+        g_boxes->answers = {QMessageBox::Yes};
+        toggle(r, "Base");
+        toggle(r, "Base");
+      },
+      true);
+  CHECK((r.plugins.changes == QStringList{"Needs Base off"}));
+  r.plugins.disabled.clear();
+
   // the proxy of the managed game's plugin can't be turned off
   r.plugins.requirements(&r.game).m_proxy = &p.proxy;
   run(

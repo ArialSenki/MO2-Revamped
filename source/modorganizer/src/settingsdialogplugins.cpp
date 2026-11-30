@@ -563,8 +563,8 @@ IPlugin* PluginsSettingsTab::plugin(QTreeWidgetItem* pluginItem) const
 bool PluginsSettingsTab::isEnabledHere(IPlugin* plugin) const
 {
   for (auto it = m_pendingEnabled.rbegin(); it != m_pendingEnabled.rend(); ++it) {
-    if (it->first == plugin) {
-      return it->second;
+    if (it->plugin == plugin) {
+      return it->enabled;
     }
   }
 
@@ -577,7 +577,7 @@ void PluginsSettingsTab::update()
   // only the last click on each plugin counts: off and on again is no change,
   // and replaying both would turn off the plugins that need it on the way
   std::vector<std::pair<IPlugin*, bool>> changes;
-  for (const auto& [plugin, enabled] : m_pendingEnabled) {
+  for (const auto& [plugin, enabled, cause] : m_pendingEnabled) {
     auto it = std::find_if(changes.begin(), changes.end(), [p = plugin](auto&& c) {
       return c.first == p;
     });
@@ -658,7 +658,11 @@ void PluginsSettingsTab::on_checkboxEnabled_clicked(bool checked)
 
   // User wants to enable:
   if (checked) {
-    m_pendingEnabled.emplace_back(plugin, true);
+    // the plugins its switching off took along come back with it
+    std::erase_if(m_pendingEnabled, [plugin](const PendingEnabled& change) {
+      return change.cause == plugin;
+    });
+    m_pendingEnabled.push_back({plugin, true});
   } else {
     // Custom check for proxy + current game:
     if (m_pluginContainer->implementInterface<IPluginProxy>(plugin)) {
@@ -708,9 +712,9 @@ void PluginsSettingsTab::on_checkboxEnabled_clicked(bool checked)
     }
 
     // the plugins that need it go off with it, as setEnabled() does
-    m_pendingEnabled.emplace_back(plugin, false);
+    m_pendingEnabled.push_back({plugin, false});
     for (auto* p : requiredFor) {
-      m_pendingEnabled.emplace_back(p, false);
+      m_pendingEnabled.push_back({p, false, plugin});
     }
   }
 

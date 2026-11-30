@@ -295,6 +295,8 @@
 - **Wabbajack lists gallery:** a complete list file kept as .mo2r-part (because
   the old one couldn't be replaced) was deleted when the next try was stopped or
   failed before downloading anything. It now stays.
+- **Settings > Plugins:** turning off a plugin others need and turning it on
+  again before OK still turned those others off. They now stay as they were.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
