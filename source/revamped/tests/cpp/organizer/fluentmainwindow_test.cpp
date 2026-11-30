@@ -631,7 +631,7 @@ void testInstanceMenu()
   // a game mode's instance is named after its group's one already
   GlobalSettings::values["InstanceGroups/id:p"] = "Nolvus";
   GlobalSettings::values["InstanceGroups/id:e"] = "Lists";
-  GlobalSettings::values["InstanceGroups/id:c"] = "Tools";
+  GlobalSettings::values["InstanceGroups/id:c"] = "Tools & tests";
 
   emit menu->aboutToShow();
   QStringList texts;
@@ -640,7 +640,7 @@ void testInstanceMenu()
   }
   const QStringList expected{
       "Fallout 4",
-      "Mods && more\tTools",
+      "Mods && more\tTools && tests",
       "---",
       "Rock && Roll",
       "Gone && lost\tNo game plugin",

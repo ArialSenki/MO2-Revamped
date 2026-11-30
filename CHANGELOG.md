@@ -10,6 +10,8 @@
 - **Borderless window:** turning it off after changing to a smaller screen put
   back a size the screen can't show, and the game could fail to start that
   first time.
+- **Manage Instances menu:** an "&" in an instance group's name disappeared from
+  the menu.
 - **Settings, highlight colors:** the sample conflict icons in the table of mod
   and plugin highlight colors were squeezed into a column too narrow to show
   them.
