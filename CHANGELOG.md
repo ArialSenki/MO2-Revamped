@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Plugin order backups:** a backup that failed half way (one of its files
+  couldn't be copied) deleted the plugin list of the oldest complete backup, which
+  then could no longer be restored. Older backups now go only once a new one is
+  complete, and always with all three of their files.
 - **Archives tab, Extract:** MO2 could crash if the list of archives was
   refreshed while its right-click menu was open and Extract was then chosen.
 - **Archives tab, Extract:** an extraction that couldn't write its files (a full

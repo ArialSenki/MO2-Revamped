@@ -7599,6 +7599,32 @@ const char* MainWindow::PATTERN_BACKUP_REGEX =
     "\\.(\\d\\d\\d\\d_\\d\\d_\\d\\d_\\d\\d_\\d\\d_\\d\\d)";
 const char* MainWindow::PATTERN_BACKUP_DATE = "yyyy_MM_dd_hh_mm_ss";
 
+namespace
+{
+// MO2 Revamped: keeps the newest ten backups of a set of files saved together (the
+// plugin order's), counted by the first file's; each older one goes with all its files
+void removeOldBackupSets(const QStringList& files, const QString& glob)
+{
+  constexpr int keep = 10;
+  const QFileInfo first(files.front());
+  const QStringList backups =
+      first.absoluteDir().entryList({first.fileName() + glob}, QDir::Files, QDir::Name);
+  QStringList old;
+  for (int i = 0; i < backups.size() - keep; ++i) {
+    const QString suffix = backups.at(i).mid(first.fileName().size());
+    for (const QString& file : files) {
+      if (QFileInfo::exists(file + suffix)) {
+        old.append(file + suffix);
+      }
+    }
+  }
+  if (!old.isEmpty() && !shellDelete(old)) {
+    const auto e = ::GetLastError();
+    log::warn("failed to remove old backups: {}", formatSystemMessage(e));
+  }
+}
+}  // namespace
+
 bool MainWindow::createBackup(const QString& filePath, const QDateTime& time,
                               bool removeOld)
 {
@@ -7992,14 +8018,19 @@ void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrde
     const QStringList pluginOrderFiles{
         profile->getPluginsFileName(), profile->getLoadOrderFileName(),
         profile->getLockedOrderFileName()};
+    // MO2 Revamped: the older backups are trimmed once the whole set is saved, and as
+    // sets. File by file, a backup that failed half way had already deleted an older
+    // complete set's plugin list, which then couldn't be restored
     bool pluginOrderCreated = true;
     for (const QString& filePath : pluginOrderFiles) {
-      if (!createBackup(filePath, now)) {
+      if (!createBackup(filePath, now, false)) {
         pluginOrderCreated = false;
         break;
       }
     }
-    if (!pluginOrderCreated) {
+    if (pluginOrderCreated) {
+      removeOldBackupSets(pluginOrderFiles, PATTERN_BACKUP_GLOB);
+    } else {
       failedParts.append(tr("plugin order"));
     }
   }

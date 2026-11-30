@@ -1445,6 +1445,7 @@ int main(int argc, char** argv)
       {"archiveExtraction", archiveExtraction},
       {"archiveListRebuilt", archiveListRebuilt},
       {"backupsMade", backupsMade},
+      {"pluginOrderTrimmed", pluginOrderTrimmed},
       {"modListRestored", modListRestored},
       {"pluginOrderRestored", pluginOrderRestored},
       {"backupsDeleted", backupsDeleted},

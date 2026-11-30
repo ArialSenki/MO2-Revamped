@@ -455,6 +455,81 @@ void backupsMade()
   CHECK(b.read("modlist.txt") == "+Current\n");
 }
 
+// the plugin order's older backups are trimmed as sets: a set is never left without one of
+// its files, so each kept one can still be restored
+void pluginOrderTrimmed()
+{
+  Backups b("backups-trimmed", true);
+  const auto stamp = [](int i) {
+    return QString("2001_01_01_00_00_%1").arg(i, 2, 10, QChar('0'));
+  };
+  // ten complete sets, and an older plugin list alone
+  for (int i = 0; i < 10; ++i) {
+    b.writeSet(stamp(i), "Old" + QByteArray::number(i));
+  }
+  kit::write(b.file("plugins.txt.2000_01_01_00_00_00"), "*Alone.esp\n");
+  const auto complete = [&](int i) {
+    for (const char* name : {"plugins.txt", "loadorder.txt", "lockedorder.txt"}) {
+      if (!QFileInfo::exists(b.file(QString(name) + "." + stamp(i)))) {
+        return false;
+      }
+    }
+    return true;
+  };
+  // a backup whose load order can't be copied: none of the older ones is touched
+  {
+    FileOps ops([](SHFILEOPSTRUCTW* op) {
+      return FileOps::from(op).endsWith("loadorder.txt") ? FileOps::Denied
+                                                         : ::SHFileOperationW(op);
+    });
+    Dialogs d({press("Create backup"), press("OK")});
+    b.run(Backups::CreatePluginOrder);
+    CHECK(d.saw("Backup incomplete"));
+  }
+  for (int i = 0; i < 10; ++i) {
+    CHECK(complete(i));
+  }
+  // the plugin list it saved stays (it is no complete backup); a complete one trims the
+  // oldest sets whole
+  CHECK(b.of("plugins.txt").size() == 12);
+  nextSecond();
+  {
+    Dialogs d({press("Create backup"), press("OK")});
+    b.run(Backups::CreatePluginOrder);
+    CHECK(d.saw("The plugin-order backup is ready to restore."));
+  }
+  CHECK(b.of("plugins.txt").size() == 10);
+  CHECK(b.of("loadorder.txt").size() == b.of("lockedorder.txt").size());
+  for (const QString& f : b.of("plugins.txt")) {
+    const QString suffix = f.mid(QString("plugins.txt").size());
+    if (!QFileInfo::exists(b.file("loadorder.txt" + suffix))) {
+      continue;  // the half one made above
+    }
+    CHECK(QFileInfo::exists(b.file("lockedorder.txt" + suffix)));
+  }
+  // every set left whole or gone whole
+  for (int i = 0; i < 10; ++i) {
+    const bool any = QFileInfo::exists(b.file("plugins.txt." + stamp(i))) ||
+                     QFileInfo::exists(b.file("loadorder.txt." + stamp(i))) ||
+                     QFileInfo::exists(b.file("lockedorder.txt." + stamp(i)));
+    CHECK(!any || complete(i));
+  }
+  CHECK(!QFileInfo::exists(b.file("plugins.txt.2000_01_01_00_00_00")));
+  // the old ones can't be deleted: said in the log, the new one is made
+  nextSecond();
+  {
+    FileOps ops([](SHFILEOPSTRUCTW* op) {
+      return op->wFunc == FO_DELETE ? FileOps::Denied : ::SHFileOperationW(op);
+    });
+    kit::logLines().clear();
+    Dialogs d({press("Create backup"), press("OK")});
+    b.run(Backups::CreatePluginOrder);
+    CHECK(d.saw("The plugin-order backup is ready to restore."));
+    CHECK(kit::logHas("failed to remove old backups"));
+  }
+  CHECK(b.of("plugins.txt").size() == 11);
+}
+
 // =============================================================================
 // the mod list restored
 
