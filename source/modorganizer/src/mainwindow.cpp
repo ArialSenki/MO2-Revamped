@@ -288,6 +288,8 @@ const QString OwnListingUser    = QStringLiteral("revamped_listing/user");
 const QString OwnListingIsOwn   = QStringLiteral("revamped_listing/own");
 const QString OwnListingChecked = QStringLiteral("revamped_listing/checked");
 int s_ownerCheckRequest         = -1;
+// what waits for that check's answer; dropped once the check ends, answered or not
+QMetaObject::Connection s_ownerCheckAnswer;
 // the endorsement request in flight (-1: none), and when the last press was:
 // the button and menu wait for its answer, and a second press within a moment
 // of the first is ignored
@@ -309,12 +311,24 @@ void rememberListingOwner(const QString& userId, bool own)
   GlobalSettings::setValue(OwnListingChecked, QDateTime::currentDateTimeUtc());
 }
 
+// the check of who uploaded the page is over: answered, failed or never sent.
+// What waited for its answer goes too, or it would take the next check's
+// answer for the account it was asked for
+void endListingOwnerCheck()
+{
+  s_ownerCheckRequest = -1;
+  QObject::disconnect(s_ownerCheckAnswer);
+}
+
 // asks Nexus who uploaded the page unless this account was checked within a
 // day; changed() runs once the answer is kept
 void checkListingOwner(const APIUserAccount& user, QObject* context,
                        std::function<void()> changed)
 {
-  if (!user.isValid() || user.id().isEmpty() || s_ownerCheckRequest >= 0 ||
+  // a check still waits for its answer unless the window that waited went
+  // (an earlier window, before a restart)
+  const bool waiting = s_ownerCheckRequest >= 0 && s_ownerCheckAnswer;
+  if (!user.isValid() || user.id().isEmpty() || waiting ||
       !Settings::instance().nexus().endorsementIntegration()) {
     return;
   }
@@ -324,16 +338,14 @@ void checkListingOwner(const APIUserAccount& user, QObject* context,
     return;
   }
 
-  auto& nexus = NexusInterface::instance();
-  auto done   = std::make_shared<QMetaObject::Connection>();
-  *done       = QObject::connect(
+  auto& nexus        = NexusInterface::instance();
+  s_ownerCheckAnswer = QObject::connect(
       &nexus, &NexusInterface::nxmApiV2Available, context,
-      [done, user, changed](QVariant, QVariant result, int requestID) {
+      [user, changed](QVariant, QVariant result, int requestID) {
         if (requestID != s_ownerCheckRequest) {
           return;
         }
-        s_ownerCheckRequest = -1;
-        QObject::disconnect(*done);
+        endListingOwnerCheck();
         const QVariantMap mod      = result.toMap();
         const QVariantMap uploader = mod.value(QStringLiteral("user")).toMap();
         const bool own =
@@ -361,7 +373,7 @@ void checkListingOwner(const APIUserAccount& user, QObject* context,
           .arg(kRevampedNexusModId),
       QVariant(), QStringLiteral("listing"));
   if (s_ownerCheckRequest < 0) {
-    QObject::disconnect(*done);
+    endListingOwnerCheck();
   }
 }
 
@@ -7272,7 +7284,7 @@ void MainWindow::nxmRequestFailed(QString gameName, int modID, int, QVariant,
 {
   // MO2 Revamped: the check of who uploaded the MO2 Revamped page fails quietly
   if (requestID >= 0 && requestID == s_ownerCheckRequest) {
-    s_ownerCheckRequest = -1;
+    endListingOwnerCheck();
     log::debug("couldn't ask Nexus who uploaded the MO2 Revamped page: {}", errorString);
     return;
   }

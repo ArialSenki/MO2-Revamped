@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
+  Revamped page, signing in with another account recorded the answer for the
+  previous account, so the button could show or hide for the wrong one.
 - **Running programs:** MO2 could crash if the window under the "locked while a
   program runs" card was closed for good just as the program's name changed or
   another program started.

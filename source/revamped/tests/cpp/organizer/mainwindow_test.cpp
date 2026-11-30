@@ -467,6 +467,58 @@ void listingOwner()
   nexus.user = APIUserAccount();
 }
 
+// the check fails at Nexus, then another account signs in: its answer is kept for it
+void listingOwnerAfterFailure()
+{
+  World w("listing-failure");
+  auto& nexus = NexusInterface::instance();
+  forgetListing();
+  MainWindow& win = w.open();
+
+  emit nexus.access.credentialsReceived(account("1", "First"));
+  const int failed = s_ownerCheckRequest;
+  CHECK(failed > 0);
+  CHECK(QMetaObject::invokeMethod(&win, "nxmRequestFailed", Qt::DirectConnection,
+                                  Q_ARG(QString, QString()), Q_ARG(int, 0), Q_ARG(int, 0),
+                                  Q_ARG(QVariant, QVariant()), Q_ARG(int, failed),
+                                  Q_ARG(int, 500), Q_ARG(QString, "server error")));
+  CHECK(s_ownerCheckRequest == -1);
+
+  emit nexus.access.credentialsReceived(account("2", "Second"));
+  const int second = s_ownerCheckRequest;
+  CHECK(second > failed);
+  emit nexus.nxmApiV2Available(QVariant(), listingAnswer("2", "Second"), second);
+  CHECK(s_ownerCheckRequest == -1);
+  CHECK(GlobalSettings::value(OwnListingUser).toString() == "2");
+  CHECK(GlobalSettings::value(OwnListingIsOwn).toBool());
+  nexus.user = account("2", "Second");
+  CHECK(ownsRevampedListing());
+
+  // and nothing is left waiting: a later answer with no check in flight changes nothing
+  GlobalSettings::setValue(OwnListingUser, "kept");
+  emit nexus.nxmApiV2Available(QVariant(), listingAnswer("2", "Second"), -1);
+  CHECK(GlobalSettings::value(OwnListingUser).toString() == "kept");
+  forgetListing();
+
+  // the window that waited for an answer goes (MO2 restarts in the same process): the
+  // next window asks again
+  {
+    QObject gone;
+    checkListingOwner(account("3", "Third"), &gone, [] {});
+  }
+  CHECK(s_ownerCheckRequest > 0);
+  mw::calls.clear();
+  int changes = 0;
+  QObject next;
+  checkListingOwner(account("3", "Third"), &next, [&] { ++changes; });
+  CHECK(mw::count("nexus api") == 1);
+  emit nexus.nxmApiV2Available(QVariant(), listingAnswer("3", "Third"), s_ownerCheckRequest);
+  CHECK(changes == 1);
+  CHECK(GlobalSettings::value(OwnListingUser).toString() == "3");
+  forgetListing();
+  nexus.user = APIUserAccount();
+}
+
 // =============================================================================
 // the log's expander row
 
@@ -1257,6 +1309,7 @@ int main(int argc, char** argv)
       {"toolbarSizes", toolbarSizes},
       {"webEngineHelper", webEngineHelper},
       {"listingOwner", listingOwner},
+      {"listingOwnerAfterFailure", listingOwnerAfterFailure},
       {"logTitleBar", logTitleBar},
       {"logFoldAtStart", logFoldAtStart},
       {"logFloating", logFloating},
