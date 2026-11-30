@@ -1483,6 +1483,7 @@ int main(int argc, char** argv)
       {"settingsChanged", settingsChanged},
       {"categoriesFromNexus", categoriesFromNexus},
       {"nexusButton", nexusButton},
+      {"pagelessCategories", pagelessCategories},
       {"categoriesRemoved", categoriesRemoved},
       {"pendingCollection", pendingCollection},
       {"lastCrash", lastCrash},

@@ -604,6 +604,76 @@ void nexusButton()
   UILocker::instance().isLocked = false;
 }
 
+// Skyrim VR, Fallout 4 VR and TTW have no Nexus page of their own
+struct Pageless
+{
+  const char* game;
+  QStringList sources, takes;
+  const char* page;
+};
+
+const std::vector<Pageless>& pageless()
+{
+  static const std::vector<Pageless> games = {
+      {"SkyrimVR", {"SkyrimSE"}, {"Skyrim", "SkyrimSE"}, "SkyrimSE"},
+      {"Fallout4VR", {}, {"Fallout4"}, "Fallout4"},
+      {"TTW", {"FalloutNV"}, {"FalloutNV", "Fallout3"}, "FalloutNV"}};
+  return games;
+}
+
+void setPageless(World& w, const Pageless& p)
+{
+  w.game.m_shortName = p.game;
+  w.game.m_nexus     = "";
+  w.game.m_primary   = p.sources;
+  w.game.m_valid     = p.takes;
+  NexusInterface::instance().withoutPage = {p.game};
+}
+
+// the first start's "import the categories" of the window
+void importFromNexus(MainWindow& win)
+{
+  CHECK(QMetaObject::invokeMethod(&win, "importCategories", Qt::DirectConnection,
+                                  Q_ARG(bool, false)));
+}
+
+void pagelessCategories()
+{
+  auto& factory = CategoryFactory::instance();
+  for (const Pageless& p : pageless()) {
+    World w(QString("categories-") + p.game);
+    setPageless(w, p);
+    MainWindow& win     = w.open();
+    const QString asked = QString("nexus game info ") + p.page;
+    // the first start's import, and the categories window's
+    mw::calls.clear();
+    importFromNexus(win);
+    CHECK(mw::called(asked));
+    if (!mw::called(asked)) {
+      std::printf("%s: %s\n", p.game, qUtf8Printable(mw::calls.join(" | ")));
+    }
+    CategoriesDialog dialog;
+    mw::calls.clear();
+    factory.refreshNexusCategories(&dialog);
+    CHECK(mw::called(asked));
+  }
+  NexusInterface::instance().withoutPage.clear();
+  // a game with a page of its own imports its own, as does one with no other to ask
+  for (const auto& [game, nexus] : std::vector<std::pair<QString, QString>>{
+           {"Enderal", "enderal"}, {"Elsewhere", ""}}) {
+    World w("categories-" + game);
+    w.game.m_shortName = game;
+    w.game.m_nexus     = nexus;
+    if (!nexus.isEmpty()) {
+      w.game.m_primary = {"Skyrim"};
+    }
+    MainWindow& win = w.open();
+    mw::calls.clear();
+    importFromNexus(win);
+    CHECK(mw::called("nexus game info " + game));
+  }
+}
+
 void categoriesRemoved()
 {
   World w("removedcategories");

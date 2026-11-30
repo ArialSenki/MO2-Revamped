@@ -9,6 +9,11 @@
   collection being installed (or while a mod was being installed); answering
   "Keep installing" could also leave the profile box showing a profile that
   wasn't the one in use.
+- **Nexus categories on Skyrim VR, Tale of Two Wastelands and Fallout 4 VR:**
+  "Import categories from Nexus" asked Nexus for a page these games don't have
+  and imported nothing, as did "Load from Nexus" in the Categories window on
+  Fallout 4 VR. They now use the categories of the game each one takes its mods
+  from.
 - **Plugin order backups:** a backup that failed half way (one of its files
   couldn't be copied) deleted the plugin list of the oldest complete backup, which
   then could no longer be restored. Older backups now go only once a new one is

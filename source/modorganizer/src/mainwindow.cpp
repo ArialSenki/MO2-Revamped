@@ -5370,6 +5370,20 @@ void MainWindow::modInstalled(const QString& modName)
       {m_OrganizerCore.modList()->index(index, 0)});
 }
 
+// MO2 Revamped: the game whose Nexus page stands for this one. A game without a
+// page of its own (Skyrim VR, TTW, Fallout 4 VR) has its first source's, else
+// that of the first game it takes mods from
+static QString nexusPageGame(const IPluginGame* game)
+{
+  if (game->gameNexusName().isEmpty()) {
+    const QStringList others = game->primarySources() + game->validShortNames();
+    if (!others.isEmpty()) {
+      return others.first();
+    }
+  }
+  return game->gameShortName();
+}
+
 void MainWindow::importCategories(bool)
 {
   NexusInterface& nexus = NexusInterface::instance();
@@ -5377,7 +5391,7 @@ void MainWindow::importCategories(bool)
   // MO2 Revamped: the id, so a later request (the categories dialog's) doesn't
   // replace the categories again
   m_categoryImportRequest = nexus.requestGameInfo(
-      Settings::instance().game().plugin()->gameShortName(), this, QVariant(), QString());
+      nexusPageGame(Settings::instance().game().plugin()), this, QVariant(), QString());
 }
 
 void MainWindow::showMessage(const QString& message)
@@ -5950,15 +5964,11 @@ void MainWindow::refreshNexusCategories(CategoriesDialog* dialog)
 {
   NexusInterface& nexus = NexusInterface::instance();
   nexus.setPluginContainer(&m_PluginContainer);
-  if (!Settings::instance().game().plugin()->primarySources().isEmpty()) {
-    dialog->setNexusRequest(nexus.requestGameInfo(
-        Settings::instance().game().plugin()->primarySources().first(), dialog,
-        QVariant(), QString()));
-  } else {
-    dialog->setNexusRequest(
-        nexus.requestGameInfo(Settings::instance().game().plugin()->gameShortName(),
-                              dialog, QVariant(), QString()));
-  }
+  const IPluginGame* game   = Settings::instance().game().plugin();
+  const QStringList sources = game->primarySources();
+  dialog->setNexusRequest(nexus.requestGameInfo(
+      sources.isEmpty() ? nexusPageGame(game) : sources.first(), dialog, QVariant(),
+      QString()));
 }
 
 void MainWindow::categoriesSaved()
