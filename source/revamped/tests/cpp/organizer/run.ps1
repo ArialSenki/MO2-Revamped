@@ -142,6 +142,9 @@
 # textdialogs_test has texteditor.cpp and savetextasdialog.cpp as part of its own source (Explorer and the file
 # picker are stand-ins) with queryoverwritedialog.cpp, on real files (private desktop, offscreen platform: its own
 # clipboard);
+# settingstabs_test has settingsdialogpaths.cpp, settingsdialogworkarounds.cpp and settingsutilities.cpp as part of
+# its own source (the file pickers are stand-ins, the Windows credentials are kept in memory) over the real Settings
+# and window layout (private desktop);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test
