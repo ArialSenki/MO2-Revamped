@@ -310,12 +310,14 @@ void MessageDialog::paintEvent(QPaintEvent*)
 void MessageDialog::enterEvent(QEnterEvent* event)
 {
   // a notice the user is reading stays
+  m_hovered = true;
   m_timer->stop();
   QWidget::enterEvent(event);
 }
 
 void MessageDialog::leaveEvent(QEvent* event)
 {
+  m_hovered = false;
   if (!m_closing) {
     m_timer->start(1500);
   }
@@ -507,7 +509,10 @@ void MessageDialog::showNotice(const QString& text, QWidget* reference, bool bri
         other->setAccessibleName(other->m_text);
         restack(other->parentWidget());
         other->update();
-        other->m_timer->start(readingTime(other->m_text));
+        // one being read stays until the mouse leaves it
+        if (!other->m_hovered) {
+          other->m_timer->start(readingTime(other->m_text));
+        }
         return;
       }
     }

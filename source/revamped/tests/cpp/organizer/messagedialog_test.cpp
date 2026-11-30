@@ -327,9 +327,16 @@ void testTimeAndMouse()
   QEnterEvent enter(at, at, at);
   QApplication::sendEvent(n, &enter);
   CHECK(!timerOf(n)->isActive());
+  // a notice being read stays, although it is asked for again
+  MessageDialog::showMessage("read", &main);
+  CHECK(n->accessibleName() == QString::fromUtf8("read (×2)"));
+  CHECK(!timerOf(n)->isActive());
   QEvent leave(QEvent::Leave);
   QApplication::sendEvent(n, &leave);
   CHECK(timerOf(n)->isActive() && timerOf(n)->interval() == 1500);
+  // and once the mouse has left, asking again gives it its time again
+  MessageDialog::showMessage("read", &main);
+  CHECK(timerOf(n)->interval() > 1500);
 
   // only a left click dismisses
   QTest::mouseClick(n, Qt::RightButton, {}, n->rect().center());

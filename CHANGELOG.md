@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Notices:** a notice went away while you were reading it with the mouse over
+  it if the same message was shown again.
 - **Mod information, Nexus tab:** while Nexus was being asked about a mod (after
   moving to another mod or changing the Mod ID), the version kept the color and
   tooltip of the one shown before, and the Track button and the browser button's
