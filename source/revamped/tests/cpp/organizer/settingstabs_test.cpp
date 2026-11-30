@@ -649,6 +649,15 @@ void workaroundsSteamLogin()
     tab.update();
     CHECK(g_credentialWrites == 0);
     CHECK(g_credentials[password] == L"other-instance");
+
+    // a user typed with the password field left empty: the user is saved and the
+    // shared password stays (it was deleted)
+    none.edit("steamPassEdit")->clear();
+    none.edit("steamUserEdit")->setText("newcomer");
+    tab.update();
+    CHECK(none.stored("Settings/steam_username").toString() == "newcomer");
+    CHECK(g_credentials.count(password) == 1);
+    CHECK(g_credentials[password] == L"other-instance");
   }
 
   Instance_ i("steam_username=player");

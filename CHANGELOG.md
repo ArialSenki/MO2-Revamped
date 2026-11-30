@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Steam login in Settings:** in an instance without a Steam user, typing one
+  and leaving the password empty deleted the Steam password saved for all
+  instances. The saved password now stays.
 - **Installing a Wabbajack list:** the folder first proposed could be inside the
   instance open at the time (beside its downloads), often too deep for the
   list's longest file, so Install stayed off. MO2 now proposes a short folder

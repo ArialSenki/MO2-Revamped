@@ -240,9 +240,12 @@ void WorkaroundsSettingsTab::update()
     // no user before and none now: whatever the password field holds, the shared
     // password is neither saved nor deleted (clearing a saved user removes both)
     const bool noUser = oldUser.isEmpty() && ui->steamUserEdit->text().isEmpty();
-    if (!noUser && (ui->steamUserEdit->text() != oldUser ||
-                    ui->steamPassEdit->text() != shownPassword)) {
-      settings().steam().setLogin(ui->steamUserEdit->text(), ui->steamPassEdit->text());
+    const QString typed = ui->steamPassEdit->text();
+    if (!noUser && (ui->steamUserEdit->text() != oldUser || typed != shownPassword)) {
+      // a password field left as shown keeps the saved one: a user typed where
+      // there was none, with the field left empty, deleted the shared password
+      settings().steam().setLogin(ui->steamUserEdit->text(),
+                                  typed == shownPassword ? oldPassword : typed);
     }
   }
 
