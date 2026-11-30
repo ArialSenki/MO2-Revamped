@@ -153,6 +153,16 @@ void FileDialogMemory::save(Settings&)
   ++g_dialogMemorySaves;
 }
 
+// the folder picker: this folder, none when cancelled
+QString g_chosenFolder;
+int g_folderPicks = 0;
+QString FileDialogMemory::getExistingDirectory(const QString&, QWidget*, const QString&,
+                                               const QString&, QFileDialog::Options)
+{
+  ++g_folderPicks;
+  return g_chosenFolder;
+}
+
 bool ModOrganizerCanCloseNow()
 {
   return g_canCloseNow;
@@ -1129,6 +1139,54 @@ void foldersAndDumps()
   CHECK(core.bootstrap());
   CHECK(QFileInfo(w.downloads).isDir());
   CHECK(core.checkPathSymlinks());
+
+  // downloads on a drive that isn't there (it stopped the start with two errors):
+  // the start goes on with a warning, nothing is created and the folder set stays
+  // (the drive may come back), unless the user chooses another one
+  QString drive;
+  for (char c = 'Z'; c >= 'G' && drive.isEmpty(); --c) {
+    if (!QFileInfo::exists(QString("%1:/").arg(QChar(c)))) {
+      drive = QString("%1:/").arg(QChar(c));
+    }
+  }
+  CHECK(!drive.isEmpty());
+  w.settings->paths().setDownloads(drive + "MO2 downloads");
+  const QString setDownloads = w.settings->paths().downloads();
+  {
+    Answerer answers;
+    kit::logHas("", true);
+    CHECK(core.bootstrap());
+    CHECK(answers.texts.size() == 1);
+    CHECK(answers.saw("is on a drive that isn't there right now"));
+    CHECK(kit::logHas("on a drive that isn't there"));
+    CHECK(g_folderPicks == 0);
+  }
+  CHECK(w.settings->paths().downloads() == setDownloads);
+  CHECK(!QFileInfo::exists(w.root + "/MO2 downloads"));
+  // choosing, then cancelling the folder picker: nothing changes
+  {
+    Answerer answers;
+    answers.buttons = {QMessageBox::Open};
+    g_chosenFolder.clear();
+    CHECK(core.bootstrap());
+    CHECK(g_folderPicks == 1);
+  }
+  CHECK(w.settings->paths().downloads() == setDownloads);
+  // another folder: the setting, the downloads and the installs follow it
+  {
+    Answerer answers;
+    answers.buttons = {QMessageBox::Open};
+    g_chosenFolder = w.root + "/other downloads";
+    CHECK(QDir().mkpath(g_chosenFolder));
+    kit::logHas("", true);
+    CHECK(core.bootstrap());
+    CHECK(g_folderPicks == 2);
+    CHECK(kit::logHas("downloads folder changed to"));
+  }
+  CHECK(QDir(w.settings->paths().downloads()) == QDir(g_chosenFolder));
+  CHECK(core.downloadManager()->outputDirectory == w.settings->paths().downloads());
+  CHECK(core.installationManager()->downloadDirectory == w.settings->paths().downloads());
+  w.settings->paths().setDownloads(w.downloads);
 
   // a folder that can't be made
   kit::write(w.root + "/file");

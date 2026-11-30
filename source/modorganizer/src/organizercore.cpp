@@ -610,6 +610,53 @@ bool OrganizerCore::createDirectory(const QString& path)
   }
 }
 
+bool OrganizerCore::driveMissing(const QString& path)
+{
+  QString at = QFileInfo(path).absoluteFilePath();
+  while (!QFileInfo::exists(at)) {
+    const QString up = QFileInfo(at).absolutePath();
+    if (up == at) {
+      // the root itself isn't there
+      return true;
+    }
+    at = up;
+  }
+  return false;
+}
+
+void OrganizerCore::downloadsDriveMissing()
+{
+  const QString folder = QDir::toNativeSeparators(m_Settings.paths().downloads());
+  log::warn("the downloads folder '{}' is on a drive that isn't there", folder);
+
+  QMessageBox box(QMessageBox::Warning, QObject::tr("Downloads folder unavailable"),
+                  QObject::tr("The downloads folder \"%1\" is on a drive that isn't "
+                              "there right now (unplugged, or a letter no longer "
+                              "mapped).\n\nMod Organizer starts without it: your "
+                              "downloads aren't listed and new ones can't be saved "
+                              "until the drive is back or you choose another folder. "
+                              "The folder set in Settings > Paths stays as it is.")
+                      .arg(folder),
+                  QMessageBox::Open | QMessageBox::Ignore);
+  box.button(QMessageBox::Open)->setText(QObject::tr("Choose another folder…"));
+  box.button(QMessageBox::Ignore)->setText(QObject::tr("Start without it"));
+  box.setDefaultButton(QMessageBox::Ignore);
+  if (box.exec() != QMessageBox::Open) {
+    return;
+  }
+
+  const QString chosen = FileDialogMemory::getExistingDirectory(
+      QStringLiteral("downloadsFolder"), nullptr,
+      QObject::tr("Choose the downloads folder"), m_Settings.paths().base());
+  if (chosen.isEmpty()) {
+    return;
+  }
+  m_Settings.paths().setDownloads(chosen);
+  log::info("downloads folder changed to '{}'", QDir::toNativeSeparators(chosen));
+  m_DownloadManager.setOutputDirectory(m_Settings.paths().downloads(), false);
+  m_InstallationManager.setDownloadDirectory(m_Settings.paths().downloads());
+}
+
 bool OrganizerCore::checkPathSymlinks()
 {
   const bool hasSymlink = (QFileInfo(m_Settings.paths().profiles()).isSymLink() ||
@@ -637,6 +684,12 @@ bool OrganizerCore::bootstrap()
                      QString::fromStdWString(getGlobalCoreDumpPath())};
 
   for (auto&& dir : dirs) {
+    // MO2 Revamped: downloads on a drive that isn't there don't stop the start;
+    // nothing is created for them (nowhere else either)
+    if (dir == m_Settings.paths().downloads() && driveMissing(dir)) {
+      downloadsDriveMissing();
+      continue;
+    }
     if (!createDirectory(dir)) {
       return false;
     }

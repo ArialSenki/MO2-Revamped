@@ -22988,6 +22988,30 @@ Para abri-los em outro programa, ative Usar um editor externo em Configurações
   <context>
     <name>QObject</name>
     <message>
+      <source>Downloads folder unavailable</source>
+      <translation>Pasta de downloads indisponível</translation>
+    </message>
+    <message>
+      <source>The downloads folder &quot;%1&quot; is on a drive that isn&apos;t there right now (unplugged, or a letter no longer mapped).
+
+Mod Organizer starts without it: your downloads aren&apos;t listed and new ones can&apos;t be saved until the drive is back or you choose another folder. The folder set in Settings &gt; Paths stays as it is.</source>
+      <translation>A pasta de downloads &quot;%1&quot; está em uma unidade que não existe agora (desconectada, ou uma letra que não está mais atribuída).
+
+O Mod Organizer inicia sem ela: seus downloads não são listados e os novos não podem ser salvos até que a unidade volte ou você escolha outra pasta. A pasta definida em Configurações &gt; Caminhos continua como está.</translation>
+    </message>
+    <message>
+      <source>Choose another folder…</source>
+      <translation>Escolher outra pasta…</translation>
+    </message>
+    <message>
+      <source>Start without it</source>
+      <translation>Iniciar sem ela</translation>
+    </message>
+    <message>
+      <source>Choose the downloads folder</source>
+      <translation>Escolha a pasta de downloads</translation>
+    </message>
+    <message>
       <source>This build of MO2 Revamped has no Nexus SSO registration; use the API key or sign in.</source>
       <translation>Esta versão do MO2 Revamped não tem registro SSO no Nexus; use a chave de API ou faça login.</translation>
     </message>

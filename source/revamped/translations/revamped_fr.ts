@@ -23200,6 +23200,30 @@ Pour les ouvrir dans un autre programme, activez Utiliser un éditeur externe da
   <context>
     <name>QObject</name>
     <message>
+      <source>Downloads folder unavailable</source>
+      <translation>Dossier de téléchargements indisponible</translation>
+    </message>
+    <message>
+      <source>The downloads folder &quot;%1&quot; is on a drive that isn&apos;t there right now (unplugged, or a letter no longer mapped).
+
+Mod Organizer starts without it: your downloads aren&apos;t listed and new ones can&apos;t be saved until the drive is back or you choose another folder. The folder set in Settings &gt; Paths stays as it is.</source>
+      <translation>Le dossier de téléchargements &quot;%1&quot; se trouve sur un lecteur absent pour le moment (débranché, ou une lettre qui n&apos;est plus attribuée).
+
+Mod Organizer démarre sans lui : vos téléchargements ne sont pas listés et les nouveaux ne peuvent pas être enregistrés tant que le lecteur n&apos;est pas revenu ou que vous n&apos;avez pas choisi un autre dossier. Le dossier défini dans Paramètres &gt; Chemins reste tel quel.</translation>
+    </message>
+    <message>
+      <source>Choose another folder…</source>
+      <translation>Choisir un autre dossier…</translation>
+    </message>
+    <message>
+      <source>Start without it</source>
+      <translation>Démarrer sans lui</translation>
+    </message>
+    <message>
+      <source>Choose the downloads folder</source>
+      <translation>Choisir le dossier de téléchargements</translation>
+    </message>
+    <message>
       <source>This build of MO2 Revamped has no Nexus SSO registration; use the API key or sign in.</source>
       <translation>Cette version de MO2 Revamped n'a pas d'enregistrement SSO Nexus ; utilisez la clé API ou connectez-vous.</translation>
     </message>

@@ -411,6 +411,45 @@ void gamePrograms(const QString& source)
             forms.filter("Programas y DLL que esta opción copia").size() == 2,
         "the game folder's programs: " + forms.join(" | "));
 }
+
+// the collections' gallery in offline mode, and a downloads folder on a missing
+// drive: in every language, the offline one with Spanish's words for offline mode
+void offlineGalleryAndMissingDrive(const QString& source)
+{
+  const QString offline = "Offline mode: Nexus isn't asked for collections. Turn "
+                          "offline mode off in Settings to browse them.";
+  check(contents(source + "/modorganizer/src/collectionbrowser.cpp")
+            .contains("tr(\"Offline mode: Nexus isn't asked for collections."),
+        "the gallery has no offline message");
+  const QStringList drive = {"Downloads folder unavailable", "Choose another folder…",
+                             "Start without it", "Choose the downloads folder"};
+  const QString core = contents(source + "/modorganizer/src/organizercore.cpp");
+  for (const QString& text : drive) {
+    check(core.contains("tr(\"" + text + "\")"), "organizercore.cpp: " + text);
+  }
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+    const QString file = source + "/revamped/translations/revamped_" + language + ".ts";
+    check(translationsOf(file, "CollectionBrowser", offline).size() == 1,
+          QString("%1: the gallery's offline message").arg(language));
+    for (const QString& text : drive) {
+      check(translationsOf(file, "QObject", text).size() == 1,
+            QString("%1: %2").arg(language, text));
+    }
+    const QStringList warning = translationsOf(
+        file, "QObject",
+        "The downloads folder \"%1\" is on a drive that isn't there right now "
+        "(unplugged, or a letter no longer mapped).\n\nMod Organizer starts without "
+        "it: your downloads aren't listed and new ones can't be saved until the drive "
+        "is back or you choose another folder. The folder set in Settings > Paths "
+        "stays as it is.");
+    check(warning.size() == 1 && warning.first().contains("%1") &&
+              warning.first().contains("\n\n"),
+          QString("%1: the missing drive's warning").arg(language));
+  }
+  const QString es = spanish(source, "CollectionBrowser", offline);
+  check(es.startsWith(u"Modo sin conexión") && es.contains(u"en Ajustes"),
+        "the gallery's offline message: " + es);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -439,6 +478,7 @@ int main(int argc, char** argv)
   deletedQuestion(source);
   gideonQuestion(source);
   gamePrograms(source);
+  offlineGalleryAndMissingDrive(source);
   spanishStyle(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;

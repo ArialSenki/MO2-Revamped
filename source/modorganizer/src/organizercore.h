@@ -621,6 +621,13 @@ private:
 
   bool createDirectory(const QString& path);
 
+  // MO2 Revamped: the drive (or share) a path is on isn't there: unplugged, or
+  // a letter no longer mapped
+  static bool driveMissing(const QString& path);
+  // the downloads folder's drive is missing: says so and lets the user choose
+  // another folder; the one set stays otherwise (the drive may come back)
+  void downloadsDriveMissing();
+
   QString oldMO1HookDll() const;
 
   /**
