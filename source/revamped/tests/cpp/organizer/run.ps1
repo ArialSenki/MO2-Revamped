@@ -150,6 +150,8 @@
 # pages are stand-ins (modinfodialog_fakes.h; private desktop, offscreen platform);
 # forcedload_test has forcedloaddialog.cpp and forcedloaddialogwidget.cpp as part of its own source (the file
 # pickers, Explorer and the dialogs' frame are stand-ins; private desktop, offscreen platform);
+# pluginlistview_test has pluginlistview.cpp as part of its own source over stand-ins for the lists, the core, the
+# menu and LOOT (pluginlistview_fakes.h, fixtures/pluginlistview; private desktop, offscreen platform);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

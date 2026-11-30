@@ -893,6 +893,15 @@ if ($suites -contains 'organizer') {
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'forcedload_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the plugin list view: pluginlistview.cpp is part of the test's own source, with the real scroll
+  # bar and Ctrl+C filter over stand-ins for the lists, the core, the menu and LOOT
+  # (pluginlistview_fakes.h; fixtures\pluginlistview); offscreen (its own clipboard)
+  $org += @{ Name = 'pluginlistview_test'; Logic = $true;
+     Flags = @("/FI$dir\pluginlistview_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\pluginlistview");
+     Moc = @("$dir\pluginlistview_fakes.h", 'pluginlistview.h', 'copyeventfilter.h', 'usertheme.h');
+     Src = @('copyeventfilter.cpp', 'viewmarkingscrollbar.cpp', 'modelutils.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'pluginlistview_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
