@@ -297,6 +297,9 @@ private:
 
   bool extractProgress(QProgressDialog& extractProgress, int percentage,
                        std::string fileName);
+  // the paths of the archives of a row of the archives list: a mod's row
+  // stands for all of its archives
+  QStringList archivePaths(const QTreeWidgetItem* item) const;
 
   // Performs checks, sets the m_NumberOfProblems and signals checkForProblemsDone().
   void checkForProblemsImpl();
@@ -450,7 +453,7 @@ private slots:
   void issueTriggered();
   void revampedRepositoryTriggered();
   void gameSupportTriggered();
-  void extractBSATriggered(QTreeWidgetItem* item);
+  void extractBSATriggered(const QStringList& archivePaths);
 
   void refreshProfile_activated();
 

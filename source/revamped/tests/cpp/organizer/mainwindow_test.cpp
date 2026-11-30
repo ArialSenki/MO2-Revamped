@@ -1420,6 +1420,7 @@ int main(int argc, char** argv)
       {"modPageMenu", modPageMenu},
       {"archiveList", archiveList},
       {"archiveExtraction", archiveExtraction},
+      {"archiveListRebuilt", archiveListRebuilt},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

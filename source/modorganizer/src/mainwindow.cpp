@@ -7378,14 +7378,11 @@ bool MainWindow::extractProgress(QProgressDialog& progress, int percentage,
   return !progress.wasCanceled();
 }
 
-void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
+QStringList MainWindow::archivePaths(const QTreeWidgetItem* item) const
 {
-  using namespace boost::placeholders;
-
-  // the archive paths, taken before the folder dialog: a refresh while it is
-  // open rebuilds the list and deletes the item. Each archive row keeps its
-  // origin's ID; a group's title is a display name ("Base game"), not an origin
-  QStringList archivePaths;
+  // each archive row keeps its origin's ID; a group's title is a display name
+  // ("Base game"), not an origin
+  QStringList paths;
   const auto addArchive = [&](const QTreeWidgetItem* archiveItem) {
     const QVariant originID = archiveItem->data(1, Qt::UserRole);
     if (!originID.isValid()) {
@@ -7393,8 +7390,8 @@ void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
     }
     const FilesOrigin& origin =
         m_OrganizerCore.directoryStructure()->getOriginByID(originID.toInt());
-    archivePaths.append(QDir::fromNativeSeparators(ToQString(origin.getPath())) +
-                        "/" + archiveItem->text(0));
+    paths.append(QDir::fromNativeSeparators(ToQString(origin.getPath())) + "/" +
+                 archiveItem->text(0));
   };
   if (!item->parent()) {
     for (int i = 0; i < item->childCount(); ++i) {
@@ -7403,6 +7400,13 @@ void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
   } else {
     addArchive(item);
   }
+  return paths;
+}
+
+void MainWindow::extractBSATriggered(const QStringList& archivePaths)
+{
+  using namespace boost::placeholders;
+
   if (archivePaths.isEmpty()) {
     return;
   }
@@ -7472,10 +7476,14 @@ void MainWindow::on_bsaList_customContextMenuRequested(const QPoint& pos)
     return;
   }
 
+  // MO2 Revamped: the archives are taken now. The menu runs events while it is
+  // open, and a refresh then rebuilt the list and deleted the item: Extract read
+  // the deleted item and could crash
+  const QStringList archives = archivePaths(item);
   QMenu menu;
   QAction* extractAction = menu.addAction(
-      tr("Extract..."), [=]() {
-    extractBSATriggered(item);
+      tr("Extract..."), [this, archives]() {
+    extractBSATriggered(archives);
   });
   extractAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/export.svg"));
 

@@ -564,6 +564,27 @@ void archiveList()
 
 // ---- extracting archives from the list's menu
 
+// an item of the list whose memory is spoilt once it is deleted: whatever reads it after
+// that crashes instead of reading what was there
+class SpoiltWhenDeleted : public QTreeWidgetItem
+{
+public:
+  using QTreeWidgetItem::QTreeWidgetItem;
+  static inline std::vector<void*> kept;
+  static void operator delete(void* p, std::size_t size)
+  {
+    std::memset(p, 0xFF, size);
+    kept.push_back(p);
+  }
+  static void release()
+  {
+    for (void* p : kept) {
+      ::operator delete(p);
+    }
+    kept.clear();
+  }
+};
+
 // opens the list's menu on `item` (or at `at`), runs `f` with it open
 void archiveMenu(QTreeWidget* tree, QPoint at, std::function<void(QMenu*)> f, int* seen = nullptr)
 {
@@ -721,6 +742,39 @@ void archiveExtraction()
     waitFor([&] { return said.seen == 1; }, 1000);
     CHECK(said.seen == 1);
   }
+  mw::chosenDirectory.clear();
+}
+
+// the list is rebuilt while its menu is open (a refresh): the archive extracted is still
+// the one the menu was opened on
+void archiveListRebuilt()
+{
+  Archives a("extract-rebuilt");
+  a.w.plugins.gameFeatures().features = {std::make_shared<FakeArchives>()};
+  MainWindow& win = a.w.open();
+  win.resize(1400, 900);
+  win.show();
+  child<QTabWidget>(win, "tabWidget")->setCurrentWidget(win.findChild<QWidget*>("bsaTab"));
+  auto* tree = child<QTreeWidget>(win, "bsaList");
+  tree->clear();
+  QTest::qWait(30);
+  const QString target = a.w.root + "/extracted";
+  QDir().mkpath(target);
+  mw::chosenDirectory = target;
+  auto* group = new SpoiltWhenDeleted(tree, QStringList{"A mod"});
+  auto* row   = new SpoiltWhenDeleted(group, QStringList{"A mod - Extra.bsa"});
+  row->setData(1, Qt::UserRole, a.originOf("A mod"));
+  int seen = 0;
+  archiveMenu(
+      tree, rowOf(tree, row),
+      [&](QMenu* m) {
+        tree->clear();
+        m->actions().front()->trigger();
+      },
+      &seen);
+  CHECK(seen == 1);
+  CHECK(kit::read(target + "/data/three.txt") == "third");
+  SpoiltWhenDeleted::release();
   mw::chosenDirectory.clear();
 }
 

@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Archives tab, Extract:** MO2 could crash if the list of archives was
+  refreshed while its right-click menu was open and Extract was then chosen.
 - **Archives tab, Extract:** an extraction that couldn't write its files (a full
   disk, a folder that can't be written to) said nothing, as if it had worked; it
   now says which archive and folder.
