@@ -7329,7 +7329,7 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
   }
 }
 
-void MainWindow::nxmRequestFailed(QString gameName, int modID, int, QVariant,
+void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVariant,
                                   int requestID, int errorCode,
                                   const QString& errorString)
 {
@@ -7378,8 +7378,10 @@ void MainWindow::nxmRequestFailed(QString gameName, int modID, int, QVariant,
     MessageDialog::showMessage(errorString, this);
     return;
   }
-  if (errorCode == QNetworkReply::ContentAccessDenied ||
-      errorCode == QNetworkReply::ContentNotFoundError) {
+  // MO2 Revamped: the code is Nexus' HTTP status (403 hidden, 404 removed);
+  // compared with Qt's error numbers, every removed mod showed an error. Only
+  // about a mod itself: a refused download link names a file too
+  if (modID > 0 && fileID <= 0 && (errorCode == 403 || errorCode == 404)) {
     log::debug("{}",
                tr("Mod ID %1 no longer seems to be available on Nexus.").arg(modID));
 

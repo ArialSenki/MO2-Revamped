@@ -1074,3 +1074,39 @@ void updatesBySharedDomain()
   CHECK(mod("Andreas")->newestVersion().canonicalString() ==
         VersionInfo("2.0").canonicalString());
 }
+
+// a mod Nexus no longer has (or hides) isn't an error to show, and isn't asked about
+// again right away
+void removedFromNexus()
+{
+  World w("removedfromnexus");
+  w.game.m_shortName = "Fallout4";
+  w.game.m_nexus     = "fallout4";
+  nexusMod(w, "Removed", "Fallout4", 70, "lastNexusUpdate=" + daysAgo(10) + "\n");
+  nexusMod(w, "Hidden", "Fallout4", 71);
+  readMods(w);
+  MainWindow& win   = w.open();
+  const auto recent = [](const QDateTime& when) {
+    return when.isValid() && when.secsTo(QDateTime::currentDateTimeUtc()) < 30;
+  };
+  for (const auto& [name, modID, code] :
+       {std::tuple<const char*, int, int>{"Removed", 70, 404}, {"Hidden", 71, 403}}) {
+    MessageDialog::shown.clear();
+    kit::logLines().clear();
+    failure(win, 700 + modID, code, "Error transferring x - server replied: Gone",
+            "fallout4", modID);
+    CHECK(MessageDialog::shown.isEmpty());
+    CHECK(kit::logHas(QString("Mod ID %1 no longer seems to be available on Nexus.")
+                          .arg(modID)
+                          .toStdString()));
+    CHECK(recent(mod(name)->getLastNexusUpdate()));
+    CHECK(recent(mod(name)->getLastNexusQuery()));
+  }
+  // refused for a file (a download link), or about no mod at all: shown
+  MessageDialog::shown.clear();
+  failure(win, 800, 403, "Forbidden", "fallout4", 70, 5);
+  failure(win, 801, 404, "Not Found");
+  CHECK(MessageDialog::shown ==
+        QStringList({"Error 403: Request to Nexus failed: Forbidden",
+                     "Error 404: Request to Nexus failed: Not Found"}));
+}

@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Update check and removed mods:** every mod that had been removed or hidden
+  on Nexus showed an "Error 404" or "Error 403: Request to Nexus failed"
+  message, again at each check. It is now only noted in the log.
 - **Update check, GTA trilogy:** with San Andreas or Vice City (Definitive
   Edition), "Check for updates" found nothing: the three games share one Nexus
   page, and its answers were taken to be about GTA III's mods.

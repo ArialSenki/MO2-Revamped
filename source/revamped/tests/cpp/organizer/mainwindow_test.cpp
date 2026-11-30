@@ -77,6 +77,7 @@ BOOL testTokenInformation(HANDLE token, TOKEN_INFORMATION_CLASS asked, LPVOID in
 
 #include <cstring>
 #include <thread>
+#include <tuple>
 
 // ---- stand-ins for the free functions of the rest of the program the window calls (in
 // this file: defined once). Each notes its call; what it answers is in mw::
@@ -1532,6 +1533,7 @@ int main(int argc, char** argv)
       {"endorsementsByDomain", endorsementsByDomain},
       {"trackedByDomain", trackedByDomain},
       {"updatesBySharedDomain", updatesBySharedDomain},
+      {"removedFromNexus", removedFromNexus},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {
