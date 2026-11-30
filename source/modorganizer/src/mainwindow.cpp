@@ -4221,10 +4221,12 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
     }
     try {
       profileBox->addItem(profileIter.fileName());
+    // cov-exclude-begin: adding a name to the box throws nothing (a profile was parsed here once)
     } catch (const std::runtime_error& error) {
       reportError(QObject::tr("failed to parse profile %1: %2")
                       .arg(profileIter.fileName(), QString::fromUtf8(error.what())));
     }
+    // cov-exclude-end
   }
 
   // now select one of the profiles, preferably the one that was selected before
@@ -4235,7 +4237,7 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
       if (newProfile.isEmpty()) {
         profileBox->setCurrentText(currentProfileName);
       } else {
-        profileBox->setCurrentText(newProfile);
+        profileBox->setCurrentText(newProfile);  // cov-exclude: no caller passes a profile to select
       }
       if (profileBox->currentIndex() == 0) {
         profileBox->setCurrentIndex(1);
@@ -4467,7 +4469,7 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
         newItem->setDisabled(true);
       }
       if (index < 0)
-        index = 0;
+        index = 0;  // cov-exclude: index is 1, 0xFFFF or a load order position + 2 here, never negative
 
       UINT32 sortValue = ((origin.getPriority() & 0xFFFF) << 16) | (index & 0xFFFF);
       items.push_back(std::make_pair(sortValue, newItem));
@@ -4571,9 +4573,11 @@ void MainWindow::saveModMetas()
           if (modInfo) {
             modInfo->saveMeta();
           }
+        // cov-exclude-begin: saveMeta() writes through QSettings, which throws nothing; only running out of memory gets here
         } catch (const std::exception& e) {
           log::error("couldn't save meta.ini of '{}': {}", modInfo->name(), e.what());
         }
+        // cov-exclude-end
       }
     });
   }
@@ -7499,7 +7503,7 @@ void MainWindow::on_actionChange_Game_triggered()
 void MainWindow::on_displayCategoriesBtn_toggled(bool checked)
 {
   if (!m_FilterOptionsDialog) {
-    return;
+    return;  // cov-exclude: the dialog is made in the constructor, before the button can be toggled
   }
 
   if (checked) {

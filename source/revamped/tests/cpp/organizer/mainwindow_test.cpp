@@ -18,7 +18,11 @@
 #include "testkit.h"
 #include "testlog.h"
 
+#include <bsaarchive.h>
+#include <bsafile.h>
+#include <bsafolder.h>
 #include <dataarchives.h>
+#include <filehash.h>
 #include <gameplugins.h>
 #include <localsavegames.h>
 
@@ -162,10 +166,17 @@ class Game : public uitest::FakeGame
 {
 public:
   QString m_dir, m_documents, m_shortName = "SkyrimSE", m_support;
-  QStringList m_inis;
+  QString m_display = "Skyrim Special Edition";
+  QStringList m_inis, m_primary, m_valid;
+  QList<MOBase::ExecutableInfo> m_executables;
+  QIcon m_icon;
   Game() : FakeGame("Skyrim Special Edition") {}
   QString gameName() const override { return "Skyrim Special Edition"; }
-  QString displayGameName() const override { return "Skyrim Special Edition"; }
+  QString displayGameName() const override { return m_display; }
+  QStringList primarySources() const override { return m_primary; }
+  QStringList validShortNames() const override { return m_valid; }
+  QList<MOBase::ExecutableInfo> executables() const override { return m_executables; }
+  QIcon gameIcon() const override { return m_icon; }
   QString name() const override { return gameName(); }
   QString gameShortName() const override { return m_shortName; }
   QString getSupportURL() const override { return m_support; }
@@ -1288,6 +1299,7 @@ void filterShortcuts()
 #include "mainwindow_window.inc"
 #include "mainwindow_bar.inc"
 #include "mainwindow_close.inc"
+#include "mainwindow_profiles.inc"
 
 }  // namespace
 
@@ -1401,6 +1413,13 @@ int main(int argc, char** argv)
       {"savedLayout", savedLayout},
       {"savedProgram", savedProgram},
       {"oldLayouts", oldLayouts},
+      {"profileBox", profileBox},
+      {"profilesFolderMoved", profilesFolderMoved},
+      {"programsBox", programsBox},
+      {"pinnedGone", pinnedGone},
+      {"modPageMenu", modPageMenu},
+      {"archiveList", archiveList},
+      {"archiveExtraction", archiveExtraction},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

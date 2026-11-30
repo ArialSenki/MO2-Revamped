@@ -29,9 +29,10 @@
 // - sections past the helpers' own go in a file of their kind beside the test
 //   (mainwindow_window.inc: construction and connections, with the shared helpers;
 //   mainwindow_bar.inc: the command bar, menus, notifications and Help;
-//   mainwindow_close.inc: showing, closing and the saved layout), included at the end of
-//   mainwindow_test.cpp's namespace. World::restart() reads the settings file again, and
-//   the offscreen screen is 1920 x 1080 (main()).
+//   mainwindow_close.inc: showing, closing and the saved layout; mainwindow_profiles.inc:
+//   the profile box, the programs and Run, the mod pages' menu and the archives list),
+//   included at the end of mainwindow_test.cpp's namespace. World::restart() reads the
+//   settings file again, and the offscreen screen is 1920 x 1080 (main()).
 #pragma once
 
 // ---- the headers kept out
@@ -531,8 +532,13 @@ public:
     mw::note("nexus game info " + game);
     return sendRequests ? nextRequest++ : -1;
   }
+  // the games Nexus has no page for
+  QStringList withoutPage;
   QString getGameURL(const QString& game) const
   {
+    if (withoutPage.contains(game)) {
+      return {};
+    }
     return "https://www.nexusmods.com/" + game.toLower();
   }
   QString getModURL(int modID, const QString& game) const
@@ -961,13 +967,27 @@ public:
   {
     mw::note(QString("profile %1 %2").arg(name).arg(reload));
   }
+  // the game plugin of a short name, as the real core looks it up
   MOBase::IPluginGame* getGame(const QString& name) const
   {
-    return game != nullptr && game->gameName() == name ? game : nullptr;
+    for (MOBase::IPluginGame* g : m_container.games) {
+      if (g != nullptr && g->gameShortName().compare(name, Qt::CaseInsensitive) == 0) {
+        return g;
+      }
+    }
+    return nullptr;
   }
-  QStringList findFiles(const QString&, const std::function<bool(const QString&)>&) const
+  // the files of the virtual folder's top, for findFiles()
+  QStringList files;
+  QStringList findFiles(const QString&, const std::function<bool(const QString&)>& filter) const
   {
-    return {};
+    QStringList found;
+    for (const QString& f : files) {
+      if (filter(f)) {
+        found << f;
+      }
+    }
+    return found;
   }
   ProcessRunner::Results waitAnswer = ProcessRunner::Completed;
   ProcessRunner::Results waitForAllUSVFSProcesses(UILocker::Reasons = UILocker::PreventExit)
@@ -1241,6 +1261,8 @@ class ProfilesDialog : public QDialog
 public:
   static inline std::optional<QString> selection;
   static inline bool activeChanged = false;
+  // what the user does in it (makes or removes profiles)
+  static inline std::function<void()> onExec;
   ProfilesDialog(const QString& name, OrganizerCore&, QWidget* parent = nullptr)
       : QDialog(parent)
   {
@@ -1249,6 +1271,9 @@ public:
   int exec() override
   {
     mw::note("profiles exec");
+    if (onExec) {
+      onExec();
+    }
     return Accepted;
   }
   std::optional<QString> selectedProfile() const { return selection; }
@@ -1261,6 +1286,9 @@ class EditExecutablesDialog : public QDialog
 
 public:
   static inline int answer = Rejected;
+  // what the user does in it, and whether it throws
+  static inline std::function<void()> onExec;
+  static inline bool fails = false;
   EditExecutablesDialog(OrganizerCore&, int selection = -1, QWidget* parent = nullptr)
       : QDialog(parent)
   {
@@ -1269,6 +1297,12 @@ public:
   int exec() override
   {
     mw::note("executables exec");
+    if (fails) {
+      throw std::runtime_error("broken programs");
+    }
+    if (onExec) {
+      onExec();
+    }
     return answer;
   }
 };
@@ -1281,14 +1315,24 @@ public:
   static inline int answer = Rejected;
   static inline bool restart = false;
   static inline ExitFlags exit = Exit::None;
-  SettingsDialog(PluginContainer*, Settings&, QWidget* parent = nullptr) : QDialog(parent) {}
+  // what the user changes in it
+  static inline std::function<void(Settings&)> onExec;
+  SettingsDialog(PluginContainer*, Settings& s, QWidget* parent = nullptr)
+      : QDialog(parent), m_settings(s)
+  {}
   int exec() override
   {
     mw::note("settings exec");
+    if (onExec) {
+      onExec(m_settings);
+    }
     return answer;
   }
   bool restartConfirmed() const { return restart; }
   ExitFlags exitNeeded() const { return exit; }
+
+private:
+  Settings& m_settings;
 };
 
 class ProblemsDialog : public QDialog
