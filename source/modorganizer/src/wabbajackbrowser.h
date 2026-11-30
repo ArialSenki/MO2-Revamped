@@ -125,6 +125,7 @@ private:
   void fillList();
   void showDetails();
   const Entry* selected() const;
+  QString chosenKey() const;  // which list is selected, empty for none
   void loadImage(QTreeWidgetItem* item, const QString& url);
 
   void install();

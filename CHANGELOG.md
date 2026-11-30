@@ -286,6 +286,9 @@
   quit", cancelling a later question (downloads in progress) left MO2 open with
   the window stuck on "Stopping the install…" and Install switched off. It now
   says the install stopped and can start again.
+- **Wabbajack lists gallery:** a refresh that ended after you had chosen a list
+  moved the selection back to the first one, so "Open the list" could open
+  another. The list you chose now stays selected; if it is gone, none is.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

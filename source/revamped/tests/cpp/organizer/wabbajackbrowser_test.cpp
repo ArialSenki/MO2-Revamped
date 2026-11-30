@@ -277,6 +277,11 @@ struct Rig
     }
     return t;
   }
+  QString selected() const
+  {
+    const auto rows = tree()->selectedItems();
+    return rows.isEmpty() ? QString() : rows.first()->text(0);
+  }
   void select(const QString& title)
   {
     for (int i = 0; i < tree()->topLevelItemCount(); ++i) {
@@ -583,6 +588,41 @@ void testLinksAndPictures()
   // filtered again: the picture it has, without another request
   r.w->findChild<QLineEdit*>()->setText("Alpha");
   CHECK(color("Alpha") == QColor(Qt::green) && times("img.test/a.png") == 1);
+}
+
+// a refresh that ends after a list was chosen keeps that list, wherever it now is, so
+// "Open the list" never acts on another
+void testSelectionKept()
+{
+  Rig r("selection");
+  r.ready({list("Alpha"), list("Beta"), list("Gamma")});
+  r.button("Refresh")->click();
+  r.select("Beta");
+  // the new gallery has a list that sorts before it, and a new version of it
+  r.gallery({list("Aaron"), list("Alpha"),
+             list("Beta", "skyrimspecialedition", true, {{"version", "2.0"}}),
+             list("Gamma")});
+  CHECK(r.selected() == "Beta" && r.says("Beta · by Author of Beta · version 2.0"));
+  // filtering keeps it too, while it is shown
+  r.w->findChild<QLineEdit*>()->setText("a");
+  CHECK(r.selected() == "Beta");
+  r.w->findChild<QLineEdit*>()->setText("gam");
+  CHECK(r.selected() == "Gamma");
+  r.w->findChild<QLineEdit*>()->clear();
+  CHECK(r.selected() == "Gamma");
+  // the chosen list gone from the gallery: none is chosen in its place
+  r.select("Beta");
+  r.button("Refresh")->click();
+  r.gallery({list("Alpha"), list("Gamma")});
+  CHECK(r.selected().isEmpty() && !r.installButton()->isEnabled());
+  CHECK(r.says("Choose a list."));
+  emit r.tree()->itemSelectionChanged();
+  CHECK(!r.installButton()->isEnabled());
+  // chosen again, it is the one downloaded
+  r.select("Gamma");
+  r.installButton()->click();
+  CHECK(times("/Gamma.wabbajack_1234/definition.json.gz") == 1);
+  r.button("Stop")->click();
 }
 
 // ---- the list's file
@@ -939,6 +979,7 @@ int main(int argc, char** argv)
 
   testGallery();
   testGalleryFailures();
+  testSelectionKept();
   testLinksAndPictures();
   testDownload();
   testExisting();

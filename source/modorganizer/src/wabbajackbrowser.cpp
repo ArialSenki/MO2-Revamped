@@ -69,6 +69,8 @@ constexpr char GameInstanceSetting[] = "Settings/wabbajack_browser_game";
 
 constexpr int EntryRole = Qt::UserRole + 1;
 constexpr int SortRole  = Qt::UserRole + 2;
+// which list a row is, the same after the gallery is read again
+constexpr int KeyRole = Qt::UserRole + 3;
 constexpr int PartTries = 3;
 // a gallery card is a few hundred KB: a thumbnail larger than this is dropped
 constexpr qint64 MaxImageBytes = 8 * 1024 * 1024;
@@ -517,6 +519,7 @@ void ListBrowser::readGallery(const QJsonArray& lists, const QByteArray& summary
     reports.insert(o.value("machineURL").toString().toLower(), o);
   }
 
+  const QString chosen = chosenKey();
   m_entries.clear();
   for (const QJsonValue& v : lists) {
     const QJsonObject o     = v.toObject();
@@ -560,6 +563,13 @@ void ListBrowser::readGallery(const QJsonArray& lists, const QByteArray& summary
   }
   fillGames();
   fillList();
+  // the chosen list isn't shown any more: no other is chosen in its place, which
+  // "Open the list" would then act on
+  if (!chosen.isEmpty() && chosenKey() != chosen) {
+    m_list->setCurrentItem(nullptr);
+    m_list->clearSelection();
+    showDetails();
+  }
 }
 
 void ListBrowser::fillGames()
@@ -607,6 +617,9 @@ void ListBrowser::fillList()
 {
   const QString game = m_game->currentData().toString();
   const QString text = m_search->text().trimmed();
+  // the chosen list stays chosen while it is shown, wherever its row now is
+  const QString chosen  = chosenKey();
+  QTreeWidgetItem* keep = nullptr;
   m_list->setSortingEnabled(false);
   m_list->clear();
   int shown = 0, hidden = 0;
@@ -627,6 +640,12 @@ void ListBrowser::fillList()
     }
     auto* item = new Item(m_list);
     item->setData(ColName, EntryRole, qulonglong(i));
+    const QString key =
+        e.repository + u'/' + (e.machine.isEmpty() ? e.title : e.machine);
+    item->setData(ColName, KeyRole, key);
+    if (key == chosen) {
+      keep = item;
+    }
     item->setText(ColName, e.title);
     const auto info = gameInfo(e.game);
     item->setText(ColGame, info ? info->mo2Name : e.game);
@@ -655,7 +674,9 @@ void ListBrowser::fillList()
     ++shown;
   }
   m_list->setSortingEnabled(true);
-  if (m_list->topLevelItemCount() > 0 && m_list->currentItem() == nullptr) {
+  if (keep != nullptr) {
+    m_list->setCurrentItem(keep);
+  } else if (m_list->topLevelItemCount() > 0 && m_list->currentItem() == nullptr) {
     m_list->setCurrentItem(m_list->topLevelItem(0));
   }
   if (!m_entries.empty()) {
@@ -722,6 +743,13 @@ void ListBrowser::loadImage(QTreeWidgetItem* item, const QString& url)
       }
     }
   });
+}
+
+QString ListBrowser::chosenKey() const
+{
+  const QList<QTreeWidgetItem*> rows = m_list->selectedItems();
+  const QTreeWidgetItem* item = rows.isEmpty() ? m_list->currentItem() : rows.first();
+  return item != nullptr ? item->data(ColName, KeyRole).toString() : QString();
 }
 
 const ListBrowser::Entry* ListBrowser::selected() const
