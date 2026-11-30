@@ -298,6 +298,17 @@ void gideonQuestion(const QString& source)
             es.contains(u"{0}"),
         "the Gideon question in Spanish: " + es);
 }
+
+// the install question's list of programs says what copies them
+void gamePrograms(const QString& source)
+{
+  const QStringList forms = translationsOf(
+      source + "/revamped/translations/revamped_es.ts", "WabbajackDialog",
+      "Programs and DLLs this option copies into the game's folder (%n): %1");
+  check(forms.size() == 2 &&
+            forms.filter("Programas y DLL que esta opción copia").size() == 2,
+        "the game folder's programs: " + forms.join(" | "));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -325,6 +336,7 @@ int main(int argc, char** argv)
   deletedRow(source);
   deletedQuestion(source);
   gideonQuestion(source);
+  gamePrograms(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

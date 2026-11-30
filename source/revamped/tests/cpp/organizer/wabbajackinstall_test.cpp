@@ -596,6 +596,8 @@ void testGamePrograms()
       }
     }
     CHECK(text.contains("tool0.dll") && text.contains("and 2 more"));
+    // it says what copies them: the option above
+    CHECK(text.startsWith("Programs and DLLs this option copies into the game's folder ("));
     auto* all  = d.findChild<QPushButton*>("wabbajackGameProgramsShowAll");
     auto* list = d.findChild<QPlainTextEdit*>("wabbajackGameProgramsList");
     CHECK(all && list && !list->isVisibleTo(&d));

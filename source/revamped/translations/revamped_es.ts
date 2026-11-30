@@ -21015,10 +21015,10 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <translation>Se hace la primera vez que se abre la nueva instancia, y solo si no se reemplazaría ningún archivo de la carpeta del juego; si no, se abren sus pasos manuales para que decidas tú. No se ejecuta ningún programa de la lista. Herramientas &gt; Listas de Wabbajack &gt; Pasos manuales de esta lista también lo hace después.</translation>
     </message>
     <message numerus="yes">
-      <source>Programs and DLLs it would copy into the game's folder (%n): %1</source>
+      <source>Programs and DLLs this option copies into the game's folder (%n): %1</source>
       <translation>
-        <numerusform>Programas y DLL que copiaría en la carpeta del juego (%n): %1</numerusform>
-        <numerusform>Programas y DLL que copiaría en la carpeta del juego (%n): %1</numerusform>
+        <numerusform>Programas y DLL que esta opción copia en la carpeta del juego (%n): %1</numerusform>
+        <numerusform>Programas y DLL que esta opción copia en la carpeta del juego (%n): %1</numerusform>
       </translation>
     </message>
     <message numerus="yes">

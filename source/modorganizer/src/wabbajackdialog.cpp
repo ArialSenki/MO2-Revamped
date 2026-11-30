@@ -1361,8 +1361,8 @@ void WabbajackDialog::startInstall()
       first.append(programs[i]);
     }
     QString text =
-        tr("Programs and DLLs it would copy into the game's folder (%n): %1", nullptr,
-           int(programs.size()))
+        tr("Programs and DLLs this option copies into the game's folder (%n): %1",
+           nullptr, int(programs.size()))
             .arg(first.join(QStringLiteral(", ")));
     if (programs.size() > Shown) {
       text += QStringLiteral(" ") +
