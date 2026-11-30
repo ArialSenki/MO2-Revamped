@@ -8,6 +8,9 @@
   with the next character underlined.
 - **Mod information, Images:** the warning thumbnail of a picture that can't be
   read showed once at most; after that, its place in the list stayed empty.
+- **Mod information:** a folder inside a mod that another program held, or that
+  was deleted while MO2 was reading the mod, hid every file after it from the
+  Text files, INI files, Images and Plugins pages.
 - **Steam login in Settings:** in an instance without a Steam user, typing one
   and leaving the password empty deleted the Steam password saved for all
   instances. The saved password now stays.

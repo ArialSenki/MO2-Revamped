@@ -1120,8 +1120,9 @@ void pagesOddities()
     kit::logLines().clear();
     ModInfoDialog d(r.core, r.plugins, d1, r.view);
     run(d, [&] {
-      CHECK(fake::page(Id::TextFiles).fed.contains("a.txt"));
-      CHECK(!fake::page(Id::TextFiles).fed.contains("inside.txt"));
+      // the files after that folder are listed too
+      CHECK(fake::page(Id::TextFiles).fed == QStringList({"a.txt", "c.txt"}));
+      CHECK(kit::logHas("can't list all the files"));
     });
     ::CloseHandle(h);
   }
@@ -1147,7 +1148,25 @@ void pagesOddities()
     QDir().rmdir(modDir("Linked") + "/b");
   }
 
-
+  // a folder deleted while the files are read: the same
+  {
+    fake::pages.clear();
+    fake::page(Id::TextFiles).wants = ".txt";
+    auto d2 = makeMod("Shrinking");
+    kit::write(modDir("Shrinking") + "/a.txt");
+    kit::write(modDir("Shrinking") + "/b/inside.txt");
+    kit::write(modDir("Shrinking") + "/c.txt");
+    fake::onFed = [&](const QString& path) {
+      if (path.endsWith("a.txt")) {
+        QDir(modDir("Shrinking") + "/b").removeRecursively();
+      }
+    };
+    ModInfoDialog d(r.core, r.plugins, d2, r.view);
+    run(d, [&] {
+      CHECK(fake::page(Id::TextFiles).fed == QStringList({"a.txt", "c.txt"}));
+    });
+    fake::onFed = nullptr;
+  }
 }
 
 // ---- hiding and un-hiding, as the lists and "Restore hidden files" do it

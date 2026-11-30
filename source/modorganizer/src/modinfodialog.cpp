@@ -763,39 +763,42 @@ void ModInfoDialog::feedFiles(std::vector<TabInfo*>& interestedTabs)
 
   // MO2 Revamped: a folder deleted in Explorer, on a drive that's gone, or a
   // subfolder Windows denies threw out of the dialog and closed MO2; the tabs
-  // now show what could be read
-  std::error_code ec;
-  fs::recursive_directory_iterator it(
-      fsPath, fs::directory_options::skip_permission_denied, ec);
-  if (ec) {
-    log::warn("can't list the files of '{}': {}", rootPath,
-              QString::fromStdString(ec.message()));
-    return;
-  }
+  // now show what could be read. One folder at a time: a recursive iterator ends
+  // at the first folder it can't open, which left out every file after it
+  const auto walk = [&](const auto& self, const fs::path& folder) -> void {
+    std::error_code ec;
+    fs::directory_iterator it(folder, fs::directory_options::skip_permission_denied,
+                              ec);
 
-  for (const fs::recursive_directory_iterator end; it != end; it.increment(ec)) {
-    if (ec) {
-      log::warn("can't list all the files of '{}': {}", rootPath,
-                QString::fromStdString(ec.message()));
-      break;
-    }
+    for (const fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
+      const auto& entry = *it;
+      std::error_code typeError;
+      // links and junctions are not followed
+      if (entry.symlink_status(typeError).type() == fs::file_type::directory) {
+        self(self, entry.path());
+        continue;
+      }
+      if (!entry.is_regular_file(typeError)) {
+        continue;
+      }
 
-    const auto& entry = *it;
-    std::error_code typeError;
-    if (!entry.is_regular_file(typeError)) {
-      // skip directories
-      continue;
-    }
+      const auto filePath = QString::fromStdWString(entry.path().native());
 
-    const auto filePath = QString::fromStdWString(entry.path().native());
-
-    // for each tab
-    for (auto* tabInfo : feeders) {
-      if (tabInfo->tab->feedFile(rootPath, filePath)) {
-        break;
+      // for each tab
+      for (auto* tabInfo : feeders) {
+        if (tabInfo->tab->feedFile(rootPath, filePath)) {
+          break;
+        }
       }
     }
-  }
+
+    if (ec) {
+      log::warn("can't list {} files of '{}': {}", folder == fsPath ? "the" : "all the",
+                rootPath, QString::fromStdString(ec.message()));
+    }
+  };
+
+  walk(walk, fsPath);
 }
 
 void ModInfoDialog::setTabsColors()
