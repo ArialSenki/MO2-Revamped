@@ -95,6 +95,30 @@ enum Column
 
 constexpr int RowRole = Qt::UserRole + 1;
 
+// what plain Windows paths stop at
+constexpr int MaxPath = 259;
+
+// the install folder first proposed: beside the downloads, unless that is inside
+// MO2's instances (the downloads of the instance open now) or too deep for the
+// list's longest file (0: unknown); then a short one on the same drive
+QString proposedInstallFolder(const QString& downloads, const QString& name, int longest)
+{
+  QDir parent(downloads);
+  parent.cdUp();
+  const QString beside = QDir::cleanPath(parent.filePath(name));
+  const QString instances =
+      QDir::cleanPath(InstanceManager::singleton().globalInstancesRootPath());
+  const bool inInstance =
+      QFileInfo::exists(parent.filePath(QStringLiteral("ModOrganizer.ini"))) ||
+      beside.startsWith(instances + u'/', Qt::CaseInsensitive);
+  if (!inInstance && (longest <= 0 || beside.size() + 1 + longest <= MaxPath)) {
+    return beside;
+  }
+  const QString drive =
+      downloads.mid(1, 2) == u":/" ? downloads.left(3) : QDir::rootPath();
+  return drive + QStringLiteral("Lists/") + name;
+}
+
 // the order the archives are listed in, and the groups of the summary
 int sourceOrder(Source s)
 {
@@ -1313,9 +1337,15 @@ void WabbajackDialog::startInstall()
   form->addRow(tr("Instance name"), name);
   auto* folderRow = new QHBoxLayout;
   const QString downloads = m_queue->folder();
-  QDir parent(downloads);
-  parent.cdUp();
-  auto* folder = new QLineEdit(QDir::toNativeSeparators(parent.filePath(defaultName)), &ask);
+  // the longest path the list writes under the install folder (its BSAs'
+  // gathered files included): libbsarch, DirectXTex and the archive library
+  // take plain Windows paths, which stop at MaxPath characters
+  // (counted as the list was read: the window keeps no directives)
+  const int longest = m_list->longestPath;
+  const auto proposed = [downloads, longest](const QString& n) {
+    return QDir::toNativeSeparators(proposedInstallFolder(downloads, n, longest));
+  };
+  auto* folder = new QLineEdit(proposed(defaultName), &ask);
   folder->setAccessibleName(tr("Install folder"));
   // the folder follows the name until it is chosen or typed by hand
   auto folderTouched = std::make_shared<bool>(false);
@@ -1325,7 +1355,7 @@ void WabbajackDialog::startInstall()
   connect(name, &QLineEdit::textChanged, &ask, [=](const QString& text) {
     QString fixed = text.trimmed();
     if (!*folderTouched && !fixed.isEmpty() && fixDirectoryName(fixed)) {
-      folder->setText(QDir::toNativeSeparators(parent.filePath(fixed)));
+      folder->setText(proposed(fixed));
     }
   });
   auto* choose = new QPushButton(FluentIcons::glyph(FolderGlyph), tr("Choose…"), &ask);
@@ -1412,12 +1442,6 @@ void WabbajackDialog::startInstall()
     }
   });
 
-  // the longest path the list writes under the install folder (its BSAs'
-  // gathered files included): libbsarch, DirectXTex and the archive library
-  // take plain Windows paths, which stop at 259 characters
-  // (counted as the list was read: the window keeps no directives)
-  const int longest = m_list->longestPath;
-  constexpr int MaxPath = 259;
   // the room the install takes: its files (the BSAs' gathered files and the
   // BSAs built from them both count), plus the temporary ones it unpacks on
   // the way (the list's own files, archives inside archives): 5%, at least 1 GB

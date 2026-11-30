@@ -576,6 +576,47 @@ void testQuestion()
   CHECK(!r.w->isInstalling());
 }
 
+// the folder first proposed: never inside MO2's instances, nor too deep for the list
+void testProposedFolder()
+{
+  {
+    Rig r("proposed");
+    const QString drive = r.root.left(3);
+    CHECK(proposedInstallFolder(r.downloads, "A", 100) == r.root + "/A");
+    CHECK(proposedInstallFolder(r.downloads, "A", 0) == r.root + "/A");
+    // the downloads of an instance, standard or elsewhere with its own ini
+    CHECK(proposedInstallFolder(r.instances + "/Open/downloads", "A", 100) ==
+          drive + "Lists/A");
+    kit::write(r.root + "/portable/ModOrganizer.ini", "[General]");
+    CHECK(proposedInstallFolder(r.root + "/portable/downloads", "A", 100) ==
+          drive + "Lists/A");
+    // to the last character beside the downloads, and one more
+    const int fits = 259 - 1 - int((r.root + "/A").size());
+    CHECK(proposedInstallFolder(r.downloads, "A", fits) == r.root + "/A");
+    CHECK(proposedInstallFolder(r.downloads, "A", fits + 1) == drive + "Lists/A");
+  }
+  // the window proposes it, and follows the name
+  Rig r("proposed-window");
+  r.manager.directory = r.instances + "/Open/downloads";
+  QDir().mkpath(r.manager.directory);
+  r.downloads = r.manager.directory;
+  r.usualList();
+  r.open();
+  r.check();
+  Driver driver;
+  driver.steps.push_back([&](QDialog& d) {
+    Question q{d};
+    const QString lists = r.root.left(3) + "Lists/";
+    CHECK(QDir::fromNativeSeparators(q.folder()->text()) == lists + "Test List");
+    q.name()->setText("Other");
+    CHECK(QDir::fromNativeSeparators(q.folder()->text()) == lists + "Other");
+    d.reject();
+  });
+  r.button("wabbajackInstall")->click();
+  pumpFor(100);
+  CHECK(driver.steps.empty());
+}
+
 // the programs the list would put in the game's folder are named
 void testGamePrograms()
 {
@@ -1133,6 +1174,7 @@ int main(int argc, char** argv)
   testShows();
   testNoGame();
   testQuestion();
+  testProposedFolder();
   testGamePrograms();
   testInstall();
   testRestart();

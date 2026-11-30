@@ -150,6 +150,7 @@ public:
     return m;
   }
   QString instancePath(const QString& name) const { return root + "/" + name; }
+  QString globalInstancesRootPath() const { return root; }
   std::vector<QString> globalInstancePaths() const
   {
     return std::vector<QString>(global.begin(), global.end());
