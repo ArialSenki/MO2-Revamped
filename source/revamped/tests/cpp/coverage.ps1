@@ -882,6 +882,17 @@ if ($suites -contains 'organizer') {
        'fluentnavigation.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'modinfodialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the libraries forced into a program: forcedloaddialog.cpp and forcedloaddialogwidget.cpp are part
+  # of the test's own source (the file pickers, Explorer and the dialogs' frame are stand-ins);
+  # offscreen (its own clipboard)
+  $org += @{ Name = 'forcedload_test'; Logic = $true;
+     Moc = @('forcedloaddialog.h', 'forcedloaddialogwidget.h', 'fluentswitch.h', 'usertheme.h');
+     Uic = @('forcedloaddialog', 'forcedloaddialogwidget');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick",
+       "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'forcedload_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
