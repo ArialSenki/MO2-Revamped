@@ -152,6 +152,9 @@
 # pickers, Explorer and the dialogs' frame are stand-ins; private desktop, offscreen platform);
 # pluginlistview_test has pluginlistview.cpp as part of its own source over stand-ins for the lists, the core, the
 # menu and LOOT (pluginlistview_fakes.h, fixtures/pluginlistview; private desktop, offscreen platform);
+# collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
+# of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
+# (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

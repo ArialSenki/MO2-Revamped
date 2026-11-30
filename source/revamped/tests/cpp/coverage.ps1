@@ -367,6 +367,18 @@ if ($suites -contains 'organizer') {
          'envsecurity.cpp', 'envwindows.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'collectionsession_test.log')); Desk = $false },
+    # a collection's window over the real session and the fake host of collectionsession_test; Nexus,
+    # the core, the settings and the network are stand-ins (collectionui_fakes.h); offscreen (its own
+    # clipboard)
+    @{ Name = 'collectiondialog_test'; Logic = $true; Flags = @("/FI$dir\collectionui_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+       Moc = @('collectionsession.h', 'collectiondialog.h', 'collectionbrowser.h', 'screenfitter.h', 'fluentswitch.h', 'usertheme.h',
+         "$dir\collectionui_fakes.h");
+       Src = @('collectionsession.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'collectionnames.cpp', 'testerevents.cpp',
+         'collectionbrowser.cpp', 'screenfitter.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp',
+         'usertheme.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+         'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'collectiondialog_test.log'), '-platform', 'offscreen'); Desk = $true },
     @{ Name = 'wabbajackinstaller_test'; Logic = $true;
        Src = @('wabbajackinstaller.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'wabbajacklist.cpp', 'collectionfiles.cpp');
        Flags = @("/I$Deps\libbsarch-0.0.12-release-x64");
