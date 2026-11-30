@@ -1082,6 +1082,14 @@ if ($suites -contains 'organizer') {
      Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @('fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'previewdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the color table of Settings over the real icon delegates, with stand-ins for the settings and
+  # the mod list (colortable_fakes.h); offscreen
+  $org += @{ Name = 'colortable_test'; Logic = $true;
+     Moc = @('icondelegate.h', 'modflagicondelegate.h', 'modconflicticondelegate.h', 'usertheme.h');
+     Flags = @("/FI$dir\colortable_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('colortable.cpp', 'icondelegate.cpp', 'modflagicondelegate.cpp', 'modconflicticondelegate.cpp', 'fluenticons.cpp',
+       'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'colortable_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the delegate of the icons a model gives for a cell: genericicondelegate.cpp is part of the
   # test's own source; offscreen
   $org += @{ Name = 'genericicondelegate_test'; Logic = $true; Moc = @('icondelegate.h', 'genericicondelegate.h', 'usertheme.h');

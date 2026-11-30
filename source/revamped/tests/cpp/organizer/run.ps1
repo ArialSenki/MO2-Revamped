@@ -191,6 +191,8 @@
 # offscreen platform);
 # previewdialog_test has previewdialog.cpp as part of its own source with stand-ins for the settings and the dialogs'
 # frame (private desktop, offscreen platform);
+# colortable_test runs colortable.cpp over the real icon delegates, with stand-ins for the settings and the mod list
+# (colortable_fakes.h; private desktop, offscreen platform);
 # genericicondelegate_test has genericicondelegate.cpp as part of its own source and paints picture files (private
 # desktop, offscreen platform);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
