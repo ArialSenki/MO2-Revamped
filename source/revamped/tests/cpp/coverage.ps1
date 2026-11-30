@@ -945,6 +945,17 @@ if ($suites -contains 'organizer') {
        'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'fluentdialogs_test.log')); Desk = $true }
+  # the main window's game bar and summary row, with stand-ins for the mods, the profile, the mod
+  # list, the core (dashboard_fakes.h), the window's controls (fixtures\dashboard) and the Qt Quick
+  # bridge; offscreen
+  $org += @{ Name = 'fluentdashboard_test'; Logic = $true;
+     Moc = @('fluentdashboard.h', 'summaryquickbridge.h', 'fluentswitch.h', 'usertheme.h', "$dir\dashboard_fakes.h");
+     Flags = @("/FI$dir\dashboard_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$dir\fixtures\dashboard",
+       "/I$Qt\include\QtConcurrent", "/I$Qt\include\QtQuickWidgets", "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml",
+       "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('fluentdashboard.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluentdashboard_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the mod information window and its Images page: modinfodialog.cpp and modinfodialogimages.cpp are
   # part of the test's own source (Explorer and the browser are stand-ins), with the real Notes page;
   # modinfodialog_fakes.h stands in for the core, the mods and the other pages; offscreen (its own
