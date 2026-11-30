@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **About, Licenses:** clicking a link in the third-party notices blanked them.
+  Web links now open in the browser, and the links to the license files open
+  them.
 - **Mod list filters:** when a mod's category had a parent category that no
   longer exists (a `categories.dat` can still name it), no category was listed
   among the filters. It now shows as a top category, as in the Categories window.

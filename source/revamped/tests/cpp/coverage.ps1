@@ -1014,6 +1014,16 @@ if ($suites -contains 'organizer') {
      Flags = @("/FI$dir\lootdialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\lootdialog");
      Src = @(); Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'lootdialog_test.log'), '--source', $source, '-platform', 'offscreen'); Desk = $true }
+  # the About window: aboutdialog.cpp is part of the test's own source (the browser is a stand-in),
+  # with a stand-in Fluent content dialog; the exe has a folder of its own for the license files;
+  # offscreen (its own clipboard)
+  $org += @{ Name = 'aboutdialog_test'; Logic = $true; Folder = 'aboutdialog';
+     Moc = @('aboutdialog.h', 'fluentswitch.h', 'usertheme.h'); Uic = @('aboutdialog');
+     Qrc = 'fixtures\aboutdialog\aboutdialog_test.qrc';
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentnavigation.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'aboutdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the status bar: statusbar.cpp is part of the test's own source, with stand-ins for the core, the
   # instances, the settings and the main window (fixtures\statusbar); offscreen
   $org += @{ Name = 'statusbar_test'; Logic = $true; Moc = @('statusbar.h', 'fluentswitch.h', 'usertheme.h');

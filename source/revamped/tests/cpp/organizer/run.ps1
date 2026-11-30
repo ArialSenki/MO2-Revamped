@@ -173,6 +173,8 @@
 # lootdialog_test has lootdialog.cpp as part of its own source over stand-ins for Qt WebEngine, the LOOT run and the
 # core (lootdialog_fakes.h, fixtures/lootdialog); no web engine starts and no address is opened (private desktop,
 # offscreen platform);
+# aboutdialog_test has aboutdialog.cpp as part of its own source (the browser is a stand-in) with license files it
+# writes beside its exe (private desktop, offscreen platform);
 # statusbar_test has statusbar.cpp as part of its own source with stand-ins for the core, the instances, the
 # settings and the main window (fixtures/statusbar; private desktop, offscreen platform);
 # filterlist_test runs filterlist.cpp over the real categories and settings on files in the temp folder, with

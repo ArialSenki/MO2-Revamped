@@ -1,0 +1,7 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+ <!-- aboutdialog_test: the program's icon the About window shows -->
+ <qresource prefix="/MO/gui">
+  <file alias="app_icon">../../../../../../modorganizer/src/resources/mo_icon.png</file>
+ </qresource>
+</RCC>

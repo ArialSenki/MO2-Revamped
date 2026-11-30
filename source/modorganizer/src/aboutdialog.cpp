@@ -28,6 +28,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDir>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -35,6 +37,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSysInfo>
 #include <QTimer>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QFontDatabase>
 #include <QLabel>
@@ -123,6 +126,26 @@ AboutDialog::AboutDialog(const QString& version, QWidget* parent,
   ui->usvfsLabel->setText(ui->usvfsLabel->text() + " " +
                           MOShared::getUsvfsVersionString());
   ui->licenseText->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  // MO2 Revamped: a link of the third-party notices opens outside the window; the
+  // text box loaded it in place of the notices, which went blank
+  ui->licenseText->setOpenLinks(false);
+  connect(ui->licenseText, &QTextBrowser::anchorClicked, this, [](const QUrl& link) {
+    if (link.scheme() == QLatin1String("https") ||
+        link.scheme() == QLatin1String("http")) {
+      MOBase::shell::Open(link);
+      return;
+    }
+    // the license files, named from the program's folder; the other files the
+    // notices name come with the sources only
+    const QString path = QDir::cleanPath(link.path());
+    const QString file = qApp->applicationDirPath() + "/" + path;
+    if (link.isRelative() &&
+        (path == QLatin1String("licenses") ||
+         path.startsWith(QLatin1String("licenses/"))) &&
+        QFileInfo::exists(file)) {
+      MOBase::shell::Open(file);
+    }
+  });
 
   buildFluentLayout(applicationName, version);
 }
@@ -133,7 +156,7 @@ void AboutDialog::buildFluentLayout(const QString& applicationName, const QStrin
   // program's card, and the build facts as rows a bug report can copy
   QListWidget* nav = FluentNavigation::attach(ui->tabWidget, {0xE946, 0xE8F1, 0xE716});
   if (nav == nullptr) {
-    return;
+    return;  // cov-exclude: the form's tabs are in its layout, so there is a list
   }
   ui->aboutHeaderCard->hide();
 
