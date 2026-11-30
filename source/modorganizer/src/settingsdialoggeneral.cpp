@@ -182,12 +182,10 @@ void GeneralSettingsTab::update()
       ui->languageBox->itemData(ui->languageBox->currentIndex()).toString();
 
   // the entry the list fell back to when it opened isn't a change: en_US shows
-  // as en, which otherwise asked for a restart on the first OK
-  int shownAtOpen = ui->languageBox->findData(oldLanguage);
-  if (shownAtOpen == -1) {
-    shownAtOpen = ui->languageBox->findData(oldLanguage.mid(0, 2));
-  }
-  if (newLanguage != oldLanguage && ui->languageBox->currentIndex() != shownAtOpen) {
+  // as en, which otherwise asked for a restart on the first OK, and a language
+  // without a translation here shows English, which replaced it
+  if (newLanguage != oldLanguage &&
+      ui->languageBox->currentIndex() != m_languageShown) {
     settings().interface().setLanguage(newLanguage);
     // MO2 Revamped: remembered globally only when the user picks it, so the
     // instance dialogs and instances without a language of their own (a
@@ -309,6 +307,7 @@ void GeneralSettingsTab::selectLanguage()
   if (currentID != -1) {
     ui->languageBox->setCurrentIndex(currentID);
   }
+  m_languageShown = ui->languageBox->currentIndex();
 }
 
 void GeneralSettingsTab::resetDialogs()

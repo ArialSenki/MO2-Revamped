@@ -18,6 +18,8 @@ public:
 
 private:
   QCheckBox* m_soundOnly = nullptr;
+  // the language entry the page opened on, which may stand in for the stored one
+  int m_languageShown = -1;
 
   void addLanguages();
   void selectLanguage();

@@ -718,6 +718,27 @@ void generalPage()
   CHECK(r.settings->interface().language() == "de_DE" && language.isEmpty());
 }
 
+// a stored language without a translation here shows English; OK without choosing keeps it
+void languageWithoutTranslation()
+{
+  Rig r;
+  r.settings->interface().setLanguage("xx");
+  QSignalSpy language(r.settings.get(), &Settings::languageChanged);
+  r.exec([&] {
+    CHECK(r.combo("languageBox")->currentData().toString() == "en_US");
+    r.ok();
+  });
+  CHECK(r.settings->interface().language() == "xx" && language.isEmpty());
+  // a language chosen there replaces it
+  r.d.reset();
+  r.exec([&] {
+    auto* box = r.combo("languageBox");
+    box->setCurrentIndex(box->findData("es"));
+    r.ok();
+  });
+  CHECK(r.settings->interface().language() == "es" && language.size() == 1);
+}
+
 void resetDialogChoices()
 {
   Rig r;
@@ -1932,6 +1953,7 @@ int main(int argc, char** argv)
       {"start", startingPage},
       {"general", generalPage},
       {"reset", resetDialogChoices},
+      {"language", languageWithoutTranslation},
       {"cacheroot", nexusCacheOnADriveRoot},
       {"modlist", modListPage},
       {"diagnostics", diagnosticsAndDeveloper},
