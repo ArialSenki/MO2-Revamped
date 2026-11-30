@@ -42,6 +42,7 @@
 #include <QWidget>
 
 #include <climits>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -56,6 +57,10 @@ class CategoryFactory;
 namespace fake
 {
 inline QStringList calls;
+// a page (by its number) that tells the window it has no ID of its own
+inline QSet<int> noID;
+// called with each file a page takes
+inline std::function<void(const QString&)> onFed;
 }
 
 class ModInfo
@@ -89,9 +94,11 @@ public:
     }
     return UINT_MAX;
   }
+  // a mod the list still names but no longer gives
+  bool m_gone = false;
   static Ptr getByIndex(unsigned int i)
   {
-    return i < s_mods.size() ? s_mods[i] : Ptr();
+    return i < s_mods.size() && !s_mods[i]->m_gone ? s_mods[i] : Ptr();
   }
 
   QString name() const { return m_name; }
@@ -357,9 +364,20 @@ inline Page& page(ModInfoTabIDs id)
 class FakeTab : public ModInfoDialogTab
 {
 public:
-  explicit FakeTab(ModInfoDialogTabContext cx) : ModInfoDialogTab(cx), m_id(cx.id)
+  explicit FakeTab(ModInfoDialogTabContext cx)
+      : ModInfoDialogTab(withID(cx)), m_id(cx.id)
   {
     fake::page(m_id).tab = this;
+  }
+  static ModInfoDialogTabContext withID(const ModInfoDialogTabContext& cx)
+  {
+    return {cx.core,
+            cx.plugin,
+            cx.parent,
+            cx.ui,
+            fake::noID.contains(int(cx.id)) ? ModInfoTabIDs::None : cx.id,
+            cx.mod,
+            cx.origin};
   }
   void setMod(ModInfoPtr mod, MOShared::FilesOrigin* origin) override
   {
@@ -374,6 +392,9 @@ public:
       return false;
     }
     fake::page(m_id).fed << QFileInfo(path).fileName();
+    if (fake::onFed) {
+      fake::onFed(path);
+    }
     return true;
   }
   void update() override

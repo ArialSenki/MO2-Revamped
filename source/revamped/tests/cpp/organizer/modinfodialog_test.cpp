@@ -8,10 +8,26 @@
 // stand-ins (modinfodialog_fakes.h). Both sources are part of this source: Explorer and the
 // browser are stand-ins. Offscreen platform: the clipboard is the process's own.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests modinfodialog_test
+#include "filerenamer.h"
+#include "modinfodialogfwd.h"
+#include "modinfodialogtab.h"
+#include <tutorabledialog.h>
+
+#include <filterwidget.h>
+
+#include <QImage>
+#include <QPainter>
+#include <QScrollBar>
+
+#include <functional>
+
+// the window's pages and the Images page's own parts are looked at
+#define private public
 #include "modinfodialog.h"
+#include "modinfodialogimages.h"
+#undef private
 
 #include "fluentdialogs.h"
-#include "modinfodialogimages.h"
 #include "testdialogs.h"
 #include "testkit.h"
 #include "testlog.h"
@@ -25,9 +41,11 @@
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QHelpEvent>
-#include <QImage>
 #include <QImageReader>
+#include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPluginLoader>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTabBar>
 #include <QTest>
@@ -37,6 +55,9 @@
 #include <QWheelEvent>
 
 #include <Windows.h>
+
+#include "ddsstandin.h"
+Q_IMPORT_PLUGIN(DdsStandIn)
 
 void setExceptionHandlers() {}
 
@@ -121,6 +142,8 @@ struct Rig
     ModInfo::s_mods.clear();
     fake::pages.clear();
     fake::calls.clear();
+    fake::noID.clear();
+    fake::onFed = nullptr;
     g_explored.clear();
     g_opened.clear();
     Settings::s_instance = &core.m_settings;
@@ -740,6 +763,374 @@ void images()
   CHECK(r.core.m_settings.m_widgets.checks.contains("imagesShowDDS"));
 }
 
+// the Images page of a window that is open
+ImagesTab* imagesTab(ModInfoDialog& d)
+{
+  for (auto& info : d.m_tabs) {
+    if (auto* tab = dynamic_cast<ImagesTab*>(info.tab.get())) {
+      return tab;
+    }
+  }
+  return nullptr;
+}
+
+// textures and the filter, the selection across them, a picture that can't be read and the
+// scroll bar
+void imagesMore()
+{
+  Rig r;
+  auto a            = makeMod("A");
+  auto one          = makeMod("One");
+  const QString dir = modDir("A");
+  // enough pictures that the last ones are never drawn until they are scrolled to
+  for (int i = 0; i < 30; ++i) {
+    picture(dir + QString("/shot%1.png").arg(i, 2, 10, QChar('0')), 40, 30, Qt::red);
+  }
+  kit::write(dir + "/tex_a.dds", "DDS a texture");
+  kit::write(dir + "/zz_broken.png", "no picture at all");
+  picture(modDir("One") + "/only.png", 20, 20, Qt::blue);
+  CHECK(QImageReader::supportedImageFormats().contains("dds"));
+  CHECK(QImageReader::supportedImageFormats().contains(""));
+
+  ModInfoDialog d(r.core, r.plugins, a, r.view);
+  d.selectTab(Id::Images);
+  run(d, [&] {
+    auto* tab     = imagesTab(d);
+    auto* thumbs  = d.findChild<QWidget*>("imagesThumbnails");
+    auto* path    = d.findChild<QLineEdit*>("imagesPath");
+    auto* filter  = d.findChild<QLineEdit*>("imagesFilter");
+    auto* bar     = d.findChild<QScrollBar*>("imagesScrollerVBar");
+    auto* showDds = d.findChild<QCheckBox*>("imagesShowDDS");
+    CHECK(tab && thumbs && path && filter && bar && showDds);
+    if (!(tab && thumbs && path && filter && bar && showDds)) {
+      return;
+    }
+    QCoreApplication::processEvents();
+    const auto file = [&] {
+      return QFileInfo(QDir::fromNativeSeparators(path->text())).fileName();
+    };
+    // narrow thumbnails: several fit
+    auto* split = d.findChild<QSplitter*>("tabImagesSplitter");
+    CHECK(split != nullptr);
+    if (split) {
+      split->setSizes({70, 900});
+    }
+    QCoreApplication::processEvents();
+    const auto send = [&](Qt::Key k) {
+      // straight to the pictures: as a key they get themselves
+      QKeyEvent e(QEvent::KeyPress, k, Qt::NoModifier);
+      QApplication::sendEvent(thumbs, &e);
+      return file();
+    };
+    // the empty format name the plugin has is left out
+    for (const QString& format : tab->m_supportedFormats) {
+      CHECK(format.size() > 1);
+    }
+
+    // with nothing selected an arrow starts from the first picture
+    thumbs->grab();
+    CHECK(file().isEmpty());
+    CHECK(send(Qt::Key_Down) == "shot01.png");
+
+    // a picture that can't be read
+    CHECK(send(Qt::Key_End) == "zz_broken.png");
+    thumbs->grab();
+    const auto* broken = tab->m_files.selectedFile();
+    CHECK(broken && broken->failed());
+
+    // the list scrolls back up with the selection
+    CHECK(bar->value() > 0);
+    const int page = bar->pageStep();
+    CHECK(page >= 1);
+    CHECK(send(Qt::Key_Home) == "shot00.png");
+    CHECK(bar->value() == 0);
+    // Page Down and Up, when the pictures get them (the window's own shortcuts take
+    // them first), move by a page
+    for (QShortcut* s : d.findChildren<QShortcut*>()) {
+      s->setEnabled(false);
+    }
+    CHECK(send(Qt::Key_PageDown) ==
+          QString("shot%1.png").arg(page, 2, 10, QChar('0')));
+    CHECK(send(Qt::Key_PageUp) == "shot00.png");
+
+    // textures are listed once asked for; the selection stays
+    CHECK(showDds->isEnabled() && !showDds->isChecked());
+    send(Qt::Key_Down);
+    showDds->setChecked(true);
+    CHECK(file() == "shot01.png");
+    CHECK(!tab->m_files.isFiltered());
+    CHECK(tab->m_files.size() == 32);
+    bool texture = false;
+    send(Qt::Key_Home);
+    for (int i = 0; i < 32 && !texture; ++i) {
+      texture = file() == "tex_a.dds";
+      send(Qt::Key_Down);
+    }
+    CHECK(texture);
+    thumbs->grab();
+
+    // filtered and back: the selected picture stays selected
+    filter->setText("shot2");
+    QTest::qWait(700);
+    CHECK(send(Qt::Key_End) == "shot29.png");
+    CHECK(tab->m_files.size() == 10);
+    filter->clear();
+    QTest::qWait(700);
+    CHECK(!tab->m_files.isFiltered() && tab->m_files.size() == 32);
+    CHECK(file() == "shot29.png");
+    // nothing matched, then everything again: nothing selected
+    filter->setText("nothing at all");
+    QTest::qWait(700);
+    filter->clear();
+    QTest::qWait(700);
+    CHECK(file().isEmpty() && tab->m_files.selectedIndex() ==
+                                  ImagesTabHelpers::BadIndex);
+
+    // textures hidden again, also while filtering
+    showDds->setChecked(false);
+    filter->setText("tex");
+    QTest::qWait(700);
+    CHECK(tab->m_files.size() == 0);
+    showDds->setChecked(true);
+    CHECK(tab->m_files.size() == 1);
+    filter->clear();
+    QTest::qWait(700);
+
+    // a click where a scroll bar out of range points before the first picture does
+    // nothing
+    send(Qt::Key_Home);
+    bar->setRange(-5, 40);
+    bar->setValue(-3);
+    const QPoint top(thumbs->width() / 2, 30);
+    QTest::mouseClick(thumbs, Qt::LeftButton, {}, top);
+    CHECK(file() == "shot00.png");
+
+    // one picture only: nothing to scroll, and a click under it selects nothing
+    button(d, "nextMod")->click();
+    CHECK(d.windowTitle() == "One");
+    QCoreApplication::processEvents();
+    CHECK(!bar->isEnabled() && bar->maximum() == 0);
+    CHECK(send(Qt::Key_Home) == "only.png");
+    tab->select(ImagesTabHelpers::BadIndex);
+    const auto geo = tab->makeGeometry();
+    QTest::mouseClick(thumbs, Qt::LeftButton, {},
+                      geo.thumbRect(1).center());
+    CHECK(file().isEmpty());
+    QTest::mouseClick(thumbs, Qt::LeftButton, {}, geo.thumbRect(0).center());
+    CHECK(file() == "only.png");
+  });
+}
+
+// the picture shown large reads a file given by its name; the list of pictures says where
+// each one is
+void imageParts()
+{
+  using namespace ImagesTabHelpers;
+  const QString dir = g_root + "/parts";
+  picture(dir + "/green.png", 12, 12, Qt::green);
+  kit::write(dir + "/bad.png", "bad");
+
+  ScalableImage image;
+  image.setColors(Qt::black, Qt::white);
+  image.resize(40, 40);
+  const auto middle = [&] {
+    return image.grab().toImage().pixelColor(20, 20);
+  };
+  image.setImage(dir + "/green.png");
+  CHECK(middle() == QColor(Qt::green));
+  // another file replaces it, one that can't be read shows nothing
+  image.setImage(dir + "/bad.png");
+  CHECK(middle() != QColor(Qt::green));
+  image.setImage(QString());
+  CHECK(middle() != QColor(Qt::green));
+  CHECK(image.hasHeightForWidth() && image.heightForWidth(33) == 33);
+
+  Files files;
+  files.add(File(dir + "/green.png"));
+  files.add(File(dir + "/bad.png"));
+  File* first  = files.get(0);
+  File* second = files.get(1);
+  File other(dir + "/other.png");
+  CHECK(files.indexOf(second) == 1);
+  CHECK(files.indexOf(&other) == BadIndex);
+  files.switchToFiltered();
+  files.addFiltered(second);
+  CHECK(files.size() == 1 && files.indexOf(second) == 0);
+  CHECK(files.indexOf(first) == BadIndex);
+  files.switchToAll();
+  CHECK(files.size() == 2 && files.indexOf(second) == 1);
+  files.select(1);
+  CHECK(std::as_const(files).selectedFile() == second);
+}
+
+// what the window does with pages that come and go, are unknown or have no ID, and with a
+// folder it can only read in part
+void pagesOddities()
+{
+  Rig r;
+  auto a      = makeMod("A");
+  auto sep    = makeMod("Gear_separator");
+  sep->m_flags = {ModInfo::FLAG_SEPARATOR};
+  auto c      = makeMod("C");
+  fake::noID  = {int(Id::Nexus)};
+  const auto title = [](QDialog& d) {
+    return d.findChild<QLabel*>("modInfoPageTitle")->text();
+  };
+  const auto subtitle = [](QDialog& d) {
+    return d.findChild<QLabel*>("modInfoPageSubtitle")->text();
+  };
+  const QString general =
+      "Inspect this mod's contents, metadata, and file conflicts.";
+
+  {
+    ModInfoDialog d(r.core, r.plugins, a, r.view);
+    run(d, [&] {
+      auto* t = tabs(d);
+      // a page that gives no ID: the general line under its title
+      for (int i = 0; i < t->count(); ++i) {
+        if (t->widget(i)->objectName() == "tabNexus") {
+          t->setCurrentIndex(i);
+        }
+      }
+      CHECK(subtitle(d) == general);
+      // a page that isn't there is only logged
+      kit::logLines().clear();
+      d.selectTab(static_cast<Id>(99));
+      CHECK(current(d) == "tabNexus");
+      CHECK(kit::logHas("can't switch to tab ID 99"));
+
+      // the pages a mod hasn't go away and come back, in the order chosen; the page
+      // shown stays when the next mod has it
+      t->tabBar()->moveTab(7, 0);  // Notes first
+      d.selectTab(Id::Notes);
+      CHECK(current(d) == "tabNotes");
+      d.setMod(ModInfo::s_mods[1]);
+      d.update();
+      CHECK(shownPages(d) == QStringList({"tabNotes", "tabCategories"}) ||
+            shownPages(d) == QStringList({"tabCategories", "tabNotes"}));
+      CHECK(current(d) == "tabNotes");
+      CHECK(r.core.m_settings.m_geometry.tabOrder.startsWith("tabNotes "));
+      d.setMod(ModInfo::s_mods[2]);
+      d.update();
+      CHECK(shownPages(d).size() == 9 && shownPages(d).first() == "tabNotes");
+      CHECK(current(d) == "tabNotes");
+
+      // a mod the list can't give is logged, the window stays on its own
+      ModInfo::s_mods[0]->m_gone = true;
+      kit::logLines().clear();
+      d.setMod(QString("A"));
+      CHECK(kit::logHas("is null"));
+      CHECK(d.windowTitle() == "C");
+      ModInfo::s_mods[0]->m_gone = false;
+
+      // no mod above that can be left for: a page holds the window
+      fake::page(Id::IniFiles).close = false;
+      button(d, "previousMod")->click();
+      CHECK(d.windowTitle() == "C");
+      fake::page(Id::IniFiles).close = true;
+
+      // a page the window doesn't know about gets a general icon, no ID and a log
+      // line when moved
+      auto* strange = new QWidget;
+      strange->setObjectName("tabStrange");
+      t->addTab(strange, "Strange");
+      d.setTabsColors();
+      auto* nav = d.findChild<QListWidget*>();
+      CHECK(nav && nav->count() == t->count());
+      bool glyph = false;
+      if (nav) {
+        const QModelIndex last = nav->model()->index(nav->count() - 1, 0);
+        for (int role = Qt::UserRole; role < Qt::UserRole + 6; ++role) {
+          glyph = glyph || last.data(role).toString() == QString(QChar(0xE915));
+        }
+      }
+      CHECK(glyph);
+      kit::logLines().clear();
+      t->tabBar()->moveTab(t->count() - 1, 0);
+      CHECK(kit::logHas("unknown tab at index 0"));
+      t->setCurrentIndex(0);
+      CHECK(title(d) == "Mod information" && subtitle(d) == general);
+      d.update();
+      CHECK(kit::logHas("tab index 0 not found"));
+      t->removeTab(0);
+
+      // no pages at all
+      t->clear();
+      CHECK(d.currentTab() == nullptr);
+      CHECK(title(d) == "Mod information");
+
+      // the card has nothing to show without a mod
+      const ModInfo::Ptr kept = d.m_mod;
+      const QString shown     = d.m_modCardName->text();
+      d.m_mod.reset();
+      d.updateModCard();
+      CHECK(d.m_modCardName->text() == shown);
+      d.m_mod = kept;
+    });
+  }
+
+  // a form with more pages than the window has: the extra ones are left alone
+  {
+    ModInfoDialog d(r.core, r.plugins, a, r.view);
+    run(d, [&] {
+      auto* extra = new QWidget;
+      extra->setObjectName("tabExtra");
+      tabs(d)->addTab(extra, "Extra");
+      d.m_tabs.clear();
+      kit::logLines().clear();
+      d.createTabs();
+      CHECK(kit::logHas("more tabs than expected"));
+      CHECK(d.m_tabs.size() == 9);
+      tabs(d)->removeTab(tabs(d)->count() - 1);
+    });
+  }
+
+  // a folder another program holds: what could be read is listed, and it is logged
+  {
+    fake::pages.clear();
+    fake::page(Id::TextFiles).wants = ".txt";
+    auto d1 = makeMod("Locked");
+    kit::write(modDir("Locked") + "/a.txt");
+    kit::write(modDir("Locked") + "/b/inside.txt");
+    kit::write(modDir("Locked") + "/c.txt");
+    const std::wstring held =
+        QDir::toNativeSeparators(modDir("Locked") + "/b").toStdWString();
+    HANDLE h = ::CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                             FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    kit::logLines().clear();
+    ModInfoDialog d(r.core, r.plugins, d1, r.view);
+    run(d, [&] {
+      CHECK(fake::page(Id::TextFiles).fed.contains("a.txt"));
+      CHECK(!fake::page(Id::TextFiles).fed.contains("inside.txt"));
+    });
+    ::CloseHandle(h);
+  }
+
+  // a junction in the mod isn't followed
+  {
+    fake::pages.clear();
+    fake::page(Id::TextFiles).wants = ".txt";
+    auto d3 = makeMod("Linked");
+    kit::write(modDir("Linked") + "/a.txt");
+    kit::write(g_root + "/elsewhere/linked.txt");
+    QProcess link;
+    link.start("cmd.exe",
+               {"/c", "mklink", "/J",
+                QDir::toNativeSeparators(modDir("Linked") + "/b"),
+                QDir::toNativeSeparators(g_root + "/elsewhere")});
+    link.waitForFinished(20000);
+    CHECK(QFileInfo::exists(modDir("Linked") + "/b/linked.txt"));
+    ModInfoDialog d(r.core, r.plugins, d3, r.view);
+    run(d, [&] {
+      CHECK(fake::page(Id::TextFiles).fed == QStringList{"a.txt"});
+    });
+    QDir().rmdir(modDir("Linked") + "/b");
+  }
+
+
+}
+
 // ---- hiding and un-hiding, as the lists and "Restore hidden files" do it
 
 void hidingFiles()
@@ -875,7 +1266,8 @@ int main(int argc, char** argv)
       {"pagesAndFiles", pagesAndFiles}, {"kindsOfMods", kindsOfMods},
       {"orderAndFirstPage", orderAndFirstPage}, {"leaving", leaving},
       {"originChanges", originChanges}, {"card", card}, {"images", images},
-      {"hidingFiles", hidingFiles}};
+      {"imagesMore", imagesMore}, {"imageParts", imageParts},
+      {"pagesOddities", pagesOddities}, {"hidingFiles", hidingFiles}};
   for (const auto& [name, part] : parts) {
     std::printf("-- %s\n", name);
     part();

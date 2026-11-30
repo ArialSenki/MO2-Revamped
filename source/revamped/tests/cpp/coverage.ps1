@@ -962,10 +962,11 @@ if ($suites -contains 'organizer') {
   # clipboard)
   $org += @{ Name = 'modinfodialog_test'; Logic = $true;
      Moc = @('modinfodialog.h', 'modinfodialogtab.h', 'modinfodialogimages.h', 'modidlineedit.h', 'texteditor.h', 'lcdnumber.h',
-       'fluentswitch.h', 'usertheme.h');
+       'fluentswitch.h', 'usertheme.h', "$dir\fixtures\modinfodialog\ddsstandin.h");
      Uic = @('modinfodialog');
      Flags = @("/FI$dir\modinfodialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets",
-       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL",
+       '/DQT_STATICPLUGIN', "/I$dir\fixtures\modinfodialog");
      Src = @('modinfodialogtab.cpp', 'texteditor.cpp', 'filerenamer.cpp', 'lcdnumber.cpp', 'modidlineedit.cpp',
        'fluentnavigation.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
