@@ -618,6 +618,36 @@ void testWindow()
     return r.status().startsWith("Waiting for the Nexus sign-in.");
   }, 17000));
 }
+
+// offline mode: nothing is asked of Nexus and the window says so (it said it was
+// waiting for the Nexus sign-in, which offline mode never checks)
+void testOffline()
+{
+  Settings settings;
+  settings.file        = kit::scratch("collectionbrowser-offline") + "/ModOrganizer.ini";
+  settings.net.offline = true;
+  Settings::current()  = &settings;
+  const QString notice = "Offline mode: Nexus isn't asked for collections.";
+  {
+    // one game, and a search
+    Rig r;
+    CHECK(nexus().requests.empty());
+    CHECK(r.status().startsWith(notice));
+    QTest::keyClicks(r.search(), "armor");
+    QTest::keyClick(r.search(), Qt::Key_Return);
+    pump(400);
+    CHECK(nexus().requests.empty());
+    CHECK(r.status().startsWith(notice));
+    CHECK(r.list()->topLevelItemCount() == 0);
+  }
+  {
+    // all games
+    Rig r(twoGames(), {"skyrimspecialedition"}, true);
+    CHECK(nexus().requests.empty());
+    CHECK(r.status().startsWith(notice));
+  }
+  Settings::current() = nullptr;
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -654,6 +684,7 @@ int main(int argc, char** argv)
   testOverviewFailures();
   testPictures();
   testWindow();
+  testOffline();
 
   return kit::finish("collectionbrowser_test");
 }

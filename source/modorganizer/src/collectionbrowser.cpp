@@ -470,8 +470,23 @@ void CollectionBrowser::refresh()
   requestOverview();
 }
 
+bool CollectionBrowser::offlineNotice()
+{
+  const Settings* settings = Settings::maybeInstance();
+  if (settings == nullptr || !settings->network().offlineMode()) {
+    return false;
+  }
+  // the requests would wait for a sign-in that offline mode never checks
+  m_status->setText(tr("Offline mode: Nexus isn't asked for collections. Turn offline "
+                       "mode off in Settings to browse them."));
+  return true;
+}
+
 void CollectionBrowser::requestOverview()
 {
+  if (offlineNotice()) {
+    return;
+  }
   if (m_games.empty()) {
     m_status->setText(tr("None of the games MO2 Revamped has a plugin for is on Nexus."));
     return;
@@ -524,6 +539,9 @@ void CollectionBrowser::search(bool more)
     m_loaded = 0;
     m_total  = 0;
     showDetails();
+  }
+  if (offlineNotice()) {
+    return;
   }
 
   QJsonObject vars;

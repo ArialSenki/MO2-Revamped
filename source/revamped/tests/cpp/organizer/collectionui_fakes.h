@@ -115,6 +115,13 @@ class Settings
 public:
   QString file;
   QMap<QString, QVariant> kept;
+  // Settings > Workarounds' offline mode
+  struct Network
+  {
+    bool offline = false;
+    bool offlineMode() const { return offline; }
+  } net;
+  const Network& network() const { return net; }
   static Settings*& current()
   {
     static Settings* s = nullptr;

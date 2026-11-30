@@ -18807,6 +18807,10 @@ Die Größen sind Schätzungen. Geht der Speicher unterwegs aus, schlagen Downlo
   <context>
     <name>CollectionBrowser</name>
     <message>
+      <source>Offline mode: Nexus isn&apos;t asked for collections. Turn offline mode off in Settings to browse them.</source>
+      <translation>Offline-Modus: Nexus wird nicht nach Sammlungen gefragt. Schalte den Offline-Modus in den Einstellungen aus, um sie zu durchsuchen.</translation>
+    </message>
+    <message>
       <source>invalid response</source>
       <translation>ungültige Antwort</translation>
     </message>

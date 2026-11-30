@@ -118,6 +118,8 @@ private:
   void refresh();
   void search(bool more);
   void requestOverview();
+  // MO2 Revamped: in offline mode nothing is asked of Nexus: says so (true)
+  bool offlineNotice();
   void onResult(QVariant userData, QVariant result, int id);
   void onFailed(QString, int, int, QVariant, int id, int code, const QString& error);
   void readOverview(const QVariantMap& data);

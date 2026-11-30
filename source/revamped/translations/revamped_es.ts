@@ -19123,6 +19123,10 @@ Los tamaños son estimados. Si el espacio se acaba a mitad, las descargas y las 
   <context>
     <name>CollectionBrowser</name>
     <message>
+      <source>Offline mode: Nexus isn&apos;t asked for collections. Turn offline mode off in Settings to browse them.</source>
+      <translation>Modo sin conexión: no se consulta Nexus para las colecciones. Desactiva el modo sin conexión en Ajustes para explorarlas.</translation>
+    </message>
+    <message>
       <source>invalid response</source>
       <translation>respuesta no válida</translation>
     </message>

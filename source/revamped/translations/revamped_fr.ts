@@ -18995,6 +18995,10 @@ Les tailles sont estimées. Si l&apos;espace manque en cours de route, les tél�
   <context>
     <name>CollectionBrowser</name>
     <message>
+      <source>Offline mode: Nexus isn&apos;t asked for collections. Turn offline mode off in Settings to browse them.</source>
+      <translation>Mode hors ligne : Nexus n&apos;est pas interrogé pour les collections. Désactivez le mode hors ligne dans les Paramètres pour les parcourir.</translation>
+    </message>
+    <message>
       <source>invalid response</source>
       <translation>réponse invalide</translation>
     </message>

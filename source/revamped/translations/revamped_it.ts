@@ -19109,6 +19109,10 @@ Le dimensioni sono stime. Se lo spazio finisce a metà, download e installazioni
   <context>
     <name>CollectionBrowser</name>
     <message>
+      <source>Offline mode: Nexus isn&apos;t asked for collections. Turn offline mode off in Settings to browse them.</source>
+      <translation>Modalità offline: a Nexus non vengono chieste le collezioni. Disattiva la modalità offline nelle Impostazioni per sfogliarle.</translation>
+    </message>
+    <message>
       <source>invalid response</source>
       <translation>risposta non valida</translation>
     </message>

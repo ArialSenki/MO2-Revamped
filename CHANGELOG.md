@@ -7,6 +7,9 @@
 - **Steam login in Settings:** in an instance without a Steam user, typing one
   and leaving the password empty deleted the Steam password saved for all
   instances. The saved password now stays.
+- **Collections browser in offline mode:** it said it was waiting for the Nexus
+  sign-in, which offline mode never checks. It now says that offline mode is on
+  and Nexus isn't asked, and sends nothing.
 - **Installing a Wabbajack list:** the folder first proposed could be inside the
   instance open at the time (beside its downloads), often too deep for the
   list's longest file, so Install stayed off. MO2 now proposes a short folder
