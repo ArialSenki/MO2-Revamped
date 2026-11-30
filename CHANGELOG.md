@@ -289,6 +289,9 @@
 - **Wabbajack lists gallery:** a refresh that ended after you had chosen a list
   moved the selection back to the first one, so "Open the list" could open
   another. The list you chose now stays selected; if it is gone, none is.
+- **Wabbajack lists gallery:** closing MO2 while a list's file was downloading
+  left the half-written file (.mo2r-part) in the downloads folder. It is now
+  removed.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

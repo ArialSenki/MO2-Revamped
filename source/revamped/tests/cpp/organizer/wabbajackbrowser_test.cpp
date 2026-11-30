@@ -924,9 +924,12 @@ void testStop()
     Rig r("removed");
     r.ready();
     r.fetch();
+    CHECK(serve("/parts/0", part(0)));
     delete r.w.data();
     pump(40);
     CHECK(r.opened.isEmpty());
+    // nothing half done stays behind
+    CHECK(QDir(r.lists()).entryList(QDir::Files).isEmpty());
   }
 }
 

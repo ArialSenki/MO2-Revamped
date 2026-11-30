@@ -236,6 +236,10 @@ ListBrowser::~ListBrowser()
   if (m_download && m_download->reply) {
     m_download->reply->abort();
   }
+  // MO2 closing during a download: the half written file goes
+  if (m_download && m_download->file.isOpen()) {
+    m_download->file.remove();
+  }
 }
 
 void ListBrowser::setupUi()
