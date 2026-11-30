@@ -1076,6 +1076,12 @@ if ($suites -contains 'organizer') {
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'listdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the file preview window: previewdialog.cpp is part of the test's own source, with stand-ins for
+  # the settings and the dialogs' frame; offscreen
+  $org += @{ Name = 'previewdialog_test'; Logic = $true; Moc = @('previewdialog.h', 'usertheme.h'); Uic = @('previewdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @('fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'previewdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
