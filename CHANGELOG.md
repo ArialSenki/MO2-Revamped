@@ -11,6 +11,8 @@
 - **Mod information, Nexus tab:** changing the source game before Nexus had
   answered didn't ask about the new game, and the old game's answer then counted
   for a day.
+- **Mod information, Nexus tab:** clicking Track flipped the button before Nexus
+  had answered, and it stayed that way without a sign-in.
 - **About, Licenses:** clicking a link in the third-party notices blanked them.
   Web links now open in the browser, and the links to the license files open
   them.

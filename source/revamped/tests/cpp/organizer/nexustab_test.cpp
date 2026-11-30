@@ -527,12 +527,15 @@ void testButtons()
   fake::calls.clear();
   r.ui.track->click();
   CHECK(fake::calls == QStringList{"A: track"});
+  // tracked once Nexus says so
+  CHECK(!r.ui.track->isChecked() && r.ui.track->text() == "Untracked");
   a->m_tracked = TrackedState::TRACKED_TRUE;
   emit a->modDetailsUpdated(true);
   CHECK(r.ui.track->isChecked() && r.ui.track->text() == "Tracked");
   fake::calls.clear();
   r.ui.track->click();
   CHECK(fake::calls == QStringList{"A: untrack"});
+  CHECK(r.ui.track->isChecked() && r.ui.track->text() == "Tracked");
 
   // not signed in: the buttons stay as the mod is, and act after the sign-in, even with
   // the window closed
@@ -541,6 +544,7 @@ void testButtons()
   emit a->modDetailsUpdated(true);
   fake::calls.clear();
   r.ui.track->click();
+  CHECK(!r.ui.track->isChecked() && r.ui.track->text() == "Untracked");
   r.ui.endorse->click();
   CHECK(fake::calls.isEmpty() && r.core.waiting.size() == 2);
   r.tab.reset();

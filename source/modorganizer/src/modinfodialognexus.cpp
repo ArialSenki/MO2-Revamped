@@ -632,6 +632,10 @@ void NexusTab::onEndorse()
 
 void NexusTab::onTrack()
 {
+  // MO2 Revamped: the click has flipped the button, which shows the mod's state:
+  // that changes when Nexus answers, and not at all without a sign-in
+  updateTracking();
+
   // use modPtr() instead of mod() or this because the callback may be
   // executed after the dialog is closed
   core().loggedInAction(parentWidget(), [m = modPtr()] {
