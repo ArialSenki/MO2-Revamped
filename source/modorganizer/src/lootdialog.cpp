@@ -125,7 +125,7 @@ void LootDialog::addOutput(const QString& s)
 
   for (auto&& line : lines) {
     if (line.isEmpty()) {
-      continue;
+      continue;  // cov-exclude: split() skips the empty parts
     }
 
     addLineOutput(line);

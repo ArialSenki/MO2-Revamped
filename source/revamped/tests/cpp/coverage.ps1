@@ -998,6 +998,15 @@ if ($suites -contains 'organizer') {
      Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'problemsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the LOOT window: lootdialog.cpp is part of the test's own source (the browser is a stand-in), with
+  # stand-ins for Qt WebEngine, the LOOT run and the core (lootdialog_fakes.h; fixtures\lootdialog);
+  # the exe has a folder of its own for the report page it reads; offscreen
+  $org += @{ Name = 'lootdialog_test'; Logic = $true; Folder = 'lootdialog';
+     Moc = @('lootdialog.h', "$dir\lootdialog_fakes.h"); Uic = @('lootdialog');
+     Qrc = 'fixtures\lootdialog\lootdialog_test.qrc';
+     Flags = @("/FI$dir\lootdialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\lootdialog");
+     Src = @(); Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'lootdialog_test.log'), '--source', $source, '-platform', 'offscreen'); Desk = $true }
   # the status bar: statusbar.cpp is part of the test's own source, with stand-ins for the core, the
   # instances, the settings and the main window (fixtures\statusbar); offscreen
   $org += @{ Name = 'statusbar_test'; Logic = $true; Moc = @('statusbar.h', 'fluentswitch.h', 'usertheme.h');
