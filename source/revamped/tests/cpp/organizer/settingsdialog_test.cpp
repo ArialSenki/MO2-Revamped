@@ -1518,6 +1518,22 @@ void nexusCache()
   }
 }
 
+// a drive's root as the cache folder, with the instance on that drive: never emptied
+void nexusCacheOnADriveRoot()
+{
+  // a drive this PC doesn't have; nothing is removed either way (a stand-in)
+  CHECK(!QDir("Q:/").exists());
+  Rig r;
+  r.make();
+  r.page("nexusTab");
+  r.settings->paths().setBase("Q:/instance");
+  r.settings->paths().setCache("Q:/");
+  g_boxes->answers = {QMessageBox::Yes};
+  r.button("clearCacheButton")->click();
+  CHECK(g_boxes->said("also holds this instance's mods"));
+  CHECK(g_removed.isEmpty() && r.nexus.cacheCleared == 1);
+}
+
 void nxmHandler()
 {
   Rig r;
@@ -1916,6 +1932,7 @@ int main(int argc, char** argv)
       {"start", startingPage},
       {"general", generalPage},
       {"reset", resetDialogChoices},
+      {"cacheroot", nexusCacheOnADriveRoot},
       {"modlist", modListPage},
       {"diagnostics", diagnosticsAndDeveloper},
       {"mods", modsFolderQuestion},

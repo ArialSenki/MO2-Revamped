@@ -300,6 +300,9 @@
 - **Settings > Nexus:** while an API key was being checked, the button still
   said "Enter API key manually", and clicking it cancelled the check. It now
   says "Cancel".
+- **Settings > Nexus, clearing the cache:** with a drive's root set as the
+  cache folder, MO2 offered to move everything on it to the Recycle Bin even
+  when the instance's mods were there. It now only clears the data in memory.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

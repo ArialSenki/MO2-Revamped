@@ -866,7 +866,12 @@ void NexusSettingsTab::clearCache()
   auto& paths         = Settings::instance().paths();
   const QString cache = paths.cache();
   const auto key      = [](const QString& path) {
-    return QDir::cleanPath(QDir::fromNativeSeparators(path)).toLower() + QLatin1Char('/');
+    QString folder = QDir::cleanPath(QDir::fromNativeSeparators(path)).toLower();
+    // a drive's root already ends with its separator
+    if (!folder.endsWith(QLatin1Char('/'))) {
+      folder += QLatin1Char('/');
+    }
+    return folder;
   };
 
   // Paths accepts any folder for the cache: never one holding the instance's data
