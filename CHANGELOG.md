@@ -294,8 +294,9 @@
   left the half-written file (.mo2r-part) in the downloads folder. It is now
   removed.
 - **Wabbajack lists gallery:** a complete list file kept as .mo2r-part (because
-  the old one couldn't be replaced) was deleted when the next try was stopped or
-  failed before downloading anything. It now stays.
+  the old one couldn't be replaced) was emptied or deleted by the next try. It
+  now stays: when that name is taken, the next download writes to another one
+  ("name.wabbajack.2.mo2r-part").
 - **Settings > Plugins:** turning off a plugin others need and turning it on
   again before OK still turned those others off. They now stay as they were.
 - **Settings > Nexus:** while an API key was being checked, the button still

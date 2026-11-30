@@ -978,7 +978,13 @@ void ListBrowser::startDownload(const Entry& e, const QString& target)
     m_download->fileHash      = hashKnown ? hash : down.galleryHash;
     m_download->fileHashKnown = hashKnown || down.galleryHashKnown;
     m_download->total         = size;
-    m_download->file.setFileName(m_download->target + QStringLiteral(".mo2r-part"));
+    // never over a part file already there (it may be a whole file an earlier try
+    // kept): this download gets a free name
+    QString partName = m_download->target + QStringLiteral(".mo2r-part");
+    for (int i = 2; QFileInfo(partName).isFile(); ++i) {
+      partName = m_download->target + QStringLiteral(".%1.mo2r-part").arg(i);
+    }
+    m_download->file.setFileName(partName);
     if (!m_download->file.open(QIODevice::WriteOnly) || !m_download->file.resize(size)) {
       finishDownload(false, tr("%1 can't be written.")
                                 .arg(QDir::toNativeSeparators(m_download->file.fileName())));
@@ -1094,8 +1100,8 @@ void ListBrowser::finishDownload(bool ok, const QString& error, bool keepPart)
     d->file.close();
   }
   if (!ok) {
-    // only what this download wrote: a try that ends before that leaves the file
-    // an earlier one kept under the same name
+    // only what this download wrote: its part file's name was free when it began, and
+    // a try that ends before that has none
     if (d && !keepPart && !d->file.fileName().isEmpty()) {
       QFile::remove(d->file.fileName());
     }

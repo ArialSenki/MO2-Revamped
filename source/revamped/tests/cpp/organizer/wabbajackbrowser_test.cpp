@@ -859,6 +859,24 @@ void testReplaceFails()
     pump(20);
     CHECK(serve("definition.json.gz", {}, QNetworkReply::HostNotFoundError));
     CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    // one that gets as far as writing has a part file of its own: the kept one is
+    // never opened, also when that download is stopped
+    r.fetch();
+    CHECK(serve("/parts/0", part(0)));
+    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(QFileInfo::exists(r.lists(file + ".2.mo2r-part")));
+    r.button("Stop")->click();
+    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(!QFileInfo::exists(r.lists(file + ".2.mo2r-part")));
+    // or ends well
+    r.fetch();
+    r.serveParts();
+    CHECK(until([&] {
+      return r.w.isNull();
+    }));
+    CHECK(r.opened.size() == 1 && kit::read(r.lists(file)) == FileData);
+    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(!QFileInfo::exists(r.lists(file + ".2.mo2r-part")));
   }
   // another program (a virus scanner) holds the new one: the old one stays in its place
   {
