@@ -837,6 +837,11 @@ void logFloating()
   QTest::qWait(60);
   CHECK(!d.dock->isFloating());
   d.settle();
+  d.button("logDockFloatButton")->click();
+  d.button("logDockFloatButton")->click();
+  QTest::qWait(60);
+  CHECK(!d.dock->isFloating());
+  d.settle();
 
   // pressed floating, released docked (a double-click that docked it): not a click on the row
   const bool before = d.bar->isExpanded();
