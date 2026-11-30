@@ -333,6 +333,8 @@
   language; the files keep them as they were.
 - **Plugins tab:** a column saved too narrow for its title in the current
   language (such as "Indicadores" in Spanish) is widened when the list opens.
+- **Mod information:** the card no longer breaks "Priority 0" or the version
+  across two lines; a line breaks after one of the separating dots.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

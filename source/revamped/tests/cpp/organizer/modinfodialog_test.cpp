@@ -526,8 +526,11 @@ void card()
   {
     ModInfoDialog d(r.core, r.plugins, a, r.view);
     run(d, [&] {
-      CHECK(texts(d).contains("Version 1.2"));
-      CHECK(texts(d).contains("Active") && texts(d).contains("Priority 3"));
+      // the card is narrow: a line may break after a dot, not inside a fact
+      const QString nb = QString::fromUtf8("\xc2\xa0");
+      CHECK(texts(d).contains("Version" + nb + "1.2"));
+      CHECK(texts(d).contains("Active" + nb + QString::fromUtf8("\xc2\xb7") +
+                              " Priority" + nb + "3"));
       QToolButton* folder = tool(d, "Open the mod's folder");
       QToolButton* page   = tool(d, "Open the mod's page");
       QToolButton* copy   = tool(d, "Copy the mod's name");

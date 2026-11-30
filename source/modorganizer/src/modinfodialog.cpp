@@ -1323,6 +1323,12 @@ void ModInfoDialog::updateModCard()
 
   m_modCardName->setText(shownName());
 
+  // MO2 Revamped: the card is narrow; a line breaks after a "·", not between a word
+  // and its number
+  const auto unbroken = [](QString fact) {
+    return fact.replace(QLatin1Char(' '), QChar(QChar::Nbsp));
+  };
+
   QStringList facts;
   if (m_mod->isSeparator()) {
     facts << tr("Separator");
@@ -1331,18 +1337,19 @@ void ModInfoDialog::updateModCard()
   } else {
     const QString version = m_mod->version().displayString();
     if (!version.isEmpty()) {
-      facts << tr("Version %1").arg(version);
+      facts << unbroken(tr("Version %1").arg(version));
     }
     const unsigned int index = ModInfo::getIndex(m_mod->name());
     if (const Profile* profile = m_core.currentProfile();
         profile != nullptr && index != UINT_MAX && !m_mod->isForeign()) {
       facts << (profile->modEnabled(index) ? tr("Active") : tr("Inactive"));
-      facts << tr("Priority %1").arg(profile->getModPriority(index));
+      facts << unbroken(tr("Priority %1").arg(profile->getModPriority(index)));
     }
     if (m_mod->isForeign()) {
       facts << tr("Not managed by Mod Organizer");
     }
   }
-  m_modCardCaption->setText(facts.join(QStringLiteral(" · ")));
+  m_modCardCaption->setText(
+      facts.join(QString(QChar(QChar::Nbsp)) + QStringLiteral("· ")));
   m_modCardNexus->setEnabled(m_mod->nexusId() > 0 || m_mod->parseCustomURL().isValid());
 }
