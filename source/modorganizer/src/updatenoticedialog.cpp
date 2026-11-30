@@ -466,6 +466,11 @@ QWidget* UpdateNoticeDialog::createDetailsCard(Settings& settings)
 
 void UpdateNoticeDialog::showRelease(int index)
 {
+  // back from a heading: the release stays where it was read up to
+  if (index == m_shown) {
+    return;
+  }
+
   const auto& release = m_releases[static_cast<std::size_t>(index)];
   m_shown             = index;
 

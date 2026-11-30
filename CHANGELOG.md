@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Update notice:** clicking a heading in the list of versions scrolled the
+  release notes back to the top.
 - **Notices:** a notice went away while you were reading it with the mouse over
   it if the same message was shown again.
 - **Mod information, Nexus tab:** while Nexus was being asked about a mod (after

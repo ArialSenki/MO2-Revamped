@@ -223,6 +223,7 @@ void testSelection()
     QTest::qWait(20);
     CHECK(l->currentRow() == 1);
     CHECK(label(dialog, "instanceDetailName")->text() == "Name of v1.2");
+    CHECK(bar->value() == read);
   }
 
   // another release from its top
