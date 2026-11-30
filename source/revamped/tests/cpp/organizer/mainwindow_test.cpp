@@ -9,7 +9,27 @@
 // undefines Windows' "interface", which env's sources need), so they come first here
 #include "settings.h"
 
+// the Recycle Bin of the window's own deletes (the profile's backups): deleted for good
+// in the test's folders, never sent to the real bin. The names in recycleRefused stay
+namespace mw
+{
+inline QStringList recycleRefused;
+}
+MOShared::ShellRemoveResult testRecycle(const QStringList& paths, bool recycle, QWidget*)
+{
+  MOShared::ShellRemoveResult result;
+  for (const QString& path : paths) {
+    const QString name = QFileInfo(path).fileName();
+    mw::note(QString("recycle %1 %2").arg(name).arg(recycle));
+    if (mw::recycleRefused.contains(name) || !QFile::remove(path)) {
+      result.remaining << path;
+    }
+  }
+  return result;
+}
+#define shellRemove testRecycle
 #include "mainwindow.cpp"
+#undef shellRemove
 
 #include "../shell_seam.h"
 #include "profilehost.h"
@@ -26,8 +46,10 @@
 #include <gameplugins.h>
 #include <localsavegames.h>
 
+#include <QCommandLinkButton>
 #include <QDesktopServices>
 #include <QMimeData>
+#include <QProcess>
 #include <QMouseEvent>
 #include <QSignalSpy>
 #include <QStandardItemModel>
@@ -1300,6 +1322,7 @@ void filterShortcuts()
 #include "mainwindow_bar.inc"
 #include "mainwindow_close.inc"
 #include "mainwindow_profiles.inc"
+#include "mainwindow_backups.inc"
 
 }  // namespace
 
@@ -1421,6 +1444,14 @@ int main(int argc, char** argv)
       {"archiveList", archiveList},
       {"archiveExtraction", archiveExtraction},
       {"archiveListRebuilt", archiveListRebuilt},
+      {"backupsMade", backupsMade},
+      {"modListRestored", modListRestored},
+      {"pluginOrderRestored", pluginOrderRestored},
+      {"backupsDeleted", backupsDeleted},
+      {"firstStartQuestions", firstStartQuestions},
+      {"leftoversOffered", leftoversOffered},
+      {"scriptExtenderOffer", scriptExtenderOffer},
+      {"windowDrops", windowDrops},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {

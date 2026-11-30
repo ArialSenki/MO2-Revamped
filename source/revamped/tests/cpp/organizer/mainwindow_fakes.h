@@ -30,7 +30,9 @@
 //   (mainwindow_window.inc: construction and connections, with the shared helpers;
 //   mainwindow_bar.inc: the command bar, menus, notifications and Help;
 //   mainwindow_close.inc: showing, closing and the saved layout; mainwindow_profiles.inc:
-//   the profile box, the programs and Run, the mod pages' menu and the archives list),
+//   the profile box, the programs and Run, the mod pages' menu and the archives list;
+//   mainwindow_backups.inc: the profile's backups, the first start's questions, what an
+//   earlier run left half done, the script extender's offer, drag and drop),
 //   included at the end of mainwindow_test.cpp's namespace. World::restart() reads the
 //   settings file again, and the offscreen screen is 1920 x 1080 (main()).
 #pragma once
@@ -603,7 +605,11 @@ public:
     outputDirectory = dir;
     mw::note("downloads in " + dir);
   }
-  QString getDownloadFileName(const QString& baseName, bool = false) const { return baseName; }
+  // a free name in the downloads folder, as the real one gives with rename
+  QString getDownloadFileName(const QString& baseName, bool rename = false) const
+  {
+    return rename ? outputDirectory + "/renamed " + baseName : baseName;
+  }
   void markUninstalled(const QString& name) { mw::note("download uninstalled " + name); }
   void pauseAll() { mw::note("downloads paused"); }
   void setShowHidden(bool show) { mw::note(QString("downloads hidden shown %1").arg(show)); }

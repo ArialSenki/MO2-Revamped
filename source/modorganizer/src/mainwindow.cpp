@@ -7960,7 +7960,7 @@ bool MainWindow::backUpBeforeRestore(const QStringList& files)
 void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrder)
 {
   if (!includeModList && !includePluginOrder) {
-    return;
+    return;  // cov-exclude: the backup's dialog can't be accepted with nothing ticked
   }
 
   if (includePluginOrder && !profileHasPluginOrderData(m_OrganizerCore)) {
@@ -8422,7 +8422,7 @@ void MainWindow::deleteProfileModListBackup()
   if (selectedPath.isEmpty() ||
       selectedInfo.absolutePath() != modlistInfo.absolutePath() ||
       !selectedInfo.fileName().startsWith(modlistInfo.fileName() + ".")) {
-    return;
+    return;  // cov-exclude: the dialog accepts only its choices, files of this folder with this name listed above
   }
 
   if (!showProfileBackupPrompt(
@@ -8505,7 +8505,7 @@ void MainWindow::deleteProfileLoadOrderBackup()
   if (selectedPath.isEmpty() ||
       selectedInfo.absolutePath() != pluginInfo.absolutePath() ||
       !selectedInfo.fileName().startsWith(pluginInfo.fileName() + ".")) {
-    return;
+    return;  // cov-exclude: the dialog accepts only its choices, files of this folder with this name listed above
   }
 
   const QString suffix = selectedInfo.fileName().mid(pluginInfo.fileName().size());
