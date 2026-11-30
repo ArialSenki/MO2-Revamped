@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Main window, right-click menu:** right-clicking an empty part of the window
+  didn't open the menu with the status bar, the log panel and the command bar's
+  icon size and labels.
 - **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
   Revamped page, signing in with another account recorded the answer for the
   previous account, so the button could show or hide for the wrong one.

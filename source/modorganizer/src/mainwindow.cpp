@@ -2961,8 +2961,10 @@ void MainWindow::on_centralWidget_customContextMenuRequested(const QPoint& pos)
   //
   // only show the context menu when right-clicking on the central widget
   // itself, which is basically just the outer edges of the main window
-  auto* w = childAt(pos);
-  if (w != ui->centralWidget) {
+  //
+  // MO2 Revamped: pos is in the central widget's coordinates; asked of the
+  // window, it named what is a command bar higher and the menu didn't open
+  if (ui->centralWidget->childAt(pos) != nullptr) {
     return;
   }
 

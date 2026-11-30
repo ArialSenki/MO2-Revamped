@@ -126,7 +126,7 @@ void commandBar()
   CHECK(child<QMenu>(win, "revampedEndorseMenu")->actions().size() == 2);
 }
 
-// the view menu of the command bar
+// the view menu of the window's empty areas and of the command bar
 void viewMenus()
 {
   World w("viewmenus");
@@ -135,6 +135,7 @@ void viewMenus()
   win.show();
   QTest::qWait(60);
   auto* bar     = child<QToolBar>(win, "toolBar");
+  auto* central = child<QWidget>(win, "centralWidget");
   const auto checkMenu = [&](QMenu* menu) {
     CHECK(entries(menu) == QStringList({act(win, "actionStatusBarToggle")->text(),
                                         act(win, "actionViewLog")->text(), "-",
@@ -168,6 +169,33 @@ void viewMenus()
     CHECK(QMetaObject::invokeMethod(bar, "customContextMenuRequested",
                                     Qt::DirectConnection, Q_ARG(QPoint, at)));
     CHECK(on.seen == 1);
+  }
+
+  // a right click on the window's own surface, around its cards
+  // (the log folds to its line once the window shows: wait for the layout)
+  QTest::qWait(600);
+  std::vector<QPoint> empty, taken;
+  for (int y = 0; y < central->height(); y += 2) {
+    for (int x = 0; x < central->width(); x += 8) {
+      (central->childAt(x, y) == nullptr ? empty : taken).push_back({x, y});
+    }
+  }
+  CHECK(!empty.empty());
+  CHECK(!taken.empty());
+  const auto rightClick = [&](const QPoint& at) {
+    OnPopup on(checkMenu);
+    CHECK(QMetaObject::invokeMethod(central, "customContextMenuRequested",
+                                    Qt::DirectConnection, Q_ARG(QPoint, at)));
+    QTest::qWait(40);
+    return on.seen;
+  };
+  if (!empty.empty()) {
+    CHECK(rightClick(empty.front()) == 1);
+    CHECK(rightClick(empty.back()) == 1);
+  }
+  // not on what the surface holds
+  if (!taken.empty()) {
+    CHECK(rightClick(taken[taken.size() / 2]) == 0);
   }
 }
 
