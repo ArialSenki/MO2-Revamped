@@ -1055,6 +1055,13 @@ if ($suites -contains 'organizer') {
        'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'nexustab_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the notices: messagedialog.cpp is part of the test's own source (the sound is a stand-in), with
+  # a stand-in setting and the collection window's class name (messagedialog_fakes.h); offscreen
+  $org += @{ Name = 'messagedialog_test'; Logic = $true; Moc = @('messagedialog.h', 'usertheme.h', "$dir\messagedialog_fakes.h");
+     Flags = @("/FI$dir\messagedialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'messagedialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

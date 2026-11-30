@@ -214,14 +214,14 @@ void MessageDialog::place()
   } else {
     screen = QGuiApplication::screenAt(QCursor::pos());
     if (screen == nullptr) {
-      screen = QGuiApplication::primaryScreen();
+      screen = QGuiApplication::primaryScreen();  // cov-exclude: needs the mouse off every screen
     }
     if (screen != nullptr) {
       anchor = screen->availableGeometry();
     }
   }
   if (screen == nullptr) {
-    return;
+    return;  // cov-exclude: only without any screen
   }
 
   // newer notices stack above the ones still showing over the same window
