@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Update notice:** if the notice was still waiting for another window to close
+  and the update check was switched off in the meantime, it showed anyway; after
+  changing to a channel with nothing newer, the browser opened the MO2 Revamped
+  page by itself.
 - **Importing categories from Nexus:** an answer with no categories in it
   deleted the instance's categories and their Nexus links, leaving only "None".
   They are now kept, and MO2 says that Nexus returned none.

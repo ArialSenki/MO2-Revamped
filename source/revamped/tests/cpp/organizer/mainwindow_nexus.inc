@@ -1135,3 +1135,38 @@ void emptyCategoryImport()
   QFile::remove(data + "/nexuscatmap.dat");
   factory.loadCategories();
 }
+
+// a notice still waiting for its turn goes with the update it was about
+void waitingNoticeWithdrawn()
+{
+  // the check for updates switched off meanwhile
+  {
+    World w("noticeoff");
+    w.settings->setCheckForUpdates(true);
+    MainWindow& win              = w.open();
+    w.core->selfUpdater.releases = {{"v9.0.0", "Nine", "New"}};
+    mw::calls.clear();
+    emit w.core->selfUpdater.updateAvailable();
+    SettingsDialog::onExec = [](Settings& s) { s.setCheckForUpdates(false); };
+    act(win, "actionSettings")->trigger();
+    SettingsDialog::onExec = nullptr;
+    win.show();
+    QTest::qWait(2300);
+    CHECK(mw::count("update notice") == 0);
+    closeAll<UpdateNoticeDialog>(win);
+  }
+  // another channel, where there is nothing newer: no browser opens by itself
+  {
+    World w("noticegone");
+    MainWindow& win              = w.open();
+    w.core->selfUpdater.releases = {{"v9.0.0-beta.1", "Nine", "New"}};
+    emit w.core->selfUpdater.updateAvailable();
+    w.core->selfUpdater.releases.clear();
+    emit w.core->selfUpdater.updateAvailable();
+    mw::calls.clear();
+    win.show();
+    QTest::qWait(2300);
+    CHECK(!mw::called(GitHubRepository));
+    CHECK(mw::count("update notice") == 0);
+  }
+}

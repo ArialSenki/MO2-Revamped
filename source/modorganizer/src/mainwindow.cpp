@@ -6674,7 +6674,11 @@ void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
       m_UpdateNoticeWaiting = true;
       QTimer::singleShot(1000, this, [this, onlyIfNotSkipped] {
         m_UpdateNoticeWaiting = false;
-        showUpdateNotice(onlyIfNotSkipped);
+        // MO2 Revamped: the update may be gone by now (the check switched off,
+        // or a channel with nothing newer, which opened the browser instead)
+        if (m_UpdateShown) {
+          showUpdateNotice(onlyIfNotSkipped);
+        }
       });
     }
     return;
