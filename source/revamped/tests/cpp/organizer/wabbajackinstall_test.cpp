@@ -1,0 +1,1137 @@
+// MO2 Revamped: tests for installing a Wabbajack list from its window (wabbajackdialog.cpp,
+// not shipped): what the window shows of a list, checking the downloads, the install question
+// and the folders it refuses, a real install (wabbajackinstaller.cpp) into a temp folder, the
+// instance made for it with what the list's ModOrganizer.ini says (its copy of the game, its
+// profile and programs), the categories, the theme, installing again after failures and
+// stopping an install. The real window over real files and the real download queue; the core,
+// the settings, the instances and the wizard are stand-ins (wabbajackui_fakes.h), the queue's
+// network is a fake that gives nothing, the file pickers answer from the test and no web
+// address is opened. wabbajackdialog.cpp is part of this source. Offscreen.
+// Build and run: coverage.ps1 -Only organizer -OnlyTests wabbajackinstall_test
+#include "wabbajackdialog.h"
+
+#include "downloadtest_net.h"
+#include "shared/util.h"
+#include "testkit.h"
+#include "testlog.h"
+#include "wabbajack_testkit.h"
+#include "wabbajackdownloadhost.h"
+#include "wabbajackinstance.h"
+
+#include <utility.h>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
+#include <QStandardPaths>
+#include <QTreeWidget>
+
+#include <deque>
+
+// the threads envfs.cpp starts call this (main.cpp's, which installs the crash handlers)
+void setExceptionHandlers() {}
+
+namespace
+{
+bool g_restarts = true;
+int g_restarted = 0;
+std::vector<Wabbajack::InstanceInfo> g_infos;
+QString g_pickFile, g_pickDir;
+
+// the queue's network: nothing is sent anywhere
+class QuietHost : public IWabbajackDownloadHost
+{
+public:
+  QList<QUrl> urls;
+  int asked   = 0;
+  bool refuse = false;  // every request fails at once
+  QNetworkReply* get(const QNetworkRequest& request) override
+  {
+    auto* reply = new dltest::ManualReply(request.url().toString());
+    ++asked;
+    if (refuse) {
+      QTimer::singleShot(0, reply, [reply] {
+        reply->head(404);
+        reply->finish(QNetworkReply::ContentNotFoundError);
+      });
+    }
+    return reply;
+  }
+  void connectApi(QObject*, ApiResult, ApiFailed) override {}
+  Account account() const override { return Account::Free; }
+  // Nexus never answers
+  int requestApiPath(const QString&, const QVariant&, const QString&) override
+  {
+    return limit ? -1 : ++apiRequests;
+  }
+  bool limit = false;
+  int apiRequests = 0;
+  void openUrl(const QUrl& url) override { urls << url; }
+  double timeScale() const override { return 0.01; }
+};
+QuietHost g_host;
+}  // namespace
+
+bool ExitModOrganizer(ExitFlags)
+{
+  ++g_restarted;
+  return g_restarts;
+}
+
+void Wabbajack::writeInstanceInfo(const QString&, const InstanceInfo& info)
+{
+  g_infos.push_back(info);
+}
+
+namespace Wabbajack
+{
+// the queue's constructor for the running MO2, here over the quiet host
+DownloadQueue::DownloadQueue(std::shared_ptr<const ModList> list, QString gameDirectory,
+                             QObject* parent)
+    : DownloadQueue(std::move(list), std::move(gameDirectory), &g_host, parent)
+{}
+}  // namespace Wabbajack
+
+struct TestFileDialog
+{
+  static QString getOpenFileName(QWidget*, const QString&, const QString& = {},
+                                 const QString& = {})
+  {
+    return g_pickFile;
+  }
+  static QString getExistingDirectory(QWidget*, const QString&, const QString& = {})
+  {
+    return g_pickDir;
+  }
+};
+
+// as settings.h: the window calls Settings::interface()
+#undef interface
+#define QFileDialog TestFileDialog
+#include "wabbajackdialog.cpp"
+#undef QFileDialog
+
+namespace
+{
+using Dialog = WabbajackDialog;
+
+void pumpFor(int ms)
+{
+  dltest::pump(ms);
+}
+
+bool waitUntil(const std::function<bool()>& done, int ms = 20000)
+{
+  return dltest::waitFor(done, ms);
+}
+
+// answers the window's questions: the install question by the next step, a message box by
+// the button whose text is `press` (else its escape button)
+class Driver : public QObject
+{
+public:
+  std::deque<std::function<void(QDialog&)>> steps;
+  QStringList boxes;
+  QString press;
+
+  Driver()
+  {
+    m_timer.setInterval(15);
+    connect(&m_timer, &QTimer::timeout, this, [this] {
+      auto* w = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      if (!w || m_busy) {
+        return;
+      }
+      m_busy = true;
+      if (auto* box = qobject_cast<QMessageBox*>(w)) {
+        boxes << box->text() + "\n" + box->informativeText();
+        QAbstractButton* target = nullptr;
+        for (auto* b : box->buttons()) {
+          if (!press.isEmpty() && b->text() == press) {
+            target = b;
+          }
+        }
+        if (target) {
+          target->click();
+        } else {
+          box->reject();
+        }
+      } else if (!steps.empty()) {
+        const auto step = steps.front();
+        steps.pop_front();
+        step(*w);
+      } else {
+        w->reject();
+      }
+      m_busy = false;
+    });
+    m_timer.start();
+  }
+
+private:
+  QTimer m_timer;
+  bool m_busy = false;
+};
+
+// the install question's fields
+struct Question
+{
+  QDialog& d;
+  QLineEdit* name() const
+  {
+    for (auto* e : d.findChildren<QLineEdit*>()) {
+      if (e->accessibleName() != "Install folder") {
+        return e;
+      }
+    }
+    return nullptr;
+  }
+  QLineEdit* folder() const
+  {
+    for (auto* e : d.findChildren<QLineEdit*>()) {
+      if (e->accessibleName() == "Install folder") {
+        return e;
+      }
+    }
+    return nullptr;
+  }
+  QString note() const
+  {
+    QString all;
+    for (auto* l : d.findChildren<QLabel*>("instanceDetailCaption")) {
+      if (l->accessibleName().isEmpty()) {
+        all += l->text();
+      }
+    }
+    return all;
+  }
+  QPushButton* ok() const
+  {
+    return d.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+  }
+  // the checks run once typing pauses
+  void set(const QString& n, const QString& f) const
+  {
+    name()->setText(n);
+    folder()->setText(QDir::toNativeSeparators(f));
+    emit folder()->textEdited(folder()->text());
+    pumpFor(250);
+  }
+};
+
+struct Game : dltest::FakeGame
+{
+  QString dir;
+  bool installed = true;
+  QStringList variants{"Regular", "GOG"};
+  Game()
+      : dltest::FakeGame("SkyrimSE", "skyrimspecialedition", "Skyrim Special Edition")
+  {}
+  QString gameName() const override { return "Skyrim Special Edition"; }
+  bool isInstalled() const override { return installed; }
+  QDir gameDirectory() const override { return QDir(dir); }
+  QDir dataDirectory() const override { return QDir(dir + "/Content"); }
+  QStringList gameVariants() const override { return variants; }
+  QString binaryName() const override { return "SkyrimSE.exe"; }
+  bool looksValid(QDir const& d) const override { return d.exists("SkyrimSE.exe"); }
+  QString gameVersion() const override { return "1.6.1170.0"; }
+};
+
+struct Rig
+{
+  QString root, downloads, game, instances, install, listPath;
+  OrganizerCore core;
+  Game skyrim;
+  DownloadManager manager;
+  wjkit::Spec spec;
+  QPointer<Dialog> w;
+
+  explicit Rig(const QString& name)
+  {
+    root      = kit::scratch("wj-" + name);
+    downloads = root + "/downloads";
+    game      = root + "/Skyrim GOG";
+    instances = root + "/instances";
+    install   = root + "/Test List";
+    listPath  = root + "/list.wabbajack";
+    for (const QString& d : {downloads, game + "/Content", instances,
+                             root + "/watched", root + "/current"}) {
+      QDir().mkpath(d);
+    }
+    skyrim.dir               = game;
+    core.managed             = &skyrim;
+    core.m_plugins.games     = {&skyrim};
+    core.m_settings.file     = root + "/current/ModOrganizer.ini";
+    manager.directory        = downloads;
+    core.downloads           = &manager;
+    Settings::current()      = &core.m_settings;
+    GlobalSettings::values().clear();
+    // never the user's own Downloads folder
+    GlobalSettings::setValue("Wabbajack/watchFolder", root + "/watched");
+    auto& manager_ = InstanceManager::singleton();
+    manager_.root  = instances;
+    manager_.global.clear();
+    manager_.switched.clear();
+    CreateInstanceDialog::made().clear();
+    CreateInstanceDialog::fails() = false;
+    g_infos.clear();
+    g_restarted = 0;
+    g_restarts  = true;
+    g_pickFile.clear();
+    g_pickDir.clear();
+    g_host.urls.clear();
+    g_host.refuse = false;
+    kit::logLines().clear();
+  }
+
+  ~Rig()
+  {
+    if (w) {
+      w->stopInstallAndWait();
+      delete w.data();
+    }
+    pumpFor(20);
+    Settings::current() = nullptr;
+  }
+
+  // an archive of the list, in the downloads folder
+  QByteArray archive(const QString& file, const std::vector<wjkit::ZipFile>& inside,
+                     bool present = true)
+  {
+    const QByteArray zip = wjkit::zipOf(inside);
+    spec.archives.append(wjkit::archiveOf(
+        zip, file,
+        wjkit::withType("HttpDownloader, Wabbajack.Lib",
+                        {{"Url", "https://files.test/" + file}})));
+    if (present) {
+      wjkit::write(downloads + "/" + file, zip);
+    }
+    return zip;
+  }
+
+  void text(const QString& id, const QString& to, const QByteArray& content,
+            bool remap = false)
+  {
+    spec.blob(id, content);
+    spec.directives.append(wjkit::inlineFile(
+        id, to, content,
+        remap ? "RemappedInlineFile, Wabbajack.Lib" : "InlineFile, Wabbajack.Lib"));
+  }
+
+  // a small list: a mod from one archive, two profiles
+  void usualList(bool present = true)
+  {
+    const QByteArray plugin = "a plugin";
+    const QByteArray zip = archive("mod.zip", {{"a.esp", plugin}}, present);
+    spec.directives.append(
+        wjkit::fromArchive(zip, {"a.esp"}, "mods\\ModA\\a.esp", plugin));
+    text("p1", "profiles\\Main\\modlist.txt", "+ModA\r\n");
+    text("p2", "profiles\\Second\\modlist.txt", "+ModA\r\n");
+  }
+
+  void open()
+  {
+    spec.write(listPath);
+    w = new Dialog(core, listPath);
+    w->show();
+    CHECK(waitUntil([this] {
+      return !label("wabbajackNeedsCard").isNull() &&
+             w->findChild<QFrame*>("wabbajackNeedsCard")->isVisibleTo(w);
+    }));
+  }
+  QPointer<QWidget> label(const char* name) const
+  {
+    return w->findChild<QWidget*>(name);
+  }
+  QPushButton* button(const char* name) const
+  {
+    return w->findChild<QPushButton*>(name);
+  }
+  QString allText() const
+  {
+    QString all;
+    for (auto* l : w->findChildren<QLabel*>()) {
+      if (l->isVisibleTo(w)) {
+        all += l->text() + "\n";
+      }
+    }
+    return all;
+  }
+  bool says(const QString& text) const { return allText().contains(text); }
+  QString status() const
+  {
+    QString all;
+    for (auto* l : w->findChildren<QLabel*>("instanceDetailCaption")) {
+      if (l->parentWidget() == w) {
+        all += l->text();
+      }
+    }
+    return all;
+  }
+  // Check by hash, until Install is offered
+  void check()
+  {
+    button("wabbajackCheck")->click();
+    CHECK(waitUntil([this] {
+      return button("wabbajackInstall")->isEnabled();
+    }));
+  }
+  // opens the install question, installs under that name into that folder, and
+  // waits for the end
+  void installAs(Driver& driver, const QString& name, const QString& folder)
+  {
+    driver.steps.push_back([=](QDialog& d) {
+      Question q{d};
+      q.set(name, folder);
+      CHECK(q.ok()->isEnabled());
+      q.ok()->click();
+    });
+    button("wabbajackInstall")->click();
+    CHECK(waitUntil([this] {
+      return !w || !w->isInstalling();
+    }));
+    pumpFor(100);
+  }
+  QByteArray file(const QString& relative) const
+  {
+    return kit::read(install + "/" + relative);
+  }
+  QString ini() const { return instances + "/Mine/ModOrganizer.ini"; }
+};
+
+// ---- what the window shows
+
+void testShows()
+{
+  Rig r("shows");
+  r.usualList();
+  r.spec.top["Name"]        = "Test List";
+  r.spec.top["Description"] = "First\\nSecond <b>line</b>";
+  r.spec.top["IsNSFW"]      = true;
+  r.spec.top["Website"]     = "https://example.test/site";
+  r.spec.top["Readme"]      = "file:///C:/Windows/win.ini";
+  r.archive("unused.zip", {{"x", "x"}}, false);
+  r.open();
+  CHECK(r.w->windowTitle() == "Wabbajack list: Test List");
+  CHECK(r.w->path() == r.listPath);
+  CHECK(r.says("by Tester · version 1.2.3 · Skyrim Special Edition · adult content"));
+  CHECK(r.says("First\nSecond <b>line</b>"));  // text, never markup
+  CHECK(r.says("made for") || r.says("made with Wabbajack 4.0"));
+  CHECK(r.says("2 files copied from archives") || r.says("files copied from archives"));
+  CHECK(r.says("found in"));
+  CHECK(r.says("2 archives"));
+  auto* tree = r.w->findChild<QTreeWidget*>();
+  CHECK(tree->topLevelItemCount() == 2);
+  CHECK(tree->topLevelItem(0)->text(1) == "Direct download");
+  // web links only
+  QPushButton* site = nullptr;
+  bool readme       = false;
+  for (auto* b : r.w->findChildren<QPushButton*>()) {
+    if (b->text() == "Website") {
+      site = b;
+    }
+    readme = readme || b->text() == "Readme";
+  }
+  CHECK(site != nullptr && !readme);
+  site->click();
+  CHECK(kit::logHas("mo2r-test-no-browser"));
+  // not checked yet: no install
+  CHECK(!r.button("wabbajackInstall")->isEnabled());
+  CHECK(r.button("wabbajackInstall")->toolTip().contains("downloaded and verified"));
+  CHECK(!r.w->isRunning() && !r.w->isInstalling() && !r.w->hasModalOpen());
+  CHECK(!r.w->claimNxm("nxm://skyrimspecialedition/mods/1/files/1"));
+  r.w->stopInstallAndWait();  // nothing runs
+  r.check();
+  CHECK(r.button("wabbajackInstall")->toolTip().startsWith("Installs the list"));
+
+  // another downloads folder is kept for the instance; nothing there to install
+  QDir().mkpath(r.root + "/empty");
+  g_pickDir = r.root + "/empty";
+  for (auto* b : r.w->findChildren<QPushButton*>()) {
+    if (b->text() == "Choose…") {
+      b->click();
+    }
+  }
+  pumpFor(300);
+  CHECK(r.core.m_settings.kept.value("Settings/wabbajack_downloads_folder").toString() ==
+        r.root + "/empty");
+  CHECK(!r.button("wabbajackInstall")->isEnabled());
+  // closing: nothing was installed, nothing remembered to resume
+  r.button("wabbajackClose")->click();
+  CHECK(waitUntil([&] {
+    return r.w.isNull();
+  }));
+  CHECK(!QFileInfo::exists(r.install));
+}
+
+// without the game, or its plugin: said, and no install
+void testNoGame()
+{
+  {
+    Rig r("notinstalled");
+    r.usualList();
+    r.skyrim.installed = false;
+    r.open();
+    CHECK(r.says("isn't installed on this PC"));
+    CHECK(!r.button("wabbajackInstall")->isEnabled());
+    CHECK(r.button("wabbajackInstall")->toolTip().contains("game isn't installed"));
+  }
+  {
+    Rig r("noplugin");
+    r.usualList();
+    r.core.m_plugins.games.clear();
+    r.open();
+    CHECK(r.says("no game plugin for Skyrim Special Edition"));
+    CHECK(r.button("wabbajackInstall")->toolTip().contains("no game plugin"));
+  }
+}
+
+// ---- the install question
+
+void testQuestion()
+{
+  Rig r("question");
+  r.usualList();
+  r.open();
+  r.check();
+  Driver driver;
+  // what is in the way of each choice; nothing is made by asking
+  QDir().mkpath(r.instances + "/Taken");
+  InstanceManager::singleton().global = {r.root + "/elsewhere/Portable"};
+  kit::write(r.root + "/full/file.txt", "the user's");
+  driver.steps.push_back([&](QDialog& d) {
+    Question q{d};
+    // the name and the folder it starts with: beside the downloads
+    CHECK(q.name()->text() == "Test List");
+    CHECK(QDir::fromNativeSeparators(q.folder()->text()) == r.install);
+    CHECK(q.ok()->isEnabled() && q.note().contains("will be written there"));
+    // the folder follows the name until it is typed
+    q.name()->setText("Other");
+    CHECK(!q.ok()->isEnabled());
+    pumpFor(250);
+    CHECK(QDir::fromNativeSeparators(q.folder()->text()) == r.root + "/Other");
+
+    const auto refused = [&](const QString& name, const QString& folder,
+                             const QString& why) {
+      q.set(name, folder);
+      const bool ok = !q.ok()->isEnabled() && q.note().contains(why);
+      if (!ok) {
+        std::printf("note for %s: %s\n", qUtf8Printable(why), qUtf8Printable(q.note()));
+      }
+      return ok;
+    };
+    const QString good = r.root + "/new";
+    CHECK(refused("", good, "Enter a name"));
+    CHECK(refused("a<b", good, "Windows doesn't allow this name"));
+    CHECK(refused("Taken", good, "already exists"));
+    CHECK(refused("portable", good, "already exists"));
+    CHECK(refused("Mine", "relative/folder", "Choose the folder"));
+    CHECK(refused("Mine", "", "Choose the folder"));
+    CHECK(refused("Mine", "C:/", "drive's root"));
+    CHECK(refused("Mine", r.game, "game's folder"));
+    CHECK(refused("Mine", r.game + "/Content/x", "game's folder"));
+    CHECK(refused("Mine", r.root, "game's folder"));  // around it
+    CHECK(refused("Mine", r.downloads, "downloads folder"));
+    CHECK(refused("Mine", r.downloads + "/sub", "downloads folder"));
+    CHECK(refused("Mine", r.root + "/full", "isn't empty"));
+    CHECK(refused("Mine", r.root + "/" + QString(260, 'x'), "longer than Windows allows"));
+    // the picker fills it in
+    g_pickDir = r.root + "/picked";
+    for (auto* b : d.findChildren<QPushButton*>()) {
+      if (b->text() == "Choose…") {
+        b->click();
+      }
+    }
+    pumpFor(250);
+    CHECK(QDir::fromNativeSeparators(q.folder()->text()) == r.root + "/picked");
+    CHECK(q.ok()->isEnabled());
+    d.reject();
+  });
+  r.button("wabbajackInstall")->click();
+  pumpFor(100);
+  CHECK(driver.steps.empty());
+  CHECK(!r.w->isInstalling() && CreateInstanceDialog::made().empty());
+  CHECK(!QFileInfo::exists(r.install) && !QFileInfo::exists(r.root + "/picked"));
+  CHECK(kit::read(r.root + "/full/file.txt") == "the user's");
+
+  // a folder that can't be made after all
+  kit::write(r.root + "/blocker", "a file");
+  driver.steps.push_back([&](QDialog& d) {
+    Question q{d};
+    q.set("Mine", r.root + "/blocker/inside");
+    CHECK(q.ok()->isEnabled());
+    q.ok()->click();
+  });
+  r.button("wabbajackInstall")->click();
+  pumpFor(100);
+  CHECK(driver.boxes.size() == 1 && driver.boxes.value(0).contains("can't be made"));
+  CHECK(!r.w->isInstalling());
+}
+
+// the programs the list would put in the game's folder are named
+void testGamePrograms()
+{
+  Rig r("programs");
+  r.usualList();
+  for (int i = 0; i < 8; ++i) {
+    r.text(QString("dll%1").arg(i),
+           QString("Game Folder Files\\tool%1.dll").arg(i), "MZ");
+  }
+  r.open();
+  r.check();
+  Driver driver;
+  driver.steps.push_back([&](QDialog& d) {
+    QString text;
+    for (auto* l : d.findChildren<QLabel*>()) {
+      if (l->accessibleName() == "Programs and DLLs for the game's folder") {
+        text = l->text();
+      }
+    }
+    CHECK(text.contains("tool0.dll") && text.contains("and 2 more"));
+    auto* all  = d.findChild<QPushButton*>("wabbajackGameProgramsShowAll");
+    auto* list = d.findChild<QPlainTextEdit*>("wabbajackGameProgramsList");
+    CHECK(all && list && !list->isVisibleTo(&d));
+    all->click();
+    CHECK(list->isVisibleTo(&d) && list->toPlainText().contains("tool7.dll"));
+    CHECK(all->text() == "Hide the list");
+    all->click();
+    CHECK(!list->isVisibleTo(&d));
+    d.reject();
+  });
+  r.button("wabbajackInstall")->click();
+  pumpFor(100);
+  CHECK(driver.steps.empty());
+}
+
+// ---- the install and its instance
+
+QByteArray listIni()
+{
+  const char* mo2  = "{--||MO2_PATH_MAGIC_FORWARD||--}";
+  const char* game = "{--||GAME_PATH_MAGIC_FORWARD||--}";
+  QString ini      = QString(
+                    "[General]\r\n"
+                    "gamePath=@ByteArray(%1/Stock Game)\r\n"
+                    "selected_profile=@ByteArray(Second)\r\n"
+                    "[customExecutables]\r\n"
+                    "1\\title=Explore Virtual Folder\r\n"
+                    "1\\binary=%1/explorer++/Explorer++.exe\r\n"
+                    "2\\title=Author tool\r\n"
+                    "2\\binary=Z:/Modding/xEdit.exe\r\n"
+                    "3\\title=Tool\r\n"
+                    "3\\binary=%1/mods/ModA/tool.exe\r\n"
+                    "3\\workingDirectory=Z:/author/folder\r\n"
+                    "3\\arguments=-D:%2/Data/x.esm -O:%2/Data2\r\n"
+                    "4\\title=Cmd\r\n"
+                    "4\\binary=C:/Windows/System32/cmd.exe\r\n"
+                    "4\\hide=true\r\n"
+                    "5\\title=A folder\r\n"
+                    "5\\binary=C:/Windows\r\n"
+                    "6\\title=Loader\r\n"
+                    "6\\binary=%2/skse64_loader.exe\r\n"
+                    "6\\workingDirectory=%2/Data\r\n"
+                    "6\\custom=true\r\n"
+                    "size=6\r\n")
+                    .arg(mo2, game);
+  return ini.toUtf8();
+}
+
+void testInstall()
+{
+  Rig r("install");
+  r.usualList();
+  r.text("ini", "ModOrganizer.ini", listIni(), true);
+  r.text("exe", "Stock Game\\SkyrimSE.exe", "MZ");
+  r.text("cat", "categories.dat", "1|Armour||0\r\n");
+  kit::write(r.root + "/current/categories.dat", "this instance's");
+  r.core.m_settings.interfaceSettings.themeDone = true;
+  r.core.m_settings.interfaceSettings.style     = QString("dark.qss");
+  r.open();
+  r.check();
+  Driver driver;
+  driver.press = "Later";
+  r.installAs(driver, "Mine", r.install);
+
+  CHECK(r.file("mods/ModA/a.esp") == "a plugin");
+  CHECK(r.file("profiles/Main/modlist.txt") == "+ModA\r\n");
+  CHECK(CreateInstanceDialog::made().size() == 1);
+  const auto made = CreateInstanceDialog::made().at(0);
+  CHECK(made.name == "Mine" && made.edition == "GOG");
+  CHECK(QDir::fromNativeSeparators(made.paths.base) == r.install);
+  CHECK(QDir::fromNativeSeparators(made.paths.downloads) == r.downloads);
+
+  QSettings ini(r.ini(), QSettings::IniFormat);
+  // the list's copy of the game and its profile
+  CHECK(QDir::fromNativeSeparators(ini.value("gamePath").toString()) ==
+        r.install + "/Stock Game");
+  CHECK(ini.value("selected_profile").toByteArray() == "Second");
+  CHECK(ini.value("Settings/mo2r_list_columns").toBool());
+  // the programs that can work here
+  const int n = ini.beginReadArray("customExecutables");
+  QMap<QString, QMap<QString, QString>> programs;
+  for (int i = 0; i < n; ++i) {
+    ini.setArrayIndex(i);
+    QMap<QString, QString> p;
+    for (const QString& key : ini.childKeys()) {
+      p.insert(key, ini.value(key).toString());
+    }
+    programs.insert(p.value("title"), p);
+  }
+  ini.endArray();
+  CHECK((programs.keys() == QStringList{"Cmd", "Loader", "Tool"}));
+  CHECK(programs["Tool"].value("workingDirectory").isEmpty());
+  const QString args = QDir::fromNativeSeparators(programs["Tool"].value("arguments"));
+  CHECK(args.contains(r.game + "/Content/x.esm") && args.contains(r.game + "/Data2"));
+  CHECK(programs["Cmd"].value("hide") == "false");
+  CHECK(QDir::fromNativeSeparators(programs["Loader"].value("workingDirectory")) ==
+        r.game + "/Content");
+  CHECK(!programs["Loader"].contains("custom"));
+  // the list's categories, with an empty Nexus map; the theme is settled
+  CHECK(kit::read(r.instances + "/Mine/categories.dat") == "1|Armour||0\r\n");
+  CHECK(QFileInfo(r.instances + "/Mine/nexuscatmap.dat").isFile() &&
+        QFileInfo(r.instances + "/Mine/nexuscatmap.dat").size() == 0);
+  CHECK(ini.value("Settings/style").toString() == "dark.qss");
+  CHECK(ini.value("first_start").toString() == "false");
+  CHECK(g_infos.size() == 1 && g_infos.at(0).list == "Test List" &&
+        g_infos.at(0).copyGameFiles);
+  // the box, the summary kept with the install, and no restart for "Later"
+  CHECK(driver.boxes.size() == 1);
+  const QString box = driver.boxes.value(0);
+  CHECK(box.contains("\"Test List\" is installed in the instance \"Mine\"."));
+  CHECK(box.contains("Author tool") && box.contains("run from elsewhere"));
+  const QByteArray summary =
+      kit::read(Wabbajack::installStateFolder(r.install) + "/summary.txt");
+  CHECK(summary.contains("installed and verified") && summary.contains("Author tool"));
+  CHECK(g_restarted == 0 && InstanceManager::singleton().switched.isEmpty());
+  CHECK(r.status().startsWith("Installed into "));
+
+  // the finished folder isn't installed into again
+  driver.steps.push_back([&](QDialog& d) {
+    Question q{d};
+    q.set("Again", r.install);
+    CHECK(!q.ok()->isEnabled() && q.note().contains("isn't empty"));
+    d.reject();
+  });
+  r.button("wabbajackInstall")->click();
+  pumpFor(100);
+}
+
+// no ini of the list's: its first profile; this instance's categories; restarting
+void testRestart()
+{
+  Rig r("restart");
+  r.usualList();
+  kit::write(r.root + "/current/categories.dat", "this instance's");
+  kit::write(r.root + "/current/nexuscatmap.dat", "its map");
+  r.open();
+  r.check();
+  Driver driver;
+  driver.press = "Restart in the new instance";
+  g_restarts   = false;
+  r.installAs(driver, "Mine", r.install);
+  QSettings ini(r.ini(), QSettings::IniFormat);
+  CHECK(ini.value("selected_profile").toByteArray() == "Main");
+  CHECK(kit::read(r.instances + "/Mine/categories.dat") == "this instance's");
+  CHECK(kit::read(r.instances + "/Mine/nexuscatmap.dat") == "its map");
+  CHECK(!ini.contains("Settings/style"));
+  // MO2 couldn't close: the current instance stays
+  CHECK(g_restarted == 1 && InstanceManager::singleton().switched.isEmpty());
+
+  Rig again("restart2");
+  again.usualList();
+  again.open();
+  again.check();
+  again.installAs(driver, "Mine", again.install);
+  CHECK(g_restarted == 1);
+  CHECK((InstanceManager::singleton().switched ==
+         QStringList{again.instances + "/Mine"}));
+}
+
+// the list's copy of the game that isn't there yet
+void testStockGame()
+{
+  for (const bool listFills : {false, true}) {
+    Rig r(listFills ? "stock-broken" : "stock-manual");
+    r.usualList();
+    r.text("ini", "ModOrganizer.ini", listIni(), true);
+    r.text("readme", "Stock Game\\readme.txt", "copy the game here");
+    if (listFills) {
+      // the list brings the exe, and it doesn't come out: its archive hasn't got it
+      const QByteArray other = r.archive("game.zip", {{"other", "x"}});
+      r.spec.directives.append(wjkit::fromArchive(
+          other, {"SkyrimSE.exe"}, "Stock Game\\SkyrimSE.exe", "MZ"));
+    }
+    r.open();
+    r.check();
+    Driver driver;
+    driver.press = "Later";
+    r.installAs(driver, "Mine", r.install);
+    QSettings ini(r.ini(), QSettings::IniFormat);
+    // the instance runs the real game meanwhile
+    const QString gamePath = QDir::fromNativeSeparators(ini.value("gamePath").toString());
+    if (!listFills) {
+      CHECK(gamePath == r.game);
+      CHECK(driver.boxes.value(0).contains("the game isn't there yet"));
+    } else {
+      CHECK(gamePath == r.game);
+      CHECK(driver.boxes.value(0).contains(
+          "should hold SkyrimSE.exe after the install, and it doesn't"));
+      CHECK(driver.boxes.value(0).contains("SkyrimSE.exe: "));  // named as failed
+    }
+  }
+}
+
+// the instance can't be made; then installing again after a failed file goes on
+void testAgain()
+{
+  Rig r("again");
+  r.usualList();
+  r.spec.blob("bad", "damaged");
+  r.spec.directives.append(wjkit::inlineFile("bad", "mods\\ModA\\bad.txt", "expected"));
+  r.open();
+  r.check();
+  Driver driver;
+  driver.press = "Later";
+  CreateInstanceDialog::fails() = true;
+  r.installAs(driver, "Mine", r.install);
+  CHECK(driver.boxes.size() == 1 &&
+        driver.boxes.value(0).contains("The instance couldn't be created."));
+  CHECK(r.status() == "Installed, but the instance couldn't be made.");
+  CHECK(r.file("mods/ModA/a.esp") == "a plugin");
+
+  CreateInstanceDialog::fails() = false;
+  driver.boxes.clear();
+  r.installAs(driver, "Mine", r.install);
+  CHECK(CreateInstanceDialog::made().size() == 1);
+  CHECK(driver.boxes.value(0).contains("bad.txt"));
+  CHECK(kit::read(Wabbajack::installStateFolder(r.install) + "/summary.txt")
+            .contains("bad.txt"));
+
+  // the instance of the unfinished install stays as the user left it, and is the
+  // one installing again goes on with
+  QSettings(r.ini(), QSettings::IniFormat).setValue("Settings/mine", "kept");
+  driver.boxes.clear();
+  r.installAs(driver, "Mine", r.install);
+  CHECK(CreateInstanceDialog::made().size() == 1);
+  CHECK(QSettings(r.ini(), QSettings::IniFormat).value("Settings/mine").toString() ==
+        "kept");
+  CHECK(driver.boxes.size() == 1);
+
+  // another list can't be mixed into it
+  r.w->close();
+  CHECK(waitUntil([&] {
+    return r.w.isNull();
+  }));
+  r.spec.top["Name"] = "Another List";
+  r.open();
+  r.check();
+  driver.steps.push_back([&](QDialog& d) {
+    Question q{d};
+    q.set("Another", r.install);
+    CHECK(!q.ok()->isEnabled() && q.note().contains("unfinished install of another list"));
+    d.reject();
+  });
+  r.button("wabbajackInstall")->click();
+  pumpFor(100);
+}
+
+// an install that can't go on says why, and makes no instance
+void testFailed()
+{
+  Rig r("failed");
+  r.usualList();
+  r.open();
+  r.check();
+  // something of the user's where the install keeps its state
+  kit::write(Wabbajack::installStateFolder(r.install), "a file");
+  Driver driver;
+  r.installAs(driver, "Mine", r.install);
+  CHECK(driver.boxes.size() == 1 &&
+        driver.boxes.value(0).startsWith("The install failed: "));
+  CHECK(r.status().startsWith("The install failed: "));
+  CHECK(CreateInstanceDialog::made().empty());
+  CHECK(kit::read(Wabbajack::installStateFolder(r.install)) == "a file");
+  CHECK(r.button("wabbajackInstall")->isEnabled());
+}
+
+// Stop, closing the window and MO2 closing stop an install
+void testStop()
+{
+  for (const QString way : {QString("button"), QString("close"), QString("quit")}) {
+    Rig r("stop-" + way);
+    r.usualList();
+    for (int i = 0; i < 4000; ++i) {
+      r.text(QString("f%1").arg(i), QString("mods\\Big\\f%1.txt").arg(i),
+             QByteArray::number(i));
+    }
+    r.open();
+    r.check();
+    Driver driver;
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      q.set("Mine", r.install);
+      q.ok()->click();
+    });
+    r.button("wabbajackInstall")->click();
+    CHECK(waitUntil([&] {
+      return r.w->isInstalling();
+    }));
+    CHECK(r.w->isRunning());
+    CHECK(waitUntil([&] {
+      return r.button("wabbajackInstall")->text() == "Stop installing";
+    }));
+    CHECK(!r.button("wabbajackDownload")->isEnabled() &&
+          !r.button("wabbajackCheck")->isEnabled());
+    // Esc never stops it
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(r.w, &escape);
+    CHECK(r.w->isVisible() && r.w->isInstalling());
+    if (way == "button") {
+      r.button("wabbajackInstall")->click();
+      CHECK(waitUntil([&] {
+        return !r.w->isInstalling();
+      }));
+      pumpFor(100);
+      CHECK(r.status().startsWith("Install stopped."));
+      CHECK(r.w->isVisible());
+    } else if (way == "close") {
+      r.w->close();
+      CHECK(r.w && r.w->isVisible());
+      CHECK(waitUntil([&] {
+        return r.w.isNull();
+      }));
+    } else {
+      r.w->stopInstallAndWait();
+      CHECK(!r.w->isInstalling());
+      pumpFor(100);
+    }
+    CHECK(CreateInstanceDialog::made().empty() && driver.boxes.isEmpty());
+    CHECK(!Wabbajack::isFinishedInstall(r.install));
+  }
+}
+
+// Download, Pause, the files a free account clicks and those only a browser gets,
+// the rows' menu, retrying what failed and closing while it downloads
+void testDownloading()
+{
+  Rig r("downloading");
+  const QByteArray byHand = wjkit::zipOf({{"m", "manual"}});
+  r.spec.archives.append(wjkit::archiveOf(
+      byHand, "manual.zip",
+      wjkit::withType("ManualDownloader, Wabbajack.Lib",
+                      {{"Url", "https://manual.test/page"}, {"Prompt", "Get it"}})));
+  const QByteArray fromNexus = wjkit::zipOf({{"n", "nexus"}});
+  r.spec.archives.append(wjkit::archiveOf(
+      fromNexus, "nexus.zip",
+      wjkit::withType("NexusDownloader, Wabbajack.Lib",
+                      {{"GameName", "SkyrimSpecialEdition"},
+                       {"ModID", 7},
+                       {"FileID", 9}})));
+  const QByteArray direct = r.archive("direct.zip", {{"d", "direct"}}, false);
+  r.spec.directives.append(
+      wjkit::fromArchive(byHand, {"m"}, "mods\\M\\m", "manual"));
+  r.spec.directives.append(
+      wjkit::fromArchive(fromNexus, {"n"}, "mods\\N\\n", "nexus"));
+  r.spec.directives.append(
+      wjkit::fromArchive(direct, {"d"}, "mods\\D\\d", "direct"));
+  r.open();
+  auto* tree = r.w->findChild<QTreeWidget*>();
+  const auto row = [&](const QString& name) -> QTreeWidgetItem* {
+    for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+      if (tree->topLevelItem(i)->text(0) == name) {
+        return tree->topLevelItem(i);
+      }
+    }
+    return nullptr;
+  };
+  CHECK(row("manual.zip") && row("nexus.zip") && row("direct.zip"));
+  CHECK(waitUntil([&] {
+    return r.says("have to be downloaded in the browser");
+  }));
+
+  // a double click opens an archive's page
+  emit tree->itemDoubleClicked(row("manual.zip"), 0);
+  CHECK(g_host.urls.size() == 1 &&
+        g_host.urls.value(0).toString() == "https://manual.test/page");
+
+  // the menu: its page, and the file downloaded in the browser
+  const auto menu = [&](const QString& name, const QString& entry) {
+    bool enabled = false;
+    QTimer::singleShot(40, r.w, [&, entry] {
+      auto* m = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      CHECK(m != nullptr);
+      if (!m) {
+        return;
+      }
+      CHECK(r.w->hasModalOpen());
+      QAction* target = nullptr;
+      for (QAction* a : m->actions()) {
+        if (a->text() == entry) {
+          target  = a;
+          enabled = a->isEnabled();
+        }
+      }
+      m->close();
+      if (target && target->isEnabled()) {
+        target->trigger();
+      }
+    });
+    emit tree->customContextMenuRequested(tree->visualItemRect(row(name)).center());
+    pumpFor(200);
+    return enabled;
+  };
+  CHECK(menu("manual.zip", "Open its page"));
+  CHECK(g_host.urls.size() == 2);
+  g_pickFile.clear();
+  CHECK(menu("manual.zip", "Choose the downloaded file…"));
+  CHECK(!QFileInfo::exists(r.downloads + "/manual.zip"));
+  // a file of the user's that isn't it stays where it is
+  wjkit::write(r.root + "/mine/other.zip", "not it");
+  g_pickFile = r.root + "/mine/other.zip";
+  CHECK(menu("manual.zip", "Choose the downloaded file…"));
+  pumpFor(500);
+  CHECK(kit::read(g_pickFile) == "not it" &&
+        !QFileInfo::exists(r.downloads + "/manual.zip"));
+  // the right one goes into the downloads folder
+  wjkit::write(r.root + "/mine/manual (1).zip", byHand);
+  g_pickFile = r.root + "/mine/manual (1).zip";
+  CHECK(menu("manual.zip", "Choose the downloaded file…"));
+  CHECK(waitUntil([&] {
+    return QFileInfo(r.downloads + "/manual.zip").size() == byHand.size();
+  }));
+  CHECK(kit::read(r.downloads + "/manual.zip") == byHand);
+
+  // Download: a free account's Nexus file waits for its click
+  g_host.urls.clear();
+  CHECK(!r.button("wabbajackNext")->isVisibleTo(r.w));
+  r.button("wabbajackDownload")->click();
+  CHECK(waitUntil([&] {
+    return r.button("wabbajackNext")->isVisibleTo(r.w);
+  }));
+  CHECK(r.button("wabbajackDownload")->text() == "Pause" && r.w->isRunning());
+  CHECK(qApp->property("mo2r.wabbajackQuiet").toBool());
+  CHECK(!r.button("wabbajackInstall")->isEnabled() &&
+        !r.button("wabbajackCheck")->isEnabled());
+  CHECK(!g_host.urls.isEmpty() &&
+        g_host.urls.value(0).toString().contains("/mods/7?tab=files&file_id=9"));
+  const int before = int(g_host.urls.size());
+  r.button("wabbajackNext")->click();
+  CHECK(g_host.urls.size() == before + 1);
+  // Esc doesn't close a window that downloads
+  QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+  QApplication::sendEvent(r.w, &escape);
+  pumpFor(50);
+  CHECK(r.w && r.w->isVisible());
+  // the browser's link for it is taken; another one isn't
+  CHECK(!r.w->claimNxm("nxm://skyrimspecialedition/mods/1/files/1"));
+  CHECK(r.w->claimNxm("nxm://skyrimspecialedition/mods/7/files/9?key=k&expires=1"));
+  pumpFor(1700);
+  r.button("wabbajackDownload")->click();
+  CHECK(waitUntil([&] {
+    return r.button("wabbajackDownload")->text() == "Download";
+  }));
+  CHECK(!r.w->isRunning());
+
+  // closing while it downloads: paused, and opened again at the next start
+  r.button("wabbajackDownload")->click();
+  CHECK(waitUntil([&] {
+    return r.w->isRunning();
+  }));
+  r.button("wabbajackClose")->click();
+  CHECK(waitUntil([&] {
+    return r.w.isNull();
+  }));
+  CHECK(Dialog::resumeList() == r.listPath);
+  // opened and closed without downloading: not any more
+  r.open();
+  r.w->close();
+  CHECK(waitUntil([&] {
+    return r.w.isNull();
+  }));
+  CHECK(Dialog::resumeList().isEmpty());
+
+  // what fails can be tried again
+  g_host.refuse = true;
+  r.open();
+  r.button("wabbajackDownload")->click();
+  CHECK(waitUntil([&] {
+    return r.button("wabbajackDownload")->text() == "Pause";
+  }));
+  pumpFor(500);
+  r.button("wabbajackDownload")->click();
+  CHECK(waitUntil([&] {
+    return r.button("wabbajackRetry")->isVisibleTo(r.w);
+  }));
+  const int asked = g_host.asked;
+  r.button("wabbajackRetry")->click();
+  CHECK(waitUntil([&] {
+    return g_host.asked > asked;
+  }));
+
+  // Nexus' request limit: said, and the downloads pause
+  g_host.refuse = false;
+  g_host.limit  = true;
+  CHECK(r.w->claimNxm("nxm://skyrimspecialedition/mods/7/files/9"));
+  CHECK(waitUntil([&] {
+    return !r.w->isRunning() &&
+           r.button("wabbajackDownload")->text() == "Download";
+  }));
+  CHECK(r.status().contains("request limit was reached"));
+  g_host.limit = false;
+}
+
+void testAskFile()
+{
+  Rig r("askfile");
+  g_pickFile.clear();
+  CHECK(Dialog::askFile(nullptr).isEmpty());
+  CHECK(!GlobalSettings::value("Wabbajack/lastListFolder").isValid());
+  g_pickFile = r.root + "/some/list.wabbajack";
+  CHECK(Dialog::askFile(nullptr) == g_pickFile);
+  CHECK(GlobalSettings::value("Wabbajack/lastListFolder").toString() == r.root + "/some");
+
+  // the list to open again at the next start is the instance's, and only a list
+  GlobalSettings::setValue("Wabbajack/resumeList", "old");
+  CHECK(Dialog::resumeList().isEmpty());
+  CHECK(!GlobalSettings::value("Wabbajack/resumeList").isValid());
+  r.usualList();
+  r.spec.write(r.listPath);
+  QSettings(r.core.m_settings.file, QSettings::IniFormat)
+      .setValue("Settings/wabbajack_resume_list", r.listPath);
+  CHECK(Dialog::resumeList() == r.listPath);
+}
+}  // namespace
+
+int main(int argc, char** argv)
+{
+  kit::redirect(argc, argv);
+  QApplication app(argc, argv);
+  app.setQuitOnLastWindowClosed(false);
+  QStandardPaths::setTestModeEnabled(true);
+  kit::captureLog("wabbajackinstall_test");
+  QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+  MOBase::shell::SetUrlHandler("mo2r-test-no-browser.exe \"%1\"");
+
+  testAskFile();
+  testShows();
+  testNoGame();
+  testQuestion();
+  testGamePrograms();
+  testInstall();
+  testRestart();
+  testDownloading();
+  testStockGame();
+  testAgain();
+  testFailed();
+  testStop();
+
+  return kit::finish("wabbajackinstall_test");
+}

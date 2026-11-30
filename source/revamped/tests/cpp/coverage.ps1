@@ -413,6 +413,21 @@ if ($suites -contains 'organizer') {
        Flags = @("/FI$dir\collectionui_fakes.h", "/I$Qt\include\QtConcurrent", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Deps\zlib-v1.3.1\lib\zlibstatic.lib", "$Qt\lib\Qt6Test.lib");
        Args = @('--out', (Join-Path $runs 'wabbajackbrowser_test.log'), '-platform', 'offscreen'); Desk = $true },
+    # a list installed from its window over real files, the installer and the download queue; the core,
+    # the settings and the instances are stand-ins (wabbajackui_fakes.h) and wabbajackdialog.cpp is part
+    # of the test's own source; offscreen
+    @{ Name = 'wabbajackinstall_test'; Logic = $true;
+       Moc = @('wabbajackdialog.h', 'wabbajackdownloads.h', 'screenfitter.h', 'usertheme.h');
+       Src = @('wabbajackdownloads.cpp', 'wabbajackinstaller.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'wabbajacklist.cpp',
+         'collectionfiles.cpp', 'testerevents.cpp', 'screenfitter.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'shared/util.cpp',
+         'shared/windows_error.cpp', 'shared/appconfig.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+         'envsecurity.cpp', 'envwindows.cpp');
+       Flags = @("/FI$dir\wabbajackui_fakes.h", "/I$Qt\include\QtConcurrent", "/I$Deps\libbsarch-0.0.12-release-x64", '/DQT_GUI_LIB',
+         '/DQT_WIDGETS_LIB');
+       Libs = $logicLibs + $bsatkLibs + @("$ArchiveDir\libs\archive.lib", "$Deps\libbsarch-0.0.12-release-x64\libbsarch.lib",
+         "$Deps\DirectXTex\Lib\Release\DirectXTex.lib", 'd3d11.lib', 'dxgi.lib', 'dxguid.lib', 'windowscodecs.lib',
+         "$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+       Args = @('--out', (Join-Path $runs 'wabbajackinstall_test.log'), '-platform', 'offscreen'); Desk = $true },
     @{ Name = 'wabbajacklist_test'; Logic = $true; Src = @('wabbajacklist.cpp', 'wabbajackhash.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'wabbajacklist_test.log')); Desk = $false },
     @{ Name = 'wabbajackdownloads_test'; Logic = $true; Moc = @('wabbajackdownloads.h');
