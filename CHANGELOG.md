@@ -306,6 +306,8 @@
 - **Settings > General:** when the instance's language had no translation
   installed, the first OK replaced it with English and asked for a restart. It
   now changes only when you choose another.
+- **Settings > Paths:** a drive's root such as "D:\" lost its backslash when
+  you left the field, and was then refused as not being a full path.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

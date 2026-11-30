@@ -988,6 +988,24 @@ void baseFolder()
   CHECK(QDir(base + "/mods").exists() && QDir(base + "/profiles").exists());
 }
 
+// a drive's root keeps its backslash: "Q:" would be the drive's current folder
+void driveRootTyped()
+{
+  Rig r;
+  r.make();
+  r.page("pathsTab");
+  auto* edit = r.edit("downloadDirEdit");
+  const auto typed = [&](const QString& text) {
+    edit->setText(text);
+    emit edit->editingFinished();
+    return edit->text();
+  };
+  CHECK(typed("Q:\\") == "Q:\\");
+  CHECK(typed("Q:\\\\ ") == "Q:\\");
+  CHECK(typed("Q:/") == "Q:\\");
+  CHECK(typed("Q:\\downloads\\") == "Q:\\downloads");
+}
+
 // "Reset window geometries" asks to restart once Settings saved; refused or cancelled, no
 // restart is left pending
 void restartFromInside()
@@ -1954,6 +1972,7 @@ int main(int argc, char** argv)
       {"general", generalPage},
       {"reset", resetDialogChoices},
       {"language", languageWithoutTranslation},
+      {"driveroot", driveRootTyped},
       {"cacheroot", nexusCacheOnADriveRoot},
       {"modlist", modListPage},
       {"diagnostics", diagnosticsAndDeveloper},

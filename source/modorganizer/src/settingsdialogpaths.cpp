@@ -564,6 +564,10 @@ void PathsSettingsTab::normalizePath(QLineEdit* lineEdit)
 {
   QString text = lineEdit->text().trimmed();
   while (text.endsWith('/') || text.endsWith('\\')) {
+    // a drive's root keeps it: "D:" is the drive's current folder
+    if (text.size() == 3 && text[1] == ':') {
+      break;
+    }
     text.chop(1);
   }
   lineEdit->setText(shown(text));
