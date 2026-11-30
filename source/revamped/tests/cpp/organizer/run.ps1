@@ -168,6 +168,8 @@
 # menu and LOOT (pluginlistview_fakes.h, fixtures/pluginlistview; private desktop, offscreen platform);
 # problemsdialog_test has problemsdialog.cpp as part of its own source (the browser is a stand-in) with stand-ins
 # for the plugin container, the settings and the game (private desktop, offscreen platform: its own clipboard);
+# statusbar_test has statusbar.cpp as part of its own source with stand-ins for the core, the instances, the
+# settings and the main window (fixtures/statusbar; private desktop, offscreen platform);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);
