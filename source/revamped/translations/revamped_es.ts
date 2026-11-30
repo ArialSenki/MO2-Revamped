@@ -14013,6 +14013,14 @@ Start it anyway?</source>
       <translation>&amp;Guardar árbol como texto…</translation>
     </message>
     <message>
+      <source>File operation failed</source>
+      <translation>Error en la operación con archivos</translation>
+    </message>
+    <message>
+      <source>The list of files couldn't be saved to "%1": %2</source>
+      <translation>No se pudo guardar la lista de archivos en «%1»: %2</translation>
+    </message>
+    <message>
       <source>Expand all below</source>
       <translation>Expandir todo lo de dentro</translation>
     </message>

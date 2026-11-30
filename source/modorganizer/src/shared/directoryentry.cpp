@@ -774,7 +774,7 @@ struct DumpFailed : public std::runtime_error
   using runtime_error::runtime_error;
 };
 
-void DirectoryEntry::dump(const std::wstring& file) const
+bool DirectoryEntry::dump(const std::wstring& file, std::string* error) const
 {
   try {
     std::FILE* f = nullptr;
@@ -789,9 +789,26 @@ void DirectoryEntry::dump(const std::wstring& file) const
     });
 
     dump(f, L"Data");
+
+    // MO2 Revamped: the last lines are written when the buffer is emptied; on a
+    // full disk only that fails
+    if (std::fflush(f) != 0) {
+      // cov-exclude-begin: a write to a file that opened fails only on a full disk or a removed medium
+      const auto e = errno;
+      throw DumpFailed(std::format("failed to write, {} ({})", std::strerror(e), e));
+      // cov-exclude-end
+    }
+
+    return true;
   } catch (DumpFailed& e) {
     log::error("failed to write list to '{}': {}",
                QString::fromStdWString(file).toStdString(), e.what());
+
+    if (error) {
+      *error = e.what();
+    }
+
+    return false;
   }
 }
 

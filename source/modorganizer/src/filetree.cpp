@@ -489,7 +489,14 @@ void FileTree::dumpToFile() const
     return;
   }
 
-  m_core.directoryStructure()->dump(file.toStdWString());
+  // MO2 Revamped: a list that couldn't be written was only logged
+  std::string error;
+  if (!m_core.directoryStructure()->dump(file.toStdWString(), &error)) {
+    QMessageBox::critical(
+        m_tree->window(), tr("File operation failed"),
+        tr("The list of files couldn't be saved to \"%1\": %2")
+            .arg(QDir::toNativeSeparators(file), QString::fromLocal8Bit(error)));
+  }
 }
 
 void FileTree::onExpandedChanged(const QModelIndex& index, bool expanded)

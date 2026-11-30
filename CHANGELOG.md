@@ -270,6 +270,9 @@
   after all (in use by another program, or gone meanwhile), the file it was
   going to replace had already been deleted. It is now deleted only once the
   rename has worked, and stays where it was otherwise.
+- **Data tab, "Save tree as text":** when the file couldn't be written (a
+  read-only file, a folder with no permission), it was only noted in the log.
+  MO2 now says which file couldn't be saved and why.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

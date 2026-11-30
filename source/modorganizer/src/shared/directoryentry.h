@@ -186,7 +186,9 @@ public:
 
   void removeFiles(const std::set<FileIndex>& indices);
 
-  void dump(const std::wstring& file) const;
+  // writes the list of loose files to a text file; false when it can't, with why in
+  // `error`
+  bool dump(const std::wstring& file, std::string* error = nullptr) const;
 
 private:
   using FilesMap             = std::map<std::wstring, FileIndex>;

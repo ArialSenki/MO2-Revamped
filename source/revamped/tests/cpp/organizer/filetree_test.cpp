@@ -842,12 +842,33 @@ void testSaveTree()
   CHECK(text.contains("Data\\textures\\t.dds\t(A)\r\n"));
   CHECK(!text.contains("oooo"));
 
-  // a file that can't be written is logged and left as it is
+  // a file that can't be written is left as it is, and the user is told which one and
+  // why (a list that was written says nothing)
   kit::write(out, "keep");
   CHECK(QFile::setPermissions(out, QFile::ReadOwner | QFile::ReadUser));
   kit::logLines().clear();
-  picker.choose = {"&Save tree as text…"};
-  r.menu();
+  {
+    kit::DialogCloser boxes;
+    picker.choose = {"&Save tree as text…"};
+    r.menu();
+    CHECK(boxes.texts.size() == 1);
+    CHECK(!boxes.texts.empty() &&
+          boxes.texts.back().contains(QDir::toNativeSeparators(out)) &&
+          boxes.texts.back().contains("failed to open"));
+
+    // a folder that isn't there
+    g_saveAs      = g_root + "/no-such-folder/tree.txt";
+    picker.choose = {"&Save tree as text…"};
+    r.menu();
+    CHECK(boxes.texts.size() == 2);
+
+    // written: no box
+    g_saveAs      = g_root + "/tree2.txt";
+    picker.choose = {"&Save tree as text…"};
+    r.menu();
+    CHECK(boxes.texts.size() == 2);
+    CHECK(kit::read(g_saveAs) == text);
+  }
   CHECK(kit::read(out) == "keep");
   CHECK(kit::logHas("failed to write list"));
   QFile::setPermissions(out, QFile::ReadOwner | QFile::WriteOwner);
