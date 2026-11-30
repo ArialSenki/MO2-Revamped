@@ -171,6 +171,12 @@ WorkaroundsSettingsTab::WorkaroundsSettingsTab(Settings& s, SettingsDialog& d)
   ui->steamUserEdit->setText(username);
   // the password belongs to every instance; without a user here it isn't this one's
   ui->steamPassEdit->setText(username.isEmpty() ? QString() : password);
+  // and without a user one can't be typed: it would be neither saved nor shown
+  ui->steamPassEdit->setEnabled(!username.isEmpty());
+  QObject::connect(ui->steamUserEdit, &QLineEdit::textChanged, ui->steamPassEdit,
+                   [field = ui->steamPassEdit](const QString& user) {
+                     field->setEnabled(!user.isEmpty());
+                   });
   // these games' programs carry their own Steam ID and don't start through Steam
   // here, so nothing on this card has an effect on them
   ui->steamSettingsGroup->setVisible(
@@ -231,7 +237,11 @@ void WorkaroundsSettingsTab::update()
     QString oldUser, oldPassword;
     settings().steam().login(oldUser, oldPassword);
     const QString shownPassword = oldUser.isEmpty() ? QString() : oldPassword;
-    if (ui->steamUserEdit->text() != oldUser || ui->steamPassEdit->text() != shownPassword) {
+    // no user before and none now: whatever the password field holds, the shared
+    // password is neither saved nor deleted (clearing a saved user removes both)
+    const bool noUser = oldUser.isEmpty() && ui->steamUserEdit->text().isEmpty();
+    if (!noUser && (ui->steamUserEdit->text() != oldUser ||
+                    ui->steamPassEdit->text() != shownPassword)) {
       settings().steam().setLogin(ui->steamUserEdit->text(), ui->steamPassEdit->text());
     }
   }

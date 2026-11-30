@@ -632,6 +632,23 @@ void workaroundsSteamLogin()
     CHECK(g_credentialWrites == 0);
     CHECK(g_credentials[password] == L"other-instance");
     CHECK(!none.has("Settings/steam_username"));
+
+    // without a user the password field is off, and what it holds is neither saved
+    // nor deletes the shared password
+    CHECK(!none.edit("steamPassEdit")->isEnabled());
+    none.edit("steamPassEdit")->setText("typed");
+    tab.update();
+    CHECK(g_credentialWrites == 0);
+    CHECK(g_credentials[password] == L"other-instance");
+    CHECK(!none.has("Settings/steam_username"));
+    // a user turns the field on; erased again before OK, nothing changes
+    none.edit("steamUserEdit")->setText("someone");
+    CHECK(none.edit("steamPassEdit")->isEnabled());
+    none.edit("steamUserEdit")->clear();
+    CHECK(!none.edit("steamPassEdit")->isEnabled());
+    tab.update();
+    CHECK(g_credentialWrites == 0);
+    CHECK(g_credentials[password] == L"other-instance");
   }
 
   Instance_ i("steam_username=player");
@@ -639,6 +656,7 @@ void workaroundsSteamLogin()
     WorkaroundsSettingsTab tab(*i.settings, *i.dialog);
     CHECK(i.edit("steamUserEdit")->text() == "player");
     CHECK(i.edit("steamPassEdit")->text() == "other-instance");
+    CHECK(i.edit("steamPassEdit")->isEnabled());
     g_credentialWrites = 0;
     tab.update();
     CHECK(g_credentialWrites == 0);
@@ -663,6 +681,7 @@ void workaroundsSteamLogin()
 
     // no user: the user and the password are removed
     i.edit("steamUserEdit")->clear();
+    CHECK(!i.edit("steamPassEdit")->isEnabled());
     tab.update();
     CHECK(!i.has("Settings/steam_username"));
     CHECK(g_credentials.count(password) == 0);

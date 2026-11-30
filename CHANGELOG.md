@@ -303,6 +303,10 @@
 - **Settings > Nexus, clearing the cache:** with a drive's root set as the
   cache folder, MO2 offered to move everything on it to the Recycle Bin even
   when the instance's mods were there. It now only clears the data in memory.
+- **Settings, Steam login:** in an instance without a Steam user, typing only a
+  password and pressing OK deleted the Steam password that every instance
+  shares. It is now left alone, and the password field is off until there is a
+  user name. Clearing a saved user name still removes both.
 - **Settings > General:** when the instance's language had no translation
   installed, the first OK replaced it with English and asked for a restart. It
   now changes only when you choose another.
