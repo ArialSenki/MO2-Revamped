@@ -1021,6 +1021,17 @@ if ($suites -contains 'organizer') {
      Src = @('apiuseraccount.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'statusbar_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the filter pane: filterlist.cpp over the real categories and settings, with stand-ins for the
+  # mods, the core, the categories window and the main window (filterlist_fakes.h;
+  # fixtures\filterlist); offscreen
+  $org += @{ Name = 'filterlist_test'; Logic = $true;
+     Flags = @("/FI$dir\filterlist_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\filterlist");
+     Moc = @('filterlist.h', 'categories.h', 'settings.h', 'usertheme.h', "$dir\filterlist_fakes.h");
+     Src = @('filterlist.cpp', 'categories.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+       'modelutils.cpp', 'executableslist.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+       'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'filterlist_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

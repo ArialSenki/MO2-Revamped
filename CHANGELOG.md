@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Mod list filters:** when a mod's category had a parent category that no
+  longer exists (a `categories.dat` can still name it), no category was listed
+  among the filters. It now shows as a top category, as in the Categories window.
 - **Log panel:** once the log was full (1000 lines), it did not keep your place
   while you read further up: the text moved up a line with every new message.
 - **Categories of instances made before Mod Organizer 2.5** (with
