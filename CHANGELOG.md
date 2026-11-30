@@ -322,6 +322,8 @@
   the base folder, like "%BASE_DIR%".
 - **MO2 Revamped guide, First steps:** it told you to press "Connect to Nexus",
   a button this version doesn't show. It now names "Enter API key manually".
+- **Data tab:** when "Save tree as text" can't write the file, the reason is
+  Windows' own message, in the language of Windows; it was always in English.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

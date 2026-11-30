@@ -495,7 +495,7 @@ void FileTree::dumpToFile() const
     QMessageBox::critical(
         m_tree->window(), tr("File operation failed"),
         tr("The list of files couldn't be saved to \"%1\": %2")
-            .arg(QDir::toNativeSeparators(file), QString::fromLocal8Bit(error)));
+            .arg(QDir::toNativeSeparators(file), QString::fromStdString(error)));
   }
 }
 

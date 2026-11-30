@@ -854,7 +854,8 @@ void testSaveTree()
     CHECK(boxes.texts.size() == 1);
     CHECK(!boxes.texts.empty() &&
           boxes.texts.back().contains(QDir::toNativeSeparators(out)) &&
-          boxes.texts.back().contains("failed to open"));
+          boxes.texts.back().contains(QString::fromStdWString(
+              MOBase::formatSystemMessage(ERROR_ACCESS_DENIED))));
 
     // a folder that isn't there
     g_saveAs      = g_root + "/no-such-folder/tree.txt";

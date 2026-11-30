@@ -18,6 +18,7 @@
 #include "thread_utils.h"
 
 #include <bsaarchive.h>
+#include <utility.h>
 
 #include <QApplication>
 #include <QFile>
@@ -1164,6 +1165,20 @@ void tree(const QString& dir)
   CHECK(dump.contains("Data\\textures\\sub\\b.dds\t(ModA)"));
   root.dump(W(dir + "/no-such-folder/dump.txt"));
   CHECK(kit::logHas("failed to write list"));
+  // the reason is Windows' own message, in the user's language, not the C runtime's
+  // English one
+  {
+    std::string why;
+    CHECK(!root.dump(W(dir + "/no-such-folder/dump.txt"), &why));
+    CHECK(why == ToString(MOBase::formatSystemMessage(ERROR_PATH_NOT_FOUND), true));
+    const std::wstring taken = W(dir + "/taken.txt");
+    HANDLE other = CreateFileW(taken.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(other != INVALID_HANDLE_VALUE);
+    CHECK(!root.dump(taken, &why));
+    CHECK(why == ToString(MOBase::formatSystemMessage(ERROR_SHARING_VIOLATION), true));
+    CloseHandle(other);
+  }
 
   // archives
   const QString bsaDir = dir + "/bsa";

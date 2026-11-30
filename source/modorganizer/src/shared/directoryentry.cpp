@@ -774,14 +774,28 @@ struct DumpFailed : public std::runtime_error
   using runtime_error::runtime_error;
 };
 
+namespace
+{
+// MO2 Revamped: why the C runtime's last file call failed, in Windows' own words and
+// so in the user's language (strerror() is only English); UTF-8
+std::string lastFileError(DWORD fallback)
+{
+  unsigned long code = 0;
+  _get_doserrno(&code);
+  return ToString(formatSystemMessage(code != 0 ? static_cast<DWORD>(code) : fallback),
+                  true);
+}
+}  // namespace
+
 bool DirectoryEntry::dump(const std::wstring& file, std::string* error) const
 {
   try {
     std::FILE* f = nullptr;
-    auto e       = _wfopen_s(&f, file.c_str(), L"wb");
+    _set_doserrno(0);
+    const auto e = _wfopen_s(&f, file.c_str(), L"wb");
 
     if (e != 0 || !f) {
-      throw DumpFailed(std::format("failed to open, {} ({})", std::strerror(e), e));
+      throw DumpFailed(lastFileError(ERROR_OPEN_FAILED));
     }
 
     Guard g([&] {
@@ -794,8 +808,7 @@ bool DirectoryEntry::dump(const std::wstring& file, std::string* error) const
     // full disk only that fails
     if (std::fflush(f) != 0) {
       // cov-exclude-begin: a write to a file that opened fails only on a full disk or a removed medium
-      const auto e = errno;
-      throw DumpFailed(std::format("failed to write, {} ({})", std::strerror(e), e));
+      throw DumpFailed(lastFileError(errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT));
       // cov-exclude-end
     }
 
@@ -836,8 +849,8 @@ void DirectoryEntry::dump(std::FILE* f, const std::wstring& parentPath) const
 
       if (std::fwrite(lineu8.data(), lineu8.size(), 1, f) != 1) {
         // cov-exclude-begin: a write to a file that opened fails only on a full disk or a removed medium
-        const auto e = errno;
-        throw DumpFailed(std::format("failed to write, {} ({})", std::strerror(e), e));
+        throw DumpFailed(
+            lastFileError(errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT));
         // cov-exclude-end
       }
     }
