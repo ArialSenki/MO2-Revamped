@@ -8564,6 +8564,10 @@ Si cela se reproduit, crée un rapport de bug et joins-le, avec ce fichier, en s
       <source>Failed to save the archive list: %1</source>
       <translation>La liste des archives n&apos;a pas pu être enregistrée : %1</translation>
     </message>
+    <message>
+      <source>Some files of %1 couldn&apos;t be extracted to %2. Check that the folder can be written to and that the disk has room.</source>
+      <translation>Certains fichiers de %1 n&apos;ont pas pu être extraits dans %2. Vérifie que le dossier est accessible en écriture et qu&apos;il reste de la place sur le disque.</translation>
+    </message>
 </context>
   <context>
     <name>Mo2RevampedInfo</name>

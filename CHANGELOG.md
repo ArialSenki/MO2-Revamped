@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Archives tab, Extract:** an extraction that couldn't write its files (a full
+  disk, a folder that can't be written to) said nothing, as if it had worked; it
+  now says which archive and folder.
 - **Main window, right-click menu:** right-clicking an empty part of the window
   didn't open the menu with the status bar, the log panel and the command bar's
   icon size and labels.

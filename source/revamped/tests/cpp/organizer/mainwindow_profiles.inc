@@ -709,6 +709,18 @@ void archiveExtraction()
     CHECK(kit::read(target + "/data/odd.txt") == "odd");
   }
 
+  // the files can't be written (no such folder, a full disk): said
+  mw::chosenDirectory = a.w.root + "/missing/deeper";
+  {
+    OnDialog said([&](QDialog* d) {
+      CHECK(qobject_cast<QMessageBox*>(d)->text().startsWith(
+          "Some files of " + QDir::toNativeSeparators(a.mod + "/A mod.bsa") +
+          " couldn't be extracted to " + QDir::toNativeSeparators(mw::chosenDirectory)));
+    });
+    extract(tree, findArchive(tree, "A mod.bsa"));
+    waitFor([&] { return said.seen == 1; }, 1000);
+    CHECK(said.seen == 1);
+  }
   mw::chosenDirectory.clear();
 }
 

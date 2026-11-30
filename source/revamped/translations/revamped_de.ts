@@ -8318,6 +8318,10 @@ Wenn es wieder passiert, erstelle einen Fehlerbericht und hänge ihn zusammen mi
       <source>Failed to save the archive list: %1</source>
       <translation>Die Archivliste konnte nicht gespeichert werden: %1</translation>
     </message>
+    <message>
+      <source>Some files of %1 couldn&apos;t be extracted to %2. Check that the folder can be written to and that the disk has room.</source>
+      <translation>Einige Dateien aus %1 konnten nicht nach %2 entpackt werden. Prüfe, ob in den Ordner geschrieben werden kann und ob auf dem Datenträger genug Platz ist.</translation>
+    </message>
 </context>
   <context>
     <name>Mo2RevampedInfo</name>

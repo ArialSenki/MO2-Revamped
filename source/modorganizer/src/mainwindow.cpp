@@ -7439,10 +7439,20 @@ void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
       progress.setMaximum(100);
       progress.setValue(0);
       progress.show();
-      archive.extractAll(
+      const BSA::EErrorCode extracted = archive.extractAll(
           std::filesystem::path(QDir::toNativeSeparators(targetFolder).toStdWString()),
           boost::bind(&MainWindow::extractProgress, this, boost::ref(progress), _1,
                       _2));
+      // MO2 Revamped: files that couldn't be written (a full disk, a folder that
+      // can't be written to) went unsaid, as if the archive had been extracted
+      if (extracted != BSA::ERROR_NONE) {
+        archive.close();
+        reportError(tr("Some files of %1 couldn't be extracted to %2. Check that the "
+                       "folder can be written to and that the disk has room.")
+                        .arg(QDir::toNativeSeparators(archivePath),
+                             QDir::toNativeSeparators(targetFolder)));
+        return;
+      }
       if (result == BSA::ERROR_INVALIDHASHES) {
         reportError(
             tr("This archive contains invalid hashes. Some files may be broken."));
