@@ -611,7 +611,18 @@ void testRunAndClose()
   pump(220);
   CHECK(!r.dlg->isRunning());
 
+  // closing while a question of the window is up waits for its answer
+  r.button("collectionStart")->click();
+  pump(220);
+  QPointer<QDialog> question = new QDialog(r.dlg);
+  question->setModal(true);
+  question->show();
+  pump(40);
   r.dlg->close();
+  pump(450);
+  CHECK(!r.dlg.isNull() && r.dlg->isVisible());
+  CHECK(r.session()->stage() == Stage::Paused);  // it paused at once
+  delete question.data();
   CHECK(until([&] {
     return r.dlg.isNull();
   }));

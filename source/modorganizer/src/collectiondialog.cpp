@@ -1759,8 +1759,14 @@ void CollectionDialog::closeEvent(QCloseEvent* e)
   // of a wait (CollectionSession::waiting) that would free it under its own
   // feet, so the window closes once the wait is over
   // nor under one of its own questions or file dialogs: they are its children
+  // (windows of their own, which isAncestorOf() doesn't look past)
+  bool ownQuestion = false;
   const QWidget* modal = QApplication::activeModalWidget();
-  if (m_session->waiting() || (modal != nullptr && modal != this && isAncestorOf(modal))) {
+  for (const QWidget* w = modal != nullptr ? modal->parentWidget() : nullptr;
+       w != nullptr; w = w->parentWidget()) {
+    ownQuestion = ownQuestion || w == this;
+  }
+  if (m_session->waiting() || ownQuestion) {
     e->ignore();
     QTimer::singleShot(200, this, [this] {
       close();
