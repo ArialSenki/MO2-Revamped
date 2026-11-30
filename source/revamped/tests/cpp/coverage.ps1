@@ -1135,6 +1135,12 @@ if ($suites -contains 'organizer') {
      Src = @('fluentscrollbar.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'fluentscrollbar_test.log')); Desk = $true }
+  # the tabs with the Windows 11 selection pill and the fade between pages; offscreen
+  $org += @{ Name = 'fluenttabwidget_test'; Logic = $true; Moc = @('fluenttabwidget.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluenttabwidget.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluenttabwidget_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
