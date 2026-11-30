@@ -970,19 +970,26 @@ void ListBrowser::nextPart()
     // a file of that name (the same version, published again) isn't deleted:
     // an install elsewhere may read it. It goes aside, into "replaced"
     bool aside = true;
+    QString moved;
     if (QFileInfo::exists(d.target)) {
       const QFileInfo old(d.target);
       const QDir replaced(old.absoluteDir().filePath(QStringLiteral("replaced")));
       replaced.mkpath(QStringLiteral("."));
-      aside = QFile::rename(
-          d.target, replaced.filePath(old.completeBaseName() + QStringLiteral(" (") +
-                                      QString::number(QDateTime::currentSecsSinceEpoch()) +
-                                      QStringLiteral(").wabbajack")));
+      moved = replaced.filePath(old.completeBaseName() + QStringLiteral(" (") +
+                                QString::number(QDateTime::currentSecsSinceEpoch()) +
+                                QStringLiteral(").wabbajack"));
+      aside = QFile::rename(d.target, moved);
       if (aside) {
         log::info("wabbajack gallery: {} moved into {}", d.target, replaced.absolutePath());
       }
     }
     if (!aside || !QFile::rename(d.file.fileName(), d.target)) {
+      // the old one back in its place when it went aside and the new one
+      // couldn't take it (a virus scanner reading it)
+      if (aside && !moved.isEmpty() && !QFile::rename(moved, d.target)) {
+        log::warn("wabbajack gallery: {} couldn't be put back, it is now {}", d.target,
+                  moved);
+      }
       // the whole file came, checked: it stays, under its part name
       finishDownload(false,
                      tr("%1 can't be replaced (another program has it open); the downloaded "

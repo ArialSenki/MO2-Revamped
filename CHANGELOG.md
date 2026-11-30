@@ -276,6 +276,9 @@
 - **Collection window:** if MO2 asked it to close while one of its own
   questions or the file picker was open, the window was removed under that
   question, which could crash MO2. It now closes once the question is answered.
+- **Wabbajack lists gallery:** when a downloaded list file couldn't take the
+  place of the one already there (a virus scanner reading the new one), the old
+  file stayed moved into the "replaced" folder. It is now put back.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

@@ -791,7 +791,7 @@ void testRetries()
   CHECK(r.opened.isEmpty() && r.installButton()->isEnabled());
 }
 
-// a file that can't be replaced
+// the old file is not lost when the new one can't take its place
 void testReplaceFails()
 {
   const QString file = "Alpha 1.0.wabbajack";
@@ -809,6 +809,24 @@ void testReplaceFails()
     CHECK(kit::read(r.lists(file)) == "old");
     CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
     CHECK(r.opened.isEmpty() && r.w->isVisible());
+    ::CloseHandle(h);
+  }
+  // another program (a virus scanner) holds the new one: the old one stays in its place
+  {
+    Rig r("held-new");
+    r.ready();
+    kit::write(r.lists(file), "old");
+    r.fetch();
+    HANDLE h = ::CreateFileW(r.lists(file + ".mo2r-part").toStdWString().c_str(),
+                             GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    r.serveParts();
+    CHECK(r.status().contains("can't be replaced"));
+    CHECK(kit::read(r.lists(file)) == "old");
+    CHECK(QDir(r.lists("replaced")).entryList(QDir::Files).isEmpty());
+    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(r.opened.isEmpty());
     ::CloseHandle(h);
   }
 }
