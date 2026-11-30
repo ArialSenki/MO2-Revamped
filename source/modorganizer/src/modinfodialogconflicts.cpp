@@ -531,7 +531,7 @@ ConflictsTab::Actions ConflictsTab::createMenuActions(QTreeView* tree)
 
         if (enableHide && enableUnhide && enableGoto) {
           // found all, no need to check more
-          return false;
+          return false;  // cov-exclude: Go to is switched off above for several rows, so this is never all
         }
 
         return true;

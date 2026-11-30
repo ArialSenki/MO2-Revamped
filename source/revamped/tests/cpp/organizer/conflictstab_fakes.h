@@ -16,9 +16,15 @@
 
 #include "shared/directoryentry.h"
 
+#include <expanderwidget.h>
 #include <utility.h>
 
+#include <QAbstractButton>
 #include <QFileInfo>
+#include <QHeaderView>
+#include <QList>
+#include <QMap>
+#include <QTabWidget>
 #include <QSharedPointer>
 #include <QString>
 #include <QStringList>
@@ -84,34 +90,57 @@ public:
   bool doubleClicksOpenPreviews() const { return previews; }
 };
 
+// what the tab saves is kept, by the name of the widget (the lists are found by their own),
+// and given back by restoreState
 class GeometrySettings
 {
 public:
-  template <class T>
-  void saveState(const T*)
-  {}
-  template <class T>
-  bool restoreState(T*) const
+  QMap<QString, QByteArray> headers;
+  mutable QList<QByteArray> expanders;
+  void saveState(const QHeaderView* header)
   {
-    return false;
+    headers[header->parentWidget()->objectName()] = header->saveState();
+  }
+  bool restoreState(QHeaderView* header) const
+  {
+    const auto it = headers.find(header->parentWidget()->objectName());
+    return it != headers.end() && header->restoreState(*it);
+  }
+  // the expanders have no name: given back in the order they were saved
+  void saveState(const MOBase::ExpanderWidget* expander)
+  {
+    expanders << expander->saveState();
+  }
+  void restoreState(MOBase::ExpanderWidget* expander) const
+  {
+    if (!expanders.isEmpty()) {
+      expander->restoreState(expanders.takeFirst());
+    }
   }
 };
 
 class WidgetSettings
 {
 public:
-  template <class T>
-  void saveIndex(const T*)
-  {}
-  template <class T>
-  void restoreIndex(T*, int) const
-  {}
-  template <class T>
-  void saveChecked(const T*)
-  {}
-  template <class T>
-  void restoreChecked(T*) const
-  {}
+  QMap<QString, int> values;
+  void saveIndex(const QTabWidget* tabs)
+  {
+    values[tabs->objectName()] = tabs->currentIndex();
+  }
+  void restoreIndex(QTabWidget* tabs, int fallback) const
+  {
+    tabs->setCurrentIndex(values.value(tabs->objectName(), fallback));
+  }
+  void saveChecked(const QAbstractButton* button)
+  {
+    values[button->objectName()] = button->isChecked();
+  }
+  void restoreChecked(QAbstractButton* button) const
+  {
+    if (values.contains(button->objectName())) {
+      button->setChecked(values.value(button->objectName()) != 0);
+    }
+  }
 };
 
 class Settings
@@ -133,10 +162,15 @@ public:
 class GameFeatures
 {
 public:
+  // the game has archives: the feature is only asked whether it is there, never used
+  bool archives = false;
   template <class T>
   std::shared_ptr<T> gameFeature() const
   {
-    return {};
+    if (!archives) {
+      return {};
+    }
+    return std::shared_ptr<T>(std::shared_ptr<void>(), reinterpret_cast<T*>(1));
   }
 };
 
