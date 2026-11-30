@@ -1141,6 +1141,17 @@ if ($suites -contains 'organizer') {
      Src = @('fluenttabwidget.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'fluenttabwidget_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the animations: fluentmotion.cpp is part of the test's own source (Windows' "Animation effects"
+  # is a stand-in); the screen's rate is changed through Qt's own events; offscreen
+  $org += @{ Name = 'fluentmotion_test'; Logic = $true; Moc = @('usertheme.h', "$dir\fluentmotion_fakes.h");
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtGui\6.12.0\QtGui");
+     Src = @('fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluentmotion_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Run button (runmenutoolbutton.h) with synthetic mouse events; offscreen
+  $org += @{ Name = 'runmenubutton_test'; Logic = $true; Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @();
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'runmenubutton_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the main window: mainwindow.cpp is part of the test's own source (the helpers of its
   # unnamed namespace are reached so), with fluentmainwindow.cpp, the real form (uic of
   # mainwindow.ui), settings, profile, mods, categories, executables, log list and Fluent
