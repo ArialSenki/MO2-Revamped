@@ -1113,6 +1113,13 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'uilocker_test'; Logic = $true; Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @();
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'uilocker_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the borderless window of the Run menu: borderlesswindow.cpp is part of the test's own source,
+  # with stand-ins for the core, the profile, the settings and the game; its watcher takes the frame
+  # off windows of copies of the exe, on the private desktop only; the exe has a folder of its own
+  # (it puts the stand-in DLL beside itself)
+  $org += @{ Name = 'borderlesswindow_test'; Logic = $true; Folder = 'borderlesswindow';
+     Flags = @(); Src = @(); Libs = $logicLibs;
+     Args = @('--out', (Join-Path $runs 'borderlesswindow_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

@@ -99,6 +99,7 @@ QRect primaryScreen()
     const RECT& r = monitor.rcMonitor;
     return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
   }
+  // cov-exclude: the primary monitor always answers
   return QRect(0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
 }
 
@@ -245,14 +246,14 @@ BOOL CALLBACK findWindow(HWND window, LPARAM param)
   GetWindowThreadProcessId(window, &pid);
   HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
   if (process == nullptr) {
-    return TRUE;
+    return TRUE;  // cov-exclude: a window of a process Windows doesn't let anyone query
   }
   wchar_t path[MAX_PATH * 2]{};
   DWORD size = static_cast<DWORD>(std::size(path));
   const bool named = QueryFullProcessImageNameW(process, 0, path, &size) != FALSE;
   CloseHandle(process);
   if (!named) {
-    return TRUE;
+    return TRUE;  // cov-exclude: the process ended between the two calls
   }
   const QString name = QFileInfo(QString::fromWCharArray(path, size)).fileName();
   if (name.compare(QString::fromStdWString(found->exe), Qt::CaseInsensitive) != 0) {
@@ -605,9 +606,12 @@ void BorderlessWindow::watchGameWindow(const IPluginGame* game)
         }
         continue;
       }
+      // cov-exclude-begin: the window events are delivered inside GetMessageW and this
+      // thread has no window: only a message another program posts to it gets here
       TranslateMessage(&message);
       DispatchMessageW(&message);
     }
+    // cov-exclude-end
 
     KillTimer(nullptr, tick);
     if (showHook != nullptr) {

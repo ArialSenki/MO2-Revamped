@@ -199,6 +199,9 @@
 # download manager and the core (downloadlist_fakes.h, fixtures/downloadstab; private desktop, offscreen platform);
 # uilocker_test has uilocker.cpp (the lock while a program runs) as part of its own source, over windows and
 # dialogs of its own (private desktop, offscreen platform);
+# borderlesswindow_test has borderlesswindow.cpp as part of its own source with stand-ins for the core, the profile,
+# the settings and the game, on INI files in the temp folder; its watcher takes the frame off the windows of copies
+# of the exe and refuses to run on the user's desktop (about 30 s; private desktop);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);
