@@ -205,6 +205,8 @@
 # fluentmainwindow_test has fluentmainwindow.cpp (the main window's Fluent layer) as part of its own source with
 # stand-ins for the window, the core, the instances and the header (fixtures/fluentmainwindow; private desktop, where
 # it finds Windows' icon fonts);
+# fluentscrollbar_test runs fluentscrollbar.cpp over scroll bars of its own and reads pictures of what is painted
+# (private desktop);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);

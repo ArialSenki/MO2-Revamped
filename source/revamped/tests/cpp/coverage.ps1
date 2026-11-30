@@ -1128,6 +1128,13 @@ if ($suites -contains 'organizer') {
      Src = @('fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'fluentmainwindow_test.log')); Desk = $true }
+  # the Windows 11 scroll bars, painted over bars of the test's own; on the private desktop, with
+  # Windows' icon fonts
+  $org += @{ Name = 'fluentscrollbar_test'; Logic = $true; Moc = @('fluentscrollbar.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentscrollbar.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluentscrollbar_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
