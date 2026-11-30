@@ -202,6 +202,9 @@
 # borderlesswindow_test has borderlesswindow.cpp as part of its own source with stand-ins for the core, the profile,
 # the settings and the game, on INI files in the temp folder; its watcher takes the frame off the windows of copies
 # of the exe and refuses to run on the user's desktop (about 30 s; private desktop);
+# fluentmainwindow_test has fluentmainwindow.cpp (the main window's Fluent layer) as part of its own source with
+# stand-ins for the window, the core, the instances and the header (fixtures/fluentmainwindow; private desktop, where
+# it finds Windows' icon fonts);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);

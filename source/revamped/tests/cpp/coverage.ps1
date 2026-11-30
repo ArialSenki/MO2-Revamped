@@ -1120,6 +1120,14 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'borderlesswindow_test'; Logic = $true; Folder = 'borderlesswindow';
      Flags = @(); Src = @(); Libs = $logicLibs;
      Args = @('--out', (Join-Path $runs 'borderlesswindow_test.log')); Desk = $true }
+  # the main window's Fluent layer: fluentmainwindow.cpp is part of the test's own source, with
+  # stand-ins for the window, the core, the instances and the header (fixtures\fluentmainwindow:
+  # the form's controls); on the private desktop, with Windows' icon fonts
+  $org += @{ Name = 'fluentmainwindow_test'; Logic = $true; Moc = @('usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\fluentmainwindow");
+     Src = @('fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluentmainwindow_test.log')); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
