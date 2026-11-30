@@ -263,6 +263,14 @@ void saveProfileExists(const QString& source)
           QString("%1: the existing save profile's message").arg(language));
   }
 }
+
+// a collection's mod the user deleted: the row names no button
+void deletedRow(const QString& source)
+{
+  const QString es = spanish(source, "CollectionDialog",
+                             "You deleted it: you'll be asked at the next start");
+  check(es == u"Lo borraste: se preguntará al empezar", "the deleted mod's row: " + es);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -287,6 +295,7 @@ int main(int argc, char** argv)
   overwriteSpaces(source);
   offlineAccount(source);
   saveProfileExists(source);
+  deletedRow(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }

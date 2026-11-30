@@ -18167,8 +18167,8 @@ Instala .NET Desktop Runtime {1} para Windows x64 desde {0} y vuelve a abrir BG3
       <translation>Dejado fuera: lo borraste</translation>
     </message>
     <message>
-      <source>You deleted it: Continue asks about it</source>
-      <translation>Lo borraste: Continuar preguntará por él</translation>
+      <source>You deleted it: you&apos;ll be asked at the next start</source>
+      <translation>Lo borraste: se preguntará al empezar</translation>
     </message>
     <message>
       <source>Failed</source>

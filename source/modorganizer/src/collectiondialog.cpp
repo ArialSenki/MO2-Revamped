@@ -1427,9 +1427,10 @@ void CollectionDialog::updateRow(QTreeWidgetItem* item, int row)
 
 QString CollectionDialog::statusText(const CollectionSession::Entry& e) const
 {
-  // MO2 Revamped: the user deleted it since it was installed; Continue asks
+  // MO2 Revamped: the user deleted it since it was installed; the next start asks
+  // (its button says Start or Continue)
   if (e.deletedByUser && (e.status == Status::Pending || e.status == Status::Downloaded)) {
-    return tr("You deleted it: Continue asks about it");
+    return tr("You deleted it: you'll be asked at the next start");
   }
   switch (e.status) {
   case Status::Pending:

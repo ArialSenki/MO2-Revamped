@@ -519,7 +519,26 @@ void testReady()
   }));
 }
 
+// a mod it had installed and the user deleted since: its row says it will be asked
+// about without naming a button, which says "Start" (a collection not started yet) or
+// "Continue"
+void testDeletedRow()
+{
+  for (const bool started : {false, true}) {
+    Rig r(started ? "deleted-row-started" : "deleted-row");
+    const QJsonObject state{
+        {"slug", "my-col"}, {"revision", 1}, {"started", started}, {"target", "current"},
+        {"entries", QJsonArray{QJsonObject{{"mod", 0}, {"fileId", 101},
+                                           {"status", "installed"}, {"modName", "Alpha"}}}}};
+    kit::write(CollectionSession::statePath("my-col", 1), QJsonDocument(state).toJson());
+    r.ready(threeMods(), threeFiles());
+    CHECK(r.button("collectionStart")->text() == (started ? "Continue" : "Start"));
+    CHECK(r.cell(0, 5) == "You deleted it: you'll be asked at the next start");
+  }
+}
+
 // a free account: no choice of mode, the pages one by one
+
 void testFreeAccount()
 {
   Rig r("free");
@@ -997,6 +1016,7 @@ int main(int argc, char** argv)
 
   testAskLink();
   testReady();
+  testDeletedRow();
   testFreeAccount();
   testRunAndClose();
   testFailedAndDone();
