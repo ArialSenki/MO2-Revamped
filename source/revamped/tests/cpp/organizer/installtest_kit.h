@@ -572,6 +572,8 @@ public:
   std::vector<AskedText> asked;
   // what the problem callback is shown for each question
   QString probe;
+  // the question throws instead of being asked
+  bool askFails = false;
   std::deque<std::optional<OverwriteAnswer>> overwrites;
   std::vector<QString> overwriteMods;
   std::vector<std::pair<QString, QString>> notices;
@@ -680,6 +682,9 @@ public:
                                  std::function<QString(const QString&)> problem) override
   {
     AskedText a{title, text, label, value, password, {}};
+    if (askFails) {
+      throw std::runtime_error("no one to ask");
+    }
     std::optional<QString> answer;
     if (!texts.empty()) {
       answer = texts.front();

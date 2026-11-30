@@ -1027,6 +1027,26 @@ void testMergeLeftovers()
   CHECK(logged("stopped at"));
 }
 
+// the values meant for meta.ini can't be kept beside the merge: said in the log, and the
+// merge goes on
+void testMergeMetaUnwritable()
+{
+  Env e("im-merge8");
+  makeInstalled(e, "Old Mod", "[General]\nversion=3.0\n");
+  QString blocked;
+  e.host.script.afterExtract = [&](const QString& dir) {
+    blocked = QFileInfo(dir).absolutePath() + "/" +
+              QString(InstallSlots::MergeMetaName);
+    QDir().mkpath(blocked);
+  };
+  e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{Act::Merge, false});
+  const auto r = e.install(e.zip("Old Mod-1-1-0.zip", {{"new.txt", "new"}}), "Old Mod");
+  CHECK(r && r.merged());
+  CHECK(!blocked.isEmpty() && logged("the install's values could not be kept in"));
+  CHECK(e.read(e.mod("Old Mod/new.txt")) == "new");
+  CHECK(e.read(e.mod("Old Mod/old.txt")) == "old");
+}
+
 // a merge that stopped half way and is finished later: meta.ini gets the archive and the
 // version of that install, as when the merge ends at once
 void testMergeFinishMeta()
@@ -1194,6 +1214,22 @@ void testPasswords()
   CHECK(r7 && silentText == "hello");
   CHECK(!k.host.asked.empty() && k.host.asked[0].title == "Password required");
   CHECK(k.read(k.mod("Locked/readme.txt")) == "hello");
+
+  // the question itself fails then: logged, and taken as cancelled instead of hanging
+  Env l("im-password8");
+  l.host.askFails = true;
+  bool gotFile    = true;
+  l.simple.m_Do   = [&](GuessedValue<QString>&,
+                      std::shared_ptr<MOBase::IFileTree>& tree) {
+    gotFile = !l.mgr->extractFile(tree->find("readme.txt"), true).isEmpty();
+  };
+  try {
+    l.install(l.zip("Locked.zip", simpleFiles(), "secret"), "Locked");
+  } catch (const std::exception&) {
+  }
+  CHECK(!gotFile);
+  CHECK(logged("the password question failed: no one to ask"));
+  CHECK(!exists(l.mod("Locked/readme.txt")));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1642,6 +1678,7 @@ int main(int argc, char** argv)
   run("testMergeInstall", testMergeInstall);
   run("testMergeLeftovers", testMergeLeftovers);
   run("testMergeFinishMeta", testMergeFinishMeta);
+  run("testMergeMetaUnwritable", testMergeMetaUnwritable);
   run("testInstallFailures", testInstallFailures);
   run("testPasswords", testPasswords);
   run("testWinRAR", testWinRAR);
