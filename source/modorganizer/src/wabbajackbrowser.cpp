@@ -1094,8 +1094,10 @@ void ListBrowser::finishDownload(bool ok, const QString& error, bool keepPart)
     d->file.close();
   }
   if (!ok) {
-    if (d && !keepPart) {
-      QFile::remove(d->target + QStringLiteral(".mo2r-part"));
+    // only what this download wrote: a try that ends before that leaves the file
+    // an earlier one kept under the same name
+    if (d && !keepPart && !d->file.fileName().isEmpty()) {
+      QFile::remove(d->file.fileName());
     }
     if (!error.isEmpty()) {
       log::warn("wabbajack gallery: the list's file failed: {}", error);

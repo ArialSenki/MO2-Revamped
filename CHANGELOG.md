@@ -292,6 +292,9 @@
 - **Wabbajack lists gallery:** closing MO2 while a list's file was downloading
   left the half-written file (.mo2r-part) in the downloads folder. It is now
   removed.
+- **Wabbajack lists gallery:** a complete list file kept as .mo2r-part (because
+  the old one couldn't be replaced) was deleted when the next try was stopped or
+  failed before downloading anything. It now stays.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

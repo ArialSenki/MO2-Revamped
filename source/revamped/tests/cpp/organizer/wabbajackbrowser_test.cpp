@@ -850,6 +850,15 @@ void testReplaceFails()
     CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
     CHECK(r.opened.isEmpty() && r.w->isVisible());
     ::CloseHandle(h);
+    // the next try stopped, or failed, before it wrote anything: the kept file stays
+    r.installButton()->click();
+    pump(20);
+    r.button("Stop")->click();
+    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    r.installButton()->click();
+    pump(20);
+    CHECK(serve("definition.json.gz", {}, QNetworkReply::HostNotFoundError));
+    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
   }
   // another program (a virus scanner) holds the new one: the old one stays in its place
   {
