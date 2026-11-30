@@ -1170,3 +1170,33 @@ void waitingNoticeWithdrawn()
     CHECK(mw::count("update notice") == 0);
   }
 }
+
+// MO2 restarted while an endorsement was on its way: its answer never comes
+void endorsementAfterRestart()
+{
+  World w("endorsementrestart");
+  auto& nexus = NexusInterface::instance();
+  forgetListing();
+  nexus.user               = APIUserAccount();
+  nexus.access.isValidated = true;
+  s_endorseRequest         = -1;
+  w.settings->nexus().setEndorsementIntegration(true);
+  w.settings->nexus().setEndorsementState(EndorsementState::NoDecision);
+  const auto endorse = [&](MainWindow& win) {
+    s_lastEndorsePress.invalidate();
+    Dialogs d({press("Endorse")});
+    child<QAction>(win, "revampedEndorseAction")->trigger();
+    return d.done();
+  };
+  mw::calls.clear();
+  CHECK(endorse(w.open()));
+  CHECK(mw::count("nexus endorse") == 1);
+  w.restart();
+  MainWindow& win = w.open();
+  CHECK(act(win, "actionEndorseMO")->menu()->isEnabled());
+  CHECK((win.*member(m_endorseBarActionMember{}))->isEnabled());
+  CHECK(endorse(win));
+  CHECK(mw::count("nexus endorse") == 2);
+  s_endorseRequest         = -1;
+  nexus.access.isValidated = false;
+}

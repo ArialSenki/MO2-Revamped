@@ -2562,6 +2562,9 @@ MainWindow::~MainWindow()
     }
     delete m_WabbajackDialog.data();
     cleanup();
+    // the answer to an endorsement on its way comes to this window: after a
+    // restart in the same process the buttons waited for it for good
+    s_endorseRequest = -1;
 
     m_OrganizerCore.setUserInterface(nullptr);
 

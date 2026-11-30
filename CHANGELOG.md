@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Endorse button:** if MO2 restarted (a change of instance, of language) while
+  an endorsement was still on its way, the Endorse button and menu stayed
+  unusable until MO2 was closed.
 - **Update notice:** if the notice was still waiting for another window to close
   and the update check was switched off in the meantime, it showed anyway; after
   changing to a channel with nothing newer, the browser opened the MO2 Revamped
