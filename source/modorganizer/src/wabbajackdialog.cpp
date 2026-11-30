@@ -98,9 +98,36 @@ constexpr int RowRole = Qt::UserRole + 1;
 // what plain Windows paths stop at
 constexpr int MaxPath = 259;
 
+// the instance a folder is inside of, empty when none: a folder above it with
+// its own ModOrganizer.ini, or one an instance keeps its files in. Deleting
+// that instance would take what is inside along
+QString instanceAround(const QString& folder)
+{
+  QStringList bases;
+  for (const QString& p : InstanceManager::singleton().globalInstancePaths()) {
+    const QSettings ini(QDir(p).filePath(QStringLiteral("ModOrganizer.ini")),
+                        QSettings::IniFormat);
+    const QString base =
+        ini.value(QStringLiteral("Settings/base_directory")).toString();
+    if (!base.isEmpty()) {
+      bases << QDir::cleanPath(QDir::fromNativeSeparators(base));
+    }
+  }
+  QString at = QDir::cleanPath(folder);
+  for (QString up = QFileInfo(at).path(); up != at;
+       at = up, up = QFileInfo(at).path()) {
+    if (QFileInfo::exists(QDir(up).filePath(QStringLiteral("ModOrganizer.ini"))) ||
+        bases.contains(up, Qt::CaseInsensitive)) {
+      return up;
+    }
+  }
+  return {};
+}
+
 // the install folder first proposed: beside the downloads, unless that is inside
-// MO2's instances (the downloads of the instance open now) or too deep for the
-// list's longest file (0: unknown); then a short one on the same drive
+// an instance or MO2's instances folder (the downloads of the instance open now)
+// or too deep for the list's longest file (0: unknown); then a short one on the
+// same drive
 QString proposedInstallFolder(const QString& downloads, const QString& name, int longest)
 {
   QDir parent(downloads);
@@ -108,9 +135,8 @@ QString proposedInstallFolder(const QString& downloads, const QString& name, int
   const QString beside = QDir::cleanPath(parent.filePath(name));
   const QString instances =
       QDir::cleanPath(InstanceManager::singleton().globalInstancesRootPath());
-  const bool inInstance =
-      QFileInfo::exists(parent.filePath(QStringLiteral("ModOrganizer.ini"))) ||
-      beside.startsWith(instances + u'/', Qt::CaseInsensitive);
+  const bool inInstance = beside.startsWith(instances + u'/', Qt::CaseInsensitive) ||
+                          !instanceAround(beside).isEmpty();
   if (!inInstance && (longest <= 0 || beside.size() + 1 + longest <= MaxPath)) {
     return beside;
   }
@@ -1490,6 +1516,14 @@ void WabbajackDialog::startInstall()
     }
     if (inside(downloads)) {
       return tr("The install folder can't be the downloads folder, inside it or around it.");
+    }
+    // an install already begun there goes on, wherever it is
+    if (!QFileInfo::exists(installStateFolder(f))) {
+      const QString around = instanceAround(f);
+      if (!around.isEmpty()) {
+        return tr("The install folder can't be inside another instance (%1).")
+            .arg(QDir::toNativeSeparators(around));
+      }
     }
     if (longest > 0 && f.size() + 1 + longest > MaxPath) {
       const int room = MaxPath - 1 - longest;

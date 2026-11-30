@@ -21003,6 +21003,10 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
       <translation>Algunos archivos de la lista tendrían rutas más largas de lo que Windows permite (%1 caracteres, como mucho %2). Elige una carpeta cuya ruta tenga como mucho %3 caracteres, por ejemplo %4.</translation>
     </message>
     <message>
+      <source>The install folder can&apos;t be inside another instance (%1).</source>
+      <translation>La carpeta de instalación no puede estar dentro de otra instancia (%1).</translation>
+    </message>
+    <message>
       <source>The install folder holds an unfinished install of another list (%1).</source>
       <translation>La carpeta de instalación tiene una instalación sin terminar de otra lista (%1).</translation>
     </message>

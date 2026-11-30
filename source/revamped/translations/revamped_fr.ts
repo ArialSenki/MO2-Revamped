@@ -20875,6 +20875,10 @@ Si MO2 Revamped est installé dans un dossier protégé comme Program Files, lan
       <translation>Certains fichiers de la liste auraient des chemins plus longs que Windows ne le permet (%1 caractères, au plus %2). Choisissez un dossier dont le chemin fait au plus %3 caractères, par exemple %4.</translation>
     </message>
     <message>
+      <source>The install folder can&apos;t be inside another instance (%1).</source>
+      <translation>Le dossier d&apos;installation ne peut pas se trouver dans une autre instance (%1).</translation>
+    </message>
+    <message>
       <source>The install folder holds an unfinished install of another list (%1).</source>
       <translation>Le dossier d'installation contient une installation inachevée d'une autre liste (%1).</translation>
     </message>

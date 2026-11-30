@@ -7,7 +7,8 @@
 - **Installing a Wabbajack list:** the folder first proposed could be inside the
   instance open at the time (beside its downloads), often too deep for the
   list's longest file, so Install stayed off. MO2 now proposes a short folder
-  such as `C:\Lists\<name>` in that case.
+  such as `C:\Lists\<name>` in that case. A folder inside another instance is
+  no longer accepted: deleting that instance would have taken the list along.
 - **Categories of instances made before Mod Organizer 2.5** (with
   `categories.dat` but no `nexuscatmap.dat`) got the default list added on top of
   them, with the same numbers: wrong names, a broken parent tree, and the next

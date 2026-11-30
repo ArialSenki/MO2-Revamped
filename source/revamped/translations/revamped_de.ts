@@ -20687,6 +20687,10 @@ Wenn MO2 Revamped in einem geschützten Ordner wie Programme installiert ist, st
       <translation>Einige Dateien der Liste bekämen Pfade, die länger sind, als Windows erlaubt (%1 Zeichen, höchstens %2). Wähle einen Ordner, dessen Pfad höchstens %3 Zeichen hat, etwa %4.</translation>
     </message>
     <message>
+      <source>The install folder can&apos;t be inside another instance (%1).</source>
+      <translation>Der Installationsordner darf nicht in einer anderen Instanz liegen (%1).</translation>
+    </message>
+    <message>
       <source>The install folder holds an unfinished install of another list (%1).</source>
       <translation>Der Installationsordner enthält eine unfertige Installation einer anderen Liste (%1).</translation>
     </message>

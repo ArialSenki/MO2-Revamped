@@ -595,6 +595,43 @@ void testProposedFolder()
     CHECK(proposedInstallFolder(r.downloads, "A", fits) == r.root + "/A");
     CHECK(proposedInstallFolder(r.downloads, "A", fits + 1) == drive + "Lists/A");
   }
+  {
+    // inside another instance, nothing installs: its ini above the folder, or
+    // the folder it keeps its files in
+    Rig r("inside-instance");
+    kit::write(r.root + "/portable/ModOrganizer.ini", "[General]");
+    kit::write(r.root + "/standard/ModOrganizer.ini",
+               "[Settings]\nbase_directory=" + (r.root + "/base").toUtf8() + "\n");
+    InstanceManager::singleton().global = {r.root + "/standard"};
+    CHECK(instanceAround(r.root + "/portable/test") == r.root + "/portable");
+    CHECK(instanceAround(r.root + "/portable/a/b") == r.root + "/portable");
+    CHECK(instanceAround(r.root + "/BASE/test").compare(r.root + "/base",
+                                                         Qt::CaseInsensitive) == 0);
+    CHECK(instanceAround(r.root + "/portable").isEmpty());
+    CHECK(instanceAround(r.root + "/base").isEmpty());
+    CHECK(instanceAround(r.root + "/free/test").isEmpty());
+    r.usualList();
+    r.open();
+    r.check();
+    Driver driver;
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      for (const QString& inside : {r.root + "/portable/test", r.root + "/base/test"}) {
+        q.set("Mine", inside);
+        CHECK(!q.ok()->isEnabled() && q.note().contains("inside another instance"));
+      }
+      // an install begun there before goes on
+      QDir().mkpath(installStateFolder(r.root + "/portable/test"));
+      q.set("Mine", r.root + "/portable/test");
+      CHECK(!q.note().contains("inside another instance"));
+      q.set("Mine", r.root + "/free/test");
+      CHECK(q.ok()->isEnabled());
+      d.reject();
+    });
+    r.button("wabbajackInstall")->click();
+    pumpFor(100);
+    CHECK(driver.steps.empty());
+  }
   // the window proposes it, and follows the name
   Rig r("proposed-window");
   r.manager.directory = r.instances + "/Open/downloads";

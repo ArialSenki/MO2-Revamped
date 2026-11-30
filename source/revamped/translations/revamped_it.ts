@@ -20989,6 +20989,10 @@ Se MO2 Revamped è installato in una cartella protetta come Programmi, avvialo u
       <translation>Alcuni file della lista avrebbero percorsi più lunghi di quanto Windows consente (%1 caratteri, al massimo %2). Scegli una cartella il cui percorso abbia al massimo %3 caratteri, per esempio %4.</translation>
     </message>
     <message>
+      <source>The install folder can&apos;t be inside another instance (%1).</source>
+      <translation>La cartella di installazione non può trovarsi dentro un&apos;altra istanza (%1).</translation>
+    </message>
+    <message>
       <source>The install folder holds an unfinished install of another list (%1).</source>
       <translation>La cartella di installazione contiene un'installazione non finita di un'altra lista (%1).</translation>
     </message>

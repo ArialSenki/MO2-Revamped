@@ -20663,6 +20663,10 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Arquivos de Prog
       <translation>Alguns arquivos da lista teriam caminhos mais longos do que o Windows permite (%1 caracteres, no máximo %2). Escolha uma pasta cujo caminho tenha no máximo %3 caracteres, por exemplo %4.</translation>
     </message>
     <message>
+      <source>The install folder can&apos;t be inside another instance (%1).</source>
+      <translation>A pasta de instalação não pode ficar dentro de outra instância (%1).</translation>
+    </message>
+    <message>
       <source>The install folder holds an unfinished install of another list (%1).</source>
       <translation>A pasta de instalação tem uma instalação não terminada de outra lista (%1).</translation>
     </message>
