@@ -990,6 +990,14 @@ if ($suites -contains 'organizer') {
      Src = @('copyeventfilter.cpp', 'viewmarkingscrollbar.cpp', 'modelutils.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'pluginlistview_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Notifications window: problemsdialog.cpp is part of the test's own source (the browser is a
+  # stand-in), with stand-ins for the plugin container, the settings and the game; offscreen (its
+  # own clipboard)
+  $org += @{ Name = 'problemsdialog_test'; Logic = $true; Moc = @('problemsdialog.h', 'fluentswitch.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'problemsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

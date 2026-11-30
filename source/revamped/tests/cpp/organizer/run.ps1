@@ -166,6 +166,8 @@
 # pickers, Explorer and the dialogs' frame are stand-ins; private desktop, offscreen platform);
 # pluginlistview_test has pluginlistview.cpp as part of its own source over stand-ins for the lists, the core, the
 # menu and LOOT (pluginlistview_fakes.h, fixtures/pluginlistview; private desktop, offscreen platform);
+# problemsdialog_test has problemsdialog.cpp as part of its own source (the browser is a stand-in) with stand-ins
+# for the plugin container, the settings and the game (private desktop, offscreen platform: its own clipboard);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);

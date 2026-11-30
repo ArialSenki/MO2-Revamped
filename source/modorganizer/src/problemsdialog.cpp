@@ -431,10 +431,12 @@ void ProblemsDialog::startFix()
 
   IPluginDiagnose* plugin =
       reinterpret_cast<IPluginDiagnose*>(item->data(PluginRole).value<void*>());
+  // cov-exclude-begin: runDiagnosis() gives every row the plugin it asked
   if (plugin == nullptr) {
     log::warn("notification fix has no diagnosis plugin");
     return;
   }
+  // cov-exclude-end
 
   const unsigned int key = item->data(KeyRole).toUInt();
   plugin->startGuidedFix(key);
