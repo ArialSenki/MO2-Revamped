@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Update check, GTA trilogy:** with San Andreas or Vice City (Definitive
+  Edition), "Check for updates" found nothing: the three games share one Nexus
+  page, and its answers were taken to be about GTA III's mods.
 - **Tracked mods:** "Check for updates" could remove the "tracked" mark from
   mods you track on Nexus: all of them for Oblivion, Morrowind and Nehrim, and
   those of two of the three games of the GTA trilogy.

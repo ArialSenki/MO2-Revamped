@@ -377,6 +377,31 @@ void checkListingOwner(const APIUserAccount& user, QObject* context,
   }
 }
 
+// MO2 Revamped: the game a Nexus answer about a domain concerns: the managed
+// game or one it takes mods from (as downloads resolve it), else the first
+// plugin with that domain; several games may share one (the GTA trilogy)
+QString gameOfNexusDomain(const PluginContainer& plugins, const IPluginGame* managed,
+                          const QString& domain)
+{
+  if (managed->gameNexusName().compare(domain, Qt::CaseInsensitive) == 0) {
+    return managed->gameShortName();
+  }
+  const QStringList takesModsFrom = managed->validShortNames();
+  QString first;
+  for (IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    if (game->gameNexusName().compare(domain, Qt::CaseInsensitive) != 0) {
+      continue;
+    }
+    if (takesModsFrom.contains(game->gameShortName(), Qt::CaseInsensitive)) {
+      return game->gameShortName();
+    }
+    if (first.isEmpty()) {
+      first = game->gameShortName();
+    }
+  }
+  return first;
+}
+
 // the category setup choices (Segoe Fluent Icons)
 constexpr char16_t ImportNexusGlyph      = 0xE896;  // Download
 constexpr char16_t OldDefaultsGlyph      = 0xE81C;  // History
@@ -6891,13 +6916,8 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
 void MainWindow::nxmUpdateInfoAvailable(QString gameName, QVariant userData,
                                         QVariant resultData, int)
 {
-  QString gameNameReal;
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
   QVariantList resultList = resultData.toList();
 
   // MO2 Revamped: owned by the window, so a close before the worker ends
@@ -6948,14 +6968,8 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
   QVariantMap resultInfo = resultData.toMap();
   QList files            = resultInfo["files"].toList();
   QList fileUpdates      = resultInfo["file_updates"].toList();
-  QString gameNameReal;
-
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
@@ -7090,15 +7104,9 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
                                      QVariant resultData, int requestID)
 {
   QVariantMap result = resultData.toMap();
-  QString gameNameReal;
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
   bool foundUpdate = false;
-
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
@@ -7377,14 +7385,9 @@ void MainWindow::nxmRequestFailed(QString gameName, int modID, int, QVariant,
 
     // update last checked timestamp on orphaned mods as well to avoid repeating
     // requests
-    QString gameNameReal;
-    for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-      if (game->gameNexusName() == gameName) {
-        gameNameReal = game->gameShortName();
-        break;
-      }
-    }
-    auto orphanedMods = ModInfo::getByModID(gameNameReal, modID);
+    auto orphanedMods = ModInfo::getByModID(
+        gameOfNexusDomain(m_PluginContainer, m_OrganizerCore.managedGame(), gameName),
+        modID);
     for (auto mod : orphanedMods) {
       mod->setLastNexusUpdate(QDateTime::currentDateTimeUtc());
       mod->setLastNexusQuery(QDateTime::currentDateTimeUtc());

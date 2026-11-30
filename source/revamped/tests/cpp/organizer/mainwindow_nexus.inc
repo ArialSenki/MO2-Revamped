@@ -1043,3 +1043,34 @@ void trackedByDomain()
     CHECK(mod(name)->trackedState() == MOBase::TrackedState::TRACKED_TRUE);
   }
 }
+
+// the answers about a domain several games share are about the managed game's mods
+void updatesBySharedDomain()
+{
+  World w("shareddomain");
+  w.game.m_shortName = "gtasade";
+  w.game.m_nexus     = "grandtheftautothetrilogy";
+  auto first         = std::make_unique<Game>();
+  first->m_shortName = "gta3de";
+  first->m_nexus     = "grandtheftautothetrilogy";
+  w.plugins.games    = {first.get(), &w.game};
+  nexusMod(w, "Andreas", "gtasade", 66,
+           "version=1.0\ninstallationFile=sa.7z\nlastNexusUpdate=" + daysAgo(10) + "\n");
+  readMods(w);
+  MainWindow& win = w.open();
+  mw::calls.clear();
+  updateInfoAnswer(
+      win, "grandtheftautothetrilogy",
+      {QVariantMap{{"mod_id", 66},
+                   {"latest_file_update", QDateTime::currentSecsSinceEpoch()}}});
+  waitFor([] { return mw::count("nexus updates") > 0; }, 3000);
+  CHECK(mw::called("nexus updates gtasade 66"));
+  updatesAnswer(win, "grandtheftautothetrilogy", 66,
+                {file("sa.7z", 1, NexusInterface::MAIN, "1.5")});
+  CHECK(mod("Andreas")->newestVersion().canonicalString() ==
+        VersionInfo("1.5").canonicalString());
+  CHECK(mw::called("nexus mod info gtasade 66"));
+  modInfoAnswer(win, "grandtheftautothetrilogy", 66, {{"version", "2.0"}});
+  CHECK(mod("Andreas")->newestVersion().canonicalString() ==
+        VersionInfo("2.0").canonicalString());
+}
