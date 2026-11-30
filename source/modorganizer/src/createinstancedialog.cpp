@@ -970,7 +970,7 @@ CreateInstanceDialog::CreationInfo CreateInstanceDialog::creationInfo() const
 
     if (path.isEmpty()) {
       path = cid::makeDefaultPath(defaultDir);
-    } else if (!path.contains(PathSettings::BaseDirVariable)) {
+    } else if (!path.contains(PathSettings::BaseDirVariable, Qt::CaseInsensitive)) {
       path = QDir(path).absolutePath();
     }
 

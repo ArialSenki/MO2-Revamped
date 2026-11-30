@@ -1006,6 +1006,21 @@ void driveRootTyped()
   CHECK(typed("Q:\\downloads\\") == "Q:\\downloads");
 }
 
+// %base_dir% is the variable too, whatever the case
+void lowerCaseBaseVariable()
+{
+  Rig r;
+  g_boxes->answers = {QMessageBox::Yes};
+  CHECK(r.exec([&] {
+          r.page("pathsTab");
+          r.edit("modDirEdit")->setText("%base_dir%\\elsewhere");
+          r.ok();
+        }) == QDialog::Accepted);
+  CHECK(r.settings->paths().mods() == r.dir + "/elsewhere");
+  CHECK(QDir(r.dir + "/elsewhere").exists());
+  CHECK(!QDir("%base_dir%").exists());  // nothing made in the working folder
+}
+
 // "Reset window geometries" asks to restart once Settings saved; refused or cancelled, no
 // restart is left pending
 void restartFromInside()
@@ -1962,6 +1977,7 @@ int main(int argc, char** argv)
   kit::write(g_root + "/app/portable.txt", "x");
   setCredentialPrefix("mo2r-settingsdialog-test_");
   prepareProgramFolder();
+  QDir::setCurrent(g_root);  // a relative path made by mistake lands here
   Boxes boxes;
   g_boxes = &boxes;
 
@@ -1973,6 +1989,7 @@ int main(int argc, char** argv)
       {"reset", resetDialogChoices},
       {"language", languageWithoutTranslation},
       {"driveroot", driveRootTyped},
+      {"basevariable", lowerCaseBaseVariable},
       {"cacheroot", nexusCacheOnADriveRoot},
       {"modlist", modListPage},
       {"diagnostics", diagnosticsAndDeveloper},

@@ -308,6 +308,9 @@
   now changes only when you choose another.
 - **Settings > Paths:** a drive's root such as "D:\" lost its backslash when
   you left the field, and was then refused as not being a full path.
+- **Paths:** "%base_dir%" in small letters was accepted by Settings and saved
+  as a folder with that name, relative to MO2's working folder. It now means
+  the base folder, like "%BASE_DIR%".
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

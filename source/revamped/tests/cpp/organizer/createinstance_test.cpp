@@ -913,6 +913,10 @@ void paths()
   auto p = w.dlg->rawCreationInfo().paths;
   CHECK(p.mods == native(g_root + "/elsewhere/mods") &&
         p.base == native(g_root + "/already"));
+  // the variable in small letters is the variable too, not a folder of that name
+  w.type(w.ui->mods, "%base_dir%\\mine");
+  CHECK(w.nextEnabled() && w.ui->advancedDirInvalid->isHidden());
+  CHECK(w.dlg->creationInfo().paths.mods == "%base_dir%\\mine");
   w.type(w.ui->base, g_root + "/other base");
   w.ui->advancedPathOptions->click();
   CHECK(w.ui->pathPages->currentIndex() == 0 &&

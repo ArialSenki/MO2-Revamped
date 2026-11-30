@@ -1798,7 +1798,9 @@ void PathSettings::setConfigurablePath(const QString& key, const QString& path)
 QString PathSettings::resolve(const QString& path, const QString& baseDir)
 {
   QString s = path;
-  s.replace(BaseDirVariable, baseDir);
+  // as Windows' variables, whatever the case: "%base_dir%" taken literally was a
+  // folder of that name beside the program's working folder
+  s.replace(BaseDirVariable, baseDir, Qt::CaseInsensitive);
   return s;
 }
 
