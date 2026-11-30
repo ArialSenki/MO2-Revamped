@@ -166,6 +166,54 @@
 # pickers, Explorer and the dialogs' frame are stand-ins; private desktop, offscreen platform);
 # pluginlistview_test has pluginlistview.cpp as part of its own source over stand-ins for the lists, the core, the
 # menu and LOOT (pluginlistview_fakes.h, fixtures/pluginlistview; private desktop, offscreen platform);
+# problemsdialog_test has problemsdialog.cpp as part of its own source (the browser is a stand-in) with stand-ins
+# for the plugin container, the settings and the game (private desktop, offscreen platform: its own clipboard);
+# loglist_test has loglist.cpp as part of its own source (Explorer, the console and the core are stand-ins), with
+# the real logger, Tester mode and log file in the temp folder (private desktop, offscreen platform);
+# lootdialog_test has lootdialog.cpp as part of its own source over stand-ins for Qt WebEngine, the LOOT run and the
+# core (lootdialog_fakes.h, fixtures/lootdialog); no web engine starts and no address is opened (private desktop,
+# offscreen platform);
+# aboutdialog_test has aboutdialog.cpp as part of its own source (the browser is a stand-in) with license files it
+# writes beside its exe (private desktop, offscreen platform);
+# statusbar_test has statusbar.cpp as part of its own source with stand-ins for the core, the instances, the
+# settings and the main window (fixtures/statusbar; private desktop, offscreen platform);
+# filterlist_test runs filterlist.cpp over the real categories and settings on files in the temp folder, with
+# stand-ins for the mods, the core and the categories window (filterlist_fakes.h, fixtures/filterlist; private
+# desktop, offscreen platform);
+# nexustab_test has modinfodialognexus.cpp as part of its own source (the browser is a stand-in) over the real form,
+# tab base and BBCode, with stand-ins for Qt WebEngine, the mod, the core and the games (nexustab_fakes.h); no web
+# engine starts and no address is opened (private desktop, offscreen platform);
+# messagedialog_test has messagedialog.cpp (the notices) as part of its own source; the system's sound is a stand-in
+# and the screen reader's alert is only counted (private desktop, offscreen platform);
+# updatenotice_test has updatenoticedialog.cpp as part of its own source (the browser is a stand-in) with a stand-in
+# for the settings; no address is opened (private desktop, offscreen platform);
+# listdialog_test has listdialog.cpp as part of its own source with a stand-in for the settings (private desktop,
+# offscreen platform);
+# previewdialog_test has previewdialog.cpp as part of its own source with stand-ins for the settings and the dialogs'
+# frame (private desktop, offscreen platform);
+# colortable_test runs colortable.cpp over the real icon delegates, with stand-ins for the settings and the mod list
+# (colortable_fakes.h; private desktop, offscreen platform);
+# genericicondelegate_test has genericicondelegate.cpp as part of its own source and paints picture files (private
+# desktop, offscreen platform);
+# downloadstab_test runs downloadstab.cpp over the real downloads list view, model and groups, with stand-ins for the
+# download manager and the core (downloadlist_fakes.h, fixtures/downloadstab; private desktop, offscreen platform);
+# uilocker_test has uilocker.cpp (the lock while a program runs) as part of its own source, over windows and
+# dialogs of its own (private desktop, offscreen platform);
+# borderlesswindow_test has borderlesswindow.cpp as part of its own source with stand-ins for the core, the profile,
+# the settings and the game, on INI files in the temp folder; its watcher takes the frame off the windows of copies
+# of the exe and refuses to run on the user's desktop (about 30 s; private desktop);
+# fluentmainwindow_test has fluentmainwindow.cpp (the main window's Fluent layer) as part of its own source with
+# stand-ins for the window, the core, the instances and the header (fixtures/fluentmainwindow; private desktop, where
+# it finds Windows' icon fonts);
+# mainwindow_test has mainwindow.cpp as part of its own source (with fluentmainwindow.cpp, the real form, settings,
+# profile, mods and Fluent pieces) and stand-ins for the core, the plugins, the lists, Nexus, the form's own widgets,
+# the tabs, the windows it opens and Qt WebEngine (mainwindow_fakes.h, which says how to extend them; fixtures/mainwindow);
+# the global settings sit beside a program folder in the temp folder, the shell and the browser are stood in for;
+# offscreen (a 1920x1080 screen) on the private desktop, from a folder of its own (MO2R_MW_ONLY=smoke,columnSizer
+# runs some sections; more sections in mainwindow_*.inc);
+# fluentscrollbar_test runs fluentscrollbar.cpp over scroll bars of its own and reads pictures of what is painted
+# (private desktop); fluenttabwidget_test does the same for fluenttabwidget.cpp's tabs (private desktop, offscreen
+# platform);
 # collectiondialog_test has collectiondialog.cpp as part of its own source over the real session and the fake host
 # of collectionsession_test, with stand-ins for Nexus, the core, the settings and the network
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);

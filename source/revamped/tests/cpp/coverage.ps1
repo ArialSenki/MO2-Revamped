@@ -990,6 +990,184 @@ if ($suites -contains 'organizer') {
      Src = @('copyeventfilter.cpp', 'viewmarkingscrollbar.cpp', 'modelutils.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
      Args = @('--out', (Join-Path $runs 'pluginlistview_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Notifications window: problemsdialog.cpp is part of the test's own source (the browser is a
+  # stand-in), with stand-ins for the plugin container, the settings and the game; offscreen (its
+  # own clipboard)
+  $org += @{ Name = 'problemsdialog_test'; Logic = $true; Moc = @('problemsdialog.h', 'fluentswitch.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'problemsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the log panel: loglist.cpp is part of the test's own source (Explorer, the console and the core
+  # are stand-ins); offscreen (its own clipboard)
+  $org += @{ Name = 'loglist_test'; Logic = $true; Moc = @('loglist.h', 'copyeventfilter.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('copyeventfilter.cpp', 'testerevents.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'loglist_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the LOOT window: lootdialog.cpp is part of the test's own source (the browser is a stand-in), with
+  # stand-ins for Qt WebEngine, the LOOT run and the core (lootdialog_fakes.h; fixtures\lootdialog);
+  # the exe has a folder of its own for the report page it reads; offscreen
+  $org += @{ Name = 'lootdialog_test'; Logic = $true; Folder = 'lootdialog';
+     Moc = @('lootdialog.h', "$dir\lootdialog_fakes.h"); Uic = @('lootdialog');
+     Qrc = 'fixtures\lootdialog\lootdialog_test.qrc';
+     Flags = @("/FI$dir\lootdialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\lootdialog");
+     Src = @(); Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'lootdialog_test.log'), '--source', $source, '-platform', 'offscreen'); Desk = $true }
+  # the About window: aboutdialog.cpp is part of the test's own source (the browser is a stand-in),
+  # with a stand-in Fluent content dialog; the exe has a folder of its own for the license files;
+  # offscreen (its own clipboard)
+  $org += @{ Name = 'aboutdialog_test'; Logic = $true; Folder = 'aboutdialog';
+     Moc = @('aboutdialog.h', 'fluentswitch.h', 'usertheme.h'); Uic = @('aboutdialog');
+     Qrc = 'fixtures\aboutdialog\aboutdialog_test.qrc';
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentnavigation.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'aboutdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the status bar: statusbar.cpp is part of the test's own source, with stand-ins for the core, the
+  # instances, the settings and the main window (fixtures\statusbar); offscreen
+  $org += @{ Name = 'statusbar_test'; Logic = $true; Moc = @('statusbar.h', 'fluentswitch.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\statusbar");
+     Src = @('apiuseraccount.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'statusbar_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the filter pane: filterlist.cpp over the real categories and settings, with stand-ins for the
+  # mods, the core, the categories window and the main window (filterlist_fakes.h;
+  # fixtures\filterlist); offscreen
+  $org += @{ Name = 'filterlist_test'; Logic = $true;
+     Flags = @("/FI$dir\filterlist_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\filterlist");
+     Moc = @('filterlist.h', 'categories.h', 'settings.h', 'usertheme.h', "$dir\filterlist_fakes.h");
+     Src = @('filterlist.cpp', 'categories.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+       'modelutils.cpp', 'executableslist.cpp', 'fluenticons.cpp', 'usertheme.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+       'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'filterlist_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the Nexus tab of the mod information window: modinfodialognexus.cpp is part of the test's own
+  # source (the browser is a stand-in), over the real form, tab base and BBCode, with stand-ins for
+  # Qt WebEngine, the mod, the core and the games (nexustab_fakes.h); offscreen
+  $org += @{ Name = 'nexustab_test'; Logic = $true;
+     Moc = @('modinfodialognexus.h', 'modinfodialogtab.h', 'modidlineedit.h', 'texteditor.h', 'lcdnumber.h', 'usertheme.h',
+       "$dir\nexustab_fakes.h");
+     Uic = @('modinfodialog');
+     Flags = @("/FI$dir\nexustab_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtQuickWidgets",
+       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('modinfodialogtab.cpp', 'texteditor.cpp', 'filerenamer.cpp', 'lcdnumber.cpp', 'modidlineedit.cpp', 'bbcode.cpp',
+       'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'nexustab_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the notices: messagedialog.cpp is part of the test's own source (the sound is a stand-in), with
+  # a stand-in setting and the collection window's class name (messagedialog_fakes.h); offscreen
+  $org += @{ Name = 'messagedialog_test'; Logic = $true; Moc = @('messagedialog.h', 'usertheme.h', "$dir\messagedialog_fakes.h");
+     Flags = @("/FI$dir\messagedialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'messagedialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the update notice: updatenoticedialog.cpp is part of the test's own source (the browser is a
+  # stand-in), with a stand-in for the settings; offscreen
+  $org += @{ Name = 'updatenotice_test'; Logic = $true; Moc = @('updatenoticedialog.h', 'fluentswitch.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'updatenotice_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the list a thing is chosen from: listdialog.cpp is part of the test's own source, with a
+  # stand-in for the settings; offscreen
+  $org += @{ Name = 'listdialog_test'; Logic = $true; Moc = @('listdialog.h', 'fluentswitch.h', 'usertheme.h'); Uic = @('listdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'listdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the file preview window: previewdialog.cpp is part of the test's own source, with stand-ins for
+  # the settings and the dialogs' frame; offscreen
+  $org += @{ Name = 'previewdialog_test'; Logic = $true; Moc = @('previewdialog.h', 'usertheme.h'); Uic = @('previewdialog');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @('fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'previewdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the color table of Settings over the real icon delegates, with stand-ins for the settings and
+  # the mod list (colortable_fakes.h); offscreen
+  $org += @{ Name = 'colortable_test'; Logic = $true;
+     Moc = @('icondelegate.h', 'modflagicondelegate.h', 'modconflicticondelegate.h', 'usertheme.h');
+     Flags = @("/FI$dir\colortable_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('colortable.cpp', 'icondelegate.cpp', 'modflagicondelegate.cpp', 'modconflicticondelegate.cpp', 'fluenticons.cpp',
+       'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'colortable_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the delegate of the icons a model gives for a cell: genericicondelegate.cpp is part of the
+  # test's own source; offscreen
+  $org += @{ Name = 'genericicondelegate_test'; Logic = $true; Moc = @('icondelegate.h', 'genericicondelegate.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @('icondelegate.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'genericicondelegate_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the downloads panel's wiring: downloadstab.cpp over the real list view, model and groups, with
+  # stand-ins for the download manager and the core (downloadlist_fakes.h) and the main window's
+  # controls (fixtures\downloadstab); offscreen
+  $org += @{ Name = 'downloadstab_test'; Logic = $true;
+     Flags = @("/FI$dir\downloadlist_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\downloadstab");
+     Moc = @('downloadstab.h', 'downloadlistview.h', 'downloadlist.h', 'downloadgroups.h', 'settings.h', 'usertheme.h',
+       "$dir\downloadlist_fakes.h");
+     Src = @('downloadstab.cpp', 'downloadlistview.cpp', 'downloaddrop.cpp', 'downloadlist.cpp', 'downloadgroups.cpp',
+       'fluenticons.cpp', 'usertheme.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp',
+       'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp',
+       'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
+     Args = @('--out', (Join-Path $runs 'downloadstab_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the lock while a program runs: uilocker.cpp is part of the test's own source, without the main
+  # window's header; offscreen
+  $org += @{ Name = 'uilocker_test'; Logic = $true; Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB'); Src = @();
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib");
+     Args = @('--out', (Join-Path $runs 'uilocker_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the borderless window of the Run menu: borderlesswindow.cpp is part of the test's own source,
+  # with stand-ins for the core, the profile, the settings and the game; its watcher takes the frame
+  # off windows of copies of the exe, on the private desktop only; the exe has a folder of its own
+  # (it puts the stand-in DLL beside itself)
+  $org += @{ Name = 'borderlesswindow_test'; Logic = $true; Folder = 'borderlesswindow';
+     Flags = @(); Src = @(); Libs = $logicLibs;
+     Args = @('--out', (Join-Path $runs 'borderlesswindow_test.log')); Desk = $true }
+  # the main window's Fluent layer: fluentmainwindow.cpp is part of the test's own source, with
+  # stand-ins for the window, the core, the instances and the header (fixtures\fluentmainwindow:
+  # the form's controls); on the private desktop, with Windows' icon fonts
+  $org += @{ Name = 'fluentmainwindow_test'; Logic = $true; Moc = @('usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\fluentmainwindow");
+     Src = @('fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluentmainwindow_test.log')); Desk = $true }
+  # the Windows 11 scroll bars, painted over bars of the test's own; on the private desktop, with
+  # Windows' icon fonts
+  $org += @{ Name = 'fluentscrollbar_test'; Logic = $true; Moc = @('fluentscrollbar.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentscrollbar.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluentscrollbar_test.log')); Desk = $true }
+  # the tabs with the Windows 11 selection pill and the fade between pages; offscreen
+  $org += @{ Name = 'fluenttabwidget_test'; Logic = $true; Moc = @('fluenttabwidget.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluenttabwidget.cpp', 'fluentmotion.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluenttabwidget_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the main window: mainwindow.cpp is part of the test's own source (the helpers of its
+  # unnamed namespace are reached so), with fluentmainwindow.cpp, the real form (uic of
+  # mainwindow.ui), settings, profile, mods, categories, executables, log list and Fluent
+  # pieces; the core, the plugins, the lists, the managers, Nexus, the form's own widgets, the
+  # tabs, the windows it opens and Qt WebEngine are stand-ins (mainwindow_fakes.h, force-
+  # included; fixtures\mainwindow). Offscreen on the private desktop; a folder of its own (it
+  # puts a stand-in web engine helper beside itself)
+  $org += @{ Name = 'mainwindow_test'; Logic = $true; Folder = 'mainwindow'; Uic = @('mainwindow', 'selectiondialog');
+     Flags = @("/FI$dir\mainwindow_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', '/DDLLEXPORT=', "/I$dir\fixtures\mainwindow",
+       "/I$Qt\include\QtConcurrent", "/I$Deps\libbsarch-0.0.12-release-x64");
+     Moc = @('mainwindow.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
+       'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'usertheme.h', 'fluentswitch.h', 'themeeditordialog.h',
+       'lcdnumber.h', 'drophint.h', 'fluenttabwidget.h', 'loglist.h', 'copyeventfilter.h', 'selectiondialog.h',
+       "$dir\mainwindow_fakes.h");
+     Src = @('fluentmainwindow.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
+       'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'profile.cpp', 'categories.cpp', 'modrules.cpp',
+       'qdirfiletree.cpp', 'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'settings.cpp', 'settingsutilities.cpp',
+       'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'executableslist_settings.cpp',
+       'apiuseraccount.cpp', 'selectiondialog.cpp', 'fluenticons.cpp', 'fluentmotion.cpp', 'fluentdialogs.cpp', 'fluentchoices.cpp',
+       'fluentsettings.cpp', 'fluentswitch.cpp', 'themeeditordialog.cpp', 'usertheme.cpp', 'lcdnumber.cpp', 'drophint.cpp',
+       'fluenttabwidget.cpp', 'loglist.cpp', 'copyeventfilter.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp',
+       'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
+       'shared/fileentry.cpp', 'shared/directoryentry.cpp', 'shared/filesorigin.cpp', 'shared/originconnection.cpp',
+       'shared/fileregister.cpp', 'shared/directorystats.cpp') + $bsatkAll;
+     Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6Concurrent.lib", 'psapi.lib', 'wbemuuid.lib',
+       'uuid.lib', 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'mainwindow_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }

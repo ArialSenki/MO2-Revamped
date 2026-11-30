@@ -1,0 +1,7 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+ <!-- lootdialog_test: the script Qt WebChannel keeps in its resources, a stand-in -->
+ <qresource prefix="/qtwebchannel">
+  <file>qwebchannel.js</file>
+ </qresource>
+</RCC>

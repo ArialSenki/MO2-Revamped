@@ -310,7 +310,13 @@ void FilterList::addCategoryCriteria(QTreeWidgetItem* root,
 {
   const auto count = static_cast<unsigned int>(m_factory.numCategories());
   for (unsigned int i = 1; i < count; ++i) {
-    if (m_factory.getParentID(i) == targetID) {
+    int parentID = m_factory.getParentID(i);
+    // MO2 Revamped: as in the Categories window, a category whose parent is
+    // gone is a top one
+    if (parentID != 0 && !m_factory.categoryExists(parentID)) {
+      parentID = 0;
+    }
+    if (parentID == targetID) {
       int categoryID = m_factory.getCategoryID(i);
       if (categoriesUsed.find(categoryID) != categoriesUsed.end()) {
         QTreeWidgetItem* item =
@@ -364,7 +370,9 @@ void FilterList::refresh()
       int currentID = categoryID;
       std::set<int> cycleTest;
       // also add parents so they show up in the tree
-      while (currentID != 0) {
+      // MO2 Revamped: up to one that is gone (categories.dat can still name it);
+      // asking for its parent threw, and no category was listed at all
+      while (currentID != 0 && m_factory.categoryExists(currentID)) {
         categoriesUsed.insert(currentID);
         if (!cycleTest.insert(currentID).second) {
           log::warn("cycle in categories: {}", SetJoin(cycleTest, ", "));
@@ -440,7 +448,7 @@ bool FilterList::cycleItem(QTreeWidgetItem* item, int direction)
   } else if (direction < 0) {
     ci->previousState();
   } else {
-    return false;
+    return false;  // cov-exclude: the event filter only passes 1 or -1
   }
 
   checkCriteria();

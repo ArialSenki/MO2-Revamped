@@ -435,7 +435,8 @@ void MainWindow::fillInstanceSwitchMenu(QMenu* menu)
       // a game mode's instance is named after its group's instance already
       if (!entry.group.isEmpty() &&
           !entry.name.startsWith(entry.group + QStringLiteral(" ("))) {
-        text += QLatin1Char('\t') + entry.group;
+        text += QLatin1Char('\t') +
+                QString(entry.group).replace('&', QStringLiteral("&&"));
       }
       // the same block as the instance manager's button: it couldn't open
       if (!entry.hasPlugin) {

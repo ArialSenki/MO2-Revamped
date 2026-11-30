@@ -1,0 +1,3 @@
+// MO2 Revamped: lootdialog_test's stand-in for <QWebChannel> (not shipped); the class is in
+// lootdialog_fakes.h, which is force-included.
+#pragma once

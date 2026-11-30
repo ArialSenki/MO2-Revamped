@@ -9,6 +9,97 @@
   list's longest file, so Install stayed off. MO2 now proposes a short folder
   such as `C:\Lists\<name>` in that case. A folder inside another instance is
   no longer accepted: deleting that instance would have taken the list along.
+- **Update check:** MO2 froze if a mod's page on Nexus listed file updates that
+  led back to an earlier file (one file replacing another that replaces it).
+- **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
+  Revamped page, signing in with another account often didn't ask again, so the
+  button could show for the page's author until MO2 was restarted.
+- **Endorse button:** if MO2 restarted (a change of instance, of language) while
+  an endorsement was still on its way, the Endorse button and menu stayed
+  unusable until MO2 was closed.
+- **Update notice:** if the notice was still waiting for another window to close
+  and the update check was switched off in the meantime, it showed anyway; after
+  changing to a channel with nothing newer, the browser opened the MO2 Revamped
+  page by itself.
+- **Importing categories from Nexus:** an answer with no categories in it
+  deleted the instance's categories and their Nexus links, leaving only "None".
+  They are now kept, and MO2 says that Nexus returned none.
+- **Update check and removed mods:** every mod that had been removed or hidden
+  on Nexus showed an "Error 404" or "Error 403: Request to Nexus failed"
+  message, again at each check. It is now only noted in the log.
+- **Update check, GTA trilogy:** with San Andreas or Vice City (Definitive
+  Edition), "Check for updates" found nothing: the three games share one Nexus
+  page, and its answers were taken to be about GTA III's mods.
+- **Tracked mods:** "Check for updates" could remove the "tracked" mark from
+  mods you track on Nexus: all of them for Oblivion, Morrowind and Nehrim, and
+  those of two of the three games of the GTA trilogy.
+- **Endorsements from Nexus:** "Check for updates" never marked the mods you had
+  endorsed (or chosen not to endorse) for Skyrim Special Edition, Fallout: New
+  Vegas, Oblivion, Morrowind, Nehrim and other games whose Nexus address differs
+  from the name MO2 gives them.
+- **Profiles:** if a profile made in the Profiles window sorted before the one
+  in use and was chosen there, MO2 could switch to it without asking to pause a
+  collection being installed (or while a mod was being installed); answering
+  "Keep installing" could also leave the profile box showing a profile that
+  wasn't the one in use.
+- **Nexus categories on Skyrim VR, Tale of Two Wastelands and Fallout 4 VR:**
+  "Import categories from Nexus" asked Nexus for a page these games don't have
+  and imported nothing, as did "Load from Nexus" in the Categories window on
+  Fallout 4 VR. They now use the categories of the game each one takes its mods
+  from.
+- **Nexus button on Fallout 4 VR:** the command bar's Nexus button (Ctrl+N)
+  didn't open Nexus Mods. It now opens the Fallout 4 page.
+- **Plugin order backups:** a backup that failed half way (one of its files
+  couldn't be copied) deleted the plugin list of the oldest complete backup, which
+  then could no longer be restored. Older backups now go only once a new one is
+  complete, and always with all three of their files.
+- **Archives tab, Extract:** MO2 could crash if the list of archives was
+  refreshed while its right-click menu was open and Extract was then chosen.
+- **Archives tab, Extract:** an extraction that couldn't write its files (a full
+  disk, a folder that can't be written to) said nothing, as if it had worked; it
+  now says which archive and folder.
+- **Main window, right-click menu:** right-clicking an empty part of the window
+  didn't open the menu with the status bar, the log panel and the command bar's
+  icon size and labels.
+- **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
+  Revamped page, signing in with another account recorded the answer for the
+  previous account, so the button could show or hide for the wrong one.
+- **Running programs:** MO2 could crash if the window under the "locked while a
+  program runs" card was closed for good just as the program's name changed or
+  another program started.
+- **Borderless window:** turning it off after changing to a smaller screen put
+  back a size the screen can't show, and the game could fail to start that
+  first time.
+- **Manage Instances menu:** an "&" in an instance group's name disappeared from
+  the menu.
+- **Settings, highlight colors:** the sample conflict icons in the table of mod
+  and plugin highlight colors were squeezed into a column too narrow to show
+  them.
+- **Update notice:** clicking a heading in the list of versions scrolled the
+  release notes back to the top.
+- **Update notice:** a web address in bold in the release notes made a broken
+  link, with the asterisks in it.
+- **Notices:** a notice went away while you were reading it with the mouse over
+  it if the same message was shown again.
+- **Mod information, Nexus tab:** while Nexus was being asked about a mod (after
+  moving to another mod or changing the Mod ID), the version kept the color and
+  tooltip of the one shown before, and the Track button and the browser button's
+  tooltip could still show the previous page's.
+- **Mod information, Nexus tab:** changing the source game before Nexus had
+  answered didn't ask about the new game, and the old game's answer then counted
+  for a day.
+- **Mod information, Nexus tab:** clicking Track flipped the button before Nexus
+  had answered, and it stayed that way without a sign-in.
+- **Mod information, Nexus tab:** after ticking "Use Custom URL", the browser
+  button beside it didn't show the address in its tooltip.
+- **About, Licenses:** clicking a link in the third-party notices blanked them.
+  Web links now open in the browser, and the links to the license files open
+  them.
+- **Mod list filters:** when a mod's category had a parent category that no
+  longer exists (a `categories.dat` can still name it), no category was listed
+  among the filters. It now shows as a top category, as in the Categories window.
+- **Log panel:** once the log was full (1000 lines), it did not keep your place
+  while you read further up: the text moved up a line with every new message.
 - **Categories of instances made before Mod Organizer 2.5** (with
   `categories.dat` but no `nexuscatmap.dat`) got the default list added on top of
   them, with the same numbers: wrong names, a broken parent tree, and the next

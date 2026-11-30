@@ -12,6 +12,9 @@
 #include <QDateTime>
 #include <QObject>
 #include <QString>
+#include <QStringList>
+
+#include <functional>
 
 #include <memory>
 #include <tuple>
@@ -120,18 +123,62 @@ public:
     removals.push_back({archives, deleteFile});
   }
 
+  // ---- what downloadstab.cpp connects the list to: what was asked, in order
+  QStringList asked;
+  void refreshList() { asked << "refresh"; }
+
+public slots:
+  void queryInfoMd5(int index) { note("md5", index); }
+  void visitOnNexus(int index) { note("nexus", index); }
+  void openFile(int index) { note("open", index); }
+  void openMetaFile(int index) { note("meta", index); }
+  void openInDownloadsFolder(int index) { note("folder", index); }
+  void removeDownload(int index, bool deleteFile)
+  {
+    note(deleteFile ? "delete" : "hide", index);
+  }
+  void restoreDownload(int index) { note("restore", index); }
+  void cancelDownload(int index) { note("cancel", index); }
+  void pauseDownload(int index) { note("pause", index); }
+  void resumeDownload(int index) { note("resume", index); }
+
+private:
+  void note(const char* what, int index) { asked << QString("%1 %2").arg(what).arg(index); }
+
 signals:
   void aboutToUpdate();
   void update(int row);
   void downloadDeleted(const QString& fileName);
 };
 
-class OrganizerCore
+class OrganizerCore : public QObject
 {
+  Q_OBJECT
+
 public:
   DownloadManager* manager = nullptr;
   Settings* m_settings     = nullptr;
 
   DownloadManager* downloadManager() { return manager; }
   Settings& settings() { return *m_settings; }
+
+  // ---- what downloadstab.cpp asks besides
+  bool refusing = false;
+  bool loggedIn = true;
+  QObject* askedFrom = nullptr;
+  std::vector<std::function<void()>> waiting;
+  QStringList installs;
+
+  bool refuseUserInstall() { return refusing; }
+  void installDownload(int index) { installs << QString::number(index); }
+  void installDownloads(const QStringList& names) { installs << names.join("+"); }
+  void loggedInAction(QObject* parent, std::function<void()> f)
+  {
+    askedFrom = parent;
+    if (loggedIn) {
+      f();
+    } else {
+      waiting.push_back(std::move(f));
+    }
+  }
 };

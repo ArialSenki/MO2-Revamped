@@ -98,6 +98,8 @@ private:
   QTimer* m_timer;
   QColor m_card, m_line, m_ink;
   bool m_closing = false;
+  // the mouse is over it
+  bool m_hovered = false;
 
   // the text's height when wrapped to width
   int textHeight(int width) const;

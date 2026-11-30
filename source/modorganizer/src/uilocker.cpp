@@ -84,6 +84,13 @@ public:
   void update(UILocker::Reasons reason)
   {
     m_reason = reason;
+
+    // the window the card covered was destroyed, and the card with it, before
+    // the timer looked again
+    if (!m_topLevel) {
+      set();
+    }
+
     updateMessage(reason);
     updateButtons(reason);
     setInfo(m_labels);
@@ -94,6 +101,12 @@ public:
     const int MaxLabels = 2;
 
     m_labels = labels;
+
+    if (!m_topLevel) {
+      // as in update(): a new card, which then gets these labels
+      checkTarget();
+      return;
+    }
 
     QString s;
 

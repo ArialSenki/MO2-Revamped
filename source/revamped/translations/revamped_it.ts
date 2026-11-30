@@ -8780,6 +8780,14 @@ Se succede di nuovo, crea una segnalazione di errore e allegala, insieme a quest
       <source>Failed to save the archive list: %1</source>
       <translation>Impossibile salvare l&apos;elenco degli archivi: %1</translation>
     </message>
+    <message>
+      <source>Some files of %1 couldn&apos;t be extracted to %2. Check that the folder can be written to and that the disk has room.</source>
+      <translation>Alcuni file di %1 non sono stati estratti in %2. Controlla che nella cartella si possa scrivere e che sul disco ci sia spazio.</translation>
+    </message>
+    <message>
+      <source>Nexus returned no valid categories. The current list and mappings were kept.</source>
+      <translation>Nexus non ha restituito categorie valide. L'elenco e le associazioni attuali sono stati mantenuti.</translation>
+    </message>
 </context>
   <context>
     <name>Mo2RevampedInfo</name>

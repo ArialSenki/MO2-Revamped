@@ -80,7 +80,7 @@ QString inlineHtml(const QString& text)
 {
   static const QRegularExpression image(QStringLiteral(R"(!\[([^\]]*)\]\([^)]*\))"));
   static const QRegularExpression token(QStringLiteral(
-      R"((`[^`]+`)|\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<?(https?://[^\s<>()]+[^\s<>().,;:!?'"])>?)"));
+      R"((`[^`]+`)|\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<?(https?://[^\s<>()]+[^\s<>().,;:!?'"*])>?)"));
   static const QRegularExpression bold(QStringLiteral(R"(\*\*(.+?)\*\*)"));
 
   QString source = text;
@@ -466,6 +466,11 @@ QWidget* UpdateNoticeDialog::createDetailsCard(Settings& settings)
 
 void UpdateNoticeDialog::showRelease(int index)
 {
+  // back from a heading: the release stays where it was read up to
+  if (index == m_shown) {
+    return;
+  }
+
   const auto& release = m_releases[static_cast<std::size_t>(index)];
   m_shown             = index;
 

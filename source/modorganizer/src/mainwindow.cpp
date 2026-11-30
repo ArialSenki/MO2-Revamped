@@ -288,6 +288,9 @@ const QString OwnListingUser    = QStringLiteral("revamped_listing/user");
 const QString OwnListingIsOwn   = QStringLiteral("revamped_listing/own");
 const QString OwnListingChecked = QStringLiteral("revamped_listing/checked");
 int s_ownerCheckRequest         = -1;
+// what waits for that check's answer or failure; dropped once the check ends,
+// answered or not
+QMetaObject::Connection s_ownerCheckAnswer, s_ownerCheckFailure;
 // the endorsement request in flight (-1: none), and when the last press was:
 // the button and menu wait for its answer, and a second press within a moment
 // of the first is ignored
@@ -309,12 +312,25 @@ void rememberListingOwner(const QString& userId, bool own)
   GlobalSettings::setValue(OwnListingChecked, QDateTime::currentDateTimeUtc());
 }
 
+// the check of who uploaded the page is over: answered, failed or never sent.
+// What waited for its answer goes too, or it would take the next check's
+// answer for the account it was asked for
+void endListingOwnerCheck()
+{
+  s_ownerCheckRequest = -1;
+  QObject::disconnect(s_ownerCheckAnswer);
+  QObject::disconnect(s_ownerCheckFailure);
+}
+
 // asks Nexus who uploaded the page unless this account was checked within a
 // day; changed() runs once the answer is kept
 void checkListingOwner(const APIUserAccount& user, QObject* context,
                        std::function<void()> changed)
 {
-  if (!user.isValid() || user.id().isEmpty() || s_ownerCheckRequest >= 0 ||
+  // a check still waits for its answer unless the window that waited went
+  // (an earlier window, before a restart)
+  const bool waiting = s_ownerCheckRequest >= 0 && s_ownerCheckAnswer;
+  if (!user.isValid() || user.id().isEmpty() || waiting ||
       !Settings::instance().nexus().endorsementIntegration()) {
     return;
   }
@@ -324,16 +340,14 @@ void checkListingOwner(const APIUserAccount& user, QObject* context,
     return;
   }
 
-  auto& nexus = NexusInterface::instance();
-  auto done   = std::make_shared<QMetaObject::Connection>();
-  *done       = QObject::connect(
+  auto& nexus        = NexusInterface::instance();
+  s_ownerCheckAnswer = QObject::connect(
       &nexus, &NexusInterface::nxmApiV2Available, context,
-      [done, user, changed](QVariant, QVariant result, int requestID) {
+      [user, changed](QVariant, QVariant result, int requestID) {
         if (requestID != s_ownerCheckRequest) {
           return;
         }
-        s_ownerCheckRequest = -1;
-        QObject::disconnect(*done);
+        endListingOwnerCheck();
         const QVariantMap mod      = result.toMap();
         const QVariantMap uploader = mod.value(QStringLiteral("user")).toMap();
         const bool own =
@@ -355,14 +369,59 @@ void checkListingOwner(const APIUserAccount& user, QObject* context,
         }
         changed();
       });
+  // MO2 Revamped: a request of this kind connects nothing for its failure; the
+  // window heard of it only after another request of its own, and without one
+  // no other account was asked about
+  s_ownerCheckFailure = QObject::connect(
+      &nexus, &NexusInterface::nxmRequestFailed, context,
+      [context](QString, int, int, QVariant, int requestID, int,
+                const QString& errorString) {
+        if (requestID != s_ownerCheckRequest) {
+          return;
+        }
+        // on the next turn: the window's own slot, when it is connected too,
+        // still knows the request as this check's and shows nothing
+        QTimer::singleShot(0, context, [requestID, errorString] {
+          if (requestID == s_ownerCheckRequest) {
+            endListingOwnerCheck();
+            log::debug("couldn't ask Nexus who uploaded the MO2 Revamped page: {}",
+                       errorString);
+          }
+        });
+      });
   s_ownerCheckRequest = nexus.requestApiPath(
       QStringLiteral("/v1/games/%1/mods/%2.json")
           .arg(QStringLiteral(MO2R_NEXUS_DOMAIN))
           .arg(kRevampedNexusModId),
       QVariant(), QStringLiteral("listing"));
   if (s_ownerCheckRequest < 0) {
-    QObject::disconnect(*done);
+    endListingOwnerCheck();
   }
+}
+
+// MO2 Revamped: the game a Nexus answer about a domain concerns: the managed
+// game or one it takes mods from (as downloads resolve it), else the first
+// plugin with that domain; several games may share one (the GTA trilogy)
+QString gameOfNexusDomain(const PluginContainer& plugins, const IPluginGame* managed,
+                          const QString& domain)
+{
+  if (managed->gameNexusName().compare(domain, Qt::CaseInsensitive) == 0) {
+    return managed->gameShortName();
+  }
+  const QStringList takesModsFrom = managed->validShortNames();
+  QString first;
+  for (IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    if (game->gameNexusName().compare(domain, Qt::CaseInsensitive) != 0) {
+      continue;
+    }
+    if (takesModsFrom.contains(game->gameShortName(), Qt::CaseInsensitive)) {
+      return game->gameShortName();
+    }
+    if (first.isEmpty()) {
+      first = game->gameShortName();
+    }
+  }
+  return first;
 }
 
 // the category setup choices (Segoe Fluent Icons)
@@ -679,7 +738,7 @@ public:
         // docked, a window state left from a maximized float would come back
         // the next time it floats
         if (m_Dock->windowState() & Qt::WindowMaximized) {
-          m_Dock->setWindowState(m_Dock->windowState() & ~Qt::WindowMaximized);
+          m_Dock->setWindowState(m_Dock->windowState() & ~Qt::WindowMaximized);  // cov-exclude: Qt drops the maximized state itself before it reports the dock docked
         }
         // after the main window has laid the dock out again
         QTimer::singleShot(0, this, [this] { restoreDockedSize(); });
@@ -730,10 +789,12 @@ public:
       WINDOWPLACEMENT placement{};
       placement.length = sizeof(placement);
       if (GetWindowPlacement(reinterpret_cast<HWND>(m_Dock->winId()), &placement)) {
+        // cov-exclude-begin: a native window placement; the tests run offscreen, without Windows windows
         const RECT& r = placement.rcNormalPosition;
         if (r.right > r.left && r.bottom > r.top) {
           return QStringLiteral("%1 %2 %3 %4").arg(r.left).arg(r.top).arg(r.right).arg(r.bottom);
         }
+        // cov-exclude-end
       }
     }
 #endif
@@ -768,12 +829,14 @@ public:
       WINDOWPLACEMENT placement{};
       placement.length = sizeof(placement);
       if (GetWindowPlacement(handle, &placement)) {
+        // cov-exclude-begin: a native window placement; the tests run offscreen, without Windows windows
         placement.rcNormalPosition = {corners[0].toInt(), corners[1].toInt(),
                                       corners[2].toInt(), corners[3].toInt()};
         placement.showCmd = SW_SHOWNOACTIVATE;
         placement.flags   = 0;
         // Windows' normal place is never a maximized one
         placed = SetWindowPlacement(handle, &placement) != FALSE;
+        // cov-exclude-end
       }
     }
 #endif
@@ -1077,7 +1140,7 @@ private:
   {
     const QWidget* window = m_Dock->parentWidget();
     if (window == nullptr) {
-      return;
+      return;  // cov-exclude: the log always docks in the main window
     }
     const QRect area = window->geometry();
     const int width  = std::clamp(area.width() * 55 / 100, 640, 1100);
@@ -1151,7 +1214,7 @@ private:
   void setListFocusable(bool focusable)
   {
     if (dockContent() == nullptr) {
-      return;
+      return;  // cov-exclude: no content only while the window is being taken apart
     }
     for (auto* view : dockContent()->findChildren<QAbstractItemView*>()) {
       // keys must not keep going to a list that was folded away
@@ -1166,7 +1229,7 @@ private:
   {
     QWidget* content = dockContent();
     if (content == nullptr) {
-      return;
+      return;  // cov-exclude: no content only while the window is being taken apart
     }
 
     if (relax) {
@@ -1252,7 +1315,7 @@ private:
   void updateFloatControl(bool floating)
   {
     if (m_FloatButton == nullptr) {
-      return;
+      return;  // cov-exclude: the float button is made in the constructor, before any call
     }
 
     m_FloatButton->setFloating(floating);
@@ -1423,7 +1486,7 @@ private:
   void captureWidths()
   {
     if (m_header == nullptr || m_adjusting) {
-      return;
+      return;  // cov-exclude: only resizeColumns() sets m_adjusting, and nothing captures widths while it runs
     }
 
     m_weights.resize(m_header->count());
@@ -1526,7 +1589,7 @@ private:
         totalWeight += m_weights[column];
       }
       if (totalWeight <= 0.0) {
-        totalWeight = static_cast<double>(active.size());
+        totalWeight = static_cast<double>(active.size());  // cov-exclude: every weight is at least 1 (captureWidths)
       }
 
       bool fixedMinimum = false;
@@ -2521,12 +2584,16 @@ MainWindow::~MainWindow()
     }
     delete m_WabbajackDialog.data();
     cleanup();
+    // the answer to an endorsement on its way comes to this window: after a
+    // restart in the same process the buttons waited for it for good
+    s_endorseRequest = -1;
 
     m_OrganizerCore.setUserInterface(nullptr);
 
     delete ui;
     // this still filters the application's events while the children go
     ui = nullptr;
+    // cov-exclude-begin: only for what the teardown above doesn't catch itself
   } catch (std::exception& e) {
     QMessageBox::critical(
         nullptr, tr("Crash on exit"),
@@ -2534,6 +2601,7 @@ MainWindow::~MainWindow()
             .arg(e.what()),
         QMessageBox::Ok);
   }
+  // cov-exclude-end
 }
 
 void MainWindow::updateWindowTitle(const APIUserAccount& user)
@@ -2657,7 +2725,7 @@ void MainWindow::setupToolbar()
     ui->toolBar->insertWidget(m_linksSeparator, spacer);
 
   } else {
-    log::warn("no separator found on the toolbar, icons won't be right-aligned");
+    log::warn("no separator found on the toolbar, icons won't be right-aligned");  // cov-exclude: the form's command bar has a separator
   }
 
   if (!InstanceManager::singleton().allowedToChangeInstance()) {
@@ -2714,14 +2782,14 @@ void MainWindow::updatePinnedExecutables()
       exeAction->setStatusTip(exe.binaryInfo().filePath());
 
       if (!connect(exeAction, SIGNAL(triggered()), this, SLOT(startExeAction()))) {
-        log::debug("failed to connect trigger?");
+        log::debug("failed to connect trigger?");  // cov-exclude: the signal and the slot are this program's own
       }
 
       if (m_linksSeparator) {
         ui->toolBar->insertAction(m_linksSeparator, exeAction);
       } else {
         // separator wasn't found, add it to the end
-        ui->toolBar->addAction(exeAction);
+        ui->toolBar->addAction(exeAction);  // cov-exclude: the form's command bar has a separator
       }
 
       ui->menuRun->addAction(exeAction);
@@ -2920,7 +2988,7 @@ void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
       button->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
       stableSize = button->sizeHint();
       if (!stableSize.isValid()) {
-        continue;
+        continue;  // cov-exclude: a tool button always has a size hint
       }
       button->setProperty(SizeProperty, stableSize);
     }
@@ -2943,8 +3011,10 @@ void MainWindow::on_centralWidget_customContextMenuRequested(const QPoint& pos)
   //
   // only show the context menu when right-clicking on the central widget
   // itself, which is basically just the outer edges of the main window
-  auto* w = childAt(pos);
-  if (w != ui->centralWidget) {
+  //
+  // MO2 Revamped: pos is in the central widget's coordinates; asked of the
+  // window, it named what is a command bar higher and the menu didn't open
+  if (ui->centralWidget->childAt(pos) != nullptr) {
     return;
   }
 
@@ -3100,7 +3170,7 @@ void MainWindow::createEndorseMenu()
   auto* menu = ui->actionEndorseMO->menu();
   if (!menu) {
     // shouldn't happen
-    return;
+    return;  // cov-exclude: setupToolbar() makes the menu before the first call
   }
 
   menu->setObjectName(QStringLiteral("revampedEndorseMenu"));
@@ -3649,9 +3719,11 @@ void MainWindow::cleanup()
   m_SaveMetaTimer.stop();
   try {
     m_MetaSave.waitForFinished();
+    // cov-exclude-begin: the save catches each mod's own errors (saveModMetas())
   } catch (const std::exception& e) {
     log::error("saving the mods' meta.ini failed: {}", e.what());
   }
+  // cov-exclude-end
 
   m_UpdateProblemsTimer.stop();
   for (auto& f : m_ProblemChecks) {
@@ -3775,7 +3847,7 @@ void MainWindow::updateToolMenu()
                                      const auto* game =
                                          m_OrganizerCore.managedGame();
                                      if (!game) {
-                                       return false;
+                                       return false;  // cov-exclude: the window is only made for an instance's game
                                      }
 
                                      // nothing to pack or edit in a game
@@ -4179,6 +4251,9 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
   QComboBox* profileBox = findChild<QComboBox*>("profileBox");
 
   QString currentProfileName = profileBox->currentText();
+  // the profile of the row the box was last switched to (0 is "Manage profiles…")
+  const QString shownProfile =
+      m_OldProfileIndex > 0 ? profileBox->itemText(m_OldProfileIndex) : QString();
 
   profileBox->blockSignals(true);
   profileBox->clear();
@@ -4199,21 +4274,33 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
     }
     try {
       profileBox->addItem(profileIter.fileName());
+    // cov-exclude-begin: adding a name to the box throws nothing (a profile was parsed here once)
     } catch (const std::runtime_error& error) {
       reportError(QObject::tr("failed to parse profile %1: %2")
                       .arg(profileIter.fileName(), QString::fromUtf8(error.what())));
     }
+    // cov-exclude-end
   }
 
   // now select one of the profiles, preferably the one that was selected before
   profileBox->blockSignals(false);
+
+  // MO2 Revamped: a profile made meanwhile moves the rows. The questions asked
+  // before a switch, and the way back from a refused one, go by the row of the
+  // profile in use
+  if (!shownProfile.isEmpty()) {
+    const int row = profileBox->findText(shownProfile, Qt::MatchFixedString);
+    if (row > 0) {
+      m_OldProfileIndex = row;
+    }
+  }
 
   if (selectProfile) {
     if (profileBox->count() > 1) {
       if (newProfile.isEmpty()) {
         profileBox->setCurrentText(currentProfileName);
       } else {
-        profileBox->setCurrentText(newProfile);
+        profileBox->setCurrentText(newProfile);  // cov-exclude: no caller passes a profile to select
       }
       if (profileBox->currentIndex() == 0) {
         profileBox->setCurrentIndex(1);
@@ -4445,7 +4532,7 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
         newItem->setDisabled(true);
       }
       if (index < 0)
-        index = 0;
+        index = 0;  // cov-exclude: index is 1, 0xFFFF or a load order position + 2 here, never negative
 
       UINT32 sortValue = ((origin.getPriority() & 0xFFFF) << 16) | (index & 0xFFFF);
       items.push_back(std::make_pair(sortValue, newItem));
@@ -4549,9 +4636,11 @@ void MainWindow::saveModMetas()
           if (modInfo) {
             modInfo->saveMeta();
           }
+        // cov-exclude-begin: saveMeta() writes through QSettings, which throws nothing; only running out of memory gets here
         } catch (const std::exception& e) {
           log::error("couldn't save meta.ini of '{}': {}", modInfo->name(), e.what());
         }
+        // cov-exclude-end
       }
     });
   }
@@ -4745,7 +4834,7 @@ void MainWindow::storeSettings()
                    ui->logDock->isFloating() && ui->logDock->isVisible());
     saved.setValue("Settings/fluent_v4_log_float_maximized", logBar->floatMaximized());
     if (const QString placement = logBar->floatPlacement(); !placement.isEmpty()) {
-      saved.setValue("Settings/fluent_v4_log_float_placement", placement);
+      saved.setValue("Settings/fluent_v4_log_float_placement", placement);  // cov-exclude: a native window placement; the tests run offscreen
     }
   }
 
@@ -5269,9 +5358,11 @@ void MainWindow::onDirectoryStructureChanged()
           }
           try {
             return profile->modEnabled(index);
+            // cov-exclude-begin: the index is below numMods(), the only thing modEnabled() throws for
           } catch (const std::exception&) {
             return false;
           }
+          // cov-exclude-end
         });
     // MO2 Revamped: not the ones the user removed or renamed in Edit programs
     if (m_OrganizerCore.executablesList()->addMissingFromPlugin(
@@ -5329,6 +5420,20 @@ void MainWindow::modInstalled(const QString& modName)
       {m_OrganizerCore.modList()->index(index, 0)});
 }
 
+// MO2 Revamped: the game whose Nexus page stands for this one. A game without a
+// page of its own (Skyrim VR, TTW, Fallout 4 VR) has its first source's, else
+// that of the first game it takes mods from
+static QString nexusPageGame(const IPluginGame* game)
+{
+  if (game->gameNexusName().isEmpty()) {
+    const QStringList others = game->primarySources() + game->validShortNames();
+    if (!others.isEmpty()) {
+      return others.first();
+    }
+  }
+  return game->gameShortName();
+}
+
 void MainWindow::importCategories(bool)
 {
   NexusInterface& nexus = NexusInterface::instance();
@@ -5336,7 +5441,7 @@ void MainWindow::importCategories(bool)
   // MO2 Revamped: the id, so a later request (the categories dialog's) doesn't
   // replace the categories again
   m_categoryImportRequest = nexus.requestGameInfo(
-      Settings::instance().game().plugin()->gameShortName(), this, QVariant(), QString());
+      nexusPageGame(Settings::instance().game().plugin()), this, QVariant(), QString());
 }
 
 void MainWindow::showMessage(const QString& message)
@@ -5364,9 +5469,11 @@ void MainWindow::modRenamed(const QString& oldName, const QString& newName)
       origin.setName(ToWString(newName));
     } else {
     }
+    // cov-exclude-begin: originExists() was just true and setName() throws nothing; only running out of memory gets here
   } catch (const std::exception& e) {
     reportError(tr("failed to change origin name: %1").arg(e.what()));
   }
+  // cov-exclude-end
 }
 
 void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName,
@@ -5394,11 +5501,13 @@ void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName
             ToWString(oldOriginName));
         filePtr->removeOrigin(oldOrigin.getID());
       }
+      // cov-exclude-begin: both origins were just found and the file's own calls throw nothing; only running out of memory gets here
     } catch (const std::exception& e) {
       reportError(tr("failed to move \"%1\" from mod \"%2\" to \"%3\": %4")
                       .arg(filePath, oldOriginName, newOriginName,
                            QString::fromUtf8(e.what())));
     }
+    // cov-exclude-end
   } else {
     // this is probably not an error, the specified path is likely a directory
   }
@@ -5905,15 +6014,11 @@ void MainWindow::refreshNexusCategories(CategoriesDialog* dialog)
 {
   NexusInterface& nexus = NexusInterface::instance();
   nexus.setPluginContainer(&m_PluginContainer);
-  if (!Settings::instance().game().plugin()->primarySources().isEmpty()) {
-    dialog->setNexusRequest(nexus.requestGameInfo(
-        Settings::instance().game().plugin()->primarySources().first(), dialog,
-        QVariant(), QString()));
-  } else {
-    dialog->setNexusRequest(
-        nexus.requestGameInfo(Settings::instance().game().plugin()->gameShortName(),
-                              dialog, QVariant(), QString()));
-  }
+  const IPluginGame* game   = Settings::instance().game().plugin();
+  const QStringList sources = game->primarySources();
+  dialog->setNexusRequest(nexus.requestGameInfo(
+      sources.isEmpty() ? nexusPageGame(game) : sources.first(), dialog, QVariant(),
+      QString()));
 }
 
 void MainWindow::categoriesSaved()
@@ -6382,11 +6487,8 @@ void MainWindow::on_actionNexus_triggered()
   if (UILocker::instance().locked()) {
     return;
   }
-  const IPluginGame* game = m_OrganizerCore.managedGame();
-  QString gameName        = game->gameShortName();
-  if (game->gameNexusName().isEmpty() && game->primarySources().count())
-    gameName = game->primarySources()[0];
-  shell::Open(QUrl(NexusInterface::instance().getGameURL(gameName)));
+  shell::Open(QUrl(NexusInterface::instance().getGameURL(
+      nexusPageGame(m_OrganizerCore.managedGame()))));
 }
 
 void MainWindow::installTranslator(const QString& name)
@@ -6597,7 +6699,11 @@ void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
       m_UpdateNoticeWaiting = true;
       QTimer::singleShot(1000, this, [this, onlyIfNotSkipped] {
         m_UpdateNoticeWaiting = false;
-        showUpdateNotice(onlyIfNotSkipped);
+        // MO2 Revamped: the update may be gone by now (the check switched off,
+        // or a channel with nothing newer, which opened the browser instead)
+        if (m_UpdateShown) {
+          showUpdateNotice(onlyIfNotSkipped);
+        }
       });
     }
     return;
@@ -6789,7 +6895,7 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
     const QString domainName     = endorsement["domain_name"].toString();
     const int modId              = endorsement["mod_id"].toInt();
     const QString status         = endorsement["status"].toString();
-    sorted.emplace(domainName, std::make_pair(modId, status));
+    sorted.emplace(domainName.toLower(), std::make_pair(modId, status));
 
     if (domainName.compare(QStringLiteral(MO2R_NEXUS_DOMAIN), Qt::CaseInsensitive) == 0 &&
         modId == kRevampedNexusModId) {
@@ -6813,10 +6919,13 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
     if (gamePlugin == nullptr) {
       continue;
     }
-    auto iter = sorted.equal_range(gamePlugin->gameNexusName());
+    // MO2 Revamped: Nexus writes domains in lower case, some plugins don't
+    // (Oblivion, Morrowind); the mods name their game by its short name, not by
+    // its domain (Skyrim Special Edition's mods got no endorsement state)
+    auto iter = sorted.equal_range(gamePlugin->gameNexusName().toLower());
     for (auto result = iter.first; result != iter.second; ++result) {
       std::vector<ModInfo::Ptr> modsList =
-          ModInfo::getByModID(result->first, result->second.first);
+          ModInfo::getByModID(gamePlugin->gameShortName(), result->second.first);
 
       for (auto mod : modsList) {
         if (result->second.second == "Endorsed")
@@ -6836,13 +6945,8 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
 void MainWindow::nxmUpdateInfoAvailable(QString gameName, QVariant userData,
                                         QVariant resultData, int)
 {
-  QString gameNameReal;
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
   QVariantList resultList = resultData.toList();
 
   // MO2 Revamped: owned by the window, so a close before the worker ends
@@ -6893,14 +6997,8 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
   QVariantMap resultInfo = resultData.toMap();
   QList files            = resultInfo["files"].toList();
   QList fileUpdates      = resultInfo["file_updates"].toList();
-  QString gameNameReal;
-
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
@@ -6961,9 +7059,12 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
       // there is at least one update
       if (currentUpdateId > 0) {
         bool lookForMoreUpdates = true;
+        std::set<int> followed;
 
         // follow the update chain until there are no more updates
-        while (lookForMoreUpdates) {
+        // MO2 Revamped: or it comes back to a file already followed, which hung
+        // MO2 for good
+        while (lookForMoreUpdates && followed.insert(currentUpdateId).second) {
           lookForMoreUpdates = false;
 
           for (auto& updateEntry : fileUpdates) {
@@ -7035,15 +7136,9 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
                                      QVariant resultData, int requestID)
 {
   QVariantMap result = resultData.toMap();
-  QString gameNameReal;
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
   bool foundUpdate = false;
-
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
@@ -7166,9 +7261,11 @@ void MainWindow::nxmEndorsementToggled(QString gameName, int modID, QVariant,
 
 void MainWindow::nxmTrackedModsAvailable(QVariant userData, QVariant resultData, int)
 {
-  QMap<QString, QString> gameNames;
+  // MO2 Revamped: Nexus writes domains in lower case, some plugins don't
+  // (Oblivion, Morrowind), and several games may share one (the GTA trilogy)
+  QMultiHash<QString, QString> gameNames;
   for (auto game : m_PluginContainer.plugins<IPluginGame>()) {
-    gameNames[game->gameNexusName()] = game->gameShortName();
+    gameNames.insert(game->gameNexusName().toLower(), game->gameShortName().toLower());
   }
 
   // MO2 Revamped: the tracked mods in a set, read once, not the whole reply
@@ -7176,8 +7273,10 @@ void MainWindow::nxmTrackedModsAvailable(QVariant userData, QVariant resultData,
   std::set<std::pair<QString, int>> tracked;
   for (const auto& item : resultData.toList()) {
     const auto results = item.toMap();
-    tracked.emplace(gameNames.value(results["domain_name"].toString()).toLower(),
-                    results["mod_id"].toInt());
+    for (const QString& game :
+         gameNames.values(results["domain_name"].toString().toLower())) {
+      tracked.emplace(game, results["mod_id"].toInt());
+    }
   }
 
   for (unsigned int i = 0; i < ModInfo::getNumMods(); i++) {
@@ -7246,15 +7345,27 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
     gameNames << game->gameName() << game->gameShortName() << game->gameNexusName();
   }
 
+  categories.removeIf([&gameNames](const QVariant& category) {
+    const QVariantMap catMap = category.toMap();
+    return CategoryFactory::isNexusGameRootCategory(
+        catMap["name"].toString(), catMap["category_id"].toInt(), gameNames);
+  });
+  // MO2 Revamped: an answer with nothing to import emptied the categories; they
+  // are kept, as the categories window does
+  if (categories.isEmpty()) {
+    log::warn("Nexus returned no categories to import for {}", gameName);
+    MessageDialog::showMessage(
+        tr("Nexus returned no valid categories. The current list and mappings were "
+           "kept."),
+        this);
+    return;
+  }
+
   catFactory.reset();
   for (auto category : categories) {
     auto catMap = category.toMap();
     const QString categoryName = catMap["name"].toString();
     const int categoryID       = catMap["category_id"].toInt();
-    if (CategoryFactory::isNexusGameRootCategory(categoryName, categoryID,
-                                                 gameNames)) {
-      continue;
-    }
 
     std::vector<CategoryFactory::NexusCategory> nexusCat;
     nexusCat.push_back(CategoryFactory::NexusCategory(categoryName, categoryID));
@@ -7262,13 +7373,13 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
   }
 }
 
-void MainWindow::nxmRequestFailed(QString gameName, int modID, int, QVariant,
+void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVariant,
                                   int requestID, int errorCode,
                                   const QString& errorString)
 {
   // MO2 Revamped: the check of who uploaded the MO2 Revamped page fails quietly
   if (requestID >= 0 && requestID == s_ownerCheckRequest) {
-    s_ownerCheckRequest = -1;
+    endListingOwnerCheck();
     log::debug("couldn't ask Nexus who uploaded the MO2 Revamped page: {}", errorString);
     return;
   }
@@ -7311,21 +7422,18 @@ void MainWindow::nxmRequestFailed(QString gameName, int modID, int, QVariant,
     MessageDialog::showMessage(errorString, this);
     return;
   }
-  if (errorCode == QNetworkReply::ContentAccessDenied ||
-      errorCode == QNetworkReply::ContentNotFoundError) {
+  // MO2 Revamped: the code is Nexus' HTTP status (403 hidden, 404 removed);
+  // compared with Qt's error numbers, every removed mod showed an error. Only
+  // about a mod itself: a refused download link names a file too
+  if (modID > 0 && fileID <= 0 && (errorCode == 403 || errorCode == 404)) {
     log::debug("{}",
                tr("Mod ID %1 no longer seems to be available on Nexus.").arg(modID));
 
     // update last checked timestamp on orphaned mods as well to avoid repeating
     // requests
-    QString gameNameReal;
-    for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-      if (game->gameNexusName() == gameName) {
-        gameNameReal = game->gameShortName();
-        break;
-      }
-    }
-    auto orphanedMods = ModInfo::getByModID(gameNameReal, modID);
+    auto orphanedMods = ModInfo::getByModID(
+        gameOfNexusDomain(m_PluginContainer, m_OrganizerCore.managedGame(), gameName),
+        modID);
     for (auto mod : orphanedMods) {
       mod->setLastNexusUpdate(QDateTime::currentDateTimeUtc());
       mod->setLastNexusQuery(QDateTime::currentDateTimeUtc());
@@ -7352,14 +7460,11 @@ bool MainWindow::extractProgress(QProgressDialog& progress, int percentage,
   return !progress.wasCanceled();
 }
 
-void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
+QStringList MainWindow::archivePaths(const QTreeWidgetItem* item) const
 {
-  using namespace boost::placeholders;
-
-  // the archive paths, taken before the folder dialog: a refresh while it is
-  // open rebuilds the list and deletes the item. Each archive row keeps its
-  // origin's ID; a group's title is a display name ("Base game"), not an origin
-  QStringList archivePaths;
+  // each archive row keeps its origin's ID; a group's title is a display name
+  // ("Base game"), not an origin
+  QStringList paths;
   const auto addArchive = [&](const QTreeWidgetItem* archiveItem) {
     const QVariant originID = archiveItem->data(1, Qt::UserRole);
     if (!originID.isValid()) {
@@ -7367,8 +7472,8 @@ void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
     }
     const FilesOrigin& origin =
         m_OrganizerCore.directoryStructure()->getOriginByID(originID.toInt());
-    archivePaths.append(QDir::fromNativeSeparators(ToQString(origin.getPath())) +
-                        "/" + archiveItem->text(0));
+    paths.append(QDir::fromNativeSeparators(ToQString(origin.getPath())) + "/" +
+                 archiveItem->text(0));
   };
   if (!item->parent()) {
     for (int i = 0; i < item->childCount(); ++i) {
@@ -7377,6 +7482,13 @@ void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
   } else {
     addArchive(item);
   }
+  return paths;
+}
+
+void MainWindow::extractBSATriggered(const QStringList& archivePaths)
+{
+  using namespace boost::placeholders;
+
   if (archivePaths.isEmpty()) {
     return;
   }
@@ -7413,10 +7525,20 @@ void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
       progress.setMaximum(100);
       progress.setValue(0);
       progress.show();
-      archive.extractAll(
+      const BSA::EErrorCode extracted = archive.extractAll(
           std::filesystem::path(QDir::toNativeSeparators(targetFolder).toStdWString()),
           boost::bind(&MainWindow::extractProgress, this, boost::ref(progress), _1,
                       _2));
+      // MO2 Revamped: files that couldn't be written (a full disk, a folder that
+      // can't be written to) went unsaid, as if the archive had been extracted
+      if (extracted != BSA::ERROR_NONE) {
+        archive.close();
+        reportError(tr("Some files of %1 couldn't be extracted to %2. Check that the "
+                       "folder can be written to and that the disk has room.")
+                        .arg(QDir::toNativeSeparators(archivePath),
+                             QDir::toNativeSeparators(targetFolder)));
+        return;
+      }
       if (result == BSA::ERROR_INVALIDHASHES) {
         reportError(
             tr("This archive contains invalid hashes. Some files may be broken."));
@@ -7436,10 +7558,14 @@ void MainWindow::on_bsaList_customContextMenuRequested(const QPoint& pos)
     return;
   }
 
+  // MO2 Revamped: the archives are taken now. The menu runs events while it is
+  // open, and a refresh then rebuilt the list and deleted the item: Extract read
+  // the deleted item and could crash
+  const QStringList archives = archivePaths(item);
   QMenu menu;
   QAction* extractAction = menu.addAction(
-      tr("Extract..."), [=]() {
-    extractBSATriggered(item);
+      tr("Extract..."), [this, archives]() {
+    extractBSATriggered(archives);
   });
   extractAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/export.svg"));
 
@@ -7477,7 +7603,7 @@ void MainWindow::on_actionChange_Game_triggered()
 void MainWindow::on_displayCategoriesBtn_toggled(bool checked)
 {
   if (!m_FilterOptionsDialog) {
-    return;
+    return;  // cov-exclude: the dialog is made in the constructor, before the button can be toggled
   }
 
   if (checked) {
@@ -7554,6 +7680,32 @@ const char* MainWindow::PATTERN_BACKUP_GLOB = ".????_??_??_??_??_??";
 const char* MainWindow::PATTERN_BACKUP_REGEX =
     "\\.(\\d\\d\\d\\d_\\d\\d_\\d\\d_\\d\\d_\\d\\d_\\d\\d)";
 const char* MainWindow::PATTERN_BACKUP_DATE = "yyyy_MM_dd_hh_mm_ss";
+
+namespace
+{
+// MO2 Revamped: keeps the newest ten backups of a set of files saved together (the
+// plugin order's), counted by the first file's; each older one goes with all its files
+void removeOldBackupSets(const QStringList& files, const QString& glob)
+{
+  constexpr int keep = 10;
+  const QFileInfo first(files.front());
+  const QStringList backups =
+      first.absoluteDir().entryList({first.fileName() + glob}, QDir::Files, QDir::Name);
+  QStringList old;
+  for (int i = 0; i < backups.size() - keep; ++i) {
+    const QString suffix = backups.at(i).mid(first.fileName().size());
+    for (const QString& file : files) {
+      if (QFileInfo::exists(file + suffix)) {
+        old.append(file + suffix);
+      }
+    }
+  }
+  if (!old.isEmpty() && !shellDelete(old)) {
+    const auto e = ::GetLastError();
+    log::warn("failed to remove old backups: {}", formatSystemMessage(e));
+  }
+}
+}  // namespace
 
 bool MainWindow::createBackup(const QString& filePath, const QDateTime& time,
                               bool removeOld)
@@ -7916,7 +8068,7 @@ bool MainWindow::backUpBeforeRestore(const QStringList& files)
 void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrder)
 {
   if (!includeModList && !includePluginOrder) {
-    return;
+    return;  // cov-exclude: the backup's dialog can't be accepted with nothing ticked
   }
 
   if (includePluginOrder && !profileHasPluginOrderData(m_OrganizerCore)) {
@@ -7948,14 +8100,19 @@ void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrde
     const QStringList pluginOrderFiles{
         profile->getPluginsFileName(), profile->getLoadOrderFileName(),
         profile->getLockedOrderFileName()};
+    // MO2 Revamped: the older backups are trimmed once the whole set is saved, and as
+    // sets. File by file, a backup that failed half way had already deleted an older
+    // complete set's plugin list, which then couldn't be restored
     bool pluginOrderCreated = true;
     for (const QString& filePath : pluginOrderFiles) {
-      if (!createBackup(filePath, now)) {
+      if (!createBackup(filePath, now, false)) {
         pluginOrderCreated = false;
         break;
       }
     }
-    if (!pluginOrderCreated) {
+    if (pluginOrderCreated) {
+      removeOldBackupSets(pluginOrderFiles, PATTERN_BACKUP_GLOB);
+    } else {
       failedParts.append(tr("plugin order"));
     }
   }
@@ -8378,7 +8535,7 @@ void MainWindow::deleteProfileModListBackup()
   if (selectedPath.isEmpty() ||
       selectedInfo.absolutePath() != modlistInfo.absolutePath() ||
       !selectedInfo.fileName().startsWith(modlistInfo.fileName() + ".")) {
-    return;
+    return;  // cov-exclude: the dialog accepts only its choices, files of this folder with this name listed above
   }
 
   if (!showProfileBackupPrompt(
@@ -8461,7 +8618,7 @@ void MainWindow::deleteProfileLoadOrderBackup()
   if (selectedPath.isEmpty() ||
       selectedInfo.absolutePath() != pluginInfo.absolutePath() ||
       !selectedInfo.fileName().startsWith(pluginInfo.fileName() + ".")) {
-    return;
+    return;  // cov-exclude: the dialog accepts only its choices, files of this folder with this name listed above
   }
 
   const QString suffix = selectedInfo.fileName().mid(pluginInfo.fileName().size());

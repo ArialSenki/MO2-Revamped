@@ -338,6 +338,12 @@ void NexusTab::refreshData(int modID)
 {
   if (tryRefreshData(modID)) {
     m_requestStarted = true;
+
+    // MO2 Revamped: the answer may take a while, or never come: nothing of the
+    // mod or page shown before stays meanwhile
+    updateVersionColor();
+    updateTracking();
+    updateActions();
   } else {
     onModChanged();
   }
@@ -529,7 +535,7 @@ void NexusTab::loadDescription()
 void NexusTab::onModIDChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   const int oldID = mod().nexusId();
@@ -557,6 +563,8 @@ void NexusTab::onSourceGameChanged()
     if (game->gameName() == ui->sourceGame->currentText()) {
       mod().setGameName(game->gameShortName());
       mod().setLastNexusQuery(QDateTime::fromSecsSinceEpoch(0));
+      // MO2 Revamped: a question still on its way was about the other game
+      m_requestStarted = false;
       refreshData(mod().nexusId());
       return;
     }
@@ -566,7 +574,7 @@ void NexusTab::onSourceGameChanged()
 void NexusTab::onVersionChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   // leaving the field untouched mustn't parse the version again
@@ -582,7 +590,7 @@ void NexusTab::onVersionChanged()
 void NexusTab::onCategoryChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   int category = ui->category->text().toInt();
@@ -624,6 +632,10 @@ void NexusTab::onEndorse()
 
 void NexusTab::onTrack()
 {
+  // MO2 Revamped: the click has flipped the button, which shows the mod's state:
+  // that changes when Nexus answers, and not at all without a sign-in
+  updateTracking();
+
   // use modPtr() instead of mod() or this because the callback may be
   // executed after the dialog is closed
   core().loggedInAction(parentWidget(), [m = modPtr()] {
@@ -644,13 +656,14 @@ void NexusTab::onCustomURLToggled()
   mod().setHasCustomURL(ui->hasCustomURL->isChecked());
   ui->customURL->setEnabled(mod().hasCustomURL());
   ui->visitCustomURL->setEnabled(mod().hasCustomURL());
+  ui->visitCustomURL->setToolTip(mod().parseCustomURL().toString());
   setHasData(isValidModID(mod().nexusId()) || mod().hasCustomURL());
 }
 
 void NexusTab::onCustomURLChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   mod().setCustomURL(ui->customURL->text());
