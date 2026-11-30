@@ -7,6 +7,9 @@
 - **Running programs:** MO2 could crash if the window under the "locked while a
   program runs" card was closed for good just as the program's name changed or
   another program started.
+- **Borderless window:** turning it off after changing to a smaller screen put
+  back a size the screen can't show, and the game could fail to start that
+  first time.
 - **Settings, highlight colors:** the sample conflict icons in the table of mod
   and plugin highlight colors were squeezed into a column too narrow to show
   them.

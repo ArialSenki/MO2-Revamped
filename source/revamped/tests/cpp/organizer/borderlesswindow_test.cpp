@@ -756,6 +756,26 @@ void testFitToScreen()
   CHECK(sizeAfter("0", "30000", "20000") == real);
 }
 
+// the values put back are from a larger screen than the one there now
+void testRestoredSizeFits()
+{
+  World w("FalloutNV", "restorefit");
+  const QString ini = w.ini("falloutprefs.ini");
+  seam::screenW = 2560;
+  seam::screenH = 1440;
+  writeIniFile(ini, {"bFull Screen=0", "iSize W=2560", "iSize H=1440"});
+  BorderlessWindow::setEnabled(w.core, true);
+  CHECK(w.launch("FalloutNV.exe"));
+
+  seam::screenW = 1920;
+  seam::screenH = 1080;
+  BorderlessWindow::setEnabled(w.core, false);
+  CHECK(!w.launch("FalloutNV.exe"));
+  CHECK(readKey(ini, "iSize W") == "1920");
+  CHECK(readKey(ini, "iSize H") == "1080");
+  CHECK(w.records().isEmpty());
+}
+
 // ---- the watcher --------------------------------------------------------------------------
 
 bool onUsersDesktop()
@@ -934,6 +954,7 @@ int wmain(int argc, wchar_t** argv)
   testSeveralInis();
   testOlderRecords();
   testFitToScreen();
+  testRestoredSizeFits();
   testWatcher();
 
   return kit::finish("borderlesswindow_test");

@@ -461,6 +461,8 @@ bool BorderlessWindow::prepareLaunch(OrganizerCore& core, const QFileInfo& binar
         settings.remove(other);
       }
     }
+    // the values put back can be from a larger screen than the one there now
+    fitToScreen(iniPath);
     return false;
   }
 
