@@ -379,6 +379,12 @@ if ($suites -contains 'organizer') {
          'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'collectiondialog_test.log'), '-platform', 'offscreen'); Desk = $true },
+    # the collections' gallery, with the same stand-ins; offscreen (its own clipboard)
+    @{ Name = 'collectionbrowser_test'; Logic = $true; Flags = @("/FI$dir\collectionui_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+       Moc = @('collectionbrowser.h', 'screenfitter.h', 'usertheme.h', "$dir\collectionui_fakes.h");
+       Src = @('collectionbrowser.cpp', 'screenfitter.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Qt\lib\Qt6Test.lib");
+       Args = @('--out', (Join-Path $runs 'collectionbrowser_test.log'), '-platform', 'offscreen'); Desk = $true },
     @{ Name = 'wabbajackinstaller_test'; Logic = $true;
        Src = @('wabbajackinstaller.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'wabbajacklist.cpp', 'collectionfiles.cpp');
        Flags = @("/I$Deps\libbsarch-0.0.12-release-x64");
