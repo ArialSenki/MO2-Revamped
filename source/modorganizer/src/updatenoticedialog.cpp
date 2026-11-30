@@ -80,7 +80,7 @@ QString inlineHtml(const QString& text)
 {
   static const QRegularExpression image(QStringLiteral(R"(!\[([^\]]*)\]\([^)]*\))"));
   static const QRegularExpression token(QStringLiteral(
-      R"((`[^`]+`)|\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<?(https?://[^\s<>()]+[^\s<>().,;:!?'"])>?)"));
+      R"((`[^`]+`)|\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<?(https?://[^\s<>()]+[^\s<>().,;:!?'"*])>?)"));
   static const QRegularExpression bold(QStringLiteral(R"(\*\*(.+?)\*\*)"));
 
   QString source = text;

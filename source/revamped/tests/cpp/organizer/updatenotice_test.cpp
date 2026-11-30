@@ -381,6 +381,9 @@ void testInline()
         "at <a href=\"https://a.invalid/p_q\">https://a.invalid/p_q</a>.");
   CHECK(html("(<http://a.invalid/>)") ==
         "(<a href=\"http://a.invalid/\">http://a.invalid/</a>)");
+  // a bare address in bold
+  CHECK(html("**https://a.invalid/page**") ==
+        "<b><a href=\"https://a.invalid/page\">https://a.invalid/page</a></b>");
   // an image is its text: nothing is loaded
   CHECK(html("![a picture](https://a.invalid/x.png) here") == "a picture here");
   CHECK(html("<img src=\"file:///x\">") == "&lt;img src=&quot;file:///x&quot;&gt;");

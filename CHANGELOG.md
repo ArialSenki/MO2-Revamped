@@ -6,6 +6,8 @@
 
 - **Update notice:** clicking a heading in the list of versions scrolled the
   release notes back to the top.
+- **Update notice:** a web address in bold in the release notes made a broken
+  link, with the asterisks in it.
 - **Notices:** a notice went away while you were reading it with the mouse over
   it if the same message was shown again.
 - **Mod information, Nexus tab:** while Nexus was being asked about a mod (after
