@@ -910,6 +910,24 @@ if ($suites -contains 'organizer') {
        'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'settingstabs_test.log')); Desk = $true }
+  # the Settings window and all its pages: settingsdialognexus.cpp, settingsdialogtheme.cpp and
+  # settingsutilities.cpp are part of the test's own source (the browser, Explorer, the Recycle Bin,
+  # the theme editor and the Windows credentials are stand-ins), over the real Settings and window
+  # layout, with stand-ins for the plugins and Nexus (settingsdialog_fakes.h); the exe has a folder of
+  # its own for the translations and themes it lists; offscreen (its own clipboard)
+  $org += @{ Name = 'settingsdialog_test'; Logic = $true; Folder = 'settingsdialog';
+     Moc = @('settings.h', 'settingsdialog.h', 'settingsdialognexus.h', 'usertheme.h', 'fluentswitch.h', "$dir\settingsdialog_fakes.h");
+     Uic = @('settingsdialog', 'nexusmanualkey', 'disableproxyplugindialog');
+     Flags = @("/FI$dir\settingsdialog_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$Qt\include\QtQuickWidgets",
+       "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
+     Src = @('settingsdialog.cpp', 'settingsdialoggeneral.cpp', 'settingsdialogmodlist.cpp', 'settingsdialogpaths.cpp',
+       'settingsdialogworkarounds.cpp', 'settingsdialogdiagnostics.cpp', 'settingsdialogdeveloper.cpp', 'settingsdialogplugins.cpp',
+       'disableproxyplugindialog.cpp', 'noeditdelegate.cpp', 'apiuseraccount.cpp', 'instancemanager.cpp', 'settings.cpp',
+       'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
+       'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
+       'fluentnavigation.cpp', 'fluentsettings.cpp', 'fluentmotion.cpp', 'fluentswitch.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'settingsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the mod information window and its Images page: modinfodialog.cpp and modinfodialogimages.cpp are
   # part of the test's own source (Explorer and the browser are stand-ins), with the real Notes page;
   # modinfodialog_fakes.h stands in for the core, the mods and the other pages; offscreen (its own
