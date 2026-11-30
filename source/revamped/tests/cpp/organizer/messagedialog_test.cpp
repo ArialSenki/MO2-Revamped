@@ -251,6 +251,8 @@ void testScreen()
 {
   clear();
   const QRect screen = QGuiApplication::primaryScreen()->availableGeometry();
+  // a window that isn't the main one is no place for it
+  QWidget bystander;
   MessageDialog::showMessage("on the screen", nullptr);
   MessageDialog* n = notice("on the screen");
   CHECK(n != nullptr && n->parentWidget() == nullptr);
