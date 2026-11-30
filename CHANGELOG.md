@@ -6,6 +6,8 @@
 
 - **Conflicts tab, Go to:** a mod with "&" in its name was listed without it,
   with the next character underlined.
+- **Mod information, Images:** the warning thumbnail of a picture that can't be
+  read showed once at most; after that, its place in the list stayed empty.
 - **Steam login in Settings:** in an instance without a Steam user, typing one
   and leaving the password empty deleted the Steam password saved for all
   instances. The saved password now stays.

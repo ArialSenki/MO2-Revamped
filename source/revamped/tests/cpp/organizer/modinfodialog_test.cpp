@@ -832,11 +832,30 @@ void imagesMore()
     CHECK(file().isEmpty());
     CHECK(send(Qt::Key_Down) == "shot01.png");
 
-    // a picture that can't be read
+    // a picture that can't be read, jumped to before it was ever drawn: its
+    // thumbnail is the warning
     CHECK(send(Qt::Key_End) == "zz_broken.png");
     thumbs->grab();
     const auto* broken = tab->m_files.selectedFile();
     CHECK(broken && broken->failed());
+    CHECK(broken && !broken->thumbnail().isNull());
+    // drawn again: still there, over the selection's colour, and not read again
+    kit::logLines().clear();
+    const QImage again = thumbs->grab().toImage();
+    CHECK(!kit::logHas("failed to load"));
+    const auto shown = tab->makeGeometry().imageRect(
+        tab->m_files.selectedIndex() - std::size_t(bar->value()));
+    CHECK(tab->m_theme.highlightBackgroundColor.rgb() !=
+          tab->m_theme.backgroundColor.rgb());
+    int selected = 0;
+    for (int y = shown.top(); y <= shown.bottom(); ++y) {
+      for (int x = shown.left(); x <= shown.right(); ++x) {
+        selected += again.pixelColor(x, y).rgb() ==
+                    tab->m_theme.highlightBackgroundColor.rgb();
+      }
+    }
+    CHECK(again.rect().contains(shown) &&
+          selected < shown.width() * shown.height() / 2);
 
     // the list scrolls back up with the selection
     CHECK(bar->value() > 0);

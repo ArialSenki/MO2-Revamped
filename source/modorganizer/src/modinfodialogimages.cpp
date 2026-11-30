@@ -547,10 +547,7 @@ void ImagesTab::paintThumbnailBorder(const PaintContext& cx)
 
 void ImagesTab::paintThumbnailImage(const PaintContext& cx)
 {
-  if (cx.file->failed()) {
-    return;
-  }
-
+  // a file that can't be read has a warning as its thumbnail, drawn every time
   cx.file->loadIfNeeded(cx.geo);
 
   const auto imageRect       = cx.geo.imageRect(cx.thumbIndex);
@@ -1039,7 +1036,9 @@ void File::loadIfNeeded(const Geometry& geo)
 bool File::needsLoad(const Geometry& geo) const
 {
   if (m_failed) {
-    return false;
+    // a file that failed before it was ever drawn still gets the warning
+    // thumbnail
+    return m_thumbnail.isNull();
   }
 
   if (m_original.isNull() || m_thumbnail.isNull()) {
