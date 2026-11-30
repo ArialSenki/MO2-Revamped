@@ -23,7 +23,7 @@
     </message>
     <message>
         <source>Sorry, the file %1 is too large to be handled by the INI Editor</source>
-        <translation>Lo sentimos, el archivo % 1 es demasiado grande para ser manejado por el Editor INI</translation>
+        <translation>Lo sentimos, el archivo %1 es demasiado grande para el editor INI</translation>
     </message>
     <message>
         <source> Editing profile-specific INIs. Profile-specific game INI files are Enabled.

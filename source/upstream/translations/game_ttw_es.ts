@@ -115,7 +115,7 @@
     </message>
     <message>
         <source>While not recommended by the TTW modding community, enables LOOT sorting</source>
-        <translation>Tienes la configuración de sTestFile en tu Fallout4Custom.ini. Estos deben eliminarse o el juego no leerá el archivo plugins.txt. La gestión está desactivada.</translation>
+        <translation>Activa la ordenación con LOOT, aunque la comunidad de modding de TTW no lo recomienda</translation>
     </message>
 </context>
 <context>

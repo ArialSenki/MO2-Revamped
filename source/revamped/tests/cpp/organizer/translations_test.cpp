@@ -315,6 +315,8 @@ void spanishStyle(const QString& source)
   const Re formal(R"re(\b(usted|ustedes|Ingrese|Introduzca|Especifique|Utilice)\b)re",
                   options);
   const Re tags(R"re(<[^<>]*>)re");
+  // "% 1" is shown as it is: the value never gets there
+  const Re brokenPlaceholder(R"re(%\s+\d)re");
 
   QStringList files;
   const QDir upstream(source + "/upstream/translations");
@@ -361,6 +363,9 @@ void spanishStyle(const QString& source)
         if (plain.contains(formal)) {
           faults.append("usted: " + text);
         }
+        if (text.contains(brokenPlaceholder) && !message.contains(brokenPlaceholder)) {
+          faults.append("placeholder: " + text);
+        }
       }
     }
     check(faults.isEmpty(), QString("%1: %2 faults, first: %3")
@@ -382,6 +387,15 @@ void spanishStyle(const QString& source)
   is("PluginListContextMenu", "Top", u"Parte superior"_s);
   is("ModInfoDialog", "Optional ESPs", u"ESP opcionales"_s);
   is("SettingsDialog", "Profile Defaults", u"Valores predeterminados del perfil"_s);
+  // it showed the message about sTestFile instead
+  const QString loot =
+      translationsOf(
+          source + "/upstream/translations/game_ttw_es.ts", "GameFalloutTTW",
+          "While not recommended by the TTW modding community, enables LOOT sorting")
+          .value(0);
+  check(loot == u"Activa la ordenación con LOOT, aunque la comunidad de modding de "
+                u"TTW no lo recomienda"_s,
+        "TTW's LOOT sorting setting: " + loot);
   // the names Revamped adds for categories that come without one
   is("CategoryFactory", "None", u"Ninguna"_s);
   is("CategoriesDialog", "Unknown", u"Desconocida"_s);

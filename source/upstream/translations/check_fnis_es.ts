@@ -9,7 +9,7 @@
     </message>
     <message>
         <source>FNIS reported a %1, do you want to run the application anyway?</source>
-        <translation>FNIS informó de un% 1, ¿desea ejecutar la aplicación de todos modos?</translation>
+        <translation>FNIS ha informado de un %1. ¿Quieres ejecutar la aplicación de todos modos?</translation>
     </message>
     <message>
         <source>critical error</source>

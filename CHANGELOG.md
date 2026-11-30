@@ -327,7 +327,8 @@
 - **Spanish:** many old texts corrected: opening question and exclamation marks,
   "Guardar" instead of "Salvar", "Bloquear el orden de carga", "Activar" and
   "Desactivar" everywhere, "archivo" instead of "fichero", informal address,
-  sentence case, doubled spaces and a few broken placeholders.
+  sentence case, doubled spaces and a few broken placeholders. Fallout TTW's
+  LOOT sorting setting showed a message about "sTestFile" as its description.
 - **Categories:** the "None" category and the Nexus categories without a name
   kept from before Mod Organizer 2.5 ("Unknown") are shown in the interface's
   language; the files keep them as they were.
