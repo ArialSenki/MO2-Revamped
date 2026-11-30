@@ -767,6 +767,20 @@ void testAlternatives()
   CHECK(opened.size() == 1 && opened[0][0].toString() == "D");
 }
 
+// an "&" in a mod's name is part of the name, not an accelerator
+void testAmpersand()
+{
+  fresh();
+  kit::write(mod("Arms & Armor", "shared.esp"), "AA");
+  Rig a("A", {"A", "Arms & Armor"});
+  MenuPicker picker;
+  QSignalSpy opened(a.tab.get(), &ModInfoDialogTab::modOpen);
+  a.select(a.ui.overwrittenTree, {"shared.esp"});
+  picker.choose = {"&Go to>Arms && Armor"};
+  a.menu(a.ui.overwrittenTree);
+  CHECK(picker.sub == N{"Arms && Armor"});
+  CHECK(opened.size() == 1 && opened[0][0].toString() == "Arms & Armor");
+}
 
 // files in archives: counted apart, in italics, and nothing to do with them on disk
 void testArchives()
@@ -1146,7 +1160,7 @@ int main(int argc, char** argv)
   testHide();
   testHideOverHidden();
   testAlternatives();
-
+  testAmpersand();
   testArchives();
   testBrokenStructure();
   testState();

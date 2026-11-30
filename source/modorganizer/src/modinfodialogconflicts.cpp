@@ -403,7 +403,7 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
     menu.addMenu(actions.gotoMenu);
 
     for (auto* a : actions.gotoActions) {
-      connect(a, &QAction::triggered, [&, name = a->text()] {
+      connect(a, &QAction::triggered, [&, name = a->data().toString()] {
         emitModOpen(name);
       });
 
@@ -620,7 +620,10 @@ std::vector<QAction*> ConflictsTab::createGotoActions(const ConflictItem* item)
   std::vector<QAction*> actions;
 
   for (const auto& name : mods) {
-    actions.push_back(new QAction(name, parentWidget()));
+    // an "&" in a mod's name is shown as one, not read as an accelerator
+    auto* action = new QAction(QString(name).replace('&', "&&"), parentWidget());
+    action->setData(name);
+    actions.push_back(action);
   }
 
   return actions;

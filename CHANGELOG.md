@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Conflicts tab, Go to:** a mod with "&" in its name was listed without it,
+  with the next character underlined.
 - **Steam login in Settings:** in an instance without a Steam user, typing one
   and leaving the password empty deleted the Steam password saved for all
   instances. The saved password now stays.
