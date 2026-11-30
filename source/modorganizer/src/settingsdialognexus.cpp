@@ -423,6 +423,8 @@ void NexusConnectionUI::validateKey(const QString& key)
   addLog(tr("Checking API key..."));
   m_checkingSignIn = false;
   m_nexusValidator->start(key, NexusKeyValidator::OneShot);
+  // the button that started the check cancels it now, and says so
+  updateState();
 }
 
 void NexusConnectionUI::onSSOKeyChanged(const QString& key)

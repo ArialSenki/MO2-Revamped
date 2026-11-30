@@ -1275,6 +1275,7 @@ void nexusManualKey()
     return;
   }
   CHECK(lines(log).last() == "Checking API key...");
+  CHECK(manual->isEnabled() && manual->text() == "Cancel");
   CHECK(!r.button("nexusDisconnect")->isEnabled());
   // the button cancels while it checks
   manual->click();

@@ -297,6 +297,9 @@
   failed before downloading anything. It now stays.
 - **Settings > Plugins:** turning off a plugin others need and turning it on
   again before OK still turned those others off. They now stay as they were.
+- **Settings > Nexus:** while an API key was being checked, the button still
+  said "Enter API key manually", and clicking it cancelled the check. It now
+  says "Cancel".
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
