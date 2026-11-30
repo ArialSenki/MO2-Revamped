@@ -5295,9 +5295,11 @@ void MainWindow::onDirectoryStructureChanged()
           }
           try {
             return profile->modEnabled(index);
+            // cov-exclude-begin: the index is below numMods(), the only thing modEnabled() throws for
           } catch (const std::exception&) {
             return false;
           }
+          // cov-exclude-end
         });
     // MO2 Revamped: not the ones the user removed or renamed in Edit programs
     if (m_OrganizerCore.executablesList()->addMissingFromPlugin(
@@ -5390,9 +5392,11 @@ void MainWindow::modRenamed(const QString& oldName, const QString& newName)
       origin.setName(ToWString(newName));
     } else {
     }
+    // cov-exclude-begin: originExists() was just true and setName() throws nothing; only running out of memory gets here
   } catch (const std::exception& e) {
     reportError(tr("failed to change origin name: %1").arg(e.what()));
   }
+  // cov-exclude-end
 }
 
 void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName,
@@ -5420,11 +5424,13 @@ void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName
             ToWString(oldOriginName));
         filePtr->removeOrigin(oldOrigin.getID());
       }
+      // cov-exclude-begin: both origins were just found and the file's own calls throw nothing; only running out of memory gets here
     } catch (const std::exception& e) {
       reportError(tr("failed to move \"%1\" from mod \"%2\" to \"%3\": %4")
                       .arg(filePath, oldOriginName, newOriginName,
                            QString::fromUtf8(e.what())));
     }
+    // cov-exclude-end
   } else {
     // this is probably not an error, the specified path is likely a directory
   }

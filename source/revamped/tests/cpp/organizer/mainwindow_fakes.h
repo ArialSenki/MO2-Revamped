@@ -32,7 +32,10 @@
 //   mainwindow_close.inc: showing, closing and the saved layout; mainwindow_profiles.inc:
 //   the profile box, the programs and Run, the mod pages' menu and the archives list;
 //   mainwindow_backups.inc: the profile's backups, the first start's questions, what an
-//   earlier run left half done, the script extender's offer, drag and drop),
+//   earlier run left half done, the script extender's offer, drag and drop;
+//   mainwindow_menus.inc: the folders menu, the shortcuts, what Settings changed, the
+//   categories, Nexus, the crash and first steps notices, collections and Wabbajack
+//   lists),
 //   included at the end of mainwindow_test.cpp's namespace. World::restart() reads the
 //   settings file again, and the offscreen screen is 1920 x 1080 (main()).
 #pragma once
@@ -570,8 +573,10 @@ class DirectoryRefreshProgress : public QObject
   Q_OBJECT
 
 public:
-  bool finished() const { return true; }
-  int percentDone() const { return 100; }
+  bool done   = true;
+  int percent = 100;
+  bool finished() const { return done; }
+  int percentDone() const { return percent; }
 };
 
 class DirectoryRefresher : public QObject
@@ -691,9 +696,11 @@ public:
 
   // the real list is a model: its rows are the mods
   QModelIndex index(int, int) const { return {}; }
+  // names the list has without a mod behind them
+  QStringList gone;
   QStringList allMods() const
   {
-    QStringList names;
+    QStringList names = gone;
     for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
       names << ModInfo::getByIndex(i)->name();
     }
@@ -931,7 +938,9 @@ public:
   ProcessRunner processRunner() { return ProcessRunner(); }
   static inline MOBase::VersionInfo version{1, 1, 0};
   MOBase::VersionInfo getVersion() const { return version; }
-  static std::wstring getGlobalCoreDumpPath() { return {}; }
+  // the crash dumps' folder (none unless a test sets it)
+  static inline std::wstring dumpPath;
+  static std::wstring getGlobalCoreDumpPath() { return dumpPath; }
 
   void setUserInterface(IUserInterface* u)
   {
@@ -969,9 +978,14 @@ public:
   void checkForUpdates() { mw::note("check updates"); }
   bool isArchivesInit() const { return archivesInit; }
   bool archivesInit = true;
+  // what a test does when the profile is switched (the profile in use stays otherwise)
+  std::function<void(const QString&)> onSetProfile;
   void setCurrentProfile(const QString& name, bool reload = false)
   {
     mw::note(QString("profile %1 %2").arg(name).arg(reload));
+    if (onSetProfile) {
+      onSetProfile(name);
+    }
   }
   // the game plugin of a short name, as the real core looks it up
   MOBase::IPluginGame* getGame(const QString& name) const
@@ -1092,6 +1106,9 @@ public:
     backupRestore = std::move(restore);
   }
   void updatePluginCount() { mw::note("pluginlist count"); }
+
+public slots:
+  void onSortButtonClicked() { mw::note("pluginlist sort"); }
 };
 
 class StatusBar : public QStatusBar
@@ -1196,7 +1213,13 @@ class SavesTab : public QObject
   Q_OBJECT
 
 public:
-  SavesTab(QWidget*, OrganizerCore&, Ui::MainWindow*) { mw::note("saves tab"); }
+  // the window's tab
+  static inline SavesTab* last = nullptr;
+  SavesTab(QWidget*, OrganizerCore&, Ui::MainWindow*)
+  {
+    last = this;
+    mw::note("saves tab");
+  }
   QDir savesDir;
   QDir currentSavesDir() const { return savesDir; }
   void refreshSaveList() { mw::note("saves refresh"); }
@@ -1449,7 +1472,7 @@ public:
   static inline std::optional<Collections::CollectionLink> asked;
   CollectionDialog(OrganizerCore&, const Collections::CollectionLink& link,
                    QWidget* parent = nullptr)
-      : QDialog(parent)
+      : QDialog(parent), m_link(link)
   {
     mw::note("collection " + link.slug);
   }
@@ -1507,15 +1530,22 @@ public:
     QString domain;
     QString name;
   };
-  CollectionBrowser(std::vector<Game> games, const QStringList&,
-                    std::function<void(const QString&)> open, QWidget* parent)
-      : QDialog(parent), m_open(std::move(open))
+  // what the last browser was given: the games' domains, those that install here, and
+  // what choosing a collection calls
+  static inline QStringList games, domains;
+  static inline std::function<void(const QString&)> open;
+  CollectionBrowser(std::vector<Game> given, const QStringList& instanceDomains,
+                    std::function<void(const QString&)> f, QWidget* parent)
+      : QDialog(parent)
   {
-    mw::note(QString("collection browser %1").arg(games.size()));
+    mw::note(QString("collection browser %1").arg(given.size()));
+    games.clear();
+    for (const Game& g : given) {
+      games << g.domain;
+    }
+    domains = instanceDomains;
+    open    = std::move(f);
   }
-
-private:
-  std::function<void(const QString&)> m_open;
 };
 
 class WabbajackDialog : public QDialog
@@ -1556,12 +1586,19 @@ class ListBrowser : public QDialog
   Q_OBJECT
 
 public:
-  ListBrowser(std::vector<MOBase::IPluginGame*>, const MOBase::IPluginGame*, const QString&,
-              std::function<void(const QString&)>, std::function<bool(const QString&)>,
-              QWidget* parent)
+  // what the last gallery was given
+  static inline QString downloads;
+  static inline std::function<void(const QString&)> open;
+  static inline std::function<bool(const QString&)> inUse;
+  ListBrowser(std::vector<MOBase::IPluginGame*>, const MOBase::IPluginGame*,
+              const QString& folder, std::function<void(const QString&)> o,
+              std::function<bool(const QString&)> u, QWidget* parent)
       : QDialog(parent)
   {
     mw::note("wabbajack browser");
+    downloads = folder;
+    open      = std::move(o);
+    inUse     = std::move(u);
   }
 };
 

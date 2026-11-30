@@ -192,6 +192,9 @@ public:
   QStringList m_inis, m_primary, m_valid;
   QList<MOBase::ExecutableInfo> m_executables;
   QIcon m_icon;
+  QString m_nexus = "skyrimspecialedition";
+  // where the saves are, when not in the documents' "saves" folder
+  QString m_saves;
   Game() : FakeGame("Skyrim Special Edition") {}
   QString gameName() const override { return "Skyrim Special Edition"; }
   QString displayGameName() const override { return m_display; }
@@ -203,11 +206,14 @@ public:
   QString gameShortName() const override { return m_shortName; }
   QString getSupportURL() const override { return m_support; }
   QStringList iniFiles() const override { return m_inis; }
-  QString gameNexusName() const override { return "skyrimspecialedition"; }
+  QString gameNexusName() const override { return m_nexus; }
   QDir gameDirectory() const override { return QDir(m_dir); }
   QDir dataDirectory() const override { return QDir(m_dir + "/Data"); }
   QDir documentsDirectory() const override { return QDir(m_documents); }
-  QDir savesDirectory() const override { return QDir(m_documents + "/saves"); }
+  QDir savesDirectory() const override
+  {
+    return QDir(m_saves.isEmpty() ? m_documents + "/saves" : m_saves);
+  }
   QString binaryName() const override { return "SkyrimSE.exe"; }
 };
 
@@ -951,6 +957,16 @@ void logRestoredFloating()
   if (d.dock->screen() != nullptr) {
     CHECK(d.dock->screen()->availableGeometry().intersects(d.dock->frameGeometry()));
   }
+  // the window itself past the screen's edge: the log opens beside it, then is moved
+  // back onto the screen
+  d.dock->showNormal();
+  d.window.move(4000, 3000);
+  d.bar->showFloating(false);
+  QTest::qWait(60);
+  if (d.dock->screen() != nullptr) {
+    CHECK(d.dock->screen()->availableGeometry().contains(d.dock->frameGeometry().center()));
+  }
+  d.window.move(0, 0);
   // not floating: nothing to show
   d.dock->setFloating(false);
   QTest::qWait(30);
@@ -1323,6 +1339,7 @@ void filterShortcuts()
 #include "mainwindow_close.inc"
 #include "mainwindow_profiles.inc"
 #include "mainwindow_backups.inc"
+#include "mainwindow_menus.inc"
 
 }  // namespace
 
@@ -1361,6 +1378,9 @@ int main(int argc, char** argv)
   // nothing is opened in the shell or a browser: what would be is noted
   shellseam::setShellExecute([](SHELLEXECUTEINFOW* info) -> BOOL {
     mw::note("shell " + QString::fromWCharArray(info->lpFile ? info->lpFile : L""));
+    if (info->lpParameters != nullptr) {
+      mw::note("shellparams " + QString::fromWCharArray(info->lpParameters));
+    }
     if (mw::shellStarts) {
       info->hProcess = nullptr;
       return TRUE;
@@ -1453,6 +1473,24 @@ int main(int argc, char** argv)
       {"leftoversOffered", leftoversOffered},
       {"scriptExtenderOffer", scriptExtenderOffer},
       {"windowDrops", windowDrops},
+      {"guideLogo", guideLogo},
+      {"windowRequests", windowRequests},
+      {"programsFromMods", programsFromMods},
+      {"modUpdatesAfterInstall", modUpdatesAfterInstall},
+      {"modMoves", modMoves},
+      {"foldersMenu", foldersMenu},
+      {"programShortcuts", programShortcuts},
+      {"settingsChanged", settingsChanged},
+      {"categoriesFromNexus", categoriesFromNexus},
+      {"nexusButton", nexusButton},
+      {"categoriesRemoved", categoriesRemoved},
+      {"pendingCollection", pendingCollection},
+      {"lastCrash", lastCrash},
+      {"firstSteps", firstSteps},
+      {"collectionBrowsing", collectionBrowsing},
+      {"collectionWindow", collectionWindow},
+      {"collectionProfile", collectionProfile},
+      {"wabbajackWindows", wabbajackWindows},
   };
   const QStringList only = qEnvironmentVariable("MO2R_MW_ONLY").split(',', Qt::SkipEmptyParts);
   for (const auto& [name, test] : tests) {
