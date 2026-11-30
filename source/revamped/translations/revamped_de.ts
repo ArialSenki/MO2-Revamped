@@ -4465,6 +4465,10 @@ MO2 versucht es erneut, wenn dieses Profil das nächste Mal geladen wird.</trans
       <source>Starting save not copied</source>
       <translation>Der Startspielstand wurde nicht kopiert</translation>
     </message>
+    <message>
+      <source>A game save profile named '{0}' already exists; MO2 kept it as it was.</source>
+      <translation>Es gibt bereits ein Spielstandprofil namens „{0}“; MO2 hat es unverändert gelassen.</translation>
+    </message>
 
     <message>
       <source>The new instance was created, but the save you chose could not be copied into it.

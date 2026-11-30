@@ -4517,6 +4517,10 @@ MO2 lo intentará de nuevo la próxima vez que cargue este perfil.</translation>
       <source>Starting save not copied</source>
       <translation>No se copió la partida inicial</translation>
     </message>
+    <message>
+      <source>A game save profile named '{0}' already exists; MO2 kept it as it was.</source>
+      <translation>Ya existe un perfil de partidas llamado «{0}»; MO2 lo dejó como estaba.</translation>
+    </message>
 
     <message>
       <source>The new instance was created, but the save you chose could not be copied into it.

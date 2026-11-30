@@ -244,6 +244,25 @@ void offlineAccount(const QString& source)
     check(found.size() == 1, QString("%1: the offline account's message").arg(language));
   }
 }
+
+// the reason inside the "Starting save not copied" notice, when a save profile of
+// the chosen name already exists, is in the interface's language
+void saveProfileExists(const QString& source)
+{
+  const QString code =
+      contents(source + "/revamped/plugins/eldenring_mo2_tools/save_isolation.py");
+  check(code.contains(u"\"A game save profile named '{0}' already exists; \"") &&
+            code.contains(u"\"MO2 kept it as it was.\""),
+        "save_isolation.py has another text for the existing save profile");
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+    const QStringList found = translationsOf(
+        source + "/revamped/translations/revamped_" + language + ".ts",
+        "EldenRingSaveIsolation",
+        "A game save profile named '{0}' already exists; MO2 kept it as it was.");
+    check(found.size() == 1 && found.first().contains(u"{0}"),
+          QString("%1: the existing save profile's message").arg(language));
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -267,6 +286,7 @@ int main(int argc, char** argv)
   updatesPlural(source);
   overwriteSpaces(source);
   offlineAccount(source);
+  saveProfileExists(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
 }
