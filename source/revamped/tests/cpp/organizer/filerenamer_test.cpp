@@ -180,5 +180,96 @@ int main(int argc, char** argv)
     CHECK(multi.rename(g_dir + "/not-there.txt", g_dir + "/target.txt") == R::RESULT_SKIP);
   }
 
+  // replacing, and the rename then fails: the file that was in the way is still there.
+  // The names in the folder show that nothing is left under a temporary one
+  const auto names = [](const QString& dir) {
+    return QDir(dir).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot,
+                               QDir::Name);
+  };
+  {
+    const QString dir = kit::scratch("filerenamer-busy");
+    kit::write(dir + "/a.txt", "new");
+    kit::write(dir + "/a.txt.mohidden", "old");
+    // another program holds the source: it can be read, not renamed
+    HANDLE h = ::CreateFileW((dir + "/a.txt").toStdWString().c_str(), GENERIC_READ,
+                             FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    R single(&parent, fl(R::HIDE));
+    closer.answers = {B::Yes, B::Ok};
+    CHECK(single.rename(dir + "/a.txt", dir + "/a.txt.mohidden") == R::RESULT_SKIP);
+    CHECK(closer.texts.back().contains("Failed to rename file"));
+    CHECK(kit::read(dir + "/a.txt.mohidden") == "old");
+    CHECK((names(dir) == QStringList{"a.txt", "a.txt.mohidden"}));
+
+    R all(&parent, fl(R::HIDE | R::MULTIPLE | R::REPLACE_ALL));
+    closer.answers = {B::Cancel};
+    CHECK(all.rename(dir + "/a.txt", dir + "/a.txt.mohidden") == R::RESULT_CANCEL);
+    CHECK(kit::read(dir + "/a.txt.mohidden") == "old");
+    ::CloseHandle(h);
+    CHECK(kit::read(dir + "/a.txt") == "new");
+
+    // free again: replaced, and only the new one is left
+    CHECK(all.rename(dir + "/a.txt", dir + "/a.txt.mohidden") == R::RESULT_OK);
+    CHECK(kit::read(dir + "/a.txt.mohidden") == "new");
+    CHECK((names(dir) == QStringList{"a.txt.mohidden"}));
+  }
+
+  // the source vanished between the list and the click
+  {
+    const QString dir = kit::scratch("filerenamer-gone");
+    kit::write(dir + "/b.txt", "old");
+    R r(&parent, fl(R::UNHIDE | R::REPLACE_ALL));
+    closer.answers = {B::Ok};
+    CHECK(r.rename(dir + "/b.txt.mohidden", dir + "/b.txt") == R::RESULT_SKIP);
+    CHECK(kit::read(dir + "/b.txt") == "old");
+    CHECK((names(dir) == QStringList{"b.txt"}));
+  }
+
+  // a file that has the temporary name is nobody's to touch; a name of 250 characters
+  // can still be replaced
+  {
+    const QString dir  = kit::scratch("filerenamer-names");
+    const QString longName = QString(246, 'n') + ".txt";
+    for (const QString& name : {QString("c.txt"), longName}) {
+      kit::write(dir + "/" + name, "old");
+      kit::write(dir + "/" + name.left(200) + ".mo2tmp", "someone's");
+      kit::write(dir + "/src", "new");
+      R r(&parent, fl(R::HIDE | R::REPLACE_ALL));
+      CHECK(r.rename(dir + "/src", dir + "/" + name) == R::RESULT_OK);
+      CHECK(kit::read(dir + "/" + name) == "new");
+      CHECK(kit::read(dir + "/" + name.left(200) + ".mo2tmp") == "someone's");
+      CHECK(names(dir).size() == 2);
+      QFile::remove(dir + "/" + name);
+      QFile::remove(dir + "/" + name.left(200) + ".mo2tmp");
+    }
+  }
+
+  // what can't be removed (read-only, a folder) is left as it was, the source too
+  {
+    const QString dir = kit::scratch("filerenamer-readonly");
+    kit::write(dir + "/d.txt", "new");
+    kit::write(dir + "/d.txt.mohidden", "old");
+    CHECK(QFile::setPermissions(dir + "/d.txt.mohidden",
+                                QFile::ReadOwner | QFile::ReadUser));
+    R r(&parent, fl(R::HIDE));
+    closer.answers = {B::Yes, B::Ok};
+    CHECK(r.rename(dir + "/d.txt", dir + "/d.txt.mohidden") == R::RESULT_SKIP);
+    CHECK(closer.texts.back().contains("Failed to remove"));
+    CHECK(kit::read(dir + "/d.txt") == "new");
+    CHECK(kit::read(dir + "/d.txt.mohidden") == "old");
+    CHECK((names(dir) == QStringList{"d.txt", "d.txt.mohidden"}));
+    QFile::setPermissions(dir + "/d.txt.mohidden", QFile::ReadOwner | QFile::WriteOwner);
+
+    kit::write(dir + "/e", "new");
+    kit::write(dir + "/e.mohidden/inside.txt", "inside");
+    closer.answers = {B::Yes, B::Ok};
+    CHECK(r.rename(dir + "/e", dir + "/e.mohidden") == R::RESULT_SKIP);
+    CHECK(closer.texts.back().contains("Failed to remove"));
+    CHECK(kit::read(dir + "/e") == "new");
+    CHECK(kit::read(dir + "/e.mohidden/inside.txt") == "inside");
+    CHECK(names(dir).size() == 4);
+  }
+
   return kit::finish("filerenamer_test");
 }

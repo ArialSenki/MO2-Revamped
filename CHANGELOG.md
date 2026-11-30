@@ -266,6 +266,10 @@
   folder on a drive that wasn't connected (or deleted meanwhile), pressing OK
   could forget it and go back to the default folder in the instance, without
   a word.
+- **Hiding and un-hiding files, "Replace":** when the file couldn't be renamed
+  after all (in use by another program, or gone meanwhile), the file it was
+  going to replace had already been deleted. It is now deleted only once the
+  rename has worked, and stays where it was otherwise.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
