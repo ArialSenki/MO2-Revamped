@@ -24119,4 +24119,18 @@ Vuoi riprovare a inizializzare Python (rischiando un altro arresto anomalo)?
       <translation>{0}×{1}</translation>
     </message>
   </context>
+  <context>
+    <name>CategoryFactory</name>
+    <message>
+      <source>None</source>
+      <translation>Nessuna</translation>
+    </message>
+  </context>
+  <context>
+    <name>CategoriesDialog</name>
+    <message>
+      <source>Unknown</source>
+      <translation>Sconosciuta</translation>
+    </message>
+  </context>
 </TS>

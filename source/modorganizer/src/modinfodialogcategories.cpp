@@ -57,7 +57,7 @@ void CategoriesTab::add(const CategoryFactory& factory,
     int categoryID = factory.getCategoryID(i);
 
     QTreeWidgetItem* newItem =
-        new QTreeWidgetItem(QStringList(factory.getCategoryName(i)));
+        new QTreeWidgetItem(QStringList(factory.getCategoryDisplayName(i)));
 
     newItem->setFlags(newItem->flags() | Qt::ItemIsUserCheckable);
 

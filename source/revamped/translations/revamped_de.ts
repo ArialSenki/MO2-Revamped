@@ -23669,4 +23669,18 @@ Um sie in einem anderen Programm zu öffnen, aktiviere Externen Editor verwenden
       <translation>{0} ({1})</translation>
     </message>
   </context>
+  <context>
+    <name>CategoryFactory</name>
+    <message>
+      <source>None</source>
+      <translation>Keine</translation>
+    </message>
+  </context>
+  <context>
+    <name>CategoriesDialog</name>
+    <message>
+      <source>Unknown</source>
+      <translation>Unbekannt</translation>
+    </message>
+  </context>
 </TS>

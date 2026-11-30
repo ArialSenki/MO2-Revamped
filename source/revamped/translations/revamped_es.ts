@@ -24023,4 +24023,18 @@ Para abrirlos en otro programa, activa Usar un editor externo en Ajustes &gt; Pl
       <translation>{0} ({1})</translation>
     </message>
   </context>
+  <context>
+    <name>CategoryFactory</name>
+    <message>
+      <source>None</source>
+      <translation>Ninguna</translation>
+    </message>
+  </context>
+  <context>
+    <name>CategoriesDialog</name>
+    <message>
+      <source>Unknown</source>
+      <translation>Desconocida</translation>
+    </message>
+  </context>
 </TS>

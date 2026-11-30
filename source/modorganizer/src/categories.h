@@ -192,6 +192,10 @@ public:
    * @return QString name of the category
    **/
   QString getCategoryName(unsigned int index) const;
+
+  // MO2 Revamped: the name to show for a category: the same, except for the "None"
+  // that stands for no category, which is in the interface's language
+  QString getCategoryDisplayName(unsigned int index) const;
   QString getSpecialCategoryName(SpecialCategories type) const;
   QString getCategoryNameByID(int id) const;
 

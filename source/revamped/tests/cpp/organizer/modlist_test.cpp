@@ -18,6 +18,7 @@
 #include "revampedtheme.h"
 #include <widgetutility.h>
 
+#include <QTranslator>
 #include <QApplication>
 #include <QDataStream>
 #include <QMimeData>
@@ -715,6 +716,31 @@ void testColumns()
   CHECK(modelOk());
 }
 
+// answers one message, as a loaded translation does
+class OneWord : public QTranslator
+{
+public:
+  OneWord(const char* context, const char* source, const QString& word)
+      : m_context(context), m_source(source), m_word(word)
+  {
+    QCoreApplication::installTranslator(this);
+  }
+  ~OneWord() override { QCoreApplication::removeTranslator(this); }
+  bool isEmpty() const override { return false; }
+  QString translate(const char* context, const char* source, const char*,
+                    int) const override
+  {
+    return qstrcmp(context, m_context) == 0 && qstrcmp(source, m_source) == 0
+               ? m_word
+               : QString();
+  }
+
+private:
+  const char* m_context;
+  const char* m_source;
+  QString m_word;
+};
+
 void testDataBasics()
 {
   Rig r("modlist-data");
@@ -793,6 +819,19 @@ void testDataBasics()
   a->cats().clear();
   CHECK(!cellOf(r, "A", C::COL_CATEGORY, C::GroupingRole).isValid());
   CHECK(cellOf(r, "A", C::COL_NAME, C::GroupingRole).toInt() == 1234);
+  // the "None" category is shown in the interface's language
+  {
+    OneWord spanish("CategoryFactory", "None", "Ninguna");
+    a->setPrimaryCategory(0);
+    a->cats() = {0};
+    CHECK(cellOf(r, "A", C::COL_CATEGORY).toString() == "Ninguna");
+    CHECK(cellOf(r, "A", C::COL_CATEGORY, C::GroupingRole).toList() ==
+          QVariantList{QString("Ninguna")});
+    CHECK(cellOf(r, "A", C::COL_CATEGORY, Qt::ToolTipRole)
+              .toString()
+              .contains("<i>Ninguna</i>"));
+    a->cats().clear();
+  }
   CHECK(!cellOf(r, "B", C::COL_NAME, C::GroupingRole).isValid());
   // alignment
   for (int c : {C::COL_NAME, C::COL_VERSION, C::COL_NOTES, C::COL_CATEGORY, C::COL_GAME, C::COL_INSTALLTIME,

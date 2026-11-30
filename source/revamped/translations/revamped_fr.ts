@@ -23902,4 +23902,18 @@ Voulez-vous réessayer d&apos;initialiser Python (au risque d&apos;un nouveau pl
       <translation>{0} ({1})</translation>
     </message>
   </context>
+  <context>
+    <name>CategoryFactory</name>
+    <message>
+      <source>None</source>
+      <translation>Aucune</translation>
+    </message>
+  </context>
+  <context>
+    <name>CategoriesDialog</name>
+    <message>
+      <source>Unknown</source>
+      <translation>Inconnue</translation>
+    </message>
+  </context>
 </TS>

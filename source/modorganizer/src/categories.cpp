@@ -569,6 +569,12 @@ QString CategoryFactory::getCategoryName(unsigned int index) const
   return m_Categories[index].name();
 }
 
+QString CategoryFactory::getCategoryDisplayName(unsigned int index) const
+{
+  const QString name = getCategoryName(index);
+  return m_Categories[index].ID() == 0 ? tr("None") : name;
+}
+
 QString CategoryFactory::getSpecialCategoryName(SpecialCategories type) const
 {
   QString label;

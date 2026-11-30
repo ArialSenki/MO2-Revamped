@@ -382,6 +382,9 @@ void spanishStyle(const QString& source)
   is("PluginListContextMenu", "Top", u"Parte superior"_s);
   is("ModInfoDialog", "Optional ESPs", u"ESP opcionales"_s);
   is("SettingsDialog", "Profile Defaults", u"Valores predeterminados del perfil"_s);
+  // the names Revamped adds for categories that come without one
+  is("CategoryFactory", "None", u"Ninguna"_s);
+  is("CategoriesDialog", "Unknown", u"Desconocida"_s);
 }
 
 // the install question's list of programs says what copies them

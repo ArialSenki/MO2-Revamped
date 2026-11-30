@@ -16,6 +16,7 @@
 #include "testkit.h"
 #include "testlog.h"
 
+#include <QTranslator>
 #include <QApplication>
 #include <QColorDialog>
 #include <QFocusEvent>
@@ -358,6 +359,31 @@ QStringList combo(QComboBox* box)
   return result;
 }
 
+// answers one message, as a loaded translation does
+class OneWord : public QTranslator
+{
+public:
+  OneWord(const char* context, const char* source, const QString& word)
+      : m_context(context), m_source(source), m_word(word)
+  {
+    QCoreApplication::installTranslator(this);
+  }
+  ~OneWord() override { QCoreApplication::removeTranslator(this); }
+  bool isEmpty() const override { return false; }
+  QString translate(const char* context, const char* source, const char*,
+                    int) const override
+  {
+    return qstrcmp(context, m_context) == 0 && qstrcmp(source, m_source) == 0
+               ? m_word
+               : QString();
+  }
+
+private:
+  const char* m_context;
+  const char* m_source;
+  QString m_word;
+};
+
 void categories()
 {
   kit::write(g_root + "/categories.dat", "1|Armour||0\n2|Heavy||1\n3|Plate||2\n"
@@ -416,6 +442,15 @@ void categories()
   tab.clear();
   CHECK(r.ui.categories->topLevelItemCount() == 0 &&
         r.ui.primaryCategories->count() == 0 && !tab.hasData());
+
+  // "None" is shown in the interface's language, with the id the mod keeps
+  {
+    OneWord spanish("CategoryFactory", "None", "Ninguna");
+    tab.update();
+    CHECK(item(tree, "Ninguna") && !item(tree, "None"));
+    CHECK(item(tree, "Ninguna") && item(tree, "Ninguna")->data(0, Qt::UserRole) == 0);
+    tab.clear();
+  }
 }
 
 // ---- the Notes tab, and what every tab shares

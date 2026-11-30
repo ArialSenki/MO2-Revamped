@@ -328,6 +328,9 @@
   "Guardar" instead of "Salvar", "Bloquear el orden de carga", "Activar" and
   "Desactivar" everywhere, "archivo" instead of "fichero", informal address,
   sentence case, doubled spaces and a few broken placeholders.
+- **Categories:** the "None" category and the Nexus categories without a name
+  kept from before Mod Organizer 2.5 ("Unknown") are shown in the interface's
+  language; the files keep them as they were.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

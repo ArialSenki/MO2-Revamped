@@ -1097,6 +1097,13 @@ QVariantList validMappings(const QTableWidgetItem* item)
   }
   return result;
 }
+
+// MO2 Revamped: a Nexus category kept from before 2.5 has no name. "Unknown" is what
+// the files hold; the window shows it in the interface's language
+QString shownNexusName(const QString& name)
+{
+  return name == QLatin1String("Unknown") ? CategoriesDialog::tr("Unknown") : name;
+}
 }  // namespace
 
 void CategoriesDialog::buildFluentLayout()
@@ -1669,9 +1676,9 @@ void CategoriesDialog::refreshFluentDetails()
     const QVariantList mapping = entry.toList();
     const int nexusID          = mapping.at(1).toInt();
     mapped.insert(nexusID);
-    auto detail = FluentPanels::addDetailRow(m_fluentMappings, 0xE774,
-                                             mapping.at(0).toString().trimmed(),
-                                             tr("Take this Nexus category off"), 0xE711);
+    auto detail = FluentPanels::addDetailRow(
+        m_fluentMappings, 0xE774, shownNexusName(mapping.at(0).toString().trimmed()),
+        tr("Take this Nexus category off"), 0xE711);
     detail.value->setFullText(tr("Nexus ID %1").arg(nexusID));
     detail.action->setEnabled(mappingsOn);
     connect(detail.action, &QToolButton::clicked, this, [this, nexusID] {
@@ -1722,8 +1729,9 @@ void CategoriesDialog::refreshFluentDetails()
                                0);
   for (const auto& [nexusName, nexusID] : nexus) {
     const QString owner = owners.value(nexusID);
+    const QString shown = shownNexusName(nexusName);
     m_fluentNexusPicker->addItem(
-        owner.isEmpty() ? nexusName : tr("%1 (now in %2)").arg(nexusName, owner), nexusID);
+        owner.isEmpty() ? shown : tr("%1 (now in %2)").arg(shown, owner), nexusID);
     m_fluentNexusPicker->setItemData(m_fluentNexusPicker->count() - 1, nexusName,
                                      Qt::UserRole + 1);
   }

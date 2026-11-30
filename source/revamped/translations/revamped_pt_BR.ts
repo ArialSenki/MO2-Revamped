@@ -23645,4 +23645,18 @@ Para abri-los em outro programa, ative Usar um editor externo em Configurações
       <translation>{0} ({1})</translation>
     </message>
   </context>
+  <context>
+    <name>CategoryFactory</name>
+    <message>
+      <source>None</source>
+      <translation>Nenhuma</translation>
+    </message>
+  </context>
+  <context>
+    <name>CategoriesDialog</name>
+    <message>
+      <source>Unknown</source>
+      <translation>Desconhecida</translation>
+    </message>
+  </context>
 </TS>

@@ -22,6 +22,7 @@
 
 #include <tutorialmanager.h>
 
+#include <QTranslator>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -242,6 +243,31 @@ QStringList lines(const QString& path)
 {
   return QString::fromUtf8(kit::read(path)).split('\n', Qt::SkipEmptyParts);
 }
+
+// answers one message, as a loaded translation does
+class OneWord : public QTranslator
+{
+public:
+  OneWord(const char* context, const char* source, const QString& word)
+      : m_context(context), m_source(source), m_word(word)
+  {
+    QCoreApplication::installTranslator(this);
+  }
+  ~OneWord() override { QCoreApplication::removeTranslator(this); }
+  bool isEmpty() const override { return false; }
+  QString translate(const char* context, const char* source, const char*,
+                    int) const override
+  {
+    return qstrcmp(context, m_context) == 0 && qstrcmp(source, m_source) == 0
+               ? m_word
+               : QString();
+  }
+
+private:
+  const char* m_context;
+  const char* m_source;
+  QString m_word;
+};
 
 struct Rig
 {
@@ -719,6 +745,30 @@ void mappings()
   map.sort();
   CHECK(map == QStringList({"1|Armour|54", "3|Swords|36"}));
   Settings::instance().nexus().setCategoryMappings(true);
+
+  // a Nexus category kept from before 2.5 has no name: "Unknown" is shown in the
+  // interface's language, and saved as it was
+  {
+    OneWord spanish("CategoriesDialog", "Unknown", "Desconocida");
+    Rig old;
+    kit::write(mapPath(), "1|Unknown|51\n3|Unknown|52\n");
+    old.factory.loadCategories();
+    old.open();
+    old.choose("Armour");
+    QStringList titles;
+    for (QLabel* l : old.dialog->findChildren<QLabel*>()) {
+      if (!l->parentWidget()->isHidden()) {
+        titles << l->text();
+      }
+    }
+    CHECK(titles.contains("Desconocida") && !titles.contains("Unknown"));
+    CHECK(old.entries(old.picker()).contains("Desconocida (now in Weapons)"));
+    old.choose("Mine");
+    old.pick(old.picker(), "Desconocida (now in Weapons)");
+    old.ok();
+    CHECK(lines(mapPath()).contains("4|Unknown|52"));
+    CHECK(lines(mapPath()).contains("1|Unknown|51"));
+  }
 
   // nothing loaded from Nexus
   Rig none(false);

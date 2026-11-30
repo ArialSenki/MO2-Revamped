@@ -10,6 +10,7 @@
 
 #include "categories.h"
 
+#include <QTranslator>
 #include <QApplication>
 #include <QFile>
 #include <set>
@@ -42,12 +43,44 @@ bool throwsInvalid(const std::function<void()>& f)
   return false;
 }
 
+// answers one message, as a loaded translation does
+class OneWord : public QTranslator
+{
+public:
+  OneWord(const char* context, const char* source, const QString& word)
+      : m_context(context), m_source(source), m_word(word)
+  {
+    QCoreApplication::installTranslator(this);
+  }
+  ~OneWord() override { QCoreApplication::removeTranslator(this); }
+  bool isEmpty() const override { return false; }
+  QString translate(const char* context, const char* source, const char*,
+                    int) const override
+  {
+    return qstrcmp(context, m_context) == 0 && qstrcmp(source, m_source) == 0
+               ? m_word
+               : QString();
+  }
+
+private:
+  const char* m_context;
+  const char* m_source;
+  QString m_word;
+};
+
 void defaults(CategoryFactory& cf)
 {
   data(nullptr);
   cf.loadCategories();
   CHECK(cf.numCategories() > 50);
   CHECK(cf.getCategoryName(0) == "None");
+  // shown in the interface's language; the name itself stays as it is
+  {
+    OneWord spanish("CategoryFactory", "None", "Ninguna");
+    CHECK(cf.getCategoryDisplayName(0) == "Ninguna");
+    CHECK(cf.getCategoryName(0) == "None");
+    CHECK(cf.getCategoryDisplayName(cf.getCategoryIndex(2)) == "Armour");
+  }
   CHECK(cf.getCategoryID("Armour") == 2);
   CHECK(cf.getCategoryID("No such category") == -1);
   CHECK(cf.getCategoryNameByID(2) == "Armour");

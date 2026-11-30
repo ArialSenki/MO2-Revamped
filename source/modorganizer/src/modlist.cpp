@@ -227,7 +227,7 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
             // cov-exclude-begin: categoryExists() has just found the id, so its index and name are there
             try {
               int categoryIdx = categoryFactory.getCategoryIndex(category);
-              return categoryFactory.getCategoryName(categoryIdx);
+              return categoryFactory.getCategoryDisplayName(categoryIdx);
             } catch (const std::exception& e) {
               log::error("failed to retrieve category name: {}", e.what());
               return QString();
@@ -280,7 +280,8 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       CategoryFactory& categoryFactory = CategoryFactory::instance();
       for (auto iter = categories.begin(); iter != categories.end(); ++iter) {
         categoryNames.append(
-            categoryFactory.getCategoryName(categoryFactory.getCategoryIndex(*iter)));
+            categoryFactory.getCategoryDisplayName(
+            categoryFactory.getCategoryIndex(*iter)));
       }
       if (categoryNames.count() != 0) {
         return categoryNames;
@@ -474,7 +475,7 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         }
         try {
           categoryString << "<span style=\"white-space: nowrap;\"><i>"
-                         << ToWString(categoryFactory.getCategoryName(
+                         << ToWString(categoryFactory.getCategoryDisplayName(
                                 categoryFactory.getCategoryIndex(*catIter)))
                          << "</i></span>";
         } catch (const std::exception& e) {
