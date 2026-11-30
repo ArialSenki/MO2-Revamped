@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Running programs:** MO2 could crash if the window under the "locked while a
+  program runs" card was closed for good just as the program's name changed or
+  another program started.
 - **Settings, highlight colors:** the sample conflict icons in the table of mod
   and plugin highlight colors were squeezed into a column too narrow to show
   them.

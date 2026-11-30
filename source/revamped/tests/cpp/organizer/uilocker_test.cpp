@@ -407,6 +407,52 @@ void testFollowsDialogs()
   CHECK(main.allEnabled());
 }
 
+// the dialog under the card is destroyed: the next name or lock, which can come before the
+// next look for a window, puts a card up again
+void testCoveredDialogDestroyed()
+{
+  Main main;
+  UILocker locker;
+  locker.setUserInterface(&main.window);
+
+  auto tool = std::make_unique<QDialog>(&main.window);
+  tool->resize(400, 300);
+  tool->show();
+  pump();
+  auto session = locker.lock(UILocker::LockUI);
+  session->setInfo(7, "game.exe");
+  CHECK(overlayIn(tool.get()) != nullptr);
+
+  tool.reset();
+  session->setInfo(8, "other.exe");
+  CHECK(overlayIn(&main.window) != nullptr);
+  CHECK(info(overlayIn(&main.window)) == "other.exe (8)");
+  CHECK(message(overlayIn(&main.window)) ==
+        "Mod Organizer is locked while the application is running.");
+  CHECK(buttons(overlayIn(&main.window)) == QStringList{"Unlock"});
+  pump();
+  session.reset();
+  pump();
+
+  tool = std::make_unique<QDialog>(&main.window);
+  tool->resize(400, 300);
+  tool->show();
+  pump();
+  auto first = locker.lock(UILocker::LockUI);
+  CHECK(overlayIn(tool.get()) != nullptr);
+  tool.reset();
+  auto second = locker.lock(UILocker::PreventExit);
+  second->setInfo(9, "third.exe");
+  CHECK(overlaysIn(&main.window).size() == 1);
+  CHECK((buttons(overlayIn(&main.window)) == QStringList{"Exit Now", "Cancel"}));
+  CHECK(info(overlayIn(&main.window)).startsWith("third.exe (9)"));
+  second.reset();
+  first.reset();
+  pump();
+  CHECK(!locker.locked());
+  CHECK(main.allEnabled());
+}
+
 // a session let go of on another thread leaves on the interface's thread
 void testOtherThread()
 {
@@ -468,6 +514,7 @@ int main(int argc, char** argv)
   testWithoutWindow();
   testOverWindow();
   testFollowsDialogs();
+  testCoveredDialogDestroyed();
   testOtherThread();
   testDestroyedWhileLocked();
 
