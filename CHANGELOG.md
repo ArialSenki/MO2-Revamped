@@ -52,6 +52,9 @@
   other selected files are now moved to the Recycle Bin without a message.
 - **Downloads:** pressing Delete on an archive of a read-only source (such as
   Nolvus' archives) no longer asks to delete it and then does nothing.
+- **Programs started from the command line** (`ModOrganizer.exe run`): when the
+  program's file was missing, MO2 showed two error windows in a row for the same
+  failure ("Cannot start" and then "Failed to run"); only the first is shown now.
 - **Programs:** when the mod a program saves new files to no longer exists, the
   window now shows "Save new files to a mod" switched off after saying so; it
   stayed on, and the next change was refused.

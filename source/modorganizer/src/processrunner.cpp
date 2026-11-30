@@ -1144,6 +1144,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
         QObject::tr("%1 couldn't be copied from the mod's Root folder into the game "
                     "folder, so it can't start. The reason is in MO2's log.")
             .arg(file));
+    m_errorShown = true;
   };
 
   if (!rootPlan.copies.empty()) {
@@ -1167,6 +1168,7 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
                       "there for its own run, so %3 isn't started with it. Start that "
                       "instance once to restore its files, or remove the file.")
               .arg(file, instance, m_sp.binary.fileName()));
+      m_errorShown = true;
       return Error;
     }
 
@@ -1247,8 +1249,13 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   }
 
   if (m_handle.get() == INVALID_HANDLE_VALUE) {
-    // a no to restarting as administrator is the user's choice, not a failure
-    return declined ? Cancelled : Error;
+    // a no to restarting as administrator is the user's choice, not a failure;
+    // otherwise startBinary() said why (or MO2 restarts as administrator)
+    if (declined) {
+      return Cancelled;
+    }
+    m_errorShown = true;
+    return Error;
   }
 
   if (watchWindow) {
@@ -1423,6 +1430,11 @@ ProcessRunner::Results ProcessRunner::attachToProcess(HANDLE h)
 DWORD ProcessRunner::exitCode() const
 {
   return m_exitCode;
+}
+
+bool ProcessRunner::errorShown() const
+{
+  return m_errorShown;
 }
 
 env::HandlePtr ProcessRunner::stealProcessHandle()

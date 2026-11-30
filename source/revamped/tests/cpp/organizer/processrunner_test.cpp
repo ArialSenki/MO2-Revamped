@@ -1112,6 +1112,8 @@ void starting(Fixture& fx)
     CHECK(pr.run() == ProcessRunner::Error);
     CHECK(h.before.size() == 1);
     CHECK(!h.called("begin"));
+    // nothing said to the user here: the caller's message is the only one
+    CHECK(!pr.errorShown());
   }
 
   // it needs administrator rights and the user says no to restarting MO2: their
@@ -1133,6 +1135,7 @@ void starting(Fixture& fx)
     auto pr = runnerFor(fx, g_root + "/game/nothing.exe");
     CHECK(pr.run() == ProcessRunner::Error);
     CHECK(h.called("begin") && h.called("end"));
+    CHECK(pr.errorShown());
   }
 }
 
@@ -1236,6 +1239,7 @@ void rootPlan(Fixture& fx)
     CHECK(pr.run() == ProcessRunner::Error);
     CHECK(h.called("restore"));
     CHECK(!closer.texts.empty() && closer.texts.back().contains("MO2 instance in"));
+    CHECK(pr.errorShown());
   }
   // a copy that failed
   h.reset();
@@ -1275,6 +1279,7 @@ void rootPlan(Fixture& fx)
     CHECK(pr.run() == ProcessRunner::Error);
     CHECK(h.called("restore"));
     CHECK(!closer.texts.empty() && closer.texts.back().contains("couldn't be copied"));
+    CHECK(pr.errorShown());
   }
   TesterEvents::setActive(false);
 }

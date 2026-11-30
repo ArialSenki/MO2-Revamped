@@ -145,6 +145,11 @@ public:
   //
   DWORD exitCode() const;
 
+  // MO2 Revamped: run() ended in Error after telling the user why in a message
+  // of its own (the program doesn't exist, a Root copy failed...); whoever
+  // called it then has nothing to add
+  bool errorShown() const;
+
   // releases ownership of the process handle; if this is called after the
   // process is completed, exitCode() will still return the correct value
   //
@@ -172,6 +177,7 @@ private:
   QFileInfo m_shellOpen;
   env::HandlePtr m_handle;
   DWORD m_exitCode;
+  bool m_errorShown = false;
 
   bool shouldRunShell() const;
   bool shouldRefresh(Results r) const;

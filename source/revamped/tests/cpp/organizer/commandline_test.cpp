@@ -32,6 +32,7 @@ namespace fake
 inline QStringList calls;
 inline int runResult   = 0;
 inline int runThrows   = 0;  // 1: while running
+inline bool errorShown = false;  // the runner showed its own message
 inline int downloadId  = 0;
 }  // namespace fake
 
@@ -115,6 +116,7 @@ public:
     }
     return fake::runResult ? static_cast<Results>(fake::runResult) : Completed;
   }
+  bool errorShown() const { return fake::errorShown; }
 };
 
 class PluginContainer
@@ -294,6 +296,7 @@ void reset()
   fake::calls.clear();
   fake::runResult  = 0;
   fake::runThrows  = 0;
+  fake::errorShown = false;
   fake::downloadId = 0;
   g_notices.clear();
   g_consoles     = 0;
@@ -542,6 +545,18 @@ void commands()
     fake::runThrows = 1;
     CHECK(line.runPostOrganizer(core) == 1);
     CHECK(dialogs.texts.size() == 2 && dialogs.texts[1].contains("no such program"));
+  }
+  // it doesn't start and the runner already said why (a program whose file is
+  // gone): no second message for the same failure
+  {
+    reset();
+    cl::CommandLine line;
+    CHECK(!process(line, "run -e SKSE"));
+    kit::DialogCloser dialogs;
+    fake::runResult  = ProcessRunner::Error;
+    fake::errorShown = true;
+    CHECK(line.runPostOrganizer(core) == 1);
+    CHECK(dialogs.texts.empty());
   }
   // cancelled in a question before the start (a script extender for another
   // version): ends quietly

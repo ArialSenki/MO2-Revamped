@@ -805,6 +805,11 @@ std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
 
     const auto r = p.run();
     if (r == ProcessRunner::Error) {
+      // MO2 Revamped: the runner's own message (the program doesn't exist...)
+      // already said why; a second one for the same failure was noise
+      if (p.errorShown()) {
+        return 1;
+      }
       reportError(
           QObject::tr("Failed to run '%1'. The logs might have more information.")
               .arg(program));
