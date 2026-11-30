@@ -109,23 +109,36 @@ public:
   Profile* currentProfile() const { return const_cast<Profile*>(&profile); }
 };
 
-// the instance's settings file, which keeps the windows' places
+// the instance's settings file, which keeps the windows' places, and its values
 class Settings
 {
 public:
   QString file;
+  QMap<QString, QVariant> kept;
   static Settings*& current()
   {
     static Settings* s = nullptr;
     return s;
   }
   static Settings* maybeInstance() { return current(); }
+  static Settings& instance() { return *current(); }
   QString filename() const { return file; }
+  QVariant instanceValue(const QString& iniKey, const QString& globalKey);
+  void setInstanceValue(const QString& iniKey, const QVariant& value)
+  {
+    kept.insert(iniKey, value);
+  }
 };
 
 class GlobalSettings
 {
 public:
+  static QString& folder()
+  {
+    static QString f;
+    return f;
+  }
+  static QString directory() { return folder(); }
   static QMap<QString, QVariant>& values()
   {
     static QMap<QString, QVariant> v;
@@ -140,6 +153,11 @@ public:
     values().insert(key, value);
   }
 };
+
+inline QVariant Settings::instanceValue(const QString& iniKey, const QString& globalKey)
+{
+  return kept.contains(iniKey) ? kept.value(iniKey) : GlobalSettings::value(globalKey);
+}
 
 class SelfUpdater
 {

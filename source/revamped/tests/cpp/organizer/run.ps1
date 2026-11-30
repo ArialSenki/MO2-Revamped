@@ -157,6 +157,8 @@
 # (collectionui_fakes.h); no web address is opened (private desktop, offscreen platform);
 # collectionbrowser_test runs collectionbrowser.cpp with the same stand-ins (about 20 s; private desktop,
 # offscreen platform);
+# wabbajackbrowser_test has wabbajackbrowser.cpp (the gallery of lists) as part of its own source, over a
+# network the test answers (about 30 s; private desktop, offscreen platform);
 # downloadmanager_test takes about 90 s, its server and replies are fake:
 # MO2R_DM_ONLY=testList,testPlain runs some of its scenarios; installationmanager_test takes
 # about 10 s and needs the archive library, MO2R_IM_ONLY=testBasic runs some; pluginlist_test

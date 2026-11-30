@@ -404,6 +404,15 @@ if ($suites -contains 'organizer') {
          "$Deps\DirectXTex\Lib\Release\DirectXTex.lib", 'd3d11.lib', 'dxgi.lib', 'dxguid.lib', 'windowscodecs.lib',
          "$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'wabbajackdialog_test.log')); Desk = $true },
+    # the gallery of Wabbajack's lists, over stand-ins for the network and the settings (collectionui_fakes.h);
+    # wabbajackbrowser.cpp is part of the test's own source; offscreen (its own clipboard)
+    @{ Name = 'wabbajackbrowser_test'; Logic = $true; Moc = @('wabbajackbrowser.h', 'wabbajackdownloads.h', 'collectionbrowser.h',
+         'screenfitter.h', 'usertheme.h', "$dir\collectionui_fakes.h");
+       Src = @('collectionbrowser.cpp', 'wabbajackdownloads.cpp', 'wabbajackhash.cpp', 'wabbajacklist.cpp', 'screenfitter.cpp',
+         'fluenticons.cpp', 'usertheme.cpp');
+       Flags = @("/FI$dir\collectionui_fakes.h", "/I$Qt\include\QtConcurrent", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+       Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib", "$Deps\zlib-v1.3.1\lib\zlibstatic.lib", "$Qt\lib\Qt6Test.lib");
+       Args = @('--out', (Join-Path $runs 'wabbajackbrowser_test.log'), '-platform', 'offscreen'); Desk = $true },
     @{ Name = 'wabbajacklist_test'; Logic = $true; Src = @('wabbajacklist.cpp', 'wabbajackhash.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'wabbajacklist_test.log')); Desk = $false },
     @{ Name = 'wabbajackdownloads_test'; Logic = $true; Moc = @('wabbajackdownloads.h');
