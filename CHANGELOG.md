@@ -58,6 +58,10 @@
 - **Morrowind, a read-only `Morrowind.ini`:** after letting MO2 write it, old
   entries stayed after the new ones: plugins turned off in MO2 kept loading, and
   archives were listed twice. The lists are now replaced whole.
+- **Morrowind, plugin names the game can't read:** a plugin with characters
+  outside Windows' code page was written to `Morrowind.ini` as `??.esp` with no
+  warning. MO2 now says so and leaves it out of the list, without a gap that
+  would turn off the plugins after it.
 - **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
   or off could list the voice archives twice in the game's INI, once more each
   time, and an archive taken out of the second list came back. The second list

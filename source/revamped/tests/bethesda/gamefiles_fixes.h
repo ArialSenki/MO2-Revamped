@@ -116,6 +116,31 @@ void testMorrowindReadOnly(const QString& root)
   CHECK_EQ(value(ini, "Archive 2", "Archives"), "<none>");
 }
 
+// a plugin name Morrowind can't read leaves no hole in [Game Files]: the game and MO2
+// stop at the first missing number, and the plugins after it were turned off
+void testMorrowindBadName(const QString& root)
+{
+  const UINT page = ::GetACP();
+  if (page == CP_UTF8 || page == 936 || page == 932 || page == 950) {
+    return;
+  }
+  Morrowind m(root);
+  write(m.ini, "[Game Files]\r\nGameFile0=Morrowind.esm\r\n");
+  m.lists->readPluginLists(&m.list());
+  const QString bad = QString::fromWCharArray(L"\x4E2D\x6587.esp");
+  m.list().add(bad, IPluginList::STATE_ACTIVE);
+  m.list().names.move(m.list().names.size() - 1, 1);  // loads first
+  m.list().setState("A.esp", IPluginList::STATE_ACTIVE);
+  m.list().setState("C.esp", IPluginList::STATE_ACTIVE);
+  takeBoxes();
+  m.lists->writePluginLists(&m.list());
+  const QStringList boxes = takeBoxes();
+  CHECK(boxes.size() == 1 && boxes.value(0).contains("rename them"));
+  CHECK_EQ(gameFiles(m.ini), "0:morrowind.esm|1:A.esp|2:C.esp");
+  m.lists->readPluginLists(&m.list());
+  CHECK(m.list().active("A.esp") && m.list().active("C.esp"));
+}
+
 void testFixes(const QString& root)
 {
   std::printf("-- testCopyHeld\n");
@@ -127,4 +152,7 @@ void testFixes(const QString& root)
   std::printf("-- testMorrowindReadOnly\n");
   std::fflush(stdout);
   testMorrowindReadOnly(root + "/testMorrowindReadOnly");
+  std::printf("-- testMorrowindBadName\n");
+  std::fflush(stdout);
+  testMorrowindBadName(root + "/testMorrowindBadName");
 }

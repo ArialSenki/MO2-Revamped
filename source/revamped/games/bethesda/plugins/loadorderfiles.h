@@ -63,6 +63,10 @@ std::vector<std::wstring> readLoadOrderTxt(std::string_view bytes);
 
 bool sameName(std::wstring_view a, std::wstring_view b);
 
+// whether the system ANSI code page can hold every character of a name, with no
+// look-alike put in its place
+bool fitsAnsi(std::wstring_view name);
+
 // the load order MO2 is given: the primary plugins, then the listed ones
 // (each once, primary ones skipped), then the present plugins no list placed,
 // by name (ignoring case, then as written) so they're in the same order on

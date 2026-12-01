@@ -107,6 +107,12 @@ bool sameName(std::wstring_view a, std::wstring_view b)
   return a.size() == b.size() && folded(a) == folded(b);
 }
 
+bool fitsAnsi(std::wstring_view name)
+{
+  std::string unused;
+  return toAnsi(name, unused);
+}
+
 std::vector<std::wstring> completeLoadOrder(const std::vector<std::wstring>& primary,
                                             const std::vector<std::wstring>& listed,
                                             const std::vector<std::wstring>& present)

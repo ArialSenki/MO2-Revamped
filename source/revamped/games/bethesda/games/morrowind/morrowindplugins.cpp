@@ -25,7 +25,6 @@
 #include <QHash>
 #include <QObject>
 #include <QSet>
-#include <QStringEncoder>
 
 #include <algorithm>
 #include <mutex>
@@ -198,8 +197,6 @@ void MorrowindGamePlugins::writeGameFiles(const QStringList& order,
   // the section is written again from scratch
   removeIniSection(path, "Game Files");
 
-  // the game reads its INI in the system code page
-  QStringEncoder encoder(QStringConverter::Encoding::System);
   bool invalidNames = false;
   bool writeFailed  = false;
   int written       = 0;
@@ -207,16 +204,17 @@ void MorrowindGamePlugins::writeGameFiles(const QStringList& order,
     if (pluginList->state(name) != IPluginList::STATE_ACTIVE) {
       continue;
     }
-    (void)encoder.encode(name);
-    if (encoder.hasError()) {
+    // the game reads its INI in the system code page. A name it can't hold takes no
+    // number: the game stops at the first missing one
+    if (!fitsAnsi(name.toStdWString())) {
       invalidNames = true;
       MOBase::log::error("invalid plugin name {}", name);
-      encoder.resetState();
-    } else if (!setIniValue(path, "Game Files", "GameFile" + QString::number(written), name)) {
+      continue;
+    }
+    if (!setIniValue(path, "Game Files", "GameFile" + QString::number(written), name)) {
       MOBase::log::warn("failed to set game files in \"{}\"", path);
       writeFailed = true;
     }
-    // a name that can't be written still takes its number, as MO2 did
     ++written;
   }
 
