@@ -95,6 +95,8 @@ public:
     return c.m_VirtualFileTree.value();
   }
   static OrganizerModListHost& modListHost(OrganizerCore& c) { return c.m_ModListHost; }
+  // the profile the plugins switched by hand were switched in
+  static QString& handProfile(OrganizerCore& c) { return c.m_HandProfile; }
 };
 
 // ---- what the core asks of the rest of the program
@@ -2736,6 +2738,21 @@ void handTogglesAfterFailedRefresh()
   w.settle();
   CHECK(w.esps().isEnabled("b.esl"));
   CHECK(w.esps().isEnabled("a.esp"));
+
+  // switched by hand in a profile that isn't the current one by then: forgotten, the
+  // files' states stay
+  emit core.directoryRefresher()->refreshFailed();
+  savesAtFailure = w.esps().saves;
+  onDisk         = {{"a.esp", false}};
+  w.esps().enableESP("a.esp", true);
+  emit w.esps().userToggledPlugins({"a.esp"}, true);
+  OrganizerProxy::handProfile(core) = "Another profile";
+  core.refreshDirectoryStructure();
+  w.settle();
+  CHECK(!w.esps().isEnabled("a.esp"));
+  w.esps().afterRefresh = nullptr;
+  w.esps().enableESP("a.esp", true);
+  onDisk         = {};
 
   // once saved, a later refresh doesn't put them back
   w.esps().enableESP("a.esp", false);
