@@ -298,6 +298,10 @@ void removeTempFiles(const std::set<QString>& files, const QString& tempPath)
   // clean up temp files
   // TODO: this doesn't yet remove directories. Also, the files may be left there if
   // this point isn't reached
+  // MO2 Revamped: never the temporary folder itself, which a file right in it put in
+  // the list: left empty, %TEMP% was removed (mostly under Wine), and what saved
+  // there afterwards failed (MO 2161)
+  const QString tempRoot = QDir::cleanPath(QFileInfo(tempPath).absoluteFilePath());
   for (const QString& tempFile : files) {
     QFileInfo fileInfo(tempPath + "/" + tempFile);
     if (fileInfo.exists()) {
@@ -309,7 +313,9 @@ void removeTempFiles(const std::set<QString>& files, const QString& tempPath)
         log::warn("Unable to delete {}", fileInfo.absoluteFilePath());
       }
     }
-    directoriesToRemove.insert(fileInfo.absolutePath());
+    if (QDir::cleanPath(fileInfo.absolutePath()).compare(tempRoot, Qt::CaseInsensitive) != 0) {
+      directoriesToRemove.insert(fileInfo.absolutePath());
+    }
   }
 
   // try to delete each directory we had temporary files in. the call fails for

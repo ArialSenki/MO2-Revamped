@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **The temporary folder after an install:** an installer that put a file right
+  in the temporary folder could make MO2 remove that folder (`%TEMP%`) when it was
+  left empty, mostly under Wine, and what was saved there afterwards failed. It is
+  never removed now.
 - **Restoring a plugin order backup during a refresh:** when the mod list was
   still being refreshed, the plugin list saved before the restore waited for the
   refresh and was then written over the restored files, so the backup seemed not

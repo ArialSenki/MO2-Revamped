@@ -278,6 +278,16 @@ void testTempFiles()
   CloseHandle(h);
   removeTempFiles({"z/locked.bin"}, temp);
   CHECK(!QFile::exists(temp + "/z/locked.bin"));
+
+  // a file right in the temporary folder: the folder itself stays even when it is left
+  // empty (MO 2161: %TEMP% was removed, and saving then failed, mostly under Wine)
+  const QString bare = g_dir + "/bare-temp";
+  write(bare + "/script.txt");
+  removeTempFiles({"script.txt"}, bare);
+  CHECK(!QFile::exists(bare + "/script.txt"));
+  CHECK(QDir(bare).exists());
+  removeTempFiles({"script.txt"}, bare + "/");
+  CHECK(QDir(bare).exists());
 }
 
 void testTexts()
