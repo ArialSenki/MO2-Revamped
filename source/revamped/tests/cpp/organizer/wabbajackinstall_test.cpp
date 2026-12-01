@@ -604,6 +604,10 @@ void testProposedFolder()
     const int fits = 259 - 1 - int((r.root + "/A").size());
     CHECK(proposedInstallFolder(r.downloads, "A", fits) == r.root + "/A");
     CHECK(proposedInstallFolder(r.downloads, "A", fits + 1) == drive + "Lists/A");
+    // the downloads' own drive, whichever way its separators are written
+    for (const QString& dl : {QString("Q:/Dl/downloads"), QString("Q:\\Dl\\downloads")}) {
+      CHECK(proposedInstallFolder(dl, "A", 300) == "Q:/Lists/A");
+    }
   }
   {
     // inside another instance, nothing installs: its ini above the folder, or

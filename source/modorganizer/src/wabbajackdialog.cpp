@@ -140,8 +140,8 @@ QString proposedInstallFolder(const QString& downloads, const QString& name, int
   if (!inInstance && (longest <= 0 || beside.size() + 1 + longest <= MaxPath)) {
     return beside;
   }
-  const QString drive =
-      downloads.mid(1, 2) == u":/" ? downloads.left(3) : QDir::rootPath();
+  const QString from  = QDir::fromNativeSeparators(downloads);
+  const QString drive = from.mid(1, 2) == u":/" ? from.left(3) : QDir::rootPath();
   return drive + QStringLiteral("Lists/") + name;
 }
 
