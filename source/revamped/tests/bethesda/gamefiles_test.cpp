@@ -14,6 +14,7 @@
 #include "archives/resourcedirsinvalidation.h"
 #include "content/unmanagedmods.h"
 #include "core/bethesdagame.h"
+#include "games/morrowind/morrowindplugins.h"
 #include "games/starfield/gamestarfield.h"
 #include "games/starfield/starfieldfeatures.h"
 #include "ini/inifiles.h"
@@ -906,6 +907,55 @@ void testUnreadableLists(const QString& root, const QByteArray& pluginsText,
   }
 }
 
+// Morrowind's lists (loadorder.txt and the INI's [Game Files]): a loadorder.txt that is
+// there and can't be read isn't replaced by the order of the file times, as for the
+// other games
+void testMorrowindUnreadable(const QString& root)
+{
+  const QByteArray order = Header + "Main.esm\r\nC.esp\r\nA.esp\r\nB.esp\r\n";
+  const QByteArray gameFiles = "[Game Files]\r\nGameFile0=Main.esm\r\nGameFile1=A.esp\r\n";
+  for (int kind = 0; kind < 3; ++kind) {
+    Lists p(root + "/morrowind" + QString::number(kind));
+    const QString ini = p.organizer.prof.path + "/Morrowind.ini";
+    write(ini, gameFiles);
+    write(p.loadOrder, order);
+    MorrowindGamePlugins game(&p.organizer);
+    if (kind == 0) {
+      Held held(p.loadOrder);
+      game.readPluginLists(&p.list());
+    } else if (kind == 1) {
+      faultseam::FailReads fail(L"Qt6Core.dll", L"loadorder.txt");
+      game.readPluginLists(&p.list());
+      CHECK(fail.failed() > 0);
+    } else {
+      QFile big(p.loadOrder);
+      CHECK(big.open(QIODevice::ReadWrite) && big.resize(65 * 1024 * 1024));
+      big.close();
+      game.readPluginLists(&p.list());
+    }
+    p.list().setState("B.esp", IPluginList::STATE_ACTIVE);
+    takeBoxes();
+    game.writePluginLists(&p.list());
+    game.writePluginLists(&p.list());
+    CHECK(takeBoxes().size() == 1);  // said once
+    if (kind == 2) {
+      CHECK(QFileInfo(p.loadOrder).size() == 65 * 1024 * 1024);
+      write(p.loadOrder, order);
+    }
+    CHECK(read(p.loadOrder) == order);
+    CHECK(read(ini) == gameFiles);
+
+    // read again once it can be: its order, and saved as usual
+    game.readPluginLists(&p.list());
+    CHECK_EQ(p.list().order.join('|'), "Main.esm|C.esp|A.esp|B.esp");
+    p.list().setState("B.esp", IPluginList::STATE_ACTIVE);
+    takeBoxes();
+    game.writePluginLists(&p.list());
+    CHECK(takeBoxes().isEmpty());
+    CHECK(read(p.loadOrder) != order && read(p.loadOrder).contains("B.esp"));
+  }
+}
+
 // Starfield: the game's official plugins, kept out of plugins.txt with the blueprint
 // plugins the game loads with their own plugin
 void testStarfieldPlugins(const QString& root)
@@ -1108,6 +1158,8 @@ int main(int argc, char** argv)
   std::printf("-- %s\n", "testUnreadableLists<Starred>");
   testUnreadableLists<Starred>(root + "/unreadable", Header + "*A.esp\r\nB.esp\r\nC.esp\r\n",
                                "asterisk");
+  std::printf("-- %s\n", "testMorrowindUnreadable");
+  testMorrowindUnreadable(root + "/unreadable");
   std::printf("-- %s\n", "testStarfieldPlugins");
   testStarfieldPlugins(root + "/starfield");
   std::printf("-- %s\n", "testUnmanaged");

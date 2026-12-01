@@ -54,7 +54,13 @@ private:
   void writeGameFiles(const QStringList& order, const MOBase::IPluginList* pluginList) const;
 
   MOBase::IOrganizer* m_Organizer;
+  // invalid until the lists are read, and again after a read that failed: nothing
+  // is written then
   QDateTime m_LastRead;
+  // the loadorder.txt the last read found but couldn't read (empty: none), and
+  // whether the save left out because of it has been said
+  mutable QString m_Unreadable;
+  bool m_Told = false;
   QByteArray m_LastLoadOrder;
 };
 

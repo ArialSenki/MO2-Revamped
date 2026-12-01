@@ -6,6 +6,7 @@
 #include "morrowindplugins.h"
 
 #include "ini/inifiles.h"
+#include "plugins/listfile.h"
 #include "plugins/loadorderfiles.h"
 
 #include <imodinterface.h>
@@ -40,25 +41,10 @@ namespace mo2r::bethesda
 
 namespace
 {
-  constexpr qint64 MaxListFile = 64 * 1024 * 1024;
   // GetPrivateProfileString's buffer in the old plugin: longer names are cut
   constexpr int MaxName = 256;
   // the game reads far fewer; a broken INI can't make the read loop forever
   constexpr int MaxGameFiles = 65536;
-
-  std::optional<std::string> readListFile(const QString& path)
-  {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-      return std::nullopt;
-    }
-    if (file.size() > MaxListFile) {
-      MOBase::log::error("'{}' is {} bytes, not read", path, file.size());
-      return std::string();
-    }
-    const QByteArray bytes = file.readAll();
-    return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
-  }
 
   QStringList byPriority(const IPluginList* pluginList)
   {
@@ -92,6 +78,7 @@ void MorrowindGamePlugins::readPluginLists(IPluginList* pluginList)
 {
   // loadorder.txt, unless MO2 read the lists before and since then only the
   // INI changed (a tool wrote it)
+  m_Unreadable.clear();
   const QFileInfo loadOrder(loadOrderPath());
   const QFileInfo ini(iniPath());
   const bool loadOrderIsNew = !m_LastRead.isValid() || !loadOrder.exists() ||
@@ -103,7 +90,14 @@ void MorrowindGamePlugins::readPluginLists(IPluginList* pluginList)
   } else {
     pluginList->setLoadOrder(readGameFiles(pluginList));
   }
-  m_LastRead = QDateTime::currentDateTime();
+  // a loadorder.txt that is there and couldn't be read isn't saved over with the
+  // order of the file times (as for the other games)
+  if (m_Unreadable.isEmpty()) {
+    m_LastRead = QDateTime::currentDateTime();
+    m_Told     = false;
+  } else {
+    m_LastRead = QDateTime();
+  }
 }
 
 QStringList MorrowindGamePlugins::getLoadOrder()
@@ -113,7 +107,7 @@ QStringList MorrowindGamePlugins::getLoadOrder()
 
 QStringList MorrowindGamePlugins::readLoadOrder(IPluginList* pluginList) const
 {
-  const auto bytes = readListFile(loadOrderPath());
+  const auto bytes = readListFile(loadOrderPath(), m_Unreadable);
   if (!bytes) {
     return readGameFiles(pluginList);
   }
@@ -265,6 +259,10 @@ void MorrowindGamePlugins::writePluginLists(const IPluginList* pluginList)
 {
   if (!m_LastRead.isValid()) {
     // never read: writing now would replace the lists with an empty state
+    if (!m_Unreadable.isEmpty() && !m_Told) {
+      m_Told = true;
+      reportUnreadableList(m_Unreadable);
+    }
     return;
   }
   const QStringList order = byPriority(pluginList);
