@@ -471,6 +471,37 @@ void offlineCollection(const QString& source)
             es.contains(u"Desactiva"),
         "a collection's offline message: " + es);
 }
+
+// what a file that can't be read leaves unsaved, in every language
+void unreadableFiles(const QString& source)
+{
+  const struct
+  {
+    const char* context;
+    const char* text;
+  } messages[] = {
+      {"QObject", "Mod Organizer couldn't read \"%1\", so the plugin lists aren't saved "
+                  "until it can be read. Close the program that is using the file and "
+                  "refresh (F5)."},
+      {"CategoryFactory",
+       "The categories can't be read from %1, so changes to them aren't saved. Check "
+       "that no other program has the file open, then restart Mod Organizer."},
+      {"Nolvus", "%1 can't be read. Check that no other program has it open and try "
+                 "again."},
+      {"Wabbajack::Installer", "the patch can't be read"},
+  };
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+    const QString file = source + "/revamped/translations/revamped_" + language + ".ts";
+    for (const auto& m : messages) {
+      const QStringList found = translationsOf(file, m.context, m.text);
+      const bool placeholder = !QString(m.text).contains("%1") ||
+                               (found.size() == 1 && found.first().contains("%1"));
+      check(found.size() == 1 && placeholder,
+            QString("%1: %2 %3").arg(language, m.context, m.text));
+    }
+  }
+}
+
 // the messages of a .ts that have a translation: "context|source|comment"
 QSet<QString> translatedMessages(const QString& path)
 {
@@ -557,6 +588,7 @@ int main(int argc, char** argv)
   gamePrograms(source);
   offlineGalleryAndMissingDrive(source);
   offlineCollection(source);
+  unreadableFiles(source);
   sameMessagesAsSpanish(source);
   spanishStyle(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
