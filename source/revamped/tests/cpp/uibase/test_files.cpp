@@ -340,6 +340,21 @@ static void safeWriteReplace()
       CHECK(readAll(target) == "old");
       CHECK(leftovers(dir).isEmpty());
     }
+    // the same through commitIfDifferent(), whose hash rewinds the file first
+    QByteArray hash;
+    bool threw = false;
+    {
+      faultseam::FailWrites disk(L"Qt6Core.dll", L"full-temp");
+      try {
+        SafeWriteFile f(target);
+        f->write(QByteArray(100000, 'n'));
+        f.commitIfDifferent(hash);
+      } catch (const Exception&) {
+        threw = true;
+      }
+    }
+    CHECK(threw && hash.isEmpty());
+    CHECK(readAll(target) == "old");
   }
 
   // the temporary folder on another drive than the file (the usual case: TEMP on

@@ -84,6 +84,17 @@ bool moveOver(const std::wstring& from, const std::wstring& to, DWORD& error)
     ::Sleep(50);
   }
 }
+
+// a write to `file` failed since it opened. Kept on the file itself: a seek that works
+// clears the error, and hash() seeks before commit() does
+constexpr const char* FailedWrite = "mo2rFailedWrite";
+bool failedWrite(QFile& file)
+{
+  if (file.error() != QFileDevice::NoError && !file.property(FailedWrite).isValid()) {
+    file.setProperty(FailedWrite, file.errorString());
+  }
+  return file.property(FailedWrite).isValid();
+}
 }  // namespace
 
 // MO2 Revamped: the old file was deleted first and the new one renamed into its
@@ -114,14 +125,16 @@ void SafeWriteFile::commit()
   // temporary folder on a full C:, the file elsewhere) left it short or empty, and that
   // replaced the file: any error of the temporary file fails the commit, the callers
   // that don't look at what write() returned too
+  const bool written    = !failedWrite(m_TempFile);
   const bool rewound    = m_TempFile.seek(0);
   const QByteArray data = m_TempFile.readAll();
-  if (!rewound || m_TempFile.error() != QFileDevice::NoError) {
-    const QString error = m_TempFile.errorString();
-    const auto code     = m_TempFile.error();
+  if (!written || !rewound || m_TempFile.error() != QFileDevice::NoError) {
+    const QString error =
+        written ? m_TempFile.errorString() : m_TempFile.property(FailedWrite).toString();
+    const auto code = written ? m_TempFile.error() : QFileDevice::WriteError;
     m_TempFile.close();
     fail(error, code);
-  }
+  }  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
   m_TempFile.close();
 
   const QString target = QFileInfo(m_FileName).absoluteFilePath();
@@ -143,7 +156,7 @@ void SafeWriteFile::commit()
       file.close();
       ::DeleteFileW(besideW.c_str());
       fail(error, code);
-    }
+    }  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
   }
 
   // a read-only file can't be replaced: the attribute goes, and comes back if
@@ -181,6 +194,7 @@ bool SafeWriteFile::commitIfDifferent(QByteArray& inHash)
 QByteArray SafeWriteFile::hash()
 {
 
+  failedWrite(m_TempFile);  // before the seek clears it
   qint64 pos = m_TempFile.pos();
   m_TempFile.seek(0);
   QByteArray data = m_TempFile.readAll();
