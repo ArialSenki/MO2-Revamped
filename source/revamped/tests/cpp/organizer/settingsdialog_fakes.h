@@ -240,10 +240,30 @@ public:
   std::function<void(QString)> keyChanged;
   std::function<void(States, QString)> stateChanged;
 
+  static inline NexusSSOLogin* last = nullptr;
+  int starts = 0, cancels = 0;
+  bool active = false;
+
+  NexusSSOLogin() { last = this; }
+  ~NexusSSOLogin()
+  {
+    if (last == this) {
+      last = nullptr;
+    }
+  }
   static QString stateToString(States, const QString& e) { return e; }
-  void start() {}
-  void cancel() {}
-  bool isActive() const { return false; }
+  void start()
+  {
+    ++starts;
+    active = true;
+  }
+  void cancel()
+  {
+    ++cancels;
+    active = false;
+    stateChanged(Finished, QString());
+  }
+  bool isActive() const { return active; }
 };
 
 class NexusOAuth : public QObject

@@ -88,11 +88,13 @@ QWidget* wrapNexusGroupInCard(QGroupBox* group, const QString& cardObjectName,
   }
 
   QLayoutItem* oldItem = parentLayout->replaceWidget(group, card);
+  // cov-exclude-begin: findContainingLayout() found the group in that layout, so replacing it there works
   if (!oldItem) {
     group->setTitle(title);
     delete card;
     return group;
   }
+  // cov-exclude-end
   delete oldItem;
 
   cardLayout->addWidget(group);
@@ -210,9 +212,11 @@ NexusConnectionUI::NexusConnectionUI(QWidget* parent, Settings* s,
   }
 
   if (m_connect) {
+    // cov-exclude-begin: only a build with a registered application (MO2R_NEXUS_SSO_SLUG, empty here) keeps the button
     QObject::connect(m_connect, &QPushButton::clicked, [&] {
       connect();
     });
+    // cov-exclude-end
   }
 
   if (m_disconnect) {

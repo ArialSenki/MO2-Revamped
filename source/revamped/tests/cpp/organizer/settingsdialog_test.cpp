@@ -28,6 +28,7 @@
 #include "quickui.h"
 #include "revampedguide.h"
 #include "revampedtheme.h"
+#include "reachprivate.h"
 #include "revampedversion.h"
 #include "selfupdater.h"
 #include "serverinfo.h"
@@ -227,6 +228,14 @@ private:
 #include "settingsdialogtheme.cpp"
 #undef shellRemove
 #undef shell
+
+// the Nexus page's "Connect to Nexus" button, which this build leaves out
+struct ConnectButton
+{
+  using type = QAbstractButton* NexusConnectionUI::*;
+  friend type reach(ConnectButton);
+};
+template struct Reach<ConnectButton, &NexusConnectionUI::m_connect>;
 
 // ---- the guide, the Qt Quick setting, back-dating
 
@@ -1479,6 +1488,105 @@ QString storedServer(Rig& r, const QString& name)
   return "missing";
 }
 
+// "Connect to Nexus" (the browser's sign-on through Nexus' web socket), which a build
+// with a registered application shows: this one has none, so the button is handed to
+// the page here
+void nexusSingleSignOn()
+{
+  Rig r;
+  QWidget parent;
+  QPushButton connectButton(&parent), disconnectButton(&parent), manualButton(&parent);
+  QListWidget log(&parent);
+  NexusConnectionUI ui(&parent, r.settings.get(), &connectButton, &disconnectButton,
+                       &manualButton, &log);
+  CHECK(connectButton.isHidden());
+  ui.*reach(ConnectButton{}) = &connectButton;
+
+  log.addItem("older");
+  ui.connect();
+  NexusSSOLogin* sso = NexusSSOLogin::last;
+  CHECK(sso != nullptr && sso->starts == 1);
+  if (sso == nullptr) {
+    return;
+  }
+  CHECK(log.count() == 0);
+  // while it waits: Cancel, and no other way in
+  CHECK(connectButton.isEnabled() && connectButton.text() == "Cancel");
+  CHECK(!manualButton.isEnabled() && !disconnectButton.isEnabled());
+  sso->stateChanged(NexusSSOLogin::ConnectingToSSO, "Connecting\nStill connecting");
+  CHECK((lines(&log) == QStringList{"Connecting", "Still connecting"}));
+  // the button cancels; the end of it adds no line
+  ui.connect();
+  CHECK(sso->cancels == 1 && sso->starts == 1 && log.count() == 2);
+  CHECK(connectButton.text() == "Connect to Nexus" && manualButton.isEnabled());
+
+  // again, and the key arrives: it is checked
+  ui.connect();
+  CHECK(NexusSSOLogin::last == sso && sso->starts == 2);
+  sso->active = false;
+  sso->keyChanged("the-key");
+  NexusKeyValidator* v = NexusKeyValidator::last;
+  CHECK(v != nullptr && v->keys == QStringList{"the-key"});
+  CHECK(lines(&log).mid(0, 2) ==
+        (QStringList{"Received API key.", "Checking API key..."}));
+  if (v != nullptr) {
+    v->active = false;
+  }
+  // no key: what was stored goes, a Nexus sign-in with it
+  GlobalSettings::setNexusApiKey("test-key");
+  r.nexus.manager.m_oauth.session = true;
+  const int cleared               = r.nexus.manager.keyCleared;
+  sso->keyChanged(QString());
+  CHECK(!GlobalSettings::hasNexusApiKey());
+  CHECK(r.nexus.manager.m_oauth.signOuts == 1 && !r.nexus.manager.m_oauth.session);
+  CHECK(r.nexus.manager.keyCleared == cleared + 1);
+
+  // before the Nexus interface exists there is no sign-in to start
+  NexusInterface::current = nullptr;
+  ui.signIn();
+  CHECK(r.nexus.manager.m_oauth.starts == 0);
+  NexusInterface::current = &r.nexus;
+}
+
+// a server of the lists that isn't stored, and the cards around a group that isn't in a
+// layout
+void nexusOddities()
+{
+  Rig r;
+  {
+    ServerList servers;
+    servers.add(ServerInfo("Paris", false, QDate::currentDate(), 1, {}));
+    r.settings->network().updateServers(servers);
+  }
+  r.exec([&] {
+    r.page("nexusTab");
+    r.w<QListWidget>("knownServersList")->addItem("Gone");
+    r.w<QListWidget>("knownServersList")
+        ->item(r.w<QListWidget>("knownServersList")->count() - 1)
+        ->setData(Qt::UserRole, "Gone");
+    auto* preferred = new QListWidgetItem("Lost", r.w<QListWidget>("preferredServersList"));
+    preferred->setData(Qt::UserRole, "Lost");
+    kit::logLines().clear();
+    r.ok();
+  });
+  CHECK(kit::logHas("setting preferred to 0, server 'Gone' not found", false));
+  CHECK(kit::logHas("server 'Lost' not found", false));
+  // the first of the two preferred
+  CHECK(storedServer(r, "Paris") == "2");
+
+  QWidget page;
+  CHECK(findContainingLayout(nullptr, &page) == nullptr);
+  // no group, one without a parent, a parent without a layout, a group outside it
+  CHECK(wrapNexusGroupInCard(nullptr, "c", "h", "i", "n", "f") == nullptr);
+  QGroupBox alone("Alone");
+  CHECK(wrapNexusGroupInCard(&alone, "c", "h", "i", "n", "f") == &alone);
+  auto* inBare = new QGroupBox("Bare", &page);
+  CHECK(wrapNexusGroupInCard(inBare, "c", "h", "i", "n", "f") == inBare);
+  new QVBoxLayout(&page);
+  CHECK(wrapNexusGroupInCard(inBare, "c", "h", "i", "n", "f") == inBare);
+  CHECK(inBare->title() == "Bare" && page.findChild<QWidget*>("c") == nullptr);
+}
+
 void nexusOptionsAndServers()
 {
   Rig r;
@@ -2003,6 +2111,8 @@ int main(int argc, char** argv)
       {"account", nexusAccount},
       {"key", nexusManualKey},
       {"signin", nexusSignIn},
+      {"sso", nexusSingleSignOn},
+      {"nexusodd", nexusOddities},
       {"servers", nexusOptionsAndServers},
       {"cache", nexusCache},
       {"nxm", nxmHandler},
