@@ -7,6 +7,7 @@
 
 #include "plugins/listfile.h"
 #include "plugins/loadorderfiles.h"
+#include "util/filecache.h"
 
 #include <imodinterface.h>
 #include <imodlist.h>
@@ -59,6 +60,8 @@ bool FileTimeGamePlugins::loadOrderFileWins() const
 void FileTimeGamePlugins::readPluginLists(IPluginList* pluginList)
 {
   m_Unreadable.clear();
+  // the game's own files the primary plugins come from count too
+  const UnreadableScope unreadableGameFiles(m_Unreadable);
   // MO2's Skyrim LE and Enderal plugins keep loadorder.txt's order even then
   // (getLoadOrder() below is the same for every game, as it was in MO2)
   if (m_OrderFromLoadOrderTxt || loadOrderFileWins()) {

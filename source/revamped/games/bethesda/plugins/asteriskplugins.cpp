@@ -8,6 +8,7 @@
 
 #include "plugins/listfile.h"
 #include "plugins/loadorderfiles.h"
+#include "util/filecache.h"
 
 #include <imoinfo.h>
 #include <iplugingame.h>
@@ -70,6 +71,9 @@ bool AsteriskGamePlugins::loadOrderFileWins() const
 void AsteriskGamePlugins::readPluginLists(IPluginList* pluginList)
 {
   m_Unreadable.clear();
+  // the game's own files the primary plugins come from count too (Skyrim.ccc,
+  // sTestFile lines)
+  const UnreadableScope unreadableGameFiles(m_Unreadable);
   if (loadOrderFileWins()) {
     pluginList->setLoadOrder(readLoadOrder(pluginList));
     readPluginsTxt(pluginList);

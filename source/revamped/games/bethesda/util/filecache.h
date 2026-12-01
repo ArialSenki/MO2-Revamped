@@ -54,6 +54,35 @@ struct FileStamp
   bool operator==(const FileStamp&) const = default;
 };
 
+// while one lives (a read of the plugin lists, on its own thread), a file a
+// FileCache can't read and has no earlier value for gets its path into `sink`
+// (unless it holds one already): the lists are then not saved over with what
+// MO2 has without that file
+class UnreadableScope
+{
+public:
+  explicit UnreadableScope(QString& sink) : m_previous(current()) { current() = &sink; }
+  ~UnreadableScope() { current() = m_previous; }
+  UnreadableScope(const UnreadableScope&)            = delete;
+  UnreadableScope& operator=(const UnreadableScope&) = delete;
+
+  static void note(const QString& path)
+  {
+    if (current() != nullptr && current()->isEmpty()) {
+      *current() = path;
+    }
+  }
+
+private:
+  static QString*& current()
+  {
+    thread_local QString* sink = nullptr;
+    return sink;
+  }
+
+  QString* m_previous;
+};
+
 template <typename T>
 class FileCache
 {
@@ -69,22 +98,31 @@ public:
   }
 
   // as get(), for a compute() that answers nullopt when the file is there and can't
-  // be read just then: nothing is kept, so it is asked again, and the value is T{}
-  // until then
+  // be read just then: nothing is kept, so it is asked again, and until then the value
+  // is the one read before the file changed; with none, T{}, and an UnreadableScope
+  // is told
   template <typename F>
   T getIfRead(const QString& path, F&& compute) const
   {
     const FileStamp stamp = FileStamp::of(path);
     const QString key     = path.toCaseFolded();
+    std::optional<T> previous;
     {
       std::scoped_lock lock(m_mutex);
       const auto it = m_entries.find(key);
-      if (it != m_entries.end() && it->second.first == stamp) {
-        return it->second.second;
+      if (it != m_entries.end()) {
+        if (it->second.first == stamp) {
+          return it->second.second;
+        }
+        previous = it->second.second;
       }
     }
     const std::optional<T> value = compute();
     if (!value) {
+      if (previous) {
+        return *previous;
+      }
+      UnreadableScope::note(path);
       return T{};
     }
     std::scoped_lock lock(m_mutex);

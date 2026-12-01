@@ -42,6 +42,7 @@
 #include "saves/morrowindsave.h"
 #include "saves/skyrimsave.h"
 #include "saves/starfieldsave.h"
+#include "util/filecache.h"
 
 #include <dataarchives.h>
 #include <gameplugins.h>
@@ -353,7 +354,8 @@ class ManagedGame : public uitest::FakeGame
 public:
   QStringList primary;
   QString data;
-  QStringList primaryPlugins() const override { return primary; }
+  std::function<QStringList()> primaryFrom;  // set: the primary plugins come from it
+  QStringList primaryPlugins() const override { return primaryFrom ? primaryFrom() : primary; }
   QDir dataDirectory() const override { return QDir(data); }
 };
 
@@ -1126,6 +1128,55 @@ void testUnreadableLists(const QString& root, const QByteArray& pluginsText,
   }
 }
 
+// a file the primary plugins are read from (Skyrim.ccc, the sTestFile lines of an INI)
+// that can't be read while the lists are read: they aren't saved over; one that can't
+// be read after it changed gives the list it had before
+template <class GamePluginsType>
+void testUnreadablePrimaryFile(const QString& root, const QByteArray& pluginsText,
+                               const char* which)
+{
+  const QByteArray order = Header + "Main.esm\r\nA.esp\r\nB.esp\r\nC.esp\r\n";
+  Lists p(root + "/" + which + "-primary");
+  write(p.plugins, pluginsText);
+  write(p.loadOrder, order);
+  const QString ccc = root + "/" + which + "-primary/Game.ccc";
+  write(ccc, "C.esp\r\n");
+  FileCache<QStringList> cache;
+  p.organizer.managed.primaryFrom = [&] {
+    return QStringList{"Main.esm"} +
+           cache.getIfRead(ccc, [&]() -> std::optional<QStringList> {
+             if (!canBeRead(ccc)) {
+               return std::nullopt;
+             }
+             return QString::fromUtf8(read(ccc)).split("\r\n", Qt::SkipEmptyParts);
+           });
+  };
+  GamePluginsType game(&p.organizer);
+  {
+    Held held(ccc);
+    game.readPluginLists(&p.list());
+    takeBoxes();
+    game.writePluginLists(&p.list());
+    game.writePluginLists(&p.list());
+    CHECK(takeBoxes().size() == 1);
+  }
+  CHECK(read(p.plugins) == pluginsText);
+  CHECK(read(p.loadOrder) == order);
+
+  game.readPluginLists(&p.list());
+  CHECK_EQ(p.organizer.managed.primaryPlugins().join('|'), "Main.esm|C.esp");
+  write(ccc, "C.esp\r\nB.esp\r\n");
+  {
+    Held held(ccc);
+    CHECK_EQ(p.organizer.managed.primaryPlugins().join('|'), "Main.esm|C.esp");
+    game.readPluginLists(&p.list());
+    takeBoxes();
+    game.writePluginLists(&p.list());
+    CHECK(takeBoxes().isEmpty());
+  }
+  CHECK_EQ(p.organizer.managed.primaryPlugins().join('|'), "Main.esm|C.esp|B.esp");
+}
+
 // Morrowind's lists (loadorder.txt and the INI's [Game Files]): a loadorder.txt that is
 // there and can't be read isn't replaced by the order of the file times, as for the
 // other games
@@ -1393,6 +1444,11 @@ int main(int argc, char** argv)
   std::printf("-- %s\n", "testUnreadableLists<Starred>");
   testUnreadableLists<Starred>(root + "/unreadable", Header + "*A.esp\r\nB.esp\r\nC.esp\r\n",
                                "asterisk");
+  std::printf("-- %s\n", "testUnreadablePrimaryFile");
+  testUnreadablePrimaryFile<FileTimeGamePlugins>(
+      root + "/unreadable", Header + "Main.esm\r\nA.esp\r\n", "filetime");
+  testUnreadablePrimaryFile<Starred>(root + "/unreadable",
+                                     Header + "*A.esp\r\nB.esp\r\nC.esp\r\n", "asterisk");
   std::printf("-- %s\n", "testMorrowindUnreadable");
   testMorrowindUnreadable(root + "/unreadable");
   std::printf("-- %s\n", "testStarfieldPlugins");

@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **A Creation Club list or an INI that can't be read:** while another program held
+  `Skyrim.ccc`, `Fallout4.ccc` or the INI with the `sTestFile` lines, a refresh took
+  them as empty and saved the plugin lists without them (the Creation Club plugins
+  lost their place). The lists aren't saved until those files can be read, and a
+  file read before keeps its plugins meanwhile.
 - **`archives.txt` held by another program:** when it couldn't even be opened, MO2
   wrote the default archives over it. It is left as it is now.
 - **Categories that can't be read:** every change to them opened the same error
