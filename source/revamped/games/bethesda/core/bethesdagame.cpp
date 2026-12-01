@@ -394,7 +394,7 @@ std::shared_ptr<const MOBase::ISaveGame> BethesdaGame::makeSaveGame(const QStrin
     // the game overrides makeSaveGame()
     return nullptr;
   }
-  return nullptr;
+  return nullptr;  // cov-exclude: every SaveFormat has its case above; the compiler wants a return here
 }
 
 // --- programs ---

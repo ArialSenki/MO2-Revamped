@@ -189,7 +189,7 @@ StarfieldGame::StarfieldGame() : BethesdaGame(Starfield) {}
 bool StarfieldGame::init(MOBase::IOrganizer* organizer)
 {
   if (!BethesdaGame::init(organizer)) {
-    return false;
+    return false;  // cov-exclude: BethesdaGame::init() has no way to fail
   }
   // the profile's Starfield.ccc follows the plugin list
   if (organizer->pluginList() != nullptr) {

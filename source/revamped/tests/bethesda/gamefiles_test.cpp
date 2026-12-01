@@ -14,19 +14,46 @@
 #include "archives/resourcedirsinvalidation.h"
 #include "content/unmanagedmods.h"
 #include "core/bethesdagame.h"
+#include "extender/bethesdaextender.h"
+#include "games/enderal/gameenderal.h"
+#include "games/enderalse/gameenderalse.h"
+#include "games/fallout3/gamefallout3.h"
+#include "games/fallout4/gamefallout4.h"
+#include "games/fallout4vr/gamefallout4vr.h"
+#include "games/falloutnv/gamefalloutnv.h"
+#include "games/morrowind/gamemorrowind.h"
 #include "games/morrowind/morrowindplugins.h"
+#include "games/nehrim/gamenehrim.h"
+#include "games/oblivion/gameoblivion.h"
+#include "games/skyrim/gameskyrim.h"
+#include "games/skyrimse/gameskyrimse.h"
+#include "games/skyrimvr/gameskyrimvr.h"
 #include "games/starfield/gamestarfield.h"
 #include "games/starfield/starfieldfeatures.h"
+#include "games/ttw/gamettw.h"
 #include "ini/inifiles.h"
 #include "ini/localsavegames.h"
 #include "plugins/asteriskplugins.h"
 #include "plugins/filetimeplugins.h"
+#include "saves/bethesdasavegame.h"
 
+#include <dataarchives.h>
+#include <gameplugins.h>
+#include <igamefeatures.h>
+#include <ifiletree.h>
+#include <localsavegames.h>
+#include <moddatachecker.h>
+#include <moddatacontent.h>
+#include <savegameinfo.h>
+#include <scriptextender.h>
+#include <unmanagedmods.h>
+#include <isavegame.h>
 #include <imodinterface.h>
 #include <imodlist.h>
 #include <ipluginlist.h>
 #include <iprofile.h>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -35,7 +62,13 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <KnownFolders.h>
+#include <ShlObj.h>
+
+#include <zlib.h>
+
 #include <climits>
+#include <cstring>
 
 using namespace MOBase;
 using namespace mo2r::bethesda;
@@ -162,6 +195,7 @@ public:
   QHash<QString, PluginStates> states;  // by lower-case name
   QHash<QString, QString> origins;
   QStringList order;  // as setLoadOrder() last got it
+  std::function<void()> refreshed;
 
   void add(const QString& name, PluginStates state = STATE_INACTIVE,
            const QString& origin = "data")
@@ -196,7 +230,11 @@ public:
   {
     return origins.value(name.toLower());
   }
-  bool onRefreshed(const std::function<void()>&) override { return false; }
+  bool onRefreshed(const std::function<void()>& call) override
+  {
+    refreshed = call;
+    return true;
+  }
   bool onPluginMoved(const std::function<void(const QString&, int, int)>&) override
   {
     return false;
@@ -308,17 +346,185 @@ public:
   QDir dataDirectory() const override { return QDir(data); }
 };
 
+// MO2's registry of game features, as the games use it: the last one of a kind wins
+class Features : public IGameFeatures
+{
+public:
+  std::vector<std::shared_ptr<GameFeature>> list;
+  bool registerFeature(QStringList const&, std::shared_ptr<GameFeature>, int, bool) override
+  {
+    return false;
+  }
+  bool registerFeature(IPluginGame*, std::shared_ptr<GameFeature> feature, int,
+                       bool) override
+  {
+    list.push_back(std::move(feature));
+    return true;
+  }
+  bool registerFeature(std::shared_ptr<GameFeature>, int, bool) override { return false; }
+  bool unregisterFeature(std::shared_ptr<GameFeature>) override { return false; }
+
+protected:
+  std::shared_ptr<GameFeature> gameFeatureImpl(std::type_info const& info) const override
+  {
+    for (auto it = list.rbegin(); it != list.rend(); ++it) {
+      if ((*it)->typeInfo() == info) {
+        return *it;
+      }
+    }
+    return nullptr;
+  }
+  int unregisterFeaturesImpl(std::type_info const&) override { return 0; }
+};
+
 class Organizer : public uitest::FakeOrganizer
 {
 public:
   mutable Profile prof;
   mutable Plugins plugins;
   mutable Mods mods;
+  mutable Features features;
   ManagedGame managed;
+  bool noProfile = false;
+  QString profileFolder;
+  QHash<QString, QVariant> settings;  // "plugin name/key"
+  QStringList files;                  // what findFiles() finds with a filter function
+  QStringList found;                  // ... and with name filters
+  mutable QString searched;           // the last folder and name filters
+  std::function<bool(const QString&)> aboutToRun;
   Organizer() { game = &managed; }
-  IProfile* profile() const override { return &prof; }
+  IProfile* profile() const override { return noProfile ? nullptr : &prof; }
   IPluginList* pluginList() const override { return &plugins; }
   IModList* modList() const override { return &mods; }
+  IGameFeatures* gameFeatures() const override { return &features; }
+  QString profilePath() const override { return profileFolder; }
+  QVariant pluginSetting(const QString& plugin, const QString& key) const override
+  {
+    return settings.value(plugin + "/" + key);
+  }
+  QStringList findFiles(const QString& path, const QStringList& filters) const override
+  {
+    searched = path + ":" + filters.join('|');
+    return found;
+  }
+  QStringList findFiles(const QString&,
+                        const std::function<bool(const QString&)>& filter) const override
+  {
+    QStringList out;
+    for (const QString& file : files) {
+      if (filter(file)) {
+        out.append(file);
+      }
+    }
+    return out;
+  }
+  bool onAboutToRun(const std::function<bool(const QString&)>& call) override
+  {
+    aboutToRun = call;
+    return true;
+  }
+};
+
+// the user's folders, in the test's own: the game plugins ask Windows for them through
+// an import of this program, replaced for the whole run (shell_seam.h)
+struct Folders
+{
+  static inline QString documents;
+  static inline QString defaultDocuments;
+  static inline QString localAppData;
+  static inline QString programData;
+
+  static void under(const QString& root)
+  {
+    documents        = root + "/Documents";
+    defaultDocuments = root + "/DefaultDocuments";
+    localAppData     = root + "/Local";
+    programData      = root + "/ProgramData";
+  }
+
+  static HRESULT WINAPI known(REFKNOWNFOLDERID id, DWORD flags, HANDLE, PWSTR* out)
+  {
+    QString path;
+    if (id == FOLDERID_Documents) {
+      path = (flags & KF_FLAG_DEFAULT_PATH) != 0 ? defaultDocuments : documents;
+    } else if (id == FOLDERID_LocalAppData) {
+      path = localAppData;
+    } else if (id == FOLDERID_ProgramData) {
+      path = programData;
+    }
+    *out = nullptr;
+    if (path.isEmpty()) {
+      return E_FAIL;
+    }
+    const std::wstring w = QDir::toNativeSeparators(path).toStdWString();
+    *out = static_cast<PWSTR>(::CoTaskMemAlloc((w.size() + 1) * sizeof(wchar_t)));
+    std::memcpy(*out, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
+    return S_OK;
+  }
+};
+
+// empty keys of the test's own for HKEY_LOCAL_MACHINE and HKEY_CURRENT_USER while it
+// lives: nothing of the machine's registry is read, and only these volatile keys written
+class FakeRegistry
+{
+public:
+  FakeRegistry()
+      : m_Root(L"Software\\MO2R-gamefiles-test-" +
+               std::to_wstring(::GetCurrentProcessId()))
+  {
+    m_Machine = key(HKEY_CURRENT_USER, m_Root + L"\\machine");
+    m_User    = key(HKEY_CURRENT_USER, m_Root + L"\\user");
+    if (m_Machine == nullptr || m_User == nullptr ||
+        ::RegOverridePredefKey(HKEY_LOCAL_MACHINE, m_Machine) != ERROR_SUCCESS ||
+        ::RegOverridePredefKey(HKEY_CURRENT_USER, m_User) != ERROR_SUCCESS) {
+      std::printf("FAIL: the registry can't be stood in for\n");
+      std::fflush(stdout);
+      std::abort();
+    }
+  }
+  ~FakeRegistry()
+  {
+    ::RegOverridePredefKey(HKEY_LOCAL_MACHINE, nullptr);
+    ::RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+    ::RegCloseKey(m_Machine);
+    ::RegCloseKey(m_User);
+    ::RegDeleteTreeW(HKEY_CURRENT_USER, m_Root.c_str());
+  }
+  FakeRegistry(const FakeRegistry&)            = delete;
+  FakeRegistry& operator=(const FakeRegistry&) = delete;
+
+  void machine(const QString& path, const QString& name, const QString& value)
+  {
+    set(m_Machine, path, name, value);
+  }
+  void user(const QString& path, const QString& name, const QString& value)
+  {
+    set(m_User, path, name, value);
+  }
+
+private:
+  static HKEY key(HKEY under, const std::wstring& path)
+  {
+    HKEY out = nullptr;
+    ::RegCreateKeyExW(under, path.c_str(), 0, nullptr, REG_OPTION_VOLATILE,
+                      KEY_ALL_ACCESS, nullptr, &out, nullptr);
+    return out;
+  }
+  static void set(HKEY root, const QString& path, const QString& name, const QString& value)
+  {
+    const HKEY at = key(root, path.toStdWString());
+    CHECK(at != nullptr);
+    const std::wstring text = value.toStdWString();
+    CHECK(::RegSetValueExW(at, name.toStdWString().c_str(), 0, REG_SZ,
+                           reinterpret_cast<const BYTE*>(text.c_str()),
+                           static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t))) ==
+          ERROR_SUCCESS);
+    ::RegCloseKey(at);
+  }
+
+  std::wstring m_Root;
+  HKEY m_Machine = nullptr;
+  HKEY m_User    = nullptr;
 };
 
 // the framework's game with its folders where the test puts them (never the user's
@@ -1112,6 +1318,8 @@ void testUnmanaged(const QString& root)
   CHECK(DataFolderMods(&fallout).secondaryFiles("Mod").size() == 1);
 }
 
+#include "gamefiles_games.h"
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1119,6 +1327,8 @@ int main(int argc, char** argv)
   uitest::redirect(argc, argv);
   QApplication app(argc, argv);
   shellseam::setFileOperation(&copyOnly);
+  ULONG_PTR knownFolders = 0;
+  shellseam::replaceImport("SHGetKnownFolderPath", &Folders::known, knownFolders, nullptr);
   QTimer closer;
   QObject::connect(&closer, &QTimer::timeout, [] {
     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
@@ -1130,6 +1340,7 @@ int main(int argc, char** argv)
 
   QTemporaryDir temp;
   const QString root = QDir::fromNativeSeparators(temp.path());
+  Folders::under(root + "/user");
   std::printf("-- %s\n", "testIniFiles");
   testIniFiles(root + "/ini");
   std::printf("-- %s\n", "testArchiveLists");
@@ -1164,5 +1375,36 @@ int main(int argc, char** argv)
   testStarfieldPlugins(root + "/starfield");
   std::printf("-- %s\n", "testUnmanaged");
   testUnmanaged(root + "/unmanaged");
+  {
+    FakeRegistry registry;
+    const auto run = [&root](const char* name, void (*test)(const QString&)) {
+      std::printf("-- %s\n", name);
+      std::fflush(stdout);
+      test(root + "/" + name);
+    };
+    std::printf("-- testDetection\n");
+    testDetection(root + "/detection", registry);
+    run("testIdentities", testIdentities);
+    run("testShortNames", testShortNames);
+    run("testFeatures", testFeatures);
+    run("testVariants", testVariants);
+    run("testExecutables", testExecutables);
+    run("testGameProgram", testGameProgram);
+    run("testProfiles", testProfiles);
+    run("testPrepareIni", testPrepareIni);
+    run("testListSaves", testListSaves);
+    run("testCcPlugins", testCcPlugins);
+    run("testFallout4Game", testFallout4Game);
+    run("testSkyrimSEProblems", testSkyrimSEProblems);
+    run("testStarfieldCcc", testStarfieldCcc);
+    run("testStarfieldFolders", testStarfieldFolders);
+    run("testStarfieldProblems", testStarfieldProblems);
+    run("testStarfieldArchivesAndContent", testStarfieldArchivesAndContent);
+    run("testStarfieldCreations", testStarfieldCreations);
+    run("testMorrowindLists", testMorrowindLists);
+    run("testMorrowindUnwritable", testMorrowindUnwritable);
+    run("testMorrowindArchives", testMorrowindArchives);
+    run("testMorrowindSaves", testMorrowindSaves);
+  }
   return uitest::finish("gamefiles_test");
 }
