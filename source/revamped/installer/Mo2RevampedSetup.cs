@@ -2095,8 +2095,22 @@ namespace Mo2RevampedSetup
             output.AddRange(other);
             for (int i = end; i < lines.Length; i++) output.Add(lines[i]);
             string temporary = iniPath + ".mo2setup.tmp";
-            WriteText(temporary, String.Join(newline, output.ToArray()), new UTF8Encoding(false));
-            ReplaceFile(temporary, iniPath);
+            try
+            {
+                WriteText(temporary, String.Join(newline, output.ToArray()), new UTF8Encoding(false));
+                ReplaceFile(temporary, iniPath);
+            }
+            catch
+            {
+                // the list stays as it was (in use, read-only): no copy beside
+                // it. Without the list the copy is all there is, and it stays.
+                if (File.Exists(iniPath))
+                {
+                    try { if (File.Exists(temporary)) DeleteFile(temporary); }
+                    catch { } // cov-exclude: the copy this run just wrote and can't delete is left as before
+                }
+                throw;
+            }
             SetupDiagnostics.Info("Removed " + dropped + " entr" + (dropped == 1 ? "y" : "ies") + " for '" + target + "' from '" + iniPath + "'.");
         }
 

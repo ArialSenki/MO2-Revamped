@@ -1223,10 +1223,12 @@ internal static class UninstallTest
         using (new FileStream(ini, FileMode.Open, FileAccess.Read, FileShare.Read))
             notes = (List<string>)Call("RemoveDeadNxmRegistration", target);
         Expect(notes.Count == 1 && Contains(notes[0], "nxmhandler.ini") && File.ReadAllText(ini) == text, "a list in use: named and unchanged");
+        Expect(!File.Exists(ini + ".mo2setup.tmp"), "and no half-written copy left beside it");
         File.SetAttributes(ini, FileAttributes.ReadOnly);
         notes = (List<string>)Call("RemoveDeadNxmRegistration", target);
         File.SetAttributes(ini, FileAttributes.Normal);
         Expect(File.ReadAllText(ini) == text || !Contains(File.ReadAllText(ini), "skyrimse"), "a read-only list: whole either way");
+        Expect(!File.Exists(ini + ".mo2setup.tmp"), "a read-only list: no copy left beside it");
         folderOverride[Environment.SpecialFolder.LocalApplicationData] = "";
         Expect(((List<string>)Call("RemoveDeadNxmRegistration", target)).Count == 0, "no AppData: no list to check");
         folderOverride.Clear();

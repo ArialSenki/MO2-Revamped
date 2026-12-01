@@ -610,6 +610,11 @@
   failure) shows once you cancel quitting.
 - **Import categories window:** the headings of its two groups ("MO2 category
   list" and "Nexus mappings") were missing.
+- **Uninstall, the link handler's list:** when `nxmhandler.ini` (in
+  `AppData\Local\ModOrganizer`) couldn't be rewritten without the uninstalled
+  MO2's entries (open in another program, read-only), a half-written
+  `nxmhandler.ini.mo2setup.tmp` stayed beside it. The list stays as it was and
+  nothing is left beside it.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
