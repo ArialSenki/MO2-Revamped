@@ -838,6 +838,72 @@ void testFileTimeLists(const QString& root)
   CHECK(p.list().active("A.esp") && !p.list().active("B.esp"));
 }
 
+// a list another program holds, or that stops being readable half way, is not
+// replaced by what MO2 has without it
+template <class GamePluginsType>
+void testUnreadableLists(const QString& root, const QByteArray& pluginsText,
+                         const char* which)
+{
+  const QByteArray order = Header + "Main.esm\r\nA.esp\r\nB.esp\r\nC.esp\r\n";
+  for (int kind = 0; kind < 4; ++kind) {
+    const QString folder = root + "/" + which + QString::number(kind);
+    Lists p(folder);
+    write(p.plugins, pluginsText);
+    write(p.loadOrder, order);
+    GamePluginsType game(&p.organizer);
+    // what MO2 has when it couldn't read the list: A not active
+    const auto check = [&] {
+      takeBoxes();
+      try {
+        game.writePluginLists(&p.list());
+        game.writePluginLists(&p.list());
+      } catch (const std::exception& e) {
+        ++failures;
+        std::printf("FAIL %s %d: the save was tried: %s\n", which, kind, e.what());
+      }
+      CHECK(takeBoxes().size() == 1);  // said once, not at every save
+    };
+    if (kind < 2) {
+      Held held(kind == 0 ? p.plugins : p.loadOrder);
+      game.readPluginLists(&p.list());
+      check();
+    } else if (kind == 2) {
+      faultseam::FailReads fail(L"Qt6Core.dll", L"plugins.txt");
+      game.readPluginLists(&p.list());
+      CHECK(fail.failed() > 0);
+      check();
+    } else {
+      // far too large to be a list
+      QFile big(p.plugins);
+      CHECK(big.open(QIODevice::ReadWrite) && big.resize(65 * 1024 * 1024));
+      big.close();
+      game.readPluginLists(&p.list());
+      check();
+      CHECK(QFileInfo(p.plugins).size() == 65 * 1024 * 1024);
+      write(p.plugins, pluginsText);
+    }
+    CHECK(read(p.plugins) == pluginsText);
+    CHECK(read(p.loadOrder) == order);
+
+    // read again once it can be: saved as usual
+    game.readPluginLists(&p.list());
+    CHECK(p.list().active("A.esp"));
+    p.list().setState("B.esp", IPluginList::STATE_ACTIVE);
+    takeBoxes();
+    game.writePluginLists(&p.list());
+    CHECK(takeBoxes().isEmpty());
+    CHECK(read(p.plugins) != pluginsText && read(p.plugins).contains("B.esp"));
+
+    // held while MO2 only asks for the order: the states stay
+    setTime(p.loadOrder, QDateTime(QDate(2020, 1, 1), QTime(12, 0)));
+    touchNow(p.plugins);
+    Held held(p.plugins);
+    p.list().setState("C.esp", IPluginList::STATE_ACTIVE);
+    game.getLoadOrder();
+    CHECK(p.list().active("C.esp"));
+  }
+}
+
 constexpr QStringView FirstActive[] = {u"Main.esm", u"SkyUI.esp"};
 
 class IgnoredPluginsTxt : public AsteriskGamePlugins
@@ -992,8 +1058,18 @@ int main(int argc, char** argv)
   testLocalSaves(root + "/saves");
   std::printf("-- %s\n", "testFileTimeLists");
   testFileTimeLists(root + "/filetime");
+  std::printf("-- %s\n", "testUnreadableLists<FileTimeGamePlugins>");
+  testUnreadableLists<FileTimeGamePlugins>(root + "/unreadable",
+                                           Header + "Main.esm\r\nA.esp\r\n", "filetime");
   std::printf("-- %s\n", "testAsteriskLists");
   testAsteriskLists(root + "/asterisk");
+  struct Starred : AsteriskGamePlugins
+  {
+    explicit Starred(IOrganizer* o) : AsteriskGamePlugins(o, true) {}
+  };
+  std::printf("-- %s\n", "testUnreadableLists<Starred>");
+  testUnreadableLists<Starred>(root + "/unreadable", Header + "*A.esp\r\nB.esp\r\nC.esp\r\n",
+                               "asterisk");
   std::printf("-- %s\n", "testUnmanaged");
   testUnmanaged(root + "/unmanaged");
   return uitest::finish("gamefiles_test");

@@ -4,6 +4,13 @@
 
 ### Fixes
 
+- **Bethesda games, a plugin list that can't be read:** when `plugins.txt` or
+  `loadorder.txt` was there but couldn't be read (held by another program, a
+  drive or a cloud folder that stops answering), it was taken as missing, and
+  the next save wrote over the list with every plugin MO2 hadn't read turned
+  off or out of place. The lists now stay as they are and MO2 says so; they are
+  saved again once they can be read (Morrowind keeps the old behaviour for
+  now).
 - **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
   or off could list the voice archives twice in the game's INI, once more each
   time, and an archive taken out of the second list came back. The second list

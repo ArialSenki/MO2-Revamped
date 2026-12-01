@@ -11390,6 +11390,10 @@ Nutze eines pro Durchlauf oder pro Mod-Liste, die du ausprobieren willst. Das ve
   <context>
     <name>QObject</name>
     <message>
+      <source>Mod Organizer couldn&apos;t read &quot;%1&quot;, so the plugin lists aren&apos;t saved until it can be read. Close the program that is using the file and refresh (F5).</source>
+      <translation>Mod Organizer konnte &quot;%1&quot; nicht lesen, daher werden die Plugin-Listen erst wieder gespeichert, wenn die Datei lesbar ist. Schließen Sie das Programm, das die Datei verwendet, und aktualisieren Sie (F5).</translation>
+    </message>
+    <message>
       <source>Display</source>
       <translation>Anzeige</translation>
     </message>

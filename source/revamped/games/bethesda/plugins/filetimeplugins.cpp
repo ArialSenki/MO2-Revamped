@@ -5,6 +5,7 @@
 // formats are in loadorderfiles.
 #include "filetimeplugins.h"
 
+#include "plugins/listfile.h"
 #include "plugins/loadorderfiles.h"
 
 #include <imodinterface.h>
@@ -25,34 +26,12 @@
 #include <QSet>
 
 #include <algorithm>
-#include <optional>
 #include <set>
 
 using MOBase::IPluginList;
 
 namespace mo2r::bethesda
 {
-
-namespace
-{
-  // a profile's lists are a few hundred KB with thousands of plugins
-  constexpr qint64 MaxListFile = 64 * 1024 * 1024;
-
-  // the file's bytes; nullopt if it can't be opened
-  std::optional<std::string> readListFile(const QString& path)
-  {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-      return std::nullopt;
-    }
-    if (file.size() > MaxListFile) {
-      MOBase::log::error("'{}' is {} bytes, not read", path, file.size());
-      return std::string();
-    }
-    const QByteArray bytes = file.readAll();
-    return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
-  }
-}  // namespace
 
 FileTimeGamePlugins::FileTimeGamePlugins(MOBase::IOrganizer* organizer,
                                          bool orderFromLoadOrderTxt)
@@ -79,6 +58,7 @@ bool FileTimeGamePlugins::loadOrderFileWins() const
 
 void FileTimeGamePlugins::readPluginLists(IPluginList* pluginList)
 {
+  m_Unreadable.clear();
   // MO2's Skyrim LE and Enderal plugins keep loadorder.txt's order even then
   // (getLoadOrder() below is the same for every game, as it was in MO2)
   if (m_OrderFromLoadOrderTxt || loadOrderFileWins()) {
@@ -87,7 +67,12 @@ void FileTimeGamePlugins::readPluginLists(IPluginList* pluginList)
   } else {
     pluginList->setLoadOrder(readActiveAndFileTimes(pluginList));
   }
-  m_LastRead = QDateTime::currentDateTime();
+  if (m_Unreadable.isEmpty()) {
+    m_LastRead = QDateTime::currentDateTime();
+    m_Told     = false;
+  } else {
+    m_LastRead = QDateTime();
+  }
 }
 
 QStringList FileTimeGamePlugins::getLoadOrder()
@@ -98,7 +83,7 @@ QStringList FileTimeGamePlugins::getLoadOrder()
 
 QStringList FileTimeGamePlugins::readLoadOrder(IPluginList* pluginList) const
 {
-  const auto bytes = readListFile(profileFile("loadorder.txt"));
+  const auto bytes = readListFile(profileFile("loadorder.txt"), m_Unreadable);
   if (!bytes) {
     return readActiveAndFileTimes(pluginList);
   }
@@ -156,8 +141,12 @@ QStringList FileTimeGamePlugins::readActiveAndFileTimes(IPluginList* pluginList)
 
   // the active ones from plugins.txt; MO2 always writes its header there, so
   // an empty file is a broken one and nothing is active
-  const auto bytes = readListFile(profileFile("plugins.txt"));
-  if (bytes && !bytes->empty()) {
+  QString unreadable;
+  const auto bytes = readListFile(profileFile("plugins.txt"), unreadable);
+  if (!unreadable.isEmpty()) {
+    // which are active isn't known: they stay as they are
+    m_Unreadable = unreadable;
+  } else if (bytes && !bytes->empty()) {
     QSet<QString> active;
     for (const PluginState& entry : readPluginsTxt(*bytes, PluginsTxtStyle::ActiveOnly)) {
       const QString name = QString::fromStdWString(entry.name);
@@ -182,6 +171,10 @@ void FileTimeGamePlugins::writePluginLists(const IPluginList* pluginList)
 {
   if (!m_LastRead.isValid()) {
     // never read: writing now would replace the lists with an empty state
+    if (!m_Unreadable.isEmpty() && !m_Told) {
+      m_Told = true;
+      reportUnreadableList(m_Unreadable);
+    }
     return;
   }
 

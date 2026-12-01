@@ -11950,6 +11950,10 @@ Usane uno per partita o per elenco di mod da provare. Il profilo in uso si scegl
   <context>
     <name>QObject</name>
     <message>
+      <source>Mod Organizer couldn&apos;t read &quot;%1&quot;, so the plugin lists aren&apos;t saved until it can be read. Close the program that is using the file and refresh (F5).</source>
+      <translation>Mod Organizer non è riuscito a leggere &quot;%1&quot;, quindi gli elenchi dei plugin non vengono salvati finché il file non è leggibile. Chiudi il programma che sta usando il file e aggiorna (F5).</translation>
+    </message>
+    <message>
       <source>Display</source>
       <translation>Schermo</translation>
     </message>

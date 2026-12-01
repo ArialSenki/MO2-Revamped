@@ -11730,6 +11730,10 @@ Utilisez-en un par partie ou par liste de mods à essayer. Le profil utilisé se
   <context>
     <name>QObject</name>
     <message>
+      <source>Mod Organizer couldn&apos;t read &quot;%1&quot;, so the plugin lists aren&apos;t saved until it can be read. Close the program that is using the file and refresh (F5).</source>
+      <translation>Mod Organizer n&apos;a pas pu lire &quot;%1&quot; : les listes de plugins ne sont pas enregistrées tant que le fichier ne peut pas être lu. Fermez le programme qui utilise le fichier et actualisez (F5).</translation>
+    </message>
+    <message>
       <source>Display</source>
       <translation>Affichage</translation>
     </message>

@@ -11374,6 +11374,10 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
   <context>
     <name>QObject</name>
     <message>
+      <source>Mod Organizer couldn&apos;t read &quot;%1&quot;, so the plugin lists aren&apos;t saved until it can be read. Close the program that is using the file and refresh (F5).</source>
+      <translation>Mod Organizer no ha podido leer &quot;%1&quot;, así que las listas de plugins no se guardan hasta que se pueda leer. Cierra el programa que está usando el archivo y actualiza (F5).</translation>
+    </message>
+    <message>
       <source>Display</source>
       <translation>Pantalla</translation>
     </message>

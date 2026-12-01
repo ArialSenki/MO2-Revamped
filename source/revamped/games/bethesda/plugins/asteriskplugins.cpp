@@ -6,6 +6,7 @@
 // loadorderfiles.
 #include "asteriskplugins.h"
 
+#include "plugins/listfile.h"
 #include "plugins/loadorderfiles.h"
 
 #include <imoinfo.h>
@@ -22,7 +23,6 @@
 #include <QSet>
 
 #include <algorithm>
-#include <optional>
 
 using MOBase::IPluginList;
 
@@ -31,24 +31,6 @@ namespace mo2r::bethesda
 
 namespace
 {
-  // a profile's lists are a few hundred KB with thousands of plugins
-  constexpr qint64 MaxListFile = 64 * 1024 * 1024;
-
-  // the file's bytes; nullopt if it can't be opened
-  std::optional<std::string> readListFile(const QString& path)
-  {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-      return std::nullopt;
-    }
-    if (file.size() > MaxListFile) {
-      MOBase::log::error("'{}' is {} bytes, not read", path, file.size());
-      return std::string();
-    }
-    const QByteArray bytes = file.readAll();
-    return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
-  }
-
   std::vector<std::wstring> toWide(const QStringList& names)
   {
     std::vector<std::wstring> out;
@@ -87,13 +69,19 @@ bool AsteriskGamePlugins::loadOrderFileWins() const
 
 void AsteriskGamePlugins::readPluginLists(IPluginList* pluginList)
 {
+  m_Unreadable.clear();
   if (loadOrderFileWins()) {
     pluginList->setLoadOrder(readLoadOrder(pluginList));
     readPluginsTxt(pluginList);
   } else {
     pluginList->setLoadOrder(readPluginsTxt(pluginList));
   }
-  m_LastRead = QDateTime::currentDateTime();
+  if (m_Unreadable.isEmpty()) {
+    m_LastRead = QDateTime::currentDateTime();
+    m_Told     = false;
+  } else {
+    m_LastRead = QDateTime();
+  }
 }
 
 QStringList AsteriskGamePlugins::getLoadOrder()
@@ -116,7 +104,7 @@ QStringList AsteriskGamePlugins::complete(const IPluginList* pluginList,
 
 QStringList AsteriskGamePlugins::readLoadOrder(IPluginList* pluginList) const
 {
-  const auto bytes = readListFile(profileFile("loadorder.txt"));
+  const auto bytes = readListFile(profileFile("loadorder.txt"), m_Unreadable);
   if (!bytes) {
     return readPluginsTxt(pluginList);
   }
@@ -143,7 +131,7 @@ QStringList AsteriskGamePlugins::readPluginsTxt(IPluginList* pluginList) const
   // MO2 always writes its header there, so an empty file is a broken one;
   // then, as with no file, the other plugins keep their states
   const QString path = profileFile("plugins.txt");
-  const auto bytes   = readListFile(path);
+  const auto bytes   = readListFile(path, m_Unreadable);
   if (!bytes) {
     MOBase::log::warn("{} not found", path);
     return complete(pluginList, primary, {});
@@ -184,6 +172,10 @@ void AsteriskGamePlugins::writePluginLists(const IPluginList* pluginList)
 {
   if (!m_LastRead.isValid()) {
     // never read: writing now would replace the lists with an empty state
+    if (!m_Unreadable.isEmpty() && !m_Told) {
+      m_Told = true;
+      reportUnreadableList(m_Unreadable);
+    }
     return;
   }
 
