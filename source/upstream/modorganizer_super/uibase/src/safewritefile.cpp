@@ -135,8 +135,8 @@ void SafeWriteFile::commit()
       file.close();
       ::DeleteFileW(besideW.c_str());
       fail(error, code);
-      // cov-exclude-end
     }
+    // cov-exclude-end
   }
 
   // a read-only file can't be replaced: the attribute goes, and comes back if

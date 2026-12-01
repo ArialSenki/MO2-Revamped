@@ -38,6 +38,9 @@ struct std::formatter<Throws>
     if (t.kind == 1) {
       throw 42;
     }
+    if (t.kind == 3) {
+      throw std::format_error("bad format");
+    }
     return std::format_to(ctx.out(), "fine");
   }
 };
@@ -303,6 +306,31 @@ static void extras()
     CHECK(got[1].level == log::Error);
     CHECK(got[2].message == "unknown exception while formatting for logging");
     CHECK(got[2].level == log::Error);
+  }
+
+  // the same through a format string checked when compiled, with the blacklist
+  const std::format_string<Throws> given("{} secret");
+  d.addToBlacklist("secret", "***");
+  log::info(given, Throws{2});
+  log::info(given, Throws{0});
+  log::info(given, Throws{1});
+  log::info(given, Throws{3});
+  // and with the level as a value
+  log::log<Throws>(log::Warning, given, Throws{2});
+  // and with a format known only at run time
+  log::log(log::Info, QString("secret {}"), 7);
+  d.resetBlacklist();
+  got = take();
+  CHECK(got.size() == 6);
+  if (got.size() == 6) {
+    CHECK(got[4].message == "fine ***" && got[4].level == log::Warning);
+    CHECK(got[5].message == "*** 7" && got[5].level == log::Info);
+    CHECK(got[0].message == "fine ***" && got[0].level == log::Info);
+    CHECK(got[1].message == "exception while formatting for logging" &&
+          got[1].level == log::Error);
+    CHECK(got[2].message == "unknown exception while formatting for logging" &&
+          got[2].level == log::Error);
+    CHECK(got[3].message == "format error while logging" && got[3].level == log::Error);
   }
 
   // a callback that throws: logging goes on, the next entries still arrive
