@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Deleting or copying a save:** a folder named like the save's script extender
+  co-save was taken for it, and went to the Recycle Bin or was copied with the
+  save. Only a file goes with the save now.
 - **Elden Ring and Nightreign shared saves on uninstall:** "Remove everything"
   and removing the instances (inside the folder or in AppData) deleted the
   `Elden Ring` / `Nightreign Shared Saves` folders, their backups and the global

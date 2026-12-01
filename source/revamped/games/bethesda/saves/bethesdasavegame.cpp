@@ -300,7 +300,8 @@ QString BethesdaSaveGame::coSavePath() const
 
 bool BethesdaSaveGame::hasScriptExtenderFile() const
 {
-  return QFileInfo(coSavePath()).exists();
+  // a folder of that name is not one: it never goes with the save
+  return QFileInfo(coSavePath()).isFile();
 }
 
 QStringList BethesdaSaveGame::allFiles() const
@@ -312,7 +313,7 @@ QStringList BethesdaSaveGame::allFiles() const
   if (organizer != nullptr &&
       organizer->gameFeatures()->gameFeature<MOBase::ScriptExtender>() != nullptr) {
     const QFileInfo coSave(coSavePath());
-    if (coSave.exists()) {
+    if (coSave.isFile()) {
       files.append(coSave.absoluteFilePath());
     }
   }
