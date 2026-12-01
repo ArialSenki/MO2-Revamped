@@ -21,19 +21,12 @@ CategoryImportDialog::CategoryImportDialog(QWidget* parent)
       ui->dialogHeading, ":/MO/gui/contextmenu/categories.svg",
       QStringLiteral("categoryImportHeaderIcon"), 34,
       QStringLiteral("C"));
-  CircularUi::addGroupHeading(
-      ui->strategyBox, ":/MO/gui/mainwindow/settings.svg",
-      QStringLiteral("categoryImportStrategyIcon"), 26,
-      QStringLiteral("categoryImportSectionTitle"), QStringLiteral("S"));
-  CircularUi::addGroupHeading(
-      ui->mappingBox, ":/MO/gui/mainwindow/github-updates.svg",
-      QStringLiteral("categoryImportMappingsIcon"), 26,
-      QStringLiteral("categoryImportSectionTitle"), QStringLiteral("N"));
   setMinimumSize(580, 240);
   resize(620, 250);
 
   // Fluent v4: one card of Settings rows, the list choice as radio rows and
-  // the mappings as switches, instead of two group boxes side by side
+  // the mappings as switches, instead of two group boxes side by side (their
+  // titles head the two groups of rows)
     ui->strategyBox->hide();
   ui->mappingBox->hide();
   auto* card = new QFrame(this);

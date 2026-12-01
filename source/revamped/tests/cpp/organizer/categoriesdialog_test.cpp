@@ -24,6 +24,7 @@
 
 #include <QTranslator>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -944,6 +945,23 @@ void importing()
   q.press("Import…");
   CHECK(q.driver.texts.isEmpty() && q.shape() == "Armour Weapons Potions Swords");
 }
+// the import window: its two groups are named, and with neither choice there is none
+void importWindow()
+{
+  CategoryImportDialog dialog(nullptr);
+  QStringList headings;
+  for (auto* l : dialog.findChildren<QLabel*>("fluentCardTitle")) {
+    headings << l->text();
+  }
+  CHECK(headings == QStringList({"MO2 category list", "Nexus mappings"}));
+  CHECK(dialog.strategy() == CategoryImportDialog::Merge);
+  dialog.findChild<QButtonGroup*>("strategyGroup")->setExclusive(false);
+  for (auto* radio : dialog.findChildren<QRadioButton*>()) {
+    radio->setAutoExclusive(false);
+    radio->setChecked(false);
+  }
+  CHECK(dialog.strategy() == CategoryImportDialog::None);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -963,7 +981,8 @@ int main(int argc, char** argv)
   const std::pair<const char*, void (*)()> parts[] = {
       {"showing", showing},   {"editing", editing},         {"removing", removing},
       {"menus", menus},       {"tableCommands", tableCommands},
-      {"mappings", mappings}, {"nexusAnswer", nexusAnswer}, {"importing", importing}};
+      {"mappings", mappings}, {"nexusAnswer", nexusAnswer}, {"importing", importing},
+      {"importWindow", importWindow}};
   const QByteArray only = qgetenv("MO2R_CD_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

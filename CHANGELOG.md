@@ -470,6 +470,8 @@
   a mod being installed, a program still running) and MO2 stayed open. It now
   goes on until MO2 is really quitting; if it finishes meanwhile, its window
   says so without asking to restart.
+- **Import categories window:** the headings of its two groups ("MO2 category
+  list" and "Nexus mappings") were missing.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
