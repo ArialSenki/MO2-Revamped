@@ -288,10 +288,9 @@ BethesdaSaveGame::BethesdaSaveGame(const BethesdaGame* game, QString path,
 QString BethesdaSaveGame::getName() const
 {
   return QCoreApplication::translate("QObject", "%1, #%2, Level %3, %4")
-      .arg(m_Summary.playerName)
-      .arg(m_Summary.saveNumber)
-      .arg(m_Summary.playerLevel)
-      .arg(m_Summary.playerLocation);
+      // all at once: a "%2" in the character's name stays as it is
+      .arg(m_Summary.playerName, QString::number(m_Summary.saveNumber),
+           QString::number(m_Summary.playerLevel), m_Summary.playerLocation);
 }
 
 QString BethesdaSaveGame::coSavePath() const

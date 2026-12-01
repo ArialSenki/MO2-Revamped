@@ -172,9 +172,8 @@ MorrowindSaveGame::MorrowindSaveGame(const BethesdaGame* game, QString path,
 QString MorrowindSaveGame::getName() const
 {
   return QString("%1, #%2, %3")
-      .arg(summary().playerName)
-      .arg(summary().saveNumber)
-      .arg(summary().playerLocation);
+      .arg(summary().playerName, QString::number(summary().saveNumber),
+           summary().playerLocation);
 }
 
 unsigned short MorrowindSaveGame::playerLevel() const
