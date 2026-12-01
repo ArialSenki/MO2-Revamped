@@ -1915,6 +1915,15 @@ std::string narrow(const std::wstring& s)
   return ush::string_cast<std::string>(s, ush::CodePage::UTF8);
 }
 
+// usvfs' library in this build and the proxy that injects into the other bitness
+#ifdef _WIN64
+constexpr const wchar_t* OwnUsvfsDll = L"usvfs_x64.dll";
+constexpr const wchar_t* OtherProxy  = L"usvfs_proxy_x86.exe";
+#else
+constexpr const wchar_t* OwnUsvfsDll = L"usvfs_x86.dll";
+constexpr const wchar_t* OtherProxy  = L"usvfs_proxy_x64.exe";
+#endif
+
 // one module's import of a Windows function goes to `replacement` while this lives
 class ImportHook
 {
@@ -1945,7 +1954,7 @@ public:
     }
     if (m_slot != nullptr) {
       m_real = *m_slot;
-      write(reinterpret_cast<ULONGLONG>(replacement));
+      write(reinterpret_cast<Slot>(replacement));
     }
   }
   ~ImportHook()
@@ -1965,7 +1974,10 @@ public:
   }
 
 private:
-  void write(ULONGLONG value)
+  // the import slot: 4 bytes in the 32-bit build, 8 in the 64-bit one
+  using Slot = decltype(IMAGE_THUNK_DATA{}.u1.Function);
+
+  void write(Slot value)
   {
     DWORD protection = 0;
     VirtualProtect(m_slot, sizeof(*m_slot), PAGE_READWRITE, &protection);
@@ -1973,8 +1985,8 @@ private:
     VirtualProtect(m_slot, sizeof(*m_slot), protection, &protection);
   }
 
-  ULONGLONG* m_slot = nullptr;
-  ULONGLONG m_real  = 0;
+  Slot* m_slot = nullptr;
+  Slot m_real  = 0;
 };
 
 // the moves and copies made from the progress routine of a copy usvfs is making
@@ -2270,7 +2282,7 @@ TEST_F(USVFSTest, InjectingThroughAMissingLibraryOrProxy)
   ImportHook bitness(::GetModuleHandleW(nullptr), "IsWow64Process", &askedBy32Bit);
   ASSERT_TRUE(bitness.placed());
   EXPECT_THROW(inject(), std::exception);  // no proxy
-  const sfs::path proxy = folder.path / L"bin" / L"usvfs_proxy_x86.exe";
+  const sfs::path proxy = folder.path / L"bin" / OtherProxy;
   // (a folder of that name: a file that is no program could make Windows ask)
   sfs::create_directory(proxy);
   EXPECT_THROW(inject(), std::exception);  // it can't be started
@@ -2415,7 +2427,7 @@ void listWithoutNameMatching()
   SHMLogger::create("usvfs");
   usvfsInitLogging();
   g_realGetProcAddress = &::GetProcAddress;
-  const HMODULE dll    = ::GetModuleHandleW(L"usvfs_x64.dll");
+  const HMODULE dll    = ::GetModuleHandleW(OwnUsvfsDll);
   ImportHook hook(dll, "GetProcAddress", &withoutNameMatching);
   if (!hook.placed()) {
     std::exit(2);
@@ -2497,7 +2509,7 @@ void startWithoutInjection()
   usvfsSetDebugMode(params.get(), false);  // debug mode waits for a debugger
   InitHooks(params.get(), 0);
   g_realVirtualAllocEx = &::VirtualAllocEx;
-  ImportHook hook(::GetModuleHandleW(L"usvfs_x64.dll"), "VirtualAllocEx",
+  ImportHook hook(::GetModuleHandleW(OwnUsvfsDll), "VirtualAllocEx",
                   &noMemoryInOthers);
   if (!hook.placed()) {
     std::exit(2);
