@@ -193,6 +193,20 @@ class KeptImages(UiCase):
         logged = [call[0][0] for call in info.call_args_list]
         self.assertEqual(sum("stays: in use" in line for line in logged), len(reforged_ui.SoloFiles))
 
+    def test_a_run_that_did_not_end_never_costs_the_images_set_aside(self):
+        # MO2 died mid-run: the good images are the .mo2-previous, beside half-written ones
+        # (or none yet, for the header); the next run keeps them and gives them back on failure
+        for name in reforged_ui.SoloFiles:
+            os.replace(self.images / name, self.images / (name + reforged_ui.PreviousSuffix))
+        with open(self.images / "00_Solo.tpfbdt", "wb") as file:
+            file.truncate(3)
+        FakeRun.outcome = "fail"
+        result, _shown = self.create(self.root)
+        self.assertFalse(result)
+        self.assertEqual((self.images / "00_Solo.tpfbdt").stat().st_size, reforged_ui._MinimumArchive + 7)
+        self.assertEqual((self.images / "00_Solo.tpfbhd").read_bytes(), b"BHF4")
+        self.assertFalse(any(p.name.endswith(reforged_ui.PreviousSuffix) for p in self.images.iterdir()))
+
     def test_images_that_cant_be_put_back_are_named_with_their_backup(self):
         FakeRun.outcome = "fail"
         real = os.replace

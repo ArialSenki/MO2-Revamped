@@ -574,9 +574,14 @@ def create_images(
     aside: list[tuple[Path, Path]] = []
     # Gideon builds on the archive it finds there: the game's own, fresh
     for name in SoloFiles:
+        backup = made / (name + PreviousSuffix)
         try:
-            if keep and (made / name).is_file():
-                backup = made / (name + PreviousSuffix)
+            if keep and backup.is_file():
+                # an earlier run that didn't end: the images set aside are the good
+                # ones, the file beside them its leftover
+                (made / name).unlink(missing_ok=True)
+                aside.append((backup, made / name))
+            elif keep and (made / name).is_file():
                 os.replace(made / name, backup)
                 aside.append((backup, made / name))
             else:

@@ -267,7 +267,8 @@
   UTF-8 no longer stops the install and keeps its encoding.
 - **Reforged UI images (Keep original layout):** if Gideon fails or is
   canceled, the images Reforged had are put back instead of being lost, and
-  the check for other mods bringing their own UI images sees Reforged's.
+  the check for other mods bringing their own UI images sees Reforged's. If
+  MO2 was closed during a run, the next one keeps those images too.
 - **Elden Ring and Nightreign, several MO2 installs:** one folder of another
   install that can't be read no longer hides the others' sessions, so MO2
   still stops a launch while another install has the Steam saves set aside.
