@@ -48,6 +48,11 @@
   the next save wrote over the list with every plugin MO2 hadn't read turned
   off or out of place. The lists now stay as they are and MO2 says so; they are
   saved again once they can be read. Morrowind's `loadorder.txt` too.
+- **Bethesda games, a profile's copy of the game's settings:** when an INI (or
+  the plugin list) of the game was there but couldn't be copied into the profile
+  (held by another program, a drive or a cloud folder that stops answering), the
+  profile got an empty file that was never copied again, and the game started
+  with empty settings. No file is left now, and it is copied once it can be.
 - **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
   or off could list the voice archives twice in the game's INI, once more each
   time, and an archive taken out of the second list came back. The second list

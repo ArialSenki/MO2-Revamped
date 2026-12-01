@@ -1319,6 +1319,7 @@ void testUnmanaged(const QString& root)
 }
 
 #include "gamefiles_games.h"
+#include "gamefiles_fixes.h"
 
 }  // namespace
 
@@ -1334,6 +1335,15 @@ int main(int argc, char** argv)
     if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
       g_boxes.append(box->text());
       box->accept();
+    } else if (QWidget* dialog = QApplication::activeModalWidget()) {
+      // MO2's question about a read-only INI: let it write
+      for (QAbstractButton* button : dialog->findChildren<QAbstractButton*>()) {
+        if (button->text().contains("Clear the read-only flag")) {
+          g_boxes.append("read-only");
+          button->click();
+          break;
+        }
+      }
     }
   });
   closer.start(10);
@@ -1405,6 +1415,7 @@ int main(int argc, char** argv)
     run("testMorrowindUnwritable", testMorrowindUnwritable);
     run("testMorrowindArchives", testMorrowindArchives);
     run("testMorrowindSaves", testMorrowindSaves);
+    testFixes(root + "/fixes");
   }
   return uitest::finish("gamefiles_test");
 }

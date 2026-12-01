@@ -5,7 +5,6 @@
 #include <iprofile.h>
 #include <log.h>
 #include <registry.h>
-#include <utility.h>
 
 #include <QFile>
 #include <QFileInfo>
@@ -61,10 +60,16 @@ void copyIfMissing(const QString& sourceFolder, const QDir& directory,
   if (QFileInfo::exists(destination)) {
     return;
   }
-  if (!MOBase::shellCopy(sourceFolder + "/" + sourceName, destination)) {
-    if (!QFile(destination).open(QIODevice::WriteOnly)) {
-      MOBase::log::warn("failed to create {}", destination);
+  QFile source(sourceFolder + "/" + sourceName);
+  if (source.exists()) {
+    // QFile::copy() leaves nothing behind when it fails, and opens no window of
+    // Windows' (MO2 asks again whenever it finds the copy missing)
+    if (!source.copy(destination)) {
+      MOBase::log::warn("failed to copy {} to {}, it is tried again later: {}",
+                        source.fileName(), destination, source.errorString());
     }
+  } else if (!QFile(destination).open(QIODevice::WriteOnly)) {
+    MOBase::log::warn("failed to create {}", destination);
   }
 }
 

@@ -33,8 +33,10 @@ bool removeIniValue(const QString& iniPath, const QString& section, const QStrin
 QString profileIniFolder(const MOBase::IProfile* profile, const QString& myGamesPath);
 
 // copies sourceFolder/sourceName to directory/destinationName unless that
-// exists; if the copy fails, an empty file is made there instead (MO2's
-// profile setup expects every file to exist afterwards)
+// exists; with no source (the game never made it), an empty file is made there
+// (MO2's profile setup expects the files to exist afterwards). A source that is
+// there and can't be copied leaves no file, so it is tried again: MO2's old
+// plugins left an empty one, which stood in for the game's settings for good
 void copyIfMissing(const QString& sourceFolder, const QDir& directory,
                    const QString& sourceName, const QString& destinationName);
 
