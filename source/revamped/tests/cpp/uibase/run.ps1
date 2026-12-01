@@ -51,7 +51,8 @@ $tests = [ordered]@{
   'logic'       = ''
   'files'       = ''
   'gui'         = ''
-  'widgets_small' = ''
+  # Qt's private headers: drag_seam.h
+  'widgets_small' = (@('QtCore', 'QtGui') | ForEach-Object { "/I`"$Qt\include\$_\6.12.0`" /I`"$Qt\include\$_\6.12.0\$_`"" }) -join ' '
   'report'      = ''
   'textviewer'  = ''
   'tutorial'    = ''

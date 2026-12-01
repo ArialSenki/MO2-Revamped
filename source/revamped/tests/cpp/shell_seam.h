@@ -17,10 +17,9 @@ namespace shellseam
 using ShellExecuteFn = BOOL(WINAPI*)(SHELLEXECUTEINFOW*);
 using FileOpFn       = int(WINAPI*)(SHFILEOPSTRUCTW*);
 
-// the import table entry of `module` (uibase.dll) for `function`; a test that can't get
-// it ends here, before anything real could be launched
-inline ULONG_PTR* importSlot(const char* function,
-                             const wchar_t* module = L"uibase.dll")
+// the import table entry of `module` (nullptr: the program itself) for `function`,
+// nullptr when it isn't loaded or doesn't import it
+inline ULONG_PTR* findImport(const char* function, const wchar_t* module)
 {
   const auto base = reinterpret_cast<BYTE*>(::GetModuleHandleW(module));
   if (base != nullptr) {
@@ -49,7 +48,19 @@ inline ULONG_PTR* importSlot(const char* function,
       }
     }
   }
-  std::printf("shell_seam: %ls doesn't import %s\n", module, function);
+  return nullptr;
+}
+
+// the import table entry of `module` (uibase.dll) for `function`; a test that can't get
+// it ends here, before anything real could be launched
+inline ULONG_PTR* importSlot(const char* function,
+                             const wchar_t* module = L"uibase.dll")
+{
+  if (ULONG_PTR* slot = findImport(function, module)) {
+    return slot;
+  }
+  std::printf("shell_seam: %ls doesn't import %s\n",
+              module != nullptr ? module : L"the program", function);
   std::fflush(stdout);
   std::abort();
 }

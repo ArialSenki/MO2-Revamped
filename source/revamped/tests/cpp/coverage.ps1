@@ -124,6 +124,8 @@ $qtInc = @('include', 'include\QtCore', 'include\QtGui', 'include\QtWidgets', 'i
   ForEach-Object { "/I$Qt\$_" }
 $qtLib = @('Qt6Core', 'Qt6Gui', 'Qt6Widgets', 'Qt6Network', 'Qt6Qml', 'Qt6Quick', 'Qt6QuickWidgets', 'Qt6OpenGL') |
   ForEach-Object { "$Qt\lib\$_.lib" }
+# Qt's private headers, for the tests that stand in for a running drag (drag_seam.h)
+$qtPrivate = @('QtCore', 'QtGui') | ForEach-Object { "/I$Qt\include\$_\6.12.0"; "/I$Qt\include\$_\6.12.0\$_" }
 $boost = Join-Path $Deps 'boost_1_85_0'
 $needUibase = (($suites -contains 'uibase') -or ($suites -contains 'organizer')) -and -not ($PrebuiltUibase -and $suites -notcontains 'uibase')
 
@@ -174,7 +176,7 @@ if ($suites -contains 'uibase') {
   $dir = Join-Path $here 'uibase'
   foreach ($t in 'versioninfo', 'utility', 'fileversion', 'log', 'misc', 'ifiletree', 'shell', 'json', 'logic', 'files', 'gui', 'widgets_small', 'report', 'textviewer', 'tutorial', 'filterwidget', 'lines') {
     $exe = "$bin\test_$t.exe"
-    Build-Binary "test_$t" @("$dir\test_$t.cpp") (@('/permissive-', '/wd4996', '/DQT_NO_DEBUG', "/I$dir", "/I$uibaseSrc", "/I$uibaseSrc\game_features") + $qtInc) `
+    Build-Binary "test_$t" @("$dir\test_$t.cpp") (@('/permissive-', '/wd4996', '/DQT_NO_DEBUG', "/I$dir", "/I$uibaseSrc", "/I$uibaseSrc\game_features") + $qtInc + @(if ($t -eq 'widgets_small') { $qtPrivate })) `
       (@($uibaseLib) + $(if ($t -eq 'tutorial') { $qtLib[0..2] + $qtLib[4..6] } else { $qtLib[0..2] }) + @('version.lib', 'shell32.lib', 'ole32.lib', 'user32.lib') + $quiet) $exe
     Instrument $exe
     $tests += @{ Name = "test_$t"; Exe = $exe; Args = @('--out', "$runs\test_$t.log"); Desk = $true }
@@ -452,11 +454,12 @@ if ($suites -contains 'organizer') {
        Src = @('wabbajackinstance.cpp', 'wabbajackfiles.cpp', 'wabbajackhash.cpp', 'collectionfiles.cpp');
        Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'wabbajackinstance_test.log')); Desk = $true },
     @{ Name = 'nexus_test'; Logic = $true; Moc = @('nexusinterface.h', 'nxmaccessmanager.h', 'nexusoauth.h', 'settings.h', 'persistentcookiejar.h',
-         'selectiondialog.h', "$dir\nexustest_receiver.h");
+         'selectiondialog.h', 'plugincontainer.h', 'gamestub.h', 'game_features.h', "$dir\nexustest_receiver.h");
        Uic = @('validationprogressdialog', 'selectiondialog'); Res = 'nexus_test.rc'; Flags = @("/I$Qt\include\QtWebSockets");
        Src = @('nexusinterface.cpp', 'nxmaccessmanager.cpp', 'nexusoauth.cpp', 'nexusoauthcore.cpp', 'bbcode.cpp', 'selectiondialog.cpp',
          'persistentcookiejar.cpp', 'apiuseraccount.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'modelutils.cpp',
-         'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
+         'executableslist.cpp', 'plugincontainer.cpp', 'gamestub.cpp', 'game_features.cpp', 'previewgenerator.cpp',
+         'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
          'shared/windows_error.cpp', 'shared/appconfig.cpp');
        Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6WebSockets.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
        Args = @('--out', (Join-Path $runs 'nexus_test.log')); Desk = $true },
@@ -518,6 +521,7 @@ if ($suites -contains 'organizer') {
     @{ Name = 'scriptextendersetup_test'; Logic = $true; Src = @('scriptextendersetup.cpp', 'archivefiletree.cpp', 'winrarfallback.cpp');
        Libs = $logicLibs + @("$ArchiveDir\libs\archive.lib"); Args = @('--out', (Join-Path $runs 'scriptextendersetup_test.log')); Desk = $true },
     @{ Name = 'small_test'; Logic = $true; Src = @('apiuseraccount.cpp', 'modelutils.cpp', 'persistentcookiejar.cpp', 'categoriestable.cpp');
+       Flags = $qtPrivate;
        Moc = @('persistentcookiejar.h', 'categoriestable.h'); Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'small_test.log')); Desk = $true },
     # moapplication.cpp is part of the test's own source (stand-ins in moapplication_fakes.h); the exe
     # has a folder of its own: it writes stylesheets beside itself
