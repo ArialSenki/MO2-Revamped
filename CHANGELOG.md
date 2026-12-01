@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **Elden Ring and Nightreign shared saves on uninstall:** "Remove everything"
+  and removing the instances (inside the folder or in AppData) deleted the
+  `Elden Ring` / `Nightreign Shared Saves` folders, their backups and the global
+  save backups, which can be a save's only copy. Every uninstall option now keeps
+  them where they are (a link to them too), and the uninstaller says so.
 - **Starfield's official plugins:** `SFBGS00D.esm`, `SFBGS047.esm` and
   `SFBGS050.esm` are now the game's own (they could be turned off or moved), the
   blueprint plugins (`BlueprintShips-*.esm`) are left out of `plugins.txt`, which

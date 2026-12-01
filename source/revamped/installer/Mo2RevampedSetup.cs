@@ -2277,6 +2277,56 @@ namespace Mo2RevampedSetup
             return found;
         }
 
+        // the Elden Ring / Nightreign shared saves and their backups (see
+        // InstanceSaveFolders) of the folder's own instance, the instances in
+        // it and, with globalToo, those in AppData: they can be a save's only
+        // copy, so no uninstall option removes them (a link stays as it is too)
+        internal static List<string> SharedSaveFolders(string target, bool globalToo)
+        {
+            List<string> instances = new List<string>();
+            List<string> found = new List<string>();
+            try
+            {
+                string root = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar);
+                instances.Add(root);
+                foreach (string parent in new string[] { "PortableInstances", "IsolatedInstances", "GlobalInstances" })
+                {
+                    string folder = Path.Combine(root, parent);
+                    if (Directory.Exists(folder) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) == 0)
+                        instances.AddRange(Directory.GetDirectories(folder));
+                }
+            }
+            catch { }
+            if (globalToo)
+            {
+                try
+                {
+                    string global = Path.Combine(RevampedAppDataDirectory(), "Instances");
+                    if (Directory.Exists(global)) instances.AddRange(Directory.GetDirectories(global));
+                }
+                catch { }
+            }
+            foreach (string instance in instances)
+            {
+                List<string> candidates = new List<string>();
+                foreach (string game in new string[] { "Elden Ring", "Nightreign" })
+                    foreach (string suffix in new string[] { " Shared Saves", " Shared Saves Backups", " Global Save Backups" })
+                        candidates.Add(Path.Combine(instance, game + suffix));
+                try { foreach (KeyValuePair<string, string> folder in InstanceSaveFolders(instance)) candidates.Add(folder.Key); }
+                catch { }
+                foreach (string candidate in candidates)
+                    if (Directory.Exists(candidate) && !found.Exists(known => PathsEqual(known, candidate))) found.Add(candidate);
+            }
+            return found;
+        }
+
+        private static List<string> WithSharedSaves(List<string> protectedPaths, string target, bool globalToo)
+        {
+            List<string> kept = new List<string>(protectedPaths ?? new List<string>());
+            kept.AddRange(SharedSaveFolders(target, globalToo));
+            return kept;
+        }
+
         // true when the entry is a protected folder, holds one, or lies inside one
         private static bool TouchesProtected(string entry, List<string> protectedPaths)
         {
@@ -2323,14 +2373,22 @@ namespace Mo2RevampedSetup
             List<string> notes = new List<string>();
             string root = Path.GetFullPath(target);
             string runningExecutable = RunningUninstaller();
+            List<string> saves = SharedSaveFolders(root, false);
+            List<string> kept = WithSharedSaves(protectedPaths, root, false);
             foreach (string name in InstanceDataDirectories)
             {
                 string directory = Path.Combine(root, name);
                 try
                 {
-                    if (!Directory.Exists(directory) || TouchesProtected(directory, protectedPaths)) continue;
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteFolderLink(directory); continue; }
-                    DeleteDirectoryContents(directory, runningExecutable, notes, protectedPaths);
+                    // a folder holding shared saves loses everything but them
+                    if (!Directory.Exists(directory) || TouchesProtected(directory, protectedPaths) ||
+                        saves.Exists(save => PathsEqual(directory, save) || IsPathWithinDirectory(directory, save))) continue;
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        if (!TouchesProtected(directory, saves)) DeleteFolderLink(directory);
+                        continue;
+                    }
+                    DeleteDirectoryContents(directory, runningExecutable, notes, kept);
                     if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
                 catch (Exception ex)
@@ -2364,6 +2422,7 @@ namespace Mo2RevampedSetup
         {
             List<string> notes = new List<string>();
             string runningExecutable = RunningUninstaller();
+            List<string> saves = SharedSaveFolders(target, false);
             foreach (string name in new string[] { "PortableInstances", "IsolatedInstances", "GlobalInstances" })
             {
                 string directory = Path.Combine(Path.GetFullPath(target), name);
@@ -2371,7 +2430,7 @@ namespace Mo2RevampedSetup
                 {
                     if (!Directory.Exists(directory)) continue;
                     if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteFolderLink(directory); continue; }
-                    DeleteDirectoryContents(directory, runningExecutable, notes);
+                    DeleteDirectoryContents(directory, runningExecutable, notes, saves);
                     if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
                 catch (Exception ex)
@@ -2649,7 +2708,9 @@ namespace Mo2RevampedSetup
                 ? state.Files.OrderBy(entry => RemovalOrder(entry)).ToList()
                 : state.Files;
             bool removalFailed = false;
-            bool keptIdentity = false;            foreach (InstallFileState file in ordered)
+            bool keptIdentity = false;
+            List<string> keptSaves = uninstallMode ? SharedSaveFolders(target, false) : new List<string>();
+            foreach (InstallFileState file in ordered)
             {
                 index++;
                 if (removeTargetFolderAfterSelfCleanup)
@@ -2669,6 +2730,8 @@ namespace Mo2RevampedSetup
                 string destination;
                 try { destination = SafeCombine(target, file.Path); }
                 catch { notes.Add(InstallerText.T("ruta ignorada: ") + file.Path); continue; }
+                // a save a migration copied stays with the shared saves (see SharedSaveFolders)
+                if (uninstallMode && keptSaves.Exists(save => IsPathWithinDirectory(destination, save))) continue;
                 try
                 {
                     // the copy a cut-short run was writing (WriteZipEntry,
@@ -3934,7 +3997,7 @@ namespace Mo2RevampedSetup
             string root = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             string runningExecutable = RunningUninstaller();
             // the identity files wait until the rest went (see RemoveIdentityFilesLast)
-            List<string> skip = new List<string>(protectedPaths ?? new List<string>());
+            List<string> skip = WithSharedSaves(protectedPaths, root, false);
             foreach (string name in IdentityFiles) skip.Add(Path.Combine(root, name));
             DeleteDirectoryContents(root, runningExecutable, notes, skip);
             RemoveIdentityFilesLast(root, notes, notes.Count > 0, true);
@@ -3981,11 +4044,16 @@ namespace Mo2RevampedSetup
                 }
 
                 SetupDiagnostics.Info("Removing MO2 Revamped global data from '" + dataDirectory + "'.");
-                DeleteDirectoryContents(dataDirectory, RunningUninstaller(), notes);
+                // the global instances' shared saves stay (see SharedSaveFolders)
+                List<string> saves = SharedSaveFolders(dataDirectory, true);
+                DeleteDirectoryContents(dataDirectory, RunningUninstaller(), notes, saves);
                 if (notes.Count == 0 && Directory.Exists(dataDirectory))
                 {
-                    if (Directory.GetFileSystemEntries(dataDirectory).Length == 0)
+                    string[] left = Directory.GetFileSystemEntries(dataDirectory);
+                    if (left.Length == 0)
                         DeleteDirectory(dataDirectory, false);
+                    else if (left.All(entry => TouchesProtected(entry, saves)))
+                        SetupDiagnostics.Info("Kept the shared saves of the global instances in '" + dataDirectory + "'.");
                     else
                         notes.Add(InstallerText.T("MO2 Revamped AppData (quedaron elementos en ") + dataDirectory + ")");
                 }

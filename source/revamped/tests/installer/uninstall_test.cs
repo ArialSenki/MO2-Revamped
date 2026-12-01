@@ -441,6 +441,7 @@ internal static partial class UninstallTest
             Run("nxm", Nxm);
             Run("unregistered", Unregistered);
             Run("reverse", Reverse);
+            Run("shared saves", SharedSaves);
 #endif
             code = failed == 0 ? 0 : 1;
         }
@@ -866,8 +867,8 @@ internal static partial class UninstallTest
         Expect(File.Exists(Path.Combine(target, "MyStuff.txt")), "what isn't MO2's stays");
         Expect(!Directory.Exists(Path.Combine(target, "downloads")) && File.Exists(P("d", "user-downloads", "file.7z")), "a data folder that is a link: only the link goes");
         Expect(File.Exists(Path.Combine(target, @"overwrite\held.txt")) && File.Exists(Path.Combine(target, "nexuscatmap.dat")), "files in use stay");
-        Expect(notes.Count == 3 && notes.Any(n => Contains(n, "held.txt")) && notes.Any(n => Contains(n, "nexuscatmap.dat")) && notes.Any(n => Contains(n, "Nightreign Shared Saves")),
-            "and are named with the folder Windows held: " + String.Join("; ", notes));
+        Expect(notes.Count == 2 && notes.Any(n => Contains(n, "held.txt")) && notes.Any(n => Contains(n, "nexuscatmap.dat")) && Directory.Exists(Path.Combine(target, "Nightreign Shared Saves")),
+            "and are named; the shared saves stay: " + String.Join("; ", notes));
 
         // the instances inside a standard installation
         Write(Path.Combine(target, @"PortableInstances\P\mods\m.esp"), "mod");
@@ -1641,6 +1642,71 @@ internal static partial class UninstallTest
         result = Call("ReverseInstall", Request(target, "Uninstall", false, false, true), null);
         Expect(sleeper.HasExited, "forced: this folder's MO2 is closed");
         sleeper.WaitForExit();
+    }
+
+    // ---- 17. the Elden Ring / Nightreign shared saves stay with every option
+    private static void SharedSaves()
+    {
+        string local = FolderFor(Environment.SpecialFolder.LocalApplicationData);
+        // the earlier groups' installations: none shares AppData's instances with these
+        using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+            machine.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall", false);
+        foreach (bool wasEmpty in new[] { true, false })
+        {
+            string target = Installed(wasEmpty ? "saves-whole" : "saves-mixed", true, wasEmpty, "portable.txt");
+            Write(Path.Combine(target, @"Elden Ring Shared Saves\ER0000.sl2"), "save");
+            Write(Path.Combine(target, @"Nightreign Shared Saves Backups\b\NR0000.sl2"), "backup");
+            Write(Path.Combine(target, @"mods\m\m.esp"), "mod");
+            Write(P("v", "saves-outside-" + wasEmpty, "old.sl2"), "linked save");
+            Junction(Path.Combine(target, "Elden Ring Global Save Backups"), P("v", "saves-outside-" + wasEmpty));
+            Write(Path.Combine(target, @"PortableInstances\P\ModOrganizer.ini"), "[Settings]\r\n");
+            Write(Path.Combine(target, @"PortableInstances\P\Nightreign Shared Saves\NR0000.sl2"), "instance save");
+            Write(Path.Combine(target, @"PortableInstances\P\mods\x.esp"), "mod");
+            Write(Path.Combine(target, @"profiles\Default\Elden Ring Shared Saves\inside.sl2"), "a profile's own");
+            // a save a migration copied, in the record as data
+            object state = Record(target);
+            object copied = New("InstallFileState");
+            Set(copied, "Path", @"Elden Ring Shared Saves\ER0000.sl2");
+            Set(copied, "InstalledSha256", Hash(Path.Combine(target, @"Elden Ring Shared Saves\ER0000.sl2")));
+            Set(copied, "IsUserData", true);
+            ((IList)Get(state, "Files")).Add(copied);
+            Call("SaveState", state);
+            object result = Call("ReverseInstall", Request(target, "Uninstall", true, false, false), null);
+            string how = wasEmpty ? "the whole folder" : "MO2's data by name";
+            Expect((bool)Get(result, "Success"), how + ": done: " + Get(result, "Details"));
+            Expect(File.Exists(Path.Combine(target, @"Elden Ring Shared Saves\ER0000.sl2")) && File.Exists(Path.Combine(target, @"Nightreign Shared Saves Backups\b\NR0000.sl2")),
+                how + ": the shared saves and their backups stay");
+            Expect(Directory.Exists(Path.Combine(target, "Elden Ring Global Save Backups")) && File.Exists(P("v", "saves-outside-" + wasEmpty, "old.sl2")),
+                how + ": a link to them stays, and what it points to");
+            Expect(File.Exists(Path.Combine(target, @"PortableInstances\P\Nightreign Shared Saves\NR0000.sl2")) && !File.Exists(Path.Combine(target, @"PortableInstances\P\mods\x.esp")),
+                how + ": an instance's shared saves stay inside the folder that goes");
+            Expect(!Directory.Exists(Path.Combine(target, "mods")) && !File.Exists(Path.Combine(target, "ModOrganizer.exe")), how + ": the rest goes");
+        }
+
+        // the instances inside and in AppData, removed on purpose
+        string std = Installed("saves-std", true, false);
+        Write(Path.Combine(std, @"IsolatedInstances\I\ModOrganizer.ini"), "[Settings]\r\n");
+        Write(Path.Combine(std, @"IsolatedInstances\I\Elden Ring Shared Saves Backups\b.sl2"), "backup");
+        Write(Path.Combine(std, @"IsolatedInstances\I\mods\x.esp"), "mod");
+        string global = Path.Combine(local, @"MO2 Revamped\Instances\S");
+        Write(Path.Combine(global, "ModOrganizer.ini"), "[Settings]\r\n");
+        Write(Path.Combine(global, @"Elden Ring Shared Saves\ER0000.sl2"), "global save");
+        Write(Path.Combine(global, @"mods\x.esp"), "mod");
+        object removed = Call("ReverseInstall", Request(std, "Uninstall", false, true, false), null);
+        Expect((bool)Get(removed, "Success") && File.Exists(Path.Combine(std, @"IsolatedInstances\I\Elden Ring Shared Saves Backups\b.sl2")) &&
+            !File.Exists(Path.Combine(std, @"IsolatedInstances\I\mods\x.esp")), "the instances inside go, their shared saves stay: " + Get(removed, "Details"));
+        Expect(File.Exists(Path.Combine(global, @"Elden Ring Shared Saves\ER0000.sl2")) && !File.Exists(Path.Combine(global, @"mods\x.esp")) &&
+            !File.Exists(Path.Combine(global, "ModOrganizer.ini")), "the instances in AppData go, their shared saves stay");
+        Directory.Delete(Path.Combine(local, "MO2 Revamped"), true);
+
+        // without a record
+        string bare = P("v", "saves-bare");
+        Program(bare, true);
+        Write(Path.Combine(bare, @"Nightreign Global Save Backups\g.sl2"), "save");
+        Write(Path.Combine(bare, @"mods\m.esp"), "mod");
+        removed = Call("UninstallUnregisteredMo2", Request(bare, "Uninstall", true, false, false), null);
+        Expect((bool)Get(removed, "Success") && File.Exists(Path.Combine(bare, @"Nightreign Global Save Backups\g.sl2")) && !Directory.Exists(Path.Combine(bare, "mods")),
+            "MO2 without a record: its shared saves stay too");
     }
 
     private static string BackupFor(string target)

@@ -1949,7 +1949,7 @@ private:
                 if (removeData) {
                     destructive = true;
                     body += tr(QStringLiteral("\n\nSe quitarán el programa y lo que MO2 creó en su carpeta, y también las instancias portables y aisladas que MO2 creó dentro de ella."));
-                    QString dataWarning = tr(QStringLiteral("\n\nSe borrará por completo la carpeta global de MO2 Revamped:\n{0}\nIncluye todas las instancias globales y sus perfiles, mods, descargas y ajustes, y también las partidas de Elden Ring y Nightreign que guardan: las de cada perfil, las compartidas y sus copias de seguridad. Se comparte entre instalaciones no portables de Revamped. Las partidas de Steam no se tocan."));
+                    QString dataWarning = tr(QStringLiteral("\n\nSe borrará la carpeta global de MO2 Revamped:\n{0}\nIncluye todas las instancias globales y sus perfiles, mods, descargas y ajustes, y las partidas de Elden Ring y Nightreign guardadas en cada perfil. Las carpetas de partidas compartidas de Elden Ring y Nightreign y sus copias de seguridad se conservan en ella. Se comparte entre instalaciones no portables de Revamped. Las partidas de Steam no se tocan."));
                     dataWarning.replace(QStringLiteral("{0}"), QDir::toNativeSeparators(inspection_.value(QStringLiteral("globalDataPath")).toString()));
                     body += dataWarning;
                 } else {
@@ -1964,8 +1964,8 @@ private:
                 destructive = true;
                 wholeFolder = inspection_.value(QStringLiteral("targetWasEmpty")).toBool();
                 body += tr(wholeFolder
-                    ? QStringLiteral("\n\nSe borrará todo lo que haya dentro de la carpeta seleccionada, incluidos perfiles, mods, descargas, ajustes, guardados compartidos, copias de seguridad de guardados y archivos añadidos, y después la carpeta y las que creó la instalación si quedan vacías. Los datos fuera de esta ruta no se tocarán. Esta acción no se puede deshacer.")
-                    : QStringLiteral("\n\nSe borrarán el programa y los datos de MO2 de la carpeta: perfiles, mods, descargas, overwrite, ajustes, guardados compartidos y sus copias. La carpeta no estaba vacía cuando se instaló MO2 (o su registro es antiguo), así que lo que no es de MO2 se conserva. Esta acción no se puede deshacer."));
+                    ? QStringLiteral("\n\nSe borrará todo lo que haya dentro de la carpeta seleccionada, incluidos perfiles, mods, descargas, ajustes y archivos añadidos, y después la carpeta y las que creó la instalación si quedan vacías. Las carpetas de partidas compartidas de Elden Ring y Nightreign y sus copias de seguridad se conservan donde están. Los datos fuera de esta ruta no se tocarán. Esta acción no se puede deshacer.")
+                    : QStringLiteral("\n\nSe borrarán el programa y los datos de MO2 de la carpeta: perfiles, mods, descargas, overwrite y ajustes. Las carpetas de partidas compartidas de Elden Ring y Nightreign y sus copias de seguridad se conservan. La carpeta no estaba vacía cuando se instaló MO2 (o su registro es antiguo), así que lo que no es de MO2 se conserva. Esta acción no se puede deshacer."));
             } else {
                 body += tr(QStringLiteral("\n\nSe quitarán los archivos del programa y lo que MO2 creó al usarse (registros, cachés, volcados de errores). Se conservan tus perfiles, mods, descargas, overwrite y ajustes en la carpeta; si no queda nada en ella, también se quita."));
             }
