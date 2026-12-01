@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **German, French, Italian and Brazilian Portuguese:** about 85 texts that
+  were already in Spanish showed in English, among them the question before
+  Reforged's Gideon runs, the question about mods deleted from a collection,
+  the programs and DLLs a Wabbajack list copies into the game's folder and
+  the conflict lists of Mod information. They are now translated.
 - **New instance window:** its pages weren't discarded when it closed. A Nexus
   API key check or sign-in started on its Nexus step went on without the
   window, and its answer could crash MO2. It now ends with the window.

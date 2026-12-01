@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSet>
 #include <QXmlStreamReader>
 
 #include <cstdio>
@@ -470,6 +471,62 @@ void offlineCollection(const QString& source)
             es.contains(u"Desactiva"),
         "a collection's offline message: " + es);
 }
+// the messages of a .ts that have a translation: "context|source|comment"
+QSet<QString> translatedMessages(const QString& path)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    check(false, path + " can't be read");
+    return {};
+  }
+  QXmlStreamReader xml(&file);
+  QString context, message, comment;
+  QSet<QString> out;
+  while (!xml.atEnd()) {
+    if (xml.readNext() != QXmlStreamReader::StartElement) {
+      continue;
+    }
+    if (xml.name() == u"name") {
+      context = xml.readElementText();
+    } else if (xml.name() == u"message") {
+      comment.clear();
+    } else if (xml.name() == u"source") {
+      message = xml.readElementText(QXmlStreamReader::SkipChildElements);
+    } else if (xml.name() == u"comment") {
+      comment = xml.readElementText();
+    } else if (xml.name() == u"translation") {
+      const bool done = xml.attributes().value("type").isEmpty();
+      const QString text = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+      if (done && !text.trimmed().isEmpty()) {
+        out.insert(context + "|" + message + "|" + comment);
+      }
+    }
+  }
+  return out;
+}
+
+// every message Revamped translates into Spanish is translated into its other
+// languages too: a new text left out of one shows in English there
+void sameMessagesAsSpanish(const QString& source)
+{
+  const QString folder = source + "/revamped/translations/revamped_";
+  const QSet<QString> spanishOnes = translatedMessages(folder + "es.ts");
+  check(spanishOnes.size() > 1000, "too few Spanish translations read");
+  for (const char* language : {"de", "fr", "it", "pt_BR"}) {
+    const QSet<QString> others = translatedMessages(folder + language + ".ts");
+    QStringList missing;
+    for (const QString& key : spanishOnes) {
+      if (!others.contains(key)) {
+        missing.append(key);
+      }
+    }
+    missing.sort();
+    check(missing.isEmpty(), QString("%1: %2 messages translated into Spanish only, first: %3")
+                                 .arg(language)
+                                 .arg(missing.size())
+                                 .arg(missing.mid(0, 3).join(" || ").left(400)));
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -500,6 +557,7 @@ int main(int argc, char** argv)
   gamePrograms(source);
   offlineGalleryAndMissingDrive(source);
   offlineCollection(source);
+  sameMessagesAsSpanish(source);
   spanishStyle(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
