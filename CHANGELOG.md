@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Installer, a file that can't be replaced:** when another program (an antivirus
+  reading the new copy) kept Windows from swapping it in, the setup deleted the old
+  file and then failed to move the new one: the file (an install record,
+  `nxmhandler.ini`, a program file) was lost. The old one now stays.
 - **A save that can't be read:** its card said both that the plugin list can't be
   read and that every plugin it uses is active (Morrowind's only the latter). It
   now only says it can't be read.

@@ -3245,16 +3245,23 @@ namespace Mo2RevampedSetup
             ReplaceFile(temp, destination);
         }
 
+        // for a file Windows won't swap (a file system without that, a copy a
+        // program holds): a rename over it, which replaces it or leaves it as it
+        // was. Deleting it first lost it when the rename then failed
+        private static void MoveOver(string source, string destination)
+        {
+            Changing("delete", source);
+            Changing("write", destination);
+            if (!MoveFileExW(source, destination, 0x1)) // MOVEFILE_REPLACE_EXISTING
+                throw new IOException(new Win32Exception().Message + " (" + destination + ")");
+        }
+
         private static void ReplaceFile(string temp, string destination)
         {
             if (File.Exists(destination))
             {
                 try { SwapFile(temp, destination, null, true); }
-                catch
-                {
-                    DeleteFile(destination);
-                    MoveFile(temp, destination); // cov-exclude: no case found where Windows refuses the swap but lets the file be deleted (a held file refuses both)
-                } // cov-exclude: the end of that branch
+                catch { MoveOver(temp, destination); }
             }
             else MoveFile(temp, destination);
         }
@@ -4432,7 +4439,7 @@ namespace Mo2RevampedSetup
             if (File.Exists(path))
             {
                 try { SwapFile(temp, path, null, true); }
-                catch { DeleteFile(path); MoveFile(temp, path); }
+                catch { MoveOver(temp, path); }
             }
             else MoveFile(temp, path);
         }
