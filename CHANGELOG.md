@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
+  or off could list the voice archives twice in the game's INI, once more each
+  time, and an archive taken out of the second list came back. The second list
+  is now emptied when everything fits in the first.
 - **Mods in a network folder:** the program started from MO2 couldn't open the
   files of a mod kept in a network path (`\\server\share\...`), as when the
   mods or overwrite folder is on another computer. The virtual file system gave

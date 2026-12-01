@@ -461,6 +461,59 @@ void testArchiveLists(const QString& root)
   CHECK_EQ(archives.archives(&profile).join('|'), "mine.bsa");
 }
 
+// Skyrim: the list goes on in a second key once it is longer than 255
+void testTwoArchiveKeys(const QString& root)
+{
+  Game game(Skyrim, root);
+  Profile profile;
+  profile.path = root + "/profile";
+  QDir().mkpath(profile.path);
+  IniDataArchives archives(&game);
+  const QString ini = profile.path + "/fallout.ini";
+  // the lists Skyrim's own INI has
+  const QString first = "Skyrim - Misc.bsa, Skyrim - Shaders.bsa, Skyrim - Textures.bsa, "
+                        "Skyrim - Interface.bsa, Skyrim - Animations.bsa, Skyrim - "
+                        "Meshes.bsa, Skyrim - Sounds.bsa";
+  const QString second = "Skyrim - Voices.bsa, Skyrim - VoicesExtra.bsa";
+  write(ini, QString("[Archive]\r\nSResourceArchiveList=%1\r\nSResourceArchiveList2=%2\r\n")
+                 .arg(first, second)
+                 .toLatin1());
+  const QStringList vanilla = archives.archives(&profile);
+  CHECK(vanilla.size() == 9);
+
+  // one more, and the whole list still fits in one key: nothing listed twice
+  archives.addArchive(&profile, 0, "Skyrim - Invalidation.bsa");
+  CHECK_EQ(archives.archives(&profile).join('|'),
+           "Skyrim - Invalidation.bsa|" + vanilla.join('|'));
+  archives.removeArchive(&profile, "Skyrim - Invalidation.bsa");
+  CHECK_EQ(archives.archives(&profile).join('|'), vanilla.join('|'));
+  // an archive of the second key goes away for good
+  archives.removeArchive(&profile, "Skyrim - VoicesExtra.bsa");
+  CHECK(!archives.archives(&profile).contains("Skyrim - VoicesExtra.bsa"));
+  CHECK(archives.archives(&profile).size() == 8);
+
+  // longer than 255: split after the last name that fits
+  const QString longName = QString(60, 'x') + ".bsa";
+  archives.addArchive(&profile, INT_MAX, longName);
+  archives.addArchive(&profile, INT_MAX, "y" + longName);
+  CHECK(value(ini, "SResourceArchiveList").size() <= 255);
+  CHECK(value(ini, "SResourceArchiveList2").endsWith("y" + longName));
+  CHECK(archives.archives(&profile).size() == 10);
+  CHECK(archives.archives(&profile).removeDuplicates() == 0);
+
+  // a first key that can't be written leaves the second one alone
+  write(ini, "[Archive]\r\nSResourceArchiveList=a.bsa\r\nSResourceArchiveList2=b.bsa\r\n");
+  {
+    Held held(ini, FILE_SHARE_READ);
+    archives.removeArchive(&profile, "a.bsa");
+    CHECK_EQ(archives.archives(&profile).join('|'), "a.bsa|b.bsa");
+  }
+  // and one with nothing in its second key doesn't get one
+  write(ini, "[Archive]\r\nSResourceArchiveList=a.bsa\r\n");
+  archives.addArchive(&profile, INT_MAX, "b.bsa");
+  CHECK_EQ(value(ini, "SResourceArchiveList2"), "<none>");
+}
+
 // ---- the dummy BSA and BSA invalidation
 
 void testDummyBsa(const QString& root)
@@ -887,6 +940,8 @@ int main(int argc, char** argv)
   testIniFiles(root + "/ini");
   std::printf("-- %s\n", "testArchiveLists");
   testArchiveLists(root + "/archives");
+  std::printf("-- %s\n", "testTwoArchiveKeys");
+  testTwoArchiveKeys(root + "/two keys");
   std::printf("-- %s\n", "testDummyBsa");
   testDummyBsa(root + "/ini");
   std::printf("-- %s\n", "testBsaInvalidation");

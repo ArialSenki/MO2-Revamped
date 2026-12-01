@@ -79,16 +79,23 @@ void IniDataArchives::write(MOBase::IProfile* profile, const QStringList& archiv
   const ArchiveDefinition& a = m_Game->definition().archives;
   const QString ini          = iniPath(profile);
   const auto set             = [&ini](QStringView key, const QString& value) {
-    if (!setIniValue(ini, "Archive", key.toString(), value)) {
+    const bool done = setIniValue(ini, "Archive", key.toString(), value);
+    if (!done) {
       MOBase::log::warn("failed to set archives in \"{}\"", ini);
     }
+    return done;
   };
   const QString separator =
       a.separator.isEmpty() ? QStringLiteral(", ") : a.separator.toString();
   const QString list = archives.join(separator);
   if (a.listKey2.isEmpty() || list.length() <= a.splitLength) {
-    // a second key keeps what it had (MO2's rule; the list is read from both)
-    set(a.listKey, list);
+    // the list was read from both keys: once the whole of it is in the first, the
+    // second is emptied, or its archives would be listed twice and one taken out
+    // would stay (MO2 left it as it was)
+    if (set(a.listKey, list) && !a.listKey2.isEmpty() &&
+        !iniValue(ini, "Archive", a.listKey2.toString(), "").isEmpty()) {
+      set(a.listKey2, "");
+    }
     return;
   }
   // split after the last name that fits, as MO2 does; the second key starts
