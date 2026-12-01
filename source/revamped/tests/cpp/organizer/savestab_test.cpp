@@ -27,6 +27,8 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QCursor>
+#include <QScreen>
 #include <QFileSystemWatcher>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -40,6 +42,7 @@
 #include <QVBoxLayout>
 
 #include <deque>
+#include <optional>
 #include <typeindex>
 
 using namespace MOBase;
@@ -158,9 +161,39 @@ void Explore(const QString& path)
 }
 }  // namespace testshell
 
+// where the pointer is, and whether Windows has a screen: set by the test (the user's
+// pointer is never moved)
+namespace
+{
+std::optional<QPoint> g_pointer;
+bool g_noScreen = false;
+}  // namespace
+
+struct TestCursor
+{
+  static QPoint pos() { return g_pointer ? *g_pointer : QCursor::pos(); }
+};
+
+struct TestScreens
+{
+  static QScreen* primaryScreen()
+  {
+    return g_noScreen ? nullptr : QGuiApplication::primaryScreen();
+  }
+};
+
+// "Open in Explorer" is also asked for with nothing selected
+#define private public
+#include "savestab.h"
+#undef private
+
 #define shellDelete testShellDelete
 #define shell testshell
+#define QCursor TestCursor
+#define QGuiApplication TestScreens
 #include "savestab.cpp"
+#undef QGuiApplication
+#undef QCursor
 #undef shell
 #undef shellDelete
 
@@ -342,7 +375,8 @@ struct Rig
   QWidget* other = nullptr;
   std::unique_ptr<SavesTab> tab;
 
-  Rig()
+  // sideBySide: the Saves page's layout isn't the vertical one the footer goes into
+  explicit Rig(bool sideBySide = false)
   {
     const QString root = kit::scratch("savestab");
     g_calls.clear();
@@ -368,7 +402,9 @@ struct Rig
     ui.tabWidget = new QTabWidget(window.get());
     layout->addWidget(ui.tabWidget);
     ui.savesTab     = new QWidget;
-    auto* inner     = new QVBoxLayout(ui.savesTab);
+    QBoxLayout* inner =
+        sideBySide ? static_cast<QBoxLayout*>(new QHBoxLayout(ui.savesTab))
+                   : new QVBoxLayout(ui.savesTab);
     ui.savegameList = new QTreeWidget(ui.savesTab);
     ui.savegameList->setColumnCount(2);
     ui.savegameList->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -848,6 +884,99 @@ void hovering()
   CHECK(g_widgetsMade == 2);
 }
 
+// the card beside a save stays on the screen: at the pointer's other side near the right
+// or the bottom edge, also without a screen to ask
+void hoveringAtTheEdges()
+{
+  Rig r;
+  r.game.m_ini = {};
+  r.save("Hero_9");
+  r.refresh();
+  r.window->show();
+  r.window->activateWindow();
+  QTest::qWait(50);
+  auto* first = r.ui.savegameList->topLevelItem(0);
+
+  const auto card = [&]() -> QWidget* {
+    for (QWidget* w : QApplication::allWidgets()) {
+      if (dynamic_cast<InfoWidget*>(w) && w->isVisible()) {
+        return w;
+      }
+    }
+    return nullptr;
+  };
+  const auto hover = [&](const QPoint& at) {
+    g_pointer = at;
+    emit r.ui.savegameList->itemEntered(first, 0);
+    QWidget* w         = card();
+    const QPoint where = w ? w->pos() : QPoint();
+    const QSize size   = w ? w->size() : QSize();
+    CHECK(w != nullptr);
+    return std::pair<QPoint, QSize>(where, size);
+  };
+  const auto leave = [&] {
+    QEvent e(QEvent::Leave);
+    QApplication::sendEvent(r.ui.savegameList, &e);
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  };
+
+  // no screen to ask: a 1920x1080 one is taken
+  g_noScreen = true;
+  auto [middle, size] = hover(QPoint(100, 100));
+  CHECK(middle == QPoint(105, 120));
+  leave();
+  const QPoint corner(1915, 1075);
+  auto [flipped, size2] = hover(corner);
+  CHECK(flipped == corner - QPoint(size2.width() + 2, size2.height() + 10));
+  leave();
+  g_noScreen = false;
+
+  const QRect screen = QGuiApplication::primaryScreen()->geometry();
+  const QPoint end   = screen.bottomRight() - QPoint(2, 2);
+  auto [inside, size3] = hover(end);
+  CHECK(inside == end - QPoint(size3.width() + 2, size3.height() + 10));
+  leave();
+  g_pointer.reset();
+}
+
+// a page without the layout for the footer has none; Tester mode records what is listed
+void footerAndEvents()
+{
+  {
+    Rig r(true);
+    r.game.m_ini = {};
+    r.save("Hero_9");
+    r.refresh();
+    CHECK(r.names() == QStringList({"Hero_9"}));
+    CHECK(r.ui.savesTab->findChild<QLabel*>("savesRouteLabel") == nullptr);
+    // nothing selected: nothing to show in Explorer
+    r.ui.savegameList->clearSelection();
+    r.tab->openInExplorer();
+    CHECK(g_explored.isEmpty());
+  }
+
+  const QString events = kit::scratch("savestab-events");
+  TesterEvents::setDirectory(events);
+  TesterEvents::setActive(true);
+  const auto written = [] {
+    QFile file(TesterEvents::eventsFile());
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+  };
+  Rig r;
+  r.game.m_ini = {};
+  r.save("Hero_9");
+  r.refresh();
+  CHECK(written().contains("saves.list"));
+  CHECK(written().contains("1 saves, the game's saves"));
+  r.profile.m_local  = true;
+  r.mappings->result = {};
+  r.save("Mage_5", r.profile.m_path + "/saves");
+  r.refresh();
+  CHECK(written().contains("saves, profile's own saves"));
+  TesterEvents::setActive(false);
+  TesterEvents::setDirectory({});
+}
+
 // ---- watching the folder
 
 void watching()
@@ -904,7 +1033,8 @@ int main(int argc, char** argv)
   const std::pair<const char*, void (*)()> parts[] = {
       {"folders", folders},     {"list", list},         {"deleting", deleting},
       {"menu", menu},           {"restoring", restoring}, {"hovering", hovering},
-      {"watching", watching}};
+      {"watching", watching},   {"edges", hoveringAtTheEdges},
+      {"footerAndEvents", footerAndEvents}};
   for (const auto& [name, part] : parts) {
     std::printf("-- %s\n", name);
     part();
