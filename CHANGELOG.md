@@ -47,7 +47,9 @@
   drive or a cloud folder that stops answering), it was taken as missing, and
   the next save wrote over the list with every plugin MO2 hadn't read turned
   off or out of place. The lists now stay as they are and MO2 says so; they are
-  saved again once they can be read. Morrowind's `loadorder.txt` too.
+  saved again once they can be read. Morrowind's `loadorder.txt` and
+  `Morrowind.ini` too: with the INI held, every plugin showed as turned off and
+  was saved that way.
 - **Bethesda games, a profile's copy of the game's settings:** when an INI (or
   the plugin list) of the game was there but couldn't be copied into the profile
   (held by another program, a drive or a cloud folder that stops answering), the

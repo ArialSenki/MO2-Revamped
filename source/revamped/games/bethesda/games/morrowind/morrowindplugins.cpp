@@ -161,6 +161,15 @@ QStringList MorrowindGamePlugins::readGameFiles(IPluginList* pluginList) const
     return a.compare(b, Qt::CaseInsensitive) < 0;
   });
 
+  // an INI that is there and can't be read doesn't say which plugins are off: the
+  // states stay, and nothing is saved over it (Windows' INI reader answers as for
+  // a missing one, or never comes back from a file with locked parts)
+  QString unreadable;
+  if (!readListFile(iniPath(), unreadable) && !unreadable.isEmpty()) {
+    m_Unreadable = unreadable;
+    return primary + plugins;
+  }
+
   // the active ones: GameFile0, GameFile1, ... up to the first missing one
   const QString ini = QDir::toNativeSeparators(iniPath());
   QSet<QString> active;
