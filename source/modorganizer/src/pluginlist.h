@@ -463,6 +463,8 @@ private:
   std::vector<int> m_ESPsByPriority;
 
   std::map<QString, int, MOBase::FileNameComparator> m_LockedOrder;
+  // MO2 Revamped: the locked order file couldn't be read: it isn't written over
+  bool m_LockedOrderUnreadable = false;
 
   std::map<QString, AdditionalInfo, MOBase::FileNameComparator>
       m_AdditionalInfo;  // maps esp names to boss information

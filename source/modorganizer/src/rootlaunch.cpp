@@ -1,5 +1,6 @@
 #include "rootlaunch.h"
 
+#include <QBuffer>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -196,10 +197,19 @@ QStringList reshadePaths(const QString& ini)
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
     return paths;
   }
+  // MO2 Revamped: read whole; line by line, a read that failed (part of the file held
+  // by another program) gave empty lines for ever and the launch hung. A part of the
+  // file names no folders
+  QByteArray content = file.readAll();
+  if (file.error() != QFileDevice::NoError) {
+    return paths;
+  }
+  QBuffer lines(&content);
+  lines.open(QIODevice::ReadOnly);
   static const QStringList keys = {"presetpath", "effectsearchpaths",
                                    "texturesearchpaths"};
-  while (!file.atEnd()) {
-    const QString line = QString::fromUtf8(file.readLine()).trimmed();
+  while (!lines.atEnd()) {
+    const QString line = QString::fromUtf8(lines.readLine()).trimmed();
     const auto eq      = line.indexOf('=');
     if (eq <= 0 || !keys.contains(line.left(eq).trimmed().toLower())) {
       continue;

@@ -13,6 +13,14 @@
   stops answering), MO2 hung for ever. It now says the list can't be read and
   leaves it as it is. The same hang could happen while undoing a merge that was
   cut short; its files are now kept for another try.
+- **Other files that can't be read:** the same hang could happen with the
+  categories, the locked plugin order, the archive list, the record of a Nolvus
+  transfer, ReShade's settings when a game starts as administrator, the plugin
+  load check, Steam's list of libraries, Starfield's list of Creations and the
+  basic diagnosis' font check. None of them hangs now, and none is saved over
+  with the part that could be read: the categories and the locked plugin order
+  say so and stay as they are, and a Nolvus transfer whose record can't be read
+  puts nothing back and keeps it for another try.
 - **German, French, Italian and Brazilian Portuguese:** about 85 texts that
   were already in Spanish showed in English, among them the question before
   Reforged's Gideon runs, the question about mods deleted from a collection,

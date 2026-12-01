@@ -34,6 +34,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <unordered_set>
 
 #include <QApplication>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -882,6 +883,7 @@ bool PluginList::isEnabled(int index)
 void PluginList::readLockedOrderFrom(const QString& fileName)
 {
   m_LockedOrder.clear();
+  m_LockedOrderUnreadable = false;
 
   QFile file(fileName);
   if (!file.exists()) {
@@ -889,10 +891,29 @@ void PluginList::readLockedOrderFrom(const QString& fileName)
     return;
   }
 
-  file.open(QIODevice::ReadOnly);
+  // MO2 Revamped: read whole; line by line, a read that failed (part of the file held
+  // by another program) gave empty lines for ever and MO2 hung, and a file that
+  // couldn't be opened read as no locks. Either way the file is left as it is: no
+  // save writes the locks read from a part of it over it
+  QByteArray content;
+  if (file.open(QIODevice::ReadOnly)) {
+    content = file.readAll();
+  }
+  if (!file.isOpen() || file.error() != QFileDevice::NoError) {
+    m_LockedOrderUnreadable = true;
+    log::error("the locked load order '{}' can't be read: {}",
+               QDir::toNativeSeparators(fileName), file.errorString());
+    m_Host.reportError(tr("The locked plugin order %1 can't be read. It is left as it "
+                          "is; check that no other program has it open.")
+                           .arg(QDir::toNativeSeparators(fileName)));
+    return;
+  }
+  file.close();
+  QBuffer lines(&content);
+  lines.open(QIODevice::ReadOnly);
   int lineNumber = 0;
-  while (!file.atEnd()) {
-    QByteArray line = file.readLine();
+  while (!lines.atEnd()) {
+    QByteArray line = lines.readLine();
     ++lineNumber;
 
     // Skip empty lines or commented out lines (#)
@@ -959,12 +980,16 @@ void PluginList::readLockedOrderFrom(const QString& fileName)
       m_LockedOrder[pluginName] = priority;
       continue;
     }
-  } /* while (!file.atEnd()) */
-  file.close();
+  } /* while (!lines.atEnd()) */
 }
 
 void PluginList::writeLockedOrder(const QString& fileName) const
 {
+  if (m_LockedOrderUnreadable) {
+    log::warn("the locked load order '{}' couldn't be read, so it isn't written",
+              QDir::toNativeSeparators(fileName));
+    return;
+  }
   SafeWriteFile file(fileName);
 
   file->resize(0);

@@ -47,6 +47,7 @@
 #include <utility.h>
 
 #include <QApplication>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -2068,12 +2069,17 @@ void OrganizerCore::refreshBSAList()
       m_ActiveArchives = m_DefaultArchives;
     }
 
+    // MO2 Revamped: a list that couldn't be read isn't saved over (saveArchiveList()
+    // writes only once the list is initialised)
+    const bool readable = !m_ArchivesUnreadable;
     if (m_UserInterface != nullptr) {
       m_UserInterface->updateBSAList(m_DefaultArchives, m_ActiveArchives);
-      m_UserInterface->archivesWriter().write();
+      if (readable) {
+        m_UserInterface->archivesWriter().write();
+      }
     }
 
-    m_ArchivesInit = true;
+    m_ArchivesInit = readable;
   }
 }
 
@@ -2601,13 +2607,26 @@ IOrganizer const* OrganizerCore::managedGameOrganizer() const
 std::vector<QString> OrganizerCore::enabledArchives()
 {
   std::vector<QString> result;
+  m_ArchivesUnreadable = false;
   if (settings().archiveParsing()) {
     QFile archiveFile(m_CurrentProfile->getArchivesFileName());
     if (archiveFile.open(QIODevice::ReadOnly)) {
-      while (!archiveFile.atEnd()) {
-        result.push_back(QString::fromUtf8(archiveFile.readLine()).trimmed());
+      // MO2 Revamped: read whole; line by line, a read that failed (part of the file
+      // held by another program) gave empty lines for ever and MO2 hung. Nothing is
+      // taken from a part of it
+      QByteArray content = archiveFile.readAll();
+      if (archiveFile.error() != QFileDevice::NoError) {
+        log::error("the archive list '{}' can't be read: {}",
+                   QDir::toNativeSeparators(archiveFile.fileName()),
+                   archiveFile.errorString());
+        m_ArchivesUnreadable = true;
+        return result;
       }
-      archiveFile.close();
+      QBuffer list(&content);
+      list.open(QIODevice::ReadOnly);
+      while (!list.atEnd()) {
+        result.push_back(QString::fromUtf8(list.readLine()).trimmed());
+      }
     }
   }
   return result;

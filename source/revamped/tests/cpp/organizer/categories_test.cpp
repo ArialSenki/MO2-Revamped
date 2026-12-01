@@ -10,6 +10,8 @@
 
 #include "categories.h"
 
+#include "../fault_seam.h"
+
 #include <QTranslator>
 #include <QApplication>
 #include <QFile>
@@ -337,6 +339,123 @@ void gameRoots()
   CHECK(!C::isNexusGameRootCategory("Armour", 5, {"", "!!"}));  // names that normalise to nothing
 }
 
+// categories.dat or the mapping file opens and can't be read (another program holds
+// part of it), or can't be opened at all: loading comes back, and nothing is saved
+// over a file that wasn't read until it is loaded again
+void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved)
+{
+  const char* cats = "1|One||0\n2|Two||1\n";
+  const char* map  = "1|Nexus One|5\n";
+  for (const QString name : {QStringLiteral("categories.dat"), QStringLiteral("nexuscatmap.dat"),
+                             QStringLiteral("categories.dat (no sharing)")}) {
+    data(cats, map);
+    const bool noShare = name.contains("no sharing");
+    const QString path = g_dir + "/" + name.section(' ', 0, 0);
+    const int savedBefore = saved;
+    {
+      faultseam::HangGuard guard("loading categories that can't be read");
+      std::unique_ptr<faultseam::LockedBytes> held;
+      HANDLE whole = INVALID_HANDLE_VALUE;
+      if (noShare) {
+        whole = ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                              GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(whole != INVALID_HANDLE_VALUE);
+      } else {
+        held = std::make_unique<faultseam::LockedBytes>(path.toStdWString());
+        CHECK(held->locked());
+      }
+      cf.loadCategories();
+      if (name == "nexuscatmap.dat") {
+        CHECK(cf.getCategoryNameByID(2) == "Two");  // what could be read is there
+      } else {
+        CHECK(cf.getCategoryID("Armour") > 0);  // the default list, as with no file
+      }
+      CHECK(kit::logHas("can't be read"));
+      const int closed = closer.closed;
+      cf.addCategory("Three", {}, 0);  // a save: refused, and said
+      CHECK(closer.closed == closed + 1);
+      CHECK(closer.texts.back().contains("can't be read"));
+      if (whole != INVALID_HANDLE_VALUE) {
+        ::CloseHandle(whole);
+      }
+    }
+    // free again, but what was read is still a part: a save is still refused
+    cf.saveCategories();
+    CHECK(saved == savedBefore);
+    CHECK(kit::read(g_dir + "/categories.dat") == cats);
+    CHECK(kit::read(g_dir + "/nexuscatmap.dat") == map);
+    // read again: saved as usual
+    cf.loadCategories();
+    cf.addCategory("Three", {}, 0);
+    CHECK(saved == savedBefore + 1);
+    CHECK(kit::read(g_dir + "/categories.dat").contains("|Three|"));
+    CHECK(kit::read(g_dir + "/categories.dat").contains("2|Two|1"));
+    CHECK(kit::read(g_dir + "/nexuscatmap.dat").contains("|5\n"));
+  }
+}
+
+// the temporary folder's drive fills up while many categories or mappings are written:
+// said, both files stay as they were and nothing is announced
+void fullDisk(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved)
+{
+  QByteArray many = "", map = "";
+  for (int i = 1; i <= 900; ++i) {
+    const QByteArray n = QByteArray::number(i);
+    many += n + "|A category with a long enough name " + n + "||0\n";
+    map += n + "|A Nexus category " + n + "|" + QByteArray::number(1000 + i) + "\n";
+  }
+  const QString temp = g_dir + "/full-temp";
+  QDir().mkpath(temp);
+  for (const bool mappings : {false, true}) {
+    if (mappings) {
+      data("1|One|0\n", map.constData());  // written back as it is
+    } else {
+      data(many.constData(), "");
+    }
+    cf.loadCategories();
+    const QByteArray cats = kit::read(g_dir + "/categories.dat");
+    const QByteArray maps = kit::read(g_dir + "/nexuscatmap.dat");
+    const int closed      = closer.closed;
+    const int savedBefore = saved;
+    const QByteArray tmp = qgetenv("TMP"), tempVar = qgetenv("TEMP");
+    qputenv("TMP", QDir::toNativeSeparators(temp).toLocal8Bit());
+    qputenv("TEMP", QDir::toNativeSeparators(temp).toLocal8Bit());
+    {
+      // the small file written in one go fits; the long one doesn't
+      faultseam::FailWrites full(L"Qt6Core.dll", L"full-temp", ERROR_DISK_FULL, 4096);
+      cf.saveCategories();
+      CHECK(full.failed() > 0);
+    }
+    qputenv("TMP", tmp);
+    qputenv("TEMP", tempVar);
+    CHECK(closer.closed == closed + 1);
+    CHECK(closer.texts.back().contains(mappings ? "nexus category mappings" : "custom categories"));
+    CHECK(saved == savedBefore);
+    CHECK(kit::read(g_dir + "/categories.dat") == cats);
+    CHECK(kit::read(g_dir + "/nexuscatmap.dat") == maps);
+  }
+
+  // a few categories, the temporary folder's drive full: they never reach the disk, and
+  // the file isn't replaced by an empty one (SafeWriteFile)
+  data("1|One|0\n2|Two|1\n", "1|Nexus One|5\n");
+  cf.loadCategories();
+  const int closed      = closer.closed;
+  const QByteArray tmp = qgetenv("TMP"), tempVar = qgetenv("TEMP");
+  qputenv("TMP", QDir::toNativeSeparators(temp).toLocal8Bit());
+  qputenv("TEMP", QDir::toNativeSeparators(temp).toLocal8Bit());
+  {
+    faultseam::FailWrites full(L"Qt6Core.dll", L"full-temp");
+    cf.saveCategories();
+    CHECK(full.failed() > 0);
+  }
+  qputenv("TMP", tmp);
+  qputenv("TEMP", tempVar);
+  CHECK(closer.closed == closed + 1);
+  CHECK(kit::read(g_dir + "/categories.dat") == "1|One|0\n2|Two|1\n");
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == "1|Nexus One|5\n");
+}
+
 }  // namespace
 
 #include <windows.h>
@@ -399,6 +518,9 @@ int main(int argc, char** argv)
   CHECK(saved == 1);
   CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap);
   CHECK(kit::read(g_dir + "/categories.dat").contains("|Two|"));
+
+  unreadable(cf, closer, saved);
+  fullDisk(cf, closer, saved);
 
   return kit::finish("categories_test");
 }

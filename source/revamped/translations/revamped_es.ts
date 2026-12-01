@@ -10412,6 +10412,10 @@ Mueve a un mod lo que quieras conservar antes de continuar.</translation>
         <numerusform>%n carpetas de %1 no se pudieron leer, así que la copia no estaría completa. El motivo está en el log de MO2.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>%1 can&apos;t be read. Check that no other program has it open and try again.</source>
+      <translation>No se puede leer %1. Comprueba que ningún otro programa lo tiene abierto y vuelve a intentarlo.</translation>
+    </message>
   </context>
   <context>
     <name>OrganizerCore</name>
@@ -15483,6 +15487,10 @@ Revisa las opciones del juego antes de jugar.</translation>
     <message>
       <source>Failed to save the locked plugin order: %1</source>
       <translation>No se pudo guardar el orden bloqueado de los plugins: %1</translation>
+    </message>
+    <message>
+      <source>The locked plugin order %1 can&apos;t be read. It is left as it is; check that no other program has it open.</source>
+      <translation>No se puede leer el orden bloqueado de los plugins %1. Se deja como está; comprueba que ningún otro programa lo tiene abierto.</translation>
     </message>
   </context>
   <context>
@@ -24072,6 +24080,10 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
     <message>
       <source>None</source>
       <translation>Ninguna</translation>
+    </message>
+    <message>
+      <source>The categories can&apos;t be read from %1, so changes to them aren&apos;t saved. Check that no other program has the file open, then restart Mod Organizer.</source>
+      <translation>No se pueden leer las categorías de %1, así que los cambios en ellas no se guardan. Comprueba que ningún otro programa tiene el archivo abierto y reinicia Mod Organizer.</translation>
     </message>
   </context>
   <context>

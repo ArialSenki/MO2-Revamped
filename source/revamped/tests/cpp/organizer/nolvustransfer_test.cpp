@@ -10,6 +10,7 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests nolvustransfer_test
 #include "nolvustransfer.h"
 
+#include "../fault_seam.h"
 #include "fluentdialogs.h"
 #include "instancemanager.h"
 #include "selfupdater.h"
@@ -1250,6 +1251,164 @@ void linkedCancel()
   CHECK(exists(f.mods + "/ModA/a.txt"));
 }
 
+// a record that opens and can't be read (another program holds part of it): nothing
+// hangs, nothing is done from a part of it and it isn't written over
+void unreadableRecord()
+{
+  std::printf("-- unreadable record\n");
+  const Fx f = build();
+  {
+    // a transfer that fails and can't read its record back: nothing is removed
+    failTransferRecordWritesFrom(4);
+    Result r;
+    {
+      faultseam::HangGuard guard("a rollback whose record can't be read", 120000);
+      faultseam::FailReads reads(L"Qt6Core.dll", L"nolvus-transfer.jsonl");
+      r = run(source(f), opts(Mode::Move));
+      CHECK(reads.failed() > 0);
+    }
+    failTransferRecordWritesFrom(-1);
+    CHECK(r.failed && r.error.contains("can't be read"));
+    CHECK(exists(instDir(f) + "/nolvus-transfer.jsonl"));
+    CHECK(exists(instDir(f)));
+  }
+  const QString dir    = instDir(f);
+  const QString record = dir + "/nolvus-transfer.jsonl";
+  const QByteArray was = kit::read(record);
+  {
+    faultseam::HangGuard guard("reading a transfer record that can't be read");
+    faultseam::LockedBytes held(QDir::toNativeSeparators(record).toStdWString());
+    CHECK(held.locked());
+    // listed as not ended, so the user hears of it
+    const auto list = interruptedTransfers();
+    CHECK(std::find(list.begin(), list.end(), clean(dir)) != list.end());
+    CHECK(!canUndoTransfer(dir));
+    QString error;
+    CHECK(!undoTransfer(dir, &error, nullptr));
+    CHECK(error.contains("can't be read"));
+    retargetTransfer(g_root + "/Somewhere else", dir);
+    CHECK(has("can't be read"));
+  }
+  CHECK(kit::read(record) == was);
+  kit::logLines().clear();
+  // free again: put back as usual
+  QString error;
+  CHECK(undoTransfer(dir, &error, nullptr));
+  CHECK(exists(f.mods + "/ModA/a.txt"));
+}
+
+// what another program or a failing disk does in the middle of a transfer: nothing of the
+// user's is lost
+void interference()
+{
+  std::printf("-- interference\n");
+  using Open = faultseam::FailImport<HANDLE, LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES,
+                                     DWORD, DWORD, HANDLE>;
+  {
+    // the record can't be made in the new folder: the folder goes, nothing was moved
+    const Fx f = build();
+    Result r;
+    {
+      Open opens("CreateFileW", L"Qt6Core.dll", INVALID_HANDLE_VALUE, ERROR_DISK_FULL,
+                 [](LPCWSTR name, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD,
+                    HANDLE) { return faultseam::nameHas(name, L"nolvus-transfer.jsonl"); });
+      r = run(source(f), opts(Mode::Move));
+      CHECK(opens.failed() > 0);
+    }
+    CHECK(r.failed && r.error.contains("Can't write"));
+    CHECK(!exists(instDir(f)));
+    CHECK(exists(f.mods + "/ModA/a.txt"));
+  }
+  {
+    // another program makes the instance's folder right after its name was found free:
+    // refused, nothing moved, and that folder is left alone
+    const Fx f = build();
+    const QString inst  = instDir(f);
+    const std::wstring wanted = QDir::toNativeSeparators(inst).toStdWString();
+    bool made = false;
+    Result r;
+    {
+      faultseam::FailImport<BOOL, LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID> looks(
+          "GetFileAttributesExW", L"Qt6Core.dll", FALSE, ERROR_FILE_NOT_FOUND,
+          [&](LPCWSTR name, GET_FILEEX_INFO_LEVELS, LPVOID) {
+            const std::wstring n = name != nullptr ? name : L"";
+            if (made || n.size() < wanted.size() ||
+                _wcsicmp(n.c_str() + n.size() - wanted.size(), wanted.c_str()) != 0) {
+              return false;
+            }
+            made = true;  // free when asked, taken a moment later
+            ::CreateDirectoryW(wanted.c_str(), nullptr);
+            kit::write(inst + "/theirs.txt", "theirs");
+            return true;
+          });
+      r = run(source(f), opts(Mode::Move));
+    }
+    CHECK(made && r.failed && r.error.contains("already exists"));
+    CHECK(exists(f.mods + "/ModA/a.txt"));
+    CHECK(kit::read(inst + "/theirs.txt") == "theirs");
+    QDir(inst).removeRecursively();
+  }
+  {
+    // a copy that fails partway: another program made a link in our copy and holds a
+    // file of it. The link alone goes (what it points to stays), the held file is said
+    // and kept, and the record stays for another try
+    const Fx f = build();
+    const QString inst    = instDir(f);
+    const QString outside = g_root + "/outside-" + QString::number(g_count);
+    kit::write(outside + "/precious.txt", "keep");
+    HANDLE held = INVALID_HANDLE_VALUE;
+    bool made   = false;
+    Result r;
+    {
+      faultseam::FailImport<BOOL, HANDLE> flushes(
+          "FlushFileBuffers", nullptr, FALSE, ERROR_DISK_FULL, [&](HANDLE) {
+            if (made || !exists(inst + "/mods/ModA/a.txt")) {
+              return false;
+            }
+            made = true;
+            CHECK(makeJunction(inst + "/mods/ModA/link", outside));
+            held = ::CreateFileW(
+                QDir::toNativeSeparators(inst + "/mods/ModA/a.txt").toStdWString().c_str(),
+                GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            return true;  // this line of the record isn't on the disk: the transfer stops
+          });
+      r = run(source(f), opts(Mode::Copy));
+    }
+    CHECK(made && held != INVALID_HANDLE_VALUE);
+    CHECK(r.failed && r.error.contains("Couldn't remove"));
+    CHECK(kit::read(outside + "/precious.txt") == "keep");
+    CHECK(!QFileInfo(inst + "/mods/ModA/link").exists() &&
+          !QFileInfo(inst + "/mods/ModA/link").isJunction());
+    CHECK(exists(inst + "/nolvus-transfer.jsonl"));
+    CHECK(exists(f.mods + "/ModA/a.txt"));
+    if (held != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(held);
+    }
+    if (!QFileInfo(inst + "/mods/ModA/link").isJunction()) {
+      QDir(inst).removeRecursively();
+    }
+  }
+  {
+    // an undo the user asked for, and the shell can't remove our copies: said, kept
+    const Fx f        = build();
+    const QString dir = g_app + "/PortableInstances/ShellRefuses";
+    kit::write(dir + "/ModTiny/t.txt", "t");
+    writeRecord(dir, {entry("begin", f.info.installPath, dir), entry("mkdir", {}, dir),
+                      entry("copy", f.mods + "/ModA", dir + "/ModTiny")});
+    QString error;
+    {
+      faultseam::FailImport<int, SHFILEOPSTRUCTW*> shell("SHFileOperationW", nullptr,
+                                                         ERROR_ACCESS_DENIED, 0);
+      CHECK(!undoTransfer(dir, &error, nullptr));
+      CHECK(shell.failed() > 0);
+    }
+    CHECK(error.contains("Couldn't remove"));
+    CHECK(kit::read(dir + "/ModTiny/t.txt") == "t");
+    CHECK(exists(f.mods + "/ModA/a.txt"));
+    QDir(dir).removeRecursively();
+  }
+}
+
 // a data folder that already has downloads: names are kept apart, an existing .meta is left alone
 void existingDownloads()
 {
@@ -1646,7 +1805,9 @@ int main(int argc, char** argv)
       {"moving", moving},       {"inPlace", inPlace},         {"linked", linked},
       {"records", records},     {"refusals", refusals},       {"rollbacks", rollbacks},
       {"recordFailures", recordFailures}, {"linkedCancel", linkedCancel},
-      {"existingDownloads", existingDownloads}, {"undoing", undoing}, {"wizard", wizard}};
+      {"existingDownloads", existingDownloads}, {"undoing", undoing},
+      {"unreadableRecord", unreadableRecord}, {"interference", interference},
+      {"wizard", wizard}};
   for (const auto& sc : scenarios) {
     if (want(sc.name)) {
       sc.run();

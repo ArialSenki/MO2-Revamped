@@ -297,18 +297,25 @@ QStringList StarfieldGame::CCPlugins() const
       path = organizer()->profilePath() + "/Starfield.ccc";
     }
     QFile file(path);
-    // a few KB with every Creation; anything far larger isn't one
+    // a few KB with every Creation; anything far larger isn't one. Read whole: line
+    // by line, a read that failed (part of the file held by another program) gave
+    // empty lines for ever and MO2 hung. Nothing from a part of it
+    QByteArray content;
     if (file.open(QIODevice::ReadOnly) && file.size() <= 1024 * 1024) {
-      while (!file.atEnd()) {
-        const QByteArray line = file.readLine().trimmed();
-        if (line.isEmpty() || line.at(0) == '#') {
-          continue;
-        }
-        const QString name = QString::fromUtf8(line).toLower();
-        if (!plugins.contains(name, Qt::CaseInsensitive) &&
-            !core.contains(name, Qt::CaseInsensitive)) {
-          plugins.append(name);
-        }
+      content = file.readAll();
+      if (file.error() != QFileDevice::NoError) {
+        content.clear();
+      }
+    }
+    for (const QByteArray& raw : content.split('\n')) {
+      const QByteArray line = raw.trimmed();
+      if (line.isEmpty() || line.at(0) == '#') {
+        continue;
+      }
+      const QString name = QString::fromUtf8(line).toLower();
+      if (!plugins.contains(name, Qt::CaseInsensitive) &&
+          !core.contains(name, Qt::CaseInsensitive)) {
+        plugins.append(name);
       }
     }
   }

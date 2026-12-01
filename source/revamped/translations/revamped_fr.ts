@@ -10678,6 +10678,10 @@ Déplacez dans un mod ce que vous voulez garder avant de continuer.</translation
         <numerusform>%n dossiers de %1 n’ont pas pu être lus, la copie serait donc incomplète. La raison est dans le journal de MO2.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>%1 can&apos;t be read. Check that no other program has it open and try again.</source>
+      <translation>Impossible de lire %1. Vérifiez qu&apos;aucun autre programme ne l&apos;a ouvert, puis réessayez.</translation>
+    </message>
   </context>
   <context>
     <name>OrganizerCore</name>
@@ -11055,6 +11059,10 @@ Pour garder certains fichiers, déplacez-les d&apos;abord dans un mod.</translat
     <message>
       <source>Failed to save the locked plugin order: %1</source>
       <translation>L&apos;ordre verrouillé des plugins n&apos;a pas pu être enregistré : %1</translation>
+    </message>
+    <message>
+      <source>The locked plugin order %1 can&apos;t be read. It is left as it is; check that no other program has it open.</source>
+      <translation>L&apos;ordre verrouillé des plugins %1 ne peut pas être lu. Il reste tel quel ; vérifiez qu&apos;aucun autre programme ne l&apos;a ouvert.</translation>
     </message>
   </context>
   <context>
@@ -24237,6 +24245,10 @@ Mod Organizer démarre sans lui : vos téléchargements ne sont pas listés et l
     <message>
       <source>nexus category id {} not mapped</source>
       <translation>l&apos;ID de catégorie Nexus {} n&apos;a pas de correspondance</translation>
+    </message>
+    <message>
+      <source>The categories can&apos;t be read from %1, so changes to them aren&apos;t saved. Check that no other program has the file open, then restart Mod Organizer.</source>
+      <translation>Les catégories ne peuvent pas être lues depuis %1 : leurs modifications ne sont donc pas enregistrées. Vérifiez qu&apos;aucun autre programme n&apos;a ouvert le fichier, puis redémarrez Mod Organizer.</translation>
     </message>
   </context>
   <context>

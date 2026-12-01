@@ -25,6 +25,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <safewritefile.h>
 #include <utility.h>
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -49,6 +50,26 @@ QString cleanCategoryName(QString name)
   name.replace(QLatin1Char('\n'), QLatin1Char(' '));
   return name;
 }
+
+enum class Read
+{
+  Missing,
+  Unreadable,
+  Done
+};
+
+// MO2 Revamped: a file read whole, before anything is taken from it. Line by line, a
+// read that failed (part of the file held by another program, a drive that stopped
+// answering) gave empty lines for ever and MO2 hung
+Read readWhole(const QString& path, QByteArray& content)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return file.exists() ? Read::Unreadable : Read::Missing;
+  }
+  content = file.readAll();
+  return file.error() == QFileDevice::NoError ? Read::Done : Read::Unreadable;
+}
 }  // namespace
 
 QString CategoryFactory::categoriesFilePath()
@@ -66,13 +87,26 @@ QString CategoryFactory::nexusMappingFilePath()
 void CategoryFactory::loadCategories()
 {
   reset();
+  m_Unreadable.clear();
 
-  QFile categoryFile(categoriesFilePath());
-  bool needLoad = false;
+  // MO2 Revamped: a file that is there and can't be read is never saved over with
+  // what could be read (saveCategories() refuses until it is loaded again)
+  const auto unreadable = [this](const QString& path) {
+    m_Unreadable = path;
+    log::error("{} can't be read; the categories aren't saved over it until it can",
+               QDir::toNativeSeparators(path));
+  };
 
-  if (!categoryFile.open(QIODevice::ReadOnly)) {
-    needLoad = true;
-  } else {
+  QByteArray categoryContent;
+  const Read categories = readWhole(categoriesFilePath(), categoryContent);
+  bool needLoad         = categories != Read::Done;
+  if (categories == Read::Unreadable) {
+    unreadable(categoriesFilePath());
+  }
+
+  if (!needLoad) {
+    QBuffer categoryFile(&categoryContent);
+    categoryFile.open(QIODevice::ReadOnly);
     int lineNum = 0;
     while (!categoryFile.atEnd()) {
       QByteArray line = categoryFile.readLine();
@@ -116,13 +150,17 @@ void CategoryFactory::loadCategories()
                    line.constData(), cells.count());
       }
     }
-    categoryFile.close();
 
     // MO2 Revamped: no mapping file (an instance from before 2.5, whose mappings
     // are in categories.dat itself) leaves the user's categories as they are;
     // upstream added the default list on top of them, with the same ids
-    QFile nexusMapFile(nexusMappingFilePath());
-    if (nexusMapFile.open(QIODevice::ReadOnly)) {
+    QByteArray mapContent;
+    const Read mapping = readWhole(nexusMappingFilePath(), mapContent);
+    if (mapping == Read::Unreadable) {
+      unreadable(nexusMappingFilePath());
+    } else if (mapping == Read::Done) {
+      QBuffer nexusMapFile(&mapContent);
+      nexusMapFile.open(QIODevice::ReadOnly);
       int nexLineNum = 0;
       while (!nexusMapFile.atEnd()) {
         QByteArray nexLine = nexusMapFile.readLine();
@@ -149,7 +187,6 @@ void CategoryFactory::loadCategories()
         }
       }
     }
-    nexusMapFile.close();
   }
 
   // Older category drag-and-drop handlers could persist a Nexus name as its
@@ -210,7 +247,9 @@ void CategoryFactory::loadCategories()
   if (!repairedMappings.empty()) {
     log::info("Repaired {} truncated Nexus category mappings from saved category names",
               repairedMappings.size());
-    saveCategories();
+    if (m_Unreadable.isEmpty()) {
+      saveCategories();
+    }
   }
 
   std::sort(m_Categories.begin(), m_Categories.end());
@@ -253,6 +292,14 @@ void CategoryFactory::setParents()
 
 void CategoryFactory::saveCategories()
 {
+  if (!m_Unreadable.isEmpty()) {
+    reportError(tr("The categories can't be read from %1, so changes to them aren't "
+                   "saved. Check that no other program has the file open, then restart "
+                   "Mod Organizer.")
+                    .arg(QDir::toNativeSeparators(m_Unreadable)));
+    return;
+  }
+
   // MO2 Revamped: through a temporary file, so a failed write doesn't leave the
   // file empty or cut; names lose any '|' or line break that would split a line
   try {

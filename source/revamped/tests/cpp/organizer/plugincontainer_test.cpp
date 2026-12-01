@@ -11,6 +11,8 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests plugincontainer_test
 #include "plugincontainer.h"
 
+#include "../fault_seam.h"
+
 #include "gamestub.h"
 #include "instancemanager.h"
 #include "iuserinterface.h"
@@ -657,6 +659,25 @@ void loadCheck()
       CHECK(has("user wants to load plugin 'crashed.dll' anyway"));
       CHECK(!QFileInfo::exists(g_root + "/data/plugin_loadcheck.tmp"));
     }
+    kit::logLines().clear();
+  }
+  // a check file that opens and can't be read (another program holds part of it): no
+  // hang, and no question about a part of it
+  {
+    World w = world();
+    qApp->setProperty("dataPath", g_root + "/data");
+    kit::write(g_root + "/data/plugin_loadcheck.tmp", "first.dll\ncrashed.dll\n");
+    kit::ButtonClicker clicker;
+    {
+      faultseam::HangGuard guard("a load check file that can't be read", 60000);
+      faultseam::LockedBytes held(
+          QDir::toNativeSeparators(g_root + "/data/plugin_loadcheck.tmp").toStdWString());
+      CHECK(held.locked());
+      w.pc->loadPlugins();
+    }
+    CHECK(clicker.closed == 0);
+    CHECK(has("can't be read"));
+    QFile::remove(g_root + "/data/plugin_loadcheck.tmp");
     kit::logLines().clear();
   }
   // no check file left: nothing is asked

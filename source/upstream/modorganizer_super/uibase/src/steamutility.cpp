@@ -55,8 +55,15 @@ QString findSteamGame(const QString& appName, const QString& validFile)
 
   // Search libraryfolders.vdf for additional libraries
   QFile libraryFoldersFile(steamDir.absoluteFilePath("steamapps/libraryfolders.vdf"));
+  // MO2 Revamped: read whole; line by line, a read that failed (part of the file held
+  // by another program) gave empty lines for ever and the search hung. A list that
+  // can't be read adds no library
+  QByteArray content;
   if (libraryFoldersFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    QTextStream in(&libraryFoldersFile);
+    content = libraryFoldersFile.readAll();
+  }
+  if (libraryFoldersFile.isOpen() && libraryFoldersFile.error() == QFileDevice::NoError) {
+    QTextStream in(&content);
     while (!in.atEnd()) {
       QString line                  = in.readLine();
       QRegularExpressionMatch match = kSteamLibraryFilter.match(line);

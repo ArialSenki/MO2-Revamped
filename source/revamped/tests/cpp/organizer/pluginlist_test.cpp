@@ -6,6 +6,7 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests pluginlist_test
 #include "pluginlist.h"
 
+#include "../fault_seam.h"
 #include "pluginlisthost.h"
 #include "pluginorder.h"
 #include "reachprivate.h"
@@ -1018,6 +1019,26 @@ void testLocked()
   CHECK(lines.contains("C.esp|7"));  // behind the end of the list
   CHECK(!lines.contains("Skyrim.esm|0"));
 
+  // a locked order that opens and can't be read (another program holds part of it): no
+  // hang, said, and a save leaves the file as it is until it is read again
+  {
+    const QByteArray was = read(r.locked);
+    r.host.errors.clear();
+    {
+      faultseam::HangGuard guard("reading a locked order that can't be read");
+      faultseam::LockedBytes held(QDir::toNativeSeparators(r.locked).toStdWString());
+      CHECK(held.locked());
+      r.refresh();
+    }
+    CHECK(r.host.errors.size() == 1 && r.host.errors[0].contains("can't be read"));
+    CHECK(r.list->saveTo(r.locked));
+    CHECK(read(r.locked) == was);
+    r.host.errors.clear();
+    r.refresh();
+    CHECK(r.host.errors.isEmpty());
+    CHECK(r.list->isESPLocked(rowOf(r, "A.esp")));
+  }
+
   // lock and unlock one
   Rig q("pluginlist-lock2");
   standard(q);
@@ -1113,6 +1134,24 @@ void testSaveLoadOrder()
   }
   CHECK(threw);
   QFile::setPermissions(r.modDir("ModB") + "/D.esp", QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+  CHECK(r.list->saveLoadOrder(*r.tree));
+
+  // a time the file system can't hold: an error, and the plugin is only dated, never
+  // written
+  {
+    r.list->setLoadOrder({"Skyrim.esm", "Update.esm", "D.esp", "C.esp", "B.esp", "A.esp"});
+    const QByteArray content = read(r.modDir("ModB") + "/D.esp");
+    faultseam::FailImport<BOOL, HANDLE, const FILETIME*, const FILETIME*, const FILETIME*>
+        times("SetFileTime", nullptr, FALSE, ERROR_INVALID_PARAMETER);
+    threw = false;
+    try {
+      r.list->saveLoadOrder(*r.tree);
+    } catch (const windows_error&) {
+      threw = true;
+    }
+    CHECK(threw && times.failed() == 1);
+    CHECK(read(r.modDir("ModB") + "/D.esp") == content);
+  }
   CHECK(r.list->saveLoadOrder(*r.tree));
 
   // plugins the structure doesn't have are skipped

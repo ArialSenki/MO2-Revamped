@@ -8,6 +8,7 @@
 #include <log.h>
 #include "shared/appconfig.h"
 #include <QAction>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDirIterator>
 #include <QJsonArray>
@@ -29,6 +30,33 @@ using namespace MOBase;
 using namespace MOShared;
 
 namespace bf = boost::fusion;
+
+namespace
+{
+// MO2 Revamped: the last plugin the load check file names, read whole: line by line,
+// a read that failed (part of the file held by another program) gave empty lines for
+// ever and MO2 hung. False when the file isn't there or can't be read: nothing is
+// asked about a part of it
+bool lastLoadCheckPlugin(QFile& file, QString* name)
+{
+  if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
+    return false;
+  }
+  QByteArray content = file.readAll();
+  const bool read    = file.error() == QFileDevice::NoError;
+  if (!read) {
+    log::warn("the loadcheck file '{}' can't be read: {}",
+              QDir::toNativeSeparators(file.fileName()), file.errorString());
+  }
+  file.close();
+  QBuffer lines(&content);
+  lines.open(QIODevice::ReadOnly);
+  while (read && !lines.atEnd()) {
+    *name = QString::fromUtf8(lines.readLine().constData()).trimmed();
+  }
+  return read;
+}
+}  // namespace
 
 // Welcome to the wonderful world of MO2 plugin management!
 //
@@ -1118,13 +1146,10 @@ void PluginContainer::loadPlugins()
     loadCheck.setFileName(qApp->property("dataPath").toString() +
                           "/plugin_loadcheck.tmp");
 
-    if (loadCheck.exists() && loadCheck.open(QIODevice::ReadOnly)) {
-      // oh, there was a failed plugin load last time. Find out which plugin was loaded
-      // last
-      QString fileName;
-      while (!loadCheck.atEnd()) {
-        fileName = QString::fromUtf8(loadCheck.readLine().constData()).trimmed();
-      }
+    QString fileName;
+    if (lastLoadCheckPlugin(loadCheck, &fileName)) {
+      // oh, there was a failed plugin load last time. fileName is the plugin that
+      // was loaded last
 
       log::warn("loadcheck file found for plugin '{}'", fileName);
 
@@ -1165,8 +1190,6 @@ void PluginContainer::loadPlugins()
         log::warn("user wants to load plugin '{}' anyway", fileName);
         break;
       }
-
-      loadCheck.close();
     }
 
     loadCheck.open(QIODevice::WriteOnly);

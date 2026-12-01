@@ -777,6 +777,8 @@ private:
   void showRootConflictNotice();
 
   bool m_ArchivesInit;
+  // MO2 Revamped: the last enabledArchives() couldn't read the list
+  bool m_ArchivesUnreadable = false;
 
   MOBase::DelayedFileWriter m_PluginListsWriter;
   // MO2 Revamped: the plugin list is saved at once, not after a running

@@ -30,6 +30,7 @@
 #include <igamefeatures.h>
 
 #include <QtPlugin>
+#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
@@ -160,7 +161,13 @@ bool DiagnoseBasic::errorReported() const
         lineLengths[i] = 0;
       }
       while (!file.atEnd()) {
-        lineLengths[line % NUM_CONTEXT_ROWS] = file.readLine(buffer, 1024) + 1;
+        // MO2 Revamped: a read that failed left the buffer as it was (or never
+        // filled) and went on to the next line
+        const qint64 length = file.readLine(buffer, 1024);
+        if (length < 0) {
+          break;
+        }
+        lineLengths[line % NUM_CONTEXT_ROWS] = length + 1;
         if (strncmp(buffer, "ERROR", 5) == 0) {
           qint64 sumChars = 0;
           for (int i = 0; i < NUM_CONTEXT_ROWS; ++i) {
@@ -327,9 +334,19 @@ bool DiagnoseBasic::invalidFontConfig() const
     return false;
   }
 
+  // MO2 Revamped: read whole; line by line, a read that failed (part of the file held
+  // by another program) gave empty lines for ever and MO2 hung
+  QByteArray content = config.readAll();
+  if (config.error() != QFileDevice::NoError) {
+    qDebug("failed to read %s", qUtf8Printable(configPath));
+    return false;
+  }
+  QBuffer lines(&content);
+  lines.open(QIODevice::ReadOnly);
+
   std::regex exp("^fontlib \"([^\"]*)\"$");
-  while (!config.atEnd()) {
-    QByteArray row = config.readLine();
+  while (!lines.atEnd()) {
+    QByteArray row = lines.readLine();
     std::cmatch match;
     if (std::regex_search(row.constData(), match, exp)) {
       std::string temp = match[1];

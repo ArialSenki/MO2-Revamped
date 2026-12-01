@@ -13,6 +13,8 @@
 #include "rootcopy.h"
 #include "rootlaunch.h"
 
+#include "../fault_seam.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -613,6 +615,20 @@ void testCompanionFolders()
     if (h != INVALID_HANDLE_VALUE) {
       ::CloseHandle(h);
     }
+  }
+  // its ini opens and can't be read (another program holds part of it): no hang, and no
+  // folders from a part of it
+  {
+    Setup s;
+    copy("d3d11.dll", s.rootA + "/d3d11.dll", names("reshade"));
+    write(s.rootA + "/reshade.ini",
+          "[GENERAL]\r\nEffectSearchPaths=.\\fx-folder\r\n");
+    write(s.rootB + "/fx-folder/x.fx", "fx");
+    faultseam::HangGuard guard("a ReShade.ini that can't be read");
+    faultseam::LockedBytes held(QDir::toNativeSeparators(s.rootA + "/reshade.ini").toStdWString());
+    CHECK(held.locked());
+    const auto p = RootLaunch::plan(s.input(s.game + "/game.exe"));
+    CHECK(!hasCopy(p, "fx-folder/x.fx"));
   }
   // NVHR: a folder two levels down that the DLL names with its path
   {

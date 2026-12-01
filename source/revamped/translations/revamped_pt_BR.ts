@@ -10412,6 +10412,10 @@ Mova para um mod o que quiser manter antes de continuar.</translation>
         <numerusform>%n pastas de %1 não puderam ser lidas, então a cópia não estaria completa. O motivo está no log do MO2.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>%1 can&apos;t be read. Check that no other program has it open and try again.</source>
+      <translation>Não é possível ler %1. Verifique se nenhum outro programa o tem aberto e tente novamente.</translation>
+    </message>
   </context>
   <context>
     <name>OrganizerCore</name>
@@ -17904,6 +17908,10 @@ Instale o .NET Desktop Runtime {1} para Windows x64 em {0} e depois abra o BG3 M
       <source>Light plugins (ESL) are not supported by this game.</source>
       <translation>Este jogo não aceita plugins leves (ESL).</translation>
     </message>
+    <message>
+      <source>The locked plugin order %1 can&apos;t be read. It is left as it is; check that no other program has it open.</source>
+      <translation>A ordem bloqueada dos plugins %1 não pode ser lida. Ela fica como está; verifique se nenhum outro programa a tem aberta.</translation>
+    </message>
   </context>
   <context>
     <name>DirectoryRefresher</name>
@@ -24069,6 +24077,10 @@ Exemplo:
     <message>
       <source>None</source>
       <translation>Nenhuma</translation>
+    </message>
+    <message>
+      <source>The categories can&apos;t be read from %1, so changes to them aren&apos;t saved. Check that no other program has the file open, then restart Mod Organizer.</source>
+      <translation>As categorias não podem ser lidas de %1, então as alterações nelas não são salvas. Verifique se nenhum outro programa tem o arquivo aberto e reinicie o Mod Organizer.</translation>
     </message>
   </context>
   <context>

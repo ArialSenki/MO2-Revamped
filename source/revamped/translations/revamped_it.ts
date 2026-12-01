@@ -560,6 +560,10 @@ Le modifiche vengono salvate quando scegli OK.</translation>
       <source>nexus category id {} not mapped</source>
       <translation>l&apos;ID categoria Nexus {} non ha corrispondenza</translation>
     </message>
+    <message>
+      <source>The categories can&apos;t be read from %1, so changes to them aren&apos;t saved. Check that no other program has the file open, then restart Mod Organizer.</source>
+      <translation>Impossibile leggere le categorie da %1, quindi le modifiche non vengono salvate. Controlla che nessun altro programma tenga aperto il file, poi riavvia Mod Organizer.</translation>
+    </message>
   </context>
   <context>
     <name>CategoryImportDialog</name>
@@ -10894,6 +10898,10 @@ Sposta in una mod ciò che vuoi conservare prima di continuare.</translation>
         <numerusform>%n cartelle di %1 non si sono potute leggere, quindi la copia non sarebbe completa. Il motivo è nel log di MO2.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>%1 can&apos;t be read. Check that no other program has it open and try again.</source>
+      <translation>Impossibile leggere %1. Controlla che nessun altro programma lo tenga aperto e riprova.</translation>
+    </message>
   </context>
   <context>
     <name>OrganizerCore</name>
@@ -11271,6 +11279,10 @@ Per conservare alcuni file, spostali prima in una mod.</translation>
     <message>
       <source>Failed to save the locked plugin order: %1</source>
       <translation>Impossibile salvare l&apos;ordine bloccato dei plugin: %1</translation>
+    </message>
+    <message>
+      <source>The locked plugin order %1 can&apos;t be read. It is left as it is; check that no other program has it open.</source>
+      <translation>Impossibile leggere l&apos;ordine bloccato dei plugin %1. Resta com&apos;è; controlla che nessun altro programma lo tenga aperto.</translation>
     </message>
   </context>
   <context>

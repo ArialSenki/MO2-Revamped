@@ -43,6 +43,7 @@
 #include <algorithm>
 
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -248,20 +249,39 @@ public:
     return ::FlushFileBuffers(reinterpret_cast<HANDLE>(_get_osfhandle(m_file.handle())));
   }
 
-  static std::vector<QJsonObject> read(const QString& path)
+  // nothing when the record is there and can't be read: nothing may be done from a
+  // part of it. MO2 Revamped: read whole; line by line, a read that failed (part of
+  // the file held by another program) gave empty lines for ever and MO2 hung
+  static std::optional<std::vector<QJsonObject>> read(const QString& path)
   {
     std::vector<QJsonObject> list;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-      return list;
-    }
-    while (!f.atEnd()) {
-      const QByteArray line = f.readLine().trimmed();
-      if (!line.isEmpty()) {
-        list.push_back(QJsonDocument::fromJson(line).object());
+      if (!f.exists()) {
+        return list;
+      }
+    } else {
+      const QByteArray content = f.readAll();
+      if (f.error() == QFileDevice::NoError) {
+        for (const QByteArray& line : content.split('\n')) {
+          if (!line.trimmed().isEmpty()) {
+            list.push_back(QJsonDocument::fromJson(line.trimmed()).object());
+          }
+        }
+        return list;
       }
     }
-    return list;
+    log::error("Nolvus transfer: the record '{}' can't be read: {}",
+               QDir::toNativeSeparators(path), f.errorString());
+    return std::nullopt;
+  }
+
+  // what the user is told about a record that can't be read
+  static QString unreadable(const QString& path)
+  {
+    return Text::tr("%1 can't be read. Check that no other program has it open and try "
+                    "again.")
+        .arg(QDir::toNativeSeparators(path));
   }
 
 private:
@@ -877,8 +897,11 @@ void runTransfer(const TransferSource& source, const TransferOptions& options,
     setStep(Text::tr("Putting everything back"));
     log::error("Nolvus transfer failed: {}", error);
     manifest.close();
+    // a record that can't be read puts nothing back and stays for another try
+    const QString recordPath = inst + QLatin1Char('/') + ManifestName;
+    const auto recorded      = Manifest::read(recordPath);
     const QStringList problems =
-        applyUndo(Manifest::read(inst + QLatin1Char('/') + ManifestName));
+        recorded ? applyUndo(*recorded) : QStringList{Manifest::unreadable(recordPath)};
     if (problems.isEmpty()) {
       QFile::remove(inst + QLatin1Char('/') + ManifestName);
       if (linked) {
@@ -1259,8 +1282,9 @@ std::vector<QString> interruptedTransfers()
   for (const QString& d : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
     const QString dir     = cleanPath(root.filePath(d));
     const auto entries    = Manifest::read(dir + QLatin1Char('/') + ManifestName);
-    bool ended = entries.empty();
-    for (const auto& e : entries) {
+    // one that can't be read is listed: the user hears of it
+    bool ended = entries && entries->empty();
+    for (const auto& e : entries.value_or(std::vector<QJsonObject>{})) {
       const QString kind = e.value(QStringLiteral("op")).toString();
       ended |= kind == QLatin1String("finished") || kind == QLatin1String("undone");
     }
@@ -1282,8 +1306,12 @@ void retargetTransfer(const QString& oldDir, const QString& newDir)
   }
   const QString from = cleanPath(oldDir);
   const QString to   = cleanPath(newDir);
+  const auto entries = Manifest::read(path);
+  if (!entries) {
+    return;  // not written over with a part of it (read() said why)
+  }
   QByteArray out;
-  for (QJsonObject e : Manifest::read(path)) {
+  for (QJsonObject e : *entries) {
     for (const QString& field : {QStringLiteral("from"), QStringLiteral("to")}) {
       const QString value = cleanPath(e.value(field).toString());
       if (value.compare(from, Qt::CaseInsensitive) == 0 ||
@@ -1304,7 +1332,7 @@ bool canUndoTransfer(const QString& instanceDir)
 {
   const auto entries = Manifest::read(instanceDir + QLatin1Char('/') + ManifestName);
   bool moved = false, undone = false;
-  for (const auto& e : entries) {
+  for (const auto& e : entries.value_or(std::vector<QJsonObject>{})) {
     const QString kind = e.value(QStringLiteral("op")).toString();
     moved |= kind == QLatin1String("move");
     undone |= kind == QLatin1String("undone");
@@ -1325,7 +1353,12 @@ bool undoTransfer(const QString& instanceDir, QString* error, QWidget* parent)
   }
 
   const QString path = instanceDir + QLatin1Char('/') + ManifestName;
-  auto entries       = Manifest::read(path);
+  auto record        = Manifest::read(path);
+  if (!record) {
+    *error = Manifest::unreadable(path);
+    return false;
+  }
+  auto entries = std::move(*record);
   if (entries.empty()) {
     *error = Text::tr("There is no transfer to undo in %1.")
                  .arg(QDir::toNativeSeparators(instanceDir));

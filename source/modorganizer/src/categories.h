@@ -266,6 +266,9 @@ private:
   std::vector<Category> m_Categories;
   std::map<int, unsigned int> m_IDMap;
   std::map<int, NexusCategory> m_NexusMap;
+  // MO2 Revamped: a file of the categories that is there and couldn't be read when
+  // they were loaded: nothing is saved over it until they are loaded again
+  QString m_Unreadable;
 
 private:
   // called by isDescendantOf()

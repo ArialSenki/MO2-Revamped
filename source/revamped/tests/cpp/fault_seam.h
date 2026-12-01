@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <functional>
 #include <string>
 #include <thread>
 
@@ -27,14 +28,16 @@ inline bool pathHas(HANDLE file, const std::wstring& part)
 }
 
 // WriteFile, as `module` calls it, fails with `error` (a full disk) for the files
-// with `part` in their path
+// with `part` in their path, for the writes of at least `atLeast` bytes (a small file
+// written in one go still fits, a long one doesn't)
 class FailWrites
 {
 public:
-  FailWrites(const wchar_t* module, std::wstring part, DWORD error = ERROR_DISK_FULL)
+  FailWrites(const wchar_t* module, std::wstring part, DWORD error = ERROR_DISK_FULL,
+             DWORD atLeast = 0)
       : m_module(module)
   {
-    state()       = {std::move(part), error, 0, &::WriteFile};
+    state()       = {std::move(part), error, 0, &::WriteFile, atLeast};
     ULONG_PTR was = 0;
     shellseam::replaceImport("WriteFile", &write, was, m_module);
     state().real = reinterpret_cast<Write>(was);
@@ -58,9 +61,10 @@ private:
   struct State
   {
     std::wstring part;
-    DWORD error = 0;
-    int failed  = 0;
-    Write real  = nullptr;
+    DWORD error   = 0;
+    int failed    = 0;
+    Write real    = nullptr;
+    DWORD atLeast = 0;
   };
 
   static State& state()
@@ -72,7 +76,8 @@ private:
   static BOOL WINAPI write(HANDLE file, LPCVOID data, DWORD size, LPDWORD written,
                            LPOVERLAPPED overlapped)
   {
-    if (::GetFileType(file) == FILE_TYPE_DISK && pathHas(file, state().part)) {
+    if (size >= state().atLeast && ::GetFileType(file) == FILE_TYPE_DISK &&
+        pathHas(file, state().part)) {
       ++state().failed;
       if (written != nullptr) {
         *written = 0;
@@ -81,6 +86,80 @@ private:
       return FALSE;
     }
     return state().real(file, data, size, written, overlapped);
+  }
+
+  const wchar_t* m_module;
+};
+
+// ReadFile, as `module` calls it, fails with `error` (a lock another program holds) for
+// the files with `part` in their path, for the reads that start at `from` or further
+// (the start of the file read, the rest held); the others read as usual
+class FailReads
+{
+public:
+  FailReads(const wchar_t* module, std::wstring part, DWORD error = ERROR_LOCK_VIOLATION,
+            LONGLONG from = 0)
+      : m_module(module)
+  {
+    state()       = {std::move(part), error, 0, &::ReadFile, from};
+    ULONG_PTR was = 0;
+    shellseam::replaceImport("ReadFile", &read, was, m_module);
+    state().real = reinterpret_cast<Read>(was);
+  }
+
+  ~FailReads()
+  {
+    ULONG_PTR real = reinterpret_cast<ULONG_PTR>(state().real);
+    shellseam::replaceImport<Read>("ReadFile", nullptr, real, m_module);
+  }
+
+  FailReads(const FailReads&)            = delete;
+  FailReads& operator=(const FailReads&) = delete;
+
+  // how many reads failed
+  int failed() const { return state().failed; }
+
+private:
+  using Read = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+
+  struct State
+  {
+    std::wstring part;
+    DWORD error   = 0;
+    int failed    = 0;
+    Read real     = nullptr;
+    LONGLONG from = 0;
+  };
+
+  static State& state()
+  {
+    static State s;
+    return s;
+  }
+
+  // where a read of `file` starts
+  static LONGLONG at(HANDLE file, LPOVERLAPPED overlapped)
+  {
+    if (overlapped != nullptr) {
+      return (LONGLONG(overlapped->OffsetHigh) << 32) | overlapped->Offset;
+    }
+    LARGE_INTEGER zero = {}, pos = {};
+    return ::SetFilePointerEx(file, zero, &pos, FILE_CURRENT) ? pos.QuadPart : 0;
+  }
+
+  static BOOL WINAPI read(HANDLE file, LPVOID data, DWORD size, LPDWORD done,
+                          LPOVERLAPPED overlapped)
+  {
+    if (::GetFileType(file) == FILE_TYPE_DISK && pathHas(file, state().part) &&
+        (state().from == 0 || at(file, overlapped) >= state().from)) {
+      ++state().failed;
+      if (done != nullptr) {
+        *done = 0;
+      }
+      ::SetLastError(state().error);
+      return FALSE;
+    }
+    return state().real(file, data, size, done, overlapped);
   }
 
   const wchar_t* m_module;
@@ -114,6 +193,84 @@ private:
 
   const wchar_t* m_module;
   ULONG_PTR m_real = 0;
+};
+
+// whether `path` has `part` in it (any case)
+inline bool nameHas(const wchar_t* path, const std::wstring& part)
+{
+  if (path == nullptr) {
+    return false;
+  }
+  const std::wstring p(path);
+  return std::search(p.begin(), p.end(), part.begin(), part.end(),
+                     [](wchar_t a, wchar_t b) {
+                       return std::towlower(a) == std::towlower(b);
+                     }) != p.end();
+}
+
+// `function`, as `module` calls it (nullptr: the test program itself), answers `result`
+// with `error` while this lives, for the calls `when` picks (all of them without one);
+// the others reach the real function. One of each signature at a time
+template <class R, class... Args>
+class FailImport
+{
+public:
+  using Fn   = R(WINAPI*)(Args...);
+  using When = std::function<bool(Args...)>;
+
+  FailImport(const char* function, const wchar_t* module, R result, DWORD error,
+             When when = {})
+      : m_function(function), m_module(module)
+  {
+    state()       = {result, error, std::move(when), 0, nullptr};
+    ULONG_PTR was = 0;
+    shellseam::replaceImport(function, &fake, was, module);
+    state().real = reinterpret_cast<Fn>(was);
+  }
+
+  ~FailImport()
+  {
+    ULONG_PTR real = reinterpret_cast<ULONG_PTR>(state().real);
+    shellseam::replaceImport<Fn>(m_function, nullptr, real, m_module);
+  }
+
+  FailImport(const FailImport&)            = delete;
+  FailImport& operator=(const FailImport&) = delete;
+
+  // how many calls were answered
+  int failed() const { return state().failed; }
+
+  // the real function, for a `when` that calls it itself
+  static Fn real() { return state().real; }
+
+private:
+  struct State
+  {
+    R result{};
+    DWORD error = 0;
+    When when;
+    int failed = 0;
+    Fn real    = nullptr;
+  };
+
+  static State& state()
+  {
+    static State s;
+    return s;
+  }
+
+  static R WINAPI fake(Args... args)
+  {
+    if (!state().when || state().when(args...)) {
+      ++state().failed;
+      ::SetLastError(state().error);
+      return state().result;
+    }
+    return state().real(args...);
+  }
+
+  const char* m_function;
+  const wchar_t* m_module;
 };
 
 // ends the test, failed, when its object still lives after `ms`: for code that must

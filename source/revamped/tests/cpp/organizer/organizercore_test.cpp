@@ -12,6 +12,8 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests organizercore_test
 #include "organizercore.h"
 
+#include "../fault_seam.h"
+
 #include "categories.h"
 #include "directoryrefresher.h"
 #include "filedialogmemory.h"
@@ -1972,6 +1974,21 @@ void structureQueries()
   kit::write(w.profiles + "/Default/archives.txt", "ModC.bsa\r\n");
   w.load();
   CHECK(core.enabledArchives() == std::vector<QString>{"ModC.bsa"});
+  // the list opens and can't be read (another program holds part of it): no hang, no
+  // archive taken from a part of it, and the list isn't saved over until it is read
+  {
+    faultseam::HangGuard guard("an archive list that can't be read", 60000);
+    faultseam::LockedBytes held(
+        QDir::toNativeSeparators(w.profiles + "/Default/archives.txt").toStdWString());
+    CHECK(held.locked());
+    CHECK(core.enabledArchives().empty());
+    core.refreshBSAList();
+    CHECK(!core.isArchivesInit());
+    CHECK(kit::logHas("can't be read"));
+  }
+  core.refreshBSAList();
+  CHECK(core.isArchivesInit());
+  CHECK(kit::read(w.profiles + "/Default/archives.txt") == "ModC.bsa\r\n");
 
   CHECK(QFileInfo(core.resolvePath("textures/sky.dds")) ==
         QFileInfo(w.mods + "/ModB/textures/sky.dds"));
