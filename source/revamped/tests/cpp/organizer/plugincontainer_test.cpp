@@ -12,6 +12,7 @@
 #include "plugincontainer.h"
 
 #include "gamestub.h"
+#include "instancemanager.h"
 #include "iuserinterface.h"
 #include "plugincontainer_plugins.h"
 #include "selfupdater.h"
@@ -931,6 +932,40 @@ void gameStubs()
   CHECK(after.value("files").toObject().contains("skyrim.dll"));
   kit::logLines().clear();
 }
+
+// an instance's game among the game plugins the container holds
+void instances()
+{
+  std::printf("-- instances over the container's games\n");
+  World w         = world();
+  w.proxy->files  = {pf("instancegame.py")};
+  w.proxy->makers[pf("instancegame.py")] = [] {
+    return QList<QObject*>{make<Game>("InstanceGame")};
+  };
+  kit::write(pf("instancegame.py"), "game");
+  w.pc->loadPlugins();
+  MOBase::IPluginGame* game = nullptr;
+  for (auto* g : w.pc->plugins<MOBase::IPluginGame>()) {
+    if (g->gameName() == "InstanceGame") {
+      game = g;
+    }
+  }
+  CHECK(game != nullptr);
+
+  const QString dir = g_root + "/instance-of-game";
+  kit::write(dir + "/ModOrganizer.ini",
+             "[General]\ngameName=InstanceGame\ngamePath=C:/games/instance\n");
+  auto& manager                = InstanceManager::singleton();
+  const PluginContainer& asRead = *w.pc;
+  CHECK(manager.gamePluginForDirectory(dir, asRead) == game);
+  CHECK(manager.gamePluginForDirectory(dir, *w.pc) == game);
+  Instance instance(dir, false);
+  // its plugin is found, and says no game is at that folder
+  kit::logLines().clear();
+  CHECK(instance.setup(*w.pc) == Instance::SetupResults::GameGone);
+  CHECK(has("game plugin InstanceGame says dir C:/games/instance"));
+  kit::logLines().clear();
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -964,5 +999,6 @@ int main(int argc, char** argv)
   pluginGames();
   pluginGamesElsewhere();
   gameStubs();
+  instances();
   return kit::finish("plugincontainer_test");
 }

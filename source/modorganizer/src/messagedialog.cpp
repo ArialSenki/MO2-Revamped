@@ -214,7 +214,7 @@ void MessageDialog::place()
   } else {
     screen = QGuiApplication::screenAt(QCursor::pos());
     if (screen == nullptr) {
-      screen = QGuiApplication::primaryScreen();  // cov-exclude: needs the mouse off every screen
+      screen = QGuiApplication::primaryScreen();
     }
     if (screen != nullptr) {
       anchor = screen->availableGeometry();

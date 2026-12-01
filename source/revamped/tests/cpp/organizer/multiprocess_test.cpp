@@ -6,6 +6,7 @@
 // with its own lock and pipe name (MO2R_TEST_SUFFIX) so a running MO2 is never met.
 // Senders run on a thread of their own, as a sender is another process. The message
 // boxes the failures open are answered by a timer. Build and run: run.ps1 in this folder.
+#include "../shell_seam.h"
 #include "testdialogs.h"
 #include "testkit.h"
 #include "testlog.h"
@@ -16,13 +17,16 @@
 #include <QEventLoop>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QSharedMemory>
 #include <QThread>
 #include <QTimer>
 
+#include <aclapi.h>
 #include <sddl.h>
 
 #include <atomic>
+#include <cstring>
 #include <thread>
 
 #define MO2R_STR_(x) #x
@@ -88,10 +92,98 @@ struct Sender
     thread.join();
   }
 };
+
+// what Windows says about who made the pipe a sender connected to, while it lives
+enum class PipeOwner
+{
+  System,      // another account
+  Unreadable,  // the question fails
+};
+
+struct OwnerSeam
+{
+  static PipeOwner& answer()
+  {
+    static PipeOwner a = PipeOwner::System;
+    return a;
+  }
+
+  static DWORD WINAPI info(HANDLE, SE_OBJECT_TYPE, SECURITY_INFORMATION, PSID* owner,
+                           PSID*, PACL*, PACL*, PSECURITY_DESCRIPTOR* descriptor)
+  {
+    if (answer() == PipeOwner::Unreadable) {
+      return ERROR_ACCESS_DENIED;
+    }
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"O:SY", SDDL_REVISION_1, descriptor, nullptr)) {
+      return ::GetLastError();
+    }
+    BOOL defaulted = FALSE;
+    ::GetSecurityDescriptorOwner(*descriptor, owner, &defaulted);
+    return ERROR_SUCCESS;
+  }
+
+  explicit OwnerSeam(PipeOwner a)
+  {
+    answer() = a;
+    shellseam::replaceImport("GetSecurityInfo", &info, real, nullptr);
+  }
+
+  ~OwnerSeam()
+  {
+    shellseam::replaceImport<decltype(&info)>("GetSecurityInfo", nullptr, real, nullptr);
+  }
+
+  ULONG_PTR real = 0;
+};
+
+// the --wine process: this prefix has Wine's machine key (a key of the test's own
+// stands for HKEY_LOCAL_MACHINE), and Wine can't report the pipe's owner
+int underWine()
+{
+  const wchar_t* root = L"Software\\MO2R-multiprocess-test";
+  HKEY fake = nullptr, wine = nullptr;
+  if (::RegCreateKeyExW(HKEY_CURRENT_USER, root, 0, nullptr, REG_OPTION_VOLATILE,
+                        KEY_ALL_ACCESS, nullptr, &fake, nullptr) != ERROR_SUCCESS ||
+      ::RegCreateKeyExW(fake, L"Software\\Wine", 0, nullptr, REG_OPTION_VOLATILE,
+                        KEY_ALL_ACCESS, nullptr, &wine, nullptr) != ERROR_SUCCESS ||
+      ::RegOverridePredefKey(HKEY_LOCAL_MACHINE, fake) != ERROR_SUCCESS) {
+    return 2;
+  }
+  int result = 0;
+  {
+    MOMultiProcess owner(false);
+    QStringList got;
+    QObject::connect(&owner, &MOMultiProcess::messageSent, [&](const QString& m) {
+      got << m;
+    });
+    OwnerSeam seam(PipeOwner::Unreadable);
+    Sender s("under wine");
+    waitFor([&] {
+      return !got.isEmpty();
+    });
+    s.join();
+    if (got != QStringList{"under wine"}) {
+      result = 3;
+    } else if (!kit::logHas("under Wine: the pipe's owner isn't checked")) {
+      result = 4;
+    }
+  }
+  ::RegOverridePredefKey(HKEY_LOCAL_MACHINE, nullptr);
+  ::RegCloseKey(wine);
+  ::RegCloseKey(fake);
+  ::RegDeleteTreeW(HKEY_CURRENT_USER, root);
+  return result;
+}
 }  // namespace
 
 int main(int argc, char** argv)
 {
+  if (argc > 1 && std::strcmp(argv[1], "--wine") == 0) {
+    QCoreApplication child(argc, argv);
+    kit::captureLog("multiprocess_test_wine");
+    return underWine();
+  }
   kit::redirect(argc, argv);
   QApplication app(argc, argv);
   kit::captureLog("multiprocess_test");
@@ -239,6 +331,76 @@ int main(int argc, char** argv)
 
   // the lock goes with the owner
   primary.reset();
+
+  // an MO2 running as administrator made the lock: this one may not open it, and
+  // still only sends (the lock is made here with rights that let nobody in)
+  {
+    const QString native = QSharedMemory(s_Key).nativeIpcKey().nativeKey();
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P", SDDL_REVISION_1,
+                                                                 &sd, nullptr));
+    SECURITY_ATTRIBUTES closed = {sizeof(closed), sd, FALSE};
+    HANDLE theirs = ::CreateFileMappingW(INVALID_HANDLE_VALUE, &closed, PAGE_READWRITE, 0,
+                                         4096, native.toStdWString().c_str());
+    ::LocalFree(sd);
+    CHECK(theirs != nullptr);
+    kit::logHas("", true);
+    {
+      MOMultiProcess ephemeral(false);
+      CHECK(ephemeral.ephemeral());
+      CHECK(kit::logHas("the other MO2's lock couldn't be opened"));
+    }
+    ::CloseHandle(theirs);
+  }
+
+  // who runs the MO2 on the pipe: another account, or one that can't be told. The
+  // message isn't sent
+  {
+    MOMultiProcess owner(false);
+    QStringList got;
+    QObject::connect(&owner, &MOMultiProcess::messageSent, [&](const QString& m) {
+      got << m;
+    });
+    const struct
+    {
+      PipeOwner answer;
+      const char* said;
+    } cases[] = {{PipeOwner::System, "Another Windows account's program"},
+                 {PipeOwner::Unreadable, "couldn't check that the Mod Organizer"}};
+    for (const auto& c : cases) {
+      OwnerSeam seam(c.answer);
+      const size_t before = closer.texts.size();
+      // on this thread: the box that says so is a window
+      MOMultiProcess other(false);
+      other.sendMessage("not for them");
+      // the owner hears of a connection closed with nothing in it, and says that too
+      waitFor([&] {
+        return closer.texts.size() > before + 1;
+      }, 2000);
+      bool said = false;
+      for (size_t i = before; i < closer.texts.size(); ++i) {
+        said = said || closer.texts[i].contains(c.said);
+      }
+      CHECK(said);
+    }
+    CHECK(got.isEmpty());
+    CHECK(kit::logHas("nothing was sent to it"));
+  }
+
+  // under Wine a pipe whose owner can't be told is used all the same (in a process of
+  // its own: whether this is Wine is looked up once)
+  {
+    QProcess wine;
+    wine.start(QCoreApplication::applicationFilePath(), {"--wine"});
+    const bool done = wine.waitForFinished(60000);
+    if (!done) {
+      wine.kill();
+      wine.waitForFinished();
+    }
+    CHECK(done);
+    CHECK(wine.exitCode() == 0);
+    std::printf("%s", wine.readAllStandardOutput().constData());
+  }
 
   // someone else owns the lock but listens on nothing: a link says so in a box, so does
   // any other message

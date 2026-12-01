@@ -2,6 +2,7 @@
 // desktop: EventFilter, LinkLabel, LineEditClear, ExpanderWidget, setCustomizableColumns
 // (its header menu is driven from a timer) and SortableTreeWidget.
 // Build and run: powershell -File run.ps1 -Only widgets_small   (from this folder)
+#include "../drag_seam.h"
 #include "test_common.h"
 
 #include <QApplication>
@@ -325,6 +326,17 @@ static void sortable()
   CHECK(moved == 0);
   CHECK_STR(order(nullptr, t), "a,b,c,d,g");
 
+  // a drag of the tree's own, dropped under the last row: the selection moves there
+  {
+    t.resize(300, 600);
+    dragseam::DragFrom drag(&t);
+    QDropEvent own(QPointF(5, 500), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    own.ignore();
+    t.dropEv(&own);
+    CHECK(own.isAccepted());
+    CHECK(moved == 1);
+    CHECK_STR(order(nullptr, t), "b,c,d,g,a");
+  }
 }
 
 static QStandardItemModel* columnsModel(QObject* parent)

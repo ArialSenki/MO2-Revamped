@@ -98,10 +98,8 @@ QString makeDetails(const SpawnParameters& sp, DWORD code, const QString& more =
       owner  = fs.owner.toStdWString();
       rights = makeRightsDetails(fs);
     } else {
-      // cov-exclude-begin: getFileSecurity() fails only when the program's own security can't be read
       owner  = fs.error.toStdWString();
       rights = fs.error.toStdWString();
-      // cov-exclude-end
     }
   } else {
     owner  = L"(file not found)";

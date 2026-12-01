@@ -26,6 +26,8 @@
 
 #include <usvfs.h>
 
+#include <sddl.h>
+
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -654,11 +656,24 @@ void texts()
   details     = spawn::dialogs::makeDetails(sp, ERROR_FILE_NOT_FOUND);
   CHECK(details.contains("(file not found)"));
   CHECK(details.contains("(not found)"));
-  // a program that can't be read for its owner and rights
+  // a program that can't be read for its owner and rights (the owner is given only
+  // the rights to change and delete it, and to see it is there): why is said instead
   sp = params(g_root + "/locked.exe");
   kit::write(sp.binary.absoluteFilePath(), "x");
+  const auto rights = [&](const wchar_t* sddl) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                                 &sd, nullptr));
+    CHECK(::SetFileSecurityW(
+        QDir::toNativeSeparators(sp.binary.absoluteFilePath()).toStdWString().c_str(),
+        DACL_SECURITY_INFORMATION, sd));
+    ::LocalFree(sd);
+  };
+  rights(L"D:P(A;;0x150080;;;OW)");
   details = spawn::dialogs::makeDetails(sp, ERROR_ACCESS_DENIED);
-  CHECK(details.contains("owner:"));
+  rights(L"D:P(A;;FA;;;WD)");
+  CHECK(details.contains("owner: cannot get security descriptor"));
+  CHECK(details.contains("rights: cannot get security descriptor"));
 
   // what is said for each code
   sp = params(g_root + "/missing.exe");

@@ -789,12 +789,10 @@ public:
       WINDOWPLACEMENT placement{};
       placement.length = sizeof(placement);
       if (GetWindowPlacement(reinterpret_cast<HWND>(m_Dock->winId()), &placement)) {
-        // cov-exclude-begin: a native window placement; the tests run offscreen, without Windows windows
         const RECT& r = placement.rcNormalPosition;
         if (r.right > r.left && r.bottom > r.top) {
           return QStringLiteral("%1 %2 %3 %4").arg(r.left).arg(r.top).arg(r.right).arg(r.bottom);
         }
-        // cov-exclude-end
       }
     }
 #endif
@@ -829,14 +827,12 @@ public:
       WINDOWPLACEMENT placement{};
       placement.length = sizeof(placement);
       if (GetWindowPlacement(handle, &placement)) {
-        // cov-exclude-begin: a native window placement; the tests run offscreen, without Windows windows
         placement.rcNormalPosition = {corners[0].toInt(), corners[1].toInt(),
                                       corners[2].toInt(), corners[3].toInt()};
         placement.showCmd = SW_SHOWNOACTIVATE;
         placement.flags   = 0;
         // Windows' normal place is never a maximized one
         placed = SetWindowPlacement(handle, &placement) != FALSE;
-        // cov-exclude-end
       }
     }
 #endif
@@ -4835,7 +4831,7 @@ void MainWindow::storeSettings()
                    ui->logDock->isFloating() && ui->logDock->isVisible());
     saved.setValue("Settings/fluent_v4_log_float_maximized", logBar->floatMaximized());
     if (const QString placement = logBar->floatPlacement(); !placement.isEmpty()) {
-      saved.setValue("Settings/fluent_v4_log_float_placement", placement);  // cov-exclude: a native window placement; the tests run offscreen
+      saved.setValue("Settings/fluent_v4_log_float_placement", placement);
     }
   }
 
@@ -8069,7 +8065,7 @@ bool MainWindow::backUpBeforeRestore(const QStringList& files)
 void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrder)
 {
   if (!includeModList && !includePluginOrder) {
-    return;  // cov-exclude: the backup's dialog can't be accepted with nothing ticked
+    return;
   }
 
   if (includePluginOrder && !profileHasPluginOrderData(m_OrganizerCore)) {

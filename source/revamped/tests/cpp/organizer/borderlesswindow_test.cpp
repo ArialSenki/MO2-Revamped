@@ -78,6 +78,25 @@ LONG_PTR setWindowLong(HWND window, int index, LONG_PTR value)
   }
   return ::SetWindowLongPtrW(window, index, value);
 }
+
+// the thread the watcher waits on, and the messages posted to it that it hands on
+std::atomic<DWORD> watcherThread{0};
+std::atomic<int> dispatched{0};
+constexpr UINT Stranger = WM_APP + 77;
+
+UINT_PTR setTimer(HWND window, UINT_PTR id, UINT period, TIMERPROC function)
+{
+  watcherThread = ::GetCurrentThreadId();
+  return ::SetTimer(window, id, period, function);
+}
+
+LRESULT dispatchMessage(const MSG* message)
+{
+  if (message->message == Stranger) {
+    ++dispatched;
+  }
+  return ::DispatchMessageW(message);
+}
 }  // namespace seam
 
 // ---- stand-ins for the program --------------------------------------------------------
@@ -166,8 +185,13 @@ public:
 #define EnumDisplaySettingsW seam::displayModes
 #define GetTickCount64 seam::ticks
 #define SetWindowLongPtrW seam::setWindowLong
+#define SetTimer seam::setTimer
+#define DispatchMessageW seam::dispatchMessage
 
 #include "borderlesswindow.cpp"
+
+#undef SetTimer
+#undef DispatchMessageW
 
 #undef GetMonitorInfoW
 #undef EnumDisplaySettingsW
@@ -907,8 +931,14 @@ void testWatcher()
 
   // the window never shows: three minutes, then the watcher gives up
   kit::logLines().clear();
+  seam::watcherThread = 0;
   BorderlessWindow::watchGameWindow(&game);
   Sleep(1200);
+  CHECK(!kit::logHas("didn't show", false));
+  // a message another program posts to the watcher is handed on, and it goes on waiting
+  CHECK(seam::watcherThread != 0);
+  CHECK(::PostThreadMessageW(seam::watcherThread, seam::Stranger, 0, 0));
+  CHECK(waitFor([] { return seam::dispatched == 1; }));
   CHECK(!kit::logHas("didn't show", false));
   seam::later = 181000;
   CHECK(waitFor([] { return kit::logHas("the game's window didn't show", false); }));

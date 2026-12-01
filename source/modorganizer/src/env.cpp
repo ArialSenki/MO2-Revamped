@@ -212,10 +212,8 @@ QString Environment::timezone() const
   QString s;
 
   if (r == TIME_ZONE_ID_DAYLIGHT) {
-    // cov-exclude-begin: the daylight saving branch depends on the date and the time zone, which a test can't change
     s = dst + " (dst is active, std is " + std + ")";
   } else {
-    // cov-exclude-end
     s = std + " (std is active, dst is " + dst + ")";
   }
 

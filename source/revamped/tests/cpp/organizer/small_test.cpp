@@ -3,6 +3,7 @@
 // proxies (modelutils.cpp), the cookie jar kept in a file (persistentcookiejar.cpp) and
 // the table the Nexus categories are dragged onto (categoriestable.cpp). Real models and
 // views; the drops are real QDropEvents. Build and run: run.ps1 in this folder.
+#include "../drag_seam.h"
 #include "testkit.h"
 #include "testlog.h"
 
@@ -267,6 +268,34 @@ void drops()
     event.setAccepted(true);
     table.dropEvent(&event);
     CHECK(!event.isAccepted());
+  }
+
+  // a real drop of the list's selection onto a row, and below the last row
+  {
+    Table target;
+    target.setColumnCount(4);
+    target.setRowCount(2);
+    QListWidget nexus;
+    nexus.setObjectName("nexusCategoryList");
+    nexusItem(nexus, "Cloaks", 10)->setSelected(true);
+    dragseam::DragFrom drag(nexus.viewport());
+    QMimeData mime;
+    const int y = target.rowViewportPosition(1) + 2;
+    for (const Qt::DropActions actions :
+         {Qt::DropActions(Qt::CopyAction | Qt::MoveAction), Qt::DropActions(Qt::MoveAction)}) {
+      QDropEvent event(QPointF(10, y), actions, &mime, Qt::LeftButton, Qt::NoModifier);
+      event.setDropAction(Qt::MoveAction);
+      event.ignore();
+      target.dropEvent(&event);
+      CHECK(event.isAccepted());
+      CHECK(event.dropAction() == (actions & Qt::CopyAction ? Qt::CopyAction : Qt::MoveAction));
+      CHECK(target.item(1, 3) != nullptr && target.item(1, 3)->text() == "Cloaks");
+      CHECK(target.item(0, 3) == nullptr);
+    }
+    QDropEvent below(QPointF(10, 5000), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    below.accept();
+    target.dropEvent(&below);
+    CHECK(!below.isAccepted());
   }
 
   // rows the table doesn't have

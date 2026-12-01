@@ -421,7 +421,13 @@ void savedLayout()
     dock->setFloating(true);
     QTest::qWait(60);
     mw::calls.clear();
+    NativePlacement native;
+    native.rect = {10, 20, 700, 420};
     win.onBeforeClose();
+    // where Windows has the floating log is kept
+    CHECK(QSettings(w.settings->filename(), QSettings::IniFormat)
+              .value("Settings/fluent_v4_log_float_placement")
+              .toString() == "10 20 700 420");
     CHECK(mw::called("data tab save"));
     CHECK(mw::called("modlist save"));
     CHECK(w.settings->geometry().pluginColumnsRemeasured());
@@ -432,9 +438,17 @@ void savedLayout()
   w.restart();
   {
     mw::calls.clear();
+    NativePlacement native;
     MainWindow& win = w.open();
     win.show();
     QTest::qWait(60);
+    // and given back to Windows as it was, without taking the focus
+    CHECK(native.set.size() == 1);
+    CHECK(!native.set.empty() && native.set[0].rcNormalPosition.left == 10 &&
+          native.set[0].rcNormalPosition.top == 20 &&
+          native.set[0].rcNormalPosition.right == 700 &&
+          native.set[0].rcNormalPosition.bottom == 420 &&
+          native.set[0].showCmd == SW_SHOWNOACTIVATE);
     CHECK(win.size() == QSize(1700, 900));
     auto* programs = child<QComboBox>(win, "executablesListBox");
     CHECK(programs->currentText() == "Third");

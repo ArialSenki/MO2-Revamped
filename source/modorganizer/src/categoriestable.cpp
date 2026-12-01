@@ -46,7 +46,6 @@ void CategoriesTable::dropEvent(QDropEvent* event)
     return;
   }
 
-  // cov-exclude-begin: a drop's source exists only during a real drag, which no test can start; assignNexusCategories() has the logic
   const int row = rowAt(event->position().toPoint().y());
   if (row < 0 || row >= rowCount() || !assignNexusCategories(source, row)) {
     event->ignore();
@@ -57,7 +56,6 @@ void CategoriesTable::dropEvent(QDropEvent* event)
     event->setDropAction(Qt::CopyAction);
   }
   event->accept();
-  // cov-exclude-end
 }
 
 bool CategoriesTable::assignNexusCategories(const QListWidget* source, int row)

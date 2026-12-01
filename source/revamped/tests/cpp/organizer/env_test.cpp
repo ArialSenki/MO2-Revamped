@@ -6,6 +6,7 @@
 // notification when a DLL loads. Win32 runs for real; what can't be provoked is
 // marked cov-exclude in the source. The copies of this exe it starts (--sleep and
 // friends) are the other processes. Build and run: run.ps1 in this folder.
+#include "../shell_seam.h"
 #include "testkit.h"
 #include "testlog.h"
 #include "testversion.h"
@@ -699,6 +700,20 @@ void moduleNotification()
 // ---------------------------------------------------------------------------------
 // the environment's own parts
 // ---------------------------------------------------------------------------------
+QString childOutput(const QString& arg, const QProcessEnvironment& environment);
+
+DWORD g_timeZone = TIME_ZONE_ID_STANDARD;
+
+DWORD WINAPI fakeTimeZone(LPTIME_ZONE_INFORMATION zone)
+{
+  *zone = {};
+  wcscpy_s(zone->StandardName, L"Winter");
+  wcscpy_s(zone->DaylightName, L"Summer");
+  zone->Bias         = -60;
+  zone->DaylightBias = -60;
+  return g_timeZone;
+}
+
 void windowsInfo()
 {
   const env::WindowsInfo w;
@@ -712,6 +727,31 @@ void windowsInfo()
   CHECK(contains(environment.windowsInfo().toString(), "version "));
   CHECK(!env::runningUnderWine());
   CHECK(env::wineVersion().isEmpty());
+
+  // daylight saving or not, as Windows says it is today (the answer is the test's own)
+  {
+    ULONG_PTR real = 0;
+    shellseam::replaceImport("GetTimeZoneInformation", &fakeTimeZone, real, nullptr);
+    g_timeZone = TIME_ZONE_ID_DAYLIGHT;
+    CHECK(environment.timezone() ==
+          "Summer, +02:00 (dst is active, std is Winter, +01:00)");
+    g_timeZone = TIME_ZONE_ID_STANDARD;
+    CHECK(environment.timezone() ==
+          "Winter, +01:00 (std is active, dst is Summer, +02:00)");
+    shellseam::replaceImport<decltype(&fakeTimeZone)>("GetTimeZoneInformation", nullptr,
+                                                      real, nullptr);
+  }
+
+  // what a Wine prefix says, and a Windows with older names in its registry (each in a
+  // process of its own, over a registry key of the test's own)
+  const auto environmentOfSystem = QProcessEnvironment::systemEnvironment();
+  const QString wine = childOutput("--registry=wine", environmentOfSystem);
+  CHECK(wine.startsWith("wine=1 version=unknown|"));
+  CHECK(wine.contains("release 1809") && wine.contains("build-lab-old"));
+  CHECK(wine.endsWith("Wine unknown"));
+  const QString exported = childOutput("--registry=export", environmentOfSystem);
+  CHECK(exported.startsWith("wine=1 version=9.0-test|"));
+  CHECK(exported.contains("build-branch") && exported.endsWith("Wine 9.0-test"));
 }
 
 QString childOutput(const QString& arg, const QProcessEnvironment& environment)
@@ -808,6 +848,23 @@ void security()
   // one that isn't there
   fs = env::getFileSecurity(g_dir + "/not-here.txt");
   CHECK(!fs.error.isEmpty());
+  // one whose security this user may not even read (the owner is given only the
+  // rights to change and delete it)
+  const QString closed = g_dir + "/closed.txt";
+  kit::write(closed);
+  const auto rights = [&](const wchar_t* sddl) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                                 &sd, nullptr));
+    CHECK(::SetFileSecurityW(W(closed).c_str(), DACL_SECURITY_INFORMATION, sd));
+    ::LocalFree(sd);
+  };
+  rights(L"D:P(A;;0x150080;;;OW)");
+  fs = env::getFileSecurity(closed);
+  CHECK(fs.error.startsWith("cannot get security descriptor"));
+  rights(L"D:P(A;;FA;;;WD)");
+  CHECK(env::getFileSecurity(closed).error.isEmpty());
+  CHECK(QFile::remove(closed));
 
   // names of accounts: with a domain, without one, and one that doesn't exist
   PSID everyone = nullptr;
@@ -1255,8 +1312,74 @@ void consoles()
   }
 }
 
+ULONG_PTR g_realGetProcAddress = 0;
+
+const char* __cdecl fakeWineVersion()
+{
+  return "9.0-test";
+}
+
+FARPROC WINAPI exportsWine(HMODULE module, LPCSTR name)
+{
+  if (!IS_INTRESOURCE(name) && std::strcmp(name, "wine_get_version") == 0) {
+    return reinterpret_cast<FARPROC>(&fakeWineVersion);
+  }
+  return reinterpret_cast<decltype(&exportsWine)>(g_realGetProcAddress)(module, name);
+}
+
+// the --registry process: HKEY_LOCAL_MACHINE is a key of the test's own, as a Wine
+// prefix has it ("wine": its machine key, the older names of the version values) or
+// as one that exports wine_get_version too ("export")
+int overRegistry(bool exporting)
+{
+  const std::wstring root = L"Software\\MO2R-env-test-" +
+                            std::to_wstring(::GetCurrentProcessId());
+  HKEY fake = nullptr, current = nullptr, wine = nullptr;
+  if (::RegCreateKeyExW(HKEY_CURRENT_USER, root.c_str(), 0, nullptr, REG_OPTION_VOLATILE,
+                        KEY_ALL_ACCESS, nullptr, &fake, nullptr) != ERROR_SUCCESS ||
+      ::RegCreateKeyExW(fake, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0,
+                        nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr, &current,
+                        nullptr) != ERROR_SUCCESS) {
+    return 2;
+  }
+  const auto set = [&](const wchar_t* name, const wchar_t* value) {
+    ::RegSetValueExW(current, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value),
+                     static_cast<DWORD>((wcslen(value) + 1) * sizeof(wchar_t)));
+  };
+  set(L"ReleaseId", L"1809");
+  if (exporting) {
+    set(L"BuildBranch", L"build-branch");
+    shellseam::replaceImport("GetProcAddress", &exportsWine, g_realGetProcAddress,
+                             nullptr);
+  } else {
+    set(L"BuildLab", L"build-lab-old");
+    ::RegCreateKeyExW(fake, L"Software\\Wine", 0, nullptr, REG_OPTION_VOLATILE,
+                      KEY_ALL_ACCESS, nullptr, &wine, nullptr);
+  }
+  if (::RegOverridePredefKey(HKEY_LOCAL_MACHINE, fake) != ERROR_SUCCESS) {
+    return 3;
+  }
+  {
+    const env::WindowsInfo w;
+    std::printf("wine=%d version=%s|%s", env::runningUnderWine() ? 1 : 0,
+                env::wineVersion().toUtf8().constData(),
+                w.toString().toUtf8().constData());
+  }
+  ::RegOverridePredefKey(HKEY_LOCAL_MACHINE, nullptr);
+  if (wine != nullptr) {
+    ::RegCloseKey(wine);
+  }
+  ::RegCloseKey(current);
+  ::RegCloseKey(fake);
+  ::RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
+  return 0;
+}
+
 int main(int argc, char** argv)
 {
+  if (argc > 1 && std::strncmp(argv[1], "--registry=", 11) == 0) {
+    return overRegistry(std::strcmp(argv[1] + 11, "export") == 0);
+  }
   if (argc > 1 && std::strcmp(argv[1], "--thispath") == 0) {
     std::printf("%zu", env::thisProcessPath().native().size());
     return 0;

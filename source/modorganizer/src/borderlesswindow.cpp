@@ -608,12 +608,9 @@ void BorderlessWindow::watchGameWindow(const IPluginGame* game)
         }
         continue;
       }
-      // cov-exclude-begin: the window events are delivered inside GetMessageW and this
-      // thread has no window: only a message another program posts to it gets here
       TranslateMessage(&message);
       DispatchMessageW(&message);
     }
-    // cov-exclude-end
 
     KillTimer(nullptr, tick);
     if (showHook != nullptr) {

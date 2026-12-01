@@ -37,7 +37,6 @@ void SortableTreeWidget::dropEvent(QDropEvent* event)
 {
   // only react on internal drag&drop
   if (event->source() == this) {
-    // cov-exclude: only while a drag started by this widget runs, which the OS drag loop needs a held mouse button for; the drop itself is tested through dropMimeData()
     QTreeWidget::dropEvent(event);
   }
 }

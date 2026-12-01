@@ -569,7 +569,7 @@ std::vector<MOBase::IPluginGame*> NexusInterface::gamePlugins() const
   if (m_GamePluginSource) {
     return m_GamePluginSource();
   }
-  return m_PluginContainer->plugins<IPluginGame>();  // cov-exclude: needs a PluginContainer, which comes with OrganizerCore; the tests give a plugin source
+  return m_PluginContainer->plugins<IPluginGame>();
 }
 
 int NexusInterface::requestDescription(QString gameName, int modID, QObject* receiver,

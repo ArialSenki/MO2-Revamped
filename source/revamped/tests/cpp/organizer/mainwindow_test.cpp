@@ -617,6 +617,45 @@ void listingOwnerAfterFailure()
 // =============================================================================
 // the log's expander row
 
+// Windows' own record of where a window goes, which the offscreen platform's windows
+// don't have: while the object lives it answers with `rect`, and keeps what it is given
+struct NativePlacement
+{
+  RECT rect{};
+  std::vector<WINDOWPLACEMENT> set;
+  ULONG_PTR realGet = 0, realSet = 0;
+
+  static NativePlacement*& current()
+  {
+    static NativePlacement* p = nullptr;
+    return p;
+  }
+  static BOOL WINAPI get(HWND, WINDOWPLACEMENT* placement)
+  {
+    placement->rcNormalPosition = current()->rect;
+    return TRUE;
+  }
+  static BOOL WINAPI give(HWND, const WINDOWPLACEMENT* placement)
+  {
+    current()->set.push_back(*placement);
+    return TRUE;
+  }
+  NativePlacement()
+  {
+    current() = this;
+    shellseam::replaceImport("GetWindowPlacement", &get, realGet, nullptr);
+    shellseam::replaceImport("SetWindowPlacement", &give, realSet, nullptr);
+  }
+  ~NativePlacement()
+  {
+    shellseam::replaceImport<decltype(&get)>("GetWindowPlacement", nullptr, realGet,
+                                             nullptr);
+    shellseam::replaceImport<decltype(&give)>("SetWindowPlacement", nullptr, realSet,
+                                              nullptr);
+    current() = nullptr;
+  }
+};
+
 struct LogDock
 {
   QMainWindow window;
@@ -989,6 +1028,20 @@ void logRestoredFloating()
     CHECK(d.dock->screen()->availableGeometry().contains(d.dock->frameGeometry().center()));
   }
   d.window.move(0, 0);
+  // Windows' own place of the floating window: read, and nothing for an empty one
+  {
+    NativePlacement native;
+    native.rect = {-30, 5, 400, 305};
+    d.dock->showNormal();
+    CHECK(d.bar->floatPlacement() == "-30 5 400 305");
+    native.rect = {10, 10, 10, 300};
+    CHECK(d.bar->floatPlacement().isEmpty());
+    // a place kept that isn't four corners isn't given to Windows
+    d.bar->setFloatPlacement("1 2 3");
+    d.bar->showFloating(false);
+    CHECK(native.set.empty());
+    QTest::qWait(60);
+  }
   // not floating: nothing to show
   d.dock->setFloating(false);
   QTest::qWait(30);
@@ -1488,6 +1541,7 @@ int main(int argc, char** argv)
       {"archiveExtraction", archiveExtraction},
       {"archiveListRebuilt", archiveListRebuilt},
       {"backupsMade", backupsMade},
+      {"backupOfNothing", backupOfNothing},
       {"pluginOrderTrimmed", pluginOrderTrimmed},
       {"modListRestored", modListRestored},
       {"pluginOrderRestored", pluginOrderRestored},

@@ -264,6 +264,16 @@ void testScreen()
   QWidget hidden;
   MessageDialog::showMessage("hidden", &hidden);
   CHECK(notice("hidden")->pos() == bottomOf(screen, notice("hidden")));
+
+  // the mouse off every screen (a monitor just unplugged): the primary one (the
+  // offscreen platform's mouse is the test's own to put)
+  clear();
+  const QPoint mouse = QCursor::pos();
+  QCursor::setPos(-5000, -5000);
+  CHECK(QGuiApplication::screenAt(QCursor::pos()) == nullptr);
+  MessageDialog::showMessage("nowhere", nullptr);
+  CHECK(notice("nowhere")->pos() == bottomOf(screen, notice("nowhere")));
+  QCursor::setPos(mouse);
 }
 
 void testSame()

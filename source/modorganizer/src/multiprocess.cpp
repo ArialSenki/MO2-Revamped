@@ -106,15 +106,12 @@ ServerOwner serverOwner(QLocalSocket& socket)
                       SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr,
                       nullptr, nullptr, &desc);
   if (error != ERROR_SUCCESS) {
-    // cov-exclude-begin: reading the owner of the pipe this process just connected to only fails on a broken system
     MOBase::log::error("couldn't check who runs the other MO2: error {}", error);
     return ServerOwner::Unknown;
-    // cov-exclude-end
   }
   const bool ok = owner != nullptr && (EqualSid(owner, user.sid) ||
                                        IsWellKnownSid(owner, WinBuiltinAdministratorsSid));
   if (!ok) {
-    // cov-exclude-begin: needs a pipe made by another Windows account, which a test can't make
     LPWSTR text = nullptr;
     QString name;
     if (owner != nullptr && ConvertSidToStringSidW(owner, &text)) {
@@ -125,7 +122,6 @@ ServerOwner serverOwner(QLocalSocket& socket)
                        "({}); nothing was sent to it",
                        name);
   }
-    // cov-exclude-end
   LocalFree(desc);
   return ok ? ServerOwner::ThisUser : ServerOwner::OtherAccount;
 }
@@ -146,10 +142,8 @@ MOMultiProcess::MOMultiProcess(bool allowMultiple, QObject* parent)
         error == QSharedMemory::PermissionDenied) {
       if (!allowMultiple) {
         if (!m_SharedMem.attach()) {
-          // cov-exclude-begin: attaching fails only if another, elevated, MO2 made the lock
           MOBase::log::debug("the other MO2's lock couldn't be opened: {}",
                              m_SharedMem.errorString());
-          // cov-exclude-end
         }
         m_Ephemeral = true;
       }
@@ -226,11 +220,8 @@ void MOMultiProcess::sendMessage(const QString& message)
     // version can't report a pipe's owner, links mustn't be refused for it
     // (an owner that is another account is still refused)
     if (owner == ServerOwner::Unknown && env::runningUnderWine()) {
-      // cov-exclude-begin: only under Wine
       MOBase::log::debug("under Wine: the pipe's owner isn't checked");
-      // cov-exclude-end
     } else if (owner != ServerOwner::ThisUser) {
-      // cov-exclude-begin: needs a pipe made by another Windows account, which a test can't make
       socket.abort();
       reportError(owner == ServerOwner::OtherAccount
                       ? tr("Another Windows account's program answered instead of "
@@ -239,7 +230,6 @@ void MOMultiProcess::sendMessage(const QString& message)
                            "that is open runs as your Windows account; nothing was "
                            "sent to it."));
       return;
-      // cov-exclude-end
     }
   }
 

@@ -41,6 +41,8 @@
 #include "selectiondialog.h"
 #include "ui_selectiondialog.h"
 #undef private
+#include "pluginhost.h"
+#include "plugincontainer.h"
 
 using namespace MOBase;
 using namespace nxtest;
@@ -1254,6 +1256,19 @@ void lifecycle()
   {
     auto nexus = makeNexus();
     CHECK(NexusInterface::exists() && &NexusInterface::instance() == nexus.get());
+    // with no list of its own, the games are the plugin container's
+    {
+      PluginContainer container{std::unique_ptr<IPluginHost>()};
+      nexus->setGamePluginSource({});
+      nexus->setPluginContainer(&container);
+      // none is loaded: no game is known (not even a managed one, here)
+      const QVariant managed = qApp->property("managed_game");
+      qApp->setProperty("managed_game", QVariant());
+      kit::logHas("", true);
+      CHECK(nexus->getModURL(5, "Skyrim") == "/mods/5");
+      CHECK(kit::logHas("getGameURL can't find plugin for Skyrim"));
+      qApp->setProperty("managed_game", managed);
+    }
     nexus->setPluginContainer(nullptr);
     // the links of nxm:// go to whoever downloads
     QSignalSpy links(nexus.get(), &NexusInterface::requestNXMDownload);

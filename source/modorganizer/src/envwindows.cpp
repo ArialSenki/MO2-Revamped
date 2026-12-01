@@ -27,19 +27,15 @@ bool runningUnderWine()
 {
   static const bool wine = [] {
     if (wineGetVersionFunction() != nullptr) {
-      // cov-exclude-begin: only Wine exports wine_get_version
       return true;
-      // cov-exclude-end
     }
     // some Wine builds can hide their exports from programs; the prefix still
     // has Wine's own machine key (drives, settings), which Windows never has
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Wine", 0, KEY_READ, &key) ==
         ERROR_SUCCESS) {
-      // cov-exclude-begin: only a Wine prefix has the Software\Wine key
       RegCloseKey(key);
       return true;
-      // cov-exclude-end
     }
     return false;
   }();
@@ -49,10 +45,8 @@ bool runningUnderWine()
 QString wineVersion()
 {
   if (const auto function = wineGetVersionFunction()) {
-    // cov-exclude-begin: only Wine exports wine_get_version
     if (const char* version = function()) {
       return QString::fromLatin1(version);
-    // cov-exclude-end
     }
   }
   return runningUnderWine() ? QStringLiteral("unknown") : QString();
@@ -148,9 +142,7 @@ QString WindowsInfo::toString() const
   // reports of problems under Linux need it: Wine reports a Windows version of
   // its own choosing
   if (runningUnderWine()) {
-    // cov-exclude-begin: only under Wine
     sl.push_back("Wine " + wineVersion());
-    // cov-exclude-end
   }
 
   return sl.join(", ");
@@ -231,20 +223,16 @@ WindowsInfo::Release WindowsInfo::getRelease() const
   // buildlab seems to be an internal name from the build system
   r.buildLab = settings.value("BuildLabEx", "").toString();
   if (r.buildLab.isEmpty()) {
-    // cov-exclude-begin: Windows 10 and 11 have BuildLabEx
     r.buildLab = settings.value("BuildLab", "").toString();
     if (r.buildLab.isEmpty()) {
       r.buildLab = settings.value("BuildBranch", "").toString();
-    // cov-exclude-end
     }
   }
 
   // release ID, such as 1803
   r.ID = settings.value("DisplayVersion", "").toString();
   if (r.ID.isEmpty()) {
-    // cov-exclude-begin: Windows 10 and 11 have DisplayVersion
     r.ID = settings.value("ReleaseId", "").toString();
-    // cov-exclude-end
   }
 
   // some other build number, shown in winver.exe

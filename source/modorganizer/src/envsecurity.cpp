@@ -459,10 +459,8 @@ MallocPtr<SECURITY_DESCRIPTOR> getSecurityDescriptor(const QString& path)
         // if this fails, the user doesn't even have permissions to get the
         // security descriptor, which probably means they're not the owner and
         // their effective access is none
-        // cov-exclude-begin: needs a file whose descriptor this user can't read, which a test can't make
         throw failed(e, "cannot get security descriptor");
-      } else {
-        // cov-exclude-end
+      } else {  // cov-exclude: the compiler gives the brace after a throw a line of its own that never runs
         // other error
         throw failed(e, "GetFileSecurity() for length failed");
       }

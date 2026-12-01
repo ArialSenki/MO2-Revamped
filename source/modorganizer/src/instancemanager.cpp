@@ -241,11 +241,9 @@ bool Instance::readFromIni()
 }
 
 Instance::SetupResults Instance::setup(PluginContainer& plugins)
-// cov-exclude-begin: needs a PluginContainer, which is not built into the test (the list it gives goes to the overload below, which is)
 {
   return setup(plugins.plugins<IPluginGame>());
 }
-// cov-exclude-end
 
 Instance::SetupResults Instance::setup(const std::vector<MOBase::IPluginGame*>& games)
 {
@@ -961,21 +959,17 @@ bool InstanceManager::isPortableMode() const
 MOBase::IPluginGame*
 InstanceManager::gamePluginForDirectory(const QString& instanceDir,
                                         PluginContainer& plugins) const
-// cov-exclude-begin: needs a PluginContainer, which is not built into the test (the list it gives goes to the overload below, which is)
 {
   return const_cast<MOBase::IPluginGame*>(
       gamePluginForDirectory(instanceDir, const_cast<const PluginContainer&>(plugins)));
 }
-// cov-exclude-end
 
 const MOBase::IPluginGame*
 InstanceManager::gamePluginForDirectory(const QString& instanceDir,
                                         const PluginContainer& plugins) const
-// cov-exclude-begin: needs a PluginContainer, which is not built into the test (the list it gives goes to the overload below, which is)
 {
   return gamePluginForDirectory(instanceDir, plugins.plugins<IPluginGame>());
 }
-// cov-exclude-end
 
 const MOBase::IPluginGame*
 InstanceManager::gamePluginForDirectory(

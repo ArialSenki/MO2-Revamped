@@ -29,6 +29,17 @@ MAINWINDOW_MEMBER(askForCollection, void (MainWindow::*)())
 MAINWINDOW_MEMBER(browseWabbajackLists, void (MainWindow::*)())
 MAINWINDOW_MEMBER(askForWabbajackList, void (MainWindow::*)())
 MAINWINDOW_MEMBER(openWabbajackList, void (MainWindow::*)(const QString&))
+MAINWINDOW_MEMBER(createProfileBackup, void (MainWindow::*)(bool, bool))
+
+// a backup of neither the mod list nor the plugin order: nothing is made or said
+void backupOfNothing()
+{
+  Backups b("backups-nothing", true);
+  Dialogs d;
+  (b.win->*member(createProfileBackupMember{}))(false, false);
+  CHECK(d.extra == 0 && d.titles.isEmpty());
+  CHECK(b.of("modlist.txt").isEmpty() && b.of("plugins.txt").isEmpty());
+}
 
 // ---- helpers
 
