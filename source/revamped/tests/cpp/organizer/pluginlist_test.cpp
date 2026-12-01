@@ -1070,6 +1070,19 @@ void testLocked()
   q.list->lockESPIndex(rowOf(q, "C.esp"), true);
   q.list->setEnabled({ix(q, "C.esp")}, false);
   CHECK(q.list->getIndexPriority(rowOf(q, "D.esp")) == "04" || !q.list->getIndexPriority(rowOf(q, "D.esp")).isEmpty());
+  // a locked plugin that is disabled stays where it is (MO 2449): before, each order
+  // refresh moved it one row, past the plugin now at its place, and wrote the lists again
+  {
+    const QStringList was = order(q);
+    QSignalSpy rewritten(q.list.get(), &PluginList::writePluginsList);
+    for (int i = 0; i < 3; ++i) {
+      q.list->refreshLoadOrder();
+      CHECK(order(q) == was);
+    }
+    CHECK(rewritten.count() == 0);
+    // its lock is kept, and holds again once it is enabled
+    CHECK(q.list->isESPLocked(rowOf(q, "C.esp")));
+  }
   CHECK(g_modelFailures == 0);
 }
 // a file's write time (the file has to be open to be given one)
@@ -1733,7 +1746,8 @@ void testLimits()
   r.host.plugins.reset();
   r.list->generatePluginIndexes();
   CHECK(has(tip(r, "L4096.esl"), "limit of regular plugins") || has(tip(r, "L4096.esl"), "past the game's limit"));
-}}  // namespace
+}
+}  // namespace
 
 int main(int argc, char** argv)
 {

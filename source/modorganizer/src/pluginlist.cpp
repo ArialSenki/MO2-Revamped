@@ -1168,11 +1168,17 @@ void PluginList::refreshLoadOrder()
   ChangeBracket<PluginList> layoutChange(this);
   syncLoadOrder();
   // set priorities according to locked load order
+  // MO2 Revamped: only the plugins that are there and enabled (MO 2449, PR 2450). A
+  // disabled one has no load order: placed anyway, it moved past the plugin now at
+  // its place on every refresh and wrote the lists again, and its lock could take the
+  // place of an enabled plugin locked to the same number. Its lock is kept
   std::map<int, QString> lockedLoadOrder;
-  std::for_each(m_LockedOrder.begin(), m_LockedOrder.end(),
-                [&lockedLoadOrder](const std::pair<QString, int>& ele) {
-                  lockedLoadOrder[ele.second] = ele.first;
-                });
+  for (const auto& [name, loadOrder] : m_LockedOrder) {
+    const auto found = m_ESPsByName.find(name);
+    if (found != m_ESPsByName.end() && m_ESPs[found->second].enabled) {
+      lockedLoadOrder[loadOrder] = name;
+    }
+  }
 
   int targetPrio       = 0;
   bool savePluginsList = false;

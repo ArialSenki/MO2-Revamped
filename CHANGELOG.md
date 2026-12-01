@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **A locked plugin that is turned off:** a plugin with a locked load order that
+  was then disabled moved one row up or down at every refresh, and the plugin
+  lists were written again each time. It now stays where it is; its lock holds
+  again once it is enabled.
 - **Programs that use short (8.3) folder names:** a program started from MO2 that
   reaches its files through the short name of a folder (`C:\PROGRA~2\...`), as
   programs made with Nuitka do (Dynamic Interface Patcher), didn't find the files
