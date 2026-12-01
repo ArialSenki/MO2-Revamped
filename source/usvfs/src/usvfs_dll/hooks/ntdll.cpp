@@ -151,6 +151,24 @@ UnicodeString CreateUnicodeString(const OBJECT_ATTRIBUTES* objectAttributes)
   return result;
 }
 
+// MO2 Revamped: the NT name of a Windows path with `\` separators. A network path
+// (\\server\share, a mod folder on another computer) was turned into
+// \??\\?server\share, which Windows refuses, so the program couldn't open the file;
+// a \\?\ target failed the same way
+static std::wstring ntPathOf(const std::wstring& path)
+{
+  if (path.starts_with(LR"(\??\)")) {
+    return path;
+  }
+  if (path.starts_with(LR"(\\?\)") || path.starts_with(LR"(\\.\)")) {
+    return LR"(\??\)" + path.substr(4);
+  }
+  if (path.starts_with(LR"(\\)")) {
+    return LR"(\??\UNC\)" + path.substr(2);
+  }
+  return LR"(\??\)" + path;
+}
+
 RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
                              const usvfs::HookCallContext& callContext,
                              const UnicodeString& inPath)
@@ -182,9 +200,7 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
         reroutePath.resize(reroutePath.size() - 1);
       }
       std::replace(reroutePath.begin(), reroutePath.end(), L'/', L'\\');
-      if (reroutePath[1] == L'\\')
-        reroutePath[1] = L'?';  // cov-exclude: a mapping to a UNC path, which needs a network share
-      result.path       = LR"(\??\)" + reroutePath;
+      result.path       = ntPathOf(reroutePath);
       result.redirected = true;
     }
   }
@@ -199,11 +215,8 @@ RedirectionInfo applyReroute(const usvfs::CreateRerouter& rerouter)
 
   std::wstring reroutePath(static_cast<LPCWSTR>(result.path));
   std::replace(reroutePath.begin(), reroutePath.end(), L'/', L'\\');
-  if (reroutePath[1] == L'\\')
-    reroutePath[1] = L'?';  // cov-exclude: a mapping to a UNC path, which needs a network share
-  if (!((reroutePath[0] == L'\\') && (reroutePath[1] == L'?') &&
-        (reroutePath[2] == L'?') && (reroutePath[3] == L'\\'))) {
-    result.path = LR"(\??\)" + reroutePath;
+  if (!reroutePath.starts_with(LR"(\??\)")) {
+    result.path = ntPathOf(reroutePath);
   }
 
   return result;

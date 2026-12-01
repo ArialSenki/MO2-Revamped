@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Mods in a network folder:** the program started from MO2 couldn't open the
+  files of a mod kept in a network path (`\\server\share\...`), as when the
+  mods or overwrite folder is on another computer. The virtual file system gave
+  Windows a malformed name for them. They now open.
 - **A mod list that can't be read:** when `modlist.txt` opened but reading it
   failed (part of it locked by another program, a drive or a cloud folder that
   stops answering), MO2 hung for ever. It now says the list can't be read and

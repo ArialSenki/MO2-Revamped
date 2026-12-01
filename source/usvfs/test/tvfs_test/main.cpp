@@ -1880,6 +1880,111 @@ TEST_F(USVFSTest, SetCurrentDirectoryFollowsAMappedProgram)
   std::filesystem::remove_all(root, ec);
 }
 
+// ---------------------------------------------------------------------------------
+// targets spelled in other ways
+
+namespace
+{
+namespace sfs = std::filesystem;
+
+// a folder of a test's own under %TEMP%, gone when it ends
+struct ScratchFolder
+{
+  sfs::path path;
+  explicit ScratchFolder(const wchar_t* name)
+  {
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    path = sfs::path(temp) / name;
+    std::error_code ec;
+    sfs::remove_all(path, ec);
+    sfs::create_directories(path);
+  }
+  ~ScratchFolder()
+  {
+    std::error_code ec;
+    sfs::remove_all(path, ec);
+  }
+};
+
+std::string narrow(const std::wstring& s)
+{
+  return ush::string_cast<std::string>(s, ush::CodePage::UTF8);
+}
+
+}  // namespace
+
+TEST_F(USVFSTest, AMappingToALongOrANetworkPathOpensTheFile)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  // beside this program, not under %TEMP%: that is reached by its share too
+  wchar_t program[MAX_PATH];
+  GetModuleFileNameW(nullptr, program, MAX_PATH);
+  const sfs::path folder = sfs::path(program).parent_path() / L"usvfs_unc_test";
+  std::error_code ec;
+  sfs::remove_all(folder, ec);
+  sfs::create_directories(folder);
+  std::ofstream(folder / L"real.txt", std::ios::binary) << "the real one";
+  const std::wstring real  = (folder / L"real.txt").wstring();
+  const std::wstring share = std::wstring(L"\\\\localhost\\") + real.substr(0, 1) +
+                             L"$" + real.substr(2);
+  const bool shared = ::GetFileAttributesW(share.c_str()) != INVALID_FILE_ATTRIBUTES;
+
+  ScratchFolder seen(L"usvfs_unc_virtual");
+  std::vector<std::pair<std::wstring, std::wstring>> mappings = {
+      {L"long.txt", L"\\\\?\\" + real}, {L"nt.txt", L"\\??\\" + real}};
+  if (shared) {
+    mappings.push_back({L"network.txt", share});
+  }
+  for (const auto& [name, target] : mappings) {
+    const sfs::path at = seen.path / name;
+    context->redirectionTable().addFile(
+        at.wstring(), usvfs::RedirectionDataLocal(narrow(target)));
+    const auto read = [&](HANDLE h) {
+      std::string text(64, '\0');
+      DWORD got = 0;
+      ::ReadFile(h, text.data(), 64, &got, nullptr);
+      text.resize(got);
+      usvfs::hook_NtClose(h);
+      return text;
+    };
+    // NtOpenFile
+    HANDLE h = hooked_NtOpenFile(at.c_str(), GENERIC_READ | SYNCHRONIZE,
+                                 FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT);
+    EXPECT_NE(INVALID_HANDLE_VALUE, h) << narrow(target);
+    if (h != INVALID_HANDLE_VALUE) {
+      EXPECT_EQ("the real one", read(h));
+    }
+    // NtCreateFile
+    const std::wstring nt = L"\\??\\" + at.wstring();
+    UNICODE_STRING string{static_cast<USHORT>(nt.size() * 2),
+                          static_cast<USHORT>(nt.size() * 2),
+                          const_cast<PWSTR>(nt.c_str())};
+    OBJECT_ATTRIBUTES attributes{};
+    attributes.Length     = sizeof(attributes);
+    attributes.ObjectName = &string;
+    IO_STATUS_BLOCK status{};
+    HANDLE created = INVALID_HANDLE_VALUE;
+    const NTSTATUS res = usvfs::hook_NtCreateFile(
+        &created, GENERIC_READ | SYNCHRONIZE, &attributes, &status, nullptr,
+        FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
+        1,  // FILE_OPEN
+        FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+    EXPECT_EQ(STATUS_SUCCESS, res) << std::hex << res << " " << narrow(target);
+    if (res == STATUS_SUCCESS) {
+      EXPECT_EQ("the real one", read(created));
+    }
+  }
+  context.reset();
+  sfs::remove_all(folder, ec);
+  if (!shared) {
+    GTEST_SKIP() << "this drive has no administrative share here";
+  }
+}
+
+
 int main(int argc, char** argv)
 {
   using namespace test;
