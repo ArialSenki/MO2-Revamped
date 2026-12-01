@@ -1310,7 +1310,27 @@ void testCopyFolderTrouble()
   setHiddenFolder(root + "/not there", true);
   CHECK(!QFileInfo::exists(root + "/not there"));
 
-
+  // a folder that can't be read would leave its files out of the copy: it fails
+  {
+    const QString source = root + "/unreadable";
+    kit::write(source + "/a.txt", "a");
+    kit::write(source + "/locked/b.txt", "b");
+    setRights(source + "/locked", L"D:P(D;;0x1;;;WD)(A;OICI;FA;;;WD)");
+    kit::logLines().clear();
+    CHECK(ModListViewActions::copyFolder(nullptr, source, mods + "/partial", "Copying",
+                                         &error) == Result::Failed);
+    CHECK(error.contains("locked") && error.contains("could not be copied"));
+    CHECK(everything(mods).isEmpty());
+    // nor a source that isn't there at all
+    CHECK(ModListViewActions::copyFolder(nullptr, root + "/gone", mods + "/nothing",
+                                         "Copying") == Result::Failed);
+    CHECK(everything(mods).isEmpty());
+    setRights(source + "/locked", L"D:P(A;OICI;FA;;;WD)");
+    CHECK(ModListViewActions::copyFolder(nullptr, source, mods + "/whole", "Copying") ==
+          Result::Copied);
+    CHECK(kit::read(mods + "/whole/locked/b.txt") == "b");
+    QDir(mods + "/whole").removeRecursively();
+  }
 
   const QString source = root + "/source";
   kit::write(source + "/a.txt", "a");

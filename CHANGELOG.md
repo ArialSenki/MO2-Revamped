@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Copying a mod folder** (a backup of a mod, a folder dropped on the mod
+  list): a folder inside it that Windows didn't let MO2 read was left empty in
+  the copy, and the copy was reported as made. It now fails and says which
+  folder.
 - **Conflicts tab, Go to:** a mod with "&" in its name was listed without it,
   with the next character underlined.
 - **Mod information, Images:** the warning thumbnail of a picture that can't be

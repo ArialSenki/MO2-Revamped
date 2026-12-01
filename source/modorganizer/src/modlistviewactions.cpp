@@ -1371,7 +1371,28 @@ struct CopyJob
   QStringList folders;
   std::vector<std::pair<QString, qint64>> files;
   qint64 totalBytes = 0;
+  // the first folder that couldn't be listed, and Windows' reason
+  QString unreadable;
+  DWORD error = ERROR_SUCCESS;
 };
+
+std::wstring longPath(const QString& native);
+
+// whether Windows lists the folder: Qt's lists of one it can't read are empty,
+// as those of an empty folder
+DWORD listingError(const QString& folder)
+{
+  WIN32_FIND_DATAW data;
+  const HANDLE search = ::FindFirstFileW(
+      longPath(QDir::toNativeSeparators(folder + "/*")).c_str(), &data);
+  if (search == INVALID_HANDLE_VALUE) {
+    // the root of a drive with nothing on it has no entry at all
+    const DWORD e = ::GetLastError();
+    return e == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : e;
+  }
+  ::FindClose(search);
+  return ERROR_SUCCESS;
+}
 
 // what is under `root`; links to folders are left out, as uibase's copyDir()
 // does, since they could make the copy endless
@@ -1379,6 +1400,14 @@ void collectCopyJob(const QString& root, const QString& relative, CopyJob& job)
 {
   const QDir dir(relative.isEmpty() ? root : QString(root + "/" + relative));
   const QString prefix = relative.isEmpty() ? QString() : QString(relative + "/");
+
+  if (const DWORD e = listingError(dir.path()); e != ERROR_SUCCESS) {
+    if (job.unreadable.isEmpty()) {
+      job.unreadable = dir.path();
+      job.error      = e;
+    }
+    return;
+  }
 
   for (const QFileInfo& file :
        dir.entryInfoList(QDir::Files | QDir::Hidden | QDir::System)) {
@@ -1492,6 +1521,13 @@ ModListViewActions::copyFolder(QWidget* parent, const QString& source,
 
   CopyJob job;
   collectCopyJob(QDir::cleanPath(source), {}, job);
+  // MO2 Revamped: a folder it couldn't read was copied as an empty one, and the
+  // copy (a mod's backup) reported as made
+  if (!job.unreadable.isEmpty()) {
+    return fail(tr("%1 could not be copied: %2")
+                    .arg(QDir::toNativeSeparators(job.unreadable),
+                         QString::fromStdWString(formatSystemMessage(job.error))));
+  }
 
   QProgressDialog dialog(label, tr("Cancel"), 0, 1000, parent);
   dialog.setWindowTitle(tr("Copying"));
