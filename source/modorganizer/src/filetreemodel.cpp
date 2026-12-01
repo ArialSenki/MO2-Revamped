@@ -233,7 +233,7 @@ void FileTreeModel::clear()
 void FileTreeModel::recursiveFetchMore(const QModelIndex& m)
 {
   if (canFetchMore(m)) {
-    doFetchMore(m, false, false);
+    doFetchMore(m, false);
   }
 
   for (int i = 0; i < rowCount(m); ++i) {
@@ -361,10 +361,10 @@ bool FileTreeModel::canFetchMore(const QModelIndex& parent) const
 
 void FileTreeModel::fetchMore(const QModelIndex& parent)
 {
-  doFetchMore(parent, true, true);
+  doFetchMore(parent, true);
 }
 
-void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch, bool doSort)
+void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch)
 {
   FileTreeItem* item = itemFromIndex(parent);
   if (!item) {
@@ -383,10 +383,6 @@ void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch, bool d
 
   const auto parentPath = item->dataRelativeParentPath();
   update(*item, *parentEntry, parentPath.toStdWString(), forFetch);
-
-  if (!forFetch && doSort) {
-    sortItem(*item, false);  // cov-exclude: no caller sorts without fetching
-  }
 }
 
 QVariant FileTreeModel::data(const QModelIndex& index, int role) const

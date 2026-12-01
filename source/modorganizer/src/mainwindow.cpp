@@ -4251,7 +4251,7 @@ void MainWindow::on_profileBox_currentIndexChanged(int index)
   }
 }
 
-bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
+bool MainWindow::refreshProfiles(bool selectProfile)
 {
   QComboBox* profileBox = findChild<QComboBox*>("profileBox");
 
@@ -4302,11 +4302,7 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
 
   if (selectProfile) {
     if (profileBox->count() > 1) {
-      if (newProfile.isEmpty()) {
-        profileBox->setCurrentText(currentProfileName);
-      } else {
-        profileBox->setCurrentText(newProfile);  // cov-exclude: no caller passes a profile to select
-      }
+      profileBox->setCurrentText(currentProfileName);
       if (profileBox->currentIndex() == 0) {
         profileBox->setCurrentIndex(1);
       }

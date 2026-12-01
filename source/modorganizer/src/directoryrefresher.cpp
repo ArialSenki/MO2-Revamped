@@ -42,43 +42,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QString>
 #include <QThread>
 
-#include <fstream>
 
 #include <climits>
 
 using namespace MOBase;
 using namespace MOShared;
-
-// cov-exclude-begin: only called when DirectoryStats::EnableInstrumentation is
-// compiled in, which it isn't
-void dumpStats(std::vector<DirectoryStats>& stats)
-{
-  static int run = 0;
-  static const std::string file("c:\\tmp\\data.csv");
-
-  if (run == 0) {
-    std::ofstream out(file, std::ios::out | std::ios::trunc);
-    out << std::format("what,run,{}", DirectoryStats::csvHeader()) << "\n";
-  }
-
-  std::sort(stats.begin(), stats.end(), [](auto&& a, auto&& b) {
-    return (naturalCompare(QString::fromStdString(a.mod),
-                           QString::fromStdString(b.mod)) < 0);
-  });
-
-  std::ofstream out(file, std::ios::app);
-
-  DirectoryStats total;
-  for (const auto& s : stats) {
-    out << std::format("{},{},{}", s.mod, run, s.toCsv()) << "\n";
-    total += s;
-  }
-
-  out << std::format("total,{},{}", run, total.toCsv()) << "\n";
-
-  ++run;
-}
-// cov-exclude-end
 
 DirectoryRefresher::DirectoryRefresher(OrganizerCore* core, std::size_t threadCount)
     : m_Core(*core), m_threadCount(threadCount), m_lastFileCount(0)
@@ -479,10 +447,6 @@ void DirectoryRefresher::addMultipleModsFilesToStructure(
   }
 
   threads.waitForAll();
-
-  if constexpr (DirectoryStats::EnableInstrumentation) {
-    dumpStats(stats);
-  }
 }
 
 void DirectoryRefresher::refresh()

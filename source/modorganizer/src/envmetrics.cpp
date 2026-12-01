@@ -6,28 +6,13 @@
 #include <shellscalingapi.h>
 #include <utility.h>
 
+// GetDpiForMonitor(): every Windows Qt 6 runs on has it
+#pragma comment(lib, "shcore.lib")
+
 namespace env
 {
 
 using namespace MOBase;
-
-// fallback for windows 7
-//
-int getDesktopDpi()
-// cov-exclude-begin: the fallback for Windows 7: GetDpiForMonitor exists on every Windows this runs on
-{
-  // desktop DC
-  DesktopDCPtr dc(GetDC(0));
-
-  if (!dc) {
-    const auto e = GetLastError();
-    log::error("can't get desktop DC, {}", formatSystemMessage(e));
-    return 0;
-  }
-
-  return GetDeviceCaps(dc.get(), LOGPIXELSX);
-}
-// cov-exclude-end
 
 // finds a monitor by device name; there's no real good way to do that except
 // by enumerating all the monitors and checking their name
@@ -78,39 +63,10 @@ HMONITOR findMonitor(const QString& name)
   return data.hm;
 }
 
-// returns the dpi for the given monitor; for systems that do not support
-// per-monitor dpi (such as windows 7), this is the desktop dpi
+// returns the dpi for the given monitor
 //
 int getDpi(const QString& monitorDevice)
 {
-  using GetDpiForMonitorFunction =
-      HRESULT WINAPI(HMONITOR, MONITOR_DPI_TYPE, UINT*, UINT*);
-
-  static LibraryPtr shcore;
-  static GetDpiForMonitorFunction* GetDpiForMonitor = nullptr;
-  static bool checked                               = false;
-
-  if (!checked) {
-    // try to find GetDpiForMonitor() from shcored.dll
-
-    shcore.reset(LoadLibraryW(L"Shcore.dll"));
-
-    if (shcore) {
-      // windows 8.1+ only
-      GetDpiForMonitor = reinterpret_cast<GetDpiForMonitorFunction*>(
-          GetProcAddress(shcore.get(), "GetDpiForMonitor"));
-    }
-
-    checked = true;
-  }
-
-  if (!GetDpiForMonitor) {
-    // get the desktop dpi instead
-    // cov-exclude-begin: GetDpiForMonitor exists on every Windows this runs on
-    return getDesktopDpi();
-    // cov-exclude-end
-  }
-
   // there's no way to get an HMONITOR from a device name, so all monitors
   // will have to be enumerated and their name checked
   HMONITOR hm = findMonitor(monitorDevice);

@@ -283,7 +283,7 @@ private:
   QMenu* createPopupMenu() override;
   void activateSelectedProfile();
 
-  bool refreshProfiles(bool selectProfile = true, QString newProfile = QString());
+  bool refreshProfiles(bool selectProfile = true);
   // after the Profiles dialog: shows `target` in the rebuilt profile box; the
   // profile in use is only reloaded when another one was chosen or the dialog
   // changed its settings

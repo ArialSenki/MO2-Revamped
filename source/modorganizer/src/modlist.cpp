@@ -726,11 +726,6 @@ QVariant ModList::headerData(int section, Qt::Orientation orientation, int role)
 Qt::ItemFlags ModList::flags(const QModelIndex& modelIndex) const
 {
   Qt::ItemFlags result = QAbstractItemModel::flags(modelIndex);
-  // cov-exclude-begin: internalId() is unsigned, so it is never negative
-  if (modelIndex.internalId() < 0) {
-    return Qt::ItemIsEnabled;
-  }
-  // cov-exclude-end
   if (modelIndex.isValid()) {
     ModInfo::Ptr modInfo = ModInfo::getByIndex(modelIndex.row());
     if (!modInfo->hasAutomaticPriority()) {

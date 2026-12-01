@@ -106,7 +106,7 @@ private:
   void update(FileTreeItem& parentItem, const MOShared::DirectoryEntry& parentEntry,
               const std::wstring& parentPath, bool forFetching);
 
-  void doFetchMore(const QModelIndex& parent, bool forFetch, bool doSort);
+  void doFetchMore(const QModelIndex& parent, bool forFetch);
 
   void queueRemoveItem(FileTreeItem* item);
   void removeItems();
