@@ -106,7 +106,10 @@ namespace
                     std::uint32_t height, bool alpha, int scaledWidth)
   {
     const std::size_t bpp = alpha ? 4 : 3;
-    if (pixels.empty() || pixels.size() != std::size_t{width} * height * bpp) {
+    // nor is a picture many times taller than wide one the game took (a damaged
+    // width): scaled to the card's width it would take gigabytes
+    if (pixels.empty() || pixels.size() != std::size_t{width} * height * bpp ||
+        height / 4 > width) {
       return {};
     }
     const QImage image(reinterpret_cast<const uchar*>(pixels.data()), static_cast<int>(width),

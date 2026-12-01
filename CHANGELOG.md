@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **A damaged save's screenshot:** a save with a wrong picture size could make MO2
+  take gigabytes of memory to show it. Such a picture is left out.
 - **Deleting or copying a save:** a folder named like the save's script extender
   co-save was taken for it, and went to the Recycle Bin or was copied with the
   save. Only a file goes with the save now.
