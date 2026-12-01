@@ -169,36 +169,20 @@ class DDSFile:
         texture.allocateStorage()
 
         if self.header.dwCaps2 & DDSDefinitions.DDS_HEADER.Caps2.DDSCAPS2_CUBEMAP:
-            # Lisa hasn't whipped David Wang into shape yet. At least there are fewer bugs than under Raja.
-            # The specific bug has been reported and AMD "will try to reproduce it soon"
-            # MO 2.5.0: Radeon-specific code is causing crashing on the latest drivers
-            # Some cubemaps fail to render with or without these modifications
-            # noDSA = "Radeon" in gl.glGetString(gl.GL_RENDERER) and self.glFormat.compressed
-            noDSA = False
-            if noDSA:
-                texture.bind()  # pragma: no cover  # noDSA is a constant False: the Radeon workaround is off since MO 2.5.0
+            # MO 2.5.0 dropped the Radeon-only path (no direct state access) that crashed on
+            # newer drivers; some cubemaps failed to render with or without it
             faceIndex = 0
             for face in ddsCubemapFaces:
                 if self.header.dwCaps2 & face:
                     for i in range(mipCount):
                         if self.glFormat.compressed:
-                            if not noDSA:
-                                texture.setCompressedData(i, 0, ddsCubemapFaces[face],
-                                                          len(self.data[faceIndex * mipCount + i]),
-                                                          self.data[faceIndex * mipCount + i])
-                            else:
-                                gl.glCompressedTexSubImage2D(ddsCubemapFaces[face], i, 0, 0,  # pragma: no cover  # noDSA is a constant False: the Radeon workaround is off since MO 2.5.0
-                                                             max(self.header.dwWidth // 2 ** i, 1),
-                                                             max(self.header.dwHeight // 2 ** i, 1),
-                                                             self.glFormat.internalFormat,
-                                                             len(self.data[faceIndex * mipCount + i]),
-                                                             self.data[faceIndex * mipCount + i])
+                            texture.setCompressedData(i, 0, ddsCubemapFaces[face],
+                                                      len(self.data[faceIndex * mipCount + i]),
+                                                      self.data[faceIndex * mipCount + i])
                         else:
                             texture.setData(i, 0, ddsCubemapFaces[face], QOpenGLTexture.PixelFormat(self.glFormat.format), QOpenGLTexture.PixelType(self.glFormat.type),
                                             self.glFormat.converter(self.data[faceIndex * mipCount + i]))
                     faceIndex += 1
-            if noDSA:
-                texture.release()  # pragma: no cover  # noDSA is a constant False: the Radeon workaround is off since MO 2.5.0
         else:
             for i in range(mipCount):
                 if self.glFormat.compressed:

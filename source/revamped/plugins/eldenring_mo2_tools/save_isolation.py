@@ -3474,12 +3474,8 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
             shutil.copy2(source_path, temporary_path)
             try:
                 # Windows rename fails if the destination appeared after the
-                # first check. On other platforms, a hard link gives the same
-                # no-overwrite publication behavior.
-                if os.name == "nt":
-                    os.rename(temporary_path, destination_path)
-                else:
-                    os.link(temporary_path, destination_path)  # pragma: no cover  # non-Windows branch
+                # first check: it never overwrites
+                os.rename(temporary_path, destination_path)
             except FileExistsError:
                 if (
                     destination_path.is_file()
@@ -3556,10 +3552,7 @@ class EldenRingMo2SaveIsolation(mobase.IPluginTool):
                 temporary_path = Path(temporary_file.name)
             shutil.copy2(source_bak, temporary_path)
             # no overwrite, as for the save itself
-            if os.name == "nt":
-                os.rename(temporary_path, destination_bak)
-            else:
-                os.link(temporary_path, destination_bak)  # pragma: no cover  # non-Windows branch
+            os.rename(temporary_path, destination_bak)
         except OSError as error:
             qInfo(
                 "Elden Ring MO2 Save Isolation: the starting save was copied, but "

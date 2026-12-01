@@ -4,8 +4,10 @@ removed, and a failed rollback."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -54,6 +56,22 @@ class Roots(Base):
                 mock.patch.object(recovery, "Path", lambda *a: fake):
             parent = self.game._save_quarantine_parent()
         self.assertEqual(parent, self.steam.parent / self.game.SaveRecoveryDirectoryName)
+
+
+class WithoutMsvcrt(Base):
+    def test_the_module_loads_and_then_claims_sessions_without_a_lock(self):
+        # a copy of the module, imported where msvcrt can't be
+        name = "basic_games.games.eldenring._recovery_without_msvcrt"
+        spec = importlib.util.spec_from_file_location(name, recovery.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"msvcrt": None, name: module}):
+            spec.loader.exec_module(module)
+        self.assertIsNone(module.msvcrt)
+        self.assertIsNotNone(recovery.msvcrt)
+        session = self.session()
+        self.assertTrue(module.SaveRecoveryMixin._claim_save_quarantine(self.game, session))
+        self.assertEqual(self.game._session_locks, {})
+        self.assertFalse((session / self.game.SaveRecoveryLockName).exists())
 
 
 class Sessions(Base):

@@ -5,6 +5,8 @@ clipboard, folders and message boxes are the test's own: nothing is shown."""
 
 from __future__ import annotations
 
+import importlib.util
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -507,6 +509,18 @@ class Looks(unittest.TestCase):
                 self.assertIsNotNone(dialog.status_color(status))
         with mock.patch.object(QApplication, "instance", return_value=None):
             self.assertFalse(dialog._dark())
+
+
+class WithoutFluent(unittest.TestCase):
+    def test_the_window_module_loads_without_the_fluent_helpers(self):
+        # a copy of the module, imported where revamped_fluent can't be
+        name = "mo2_revamped_tester._dialog_without_fluent"
+        spec = importlib.util.spec_from_file_location(name, dialog.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"revamped_fluent": None, name: module}):
+            spec.loader.exec_module(module)
+        self.assertIsNone(module.fluent)
+        self.assertIsNotNone(dialog.fluent)
 
 
 if __name__ == "__main__":

@@ -740,7 +740,7 @@ class ForcedLoadsMixin:
 
                 physical_key = os.path.normcase(str(library))
                 if physical_key in seen_physical:
-                    continue  # pragma: no cover  # two names never resolve to one file unless a link is involved, and the virtual-name check above already skips repeats
+                    continue
                 seen_virtual.add(virtual_key)
                 seen_physical.add(physical_key)
                 selected.append(

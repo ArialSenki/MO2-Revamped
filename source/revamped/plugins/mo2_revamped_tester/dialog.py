@@ -30,7 +30,7 @@ from . import checklist, report
 
 try:
     import revamped_fluent as fluent
-except ImportError:  # pragma: no cover - MO2 always ships it
+except ImportError:
     fluent = None
 
 _TR_CONTEXT = "Mo2RevampedTester"

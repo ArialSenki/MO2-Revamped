@@ -107,6 +107,19 @@ class RootLayout(Fakes):
             self.assertEqual(game._active_root_layout_dlls(["A"]), [])
 
 
+    def test_two_names_of_one_file_load_it_once(self):
+        self.organizer.add_mod("A", ["proxy.dll"])
+        self.organizer.add_mod("B", ["second.dll"])
+        link = self.organizer.mods / "B" / "second.dll"
+        link.unlink()
+        try:
+            os.symlink(self.organizer.mods / "A" / "proxy.dll", link)
+        except OSError:
+            self.skipTest("symbolic links need developer mode here")
+        found = self.game()._active_root_layout_dlls(["A", "B"])
+        self.assertEqual([(item[0], item[1]) for item in found], [("A", "proxy.dll")])
+
+
 class NativeDlls(Fakes):
     def dlls(self, listing, origins=None, **patches):
         game = self.game()
