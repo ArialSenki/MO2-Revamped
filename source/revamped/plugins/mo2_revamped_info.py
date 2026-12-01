@@ -423,7 +423,9 @@ class Mo2RevampedInfo(mobase.IPluginTool):
             from PyQt6.QtNetwork import QSslSocket
 
             library = QSslSocket.sslLibraryVersionString()
-            if library:
+            # Qt's TLS is Windows' own (Schannel) without an OpenSSL backend: then
+            # the OpenSSL shown is the one MO2 ships for Python
+            if library.startswith("OpenSSL"):
                 versions["openssl"] = library.replace("OpenSSL", "").split()[0]
         except Exception:
             pass

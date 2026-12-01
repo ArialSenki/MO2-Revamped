@@ -4745,6 +4745,10 @@ namespace Mo2RevampedSetup
             foreach (string library in ObsoleteOmodLibraries)
                 if (File.Exists(Path.Combine(target, @"plugins\installer_omod\" + library)))
                     found.Add(@"plugins\installer_omod\" + library);
+            // Qt's OpenSSL backend, which releases before 1.1.0-beta.20 shipped: with it
+            // Qt took OpenSSL over Windows' own TLS (signing in to Nexus failed, MO 2403)
+            if (File.Exists(Path.Combine(target, @"dlls\tls\qopensslbackend.dll")))
+                found.Add(@"dlls\tls\qopensslbackend.dll");
             string rootCache = Path.Combine(target, @"plugins\__pycache__");
             if (Directory.Exists(rootCache))
                 foreach (string file in Directory.GetFiles(rootCache, "*.pyc"))

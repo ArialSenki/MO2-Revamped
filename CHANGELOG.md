@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Signing in to Nexus with an SSL error:** on some computers the connection to
+  Nexus failed with an SSL error since Nexus' certificate comes from Let's
+  Encrypt's newer roots. MO2 now uses Windows' own TLS, which knows them, and an
+  update removes the OpenSSL plugin of Qt that took precedence.
 - **Long paths:** `ModOrganizer.exe` now declares that it handles paths longer
   than 260 characters, which Windows allows when long paths are turned on.
 - **Downloads through a redirection:** a link without a file name that the server

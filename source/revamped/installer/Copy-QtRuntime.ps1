@@ -39,7 +39,10 @@ if ($found -ne $ExpectedVersion) { throw "$qt is Qt $found, not $ExpectedVersion
 $pluginFiles = @(
     'platforms\qwindows.dll',
     'styles\qmodernwindowsstyle.dll',
-    'tls\qcertonlybackend.dll', 'tls\qopensslbackend.dll', 'tls\qschannelbackend.dll',
+    # no OpenSSL backend: Qt uses Windows' own TLS (Schannel), which finds the newer
+    # root certificates Nexus' come from; with OpenSSL, signing in failed with an SSL
+    # error on some computers (MO 2403). The OpenSSL libraries stay, for Python
+    'tls\qcertonlybackend.dll', 'tls\qschannelbackend.dll',
     'imageformats\qgif.dll', 'imageformats\qicns.dll', 'imageformats\qico.dll', 'imageformats\qjpeg.dll',
     'imageformats\qsvg.dll', 'imageformats\qtga.dll', 'imageformats\qtiff.dll', 'imageformats\qwbmp.dll',
     'imageformats\qwebp.dll'

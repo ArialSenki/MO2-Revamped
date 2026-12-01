@@ -331,6 +331,8 @@ if ($suites -contains 'organizer') {
     @{ Name = 'modrules_test'; Src = @('modrules.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
     @{ Name = 'pluginorder_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
     @{ Name = 'translations_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib"); Args = @($source) },
+    @{ Name = 'tlsbackend_test'; Src = @(); Libs = @("$Qt\lib\Qt6Core.lib", "$Qt\lib\Qt6Network.lib");
+       Args = @($source, "$Qt\plugins", "$Deps\openssl-3.3.0") },
     @{ Name = 'shared_test'; Logic = $true; Src = @('shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp', 'shared/fileentry.cpp',
          'shared/directoryentry.cpp', 'shared/filesorigin.cpp', 'shared/originconnection.cpp', 'shared/fileregister.cpp', 'shared/directorystats.cpp',
          'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp') + $bsatkAll;

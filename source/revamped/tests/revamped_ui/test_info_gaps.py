@@ -225,6 +225,11 @@ class Libraries(unittest.TestCase):
         with mock.patch.object(QtNetwork.QSslSocket, "sslLibraryVersionString",
                                return_value="OpenSSL 3.0.13 30 Jan 2024"):
             self.assertEqual(tool()._component_versions()["openssl"], "3.0.13")
+        # Qt on Windows' own TLS (the release ships no OpenSSL backend for Qt): the
+        # OpenSSL MO2 ships for Python, not "Secure"
+        with mock.patch.object(QtNetwork.QSslSocket, "sslLibraryVersionString",
+                               return_value="Secure Channel, Windows 11 10.0.26100"):
+            self.assertEqual(tool()._component_versions()["openssl"], "3.5.9")
 
     def test_pyqt_version_that_cannot_be_read(self):
         class NoPyQt:
