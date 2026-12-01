@@ -5,6 +5,8 @@
 // Nexus' interface. Build and run: coverage.ps1 -Only organizer -OnlyTests downloadmanager_test
 #include "downloadmanager.h"
 
+#include "../fault_seam.h"
+
 #include "downloadlogic.h"
 #include "downloadtest_net.h"
 #include "reachprivate.h"
@@ -852,6 +854,29 @@ void testManual2()
   r1->push(blob(100, 1));
   r1->finish();
   CHECK(waitFor([&] { return f.stateOf("ren.7z") == S::STATE_READY; }));
+
+  // the name arrives and the file is renamed, but another program takes it before it is
+  // opened again: said, and the download stops; the finished one is left alone
+  {
+    auto* r = new ManualReply("http://127.0.0.1:1/dl/?id=18");
+    CHECK(addManual(f, r, "", "http://127.0.0.1:1/dl/?id=18"));
+    const size_t before = g_closer->texts.size();
+    {
+      faultseam::FailImport<HANDLE, LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD,
+                            DWORD, HANDLE>
+          opens("CreateFileW", L"Qt6Core.dll", INVALID_HANDLE_VALUE,
+                ERROR_SHARING_VIOLATION,
+                [](LPCWSTR name, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) {
+                  return faultseam::nameHas(name, L"taken.7z.unfinished");
+                });
+      r->head(200, {{"Content-Disposition", "attachment; filename=\"taken.7z\""}});
+      CHECK(opens.failed() > 0);
+    }
+    CHECK(g_closer->texts.size() > before &&
+          g_closer->texts.back().contains("failed to re-open"));
+    pump(500);
+    CHECK(f.is("ren.7z", S::STATE_READY));
+  }
 
   // a name too long for the file system: the download can't start, and leaves nothing
   auto* r2 = new ManualReply("http://127.0.0.1:1/files/long.7z");

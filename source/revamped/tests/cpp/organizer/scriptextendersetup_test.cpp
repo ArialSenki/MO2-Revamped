@@ -9,6 +9,7 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests scriptextendersetup_test
 #include "scriptextendersetup.h"
 
+#include "../fault_seam.h"
 #include "../shell_seam.h"
 #include "archivefiletree.h"
 #include "fluentchoices.h"
@@ -637,6 +638,24 @@ void records()
   CHECK(ScriptExtenderSetup::recordedFiles(mod, *e).isEmpty());
   kit::write(game + "/skse64_loader.exe", "loader");
   kit::write(game + "/skse64_1_6_1170.dll", "dll");
+
+  // a file of the game folder that opens and can't be read (another program holds part
+  // of it): never taken for this mod's copy, so never offered for removal, whether it
+  // can't be read when it is recorded or when it is looked for
+  {
+    ScriptExtenderSetup::writeRecord(mod, QDir(game), {"skse64_loader.exe", "skse64_1_6_1170.dll"});
+    {
+      faultseam::FailReads reads(L"Qt6Core.dll", L"skse64_1_6_1170.dll");
+      const auto offered = ScriptExtenderSetup::recordedFiles(mod, *e);
+      CHECK(reads.failed() > 0);
+      CHECK(offered.size() == 1 && offered[0].endsWith("skse64_loader.exe"));
+      ScriptExtenderSetup::writeRecord(mod, QDir(game), {"skse64_loader.exe", "skse64_1_6_1170.dll"});
+    }
+    const auto offered = ScriptExtenderSetup::recordedFiles(mod, *e);
+    CHECK(offered.size() == 1 && offered[0].endsWith("skse64_loader.exe"));
+    CHECK(kit::read(game + "/skse64_1_6_1170.dll") == "dll");
+    ScriptExtenderSetup::writeRecord(mod, QDir(game), {"skse64_loader.exe", "skse64_1_6_1170.dll"});
+  }
 
   // a mod copied from another instance: its record is for another game folder
   auto elsewhere = extenderIn(gameDirOf("other-game"));

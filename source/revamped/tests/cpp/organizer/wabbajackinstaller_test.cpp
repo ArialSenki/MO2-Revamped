@@ -6,6 +6,8 @@
 // MO2R_WI_ONLY=testZip,testInline runs just those scenarios.
 #include "wabbajackinstaller.h"
 
+#include "../fault_seam.h"
+
 #include "testkit.h"
 #include "testlog.h"
 #include "wabbajack_testkit.h"
@@ -379,6 +381,23 @@ void testInline()
 
 // a file the list carries that is over 2 GB isn't read: a sparse file of that size (no
 // room on the disk) takes its place once the list is unpacked
+// the drive fills up while the list's own files are taken out of it: said, and no file
+// of the list reaches the install
+void testInlineDiskFull()
+{
+  Env env("inline-full");
+  env.spec.blob("id-plain", "plain file");
+  env.spec.directives.append(inlineFile("id-plain", "mods\\P\\plain.txt", "plain file"));
+  wj::InstallResult r;
+  {
+    faultseam::FailWrites full(L"archive.dll", L"\\inline\\");
+    r = env.run();
+    CHECK(full.failed() > 0);
+  }
+  CHECK(!r.ok && r.error.contains("can't be taken out of it"));
+  CHECK(!env.has("mods/P/plain.txt"));
+}
+
 void testInlineTooLarge()
 {
   Env env("inline-large");
@@ -1354,6 +1373,7 @@ int main(int argc, char** argv)
   run("testExtractFails", testExtractFails);
   run("testInline", testInline);
   run("testInlineTooLarge", testInlineTooLarge);
+  run("testInlineDiskFull", testInlineDiskFull);
   run("testPatched", testPatched);
   run("testTextures", testTextures);
   run("testBsaBuild", testBsaBuild);

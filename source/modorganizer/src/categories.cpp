@@ -315,12 +315,10 @@ void CategoryFactory::saveCategories()
           .append("|")
           .append(QByteArray::number(category.parentID()))
           .append("\n");
-      // cov-exclude-begin: a write to the temporary file fails only on a full disk
       if (categoryFile->write(line) != line.size()) {
         reportError(tr("Failed to save custom categories"));
         return;
       }
-      // cov-exclude-end
     }
     categoryFile.commit();
   } catch (const std::exception&) {
@@ -335,12 +333,10 @@ void CategoryFactory::saveCategories()
       line.append(QByteArray::number(nexMap.second.categoryID())).append("|");
       line.append(cleanCategoryName(nexMap.second.name()).toUtf8()).append("|");
       line.append(QByteArray::number(nexMap.second.ID())).append("\n");
-      // cov-exclude-begin: a write to the temporary file fails only on a full disk
       if (nexusMapFile->write(line) != line.size()) {
         reportError(tr("Failed to save nexus category mappings"));
         return;
       }
-      // cov-exclude-end
     }
     nexusMapFile.commit();
   } catch (const std::exception&) {

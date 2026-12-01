@@ -183,12 +183,10 @@ void DirectoryEntry::addFromBSA(const std::wstring& originName,
   const auto lwt = std::filesystem::last_write_time(archivePath, ec);
   FILETIME ft    = {};
 
-  // cov-exclude-begin: the archive was just read, so its time can't fail unless the file goes away in between
   if (ec) {
     log::warn("failed to get last modified date for '{}', {}", archivePath,
               ec.message());
   } else {
-    // cov-exclude-end
     ft = ToFILETIME(lwt);
   }
 

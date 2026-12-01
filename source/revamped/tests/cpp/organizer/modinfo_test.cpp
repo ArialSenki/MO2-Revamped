@@ -6,6 +6,7 @@
 // replaced (ModInfo::setRemoveForTest), so nothing of the test reaches the user's.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests modinfo_test
 #include "modinfobackup.h"
+#include "../fault_seam.h"
 #include "modinfoforeign.h"
 #include "modinfooverwrite.h"
 #include "modinforegular.h"
@@ -892,6 +893,28 @@ void renaming()
   CHECK(beta->setName("ZETA"));
   CHECK(QDir(g_mods).entryList(QDir::Dirs).contains("ZETA"));
   CHECK(QFileInfo(modDir("Zeta_temp")).isDir());
+
+  // the case alone, and the name taken between the two renames (another program):
+  // the mod goes back to its name, whole
+  {
+    kit::write(modDir("ZETA") + "/kept.txt", "k");
+    const std::wstring wanted = L"\\zeta";
+    faultseam::FailImport<BOOL, LPCWSTR, LPCWSTR> moves(
+        "MoveFileW", L"Qt6Core.dll", FALSE, ERROR_ALREADY_EXISTS,
+        [&](LPCWSTR, LPCWSTR to) {
+          const std::wstring t = to != nullptr ? to : L"";
+          return t.size() >= wanted.size() &&
+                 t.compare(t.size() - wanted.size(), wanted.size(), wanted) == 0;
+        });
+    kit::logLines().clear();
+    CHECK(!beta->setName("zeta"));
+    CHECK(moves.failed() == 1);
+    CHECK(kit::logHas("rename to final name failed"));
+    CHECK(beta->name() == "ZETA");
+    CHECK(QDir(g_mods).entryList(QDir::Dirs).contains("ZETA"));
+    CHECK(kit::read(modDir("ZETA") + "/kept.txt") == "k");
+    QFile::remove(modDir("ZETA") + "/kept.txt");
+  }
 
   // a file in use keeps the folder where it is
   {

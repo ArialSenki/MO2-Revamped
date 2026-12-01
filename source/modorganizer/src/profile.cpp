@@ -545,10 +545,8 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
     try {
       SafeWriteFile file(modList.fileName());
       if (file->write(outBuffer.buffer()) != outBuffer.buffer().size()) {
-        // cov-exclude-begin: a short write to the temporary file means a full disk
         reportError(tr("failed to write mod list: %1").arg(modList.fileName()));
         return;
-        // cov-exclude-end
       }
       file.commit();
     } catch (const std::exception& e) {

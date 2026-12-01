@@ -5,6 +5,8 @@
 // windows. Build and run: coverage.ps1 -Only organizer -OnlyTests installationmanager_test
 #include "installationmanager.h"
 
+#include "../fault_seam.h"
+
 #include "installtest_kit.h"
 #include "questionboxmemory.h"
 #include "installslots.h"
@@ -605,6 +607,33 @@ void testExtraction()
     CHECK(QString(ex.what()).contains("cannot create file"));
   }
   CHECK(thrown);
+  // the same with the disk full: said so, with the drive to free space on, and no mod
+  // is left half made
+  {
+    faultseam::FailImport<BOOL, LPCWSTR, PULARGE_INTEGER, PULARGE_INTEGER, PULARGE_INTEGER>
+        space("GetDiskFreeSpaceExW", L"Qt6Core.dll", TRUE, 0,
+              [](LPCWSTR, PULARGE_INTEGER avail, PULARGE_INTEGER total,
+                 PULARGE_INTEGER freeBytes) {
+                for (PULARGE_INTEGER v : {avail, freeBytes}) {
+                  if (v != nullptr) {
+                    v->QuadPart = 1024 * 1024;
+                  }
+                }
+                if (total != nullptr) {
+                  total->QuadPart = 100ull << 30;
+                }
+                return true;
+              });
+    thrown = false;
+    try {
+      g.install(g.zip("Full.zip", simpleFiles()), "Full");
+    } catch (const MOBase::MyException& ex) {
+      thrown = true;
+      CHECK(QString(ex.what()).contains("the disk is full"));
+    }
+    CHECK(thrown && space.failed() > 0);
+    CHECK(!exists(g.mod("Full")));
+  }
   // no message, only the handler's last error
   g.host.script.outcome = ArchiveScript::Outcome::FailSilently;
   thrown                = false;
@@ -1467,6 +1496,38 @@ void testOdds()
   CHECK(!f.mgr->restoreLeftover(left[0]));
   release(h);
   CHECK(exists(f.mod("Cool/new.txt")) && exists(left[0] + "/old.txt"));
+  // neither can, the other version going back too (a program takes the name in that
+  // instant): both stay set aside, whole, and it is logged
+  {
+    const std::wstring target = QDir::toNativeSeparators(f.mod("Cool")).toStdWString();
+    const auto toTarget = [target](LPCWSTR to) {
+      const std::wstring t = to != nullptr ? to : L"";
+      return t.size() >= target.size() &&
+             _wcsicmp(t.c_str() + t.size() - target.size(), target.c_str()) == 0;
+    };
+    QString aside;
+    {
+      faultseam::FailImport<BOOL, LPCWSTR, LPCWSTR> moves(
+          "MoveFileW", L"Qt6Core.dll", FALSE, ERROR_ACCESS_DENIED,
+          [&](LPCWSTR, LPCWSTR to) { return toTarget(to); });
+      faultseam::FailImport<BOOL, LPCWSTR, LPCWSTR, DWORD> movesEx(
+          "MoveFileExW", L"Qt6Core.dll", FALSE, ERROR_ACCESS_DENIED,
+          [&](LPCWSTR, LPCWSTR to, DWORD) { return toTarget(to); });
+      CHECK(!f.mgr->restoreLeftover(left[0]));
+      CHECK(moves.failed() + movesEx.failed() == 2);
+    }
+    CHECK(logged("failed to put back"));
+    CHECK(!exists(f.mod("Cool")) && exists(left[0] + "/old.txt"));
+    for (const QString& l : f.mgr->replacedLeftovers()) {
+      if (exists(l + "/new.txt")) {
+        aside = l;
+      }
+    }
+    CHECK(!aside.isEmpty());
+    // put back by hand, for what follows
+    CHECK(QDir().rename(aside, f.mod("Cool")));
+    CHECK(exists(f.mod("Cool/new.txt")));
+  }
   // the Recycle Bin refuses the version it replaced, and the undo fails too: a file of the
   // restored one is in use
   HANDLE inUse = INVALID_HANDLE_VALUE;

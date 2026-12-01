@@ -421,7 +421,6 @@ bool InstallationManager::extractFiles(QString extractPath, QString title,
         return InstallDecisions::diskFull(extractPath);
       },
       [&extractPath]() {
-        // cov-exclude: the disk is full: needs a volume with under 64 MB free
         return QStorageInfo(extractPath).rootPath();
       });
   if (verdict.kind == InstallDecisions::ExtractVerdict::Cancelled) {
@@ -825,7 +824,6 @@ bool InstallationManager::restoreLeftover(const QString& aside)
       if (QDir().rename(current, target)) {
         removeAsideSlot(current);
       } else {
-        // cov-exclude: the version set aside a moment ago can't be moved back: a program has to take a file of it in that instant
         log::error("failed to put back {} as {}", current, target);
       }
     }

@@ -1104,7 +1104,6 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,
       // MO2 Revamped: closed before the throw too, the handle leaked
       CloseHandle(file);
 
-      // cov-exclude-begin: SetFileTime on a handle opened for writing fails only for a time the file system can't hold
       if (!timeSet) {
         ::SetLastError(timeError);
         throw windows_error(QObject::tr("failed to set file time %1")
@@ -1112,7 +1111,6 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,
                                 .toUtf8()
                                 .constData());
       }
-      // cov-exclude-end
     }
   }
   return allDated;

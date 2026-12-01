@@ -570,13 +570,11 @@ bool ModInfoRegular::setName(const QString& name)
       return false;
     }
     if (!modDir.rename(tempName, name)) {
-      // cov-exclude-begin: fails only if something takes the folder or the name
-      // between the two renames
+      // something took the folder or the name between the two renames
       log::error(
           "rename to final name failed after successful rename to intermediate name");
       modDir.rename(tempName, m_Name);
       return false;
-      // cov-exclude-end
     }
   } else {
     if (!shellRename(modDir.absoluteFilePath(m_Name), modDir.absoluteFilePath(name))) {

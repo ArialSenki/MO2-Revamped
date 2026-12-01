@@ -166,7 +166,7 @@ VS_FIXEDFILEINFO GetFileVersion(const std::wstring& fileName)
   boost::scoped_array<char> buffer(new char[size]);
   handle = 0UL;
   if (!::GetFileVersionInfoW(fileName.c_str(), handle, size, buffer.get())) {
-    throw windows_error("failed to determine file version info");  // cov-exclude: the size just came back, the read fails only if the file changes in between
+    throw windows_error("failed to determine file version info");
   }
 
   void* versionInfoPtr   = nullptr;
@@ -190,7 +190,7 @@ std::wstring GetFileVersionString(const std::wstring& fileName)
   boost::scoped_array<char> buffer(new char[size]);
   handle = 0UL;
   if (!::GetFileVersionInfoW(fileName.c_str(), handle, size, buffer.get())) {
-    throw windows_error("failed to determine file version info");  // cov-exclude: the size just came back, the read fails only if the file changes in between
+    throw windows_error("failed to determine file version info");
   }
 
   LPVOID strBuffer = nullptr;

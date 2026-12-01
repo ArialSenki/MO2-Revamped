@@ -600,10 +600,8 @@ bool Installer::extractInline()
     return false;
   }
   if (!ok) {
-    // cov-exclude-begin: the archive library reports success for the damaged entries we could make; it fails only on a disk error
     m_result.error = tr("The list's own files can't be taken out of it.");
     return false;
-    // cov-exclude-end
   }
   return true;
 }

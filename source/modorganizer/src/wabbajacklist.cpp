@@ -623,12 +623,10 @@ bool extractEntries(const QString& path, const QString& into, QString* listFile,
     *error = QCoreApplication::translate("Wabbajack", "stopped");
     return false;
   }
-  // cov-exclude-begin: the archive library extracts even a damaged or cut stored entry and reports success; it fails only on a disk error
   if (!ok) {
     *error = QCoreApplication::translate("Wabbajack", "its modlist couldn't be extracted");
     return false;
   }
-  // cov-exclude-end
   *listFile  = QDir(into).filePath("modlist");
   *imageFile = image != nullptr ? QDir(into).filePath("modlist-image.png") : QString();
   return true;
@@ -807,12 +805,10 @@ std::optional<ModList> readModList(const QString& path, QString* error,
   };
 
   QFile f(listFile);
-  // cov-exclude-begin: the file was extracted a moment ago into our own temporary folder
   if (!f.open(QIODevice::ReadOnly)) {
     *error = QCoreApplication::translate("Wabbajack", "its modlist couldn't be read");
     return std::nullopt;
   }
-  // cov-exclude-end
 
   QByteArray chunk(4 * 1024 * 1024, Qt::Uninitialized);
   bool first = true;
@@ -823,12 +819,10 @@ std::optional<ModList> readModList(const QString& path, QString* error,
       return std::nullopt;
     }
     const qint64 n = f.read(chunk.data(), chunk.size());
-    // cov-exclude-begin: a read of a local file that opened fails only on a disk error
     if (n < 0) {
       *error = QCoreApplication::translate("Wabbajack", "its modlist couldn't be read");
       return std::nullopt;
     }
-    // cov-exclude-end
     const char* data = chunk.constData();
     std::size_t size = std::size_t(n);
     if (first) {

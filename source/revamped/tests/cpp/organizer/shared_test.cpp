@@ -321,6 +321,25 @@ void fileVersions(const QString& dir)
   if (!good.isEmpty()) {
     CHECK(GetFileVersionString(W(good)) == L"1.2.3.4");
     CHECK(GetFileVersion(W(good)).dwFileVersionMS == ((1u << 16) | 2u));
+
+    // the file changes between the size and the read (a game updated in that instant):
+    // thrown, no version made up
+    faultseam::FailImport<BOOL, LPCWSTR, DWORD, DWORD, LPVOID> reads(
+        "GetFileVersionInfoW", nullptr, FALSE, ERROR_RESOURCE_TYPE_NOT_FOUND);
+    for (int i = 0; i < 2; ++i) {
+      threw = false;
+      try {
+        if (i == 0) {
+          GetFileVersion(W(good));
+        } else {
+          GetFileVersionString(W(good));
+        }
+      } catch (const windows_error&) {
+        threw = true;
+      }
+      CHECK(threw);
+    }
+    CHECK(reads.failed() == 2);
   }
 
   const auto noString = withVersion(
@@ -1270,6 +1289,36 @@ void tree(const QString& dir)
     CHECK(armorDir && armorDir->anyOrigin() == only.getOriginByName(L"OnlyBsa").getID());
     auto* texDir = only.findSubDirectory(L"textures");
     CHECK(texDir && texDir->anyOrigin() == only.getOriginByName(L"OnlyBsa").getID());
+  }
+  // the archive goes away between its read and its time (a mod updated in that
+  // instant): its files are still listed, with no time, and the archive is untouched
+  {
+    const QByteArray before = kit::read(bsa1);
+    // std::filesystem's own calls are linked into the program; the read looks at the
+    // archive too, so the calls are counted once and only the last one (its time) fails
+    using Look = faultseam::FailImport<BOOL, LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID>;
+    int calls = 0, fail = -1;
+    const auto count = [&](LPCWSTR name, GET_FILEEX_INFO_LEVELS, LPVOID) {
+      return faultseam::nameHas(name, L"Plugin - Meshes.bsa") && ++calls == fail;
+    };
+    {
+      DirectoryEntry counted(L"data", nullptr, 0);
+      Look looks("GetFileAttributesExW", nullptr, FALSE, ERROR_FILE_NOT_FOUND, count);
+      counted.addFromBSA(L"Counted", W(bsaDir), W(bsa1), 5, 2, stats);
+    }
+    CHECK(calls > 0);
+    fail  = calls;
+    calls = 0;
+    DirectoryEntry timeless(L"data", nullptr, 0);
+    {
+      Look times("GetFileAttributesExW", nullptr, FALSE, ERROR_FILE_NOT_FOUND, count);
+      timeless.addFromBSA(L"Timeless", W(bsaDir), W(bsa1), 5, 2, stats);
+      CHECK(times.failed() == 1);
+    }
+    CHECK(kit::logHas("failed to get last modified date"));
+    auto timelessNif = search(timeless, L"meshes\\a.nif");
+    CHECK(timelessNif && timelessNif->isFromArchive(L"Plugin - Meshes.bsa"));
+    CHECK(kit::read(bsa1) == before);
   }
 
   // a BA2 tells a file's unpacked size; the sizes are on the entries

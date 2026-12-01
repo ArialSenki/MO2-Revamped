@@ -142,7 +142,7 @@ PeFile readPe(const QString& path)
   }
   const uchar* data = file.map(0, size);
   if (data == nullptr) {
-    return pe;  // cov-exclude: mapping a file just opened and read-checked fails only without memory
+    return pe;
   }
 
   Reader r(data, size);

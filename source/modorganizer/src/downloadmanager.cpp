@@ -2994,10 +2994,8 @@ void DownloadManager::metaDataChanged()
       }
       refreshAlphabeticalTranslation();
       if (!reopened) {
-        // cov-exclude-begin: the file was closed by the rename a moment ago; opening it again fails only if another program takes it in that instant
         reportError(tr("failed to re-open %1").arg(info->m_FileName));
         setState(info, STATE_CANCELING);
-        // cov-exclude-end
       }
     }
   } else {

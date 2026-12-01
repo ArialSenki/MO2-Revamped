@@ -452,7 +452,7 @@ static QString fileDigest(const QString& path)
   }
   QCryptographicHash hash(QCryptographicHash::Sha256);
   if (!hash.addData(&file)) {
-    return {};  // cov-exclude: a file that opened reads, unless the disk fails in between
+    return {};
   }
   return QString::fromLatin1(hash.result().toHex());
 }

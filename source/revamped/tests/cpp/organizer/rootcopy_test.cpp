@@ -6,6 +6,8 @@
 // Build and run: run.ps1 in this folder.
 #include "rootcopy.h"
 
+#include "../fault_seam.h"
+
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -731,6 +733,14 @@ void testPeAndNames()
   CHECK(k.entryInSection && !isSteamStub(k));
   const auto n = readPe(sys + "notepad.exe");
   CHECK(n.valid && n.is64 && !n.imports.isEmpty());
+  // a file that can't be mapped (no address space left): no program, nothing from it
+  {
+    faultseam::FailImport<HANDLE, HANDLE, LPSECURITY_ATTRIBUTES, DWORD, DWORD, DWORD,
+                          LPCWSTR>
+        maps("CreateFileMappingW", L"Qt6Core.dll", nullptr, ERROR_NOT_ENOUGH_MEMORY);
+    const auto unmapped = readPe(sys + "notepad.exe");
+    CHECK(maps.failed() > 0 && !unmapped.valid && unmapped.imports.isEmpty());
+  }
 
   PeFile stub;
   CHECK(!isSteamStub(stub));

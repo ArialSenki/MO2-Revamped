@@ -258,6 +258,44 @@ void testZip()
     std::atomic_bool go(false);
     CHECK(wj::readModList(s.write(at("stopped.wabbajack")), &error, true, &go).has_value());
   }
+  // the temporary folder's drive fills up while the modlist is extracted, or the
+  // extracted modlist can't be read: said, and the list file is left as it is
+  {
+    Spec s;
+    const QString whole   = s.write(at("disk-error.wabbajack"));
+    const QByteArray kept = kit::read(whole);
+    {
+      faultseam::FailWrites full(L"archive.dll", L"\\modlist");
+      error.clear();
+      CHECK(!wj::readModList(whole, &error).has_value());
+      CHECK(full.failed() > 0);
+      CHECK(error == "its modlist couldn't be extracted");
+    }
+    {
+      faultseam::FailReads reads(L"Qt6Core.dll", L"\\modlist");
+      error.clear();
+      CHECK(!wj::readModList(whole, &error).has_value());
+      CHECK(reads.failed() > 0);
+      CHECK(error == "its modlist couldn't be read");
+    }
+    {
+      // taken by another program (a virus scanner) as soon as it was extracted
+      faultseam::FailImport<HANDLE, LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD,
+                            DWORD, HANDLE>
+          opens("CreateFileW", L"Qt6Core.dll", INVALID_HANDLE_VALUE,
+                ERROR_SHARING_VIOLATION,
+                [](LPCWSTR name, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) {
+                  const std::wstring n = name != nullptr ? name : L"";
+                  return n.size() >= 8 && _wcsicmp(n.c_str() + n.size() - 8, L"\\modlist") == 0;
+                });
+      error.clear();
+      CHECK(!wj::readModList(whole, &error).has_value());
+      CHECK(opens.failed() > 0);
+      CHECK(error == "its modlist couldn't be read");
+    }
+    CHECK(kit::read(whole) == kept);
+    CHECK(wj::readModList(whole, &error).has_value());
+  }
 }
 
 // ---- the top of the list -----------------------------------------------------------------

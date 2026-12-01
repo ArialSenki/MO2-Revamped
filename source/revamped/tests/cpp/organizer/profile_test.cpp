@@ -1123,6 +1123,31 @@ void renamingMods(Fixture& fx)
     CHECK(kit::read(one + "/modlist.txt") == was);
     CHECK(kit::read(three + "/modlist.txt") == "+Newer\r\n");
   }
+
+  // the temporary folder's drive fills up while a long list is written: reported, the
+  // list stays as it was
+  {
+    QByteArray big = "+Newer\r\n";
+    for (int i = 0; i < 800; ++i) {
+      big += "+A mod with a long enough name, number " + QByteArray::number(i) + "\r\n";
+    }
+    kit::write(three + "/modlist.txt", big);
+    const QString temp = profilesDir() + "/../full-temp";
+    QDir().mkpath(temp);
+    const QByteArray tmp = qgetenv("TMP"), tempVar = qgetenv("TEMP");
+    qputenv("TMP", QDir::toNativeSeparators(QDir(temp).absolutePath()).toLocal8Bit());
+    qputenv("TEMP", QDir::toNativeSeparators(QDir(temp).absolutePath()).toLocal8Bit());
+    closer.texts.clear();
+    {
+      faultseam::FailWrites full(L"Qt6Core.dll", L"full-temp");
+      Profile::renameModInAllProfiles("Newer", "Newest");
+      CHECK(full.failed() > 0);
+    }
+    qputenv("TMP", tmp);
+    qputenv("TEMP", tempVar);
+    CHECK(!closer.texts.empty() && closer.texts.back().contains("failed to write mod list"));
+    CHECK(kit::read(three + "/modlist.txt") == big);
+  }
 }
 
 // ---- a mod list that opens and can't be read
