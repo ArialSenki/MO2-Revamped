@@ -126,6 +126,13 @@ public:
   ///
   void forceUnlockBarrier();
 
+  ///
+  /// \brief frees the barrier state of the calling thread, which is exiting (call it
+  /// on DLL_THREAD_DETACH); the hooks the thread calls afterwards run the original
+  /// function, as state they made again would never be freed
+  ///
+  static void releaseThreadState();
+
 private:
   struct BufferList
   {
@@ -205,9 +212,6 @@ private:
   bool m_FullBlock{false};
 
   BufferMap m_Buffers;
-
-  typedef std::map<void*, void*> TThreadMap;
-  boost::thread_specific_ptr<TThreadMap> m_ThreadGuards;
 
   LPVOID m_BarrierAddr;
   LPVOID m_ReleaseAddr;

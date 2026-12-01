@@ -24,6 +24,9 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 // #include <boost/thread/lock_guard.hpp>
 #include "udis86wrapper.h"
 
+#include <cstdint>
+#include <map>
+
 using namespace asmjit;
 #if BOOST_ARCH_X86_64
 using namespace x86;
@@ -37,6 +40,39 @@ namespace HookLib
 {
 
 TrampolinePool* TrampolinePool::s_Instance = nullptr;
+
+namespace
+{
+  // the barrier of each hook running on a thread, with the return address of its caller
+  typedef std::map<void*, void*> ThreadGuards;
+
+  // the guards of each thread, in a Win32 TLS slot. They were Boost thread data: at
+  // a thread's exit, Boost freed it with a CloseHandle that went through the hooked
+  // NtClose, whose barrier made the data again, with an event nothing ever closed (a
+  // handle per exited thread, usvfs issue 100)
+  const DWORD threadGuardsSlot = ::TlsAlloc();
+
+  // left in the slot of a thread that released its guards on exit
+  ThreadGuards* const ReleasedGuards = reinterpret_cast<ThreadGuards*>(UINTPTR_MAX);
+
+  // the guards of the calling thread, made on first use; nullptr once the thread
+  // released them on exit, or if no TLS slot was left
+  ThreadGuards* threadGuards()
+  {
+    if (threadGuardsSlot == TLS_OUT_OF_INDEXES) {
+      return nullptr;  // cov-exclude: every TLS slot of the process taken
+    }
+    auto* guards = static_cast<ThreadGuards*>(::TlsGetValue(threadGuardsSlot));
+    if (guards == ReleasedGuards) {
+      return nullptr;
+    }
+    if (guards == nullptr) {
+      guards = new ThreadGuards();
+      ::TlsSetValue(threadGuardsSlot, guards);
+    }
+    return guards;
+  }
+}  // namespace
 
 TrampolinePool::TrampolinePool() : m_MaxTrampolineSize(sizeof(LPVOID))
 {
@@ -69,9 +105,6 @@ void TrampolinePool::initialize()
 void TrampolinePool::setBlock(bool block)
 {
   m_FullBlock = block;
-  if (m_ThreadGuards.get() == nullptr) {
-    m_ThreadGuards.reset(new TThreadMap());
-  }
 }
 
 #if BOOST_ARCH_X86_64
@@ -486,11 +519,25 @@ LPVOID TrampolinePool::currentBufferAddress(LPVOID addressNear)
 
 void TrampolinePool::forceUnlockBarrier()
 {
-  if (m_ThreadGuards.get() != nullptr) {
-    for (auto funcId : *m_ThreadGuards) {
-      (*m_ThreadGuards)[funcId.first] = nullptr;
+  if (ThreadGuards* guards = threadGuards()) {
+    for (auto& guard : *guards) {
+      guard.second = nullptr;
     }
-  }  // else no barriers to unlock
+  }
+}
+
+void TrampolinePool::releaseThreadState()
+{
+  if (threadGuardsSlot == TLS_OUT_OF_INDEXES) {
+    return;  // cov-exclude: every TLS slot of the process taken
+  }
+  const DWORD lastError = ::GetLastError();
+  auto* guards          = static_cast<ThreadGuards*>(::TlsGetValue(threadGuardsSlot));
+  ::TlsSetValue(threadGuardsSlot, ReleasedGuards);
+  if (guards != ReleasedGuards) {
+    delete guards;
+  }
+  ::SetLastError(lastError);
 }
 
 TrampolinePool::BufferMap::iterator TrampolinePool::allocateBuffer(LPVOID addressNear)
@@ -564,14 +611,16 @@ LPVOID TrampolinePool::barrierInt(LPVOID func)
     return nullptr;
   }
 
-  if (m_ThreadGuards.get() == nullptr) {
-    m_ThreadGuards.reset(new TThreadMap());
+  // a thread past its exit's release runs the original function
+  ThreadGuards* guards = threadGuards();
+  if (guards == nullptr) {
+    return nullptr;
   }
 
-  auto iter = m_ThreadGuards->find(func);
-  if ((iter == m_ThreadGuards->end()) || (iter->second == nullptr)) {
-    (*m_ThreadGuards)[func] = reinterpret_cast<LPVOID>(1);
-    return &(*m_ThreadGuards)[func];
+  auto iter = guards->find(func);
+  if ((iter == guards->end()) || (iter->second == nullptr)) {
+    (*guards)[func] = reinterpret_cast<LPVOID>(1);
+    return &(*guards)[func];
   } else {
     return nullptr;
   }
@@ -579,20 +628,16 @@ LPVOID TrampolinePool::barrierInt(LPVOID func)
 
 LPVOID TrampolinePool::releaseInt(LPVOID func)
 {
-  DWORD lastError = GetLastError();
-  if (m_ThreadGuards.get() == nullptr) {
-    m_ThreadGuards.reset(new TThreadMap());
-  }
-
-  auto iter = m_ThreadGuards->find(func);
-  if (iter == m_ThreadGuards->end()) {
+  DWORD lastError      = GetLastError();
+  ThreadGuards* guards = threadGuards();
+  if (guards == nullptr || guards->find(func) == guards->end()) {
     spdlog::get("hooks")->error("failed to release barrier for func {}", func);
     ::SetLastError(lastError);
     return nullptr;
   }
 
-  LPVOID res              = (*m_ThreadGuards)[func];
-  (*m_ThreadGuards)[func] = nullptr;
+  LPVOID res      = (*guards)[func];
+  (*guards)[func] = nullptr;
 
   ::SetLastError(lastError);
   return res;

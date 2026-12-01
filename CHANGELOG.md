@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Handles left by the virtual file system:** each thread of the game or of a
+  tool that called a file function and ended left an open handle behind, up to
+  about a thousand a second in programs that start many threads. None is left now.
 - **Bethesda games, a plugin list that can't be read:** when `plugins.txt` or
   `loadorder.txt` was there but couldn't be read (held by another program, a
   drive or a cloud folder that stops answering), it was taken as missing, and

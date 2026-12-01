@@ -281,6 +281,87 @@ TEST(TrampolinePoolTest, EveryBarrierOfTheThreadCanBeForcedOpen)
   pool.forceUnlockBarrier();
 }
 
+// returns an NTSTATUS, which windows.h doesn't declare
+using NtCloseFunction = LONG(WINAPI*)(HANDLE);
+
+// the export, which the hook patches: called from the hook, it reaches the original
+// function through the barrier
+static NtCloseFunction exportedNtClose = nullptr;
+
+LONG WINAPI THNtClose(HANDLE handle)
+{
+  return exportedNtClose(handle);
+}
+
+// threads that entered a barrier and exit leave no handle behind (usvfs issue 100):
+// with NtClose hooked, as usvfs hooks it, the barrier's state of the thread, kept in
+// Boost's thread data, was made again by the CloseHandle that freed that data at the
+// thread's exit, with an event nothing closed
+TEST(TrampolinePoolTest, ExitedThreadsLeaveNoHandles)
+{
+  static const int NUM_THREADS = 200;
+  HMODULE ntdllMod = GetModuleHandleA("ntdll.dll");
+  exportedNtClose =
+      reinterpret_cast<NtCloseFunction>(GetProcAddress(ntdllMod, "NtClose"));
+  HOOKHANDLE closeHook = InstallHook(ntdllMod, "NtClose", THNtClose);
+  ASSERT_NE(INVALID_HOOK, closeHook);
+  HMODULE k32Mod      = GetModuleHandleA("kernel32.dll");
+  HOOKHANDLE fileHook = InstallHook(k32Mod, "CreateFileA", THCreateFileA_1);
+  if (fileHook == INVALID_HOOK) {
+    k32Mod   = GetModuleHandleA("kernelbase.dll");
+    fileHook = InstallHook(k32Mod, "CreateFileA", THCreateFileA_1);
+  }
+  DWORD before = 0;
+  GetProcessHandleCount(GetCurrentProcess(), &before);
+  for (int i = 0; i < NUM_THREADS; ++i) {
+    std::thread([] {
+      CreateFileA(INVALID_FILENAME.c_str(), GENERIC_READ, 0, nullptr, OPEN_ALWAYS,
+                  FILE_ATTRIBUTE_NORMAL, nullptr);
+    }).join();
+  }
+  DWORD after = 0;
+  GetProcessHandleCount(GetCurrentProcess(), &after);
+  RemoveHook(fileHook);
+  RemoveHook(closeHook);
+  EXPECT_LT(after, before + NUM_THREADS / 2) << before << " -> " << after;
+}
+
+// once a thread released its barrier state (usvfs does on DLL_THREAD_DETACH), its
+// hooks run the original function rather than make the state again
+TEST(TrampolinePoolTest, ReleasedThreadCallsOriginalFunction)
+{
+  const bool added = spdlog::get("hooks") == nullptr;
+  if (added) {
+    spdlog::stdout_logger_mt("hooks")->set_level(spdlog::level::off);
+  }
+  HMODULE k32Mod  = GetModuleHandleA("kernel32.dll");
+  HOOKHANDLE hook = InstallHook(k32Mod, "CreateFileA", THCreateFileA_1);
+  if (hook == INVALID_HOOK) {
+    k32Mod = GetModuleHandleA("kernelbase.dll");
+    hook   = InstallHook(k32Mod, "CreateFileA", THCreateFileA_1);
+  }
+  HANDLE beforeRelease = INVALID_HANDLE_VALUE;
+  HANDLE afterRelease  = MARKERHANDLE;
+  LPVOID released      = reinterpret_cast<LPVOID>(1);
+  std::thread([&] {
+    beforeRelease = CreateFileA(INVALID_FILENAME.c_str(), GENERIC_READ, 0, nullptr,
+                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    TrampolinePool::releaseThreadState();
+    afterRelease = CreateFileA(INVALID_FILENAME.c_str(), GENERIC_READ, 0, nullptr,
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    released = TrampolinePool::release(reinterpret_cast<LPVOID>(0x1000));
+    // a second release (another DLL's detach) changes nothing
+    TrampolinePool::releaseThreadState();
+  }).join();
+  RemoveHook(hook);
+  if (added) {
+    spdlog::drop("hooks");
+  }
+  EXPECT_EQ(MARKERHANDLE, beforeRelease);
+  EXPECT_EQ(INVALID_HANDLE_VALUE, afterRelease);
+  EXPECT_EQ(nullptr, released);
+}
+
 TEST(GetProcAddressTest, ReturnsValidResults)
 {
   HMODULE mh = GetModuleHandleA("KernelBase.dll");

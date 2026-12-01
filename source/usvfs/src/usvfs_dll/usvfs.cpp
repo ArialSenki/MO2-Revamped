@@ -1678,6 +1678,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reasonForCall, LPVOID reserved)
   case DLL_THREAD_ATTACH: {
   } break;
   case DLL_THREAD_DETACH: {
+    // the hooks' barrier state of the thread; the hooks it calls from here on run the
+    // original functions
+    HookLib::TrampolinePool::releaseThreadState();
   } break;
   }
 

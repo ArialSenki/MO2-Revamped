@@ -27,6 +27,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 
 #include <filesystem>
 #include <fstream>
+#include <thread>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -2124,6 +2125,39 @@ TEST_F(USVFSTest, AMappingToALongOrANetworkPathOpensTheFile)
     GTEST_SKIP() << "this drive has no administrative share here";
   }
 }
+
+namespace
+{
+// kernelbase's NtClose, as usvfs hooks it in a program
+NTSTATUS WINAPI closeThroughTheHook(HANDLE handle)
+{
+  return usvfs::hook_NtClose(handle);
+}
+}  // namespace
+
+// a thread that ran a hook and exits leaves no handle behind (usvfs issue 100, up to
+// ~1,000 handles a second in a program that starts many threads): the Boost thread
+// data of the hooks' per-thread state, freed at the thread's exit by a CloseHandle that
+// went through the hooked NtClose, was made again there, with an event nobody closed
+TEST_F(USVFSTest, ExitedThreadsLeaveNoHandles)
+{
+  ImportHook hook(::GetModuleHandleW(L"kernelbase.dll"), "NtClose",
+                  reinterpret_cast<void*>(&closeThroughTheHook));
+  ASSERT_TRUE(hook.placed());
+  constexpr int Threads = 200;
+  DWORD before = 0;
+  ::GetProcessHandleCount(::GetCurrentProcess(), &before);
+  for (int i = 0; i < Threads; ++i) {
+    std::thread([] {
+      // any hook: it keeps the thread's hook groups
+      usvfs::hook_NtClose(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    }).join();
+  }
+  DWORD after = 0;
+  ::GetProcessHandleCount(::GetCurrentProcess(), &after);
+  EXPECT_LT(after, before + Threads / 2) << before << " -> " << after;
+}
+
 
 namespace
 {

@@ -22,51 +22,63 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include "hookcontext.h"
 #include <logging.h>
 
+#include <climits>
+#include <cstdint>
+
 namespace usvfs
 {
 
+// the hook groups active on each thread, the bits of a Win32 TLS slot's value. They
+// were Boost thread data: at a thread's exit, Boost freed it with a CloseHandle that
+// went through the hooked NtClose, which made it again, with an event nothing ever
+// closed (a handle per exited thread, usvfs issue 100). Nothing is allocated now
 class HookStack
 {
 public:
-  static HookStack& instance()
+  // false if the group or ALL_GROUPS already is active on the thread (or no TLS slot
+  // was left: then no hook becomes active)
+  static bool setGroup(MutExHookGroup group)
   {
-    PreserveGetLastError boostChangesGetLastError;
-    if (s_Instance.get() == nullptr) {
-      s_Instance.reset(new HookStack());
+    if (s_Slot == TLS_OUT_OF_INDEXES) {
+      return false;  // cov-exclude: every TLS slot of the process taken
     }
-    return *s_Instance.get();
-  }
-
-  bool setGroup(MutExHookGroup group)
-  {
-    if (m_ActiveGroups.test(static_cast<size_t>(group)) ||
-        m_ActiveGroups.test(static_cast<size_t>(MutExHookGroup::ALL_GROUPS))) {
+    const uintptr_t groups = activeGroups();
+    if ((groups & (bitOf(group) | bitOf(MutExHookGroup::ALL_GROUPS))) != 0) {
       return false;
-    } else {
-      m_ActiveGroups.set(static_cast<size_t>(group), true);
-      return true;
     }
+    ::TlsSetValue(s_Slot, reinterpret_cast<LPVOID>(groups | bitOf(group)));
+    return true;
   }
 
-  bool isSet(MutExHookGroup group) const
-  {
-    return m_ActiveGroups.test(static_cast<size_t>(group));
-  }
+  static bool isSet(MutExHookGroup group) { return (activeGroups() & bitOf(group)) != 0; }
 
-  void unsetGroup(MutExHookGroup group)
+  static void unsetGroup(MutExHookGroup group)
   {
-    m_ActiveGroups.set(static_cast<size_t>(group), false);
+    ::TlsSetValue(s_Slot, reinterpret_cast<LPVOID>(activeGroups() & ~bitOf(group)));
   }
 
 private:
-  HookStack() {}
+  static_assert(static_cast<size_t>(MutExHookGroup::LAST) < sizeof(uintptr_t) * CHAR_BIT,
+                "the hook groups must fit in the value of a TLS slot");
 
-private:
-  static boost::thread_specific_ptr<HookStack> s_Instance;
-  std::bitset<static_cast<size_t>(MutExHookGroup::LAST)> m_ActiveGroups;
+  static uintptr_t bitOf(MutExHookGroup group)
+  {
+    return uintptr_t{1} << static_cast<int>(group);
+  }
+
+  static uintptr_t activeGroups()
+  {
+    if (s_Slot == TLS_OUT_OF_INDEXES) {
+      return 0;  // cov-exclude: every TLS slot of the process taken
+    }
+    PreserveGetLastError tlsGetValueClearsLastError;
+    return reinterpret_cast<uintptr_t>(::TlsGetValue(s_Slot));
+  }
+
+  static const DWORD s_Slot;
 };
 
-boost::thread_specific_ptr<HookStack> HookStack::s_Instance;
+const DWORD HookStack::s_Slot = ::TlsAlloc();
 
 HookCallContext::HookCallContext() : m_Active(true), m_Group(MutExHookGroup::NO_GROUP)
 {
@@ -74,7 +86,7 @@ HookCallContext::HookCallContext() : m_Active(true), m_Group(MutExHookGroup::NO_
 }
 
 HookCallContext::HookCallContext(MutExHookGroup group)
-    : m_Active(HookStack::instance().setGroup(group)), m_Group(group)
+    : m_Active(HookStack::setGroup(group)), m_Group(group)
 {
   updateLastError();
 }
@@ -82,7 +94,7 @@ HookCallContext::HookCallContext(MutExHookGroup group)
 HookCallContext::~HookCallContext()
 {
   if (m_Active && (m_Group != MutExHookGroup::NO_GROUP)) {
-    HookStack::instance().unsetGroup(m_Group);
+    HookStack::unsetGroup(m_Group);
   }
   SetLastError(m_LastError);
 }
@@ -104,18 +116,18 @@ bool HookCallContext::active() const
 
 bool HookCallContext::isGroupActive(MutExHookGroup group)
 {
-  return HookStack::instance().isSet(group);
+  return HookStack::isSet(group);
 }
 
 FunctionGroupLock::FunctionGroupLock(MutExHookGroup group) : m_Group(group)
 {
-  m_Active = HookStack::instance().setGroup(m_Group);
+  m_Active = HookStack::setGroup(m_Group);
 }
 
 FunctionGroupLock::~FunctionGroupLock()
 {
   if (m_Active) {
-    HookStack::instance().unsetGroup(m_Group);
+    HookStack::unsetGroup(m_Group);
   }
 }
 
