@@ -3666,7 +3666,8 @@ void MainWindow::closeEvent(QCloseEvent* event)
 
 bool MainWindow::canExit()
 {
-  // MO2 Revamped: a Wabbajack list being installed stops, when the user says
+  // MO2 Revamped: a Wabbajack list being installed stops, when the user says, and
+  // only once nothing below refuses the quit: it goes on until then
   if (m_WabbajackDialog && m_WabbajackDialog->isInstalling()) {
     if (QMessageBox::question(this, tr("Wabbajack list"),
                               tr("A Wabbajack list is being installed. Stop it and quit? "
@@ -3674,7 +3675,6 @@ bool MainWindow::canExit()
                               QMessageBox::Yes | QMessageBox::Cancel) != QMessageBox::Yes) {
       return false;
     }
-    m_WabbajackDialog->stopInstallAndWait();
   }
 
   // MO2 Revamped: a collection's install extracts with no window of its own
@@ -3703,6 +3703,11 @@ bool MainWindow::canExit()
   const auto r = m_OrganizerCore.waitForAllUSVFSProcesses();
   if (r == ProcessRunner::Cancelled) {
     return false;
+  }
+
+  // MO2 Revamped: quitting for certain (an install still going was agreed above)
+  if (m_WabbajackDialog && m_WabbajackDialog->isInstalling()) {
+    m_WabbajackDialog->stopInstallAndWait();
   }
 
   setCursor(Qt::WaitCursor);

@@ -465,6 +465,11 @@
   (".mo2r-part", left by a crash or by Windows or MO2 closing hard) piled up in
   the "Wabbajack lists" folder. Those more than a week old are now removed when
   a list's download begins; one still being downloaded is never touched.
+- **Quitting during a Wabbajack install:** after you agreed to stop it, the
+  install stopped even if you then cancelled quitting (the downloads question,
+  a mod being installed, a program still running) and MO2 stayed open. It now
+  goes on until MO2 is really quitting; if it finishes meanwhile, its window
+  says so without asking to restart.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

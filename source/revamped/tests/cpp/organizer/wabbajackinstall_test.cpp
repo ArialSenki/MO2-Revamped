@@ -86,6 +86,16 @@ bool ExitModOrganizer(ExitFlags)
   return g_restarts;
 }
 
+// MO2 is asking whether to quit
+namespace
+{
+bool g_exiting = false;
+}
+bool ModOrganizerExiting()
+{
+  return g_exiting;
+}
+
 void Wabbajack::writeInstanceInfo(const QString&, const InstanceInfo& info)
 {
   g_infos.push_back(info);
@@ -942,6 +952,31 @@ void testFailed()
   CHECK(r.button("wabbajackInstall")->isEnabled());
 }
 
+// an install that ends while MO2 asks about quitting (it goes on until quitting is
+// certain) asks nothing over that question: the window says how it ended
+void testEndsWhileQuitting()
+{
+  for (const bool fails : {false, true}) {
+    Rig r(fails ? "quitting-failed" : "quitting");
+    r.usualList();
+    r.open();
+    r.check();
+    if (fails) {
+      kit::write(Wabbajack::installStateFolder(r.install), "a file");
+    }
+    Driver driver;
+    driver.press = "Restart in the new instance";
+    g_exiting    = true;
+    r.installAs(driver, "Mine", r.install);
+    g_exiting = false;
+    CHECK(driver.boxes.isEmpty());
+    CHECK(g_restarted == 0 && InstanceManager::singleton().switched.isEmpty());
+    CHECK(r.status().startsWith(fails ? "The install failed: " : "Installed into "));
+    CHECK(CreateInstanceDialog::made().size() == (fails ? 0u : 1u));
+    CHECK(r.button("wabbajackInstall")->text() == "Install");
+  }
+}
+
 // Stop, closing the window and MO2 closing stop an install
 void testStop()
 {
@@ -1219,6 +1254,7 @@ int main(int argc, char** argv)
   testStockGame();
   testAgain();
   testFailed();
+  testEndsWhileQuitting();
   testStop();
 
   return kit::finish("wabbajackinstall_test");

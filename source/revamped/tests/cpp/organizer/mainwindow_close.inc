@@ -205,6 +205,60 @@ void exitQuestions()
       CHECK(on->seen == 1);
       CHECK(mw::count("wabbajack stopped") == 1);
     }
+    // the install goes on while quitting can still be refused: by the question about
+    // the downloads, by a mod being installed or by the wait for the running programs
+    // canExit() while two questions come: the list's (Yes), then `second`
+    int seen        = 0;
+    const auto both = [&](const QString& second, QMessageBox::StandardButton button) {
+      seen = 0;
+      QTimer answers;
+      QPointer<QDialog> last;
+      QObject::connect(&answers, &QTimer::timeout, [&] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (box == nullptr || box == last) {
+          return;
+        }
+        last = box;
+        ++seen;
+        if (box->text().contains("A Wabbajack list is being installed")) {
+          box->button(QMessageBox::Yes)->click();
+        } else {
+          CHECK(box->text().contains(second));
+          box->button(button)->click();
+        }
+      });
+      answers.start(15);
+      return win.canExit();
+    };
+    w.core->downloads.inProgress = true;
+    mw::calls.clear();
+    CHECK(!both("downloads in progress", QMessageBox::Cancel));
+    CHECK(seen == 2);
+    CHECK(mw::count("wabbajack stopped") == 0);
+    w.core->downloads.inProgress = false;
+    w.core->installer.running    = true;
+    mw::calls.clear();
+    CHECK(!both("A mod is being installed", QMessageBox::Ok));
+    CHECK(seen == 2);
+    CHECK(mw::count("wabbajack stopped") == 0);
+    w.core->installer.running = false;
+    w.core->waitAnswer        = ProcessRunner::Cancelled;
+    mw::calls.clear();
+    {
+      auto on = answering(QMessageBox::Yes, "A Wabbajack list is being installed");
+      CHECK(!win.canExit());
+      CHECK(on->seen == 1);
+      CHECK(mw::count("wabbajack stopped") == 0);
+    }
+    w.core->waitAnswer = ProcessRunner::Completed;
+    // quitting for good: stopped once, after everything else was answered
+    w.core->downloads.inProgress = true;
+    mw::calls.clear();
+    CHECK(both("downloads in progress", QMessageBox::Yes));
+    CHECK(seen == 2);
+    CHECK(mw::count("wabbajack stopped") == 1);
+    CHECK(!mw::calls.isEmpty() && mw::calls.last() == "wabbajack stopped");
+    w.core->downloads.inProgress = false;
   }
 }
 

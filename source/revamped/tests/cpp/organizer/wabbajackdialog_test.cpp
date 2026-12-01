@@ -74,6 +74,10 @@ bool ExitModOrganizer(ExitFlags)
 {
   unreached(__FUNCTION__);
 }
+bool ModOrganizerExiting()
+{
+  unreached(__FUNCTION__);
+}
 // the queue's constructor for the running MO2 (it makes the real host, which needs
 // the organizer): defining it here would need the queue's private types
 extern "C" void unreachedDownloadQueue()

@@ -2223,6 +2223,10 @@ void WabbajackDialog::onInstalled()
   }
   if (!r.ok) {
     m_status->setText(tr("The install failed: %1").arg(r.error));
+    // MO2 Revamped: it ended while MO2 asks about quitting: no box over that question
+    if (ModOrganizerExiting()) {
+      return;
+    }
     if (!isActiveWindow()) {
       QApplication::alert(this);
     }
@@ -2239,6 +2243,11 @@ void WabbajackDialog::onInstalled()
     return;
   }
   m_status->setText(tr("Installed into %1.").arg(QDir::toNativeSeparators(m_installFolder)));
+  // MO2 Revamped: nor the offer to restart, which the quit under way would swallow
+  // (summary.txt, in the install folder, has everything)
+  if (ModOrganizerExiting()) {
+    return;
+  }
 
   // the box shows the first failures; summary.txt has them all
   if (r.failed > 0) {
