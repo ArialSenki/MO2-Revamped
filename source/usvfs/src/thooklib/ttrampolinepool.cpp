@@ -485,7 +485,6 @@ LPVOID TrampolinePool::currentBufferAddress(LPVOID addressNear)
 }
 
 void TrampolinePool::forceUnlockBarrier()
-// cov-exclude-begin: only the crash handler of usvfs calls this, to open the barrier of every thread before it writes a dump
 {
   if (m_ThreadGuards.get() != nullptr) {
     for (auto funcId : *m_ThreadGuards) {
@@ -493,7 +492,6 @@ void TrampolinePool::forceUnlockBarrier()
     }
   }  // else no barriers to unlock
 }
-// cov-exclude-end
 
 TrampolinePool::BufferMap::iterator TrampolinePool::allocateBuffer(LPVOID addressNear)
 {
@@ -588,11 +586,9 @@ LPVOID TrampolinePool::releaseInt(LPVOID func)
 
   auto iter = m_ThreadGuards->find(func);
   if (iter == m_ThreadGuards->end()) {
-    // cov-exclude-begin: releasing the barrier of a thread that never entered it
     spdlog::get("hooks")->error("failed to release barrier for func {}", func);
     ::SetLastError(lastError);
     return nullptr;
-    // cov-exclude-end
   }
 
   LPVOID res              = (*m_ThreadGuards)[func];

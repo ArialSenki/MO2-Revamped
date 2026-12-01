@@ -120,7 +120,7 @@ static inline DWORD copyFileDirect(LPCWSTR source, LPCWSTR destination, bool ove
 static inline WCHAR pathNameDriveLetter(LPCWSTR path)
 {
   if (!path || !path[0])
-    return 0;  // cov-exclude: a name with no drive letter (a UNC name): needs a network share
+    return 0;
   if (path[1] == ':')
     return path[0];
   // if path is not ?: or \* then we need to get absolute path:
@@ -321,7 +321,6 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
     if (!blacklisted) {
       try {
         injectProcess(dllPath, callParameters, *lpProcessInformation);
-      // cov-exclude-begin: injecting into the new process fails (library missing or process gone), nothing the tests can arrange for the hooked child
       } catch (const std::exception& e) {
         spdlog::get("hooks")->error("failed to inject into {0}: {1}",
                                     lpApplicationName != nullptr
@@ -329,7 +328,6 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
                                         : static_cast<LPCWSTR>(lpCommandLine),
                                     e.what());
       }
-      // cov-exclude-end
     }
 
     // resume unless process is supposed to start suspended
@@ -616,11 +614,9 @@ BOOL WINAPI usvfs::hook_MoveFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileNam
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
 
   if (!callContext.active()) {
-    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileA(lpExistingFileName, lpNewFileName);
     callContext.updateLastError();
     return res;
-    // cov-exclude-end
   }
 
   HOOK_END
@@ -644,11 +640,9 @@ BOOL WINAPI usvfs::hook_MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileN
 
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
   if (!callContext.active()) {
-    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileW(lpExistingFileName, lpNewFileName);
     callContext.updateLastError();
     return res;
-    // cov-exclude-end
   }
 
   RerouteW readReroute;
@@ -746,11 +740,9 @@ BOOL WINAPI usvfs::hook_MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileN
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
 
   if (!callContext.active()) {
-    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileExA(lpExistingFileName, lpNewFileName, dwFlags);
     callContext.updateLastError();
     return res;
-    // cov-exclude-end
   }
 
   HOOK_END
@@ -890,12 +882,10 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressA(LPCSTR lpExistingFileName,
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
 
   if (!callContext.active()) {
-    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = MoveFileWithProgressA(lpExistingFileName, lpNewFileName, lpProgressRoutine,
                                 lpData, dwFlags);
     callContext.updateLastError();
     return res;
-    // cov-exclude-end
   }
 
   HOOK_END
@@ -1044,12 +1034,10 @@ BOOL WINAPI usvfs::hook_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
 
   HOOK_START_GROUP(MutExHookGroup::SHELL_FILEOP)
   if (!callContext.active()) {
-    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = CopyFileExW(lpExistingFileName, lpNewFileName, lpProgressRoutine, lpData,
                       pbCancel, dwCopyFlags);
     callContext.updateLastError();
     return res;
-    // cov-exclude-end
   }
 
   RerouteW readReroute;
@@ -1859,21 +1847,8 @@ VOID WINAPI usvfs::hook_ExitProcess(UINT exitCode)
 {
   HOOK_START
 
-  {
-    HookContext::Ptr context = WRITE_CONTEXT();
-
-    std::vector<std::future<int>>& delayed = context->delayed();
-
-    if (!delayed.empty()) {
-      // ensure all delayed tasks are completed before we exit the process
-      // cov-exclude-begin: nothing registers delayed tasks (nothing registers delayed work)
-      for (std::future<int>& delayedOp : delayed) {
-        delayedOp.get();
-      }
-      delayed.clear();
-      // cov-exclude-end
-    }
-  }
+  // waits for a hook that is changing the shared tree on another thread
+  { HookContext::Ptr context = WRITE_CONTEXT(); }
 
   // exitprocess doesn't return so logging the call after the real call doesn't
   // make much sense.

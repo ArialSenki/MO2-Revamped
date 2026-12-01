@@ -20,6 +20,8 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include <sddl.h>
+
 namespace usvfs
 {
 MapTracker k32DeleteTracker;
@@ -243,6 +245,45 @@ TEST_F(MapTrackerTest, AFolderThatCannotBeMadeStillReroutes)
       RerouteW::createNew(reading(), call, (m_virtual / L"new.txt").c_str(), true);
   EXPECT_TRUE(reroute.wasRerouted());
   EXPECT_TRUE(sfs::is_regular_file(m_real / L"file.txt"));
+}
+
+// the folder a new file needs can't be made: on a drive that isn't there, with a name
+// Windows refuses, and where no new folder is allowed. The path is rerouted all the
+// same, and Windows gives its own error for the call
+TEST_F(MapTrackerTest, AFakeFolderThatCannotBeMadeIsLogged)
+{
+  const DWORD used = ::GetLogicalDrives();
+  wchar_t letter   = L'Q';
+  while (letter < L'Z' && (used & (1u << (letter - L'A'))) != 0) {
+    ++letter;
+  }
+  const sfs::path locked = m_real / L"locked";
+  sfs::create_directories(locked);
+  const auto rights = [&](const wchar_t* sddl) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    ASSERT_TRUE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl, SDDL_REVISION_1, &sd, nullptr));
+    ASSERT_TRUE(::SetFileSecurityW(locked.c_str(), DACL_SECURITY_INFORMATION, sd));
+    ::LocalFree(sd);
+  };
+  // no folder may be made in it
+  rights(L"D:P(D;;0x4;;;WD)(A;OICI;FA;;;WD)");
+
+  const std::vector<std::pair<std::wstring, std::wstring>> targets = {
+      {L"gone", std::wstring(1, letter) + L":\\none"},
+      {L"refused", (m_real / L"bad<name" / L"sub").wstring()},
+      {L"denied", (locked / L"sub").wstring()}};
+  for (const auto& [name, target] : targets) {
+    createTarget(m_virtual / name, target);
+    HookCallContext call;
+    RerouteW reroute = RerouteW::createNew(
+        reading(), call, (m_virtual / name / L"new.txt").c_str(), true);
+    EXPECT_TRUE(reroute.wasRerouted()) << utf8(name);
+    EXPECT_EQ(target + L"\\new.txt", reroute.fileName());
+    EXPECT_FALSE(k32FakeDirTracker.contains(target)) << utf8(name);
+  }
+  EXPECT_FALSE(sfs::exists(locked / L"sub"));
+  rights(L"D:P(A;OICI;FA;;;WD)");
 }
 
 TEST_F(MapTrackerTest, APathThatIsNotAFileIsLeftAsItIs)

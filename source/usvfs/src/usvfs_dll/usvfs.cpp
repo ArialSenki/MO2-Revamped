@@ -303,7 +303,7 @@ int createMiniDumpImpl(PEXCEPTION_POINTERS exceptionPtrs, CrashDumpsType type,
 
     return success ? 0 : 7;
   } else
-    return 6;  // cov-exclude: the dump file can't be created
+    return 6;
 }
 
 int WINAPI usvfsCreateMiniDump(PEXCEPTION_POINTERS exceptionPtrs, CrashDumpsType type,
@@ -562,7 +562,7 @@ bool processStillActive(DWORD pid)
   HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
 
   if (proc == nullptr) {
-    return false;  // cov-exclude: OpenProcess on a process that is already gone
+    return false;
   }
 
   ON_BLOCK_EXIT([&]() {

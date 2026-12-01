@@ -522,12 +522,10 @@ private:
     }
 
     if (!newSHM) {
-      // cov-exclude-begin: the shared memory of the tree could be neither created nor opened
       spdlog::get("usvfs")->error("failed to create or open {} in process {}", SHMName,
                                   ::GetCurrentProcessId());
 
       throw std::exception("no shm instance");
-      // cov-exclude-end
     }
 
     return activateSHM(newSHM, SHMName);
@@ -540,12 +538,10 @@ private:
     try {
       return new SharedMemoryT(bi::create_only, SHMName.c_str(),
                                static_cast<unsigned int>(size));
-    // cov-exclude-begin: another process created the next block first (a race between processes)
     } catch (const bi::interprocess_exception&) {
     }
 
     return nullptr;
-    // cov-exclude-end
   }
 
   // see activateSHM() for return value

@@ -233,7 +233,7 @@ public:
   {
     // sanity and guaranteed recursion end:
     if (!path.has_relative_path())
-      throw shared::windows_error(  // cov-exclude: CreateDirectory fails after the path was found to be free
+      throw shared::windows_error(
           "createFakePath() refusing to create non-existing top level path: " +
           path.string());
 
@@ -247,7 +247,7 @@ public:
                                     path.string());
     }
     if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
-      throw shared::windows_error(  // cov-exclude: CreateDirectory fails after the path was found to be free
+      throw shared::windows_error(
           "createFakePath() GetFileAttributesW failed on: " + path.string(), err);
 
     if (err != ERROR_FILE_NOT_FOUND)  // ERROR_FILE_NOT_FOUND means parent directory
@@ -260,10 +260,8 @@ public:
     if (res)
       k32FakeDirTracker.insert(path.wstring(), std::wstring());
     else {
-      // cov-exclude-begin: CreateDirectory fails for a folder that was just checked
       err = GetLastError();
       throw shared::windows_error(
-      // cov-exclude-end
           "createFakePath() CreateDirectoryW failed on: " + path.string(), err);
     }
     return true;
@@ -707,9 +705,7 @@ public:
       // m_error != ERROR_SUCCESS means we are overriding the error on success
       if (m_error == ERROR_SUCCESS)
         m_error = m_originalError;
-    } else if (m_originalError == ERROR_PATH_NOT_FOUND && m_directlyAvailable)
-      m_error = ERROR_FILE_NOT_FOUND;  // cov-exclude: m_directlyAvailable is never set
-    else
+    } else
       m_error = m_originalError;
     if (m_error != m_originalError)
       callContext.updateLastError(m_error);
@@ -734,7 +730,6 @@ public:
 private:
   DWORD m_error            = ERROR_SUCCESS;
   DWORD m_originalError    = ERROR_SUCCESS;
-  bool m_directlyAvailable = false;
   bool m_isDir             = false;
   bool m_underFile         = false;
   RerouteW m_reroute;

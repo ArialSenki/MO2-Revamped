@@ -291,7 +291,7 @@ public:
                                const_cast<PWSTR>(name.data())};
       return isNameInExpression()(&expression, &candidate, TRUE, nullptr) != FALSE;
     }
-    return fallbackMatch(m_upcased.c_str(), folded(name).c_str());  // cov-exclude: without RtlIsNameInExpression, which every Windows has and only Wine lacks
+    return fallbackMatch(m_upcased.c_str(), folded(name).c_str());
   }
 
 private:
@@ -307,7 +307,6 @@ private:
 
   // '*' and '?' only, both upper case already
   static bool fallbackMatch(const wchar_t* p, const wchar_t* n)
-  // cov-exclude-begin: matching of * and ? by hand, only used where RtlIsNameInExpression is missing (Wine)
   {
     if (*p == L'\0') {
       return *n == L'\0';
@@ -327,7 +326,6 @@ private:
     }
     return (*p == L'?' || *p == *n) && fallbackMatch(p + 1, n + 1);
   }
-  // cov-exclude-end
 
   std::wstring m_upcased;
   bool m_hasPattern = false;

@@ -28,13 +28,11 @@ usvfsParameters::usvfsParameters(const char* instanceName, const char* currentSH
 }
 
 usvfsParameters::usvfsParameters(const USVFSParameters& oldParams)
-    // cov-exclude-begin: the old parameters struct, only used by the deprecated CreateHookContext export
     : usvfsParameters(oldParams.instanceName, oldParams.currentSHMName,
                       oldParams.currentInverseSHMName, oldParams.debugMode,
                       oldParams.logLevel, oldParams.crashDumpsType,
                       oldParams.crashDumpsPath, 0)
 {}
-    // cov-exclude-end
 
 void usvfsParameters::setInstanceName(const char* name)
 {

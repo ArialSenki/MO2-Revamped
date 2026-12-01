@@ -51,6 +51,8 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <sddl.h>
+
 namespace spd = spdlog;
 
 namespace ush = usvfs::shared;
@@ -1881,7 +1883,7 @@ TEST_F(USVFSTest, SetCurrentDirectoryFollowsAMappedProgram)
 }
 
 // ---------------------------------------------------------------------------------
-// targets spelled in other ways
+// nested hook calls, failures around injection, the exports old controllers use
 
 namespace
 {
@@ -1912,7 +1914,146 @@ std::string narrow(const std::wstring& s)
   return ush::string_cast<std::string>(s, ush::CodePage::UTF8);
 }
 
+// one module's import of a Windows function goes to `replacement` while this lives
+class ImportHook
+{
+public:
+  ImportHook(HMODULE module, const char* function, void* replacement)
+  {
+    const auto base = reinterpret_cast<BYTE*>(module);
+    const auto dos  = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    const auto nt   = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    const auto& directory =
+        nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    auto import =
+        reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + directory.VirtualAddress);
+    for (; import->Name != 0 && m_slot == nullptr; ++import) {
+      auto name =
+          reinterpret_cast<IMAGE_THUNK_DATA*>(base + import->OriginalFirstThunk);
+      auto slot = reinterpret_cast<IMAGE_THUNK_DATA*>(base + import->FirstThunk);
+      for (; name->u1.AddressOfData != 0; ++name, ++slot) {
+        if (!IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal) &&
+            std::strcmp(reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(
+                            base + name->u1.AddressOfData)
+                            ->Name,
+                        function) == 0) {
+          m_slot = &slot->u1.Function;
+          break;
+        }
+      }
+    }
+    if (m_slot != nullptr) {
+      m_real = *m_slot;
+      write(reinterpret_cast<ULONGLONG>(replacement));
+    }
+  }
+  ~ImportHook()
+  {
+    if (m_slot != nullptr) {
+      write(m_real);
+    }
+  }
+  ImportHook(const ImportHook&)            = delete;
+  ImportHook& operator=(const ImportHook&) = delete;
+
+  bool placed() const { return m_slot != nullptr; }
+  template <class F>
+  F real() const
+  {
+    return reinterpret_cast<F>(m_real);
+  }
+
+private:
+  void write(ULONGLONG value)
+  {
+    DWORD protection = 0;
+    VirtualProtect(m_slot, sizeof(*m_slot), PAGE_READWRITE, &protection);
+    *m_slot = value;
+    VirtualProtect(m_slot, sizeof(*m_slot), protection, &protection);
+  }
+
+  ULONGLONG* m_slot = nullptr;
+  ULONGLONG m_real  = 0;
+};
+
+// the moves and copies made from the progress routine of a copy usvfs is making
+struct NestedCalls
+{
+  sfs::path folder;
+  bool made = false;
+  std::map<std::string, BOOL> results;
+};
+
+DWORD CALLBACK nestedCalls(LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER,
+                           DWORD, DWORD, HANDLE, HANDLE, LPVOID data)
+{
+  auto& n = *static_cast<NestedCalls*>(data);
+  if (n.made) {
+    return PROGRESS_CONTINUE;
+  }
+  n.made       = true;
+  const auto w = [&](const wchar_t* name) {
+    return (n.folder / name).wstring();
+  };
+  const auto a = [&](const char* name) {
+    return (n.folder / name).string();
+  };
+  n.results["MoveFileA"] = usvfs::hook_MoveFileA(a("1").c_str(), a("1m").c_str());
+  n.results["MoveFileW"] = usvfs::hook_MoveFileW(w(L"2").c_str(), w(L"2m").c_str());
+  n.results["MoveFileExA"] =
+      usvfs::hook_MoveFileExA(a("3").c_str(), a("3m").c_str(), 0);
+  n.results["MoveFileExW"] =
+      usvfs::hook_MoveFileExW(w(L"4").c_str(), w(L"4m").c_str(), 0);
+  n.results["MoveFileWithProgressA"] = usvfs::hook_MoveFileWithProgressA(
+      a("5").c_str(), a("5m").c_str(), nullptr, nullptr, 0);
+  n.results["MoveFileWithProgressW"] = usvfs::hook_MoveFileWithProgressW(
+      w(L"6").c_str(), w(L"6m").c_str(), nullptr, nullptr, 0);
+  n.results["CopyFileExW"] = usvfs::hook_CopyFileExW(
+      w(L"7").c_str(), w(L"7m").c_str(), nullptr, nullptr, nullptr, 0);
+  return PROGRESS_CONTINUE;
+}
 }  // namespace
+
+TEST_F(USVFSTest, MovesAndCopiesFromACopysProgressGoStraightToWindows)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  ScratchFolder folder(L"usvfs_nested_test");
+  for (const wchar_t* name : {L"0", L"1", L"2", L"3", L"4", L"5", L"6", L"7"}) {
+    writeSized(folder.path / name, 10);
+  }
+  NestedCalls nested{folder.path};
+  EXPECT_TRUE(usvfs::hook_CopyFileExW(
+      (folder.path / L"0").c_str(), (folder.path / L"0m").c_str(), &nestedCalls,
+      &nested, nullptr, 0));
+  EXPECT_EQ(7u, nested.results.size());
+  for (const auto& [call, result] : nested.results) {
+    EXPECT_TRUE(result) << call;
+  }
+  for (const wchar_t* name :
+       {L"0m", L"1m", L"2m", L"3m", L"4m", L"5m", L"6m", L"7m", L"7"}) {
+    EXPECT_TRUE(sfs::exists(folder.path / name)) << narrow(name);
+  }
+  for (const wchar_t* name : {L"1", L"2", L"3", L"4", L"5", L"6"}) {
+    EXPECT_FALSE(sfs::exists(folder.path / name)) << narrow(name);
+  }
+}
+
+TEST_F(USVFSTest, AMoveOfAMappedFileToNoNameLeavesItWhereItIs)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  ScratchFolder folder(L"usvfs_noname_test");
+  writeSized(folder.path / L"real.txt", 3);
+  const sfs::path seen = folder.path / L"seen.txt";
+  context->redirectionTable().addFile(
+      seen.wstring(), usvfs::RedirectionDataLocal(
+                          narrow((folder.path / L"real.txt").wstring())));
+  EXPECT_FALSE(usvfs::hook_MoveFileW(seen.c_str(), L""));
+  EXPECT_TRUE(sfs::exists(folder.path / L"real.txt"));
+}
 
 TEST_F(USVFSTest, AMappingToALongOrANetworkPathOpensTheFile)
 {
@@ -1984,10 +2125,321 @@ TEST_F(USVFSTest, AMappingToALongOrANetworkPathOpensTheFile)
   }
 }
 
+namespace
+{
+// this process taken for a 32-bit one on 64-bit Windows, and the one it injects into
+// for a 64-bit one
+BOOL WINAPI askedBy32Bit(HANDLE process, PBOOL wow64)
+{
+  *wow64 = process == ::GetCurrentProcess();
+  return TRUE;
+}
+
+DWORD WINAPI proxyWaitFails(HANDLE handle, DWORD milliseconds)
+{
+  if (milliseconds == 15000) {
+    return WAIT_FAILED;
+  }
+  return ::WaitForSingleObjectEx(handle, milliseconds, FALSE);
+}
+}  // namespace
+
+TEST_F(USVFSTest, InjectingThroughAMissingLibraryOrProxy)
+{
+  auto params = defaultUsvfsParams();
+  ScratchFolder folder(L"usvfs_inject_test");
+  sfs::create_directories(folder.path / L"bin");
+  HANDLE self = nullptr;
+  ASSERT_TRUE(::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentProcess(),
+                                ::GetCurrentProcess(), &self, 0, FALSE,
+                                DUPLICATE_SAME_ACCESS));
+  const auto inject = [&] {
+    usvfs::injectProcess((folder.path / L"bin").wstring(), *params, self,
+                         ::GetCurrentThread());
+  };
+  // the same bitness: no library in bin, nor in the lib folder beside it
+  EXPECT_THROW(inject(), std::exception);
+
+  // another bitness: the proxy does it
+  ImportHook bitness(::GetModuleHandleW(nullptr), "IsWow64Process", &askedBy32Bit);
+  ASSERT_TRUE(bitness.placed());
+  EXPECT_THROW(inject(), std::exception);  // no proxy
+  const sfs::path proxy = folder.path / L"bin" / L"usvfs_proxy_x86.exe";
+  // (a folder of that name: a file that is no program could make Windows ask)
+  sfs::create_directory(proxy);
+  EXPECT_THROW(inject(), std::exception);  // it can't be started
+  sfs::remove(proxy);
+  // this program stands in for it (see main()); the copy finds the libraries beside
+  // the original (a coverage build adds one)
+  wchar_t program[MAX_PATH];
+  GetModuleFileNameW(nullptr, program, MAX_PATH);
+  std::wstring path(32767, L'\0');
+  path.resize(::GetEnvironmentVariableW(L"PATH", path.data(),
+                                        static_cast<DWORD>(path.size())));
+  ::SetEnvironmentVariableW(
+      L"PATH",
+      (sfs::path(program).parent_path().wstring() + L";" + path).c_str());
+  sfs::copy_file(program, proxy, sfs::copy_options::overwrite_existing);
+  EXPECT_NO_THROW(inject());
+  // one that doesn't end in time is ended, and one that can't be waited for too
+  ::SetEnvironmentVariableW(L"USVFS_TEST_PROXY_SLEEPS", L"1");
+  EXPECT_THROW(inject(), std::exception);
+  {
+    ImportHook wait(::GetModuleHandleW(nullptr), "WaitForSingleObject",
+                    &proxyWaitFails);
+    ASSERT_TRUE(wait.placed());
+    EXPECT_THROW(inject(), std::exception);
+  }
+  ::SetEnvironmentVariableW(L"USVFS_TEST_PROXY_SLEEPS", nullptr);
+  ::SetEnvironmentVariableW(L"PATH", path.c_str());
+  ::CloseHandle(self);
+  // the copies end and let their file go
+  for (int i = 0; i < 100 && sfs::exists(proxy); ++i) {
+    std::error_code ec;
+    sfs::remove(proxy, ec);
+    ::Sleep(50);
+  }
+  EXPECT_FALSE(sfs::exists(proxy));
+}
+
+TEST_F(USVFSTest, ASecondHookContextIsRefused)
+{
+  auto params = defaultUsvfsParams("usvfs_test_second");
+  std::unique_ptr<usvfs::HookContext> first(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  EXPECT_THROW(usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)),
+               std::runtime_error);
+  // the first goes on working
+  first->redirectionTable().addFile(std::string("C:\\still\\here.txt"),
+                                    usvfs::RedirectionDataLocal("C:\\there.txt"));
+  EXPECT_NE(nullptr, first->redirectionTable()->findNodeUtf8("C:\\still\\here.txt")
+                         .get());
+}
+
+// the export controllers built against the old parameters call
+extern "C" __declspec(dllimport) usvfs::HookContext* __cdecl CreateHookContext(
+    const USVFSParameters& oldParams, HMODULE module);
+
+TEST_F(USVFSTest, TheOldParametersMakeAHookContext)
+{
+  USVFSParameters old{};
+  strcpy_s(old.instanceName, "usvfs_test_old");
+  strcpy_s(old.currentSHMName, "usvfs_test_old");
+  strcpy_s(old.currentInverseSHMName, "inv_usvfs_test_old");
+  old.debugMode      = true;
+  old.logLevel       = LogLevel::Debug;
+  old.crashDumpsType = CrashDumpsType::None;
+  std::unique_ptr<usvfs::HookContext> context(
+      CreateHookContext(old, ::GetModuleHandle(nullptr)));
+  ASSERT_NE(nullptr, context.get());
+  usvfs::shared::SharedMemoryT memory(boost::interprocess::open_only,
+                                      "usvfs_test_old");
+  auto* shared = memory.find<usvfs::SharedParameters>("parameters").first;
+  ASSERT_NE(nullptr, shared);
+  EXPECT_EQ("usvfs_test_old", shared->instanceName());
+  EXPECT_EQ("inv_usvfs_test_old", shared->currentInverseSHMName());
+}
+
+TEST_F(USVFSTest, ATreeWhoseNameAnotherObjectHasCannotBeMade)
+{
+  HANDLE taken = ::CreateMutexW(nullptr, FALSE, L"usvfs_taken_tree_1");
+  ASSERT_NE(nullptr, taken);
+  EXPECT_THROW(usvfs::RedirectionTreeContainer("usvfs_taken_tree", 64 * 1024),
+               std::exception);
+  ::CloseHandle(taken);
+  EXPECT_NO_THROW(
+      usvfs::RedirectionTreeContainer("usvfs_taken_tree", 64 * 1024));
+}
+
+TEST_F(USVFSTestAuto, AProcessThatIsGoneIsNotListed)
+{
+  usvfs::shared::SharedMemoryT memory(boost::interprocess::open_only, "usvfs_test");
+  auto* shared = memory.find<usvfs::SharedParameters>("parameters").first;
+  ASSERT_NE(nullptr, shared);
+  const DWORD gone = 0xfffffff0;  // no process has this id
+  shared->registerProcess(gone);
+  shared->registerProcess(::GetCurrentProcessId());
+  size_t count = 16;
+  DWORD pids[16]{};
+  EXPECT_TRUE(usvfsGetVFSProcessList(&count, pids));
+  EXPECT_EQ(1u, count);
+  EXPECT_EQ(::GetCurrentProcessId(), pids[0]);
+  shared->unregisterProcess(gone);
+  shared->unregisterProcess(::GetCurrentProcessId());
+}
+
+TEST(MiniDump, AFolderThatTakesNoFileGivesNoDump)
+{
+  ScratchFolder folder(L"usvfs_dump_test");
+  const auto rights = [&](const wchar_t* sddl) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    ASSERT_TRUE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl, SDDL_REVISION_1, &sd, nullptr));
+    ASSERT_TRUE(::SetFileSecurityW(folder.path.c_str(), DACL_SECURITY_INFORMATION, sd));
+    ::LocalFree(sd);
+  };
+  // no new file in it
+  rights(L"D:P(D;;0x2;;;WD)(A;OICI;FA;;;WD)");
+  EXPECT_EQ(6, usvfsCreateMiniDump(nullptr, CrashDumpsType::Mini,
+                                   folder.path.c_str()));
+  rights(L"D:P(A;OICI;FA;;;WD)");
+  EXPECT_TRUE(sfs::is_empty(folder.path));
+}
+
+// ---------------------------------------------------------------------------------
+// listings where RtlIsNameInExpression is missing (Wine): the patterns are matched
+// by usvfs itself
+
+namespace
+{
+decltype(&::GetProcAddress) g_realGetProcAddress = nullptr;
+
+FARPROC WINAPI withoutNameMatching(HMODULE module, LPCSTR name)
+{
+  if (!IS_INTRESOURCE(name) && std::strcmp(name, "RtlIsNameInExpression") == 0) {
+    return nullptr;
+  }
+  return g_realGetProcAddress(module, name);
+}
+
+// in a process of its own (the function is looked up once): exits with 0 when every
+// pattern listed what it names
+void listWithoutNameMatching()
+{
+  SHMLogger::create("usvfs");
+  usvfsInitLogging();
+  g_realGetProcAddress = &::GetProcAddress;
+  const HMODULE dll    = ::GetModuleHandleW(L"usvfs_x64.dll");
+  ImportHook hook(dll, "GetProcAddress", &withoutNameMatching);
+  if (!hook.placed()) {
+    std::exit(2);
+  }
+  g_realGetProcAddress = hook.real<decltype(&::GetProcAddress)>();
+  ScratchFolder root(L"usvfs_byhand_test");
+  const sfs::path disk = root.path / L"disk";
+  writeSized(disk / L"a.txt", 1);
+  writeSized(disk / L"ab.dat", 2);
+  writeSized(root.path / L"mod" / L"Axe.TXT", 3);
+  auto params = defaultUsvfsParams("usvfs_test_byhand");
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  context->redirectionTable().addFile(
+      (disk / L"Axe.TXT").wstring(),
+      usvfs::RedirectionDataLocal(narrow((root.path / L"mod" / L"Axe.TXT").wstring())));
+  const std::vector<std::pair<const wchar_t*, std::vector<std::wstring>>> cases = {
+      {L"*.txt", {L"Axe.TXT", L"a.txt"}},
+      {L"a?.dat", {L"ab.dat"}},
+      {L"?.txt", {L"a.txt"}},
+      {L"A*E*", {L"Axe.TXT"}},
+      {L"a*z", {}},
+      {L"a.txt?", {}}};
+  int failed = 0;
+  for (const auto& [pattern, expected] : cases) {
+    HANDLE h = hooked_NtOpenFile(disk.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    std::vector<std::wstring> names;
+    for (const auto& e : DirListingTest::listAll(h, 4096, false, pattern)) {
+      names.push_back(e.name);
+    }
+    usvfs::hook_NtClose(h);
+    std::sort(names.begin(), names.end());
+    if (names != expected) {
+      std::fwprintf(stderr, L"pattern %s listed %zu names\n", pattern, names.size());
+      failed = 1;
+    }
+  }
+  context.reset();
+  std::exit(failed);
+}
+}  // namespace
+
+TEST(DirListingByHand, PatternsAreMatchedWithoutTheSystemsFunction)
+{
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(listWithoutNameMatching(), ::testing::ExitedWithCode(0), "");
+}
+
+// ---------------------------------------------------------------------------------
+// a hooked program starts another that usvfs can't be injected into
+
+// the export injection calls in the program it injects into
+extern "C" __declspec(dllimport) void __cdecl InitHooks(LPVOID parameters, size_t size);
+
+namespace
+{
+decltype(&::VirtualAllocEx) g_realVirtualAllocEx = nullptr;
+
+LPVOID WINAPI noMemoryInOthers(HANDLE process, LPVOID address, SIZE_T size, DWORD type,
+                               DWORD protection)
+{
+  if (process != ::GetCurrentProcess() &&
+      ::GetProcessId(process) != ::GetCurrentProcessId()) {
+    ::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    return nullptr;
+  }
+  return g_realVirtualAllocEx(process, address, size, type, protection);
+}
+
+// in a process of its own, hooked as an injected one is: the program it starts takes
+// no memory for the library. Exits with 0 when it ran to its end all the same
+void startWithoutInjection()
+{
+  auto params = defaultUsvfsParams("usvfs_test_noinject");
+  usvfsSetDebugMode(params.get(), false);  // debug mode waits for a debugger
+  InitHooks(params.get(), 0);
+  g_realVirtualAllocEx = &::VirtualAllocEx;
+  ImportHook hook(::GetModuleHandleW(L"usvfs_x64.dll"), "VirtualAllocEx",
+                  &noMemoryInOthers);
+  if (!hook.placed()) {
+    std::exit(2);
+  }
+  g_realVirtualAllocEx = hook.real<decltype(&::VirtualAllocEx)>();
+
+  wchar_t program[MAX_PATH];
+  GetModuleFileNameW(nullptr, program, MAX_PATH);
+  std::wstring command = L"\"" + std::wstring(program) + L"\" --gtest_list_tests";
+  SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+  HANDLE nul = ::CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &inherit,
+                             OPEN_EXISTING, 0, nullptr);
+  STARTUPINFOW si{};
+  si.cb         = sizeof(si);
+  si.dwFlags    = STARTF_USESTDHANDLES;
+  si.hStdOutput = nul;
+  si.hStdError  = nul;
+  PROCESS_INFORMATION pi{};
+  if (!::CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
+                        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    std::exit(3);
+  }
+  // not left suspended: it runs to its end
+  if (::WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) {
+    ::TerminateProcess(pi.hProcess, 1);
+    std::exit(4);
+  }
+  DWORD code = 99;
+  ::GetExitCodeProcess(pi.hProcess, &code);
+  std::exit(code == 0 ? 0 : 5);
+}
+}  // namespace
+
+TEST(HookedProcess, AProgramThatCannotBeInjectedStillStarts)
+{
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(startWithoutInjection(), ::testing::ExitedWithCode(0), "");
+}
 
 int main(int argc, char** argv)
 {
   using namespace test;
+
+  // a copy of this program standing in for usvfs_proxy_x86.exe
+  if (argc > 1 && std::strcmp(argv[1], "--instance") == 0) {
+    if (::GetEnvironmentVariableW(L"USVFS_TEST_PROXY_SLEEPS", nullptr, 0) != 0) {
+      ::Sleep(60000);
+    }
+    return 0;
+  }
 
   auto dllPath = path_of_usvfs_lib(platform_dependant_executable("usvfs", "dll"));
   ScopedLoadLibrary loadDll(dllPath.c_str());

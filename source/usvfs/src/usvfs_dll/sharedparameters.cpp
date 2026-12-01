@@ -133,7 +133,7 @@ void SharedParameters::unregisterProcess(DWORD pid)
     }
   }
 
-  spdlog::get("usvfs")->error("cannot unregister process {}, not in list", pid);  // cov-exclude: a process leaves the list it entered itself
+  spdlog::get("usvfs")->error("cannot unregister process {}, not in list", pid);
 }
 
 void SharedParameters::blacklistExecutable(const std::string& name)

@@ -44,7 +44,7 @@ HookManager::HookManager(const usvfsParameters& params, HMODULE module)
     : m_Context(params, module)
 {
   if (s_Instance != nullptr) {
-    throw std::runtime_error("singleton duplicate instantiation (HookManager)");  // cov-exclude: a second hook manager in one process
+    throw std::runtime_error("singleton duplicate instantiation (HookManager)");  // cov-exclude: while a manager lives its hook context refuses a second one first; the manager only dies as the library unloads
   }
 
   s_Instance = this;

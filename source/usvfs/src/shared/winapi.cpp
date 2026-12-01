@@ -161,7 +161,7 @@ std::pair<uintptr_t, uintptr_t> getSectionRange(HANDLE moduleHandle)
   bool found          = false;
   uintptr_t exeModule = reinterpret_cast<uintptr_t>(moduleHandle);
   if (exeModule == 0) {
-    throw std::runtime_error("failed to determine address range of executable");  // cov-exclude: a null module handle, which the callers never pass
+    throw std::runtime_error("failed to determine address range of executable");
   }
 
   std::pair<uintptr_t, uintptr_t> totalRange{UINTPTR_MAX, 0};
@@ -485,13 +485,13 @@ std::wstring getWindowsBuildLab(bool ex)
                             LR"(SOFTWARE\Microsoft\Windows NT\CurrentVersion)", 0,
                             KEY_READ, &hKey);
   if (res != ERROR_SUCCESS || !hKey)
-    return L"Opening HKLM Windows NT\\CurrentVersion failed?!";  // cov-exclude: the registry key of Windows itself can't be opened
+    return L"Opening HKLM Windows NT\\CurrentVersion failed?!";
   WCHAR buf[200];
   DWORD size = static_cast<DWORD>(sizeof(buf));
   res        = RegQueryValueExW(hKey, ex ? L"BuildLabEx" : L"BuildLab", NULL, NULL,
                                 reinterpret_cast<LPBYTE>(buf), &size);
   if (res != ERROR_SUCCESS || size > sizeof(buf))
-    return ex ? L"BuildLabEx reg value not found?!" : L"BuildLab reg value not found?!";  // cov-exclude: the build label is missing from the registry of Windows
+    return ex ? L"BuildLabEx reg value not found?!" : L"BuildLab reg value not found?!";
   size /= sizeof(buf[0]);
   if (size && !buf[size - 1])
     --size;

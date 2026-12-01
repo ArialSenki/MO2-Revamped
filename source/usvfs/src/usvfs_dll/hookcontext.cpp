@@ -51,7 +51,7 @@ HookContext::HookContext(const usvfsParameters& params, HMODULE module)
       m_DLLModule(module)
 {
   if (s_Instance != nullptr) {
-    throw std::runtime_error("singleton duplicate instantiation (HookContext)");  // cov-exclude: a second hook context in one process
+    throw std::runtime_error("singleton duplicate instantiation (HookContext)");
   }
 
   const auto userCount = m_Parameters->userConnected();
@@ -287,11 +287,6 @@ HookContext::librariesToForceLoad(const std::wstring& processName)
   return wv;
 }
 
-std::vector<std::future<int>>& HookContext::delayed()
-{
-  return m_Futures;
-}
-
 void HookContext::unlock(HookContext* instance)
 {
   instance->m_Mutex.signal();
@@ -306,12 +301,10 @@ void HookContext::unlockShared(const HookContext* instance)
 //
 extern "C" DLLEXPORT HookContext* __cdecl CreateHookContext(
     const USVFSParameters& oldParams, HMODULE module)
-// cov-exclude-begin: deprecated export for old controllers that pass the old parameters struct; creating a second hook context here would clash with the one of the test
 {
   const usvfsParameters p(oldParams);
   return usvfsCreateHookContext(p, module);
 }
-// cov-exclude-end
 
 extern "C" DLLEXPORT usvfs::HookContext* WINAPI
 usvfsCreateHookContext(const usvfsParameters& params, HMODULE module)

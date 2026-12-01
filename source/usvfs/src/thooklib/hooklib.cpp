@@ -64,7 +64,6 @@ struct THookInfo
               // before the original function, not instead of it
   enum
   {
-    TYPE_HOTPATCH,    // official hot-patch variant as used on 32-bit windows
     TYPE_WIN64PATCH,  // custom patch variant used on 64-bit windows
     TYPE_CHAINPATCH,  // the hook is part of the hook chain (and not the first)
     TYPE_OVERWRITE,   // full jump overwrite used if none of the above work
@@ -178,45 +177,6 @@ void WriteIndirectJump(THookInfo& hookInfo, size_t jumpSize, HookError* error)
     *error = ERR_NONE;
   }
 }
-
-/// implements function hooking using the mechanism intended for hot patching
-/// Explanation: the visual studio compiler offers an option to prepare functions
-/// for hot patching. In this case the compiler leaves room for one far jump before
-/// the actual function and a 2-byte nop inside the function.
-/// to hook such a function we write a jump to our replacement function to the
-/// space before the function and short jump to that jump to where the 2-byte nop
-/// was.
-/// On 32-bit windows, MS seems to have compiled all relevant functions in the
-/// windows API for hot patching starting with Windows XP SP3
-/// On 64-bit windows a lot of functions have the space for a jump before the function
-/// but they don't have the 2-byte nop so this function doesn't work
-/// \param hookInfo info about the hook to be installed
-/// \return true on success, false on error
-BOOL HookHotPatch(THookInfo& hookInfo, HookError* error)
-// cov-exclude-begin: dead: DeterminePreamble compares the addresses of two operands, which are never equal, so mov edi, edi is never recognised and this is never called (the 64-bit Windows functions don't start so anyway)
-{
-  LPVOID original = reinterpret_cast<LPVOID>(hookInfo.originalFunction);
-
-  if (hookInfo.stub) {
-    hookInfo.trampoline = TrampolinePool::instance().storeStub(
-        hookInfo.replacementFunction,
-        reinterpret_cast<LPVOID>(hookInfo.originalFunction),
-        shared::AddrAdd(original, 2));
-  } else {
-    hookInfo.trampoline = TrampolinePool::instance().storeTrampoline(
-        hookInfo.replacementFunction,
-        reinterpret_cast<LPVOID>(hookInfo.originalFunction),
-        shared::AddrAdd(original, 2));
-  }
-
-  WriteIndirectJump(hookInfo, JUMP_SIZE, error);
-  hookInfo.type = THookInfo::TYPE_HOTPATCH;
-  // in this case we don't need a separate detour, we simply jump past the 2-byte nop
-  hookInfo.detour = reinterpret_cast<LPBYTE>(hookInfo.originalFunction) + 2;
-
-  return TRUE;
-}
-// cov-exclude-end
 
 uintptr_t followJumps(THookInfo& hookInfo)
 {
@@ -378,8 +338,7 @@ BOOL HookChainPatch(THookInfo& hookInfo, HookError* error)
 /// implements function hooking by overwriting the first n bytes of the function
 /// with a jump to the replacement function. Since this is destructive to the original
 /// function code the first n bytes of the function need to be copied somewhere else
-/// and that code needs to be called via a detour. This is a lot more complex than
-/// the hotpatch mechanism.
+/// and that code needs to be called via a detour.
 /// \param hookInfo info about the hook to be installed
 /// \param error if the return code is false and this is not null, the referred-to
 /// variable is set to an error code
@@ -478,7 +437,6 @@ BOOL HookDisasm(THookInfo& hookInfo, HookError* error)
 
 enum EPreamble
 {
-  PRE_PATCHFREE,
   PRE_PATCHUSED,
   PRE_RIPINDIRECT,
   PRE_FOREIGNHOOK,
@@ -490,12 +448,7 @@ EPreamble DeterminePreamble(LPBYTE address)
   ud_set_input_buffer(disasm(), address, JUMP_SIZE);
   ud_disassemble(disasm());
 
-  if ((ud_insn_mnemonic(disasm()) == UD_Imov) &&
-      (ud_insn_opr(disasm(), 0) == ud_insn_opr(disasm(), 1)) &&
-      (ud_insn_opr(disasm(), 0)->type == UD_OP_REG)) {
-    // mov edi, edi
-    return PRE_PATCHFREE;  // cov-exclude: dead: see HookHotPatch
-  } else if ((ud_insn_mnemonic(disasm()) == UD_Ijmp) && (ud_insn_len(disasm()) == 2)) {
+  if ((ud_insn_mnemonic(disasm()) == UD_Ijmp) && (ud_insn_len(disasm()) == 2)) {
     // determine target of the short jump
     LPBYTE shortTarget = ShortJumpTarget(address);
 
@@ -537,11 +490,6 @@ HOOKHANDLE applyHook(THookInfo info, HookError* error)
   case PRE_PATCHUSED: {
     success = HookChainPatch(info, error);
   } break;
-  case PRE_PATCHFREE: {
-    // cov-exclude-begin: dead: see HookHotPatch
-    success = HookHotPatch(info, error);
-  } break;
-    // cov-exclude-end
   case PRE_RIPINDIRECT: {
     success = HookRIPIndirection(info, error);
   } break;
@@ -622,21 +570,8 @@ void HookLib::RemoveHook(HOOKHANDLE handle)
     THookInfo info = iter->second;
     PauseOtherThreads();
     LPBYTE address = reinterpret_cast<LPBYTE>(info.originalFunction);
-    if (info.type == THookInfo::TYPE_HOTPATCH) {
-      // return the short jump to 2-byte nop
-      // TODO: This doesn't take into account if we chain-loaded another hook
-
-      // cov-exclude-begin: removal of a hot patch, which is never installed (see HookHotPatch)
-      DWORD oldProtect = 0;
-      if (!VirtualProtect(address, 2, PAGE_EXECUTE_WRITECOPY, &oldProtect)) {
-        throw shared::windows_error("failed to gain write access to remove hook");
-      }
-      *address       = 0x8b;
-      *(address + 1) = 0xff;
-      VirtualProtect(address, 2, oldProtect, &oldProtect);
-      // cov-exclude-end
-    } else if ((info.type == THookInfo::TYPE_OVERWRITE) ||
-               (info.type == THookInfo::TYPE_WIN64PATCH)) {
+    if ((info.type == THookInfo::TYPE_OVERWRITE) ||
+        (info.type == THookInfo::TYPE_WIN64PATCH)) {
       DWORD oldProtect = 0;
       if (!VirtualProtect(address, info.preamble.size(), PAGE_EXECUTE_WRITECOPY,
                           &oldProtect)) {
@@ -718,8 +653,6 @@ const char* HookLib::GetHookType(HOOKHANDLE handle)
   if (iter != s_Hooks.end()) {
     THookInfo info = iter->second;
     switch (info.type) {
-    case THookInfo::TYPE_HOTPATCH:
-      return "hot patch";  // cov-exclude: a hot patch is never installed (see HookHotPatch)
     case THookInfo::TYPE_WIN64PATCH:
       return "64-bit hot patch";
     case THookInfo::TYPE_CHAINPATCH:

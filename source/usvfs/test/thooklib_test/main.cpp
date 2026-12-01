@@ -261,6 +261,26 @@ TEST(TrampolinePoolTest, ReleasingABarrierNeverEntered)
   }
 }
 
+// the crash handler opens every barrier of the thread before it writes a dump: what
+// the thread was inside can be entered again
+TEST(TrampolinePoolTest, EveryBarrierOfTheThreadCanBeForcedOpen)
+{
+  auto& pool        = TrampolinePool::instance();
+  const auto first  = reinterpret_cast<LPVOID>(0x2000);
+  const auto second = reinterpret_cast<LPVOID>(0x3000);
+  std::thread([&] {
+    // a thread that has entered none: nothing to open
+    pool.forceUnlockBarrier();
+  }).join();
+  ASSERT_NE(nullptr, pool.barrierInt(first));
+  ASSERT_NE(nullptr, pool.barrierInt(second));
+  EXPECT_EQ(nullptr, pool.barrierInt(first));
+  pool.forceUnlockBarrier();
+  EXPECT_NE(nullptr, pool.barrierInt(first));
+  EXPECT_NE(nullptr, pool.barrierInt(second));
+  pool.forceUnlockBarrier();
+}
+
 TEST(GetProcAddressTest, ReturnsValidResults)
 {
   HMODULE mh = GetModuleHandleA("KernelBase.dll");

@@ -800,6 +800,7 @@ TEST(WinApiTest, SectionsAndVersion)
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
   auto range    = ::winapi::ex::getSectionRange(ntdll);
   EXPECT_LT(range.first, range.second);
+  EXPECT_THROW(::winapi::ex::getSectionRange(nullptr), std::runtime_error);
   // an address inside a module: its name; one that is in none
   EXPECT_FALSE(::winapi::ex::wide::getSectionName(
                    reinterpret_cast<PVOID>(&GetModuleHandleW)).empty());
@@ -812,6 +813,37 @@ TEST(WinApiTest, SectionsAndVersion)
   EXPECT_GE(version.major, 10u);
   EXPECT_FALSE(::winapi::ex::wide::getWindowsBuildLab(false).empty());
   ::winapi::ex::wide::getWindowsBuildLab(true);
+}
+
+// a Windows whose registry lacks the key or the value of the build's name (the
+// machine's registry is a key of the test's own for these calls)
+TEST(WinApiTest, BuildLabWithoutItsKeyOrValue)
+{
+  const wchar_t* root = L"Software\\usvfs_shared_test_machine";
+  ::RegDeleteTreeW(HKEY_CURRENT_USER, root);
+  HKEY machine = nullptr, current = nullptr;
+  ASSERT_EQ(ERROR_SUCCESS,
+            ::RegCreateKeyExW(HKEY_CURRENT_USER, root, 0, nullptr,
+                              REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr, &machine,
+                              nullptr));
+  ASSERT_EQ(ERROR_SUCCESS, ::RegOverridePredefKey(HKEY_LOCAL_MACHINE, machine));
+  const std::wstring noKey = ::winapi::ex::wide::getWindowsBuildLab(false);
+  const LSTATUS made       = ::RegCreateKeyExW(
+      machine, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, nullptr,
+      REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr, &current, nullptr);
+  const std::wstring noValue = ::winapi::ex::wide::getWindowsBuildLab(false);
+  const std::wstring noEx    = ::winapi::ex::wide::getWindowsBuildLab(true);
+  ::RegOverridePredefKey(HKEY_LOCAL_MACHINE, nullptr);
+  if (current != nullptr) {
+    ::RegCloseKey(current);
+  }
+  ::RegCloseKey(machine);
+  ::RegDeleteTreeW(HKEY_CURRENT_USER, root);
+
+  EXPECT_EQ(ERROR_SUCCESS, made);
+  EXPECT_EQ(L"Opening HKLM Windows NT\\CurrentVersion failed?!", noKey);
+  EXPECT_EQ(L"BuildLab reg value not found?!", noValue);
+  EXPECT_EQ(L"BuildLabEx reg value not found?!", noEx);
 }
 
 TEST(WinApiTest, Strings)
