@@ -303,6 +303,43 @@ void opening(kit::DialogCloser& boxes)
   boxes.texts.clear();
   emit r.view->doubleClicked(r.index("Plain.esp"));
   CHECK(boxes.texts.size() == 1 && boxes.texts[0].contains("no origin"));
+  r.core.m_plugins.originThrows = false;
+
+  // with Ctrl, the mod's folder instead of its window
+  fake::calls.clear();
+  QTest::keyPress(r.window->windowHandle(), Qt::Key_Control, Qt::ControlModifier);
+  emit r.view->doubleClicked(r.index("Made.esp"));
+  QTest::keyRelease(r.window->windowHandle(), Qt::Key_Control, Qt::NoModifier);
+  std::printf("ctrl: %s\n", qPrintable(fake::calls.join(';')));
+  CHECK(fake::calls.size() == 1 && !fake::calls[0].startsWith("information") &&
+        fake::calls[0].contains("2"));
+
+  // several rows at once, from the list's model to what is shown
+  const QModelIndexList sources{r.core.m_plugins.index(5, 0),
+                                r.core.m_plugins.index(6, 0)};
+  const QModelIndexList shown = r.view->indexModelToView(sources);
+  CHECK(shown.size() == 2 && shown[0].data().toString() == "Plain.esp" &&
+        shown[1].data().toString() == "Made.esp");
+}
+
+// the columns give room to the names only while the names stretch, hidden ones none
+void fitting()
+{
+  Rig r;
+  auto* h = r.view->header();
+  h->setStretchLastSection(false);
+  h->resizeSection(PluginList::COL_PRIORITY, 220);
+  h->hideSection(PluginList::COL_FLAGS);
+  r.view->setFixedWidth(420);
+  QTest::qWait(60);
+  CHECK(h->isSectionHidden(PluginList::COL_FLAGS));
+  CHECK(h->sectionSize(PluginList::COL_PRIORITY) < 220);
+
+  h->setSectionResizeMode(0, QHeaderView::Interactive);
+  h->resizeSection(PluginList::COL_PRIORITY, 220);
+  r.view->setFixedWidth(400);
+  QTest::qWait(60);
+  CHECK(h->sectionSize(PluginList::COL_PRIORITY) == 220);
 }
 
 void menu(kit::DialogCloser& boxes)
@@ -451,6 +488,7 @@ int main(int argc, char** argv)
     menu(boxes);
     selectionAndColumns();
     savedColumnTitles();
+    fitting();
   }
   return kit::finish("pluginlistview_test");
 }
