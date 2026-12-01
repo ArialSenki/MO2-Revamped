@@ -1529,6 +1529,32 @@ void testSeveralFolders()
     CHECK(result.error.isEmpty() && result.copied.size() == 3);
     CHECK(!QFileInfo::exists(e.gameDir + "/GECK.exe"));
   }
+  // two folders bring their own version of a file the game has (copied the same second):
+  // the second doesn't fail on the backup the first made, which keeps the game's own one
+  {
+    Env e("wjinst-s3");
+    e.folder("Game Folder Files", {"skse64_loader.exe"});
+    e.folder(GameFiles, {"skse64_loader.exe"});
+    write(e.base + "/" + GameFiles + "/skse64_loader.exe", "the manual one");
+    e.finish();
+    write(e.gameDir + "/skse64_loader.exe", "an older build");
+    reset();
+    g_script = {press("Copy now"), [](QDialog* d) {
+                  CHECK(d->objectName() != "WabbajackCopyFailedDialog");
+                  click(d, "Cancel");
+                }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host,
+                                        QFileInfo(e.gameDir + "/skse64_loader.exe")));
+    expect("two versions", 1);
+    CHECK(read(e.gameDir + "/skse64_loader.exe") != "an older build");
+    QList<QByteArray> backups;
+    QDirIterator it(Wabbajack::installStateFolder(e.base) + "/game-backup",
+                    {"skse64_loader.exe"}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      backups << read(it.next());
+    }
+    CHECK(backups.contains("an older build"));
+  }
   // "Keep these versions" with a file that can't be read any more: nothing is kept for it,
   // so it is asked about again
   {

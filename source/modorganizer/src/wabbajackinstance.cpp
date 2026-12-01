@@ -496,7 +496,9 @@ QString copyIntoGame(const ManualFolder& folder, const QDir& gameDir, const QStr
 
   // the backups first: nothing in the game's folder changes until they are made
   for (const Item& item : items) {
-    if (item.backup.isEmpty()) {
+    // MO2 Revamped: one already there was made this same second by an earlier folder of
+    // this copy, from the game's own file: it stays the backup
+    if (item.backup.isEmpty() || QFileInfo::exists(item.backup)) {
       continue;
     }
     QDir().mkpath(QFileInfo(item.backup).absolutePath());

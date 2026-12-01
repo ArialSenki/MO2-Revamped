@@ -363,6 +363,10 @@
   the game, a failure in the second put back only that folder's files; the
   first folder's stayed in the game's folder although the message said the
   files already copied were put back. They are now put back too.
+- **Wabbajack lists, "Copy now" before a start:** when two folders of files for
+  the game brought different versions of a file the game already had, the copy
+  always failed and put everything back. It now goes through; the game's own
+  file stays in the backup.
 - **Reforged UI images after an install:** MO2 now asks before it runs
   Reforged's `Gideon.exe` at the end of an installation ("Allow" is the
   default). The answer is kept for that exact file: the same `Gideon.exe` is
