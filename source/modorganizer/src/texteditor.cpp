@@ -697,12 +697,12 @@ QString offlineNotesHtml(const QString& notes)
   for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
     QTextBlockFormat blockFormat = block.blockFormat();
     if (dropBackgroundImage(blockFormat)) {
-      blocks.append({block.position(), blockFormat});
+      blocks.append({block.position(), blockFormat});  // cov-exclude: kept as a guard; Qt's HTML reader gives no paragraph a background image (CSS and attributes tried)
     }
     for (auto it = block.begin(); !it.atEnd(); ++it) {
       const QTextFragment fragment = it.fragment();
       if (!fragment.isValid()) {
-        continue;
+        continue;  // cov-exclude: an iterator that isn't at its block's end has a fragment
       }
       QTextCharFormat charFormat = fragment.charFormat();
       if (charFormat.isImageFormat()) {
@@ -721,10 +721,12 @@ QString offlineNotesHtml(const QString& notes)
     cursor.setCharFormat(range.format);
   }
   for (const auto& [position, format] : blocks) {
+    // cov-exclude-begin: the list stays empty, see where it is filled
     QTextCursor cursor(&document);
     cursor.setPosition(position);
     cursor.setBlockFormat(format);
   }
+  // cov-exclude-end
   for (auto image = images.crbegin(); image != images.crend(); ++image) {
     QTextCursor cursor(&document);
     cursor.setPosition(image->first);

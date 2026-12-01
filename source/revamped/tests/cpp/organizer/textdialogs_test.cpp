@@ -8,6 +8,7 @@
 #include "queryoverwritedialog.h"
 #include "savetextasdialog.h"
 #include "texteditor.h"
+#include "reachprivate.h"
 
 #include "fluenticons.h"
 #include "testdialogs.h"
@@ -30,6 +31,8 @@
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QStringEncoder>
+#include <QTextDocument>
+#include <QTextFrame>
 #include <QTest>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -480,6 +483,126 @@ void testNotes()
   CHECK(data.toByteArray() == "hi");
 }
 
+// notes written as Qt writes them, with background images on paragraphs and frames
+void testNotesFrames()
+{
+  QTextDocument made;
+  QTextCursor cursor(&made);
+  QTextBlockFormat paragraph;
+  paragraph.setProperty(QTextFormat::BackgroundImageUrl, "file:///c:/block.png");
+  cursor.setBlockFormat(paragraph);
+  cursor.insertText("first paragraph");
+  QTextFrameFormat framed;
+  framed.setProperty(QTextFormat::BackgroundImageUrl, "file:///c:/frame.png");
+  cursor.insertFrame(framed);
+  cursor.insertText("inside a frame");
+  QTextFrameFormat root = made.rootFrame()->frameFormat();
+  root.setProperty(QTextFormat::BackgroundImageUrl, "file:///c:/root.png");
+  made.rootFrame()->setFrameFormat(root);
+
+  const QString offline = offlineNotesHtml(made.toHtml());
+  CHECK(offline.contains("first paragraph") && offline.contains("inside a frame"));
+  CHECK(!offline.contains("file:///c:"));
+
+  // the frames' own images, which Qt doesn't read back from HTML, go too
+  const auto has = [](QTextFrame* f) {
+    return f->frameFormat().hasProperty(QTextFormat::BackgroundImageUrl);
+  };
+  const auto children = made.rootFrame()->childFrames();
+  CHECK(has(made.rootFrame()) && children.size() == 1 && has(children.first()));
+  dropFrameImages(made.rootFrame());
+  CHECK(!has(made.rootFrame()) && !has(children.first()));
+
+  // which markup gives a paragraph a background image, if any does
+  for (const char* markup :
+       {"<div style=\"background-image: url(file:///c:/a.png)\">d</div>",
+        "<pre style=\"background-image: url(file:///c:/a.png)\">d</pre>",
+        "<ul><li style=\"background: url(file:///c:/a.png)\">d</li></ul>",
+        "<h1 style=\"background: url(file:///c:/a.png)\">d</h1>",
+        "<blockquote style=\"background-image: url(file:///c:/a.png)\">d</blockquote>",
+        "<p background=\"file:///c:/a.png\">d</p>",
+        "<style>p { background-image: url(file:///c:/a.png) }</style><p>d</p>",
+        "<body style=\"background-image: url(file:///c:/a.png)\"><p>d</p></body>"}) {
+    QTextDocument read;
+    read.setHtml(markup);
+    for (QTextBlock b = read.begin(); b.isValid(); b = b.next()) {
+      if (b.blockFormat().hasProperty(QTextFormat::BackgroundImageUrl)) {
+        std::printf("a paragraph's image from: %s\n", markup);
+      }
+    }
+    CHECK(!offlineNotesHtml(markup).contains("file:///c:"));
+  }
+
+  // the document the conversions read loads data: resources itself
+  OfflineTextDocument document;
+  CHECK(document.resource(QTextDocument::ImageResource, QUrl("data:text/plain;base64,aGk="))
+            .toByteArray() == "hi");
+}
+
+// a text editor under a splitter that doesn't list it (a window of its own) gets no
+// toolbar, said in the log, and stays where it was
+void testToolbarAstray()
+{
+  QSplitter splitter;
+  auto* editor = new TextEditor;
+  editor->setParent(&splitter, Qt::Window);
+  CHECK(splitter.indexOf(editor) == -1);
+  kit::logLines().clear();
+  editor->setupToolbar();
+  CHECK(kit::logHas("widget isn't in it"));
+  CHECK(editor->parentWidget() == &splitter && splitter.count() == 0);
+}
+
+// a text a program locks while it is written: told, and not said to be saved
+void testSaveTextHalf(kit::DialogCloser& boxes)
+{
+  SaveTextAsDialog dialog;
+  auto* save = dialog.findChild<QPushButton*>("saveAsBtn");
+  dialog.setText(QString(100000, 'x'));
+  g_picked = at("half.csv");
+  kit::write(g_picked, "old");
+  const HANDLE h = ::CreateFileW(
+      QDir::toNativeSeparators(g_picked).toStdWString().c_str(), GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+      nullptr);
+  OVERLAPPED range{};
+  CHECK(::LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, 1 << 20, 0, &range));
+  boxes.texts.clear();
+  const QString idle = save->text();
+  save->click();
+  ::UnlockFileEx(h, 0, 1 << 20, 0, &range);
+  ::CloseHandle(h);
+  CHECK(boxes.texts.size() == 1 && boxes.texts[0].contains("could not be written"));
+  CHECK(save->text() == idle);
+}
+
+}  // namespace
+
+// the question's own layout step, run again on a form without a layout
+struct QuestionLayout
+{
+  using type = void (QueryOverwriteDialog::*)();
+  friend type reach(QuestionLayout);
+};
+template struct Reach<QuestionLayout, &QueryOverwriteDialog::buildFluentLayout>;
+namespace
+{
+
+// the question about a mod that is there already, without a layout to rearrange: the
+// form is left as it is
+void testOverwriteNoLayout()
+{
+  QueryOverwriteDialog dialog(nullptr, QueryOverwriteDialog::BACKUP_YES);
+  auto* card = dialog.findChild<QWidget*>("backupCard");
+  CHECK(card != nullptr);
+  delete dialog.layout();
+  if (card) {
+    card->show();
+    (dialog.*reach(QuestionLayout{}))();
+    CHECK(!card->isHidden());
+  }
+}
+
 // ---- "Save text"
 
 void testSaveTextAs(kit::DialogCloser& boxes)
@@ -704,8 +827,12 @@ int main(int argc, char** argv)
     testSaveFailures(boxes);
     testToolbar();
     testNotes();
+    testNotesFrames();
+    testToolbarAstray();
     testSaveTextAs(boxes);
+    testSaveTextHalf(boxes);
     testOverwrite();
+    testOverwriteNoLayout();
   }
 
   QDir(g_root).removeRecursively();
