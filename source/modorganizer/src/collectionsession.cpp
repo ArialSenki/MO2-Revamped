@@ -770,6 +770,13 @@ void CollectionSession::load()
     return;
   }
 
+  // MO2 Revamped: the requests would wait for a sign-in that offline mode never checks
+  if (m_host.offlineMode()) {
+    fail(tr("Offline mode: Nexus isn't asked for collections. Turn offline mode off in "
+            "Settings, then open the collection again."));
+    return;
+  }
+
   if (m_revision >= 0) {
     loadState();
     requestFiles();

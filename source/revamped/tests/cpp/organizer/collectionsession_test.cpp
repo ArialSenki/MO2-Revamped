@@ -686,6 +686,36 @@ void testSignInMessage()
   CollectionSession::setScaleForTest(1);
 }
 
+// offline mode: Nexus isn't asked, and the window says so at once instead of waiting
+// for a sign-in that offline mode never checks
+void testOffline()
+{
+  CollectionSession::setScaleForTest(1000);
+  for (const int revision : {2, -1}) {
+    Rig r("offline" + QString::number(revision));
+    r.host.offline = true;
+    r.host.known   = false;
+    r.make(revision);
+    r.s->load();
+    pump(100);
+    CHECK(r.host.requests.empty());
+    CHECK(r.s->stage() == Stage::Error);
+    CHECK(r.s->errorText() ==
+          "Offline mode: Nexus isn't asked for collections. Turn offline mode off in "
+          "Settings, then open the collection again.");
+    CHECK(!r.s->loadingText().contains("sign-in"));
+  }
+  // what is wrong with the address is said first, offline or not
+  {
+    Rig r("offline-game");
+    r.host.offline = true;
+    r.make(2, "my-col", "fallout4");
+    r.s->load();
+    CHECK(r.s->errorText().contains("Fallout 4"));
+  }
+  CollectionSession::setScaleForTest(1);
+}
+
 // ---- the archive: found, fetched, damaged
 
 void testFindArchive()
@@ -4008,6 +4038,7 @@ int main(int argc, char** argv)
   run("testOptions", testOptions);
   run("testLoadErrors", testLoadErrors);
   run("testSignInMessage", testSignInMessage);
+  run("testOffline", testOffline);
   run("testFindArchive", testFindArchive);
   run("testArchiveDownload", testArchiveDownload);
   run("testManifestProblems", testManifestProblems);

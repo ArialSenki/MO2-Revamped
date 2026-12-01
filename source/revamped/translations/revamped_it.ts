@@ -18555,6 +18555,10 @@ Le dimensioni sono stime. Se lo spazio finisce a metà, download e installazioni
       <translation>Questo non è l'indirizzo di una collezione.</translation>
     </message>
     <message>
+      <source>Offline mode: Nexus isn&apos;t asked for collections. Turn offline mode off in Settings, then open the collection again.</source>
+      <translation>Modalità offline: a Nexus non vengono chieste le collezioni. Disattiva la modalità offline nelle Impostazioni, poi riapri la collezione.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn't signed in, sign in under Settings &gt; Nexus.</source>
       <translation>In attesa dell'accesso a Nexus. Se Mod Organizer non ha effettuato l'accesso, accedi in Impostazioni &gt; Nexus.</translation>
     </message>

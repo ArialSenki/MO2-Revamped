@@ -204,6 +204,11 @@ bool OrganizerCollectionHost::accountKnown() const
   return NexusInterface::instance().getAPIUserAccount().isValid();
 }
 
+bool OrganizerCollectionHost::offlineMode() const
+{
+  return m_Core.settings().network().offlineMode();
+}
+
 bool OrganizerCollectionHost::accountPremium() const
 {
   return NexusInterface::instance().getAPIUserAccount().type() ==

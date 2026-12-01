@@ -152,6 +152,8 @@ public:
   virtual int requestApiPath(const QString& path)                                = 0;
   virtual bool accountKnown() const                                              = 0;
   virtual bool accountPremium() const                                            = 0;
+  // offline mode: Nexus isn't asked anything
+  virtual bool offlineMode() const                                               = 0;
   virtual QString userAgent()                                                    = 0;
   virtual QNetworkReply* get(const QNetworkRequest& request)                     = 0;
 

@@ -18441,6 +18441,10 @@ Les tailles sont estimées. Si l&apos;espace manque en cours de route, les tél�
       <translation>Ce n'est pas l'adresse d'une collection.</translation>
     </message>
     <message>
+      <source>Offline mode: Nexus isn&apos;t asked for collections. Turn offline mode off in Settings, then open the collection again.</source>
+      <translation>Mode hors ligne : Nexus n&apos;est pas interrogé pour les collections. Désactivez le mode hors ligne dans les Paramètres, puis rouvrez la collection.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn't signed in, sign in under Settings &gt; Nexus.</source>
       <translation>En attente de la connexion à Nexus. Si Mod Organizer n'est pas connecté, connectez-vous dans Paramètres &gt; Nexus.</translation>
     </message>

@@ -173,6 +173,7 @@ public:
   bool refuseRequests = false;
   bool known         = true;
   bool premium       = true;
+  bool offline       = false;
   QString agent      = "coltest-agent";
   std::deque<QNetworkReply*> replies;
   std::vector<QUrl> getUrls;
@@ -329,6 +330,7 @@ public:
   int requestApiPath(const QString& path) override { return record("api", path, {}); }
   bool accountKnown() const override { return known; }
   bool accountPremium() const override { return premium; }
+  bool offlineMode() const override { return offline; }
   QString userAgent() override { return agent; }
   QNetworkReply* get(const QNetworkRequest& request) override
   {

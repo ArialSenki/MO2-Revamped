@@ -18253,6 +18253,10 @@ Die Größen sind Schätzungen. Geht der Speicher unterwegs aus, schlagen Downlo
       <translation>Das ist keine Adresse einer Sammlung.</translation>
     </message>
     <message>
+      <source>Offline mode: Nexus isn&apos;t asked for collections. Turn offline mode off in Settings, then open the collection again.</source>
+      <translation>Offline-Modus: Nexus wird nicht nach Sammlungen gefragt. Schalte den Offline-Modus in den Einstellungen aus und öffne die Sammlung dann erneut.</translation>
+    </message>
+    <message>
       <source>Waiting for the Nexus sign-in. If Mod Organizer isn't signed in, sign in under Settings &gt; Nexus.</source>
       <translation>Warte auf die Nexus-Anmeldung. Falls Mod Organizer nicht angemeldet ist, melde dich unter Einstellungen &gt; Nexus an.</translation>
     </message>

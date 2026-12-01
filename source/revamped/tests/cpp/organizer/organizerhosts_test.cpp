@@ -1160,6 +1160,10 @@ void testCollections(OrganizerCore& core)
   CHECK(!h.accountKnown() && !h.accountPremium());
   nexus.account.apiKey("k").type(APIUserAccountTypes::Premium);
   CHECK(h.accountKnown() && h.accountPremium());
+  CHECK(!h.offlineMode());
+  core.settings().m_network.offline = true;
+  CHECK(h.offlineMode());
+  core.settings().m_network.offline = false;
   CHECK(h.userAgent() == "agent/collections");
   std::unique_ptr<QNetworkReply> reply(
       h.get(QNetworkRequest(QUrl("data:text/plain,c"))));

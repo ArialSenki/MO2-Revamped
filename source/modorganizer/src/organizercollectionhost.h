@@ -33,6 +33,7 @@ public:
   int requestGraphQL(const QString& query, const QJsonObject& variables) override;
   int requestApiPath(const QString& path) override;
   bool accountKnown() const override;
+  bool offlineMode() const override;
   bool accountPremium() const override;
   QString userAgent() override;
   QNetworkReply* get(const QNetworkRequest& request) override;

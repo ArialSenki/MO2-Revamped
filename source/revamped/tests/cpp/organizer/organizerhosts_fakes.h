@@ -599,7 +599,9 @@ public:
   struct Network
   {
     ServerList list;
+    bool offline = false;
     ServerList servers() const { return list; }
+    bool offlineMode() const { return offline; }
   };
   struct Game
   {

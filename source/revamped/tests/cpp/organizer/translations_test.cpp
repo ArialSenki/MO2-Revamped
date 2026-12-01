@@ -450,6 +450,26 @@ void offlineGalleryAndMissingDrive(const QString& source)
   check(es.startsWith(u"Modo sin conexión") && es.contains(u"en Ajustes"),
         "the gallery's offline message: " + es);
 }
+
+// a collection's own window in offline mode, in every language
+void offlineCollection(const QString& source)
+{
+  const QString offline = "Offline mode: Nexus isn't asked for collections. Turn "
+                          "offline mode off in Settings, then open the collection again.";
+  check(contents(source + "/modorganizer/src/collectionsession.cpp")
+            .contains("tr(\"Offline mode: Nexus isn't asked for collections."),
+        "a collection has no offline message");
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+    check(translationsOf(source + "/revamped/translations/revamped_" + language + ".ts",
+                         "CollectionSession", offline)
+                  .size() == 1,
+          QString("%1: a collection's offline message").arg(language));
+  }
+  const QString es = spanish(source, "CollectionSession", offline);
+  check(es.startsWith(u"Modo sin conexión") && es.contains(u"en Ajustes") &&
+            es.contains(u"Desactiva"),
+        "a collection's offline message: " + es);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -479,6 +499,7 @@ int main(int argc, char** argv)
   gideonQuestion(source);
   gamePrograms(source);
   offlineGalleryAndMissingDrive(source);
+  offlineCollection(source);
   spanishStyle(source);
   std::printf("translations_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;

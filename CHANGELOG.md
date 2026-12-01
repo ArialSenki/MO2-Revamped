@@ -455,6 +455,9 @@
   language (such as "Indicadores" in Spanish) is widened when the list opens.
 - **Mod information:** the card no longer breaks "Priority 0" or the version
   across two lines; a line breaks after one of the separating dots.
+- **A collection's window in offline mode:** it said it was waiting for the
+  Nexus sign-in, which offline mode never checks, and stayed loading. It now
+  says that offline mode is on and Nexus isn't asked, and sends nothing.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
