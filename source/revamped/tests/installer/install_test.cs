@@ -593,6 +593,11 @@ internal static partial class UninstallTest
         Expect(!(bool)Call("HasKeptData", target), "an empty mods folder isn't data");
         Write(Path.Combine(target, @"Elden Ring Shared Saves\ER0000.sl2"), "save");
         Expect((bool)Call("HasKeptData", target), "a save is");
+        string closed = P("r", "closed");
+        Write(Path.Combine(closed, @"mods\x\m.esp"), "x");
+        Deny(Path.Combine(closed, "mods"));
+        Expect(!(bool)Call("HasKeptData", closed) && !(bool)Call("HasEntries", Path.Combine(closed, "mods")), "a data folder that can't be read: none");
+        Allow(Path.Combine(closed, "mods"));
         Write(Path.Combine(target, "ModOrganizer.exe"), "x");
         Expect(!(bool)Call("HasKeptData", target), "with MO2 still there it's an installation");
         Expect((bool)Call("IsMigrationDataPath", "/mods/x") && (bool)Call("IsMigrationDataPath", "nexuscatmap.dat") && !(bool)Call("IsMigrationDataPath", " ") &&
@@ -694,7 +699,7 @@ internal static partial class UninstallTest
         string backup = Path.Combine(Backups(target), "1");
         Write(Path.Combine(backup, "uibase.dll"), "earlier");
         object entry = Entry("uibase.dll", true, null, null);
-        object state = Restorable(target, backup, Entry(@"..\bad.dll", true, null, null), Entry("data.txt", true, null, null), entry);
+        object state = Restorable(target, backup, Entry(@"..\bad.dll", true, null, null), Entry("data.txt", true, null, null), Entry("absent.dll", true, null, null), entry);
         Set(FileOf(state, "data.txt"), "IsUserData", true);
         foreach (string status in new[] { "Preparing", "Installing", "RollingBack", "Failed", "Restoring" })
         {
@@ -848,6 +853,9 @@ internal static partial class UninstallTest
             Text(Path.Combine(isolated, "EldenRingOnly.ini")) == "[General]\r\nLanguage=es\r\n" && !File.Exists(Path.Combine(isolated, "setup-language.txt")),
             "the isolated copy: its markers and its own settings in the setup's language");
         Expect(vcCalls.Count == 1 && !vcCalls[0] && Contains((string)Get(result, "Details"), "aislado"), "only the x64 runtime for it");
+        result = Execute(UpdateOf(isolated));
+        Expect((bool)Get(result, "Success") && Contains((string)Get(result, "Details"), "edición portable aislada") && File.Exists(Path.Combine(isolated, "eldenring-only.portable")),
+            "an update keeps it isolated, with its package");
         File.Delete(Path.Combine(isolated, "eldenring-only.portable"));
         Write(Path.Combine(isolated, "EldenRingOnly.ini"), "[General]\r\nLanguage=en\r\n");
         Call("DeleteState", isolated);
@@ -1152,6 +1160,27 @@ internal static partial class UninstallTest
         result = Execute(UpdateOf(target));
         Expect((bool)Get(result, "Success") && Text(Path.Combine(target, "uibase.dll")) == Content("2.0.0", "uibase.dll"), "then the update works");
 
+        // the record can't be written back after the files were: the backup stays for Restore
+        string lockrec = Earlier("lockrec", "1.1.0-beta.18");
+        Dictionary<string, string> lockBefore = Snapshot(lockrec);
+        Package(false, "2.0.0", Release2);
+        FileStream recordHeld = null;
+        atProgress = delegate (string message)
+        {
+            if (!message.StartsWith("Instalando componentes (5 /", StringComparison.Ordinal)) return;
+            recordHeld = Lock(StateFile(lockrec));
+            throw new IOException("test: stopped");
+        };
+        error = ExecuteThrows(UpdateOf(lockrec));
+        recordHeld.Dispose();
+        atProgress = null;
+        object lockState = Call("LoadState", lockrec);
+        Expect(error != null && Differs(lockBefore, Snapshot(lockrec)) == "" && (bool)Call("IsUnfinishedUpdate", lockState, lockrec),
+            "the files went back; the record still names the backup, so nothing is lost");
+        result = Call("ReverseInstall", Request(lockrec, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && Differs(lockBefore, Snapshot(lockrec)) == "", "and Restore settles it");
+        Package(false, "2.0.0", Release2);
+
         // a power cut while updating: the disk as the cut left it (files, record, backup)
         string cut = Earlier("cut", "1.1.0-beta.18");
         Package(false, "2.0.0", Release2);
@@ -1190,6 +1219,12 @@ internal static partial class UninstallTest
         foreach (string file in Release1) Write(Path.Combine(target, file), Content("1.1.0-beta.10", file));
         Write(Path.Combine(target, "ModOrganizer.ini"), "[Settings]\r\n");
         Write(Path.Combine(target, @"plugins\plugin_python\libs\PyQt6\QtWebEngineCore.pyd"), "pyd");
+        Write(Path.Combine(target, @"plugins\plugin_python\libs\PyQt6\QtPdf.pyd"), "obsolete pyd");
+        Dictionary<string, string> noRecord = Snapshot(target);
+        FailAt("Instalando componentes (3 /");
+        Exception stopped = ExecuteThrows(UpdateOf(target));
+        atProgress = null;
+        Expect(stopped != null && Call("LoadState", target) == null && Differs(noRecord, Snapshot(target)) == "", "stopped: as it was, and still without a record");
         object result = Execute(UpdateOf(target));
         object state = Call("LoadState", target);
         Expect((bool)Get(result, "Success") && (bool)Get(FileOf(state, "uibase.dll"), "OwnedByRevamped") && !(bool)Get(FileOf(state, @"plugins\new.dll"), "OwnedByRevamped") &&
@@ -1215,6 +1250,8 @@ internal static partial class UninstallTest
             files.Append("{\"Path\":\"").Append(file.Replace("\\", "\\\\")).Append("\",\"ExistedBefore\":false,\"InstalledSha256\":\"")
                 .Append(Hash64(Content("1.1.0-beta.2", file))).Append("\",\"OriginalSha256\":null,\"IsPortableMarker\":false,\"IsUserData\":false}");
         }
+        // a damaged entry: never followed out of the folder
+        files.Append(",{\"Path\":\"..\\\\escape.dll\",\"ExistedBefore\":false,\"InstalledSha256\":\"AA\"}");
         Write(Path.Combine(target, "portable.txt"), "");
         Write(Path.Combine(target, @"mods\m.esp"), "mod");
         Write(Path.Combine(Local(), @"MO2 Fork Installer\state", (string)Call("TargetKey", target) + ".json"),

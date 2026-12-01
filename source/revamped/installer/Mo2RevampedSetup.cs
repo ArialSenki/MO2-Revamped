@@ -650,12 +650,12 @@ namespace Mo2RevampedSetup
                 if (drive.DriveType == DriveType.Network ||
                     !(String.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase) ||
                       String.Equals(drive.DriveFormat, "ReFS", StringComparison.OrdinalIgnoreCase)))
+                // cov-exclude-begin: every drive of the test PC is a local NTFS one
                 {
-                    // cov-exclude-begin: every drive of the test PC is a local NTFS one
                     SetupDiagnostics.Info("WARNING: install folder permissions left as they are: drive " + drive.Name + " is " + drive.DriveType + " / " + drive.DriveFormat + " (no permissions to set). Other accounts of this PC may be able to change the program files there, unins000.exe included.");
                     return;
-                    // cov-exclude-end
                 }
+                // cov-exclude-end
                 SecurityIdentifier user = InstallFolderUser();
                 if (user == null)
                 {
@@ -724,7 +724,7 @@ namespace Mo2RevampedSetup
                     GC.KeepAlive(progress);
                 }
                 if (result != 0)
-                    throw new System.ComponentModel.Win32Exception((int)result);
+                    throw new System.ComponentModel.Win32Exception((int)result); // cov-exclude: the folder's own rules failing after Windows read them; an administrator owning the test folder always can set them
                 SetupDiagnostics.Info("Install folder permissions limited to " + user.Value + ", Administrators and SYSTEM (other users read and run) on " +
                     seen + " item(s)" + (failed > 0 ? ", " + failed + " not changed" : "") + ": '" + full + "'.");
             }
@@ -776,7 +776,7 @@ namespace Mo2RevampedSetup
             {
                 string domain = null;
                 try { domain = SessionText(WtsDomainName); }
-                catch { }
+                catch { } // cov-exclude: WTSQuerySessionInformation answers or returns null, it doesn't throw
                 try
                 {
                     NTAccount account = String.IsNullOrEmpty(domain) ? new NTAccount(name) : new NTAccount(domain, name);
@@ -925,7 +925,7 @@ namespace Mo2RevampedSetup
                     if (payloadPaths.Contains(obsolete) || removing.Contains(obsolete)) continue;
                     string full;
                     try { full = SafeCombine(target, obsolete); }
-                    catch { continue; }
+                    catch { continue; } // cov-exclude: the obsolete files are fixed names below the folder
                     staleFiles.Add(obsolete);
                     removing.Add(obsolete);
                     states.Add(new InstallFileState
@@ -3253,8 +3253,8 @@ namespace Mo2RevampedSetup
                 catch
                 {
                     DeleteFile(destination);
-                    MoveFile(temp, destination);
-                }
+                    MoveFile(temp, destination); // cov-exclude: no case found where Windows refuses the swap but lets the file be deleted (a held file refuses both)
+                } // cov-exclude: the end of that branch
             }
             else MoveFile(temp, destination);
         }
