@@ -7,6 +7,9 @@
 #include "modinfodialogtextfiles.h"
 
 #include "texteditor.h"
+#include <QSortFilterProxyModel>
+
+#include <Windows.h>
 #include "testdialogs.h"
 #include "testkit.h"
 #include "testlog.h"
@@ -106,6 +109,9 @@ void ModInfoDialogTab::setHasData(bool b)
     emit hasDataChanged();
   }
 }
+
+// the list model is the tab's own: asked directly for rows it hasn't got
+#include "modinfodialogtextfiles.cpp"
 
 namespace
 {
@@ -339,6 +345,42 @@ void testSaveQuestion()
   CHECK(!r.ui.textFileEditor->isEnabled());
   CHECK(!r.text->hasData());
 }
+
+// the list answers for rows it hasn't got, and a save that fails keeps the window open
+void testOddRows()
+{
+  fresh();
+  Rig r({"a.txt"});
+  r.feed();
+  auto* proxy = qobject_cast<QSortFilterProxyModel*>(r.ui.textFileList->model());
+  auto* files = proxy ? dynamic_cast<FileListModel*>(proxy->sourceModel()) : nullptr;
+  CHECK(files != nullptr);
+  if (files != nullptr) {
+    const QModelIndex first = files->index(0, 0);
+    CHECK(!files->parent(first).isValid());
+    CHECK(files->rowCount(first) == 0 && files->rowCount() == 1);
+    for (const int row : {-1, 99}) {
+      const QModelIndex none = files->index(row, 0);
+      CHECK(!files->data(none, Qt::DisplayRole).isValid());
+      CHECK(files->fullPath(none).isEmpty());
+    }
+    CHECK(files->fullPath(first).endsWith("a.txt"));
+  }
+
+  r.type(r.ui.textFileEditor, " changed");
+  const HANDLE h = ::CreateFileW(
+      QDir::toNativeSeparators(at("a.txt")).toStdWString().c_str(), GENERIC_READ,
+      FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  {
+    kit::DialogCloser boxes;
+    boxes.answers = {QMessageBox::Yes, QMessageBox::Ok};
+    CHECK(!r.text->canClose());
+    CHECK(boxes.texts.size() == 2);
+  }
+  ::CloseHandle(h);
+  CHECK(kit::read(at("a.txt")) == "a.txt");
+  CHECK(r.ui.textFileEditor->dirty());
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -349,6 +391,7 @@ int main(int argc, char** argv)
 
   testLists();
   testSaveQuestion();
+  testOddRows();
 
   return kit::finish("textfilestab_test");
 }

@@ -34,6 +34,8 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 
+#include <sddl.h>
+
 #include <deque>
 
 using namespace MOBase;
@@ -202,6 +204,11 @@ void testExplore(const QString& path)
   g_explored << path;
 }
 }  // namespace MOBase::shell
+
+// the tab's commands are also asked for with a selection their menu entries never have
+#define private public
+#include "modinfodialogfiletree.h"
+#undef private
 
 #define shellRemove testShellRemove
 #define Explore testExplore
@@ -776,6 +783,69 @@ void opening()
   r.tab->clear();
   CHECK(r.tab->canClose());
 }
+
+// commands with the wrong selection, a model that can't change and a folder that can't
+// take a new one
+void odd()
+{
+  Rig r({"a.esp", "b.esp", "shots.png/"});
+  MenuPicker picker;
+  kit::DialogCloser closer;
+
+  // only the name column of a writable tree renames
+  const QModelIndex a = r.index("a.esp");
+  CHECK(!r.model()->setData(a, "z.esp", Qt::DisplayRole));
+  CHECK(!r.model()->setData(a.sibling(a.row(), 1), "z", Qt::EditRole));
+  CHECK(QFileInfo::exists(at("a.esp")));
+
+  // two rows: nothing to open, preview, rename or make a folder in
+  r.select({"a.esp", "b.esp"});
+  r.tab->onOpen();
+  r.tab->onRunHooked();
+  r.tab->onPreview();
+  r.tab->onRename();
+  r.tab->onCreateDirectory();
+  CHECK(fake::calls.isEmpty());
+  CHECK(r.ui.filetree->viewport()->findChild<QLineEdit*>() == nullptr);
+  CHECK(!QFileInfo::exists(at("New Folder")));
+  // a read-only tree renames nothing
+  r.select({"a.esp"});
+  r.model()->setReadOnly(true);
+  r.tab->onRename();
+  QApplication::processEvents();
+  CHECK(r.ui.filetree->viewport()->findChild<QLineEdit*>() == nullptr);
+  r.model()->setReadOnly(false);
+
+  // a folder named like a picture
+  picker.choose = {};
+  r.menu({"shots.png"});
+  CHECK(picker.entries.contains("&Preview") && !picker.entries.contains("&Open"));
+
+  // Delete from the menu
+  picker.choose  = {"&Delete…"};
+  closer.answers = {QMessageBox::Yes};
+  r.menu({"b.esp"});
+  CHECK(r.removed() == QStringList({"b.esp"}));
+  CHECK(!QFileInfo::exists(at("b.esp")) && QFileInfo::exists(at("a.esp")));
+
+  // no right to make folders in the mod: told
+  const std::wstring folder = QDir::toNativeSeparators(at()).toStdWString();
+  const auto rights         = [&](const wchar_t* sddl) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                                &sd, nullptr));
+    CHECK(::SetFileSecurityW(folder.c_str(), DACL_SECURITY_INFORMATION, sd));
+    ::LocalFree(sd);
+  };
+  rights(L"D:P(D;;0x4;;;WD)(A;OICI;FA;;;WD)");
+  r.ui.filetree->selectionModel()->clearSelection();
+  closer.texts.clear();
+  r.tab->onCreateDirectory();
+  rights(L"D:P(A;OICI;FA;;;WD)");
+  CHECK(closer.texts.size() == 1 &&
+        closer.texts.back() == "Failed to create \"New Folder\"");
+  CHECK(!QFileInfo::exists(at("New Folder")));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -790,7 +860,8 @@ int main(int argc, char** argv)
   const std::pair<const char*, void (*)()> parts[] = {{"deleting", deleting},
                                                       {"hiding", hiding},
                                                       {"renaming", renaming},
-                                                      {"opening", opening}};
+                                                      {"opening", opening},
+                                                      {"odd", odd}};
   const QByteArray only = qgetenv("MO2R_FT_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

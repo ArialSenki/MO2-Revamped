@@ -833,7 +833,7 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'textfilestab_test'; Logic = $true;
      Flags = @("/FI$dir\textfilestab_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$dir\fixtures\textfilestab");
      Moc = @('modinfodialogtextfiles.h', 'modinfodialogtab.h', 'texteditor.h', 'usertheme.h');
-     Src = @('modinfodialogtextfiles.cpp', 'texteditor.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+     Src = @('texteditor.cpp', 'fluenticons.cpp', 'usertheme.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib"); Args = @('--out', (Join-Path $runs 'textfilestab_test.log')); Desk = $true }
   # the Conflicts tab of the mod information window: modinfodialogconflicts.cpp is part of the test's
   # own source (Explorer a stand-in), over real files in a real directory structure, the real lists
