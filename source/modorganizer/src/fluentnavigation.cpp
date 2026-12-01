@@ -81,6 +81,9 @@ public:
       movePill(true);
     });
     connect(list->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+      // scrolling the viewport moves its children, the pill's overlay with them:
+      // back over the whole of it, or the pill is drawn beside another row
+      m_overlay->setGeometry(m_list->viewport()->rect());
       movePill(false);
     });
   }

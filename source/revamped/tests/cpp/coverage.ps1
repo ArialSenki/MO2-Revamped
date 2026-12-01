@@ -1180,6 +1180,14 @@ if ($suites -contains 'organizer') {
      Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6Concurrent.lib", 'psapi.lib', 'wbemuuid.lib',
        'uuid.lib', 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'mainwindow_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the shared Fluent pieces (Settings rows, the page list, switches, plain headings, the game
+  # badge) over real widgets; offscreen
+  $org += @{ Name = 'fluentwidgets_test'; Logic = $true; Moc = @('fluentswitch.h', 'usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB');
+     Src = @('fluentsettings.cpp', 'fluentnavigation.cpp', 'fluentpanels.cpp', 'fluentswitch.cpp', 'fluentmotion.cpp',
+       'fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'fluentwidgets_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the icon glyphs from their SVGs and the recolored icons, with MO2's own resources; offscreen
   $org += @{ Name = 'fluenticons_test'; Logic = $true; Moc = @('usertheme.h');
      Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtGui\6.12.0", "/I$Qt\include\QtGui\6.12.0\QtGui",
