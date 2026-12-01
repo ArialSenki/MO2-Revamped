@@ -918,9 +918,11 @@ void ListBrowser::install()
       const LowPriority low(LowPriority::Mode::Background);
       try {
         return hashFile(target, cancel.get());
+        // cov-exclude-begin: hashFile throws only when memory runs out
       } catch (...) {
         return std::nullopt;
       }
+      // cov-exclude-end
     }));
     return;
   }

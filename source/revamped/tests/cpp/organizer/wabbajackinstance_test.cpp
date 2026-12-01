@@ -1483,6 +1483,167 @@ void testFirstOpening()
   }
 }
 
+// a second folder for the game's folder, one of tools, and the odd cases of the question's
+// and the notice's copy
+void testSeveralFolders()
+{
+  // a text file deeper in the files that names itself a document is one: never listed
+  {
+    Env e("wjinst-s0");
+    e.folder(GameFiles, {"x.dll", "Data/Mod/ReadMe first.txt", "Data/Mod/Credits.txt",
+                         "Data/Mod/settings.txt"});
+    e.finish();
+    const auto state = Wabbajack::gameFilesState(e.host);
+    CHECK(state.listed == 2);
+    CHECK(state.missing == QStringList({"Data/Mod/settings.txt", "x.dll"}));
+  }
+  // the first folder is copied, the second fails: the first one's files are put back, a
+  // replaced one from its backup; the folder of tools and one with nothing to copy are
+  // passed over
+  {
+    Env e("wjinst-s1");
+    e.folder("Game Folder Files", {"a.dll", "new.dll"});
+    e.folder("Manual Game Files", {"same.dll"});
+    e.folder("__Files Requiring Manual Install", {"skse64_loader.exe"});
+    e.folder("__A Patcher", {"GECK.exe"});
+    e.finish();
+    write(e.gameDir + "/a.dll", "the game's own a");
+    write(e.gameDir + "/same.dll", "list same.dll");
+    QDir().mkpath(e.gameDir + "/skse64_loader.exe.mo2new/inner");
+    write(e.gameDir + "/skse64_loader.exe.mo2new/inner/f");
+    reset();
+    g_script = {press("Copy now"), [](QDialog* d) {
+                  CHECK(d->objectName() == "WabbajackCopyFailedDialog");
+                  click(d, "Cancel");
+                }};
+    CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host,
+                                         QFileInfo(e.gameDir + "/skse64_loader.exe")));
+    expect("rolled back", 2);
+    CHECK(read(e.gameDir + "/a.dll") == "the game's own a");
+    CHECK(!QFileInfo::exists(e.gameDir + "/new.dll"));
+    CHECK(!QFileInfo::exists(e.gameDir + "/GECK.exe"));
+    // the copy at the first opening passes the tools over too
+    QDir(e.gameDir + "/skse64_loader.exe.mo2new").removeRecursively();
+    QFile::remove(e.gameDir + "/a.dll");
+    const auto result = Wabbajack::copyGameFilesIfSafe(e.host);
+    CHECK(result.error.isEmpty() && result.copied.size() == 3);
+    CHECK(!QFileInfo::exists(e.gameDir + "/GECK.exe"));
+  }
+  // "Keep these versions" with a file that can't be read any more: nothing is kept for it,
+  // so it is asked about again
+  {
+    Env e("wjinst-s2");
+    e.folder(GameFiles, {"skse64_loader.exe"});
+    e.finish();
+    write(e.gameDir + "/skse64_loader.exe", "an older build");
+    const QFileInfo loader(e.gameDir + "/skse64_loader.exe");
+    std::unique_ptr<Hold> hold;
+    reset();
+    g_script = {[&](QDialog* d) {
+      Sleep(30);
+      write(e.gameDir + "/skse64_loader.exe", "changed while the question was up");
+      hold = std::make_unique<Hold>(e.gameDir + "/skse64_loader.exe");
+      CHECK(hold->ok());
+      checkBox(d, KeepBox)->setChecked(true);
+      click(d, "Start anyway");
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader));
+    hold.reset();
+    CHECK(QSettings(e.host.ini, QSettings::IniFormat)
+              .value("Wabbajack/accepted_game_files")
+              .toStringList()
+              .isEmpty());
+    Sleep(30);
+    write(e.gameDir + "/skse64_loader.exe", "changed once more");
+    CHECK(Wabbajack::gameFilesState(e.host).different == QStringList{"skse64_loader.exe"});
+  }
+  // the game gone while the question is up: nothing to copy, the start goes on
+  {
+    Env e("wjinst-s3");
+    e.folder(GameFiles, {"skse64_loader.exe"});
+    e.finish();
+    reset();
+    g_script = {[&](QDialog* d) {
+      e.host.game = nullptr;
+      click(d, "Copy now");
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host,
+                                        QFileInfo(e.gameDir + "/skse64_loader.exe")));
+    expect("game gone", 1);
+    CHECK(!QFileInfo::exists(e.gameDir + "/skse64_loader.exe"));
+  }
+  // the first opening's copy fails: said, and the manual steps open
+  {
+    Env e("wjinst-s4");
+    skyrimList(e, true);
+    QDir(e.gameDir).removeRecursively();
+    write(e.root + "/game", "a file where the folder goes");
+    reset();
+    g_script = {press("Close")};
+    Wabbajack::showListNotice(nullptr, e.host);
+    CHECK(!g_seen.empty() && g_seen[0].text.contains("couldn't be copied: "));
+  }
+}
+
+// ---- the processes Windows lists, as the test says (the exe's own imports)
+
+void* patchImport(const char* function, void* with)
+{
+  const auto base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  const auto dos  = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+  const auto nt   = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+  const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  for (auto* i = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress);
+       i->Name != 0; ++i) {
+    auto* name = reinterpret_cast<IMAGE_THUNK_DATA*>(base + i->OriginalFirstThunk);
+    auto* slot = reinterpret_cast<IMAGE_THUNK_DATA*>(base + i->FirstThunk);
+    for (; name->u1.AddressOfData != 0; ++name, ++slot) {
+      if (IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal) ||
+          std::strcmp(reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + name->u1.AddressOfData)
+                          ->Name,
+                      function) != 0) {
+        continue;
+      }
+      void* was = reinterpret_cast<void*>(slot->u1.Function);
+      DWORD protect = 0;
+      VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &protect);
+      slot->u1.Function = reinterpret_cast<ULONG_PTR>(with);
+      VirtualProtect(slot, sizeof(*slot), protect, &protect);
+      return was;
+    }
+  }
+  return nullptr;
+}
+
+HANDLE WINAPI noSnapshot(DWORD, DWORD)
+{
+  SetLastError(ERROR_ACCESS_DENIED);
+  return INVALID_HANDLE_VALUE;
+}
+
+int g_refused = 0;
+HANDLE WINAPI noProcess(DWORD, BOOL, DWORD)
+{
+  ++g_refused;
+  SetLastError(ERROR_ACCESS_DENIED);
+  return nullptr;
+}
+
+// Windows that lists no processes, or lets none be opened: no program is taken as running
+void testProcessesUnreadable()
+{
+  Env e("wjinst-p0");
+  void* snapshot = patchImport("CreateToolhelp32Snapshot", &noSnapshot);
+  CHECK(snapshot != nullptr);
+  CHECK(Wabbajack::programRunningIn(e.gameDir).isEmpty());
+  patchImport("CreateToolhelp32Snapshot", snapshot);
+  void* open = patchImport("OpenProcess", &noProcess);
+  CHECK(open != nullptr);
+  CHECK(Wabbajack::programRunningIn(e.gameDir).isEmpty());
+  CHECK(g_refused > 0);
+  patchImport("OpenProcess", open);
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1521,5 +1682,8 @@ int main(int argc, char** argv)
   testReminder();
   testFirstOpening();
   std::printf("first opening\n");
+  testSeveralFolders();
+  testProcessesUnreadable();
+  std::printf("several folders, processes\n");
   return kit::finish("wabbajackinstance_test");
 }

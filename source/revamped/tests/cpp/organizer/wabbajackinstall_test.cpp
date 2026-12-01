@@ -110,6 +110,9 @@ DownloadQueue::DownloadQueue(std::shared_ptr<const ModList> list, QString gameDi
 {}
 }  // namespace Wabbajack
 
+// run while a file or folder picker is up
+std::function<void()> g_whilePicking;
+
 struct TestFileDialog
 {
   static QString getOpenFileName(QWidget*, const QString&, const QString& = {},
@@ -119,14 +122,27 @@ struct TestFileDialog
   }
   static QString getExistingDirectory(QWidget*, const QString&, const QString& = {})
   {
-    return g_pickDir;
+    const QString picked = g_pickDir;
+    if (g_whilePicking) {
+      std::exchange(g_whilePicking, nullptr)();
+    }
+    return picked;
   }
 };
+
+// Windows that can't tell the display's mode
+bool g_noDisplayMode = false;
+BOOL testEnumDisplaySettings(LPCWSTR device, DWORD mode, DEVMODEW* out)
+{
+  return g_noDisplayMode ? FALSE : EnumDisplaySettingsW(device, mode, out);
+}
 
 // as settings.h: the window calls Settings::interface()
 #undef interface
 #define QFileDialog TestFileDialog
+#define EnumDisplaySettingsW testEnumDisplaySettings
 #include "wabbajackdialog.cpp"
+#undef EnumDisplaySettingsW
 #undef QFileDialog
 
 namespace
@@ -1234,6 +1250,511 @@ void testAskFile()
       .setValue("Settings/wabbajack_resume_list", r.listPath);
   CHECK(Dialog::resumeList() == r.listPath);
 }
+
+// ---- every kind of source and of work a list can have
+
+QPushButton* byText(QWidget* w, const QString& text)
+{
+  for (auto* b : w->findChildren<QPushButton*>()) {
+    if (b->text() == text) {
+      return b;
+    }
+  }
+  return nullptr;
+}
+
+QTreeWidgetItem* row(QTreeWidget* tree, const QString& name)
+{
+  const auto found = tree->findItems(name, Qt::MatchExactly, 0);
+  return found.value(0);
+}
+
+// the menu the archive list opens at a place: its entries
+QStringList menuAt(QTreeWidget* tree, const QPoint& pos)
+{
+  QStringList entries;
+  QTimer closer;
+  QObject::connect(&closer, &QTimer::timeout, [&] {
+    if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+      for (QAction* a : menu->actions()) {
+        entries << a->text();
+      }
+      menu->close();
+    }
+  });
+  closer.start(10);
+  emit tree->customContextMenuRequested(pos);
+  pumpFor(60);
+  return entries;
+}
+
+void testEverySource()
+{
+  Rig r("sources");
+  const auto add = [&](const QString& name, const char* type, QJsonObject state = {}) {
+    r.spec.archives.append(wjkit::archiveOf(
+        name.toUtf8(), name, wjkit::withType(type, std::move(state))));
+  };
+  add("nexus.zip", "NexusDownloader, Wabbajack.Lib",
+      {{"GameName", "skyrimspecialedition"},
+       {"ModID", 1},
+       {"FileID", 2},
+       {"Name", "A mod's name"},
+       {"Version", "2.5"},
+       {"Author", "Someone"}});
+  add("cdn.zip", "WabbajackCDNDownloader+State, Wabbajack.Lib",
+      {{"Url", "https://wabbajack.b-cdn.net/x"}});
+  add("game.esm", "GameFileSourceDownloader, Wabbajack.Lib",
+      {{"Game", "SkyrimSpecialEdition"},
+       {"GameFile", "Data/game.esm"},
+       {"GameVersion", "1.5.97.0"}});
+  add("drive.zip", "GoogleDriveDownloader, Wabbajack.Lib", {{"Id", "abc"}});
+  add("mega.zip", "MegaDownloader, Wabbajack.Lib",
+      {{"Url", "https://mega.test/x"}});
+  add("fire.zip", "MediaFireDownloader, Wabbajack.Lib",
+      {{"Url", "https://mediafire.test/x"}});
+  add("moddb.zip", "ModDBDownloader, Wabbajack.Lib",
+      {{"Url", "https://moddb.test/x"}});
+  add("forum.zip", "LoversLabOAuthDownloader, Wabbajack.Lib",
+      {{"IPS4Url", "https://forum.test/x"}});
+  add("bethesda.zip", "BethesdaNetDownloader, Wabbajack.Lib");
+  add("strange.zip", "SomeNewDownloader, Wabbajack.Lib");
+  r.spec.archives.append(
+      wjkit::archiveOf("none", "nostate.zip", QJsonObject()));
+  // the list's own Mod Organizer, used only for its files
+  const QByteArray mo2 = r.archive("Mod.Organizer.7z",
+                                   {{"ModOrganizer.exe", "MZ"}});
+  r.spec.directives.append(wjkit::fromArchive(mo2, {"ModOrganizer.exe"},
+                                              "ModOrganizer.exe", "MZ"));
+  const QByteArray big = "not here";
+  QJsonObject huge     = wjkit::archiveOf(
+      big, "huge.zip",
+      wjkit::withType("HttpDownloader, Wabbajack.Lib",
+                      {{"Url", "https://files.test/huge.zip"}}));
+  huge["Size"] = double(900) * 1024 * 1024 * 1024 * 1024;
+  r.spec.archives.append(huge);
+  r.spec.directives.append(
+      wjkit::fromArchive(big, {"a"}, "mods\\Big\\a", "a"));
+  // work of every kind, and parts that aren't known
+  for (const char* type :
+       {"PatchedFromArchive, Wabbajack.Lib", "TransformedTexture, Wabbajack.Lib",
+        "CreateBSA, Wabbajack.Lib", "MergedPatch, Wabbajack.Lib",
+        "Hologram, Wabbajack.Lib"}) {
+    r.spec.directives.append(QJsonObject{{"$type", type},
+                                         {"To", QString("mods\\Work\\") + type[0]},
+                                         {"Hash", wjkit::b64("w")},
+                                         {"Size", 1}});
+  }
+  r.text("plugin", "plugins\\extra.py", "print()");
+  QImage picture(64, 36, QImage::Format_ARGB32);
+  picture.fill(Qt::darkGreen);
+  QBuffer buffer(&r.spec.image);
+  buffer.open(QIODevice::WriteOnly);
+  picture.save(&buffer, "PNG");
+  r.open();
+
+  auto* image = r.w->findChild<QLabel*>("wabbajackImage");
+  CHECK(image->isVisibleTo(r.w) && !image->pixmap().isNull());
+  CHECK(r.says("1 files from Wabbajack's servers"));
+  CHECK(r.says("1 files taken from the game's own folder"));
+  CHECK(r.says("files from sources MO2 Revamped doesn't know"));
+  CHECK(r.says("1 patched") && r.says("1 BSA archives built") &&
+        r.says("1 textures resized") && r.says("1 zEdit merges"));
+  CHECK(r.says("The list was made with version 1.5.97.0; you have 1.6.1170.0."));
+  CHECK(r.says("The list brings its own Mod Organizer (1 files)"));
+  CHECK(r.says("It adds Mod Organizer plugins: extra.py."));
+  CHECK(r.says("Parts MO2 Revamped doesn't know yet: ") && r.says("Hologram"));
+
+  auto* tree = r.w->findChild<QTreeWidget*>("wabbajackArchiveList");
+  const auto source = [&](const QString& name) {
+    QTreeWidgetItem* item = row(tree, name);
+    return item != nullptr ? item->text(1) : QString();
+  };
+  CHECK(source("nexus.zip") == "Nexus Mods");
+  CHECK(source("cdn.zip") == "Wabbajack servers");
+  CHECK(source("game.esm") == "Game folder");
+  CHECK(source("drive.zip") == "Google Drive");
+  CHECK(source("mega.zip") == "MEGA");
+  CHECK(source("fire.zip") == "MediaFire");
+  CHECK(source("moddb.zip") == "ModDB");
+  CHECK(source("forum.zip") == "Forum site");
+  CHECK(source("bethesda.zip") == "Bethesda.net");
+  CHECK(source("strange.zip") == "SomeNewDownloader");
+  CHECK(source("nostate.zip") == "Unknown");
+  CHECK(source("Mod.Organizer.7z") == "Mod Organizer (not used)");
+  const QString nexusTip = row(tree, "nexus.zip")->toolTip(0);
+  CHECK(nexusTip.contains("A mod's name 2.5") && nexusTip.contains("by Someone"));
+  CHECK(row(tree, "game.esm")->toolTip(0).contains("Data\\game.esm"));
+
+  // the room the downloads still need
+  CHECK(waitUntil([&] {
+    return r.says("Not enough for the");
+  }));
+  // the game file isn't there: named, once the rest is down
+  CHECK(r.button("wabbajackInstall")->toolTip().contains("archives the list uses"));
+
+  // menus: none over nothing, a file of the game or the list's own Mod Organizer
+  CHECK(menuAt(tree, QPoint(-5, -5)).isEmpty());
+  for (const char* name : {"game.esm", "Mod.Organizer.7z"}) {
+    tree->scrollToItem(row(tree, name));
+    CHECK(menuAt(tree, tree->visualItemRect(row(tree, name)).center()).isEmpty());
+  }
+  tree->scrollToItem(row(tree, "drive.zip"));
+  CHECK(menuAt(tree, tree->visualItemRect(row(tree, "drive.zip")).center())
+            .contains("Open its page"));
+}
+
+// the game's files a list takes: named when they are missing or another version
+void testGameFiles()
+{
+  Rig r("gamefiles");
+  r.usualList();
+  const QByteArray esm = "the author's master";
+  r.spec.archives.append(wjkit::archiveOf(
+      esm, "Master.esm",
+      wjkit::withType("GameFileSourceDownloader, Wabbajack.Lib",
+                      {{"GameFile", "Content/Master.esm"}})));
+  r.spec.directives.append(
+      wjkit::fromArchive(esm, {}, "mods\\Game\\Master.esm", esm));
+  r.open();
+  r.button("wabbajackCheck")->click();
+  CHECK(waitUntil([&] {
+    return r.button("wabbajackInstall")->toolTip().startsWith("The list takes");
+  }));
+  CHECK(r.button("wabbajackInstall")->toolTip().contains("Content\\Master.esm"));
+  CHECK(!r.button("wabbajackInstall")->isEnabled());
+}
+
+// what the window does when told things at odd moments
+void testOddMoments()
+{
+  {
+    Rig r("moments");
+    r.usualList();
+    r.open();
+    r.check();
+    auto* queue = r.w->findChild<Wabbajack::DownloadQueue*>();
+    CHECK(queue != nullptr);
+    if (queue == nullptr) {
+      return;
+    }
+    // one row changed, or one that isn't there
+    emit queue->entryChanged(0);
+    emit queue->entryChanged(1000);
+    pumpFor(400);
+    auto* tree = r.w->findChild<QTreeWidget*>("wabbajackArchiveList");
+    CHECK(!tree->topLevelItem(0)->text(3).isEmpty());
+    // the downloads end while the window is behind another
+    {
+      QWidget other;
+      other.show();
+      other.activateWindow();
+      pumpFor(50);
+      CHECK(!r.w->isActiveWindow());
+      emit queue->runFinished();
+    }
+    // a downloads folder on a drive that isn't there: no free space to tell
+    auto* chosen = r.w->findChild<QLineEdit*>("wabbajackFolder");
+    chosen->setText(QStringLiteral("Q:\\nowhere"));
+    emit chosen->editingFinished();
+    CHECK(waitUntil([&] {
+      return !r.says("Free space in the downloads folder's drive");
+    }));
+    // nothing waits for a click
+    r.button("wabbajackNext")->click();
+    CHECK(r.status() == "No Nexus file waits for a click.");
+  }
+  {
+    // while the files are checked: the folder can't change, the button stops it, and
+    // Install does nothing though it still shows as ready
+    Rig r("checking");
+    r.usualList();
+    r.open();
+    auto* queue = r.w->findChild<Wabbajack::DownloadQueue*>();
+    auto* folder = r.w->findChild<QLineEdit*>("wabbajackFolder");
+    r.button("wabbajackCheck")->click();
+    CHECK(queue->isChecking());
+    folder->setText(QDir::toNativeSeparators(r.root + "/elsewhere"));
+    emit folder->editingFinished();
+    CHECK(QDir::fromNativeSeparators(folder->text()) == r.downloads);
+    r.button("wabbajackInstall")->setEnabled(true);
+    r.button("wabbajackInstall")->click();
+    CHECK(!r.w->isInstalling() && !r.w->hasModalOpen());
+    r.button("wabbajackCheck")->click();
+    CHECK(waitUntil([&] {
+      return !queue->isChecking();
+    }));
+  }
+  {
+    // closed while the folder is being chosen
+    Rig r("closed-picking");
+    r.usualList();
+    r.open();
+    g_pickDir      = r.root + "/picked";
+    g_whilePicking = [&] {
+      delete r.w.data();
+    };
+    byText(r.w, "Choose…")->click();
+    CHECK(r.w.isNull());
+  }
+}
+
+// a list too long for any folder, too large for any drive, or without a usable name; and
+// a display Windows says nothing about
+void testImpossibleInstalls()
+{
+  {
+    Rig r("toolong");
+    r.usualList();
+    r.text("long", "mods\\" + QString(300, 'x'), "x");
+    r.spec.top["Name"] = "...";
+    r.open();
+    r.check();
+    Driver driver;
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      CHECK(q.name()->text() == "Wabbajack list");
+      q.set("Mine", r.root + "/new");
+      CHECK(!q.ok()->isEnabled() &&
+            q.note().contains("The list has paths too long for Windows"));
+      d.reject();
+    });
+    r.button("wabbajackInstall")->click();
+    CHECK(driver.steps.empty());
+  }
+  {
+    Rig r("toobig");
+    r.usualList();
+    QJsonObject big = wjkit::inlineFile("big", "mods\\Big\\file", "x");
+    big["Size"]     = double(900) * 1024 * 1024 * 1024 * 1024;
+    r.spec.blob("big", "x");
+    r.spec.directives.append(big);
+    r.open();
+    r.check();
+    Driver driver;
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      q.set("Mine", r.root + "/new");
+      CHECK(!q.ok()->isEnabled() && q.note().contains("Not enough free space there"));
+      d.reject();
+    });
+    r.button("wabbajackInstall")->click();
+    CHECK(driver.steps.empty());
+  }
+  {
+    Rig r("nodisplay");
+    r.usualList();
+    r.open();
+    r.check();
+    Driver driver;
+    driver.press    = "Later";
+    g_noDisplayMode = true;
+    r.installAs(driver, "Mine", r.install);
+    g_noDisplayMode = false;
+    CHECK(r.file("mods/ModA/a.esp") == "a plugin");
+  }
+  {
+    // the window removed in the middle of its install: the install ends with it
+    Rig r("removed");
+    r.usualList();
+    for (int i = 0; i < 4000; ++i) {
+      r.text(QString("f%1").arg(i), QString("mods\\Big\\f%1.txt").arg(i),
+             QByteArray::number(i));
+    }
+    r.open();
+    r.check();
+    Driver driver;
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      q.set("Mine", r.install);
+      q.ok()->click();
+    });
+    r.button("wabbajackInstall")->click();
+    CHECK(waitUntil([&] {
+      return r.w->isInstalling();
+    }));
+    delete r.w.data();
+    CHECK(!Wabbajack::isFinishedInstall(r.install));
+    CHECK(CreateInstanceDialog::made().empty());
+  }
+}
+
+// the list's programs: its own Explorer++'s with MO2 Revamped's, a data folder that is
+// the game's, a program in the game's folder, and a list without programs
+void testPrograms()
+{
+  const QString own = QCoreApplication::applicationDirPath() + "/explorer++";
+  const bool had    = QFileInfo::exists(own);
+  CHECK(!had);
+  kit::write(own + "/Explorer++.exe", "MZ");
+  {
+    Rig r("programs");
+    r.usualList();
+    QDir().mkpath(r.game + "/Data");
+    const QString ini =
+        "[General]\r\n[customExecutables]\r\n"
+        "1\\title=Browse mods\r\n"
+        "1\\binary={--||MO2_PATH_MAGIC_FORWARD||--}/explorer++/Explorer++.exe\r\n"
+        "1\\workingDirectory={--||MO2_PATH_MAGIC_FORWARD||--}/explorer++\r\n"
+        "2\\title=In game\r\n"
+        "2\\binary={--||GAME_PATH_MAGIC_FORWARD||--}/tool.exe\r\n"
+        "2\\workingDirectory={--||GAME_PATH_MAGIC_FORWARD||--}/later\r\n"
+        "2\\arguments=-D:{--||GAME_PATH_MAGIC_FORWARD||--}/Data\r\n"
+        "3\\title=Browse game\r\n"
+        "3\\binary={--||MO2_PATH_MAGIC_FORWARD||--}/explorer++/Explorer++.exe\r\n"
+        "size=3\r\n";
+    r.text("ini", "ModOrganizer.ini", ini.toUtf8(), true);
+    r.open();
+    r.check();
+    Driver driver;
+    driver.press = "Later";
+    r.installAs(driver, "Mine", r.install);
+    QSettings made(r.ini(), QSettings::IniFormat);
+    const int n = made.beginReadArray("customExecutables");
+    QMap<QString, QMap<QString, QString>> programs;
+    for (int i = 0; i < n; ++i) {
+      made.setArrayIndex(i);
+      QMap<QString, QString> p;
+      for (const QString& key : made.childKeys()) {
+        p.insert(key, made.value(key).toString());
+      }
+      programs.insert(p.value("title"), p);
+    }
+    made.endArray();
+    CHECK(QDir::fromNativeSeparators(programs["Browse mods"].value("binary")) ==
+          own + "/Explorer++.exe");
+    CHECK(QDir::fromNativeSeparators(
+              programs["Browse mods"].value("workingDirectory")) == own);
+    CHECK(programs["Browse game"].value("workingDirectory").isEmpty());
+    CHECK(QDir::fromNativeSeparators(programs["In game"].value("workingDirectory")) ==
+          r.game + "/later");
+    CHECK(QDir::fromNativeSeparators(programs["In game"].value("arguments")) ==
+          "-D:" + r.game + "/Data");
+  }
+  QDir(own).removeRecursively();
+  {
+    Rig r("noprograms");
+    r.usualList();
+    r.text("ini", "ModOrganizer.ini", "[General]\r\nfirst_start=false\r\n", true);
+    r.open();
+    r.check();
+    Driver driver;
+    driver.press = "Later";
+    r.installAs(driver, "Mine", r.install);
+    QSettings made(r.ini(), QSettings::IniFormat);
+    CHECK(made.beginReadArray("customExecutables") == 0);
+  }
+}
+
+// the edition of the game, taken from where it is installed
+void testEditions()
+{
+  struct Case
+  {
+    const char* folder;
+    QStringList variants;
+    const char* edition;
+  };
+  const Case cases[] = {
+      {"steamapps/common/Skyrim", {"Regular", "Steam"}, "Steam"},
+      {"goglibrary/Skyrim", {"Regular", "GOG"}, "GOG"},
+      {"epicgames/Skyrim", {"Regular", "Epic Games"}, "Epic Games"},
+      {"epicgames2/Skyrim", {"Regular", "Other"}, ""},
+  };
+  int i = 0;
+  for (const Case& c : cases) {
+    Rig r(QString("edition%1").arg(i++));
+    r.usualList();
+    r.skyrim.dir      = r.root + "/" + c.folder;
+    r.skyrim.variants = c.variants;
+    QDir().mkpath(r.skyrim.dir + "/Content");
+    r.core.managed = nullptr;
+    r.open();
+    r.check();
+    Driver driver;
+    driver.press = "Later";
+    r.installAs(driver, "Mine", r.install);
+    CHECK(CreateInstanceDialog::made().size() == 1);
+    CHECK(!CreateInstanceDialog::made().empty() &&
+          CreateInstanceDialog::made()[0].edition == c.edition);
+  }
+}
+
+// what goes wrong while the instance is made, and what the summary says of the rest
+void testInstanceOddities()
+{
+  {
+    // the categories and their map can't be put in the instance
+    Rig r("categories");
+    r.usualList();
+    r.text("cat", "categories.dat", "1|Armour||0\r\n");
+    r.text("map", "nexuscatmap.dat", "1|Armour|54\r\n");
+    const QByteArray esm = "master";
+    kit::write(r.game + "/Content/Master.esm", esm);
+    r.spec.archives.append(wjkit::archiveOf(
+        esm, "Master.esm",
+        wjkit::withType("GameFileSourceDownloader, Wabbajack.Lib",
+                        {{"GameFile", "Content/Master.esm"},
+                         {"GameVersion", "1.5.97.0"}})));
+    r.spec.directives.append(
+        wjkit::fromArchive(esm, {}, "mods\\Game\\Master.esm", esm));
+    const QByteArray mo2 = r.archive("Mod.Organizer.7z", {{"ModOrganizer.exe", "MZ"}});
+    r.spec.directives.append(wjkit::fromArchive(mo2, {"ModOrganizer.exe"},
+                                                "ModOrganizer.exe", "MZ"));
+    r.spec.directives.append(QJsonObject{{"$type", "Hologram, Wabbajack.Lib"},
+                                         {"To", "mods\\Work\\h"},
+                                         {"Hash", wjkit::b64("h")},
+                                         {"Size", 1}});
+    r.text("plugin", "plugins\\extra.py", "print()");
+    r.open();
+    r.check();
+    Driver driver;
+    driver.press = "Later";
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      q.set("Mine", r.install);
+      q.ok()->click();
+    });
+    r.button("wabbajackInstall")->click();
+    // folders where the instance's files go
+    QDir().mkpath(r.instances + "/Mine/categories.dat/in");
+    QDir().mkpath(r.instances + "/Mine/nexuscatmap.dat/in");
+    CHECK(waitUntil([&] {
+      return !r.w->isInstalling();
+    }));
+    pumpFor(100);
+    CHECK(g_infos.size() == 1 && g_infos[0].gameVersion == "1.5.97.0");
+    CHECK(kit::logHas("the list's categories couldn't be copied", false));
+    CHECK(kit::logHas("Nexus category map couldn't be copied", false));
+    CHECK(kit::logHas("couldn't be written", false));
+    const QString box = driver.boxes.value(0);
+    CHECK(box.contains("1 files of the list's own Mod Organizer left out."));
+    CHECK(box.contains("Not done yet by MO2 Revamped:"));
+    CHECK(box.contains("MO2 plugins the list adds, set aside in") &&
+          box.contains("extra.py"));
+  }
+  {
+    // the game's plugin gone when the install ends
+    Rig r("plugingone");
+    r.usualList();
+    r.open();
+    r.check();
+    Driver driver;
+    driver.steps.push_back([&](QDialog& d) {
+      Question q{d};
+      q.set("Mine", r.install);
+      q.ok()->click();
+    });
+    r.button("wabbajackInstall")->click();
+    r.core.m_plugins.games.clear();
+    CHECK(waitUntil([&] {
+      return !r.w->isInstalling();
+    }));
+    pumpFor(100);
+    CHECK(r.status() == "Installed, but the instance couldn't be made.");
+    CHECK(CreateInstanceDialog::made().empty());
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1246,20 +1767,33 @@ int main(int argc, char** argv)
   QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
   MOBase::shell::SetUrlHandler("mo2r-test-no-browser.exe \"%1\"");
 
-  testAskFile();
-  testShows();
-  testNoGame();
-  testQuestion();
-  testProposedFolder();
-  testGamePrograms();
-  testInstall();
-  testRestart();
-  testDownloading();
-  testStockGame();
-  testAgain();
-  testFailed();
-  testEndsWhileQuitting();
-  testStop();
+  const std::pair<const char*, void (*)()> parts[] = {
+      {"AskFile", testAskFile},
+      {"Shows", testShows},
+      {"NoGame", testNoGame},
+      {"Question", testQuestion},
+      {"ProposedFolder", testProposedFolder},
+      {"GamePrograms", testGamePrograms},
+      {"Install", testInstall},
+      {"Restart", testRestart},
+      {"Downloading", testDownloading},
+      {"StockGame", testStockGame},
+      {"Again", testAgain},
+      {"Failed", testFailed},
+      {"EndsWhileQuitting", testEndsWhileQuitting},
+      {"Stop", testStop},
+      {"EverySource", testEverySource},
+      {"GameFiles", testGameFiles},
+      {"OddMoments", testOddMoments},
+      {"ImpossibleInstalls", testImpossibleInstalls},
+      {"Programs", testPrograms},
+      {"Editions", testEditions},
+      {"InstanceOddities", testInstanceOddities},
+  };
+  for (const auto& [name, part] : parts) {
+    std::printf("-- %s\n", name);
+    part();
+  }
 
   return kit::finish("wabbajackinstall_test");
 }

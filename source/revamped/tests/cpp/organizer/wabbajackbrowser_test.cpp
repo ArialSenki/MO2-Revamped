@@ -981,6 +981,98 @@ void testOldParts()
   r.button("Stop")->click();
 }
 
+// answers that come for a reading that is over, or for a window that is gone, change
+// nothing
+void testLateAnswers()
+{
+  // a newer reading: the older one's answers aren't taken
+  {
+    Rig r("stale");
+    r.open();
+    const auto older = [](int i) {
+      return g_asked[std::size_t(i)].reply.data();
+    };
+    CHECK(g_asked.size() == 2);
+    // the window asks again (its Refresh is off while one reading goes: said directly)
+    emit r.button("Refresh")->clicked();
+    CHECK(g_asked.size() == 4);
+    older(0)->push("[]");
+    older(0)->finish(QNetworkReply::NoError);
+    older(1)->finish(QNetworkReply::HostNotFoundError);
+    pump(20);
+    CHECK(!r.says("can't be read") && r.titles().isEmpty());
+    // an older repository's lists don't join the newer reading
+    CHECK(serve("repositories.json",
+                json(QJsonObject{{"repo", "https://old.test/modlists.json"}})));
+    dltest::ManualReply* repository = asked("old.test/modlists.json");
+    CHECK(repository != nullptr);
+    emit r.button("Refresh")->clicked();
+    repository->push(json(QJsonArray{list("Older")}));
+    repository->finish(QNetworkReply::NoError);
+    pump(20);
+    r.gallery({list("Newer")});
+    CHECK(r.titles() == QStringList{"Newer"});
+  }
+  // closed while the gallery is being read: its requests go with it, unheard
+  {
+    Rig r("gone");
+    r.open();
+    for (const auto& a : g_asked) {
+      a.reply->setParent(a.reply->manager());
+    }
+    CHECK(g_asked.size() == 2 && g_asked[0].reply->parent() != nullptr);
+    delete r.w.data();
+    pump(40);
+    CHECK(g_asked[0].reply.isNull() && g_asked[1].reply.isNull());
+  }
+  // the game MO2 manages has no list: another is shown first
+  {
+    Rig r("no-list-of-mine");
+    r.ready({list("Vault", "fallout4")});
+    CHECK(r.game()->currentData().toString() == "fallout4" ||
+          r.game()->currentData().toString().isEmpty());
+    CHECK(r.titles() == QStringList{"Vault"});
+  }
+  // hidden while the file already here is checked: nothing opens
+  {
+    Rig r("hidden-check");
+    r.ready();
+    kit::write(r.lists("Alpha 1.0.wabbajack"), FileData);
+    r.installButton()->click();
+    r.w->hide();
+    pump(400);
+    CHECK(!r.w.isNull() && r.opened.isEmpty() && times("definition.json.gz") == 0);
+  }
+}
+
+// the new file can't take its place and the old one, set aside, can't go back: both are
+// kept, and the log says where the old one is
+void testPutBackFails()
+{
+  const QString file = "Alpha 1.0.wabbajack";
+  Rig r("put-back");
+  r.ready();
+  kit::write(r.lists(file), "old");
+  r.fetch();
+  // something takes the name the moment the old file has left it
+  static QString taken;
+  taken = r.lists(file);
+  MOBase::log::getDefault().setCallback([](MOBase::log::Entry e) {
+    if (e.message.find("moved into") != std::string::npos) {
+      QDir().mkpath(taken + "/something");
+    }
+    kit::onLog(e);
+  });
+  r.serveParts();
+  MOBase::log::getDefault().setCallback(kit::onLog);
+  CHECK(r.status().contains("can't be replaced"));
+  CHECK(kit::logHas("couldn't be put back", false));
+  const QStringList aside = QDir(r.lists("replaced")).entryList(QDir::Files);
+  CHECK(aside.size() == 1 && kit::read(r.lists("replaced/" + aside.value(0))) == "old");
+  CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+  CHECK(r.opened.isEmpty() && r.w->isVisible());
+}
+
 // Stop, the title bar's X and Esc stop a download and keep the window
 void testStop()
 {
@@ -1101,6 +1193,8 @@ int main(int argc, char** argv)
   testReplaceFails();
   testWriteFails();
   testOldParts();
+  testLateAnswers();
+  testPutBackFails();
   testStop();
   testNames();
 

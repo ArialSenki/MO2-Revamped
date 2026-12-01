@@ -228,11 +228,13 @@ WabbajackDialog::WabbajackDialog(OrganizerCore& core, const QString& path, QWidg
         return failed(error);
       }
       return list;
+    // cov-exclude-begin: readModList() returns its errors in `error`; it throws only when memory runs out
     } catch (const std::exception& e) {
       return failed(QString::fromLocal8Bit(e.what()));
     } catch (...) {
       return failed(QStringLiteral("unknown error"));
     }
+    // cov-exclude-end
   }));
 }
 
@@ -472,7 +474,7 @@ void WabbajackDialog::setupUi()
   connect(m_close, &QPushButton::clicked, this, &QDialog::close);
   connect(m_download, &QPushButton::clicked, this, [this] {
     if (m_queue == nullptr) {
-      return;
+      return;  // cov-exclude: the button is off until onRead() has made the queue
     }
     if (m_queue->isRunning()) {
       m_queue->pause();
@@ -682,7 +684,7 @@ QFrame* WabbajackDialog::createArchives()
   });
   connect(m_folder, &QLineEdit::editingFinished, this, [this] {
     if (m_queue == nullptr) {
-      return;
+      return;  // cov-exclude: the field's card is hidden until onRead() has made the queue
     }
     const QString folder = QDir::fromNativeSeparators(m_folder->text().trimmed());
     if (m_queue->setFolder(folder)) {
@@ -694,7 +696,7 @@ QFrame* WabbajackDialog::createArchives()
   });
   connect(m_check, &QPushButton::clicked, this, [this] {
     if (m_queue == nullptr) {
-      return;
+      return;  // cov-exclude: the button's card is hidden until onRead() has made the queue
     }
     if (m_queue->isChecking()) {
       m_queue->stopCheck();
@@ -735,6 +737,7 @@ QFrame* WabbajackDialog::createArchives()
             m_queue->watchFolder().isEmpty() ? m_queue->folder() : m_queue->watchFolder());
       }
       if (!self || m_queue == nullptr) {
+        // cov-exclude: MO2 doesn't close the window while its menu or file picker is up (ModalScope)
         return;
       }
       if (!file.isEmpty()) {
@@ -758,7 +761,7 @@ void WabbajackDialog::placeWindow()
   QWidget* anchor = m_anchor;
   QScreen* screen = anchor != nullptr ? anchor->screen() : QGuiApplication::primaryScreen();
   if (screen == nullptr) {
-    return;
+    return;  // cov-exclude: a widget always has a screen
   }
   const QRect available = screen->availableGeometry();
   // its size by the screen it is on, also when it is moved to another one; as
@@ -827,7 +830,7 @@ void WabbajackDialog::onRead()
   m_refresh->setInterval(250);
   connect(m_refresh, &QTimer::timeout, this, [this] {
     if (m_queue == nullptr) {
-      return;
+      return;  // cov-exclude: the timer is made together with the queue, which lives as long as it
     }
     if (m_refreshAll) {
       for (int i = 0; i < m_queue->count(); ++i) {
@@ -1202,7 +1205,7 @@ void WabbajackDialog::updateRow(int row)
 void WabbajackDialog::updateState()
 {
   if (m_queue == nullptr) {
-    return;
+    return;  // cov-exclude: only called once onRead() has made the queue
   }
   const int total = m_queue->downloadable();
   const int done  = m_queue->done();
@@ -1293,6 +1296,7 @@ void WabbajackDialog::updateState()
 QString WabbajackDialog::installProblem() const
 {
   if (!m_list || m_queue == nullptr) {
+    // cov-exclude: Install is off until the list is read, and only it asks then
     return tr("The list isn't read yet.");
   }
   if (m_game == nullptr) {
@@ -2205,6 +2209,7 @@ void WabbajackDialog::onInstalled()
     QPointer<WabbajackDialog> self(this);
     made = makeInstance(r, &dataPath, &instanceNotes);
     if (!self) {
+      // cov-exclude: MO2 doesn't close the window while makeInstance()'s message box is up (ModalScope)
       return;
     }
     lines << instanceNotes;

@@ -380,7 +380,7 @@ QList<ManualFolder> scanFolders(const QString& base)
       const QString lower    = relative.toLower();
       // a path out of it can't go into the game's folder
       if (relative.split(u'/').contains(QStringLiteral("..")) || QDir::isAbsolutePath(relative)) {
-        continue;
+        continue;  // cov-exclude: a second guard: the entries are listed under the folder itself, links left out above
       }
       const bool top         = !relative.contains(u'/');
       // in the game's files, every program but the helpers (FNVpatch.exe,
@@ -470,9 +470,11 @@ QString copyIntoGame(const ManualFolder& folder, const QDir& gameDir, const QStr
     if (QDir::isAbsolutePath(relative) ||
         QDir::fromNativeSeparators(relative).split(u'/').contains(QStringLiteral("..")) ||
         !inside(QFileInfo(item.to), gameDir)) {
+      // cov-exclude-begin: a second guard: every caller's files come from scanFolders(), which gives no such path
       log::error("wabbajack: {} would go outside the game folder", relative);
       return Text::tr("%1 would go outside the game folder, so nothing was copied.")
           .arg(QDir::toNativeSeparators(relative));
+      // cov-exclude-end
     }
     item.exists = QFileInfo::exists(item.to);
     if (item.exists) {
