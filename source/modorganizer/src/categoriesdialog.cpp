@@ -231,7 +231,7 @@ void CategoriesDialog::commitChanges()
   for (int visualRow = 0; visualRow < table->rowCount(); ++visualRow) {
     const int row = table->verticalHeader()->logicalIndex(visualRow);
     if (row < 0 || row >= table->rowCount()) {
-      continue;
+      continue;  // cov-exclude: a visual row below rowCount() always has a logical row
     }
 
     const auto* idItem       = table->item(row, 0);
@@ -296,7 +296,7 @@ void CategoriesDialog::commitChanges()
   for (int i = 0; i < ui->nexusCategoryList->count(); ++i) {
     const auto* item = ui->nexusCategoryList->item(i);
     if (!item) {
-      continue;
+      continue;  // cov-exclude: every row below count() has its item
     }
     bool nexusIDValid = false;
     const int nexusID = item->data(Qt::UserRole).toInt(&nexusIDValid);
@@ -480,7 +480,7 @@ void CategoriesDialog::fillTable()
 
     const int row = rowIt.value();
     if (rowMappingIDs[row].contains(nexusCat.second.ID())) {
-      continue;
+      continue;  // cov-exclude: m_NexusMap is keyed by the entry's own ID, so no ID comes twice
     }
 
     QVariantList mapping;
@@ -500,10 +500,12 @@ void CategoriesDialog::fillTable()
     }
 
     QTableWidgetItem* item = table->item(row, 3);
+    // cov-exclude-begin: every row was given its fourth cell above
     if (!item) {
       item = new QTableWidgetItem();
       table->setItem(row, 3, item);
     }
+    // cov-exclude-end
     item->setFlags(item->flags() & ~Qt::ItemIsEditable);
     item->setData(Qt::UserRole, rowMappings[row]);
     item->setText(names.join(", "));
@@ -1113,7 +1115,7 @@ void CategoriesDialog::buildFluentLayout()
   // refreshing from Nexus and saving work as before
   auto* root = qobject_cast<QVBoxLayout*>(layout());
   if (root == nullptr) {
-    return;
+    return;  // cov-exclude: the form's layout is a QVBoxLayout
   }
 
   ui->categoriesHeaderPanel->hide();
@@ -1492,6 +1494,7 @@ void CategoriesDialog::selectID(int id)
 void CategoriesDialog::refreshFluentTree()
 {
   if (!m_cardsBuilt) {
+    // cov-exclude: nothing calls this before the cards are built: the tree is empty and the search untouched
     return;
   }
 
@@ -1591,6 +1594,7 @@ void CategoriesDialog::refreshFluentTree()
 void CategoriesDialog::refreshFluentDetails()
 {
   if (!m_cardsBuilt) {
+    // cov-exclude: nothing calls this before the cards are built: the tree is empty and the search untouched
     return;
   }
 
@@ -1793,7 +1797,7 @@ void CategoriesDialog::addFluentCategory(int parentID)
   const int id  = m_HighestID;
   const int row = rowForID(id);
   if (row < 0) {
-    return;
+    return;  // cov-exclude: addCategory_clicked() has just added the row with that number
   }
   ui->categoriesTable->item(row, 1)->setText(tr("New category"));
   if (parentID > 0) {
@@ -1812,14 +1816,14 @@ void CategoriesDialog::moveCategory(int delta)
   // swaps the category with the one above or below it inside the same parent
   QTreeWidgetItem* item = m_fluentTree->currentItem();
   if (item == nullptr) {
-    return;
+    return;  // cov-exclude: only the menu of a category, which is then the current one, moves it
   }
   QTreeWidgetItem* parent = item->parent();
   const int index = parent ? parent->indexOfChild(item) : m_fluentTree->indexOfTopLevelItem(item);
   const int count = parent ? parent->childCount() : m_fluentTree->topLevelItemCount();
   const int other = index + delta;
   if (other < 0 || other >= count) {
-    return;
+    return;  // cov-exclude: the menu has Move up and Move down off at the ends
   }
   QTreeWidgetItem* neighbour =
       parent ? parent->child(other) : m_fluentTree->topLevelItem(other);

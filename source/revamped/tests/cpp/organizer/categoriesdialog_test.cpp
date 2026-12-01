@@ -8,6 +8,7 @@
 #include "categories.h"
 #include "categoriesdialog.h"
 #include "categoryimportdialog.h"
+#include "downloadtest_net.h"
 #include "fluentdialogs.h"
 #include "fluenticons.h"
 #include "fluentpanels.h"
@@ -945,6 +946,265 @@ void importing()
   q.press("Import…");
   CHECK(q.driver.texts.isEmpty() && q.shape() == "Armour Weapons Potions Swords");
 }
+
+// ---- saved data and a table that aren't as the window writes them
+
+// a game whose name the Nexus list may carry as its root category
+dltest::FakeGame& skyrim()
+{
+  static dltest::FakeGame game{"SkyrimSE", "skyrimspecialedition",
+                               "Skyrim Special Edition"};
+  return game;
+}
+
+void oddFiles()
+{
+  Settings::instance().game().setPlugin(&skyrim());
+  Rig r;
+  // two categories of one name; a Nexus entry cut to its first letter by an old drag and
+  // drop (loading can't repair it: the full name is mapped elsewhere); one whose "second
+  // letter" isn't one; the game's root entry; and one of a category that is gone
+  kit::write(datPath(), "1|Armour|0\n3|Weapons|0\n4|Mine|0\n5|Mine|0\n");
+  kit::write(mapPath(), "1|A|114\n3|Armour|54\n1|B|32\n-1|SkyrimSE|7\n-1|Swords|36\n"
+                        "9|Gone|40\n-1|Mine|60\n");
+  r.factory.loadCategories();
+  r.open();
+  CHECK(r.dialog->windowTitle() == "Manage categories - Skyrim Special Edition (game)");
+  auto* list = r.dialog->findChild<QListWidget*>("nexusCategoryList");
+  QStringList names;
+  for (int i = 0; i < list->count(); ++i) {
+    names << list->item(i)->text();
+  }
+  names.sort();
+  CHECK(names == QStringList({"Armour", "B", "Gone", "Mine", "Swords"}));
+  // the full name goes to the category so named; neither of two namesakes gets one
+  QStringList armour = r.mappingsOf("Armour");
+  armour.sort();
+  CHECK(armour == QStringList({"32", "54"}));
+  CHECK(r.mappingsOf("Weapons").isEmpty() && r.mappingsOf("Mine").isEmpty());
+  // an answer from Nexus names the game, and leaves its root category out
+  r.dialog->setNexusRequest(4);
+  r.dialog->nxmGameInfoAvailable("skyrimse", {},
+                                 answer({{"Armour", 54}, {"SkyrimSE", 7}}), 4);
+  bool said = false;
+  for (auto* l : r.dialog->findChildren<QLabel*>()) {
+    said = said || l->text().startsWith(
+                       "Loaded 1 Nexus categories for Skyrim Special Edition (game).");
+  }
+  CHECK(said);
+  r.dialog->reject();
+  Settings::instance().game().setPlugin(nullptr);
+}
+
+QTableWidget* tableOf(Rig& r)
+{
+  return r.dialog->findChild<QTableWidget*>("categoriesTable");
+}
+
+int rowOf(QTableWidget* table, const QString& name)
+{
+  for (int row = 0; row < table->rowCount(); ++row) {
+    if (table->item(row, 1) != nullptr && table->item(row, 1)->text() == name) {
+      return row;
+    }
+  }
+  return -1;
+}
+
+QVariant mapping(const QVariantList& entry)
+{
+  return QVariant::fromValue(entry);
+}
+
+void setMappings(QTableWidget* table, int row, const QVariantList& mappings)
+{
+  table->item(row, 3)->setData(Qt::UserRole, mappings);
+}
+
+// the table's parent column takes 0 or the number of a category there is
+void parentColumn()
+{
+  Rig r;
+  r.open();
+  QTableWidget* table             = tableOf(r);
+  QAbstractItemDelegate* delegate = table->itemDelegateForColumn(2);
+  const QModelIndex boots = table->model()->index(rowOf(table, "Boots"), 2);
+  std::unique_ptr<QWidget> editor(
+      delegate->createEditor(table->viewport(), QStyleOptionViewItem(), boots));
+  auto* line = qobject_cast<QLineEdit*>(editor.get());
+  CHECK(line != nullptr && line->validator() != nullptr);
+  if (line == nullptr) {
+    return;
+  }
+  const auto state = [line](QString text) {
+    int pos = 0;
+    return line->validator()->validate(text, pos);
+  };
+  CHECK(state("0") == QValidator::Acceptable);
+  CHECK(state("3") == QValidator::Acceptable);
+  CHECK(state("99") == QValidator::Intermediate);
+  CHECK(state("x") == QValidator::Invalid);
+  line->setText("99");
+  delegate->setModelData(line, table->model(), boots);
+  CHECK(boots.data().toInt() == 1);
+  line->setText("3");
+  delegate->setModelData(line, table->model(), boots);
+  CHECK(boots.data().toInt() == 3);
+}
+
+// rows without their cells, a number or a parent that isn't one and mappings cut short:
+// what OK writes leaves them out
+void brokenRows()
+{
+  Rig r;
+  r.open();
+  QTableWidget* table = tableOf(r);
+  delete table->takeItem(rowOf(table, "Armour"), 2);
+  table->item(rowOf(table, "Boots"), 0)->setText("0");
+  const int weapons = rowOf(table, "Weapons");
+  table->item(weapons, 2)->setText("none");
+  setMappings(table, weapons,
+              {mapping({"only"}), mapping({"", 5}), mapping({"Bad", "x"}),
+               mapping({"Zero", 0}), mapping({"Good", 77})});
+  r.dialog->commitChanges();
+  CHECK(lines(datPath()) == QStringList({"3|Weapons|0", "4|Mine|0"}));
+  CHECK(lines(mapPath()).filter("|Good|") == QStringList({"3|Good|77"}));
+  CHECK(lines(mapPath()).filter("Bad").isEmpty() &&
+        lines(mapPath()).filter("Zero").isEmpty());
+
+  // a row without its number doesn't stop a new one from being numbered
+  Rig n;
+  n.open();
+  table = tableOf(n);
+  delete table->takeItem(rowOf(table, "Mine"), 0);
+  n.dialog->findChild<QPushButton*>("addCategoryButton")->click();
+  const int added = rowOf(table, "new");
+  CHECK(added >= 0 && table->item(added, 0)->text().toInt() > 4);
+}
+
+// a Nexus answer over such rows: assignments are kept by number, name or the one letter
+// label of an old drag and drop, unknown ones once, and namesakes are given nobody
+void oddRefresh()
+{
+  Rig r;
+  kit::write(datPath(), "1|Armour|0\n2|Boots|0\n3|Weapons|0\n4|Mine|0\n5|Potions|0\n"
+                        "6|Potions|0\n7|Hats|0\n");
+  kit::write(mapPath(), "");
+  r.factory.loadCategories();
+  r.open();
+  QTableWidget* table = tableOf(r);
+  delete table->takeItem(rowOf(table, "Armour"), 0);   // no number
+  table->item(rowOf(table, "Boots"), 1)->setText("");  // no name
+  delete table->takeItem(rowOf(table, "Weapons"), 3);  // no mapping cell
+  // a mapping of a refreshed name under another number: that row keeps it
+  setMappings(table, rowOf(table, "Mine"),
+              {mapping({"only"}), mapping({"Swords", 999}), mapping({"Old", 500}),
+               mapping({"Older", 501}), mapping({"Old", 500})});
+  // one of two namesakes has the old one letter label
+  const int labelled = rowOf(table, "Potions") + 1;
+  CHECK(table->item(labelled, 1)->text() == "Potions");
+  setMappings(table, labelled, {mapping({"P", 888})});
+  r.dialog->setNexusRequest(2);
+  r.dialog->nxmGameInfoAvailable(
+      "skyrimse", {},
+      answer({{"Swords", 36}, {"Potions", 90}, {"Twin", 70}, {"Twin", 71}}), 2);
+  r.settle();
+  const auto ids = [table](int row) {
+    QList<int> result;
+    for (const QVariant& e : table->item(row, 3)->data(Qt::UserRole).toList()) {
+      result << e.toList().value(1).toInt();
+    }
+    return result;
+  };
+  CHECK(ids(rowOf(table, "Mine")) == QList<int>({500, 501, 36}));
+  CHECK(ids(labelled) == QList<int>({90}));
+  for (int row = 0; row < table->rowCount(); ++row) {
+    CHECK(table->item(row, 3) != nullptr &&
+          !table->item(row, 3)->text().contains("Twin"));
+  }
+}
+
+// importing over rows without a mapping cell or with broken mappings
+void oddImport()
+{
+  Rig r;
+  r.open();
+  r.dialog->setNexusRequest(1);
+  r.dialog->nxmGameInfoAvailable(
+      "skyrimse", {}, answer({{"Weapons", 40}, {"Potions", 90}, {"Boots", 55}}), 1);
+  r.settle();
+  QTableWidget* table = tableOf(r);
+  delete table->takeItem(rowOf(table, "Weapons"), 3);
+  setMappings(table, rowOf(table, "Armour"),
+              {mapping({"only"}), mapping({"Moved", 90})});
+  setMappings(table, rowOf(table, "Boots"), {});
+  r.driver.imports = {"merge"};
+  r.press("Import…");
+  CHECK(r.mappingsOf("Weapons") == QStringList({"40"}));
+  CHECK(r.mappingsOf("Boots") == QStringList({"55"}));
+  // 90 already belongs to a category: no second one is made for it
+  CHECK(r.shape() == "Armour(Boots) Weapons Mine");
+  setMappings(table, rowOf(table, "Armour"), {mapping({"only"})});
+  r.driver.imports = {"merge"};
+  r.press("Import…");
+  CHECK(r.shape() == "Armour(Boots) Weapons Mine Potions");
+  CHECK(r.mappingsOf("Potions") == QStringList({"90"}));
+}
+
+// the cards over data that changed under them
+void staleCards()
+{
+  Rig r;
+  r.open();
+  QTableWidget* table = tableOf(r);
+  // a row without a number isn't listed; categories inside each other are top ones
+  table->item(rowOf(table, "Mine"), 0)->setText("0");
+  table->item(rowOf(table, "Armour"), 2)->setData(Qt::DisplayRole, 2);
+  r.settle();
+  CHECK(r.shape() == "Armour Boots Weapons");
+  // mappings cut short, without a number or a name, or repeated aren't shown
+  setMappings(table, rowOf(table, "Armour"),
+              {mapping({"only"}), mapping({"Bad", "x"}), mapping({" ", 5}),
+               mapping({"Armour", 54}), mapping({"Again", 54}), mapping({"Other", 55})});
+  r.choose("Weapons");
+  CHECK(r.mappingsOf("Armour") == QStringList({"54", "55"}));
+  // one of two taken off
+  const auto takeOff = [&]() -> QToolButton* {
+    for (auto* b : r.dialog->findChildren<QToolButton*>()) {
+      if (b->toolTip() == "Take this Nexus category off" && b->isVisible()) {
+        return b;
+      }
+    }
+    return nullptr;
+  };
+  CHECK(takeOff() != nullptr);
+  takeOff()->click();
+  r.settle();
+  CHECK(r.mappingsOf("Armour") == QStringList({"55"}));
+  // a category without its mapping cell gets one when a Nexus category is chosen
+  delete table->takeItem(rowOf(table, "Weapons"), 3);
+  r.choose("Armour");
+  r.choose("Weapons");
+  r.pick(r.picker(), "Swords");
+  CHECK(r.mappingsOf("Weapons") == QStringList({"36"}));
+  // a card's button after its category went, before the cards were drawn again
+  r.choose("Armour");
+  QToolButton* stale = takeOff();
+  CHECK(stale != nullptr);
+  table->removeRow(rowOf(table, "Armour"));
+  stale->click();
+  r.settle();
+  CHECK(r.shape() == "Boots Weapons");
+  // and the menu of one that went: nothing is offered
+  const QPoint pos = r.tree()->visualItemRect(r.item("Weapons")).center();
+  table->removeRow(rowOf(table, "Weapons"));
+  r.driver.menuEntries.clear();
+  emit r.tree()->customContextMenuRequested(pos);
+  r.settle();
+  CHECK(r.driver.menuEntries.isEmpty());
+  CHECK(r.shape() == "Boots");
+}
+
 // the import window: its two groups are named, and with neither choice there is none
 void importWindow()
 {
@@ -982,6 +1242,8 @@ int main(int argc, char** argv)
       {"showing", showing},   {"editing", editing},         {"removing", removing},
       {"menus", menus},       {"tableCommands", tableCommands},
       {"mappings", mappings}, {"nexusAnswer", nexusAnswer}, {"importing", importing},
+      {"oddFiles", oddFiles}, {"parentColumn", parentColumn}, {"brokenRows", brokenRows},
+      {"oddRefresh", oddRefresh}, {"oddImport", oddImport}, {"staleCards", staleCards},
       {"importWindow", importWindow}};
   const QByteArray only = qgetenv("MO2R_CD_ONLY");
   for (const auto& [name, part] : parts) {
