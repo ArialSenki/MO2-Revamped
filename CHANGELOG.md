@@ -13,7 +13,6 @@
   stops answering), MO2 hung for ever. It now says the list can't be read and
   leaves it as it is. The same hang could happen while undoing a merge that was
   cut short; its files are now kept for another try.
-
 - **German, French, Italian and Brazilian Portuguese:** about 85 texts that
   were already in Spanish showed in English, among them the question before
   Reforged's Gideon runs, the question about mods deleted from a collection,
