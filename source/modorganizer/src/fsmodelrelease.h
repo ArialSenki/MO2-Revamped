@@ -112,7 +112,7 @@ inline void withoutModel(QTreeView* view, QFileSystemModel*& model,
     } catch (...) {
       restore();
       throw;
-    }
+    }  // cov-exclude: the closing brace of a handler that always rethrows
   }
   restore();
 }
