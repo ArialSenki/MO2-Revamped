@@ -16,11 +16,13 @@
 #include <imoinfo.h>
 #include <ipluginlist.h>
 #include <iprofile.h>
+#include <log.h>
 #include <utility.h>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QtGlobal>
 
 namespace mo2r::bethesda
@@ -226,11 +228,15 @@ void StarfieldGame::writeCccFile() const
   if (organizer() == nullptr || organizer()->profilePath().isEmpty() || !loadOrderFix()) {
     return;
   }
-  QFile file(organizer()->profilePath() + "/Starfield.ccc");
+  // the game reads it: replaced whole, or (a full drive) left as it was
+  QSaveFile file(organizer()->profilePath() + "/Starfield.ccc");
   if (file.open(QIODevice::WriteOnly)) {
     for (const QString& plugin : primaryPlugins()) {
       file.write(plugin.toUtf8());
       file.write("\n");
+    }
+    if (!file.commit()) {
+      MOBase::log::error("failed to write '{}': {}", file.fileName(), file.errorString());
     }
   }
 }

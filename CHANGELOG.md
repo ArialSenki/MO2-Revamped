@@ -69,6 +69,8 @@
 - **Starfield, mods installed by hand into the game:** one whose name starts like
   a Creation's (`Foo.esp` next to `FooBar.esm`) took that Creation's name and
   files, and one with `[ ]` in its name was shown without its plugin file.
+- **Starfield with a full drive:** the profile's `Starfield.ccc`, which the game
+  loads its masters from, could be left cut short. It now keeps the whole one.
 - **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
   or off could list the voice archives twice in the game's INI, once more each
   time, and an archive taken out of the second list came back. The second list

@@ -210,6 +210,30 @@ void testStarfieldModNames(const QString& root)
   CHECK_EQ(mods->referenceFile("Foo").fileName(), "Foo.esp");
 }
 
+// a full drive leaves the profile's Starfield.ccc as it was, not cut short: the game
+// reads it through the mapping
+void testStarfieldCccFullDrive(const QString& root)
+{
+  Setup<StarfieldGame> s(root);
+  s.organizer.settings[s.game.name() + "/enable_loadorder_fix"] = true;
+  const QString ccc = s.organizer.prof.path + "/Starfield.ccc";
+  s.organizer.plugins.refreshed();
+  const QByteArray whole = read(ccc);
+  CHECK(whole.startsWith("Starfield.esm\n"));
+  {
+    faultseam::FailWrites full(L"Qt6Core.dll", L"Starfield.ccc");
+    s.organizer.plugins.refreshed();
+    CHECK(full.failed() > 0);
+    CHECK(read(ccc) == whole);
+  }
+  CHECK(QDir(s.organizer.prof.path).entryList(QDir::Files).join('|') == "Starfield.ccc");
+  QFile::remove(ccc);
+  // nowhere to write it: the call comes back
+  QDir().mkpath(ccc);
+  s.organizer.plugins.refreshed();
+  CHECK(QFileInfo(ccc).isDir());
+}
+
 void testFixes(const QString& root)
 {
   std::printf("-- testCopyHeld\n");
@@ -230,4 +254,7 @@ void testFixes(const QString& root)
   std::printf("-- testStarfieldModNames\n");
   std::fflush(stdout);
   testStarfieldModNames(root + "/testStarfieldModNames");
+  std::printf("-- testStarfieldCccFullDrive\n");
+  std::fflush(stdout);
+  testStarfieldCccFullDrive(root + "/testStarfieldCccFullDrive");
 }
