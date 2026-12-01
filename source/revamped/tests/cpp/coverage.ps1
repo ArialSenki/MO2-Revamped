@@ -1317,7 +1317,8 @@ if ($suites -contains 'own') {
 
 # ---- own: the installer's C#. Its sources go into a library (not instrumented here: collect
 # measures .NET Framework assemblies as they load, from their .pdb) that a test program loads
-if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'release_versions_test') -or ($OnlyTests -contains 'uninstall_test'))) {
+if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
+if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'release_versions_test') -or ($OnlyTests -contains 'uninstall_test') -or ($OnlyTests -contains 'install_test'))) {
   $cs = Join-Path $source 'revamped\installer'
   $csDir = Join-Path $bin 'installer'
   New-Item -ItemType Directory -Force $csDir | Out-Null
@@ -1342,6 +1343,13 @@ if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'r
       Set-Content -Encoding utf8 (Join-Path $objRoot 'uninstall_test.csc.log')
     if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'uninstall_test.csc.log') -Tail 20 | Out-Host; throw 'uninstall_test: csc failed' }
     $tests += @{ Name = 'uninstall_test'; Exe = "$csDir\uninstall_test.exe"; Args = @('--out', (Join-Path $runs 'uninstall_test.log'), "$csDir\setupparts.dll"); Desk = $true }
+  }
+  # the install, update and restore: the same harness with install_test.cs (INSTALL_TEST)
+  if (-not $OnlyTests -or ($OnlyTests -contains 'install_test')) {
+    & $Csc /nologo /target:exe /platform:x64 /debug:pdbonly /define:INSTALL_TEST /reference:System.IO.Compression.dll "/out:$csDir\install_test.exe" (Join-Path $here '..\installer\uninstall_test.cs') (Join-Path $here '..\installer\install_test.cs') |
+      Set-Content -Encoding utf8 (Join-Path $objRoot 'install_test.csc.log')
+    if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'install_test.csc.log') -Tail 20 | Out-Host; throw 'install_test: csc failed' }
+    $tests += @{ Name = 'install_test'; Exe = "$csDir\install_test.exe"; Args = @('--out', (Join-Path $runs 'install_test.log'), "$csDir\setupparts.dll"); Desk = $true }
   }
 }
 

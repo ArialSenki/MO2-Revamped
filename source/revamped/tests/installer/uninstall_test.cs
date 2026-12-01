@@ -26,8 +26,15 @@ using System.Threading;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-internal static class UninstallTest
+// install_test.exe is this program with install_test.cs and INSTALL_TEST: the same
+// seams and guard, its own folder and key, the install's groups instead
+internal static partial class UninstallTest
 {
+#if INSTALL_TEST
+    private const string Name = "install";
+#else
+    private const string Name = "uninstall";
+#endif
     private static int passed, failed;
     private static StreamWriter log;
     private static Assembly setup;
@@ -41,7 +48,7 @@ internal static class UninstallTest
     private static readonly List<string> denied = new List<string>();
     private static readonly List<Process> children = new List<Process>();
     private static bool elevated;
-    private static string sessionUser;
+    private static string sessionUser, sessionDomain;
     private static bool registryThrows, registryReadOnly;
     private static object manifest;
     private static bool manifestThrows;
@@ -58,7 +65,7 @@ internal static class UninstallTest
         string why = null;
         if (!SeamsInPlace()) why = "a seam was replaced";
         else if (what == "registry") { if (path == null || !path.StartsWith(registryName + "\\", StringComparison.OrdinalIgnoreCase)) why = "outside the test key"; }
-        else if (what == "delete" || what == "write" || what == "attributes" || what == "kill" || what == "close") { if (!Inside(path)) why = "outside the test folder"; }
+        else if (what == "delete" || what == "write" || what == "attributes" || what == "permissions" || what == "kill" || what == "close") { if (!Inside(path)) why = "outside the test folder"; }
         else why = "never in a test";
         if (why != null) Abort(what + " '" + path + "': " + why);
     }
@@ -75,7 +82,26 @@ internal static class UninstallTest
         catch { return false; }
     }
 
-    private static readonly string[] SeamNames = { "FolderPath", "KnownFolderPath", "RegistryBase", "ProcessesNamed", "ElevatedProcess", "SessionText", "ScheduleRunningUninstaller", "PackageManifest", "BeforeChange" };
+    private static readonly string[] SeamNames = { "FolderPath", "KnownFolderPath", "RegistryBase", "ProcessesNamed", "ElevatedProcess", "SessionText", "ScheduleRunningUninstaller", "PackageManifest",
+        "PayloadResource", "EnsureVcRuntime", "BeforeChange" };
+    // the setup's packages by resource name (none: the uninstallers carry none)
+    private static readonly Dictionary<string, byte[]> resources = new Dictionary<string, byte[]>();
+    private static Stream ResourceFor(string name)
+    {
+        byte[] bytes;
+        return resources.TryGetValue(name, out bytes) ? new MemoryStream(bytes, false) : null;
+    }
+    // Visual C++: what the setup's check answers (never Microsoft's installer)
+    private static string vcAnswer;
+    private static bool vcRestart;
+    private static readonly List<bool> vcCalls = new List<bool>();
+    private static string VcFor(bool needX86, Action<string> report, out bool restartNeeded)
+    {
+        vcCalls.Add(needX86);
+        report("test: Visual C++");
+        restartNeeded = vcRestart;
+        return vcAnswer;
+    }
 
     private static bool SeamsInPlace()
     {
@@ -96,7 +122,11 @@ internal static class UninstallTest
         seams.Add(new Func<int, string>(SessionFor));
         seams.Add(new Func<string, string, string, string, bool>(Schedule));
         seams.Add(Delegate.CreateDelegate(manifestSeam, typeof(UninstallTest).GetMethod("ManifestFor", BindingFlags.NonPublic | BindingFlags.Static).MakeGenericMethod(manifestType)));
+        seams.Add(new Func<string, Stream>(ResourceFor));
+        seams.Add(Delegate.CreateDelegate(engine.GetNestedType("RuntimeCheck", BindingFlags.NonPublic), typeof(UninstallTest).GetMethod("VcFor", BindingFlags.NonPublic | BindingFlags.Static)));
         seams.Add(new Action<string, string>(Guard));
+        // Wine: answered here, never read from this PC
+        setup.GetType("Mo2RevampedSetup.WineHost", true).GetField("running", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, (bool?)false);
         // the guard last: from then on every change is checked
         for (int i = 0; i < SeamNames.Length; i++)
             engine.GetField(SeamNames[i], BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, seams[i]);
@@ -138,7 +168,7 @@ internal static class UninstallTest
     private static string SessionFor(int infoClass)
     {
         if (infoClass == 5) return sessionUser ?? Environment.UserName;
-        if (infoClass == 7) return Environment.UserDomainName;
+        if (infoClass == 7) return sessionDomain ?? Environment.UserDomainName;
         return null;
     }
 
@@ -378,12 +408,12 @@ internal static class UninstallTest
             // what an aborted earlier run left (its own key and folders only)
             using (RegistryKey software = Registry.CurrentUser.OpenSubKey("Software", true))
                 foreach (string name in software.GetSubKeyNames())
-                    if (name.StartsWith("MO2R-uninstall-test-", StringComparison.Ordinal)) software.DeleteSubKeyTree(name, false);
-            foreach (string old in Directory.GetDirectories(Path.GetTempPath(), "mo2r-uninstall-*")) RemoveTree(old);
+                    if (name.StartsWith("MO2R-" + Name + "-test-", StringComparison.Ordinal)) software.DeleteSubKeyTree(name, false);
+            foreach (string old in Directory.GetDirectories(Path.GetTempPath(), "mo2r-" + Name + "-*")) RemoveTree(old);
             string id = Guid.NewGuid().ToString("N");
-            root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "mo2r-uninstall-" + id)).TrimEnd('\\');
+            root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "mo2r-" + Name + "-" + id)).TrimEnd('\\');
             Directory.CreateDirectory(root);
-            registry = Registry.CurrentUser.CreateSubKey(@"Software\MO2R-uninstall-test-" + id);
+            registry = Registry.CurrentUser.CreateSubKey(@"Software\MO2R-" + Name + "-test-" + id);
             registryName = registry.Name;
             manifest = MakeManifest();
             InstallSeams();
@@ -392,6 +422,9 @@ internal static class UninstallTest
                 Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolder.CommonStartMenu })
                 Directory.CreateDirectory(FolderFor(folder));
 
+#if INSTALL_TEST
+            InstallGroups();
+#else
             Run("paths", Paths);
             Run("boundaries", Boundaries);
             Run("empty folders", EmptyFolders);
@@ -408,6 +441,7 @@ internal static class UninstallTest
             Run("nxm", Nxm);
             Run("unregistered", Unregistered);
             Run("reverse", Reverse);
+#endif
             code = failed == 0 ? 0 : 1;
         }
         catch (Exception error)
@@ -423,11 +457,14 @@ internal static class UninstallTest
             try { if (root != null) RemoveTree(root); }
             catch (Exception error) { log.WriteLine("cleanup: " + error.Message); }
         }
-        log.WriteLine("uninstall_test: " + passed + " passed, " + failed + " failed");
+        log.WriteLine(Name + "_test: " + passed + " passed, " + failed + " failed");
         log.Flush();
         log.Dispose();
         return code;
     }
+
+    // what the install's groups set (install_test.cs)
+    static partial void ResetInstall();
 
     private static void Run(string name, Action group)
     {
@@ -441,10 +478,15 @@ internal static class UninstallTest
         processes.Clear();
         folderOverride.Clear();
         elevated = false;
-        sessionUser = null;
+        sessionUser = sessionDomain = null;
         registryThrows = registryReadOnly = manifestThrows = false;
         scheduleResult = true;
         scheduled.Clear();
+        resources.Clear();
+        vcAnswer = null;
+        vcRestart = false;
+        vcCalls.Clear();
+        ResetInstall();
         Call("HoldUninstaller", null, 0);
         log.Flush();
     }

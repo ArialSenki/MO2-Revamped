@@ -1,0 +1,1434 @@
+// MO2 Revamped: the installer's install, update and restore (not shipped). The
+// package and its list, the atomic copies, the data a migration copies and the
+// portable ModOrganizer.ini it writes, what a failed or cut-short run puts back,
+// the install folder's permissions, and whole installations, updates (from an
+// earlier release's record, a legacy one or none), reinstalls over kept data and
+// migrations through SetupEngine.Execute.
+//
+// Built with uninstall_test.cs (its seams, guard and helpers) and INSTALL_TEST:
+// coverage.ps1 -Only own in ..\cpp. The package is the test's own (the
+// PayloadResource seam), Visual C++ is answered by the test (EnsureVcRuntime),
+// and every change outside the test's folder and key ends the run.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32;
+
+internal static partial class UninstallTest
+{
+    private const string ZipName = "Mo2RevampedSetup.payload.zip", ListName = "Mo2RevampedSetup.payload-manifest.json";
+    private const string ErZipName = "Mo2RevampedSetup.eldenring-payload.zip", ErListName = "Mo2RevampedSetup.eldenring-payload-manifest.json";
+    private static readonly List<string> progress = new List<string>();
+    // runs at each progress message: a stage that fails, or holds a file, on purpose
+    private static Action<string> atProgress;
+
+    static partial void ResetInstall()
+    {
+        atProgress = null;
+        progress.Clear();
+        SetWine(false);
+    }
+
+    private static void InstallGroups()
+    {
+        Run("payload", Payload);
+        Run("copies", Copies);
+        Run("migration data", MigrationData);
+        Run("restore files", RestoreFilesGroup);
+        Run("permissions", Permissions);
+        Run("records", Records);
+        Run("fresh", Fresh);
+        Run("fresh failures", FreshFailures);
+        Run("migrate", Migrate);
+        Run("update", Update);
+        Run("update failures", UpdateFailures);
+        Run("older installations", OlderInstallations);
+        Run("reinstall", Reinstall);
+        Run("results", Results);
+        Run("wine", Wine);
+        Run("execute", ExecuteGroup);
+    }
+
+    private static void SetWine(bool running)
+    {
+        setup.GetType("Mo2RevampedSetup.WineHost", true).GetField("running", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, (bool?)running);
+    }
+
+    // ---- packages
+    private static string Content(string version, string path)
+    {
+        return path == "MO2-Revamped.install" ? "MO2-REVAMPED-INSTALLATION-MARKER" : version + " " + path;
+    }
+
+    private static string HashOf(byte[] bytes)
+    {
+        using (SHA256 sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
+    }
+
+    // a package as Build-Release.ps1 makes it: its files and their list
+    private static void Package(bool eldenRing, string version, params string[] files)
+    {
+        StringBuilder list = new StringBuilder();
+        long total = 0;
+        using (MemoryStream zip = new MemoryStream())
+        {
+            using (ZipArchive archive = new ZipArchive(zip, ZipArchiveMode.Create, true))
+                foreach (string path in files)
+                {
+                    byte[] bytes = Encoding.UTF8.GetBytes(Content(version, path));
+                    using (Stream entry = archive.CreateEntry(path.Replace('\\', '/')).Open()) entry.Write(bytes, 0, bytes.Length);
+                    if (list.Length > 0) list.Append(',');
+                    list.Append("{\"Path\":\"").Append(path.Replace("\\", "\\\\")).Append("\",\"Length\":").Append(bytes.Length)
+                        .Append(",\"Sha256\":\"").Append(HashOf(bytes)).Append("\"}");
+                    total += bytes.Length;
+                }
+            resources[eldenRing ? ErZipName : ZipName] = zip.ToArray();
+        }
+        resources[eldenRing ? ErListName : ListName] = Encoding.UTF8.GetBytes(
+            "{\"Version\":\"" + version + "\",\"TotalBytes\":" + total + ",\"Files\":[" + list + "]}");
+    }
+
+    private static byte[] ZipOf(params string[] namesAndTexts)
+    {
+        using (MemoryStream zip = new MemoryStream())
+        {
+            using (ZipArchive archive = new ZipArchive(zip, ZipArchiveMode.Create, true))
+                for (int i = 0; i < namesAndTexts.Length; i += 2)
+                    using (StreamWriter entry = new StreamWriter(archive.CreateEntry(namesAndTexts[i]).Open())) entry.Write(namesAndTexts[i + 1]);
+            return zip.ToArray();
+        }
+    }
+
+    private static object Manifest(long total, params object[] pathLengthHash)
+    {
+        object manifest = New("PayloadManifest");
+        IList files = ListOf("PayloadFile");
+        for (int i = 0; i < pathLengthHash.Length; i += 3)
+        {
+            object file = New("PayloadFile");
+            Set(file, "Path", pathLengthHash[i]);
+            Set(file, "Length", Convert.ToInt64(pathLengthHash[i + 1]));
+            Set(file, "Sha256", pathLengthHash[i + 2]);
+            files.Add(file);
+        }
+        Set(manifest, "Files", files);
+        Set(manifest, "TotalBytes", total);
+        return manifest;
+    }
+
+    private static string Hash64(string text) { return HashOf(Encoding.UTF8.GetBytes(text)); }
+
+    private static readonly string[] Release1 = { "MO2-Revamped.install", "ModOrganizer.exe", "unins000.exe", "nxmhandler.exe", "uibase.dll",
+        @"plugins\shipped.dll", @"plugins\old.dll", @"plugins\changed.dll", @"stylesheets\x.qss", "MO2-Revamped.ico" };
+    private static readonly string[] Release2 = { @"stylesheets\x.qss", "uibase.dll", @"plugins\shipped.dll", @"plugins\new.dll",
+        "nxmhandler.exe", "unins000.exe", "ModOrganizer.exe", "MO2-Revamped.install", "MO2-Revamped.ico" };
+
+    // ---- requests and runs
+    private static object Req(string target, string mode)
+    {
+        return Request(target, mode, false, false, false);
+    }
+
+    private static object Kind(string name) { return Enum.Parse(setup.GetType("Mo2RevampedSetup.InstanceKind", true), name); }
+
+    private static BackgroundWorker Worker()
+    {
+        BackgroundWorker worker = new BackgroundWorker();
+        worker.WorkerReportsProgress = true;
+        // not running: ReportProgress calls this at once, on the setup's thread
+        worker.ProgressChanged += delegate (object sender, ProgressChangedEventArgs e)
+        {
+            string message = (string)e.UserState;
+            progress.Add(message);
+            if (atProgress != null) atProgress(message);
+        };
+        return worker;
+    }
+
+    private static object Execute(object request) { return Call("Execute", request, Worker()); }
+
+    private static Exception ExecuteThrows(object request)
+    {
+        try { Execute(request); }
+        catch (Exception error) { return error; }
+        return null;
+    }
+
+    private static void FailAt(string start)
+    {
+        atProgress = delegate (string message) { if (message.StartsWith(start, StringComparison.Ordinal)) throw new IOException("test: stopped at " + message); };
+    }
+
+    private static Dictionary<string, string> Snapshot(string directory)
+    {
+        Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!Directory.Exists(directory)) return map;
+        foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
+            map[file.Substring(directory.Length + 1)] = Hash(file);
+        return map;
+    }
+
+    // "" when both trees hold the same files, otherwise the first difference
+    private static string Differs(Dictionary<string, string> before, Dictionary<string, string> after)
+    {
+        foreach (KeyValuePair<string, string> file in before)
+        {
+            string hash;
+            if (!after.TryGetValue(file.Key, out hash)) return "missing " + file.Key;
+            if (hash != file.Value) return "changed " + file.Key;
+        }
+        foreach (string file in after.Keys)
+            if (!before.ContainsKey(file)) return "added " + file;
+        return "";
+    }
+
+    private static void CopyTree(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
+        foreach (string folder in Directory.GetDirectories(source)) CopyTree(folder, Path.Combine(destination, Path.GetFileName(folder)));
+    }
+
+    private static string Text(string path) { return File.Exists(path) ? File.ReadAllText(path) : null; }
+    private static string Local() { return FolderFor(Environment.SpecialFolder.LocalApplicationData); }
+    private static string StateFile(string target) { return Path.Combine(Local(), @"MO2 Revamped Installer\state", (string)Call("TargetKey", target) + ".json"); }
+    private static string Backups(string target) { return Path.Combine(Local(), @"MO2 Revamped Installer\backups", (string)Call("TargetKey", target)); }
+
+    private static object FileOf(object state, string path)
+    {
+        foreach (object file in (IList)Get(state, "Files"))
+            if (String.Equals((string)Get(file, "Path"), path, StringComparison.OrdinalIgnoreCase)) return file;
+        return null;
+    }
+
+    private static string NxmCommand()
+    {
+        using (RegistryKey user = RegistryFor(RegistryHive.CurrentUser, RegistryView.Default))
+        using (RegistryKey command = user.OpenSubKey(@"Software\Classes\nxm\shell\open\command"))
+            return command == null ? null : (string)command.GetValue("");
+    }
+
+    private static void SetNxm(string handler)
+    {
+        using (RegistryKey user = RegistryFor(RegistryHive.CurrentUser, RegistryView.Default))
+        using (RegistryKey command = user.CreateSubKey(@"Software\Classes\nxm\shell\open\command"))
+            command.SetValue("", "\"" + handler + "\" \"%1\"");
+    }
+
+    private static string DisplayVersion(string target)
+    {
+        using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+            return entry == null ? null : (string)entry.GetValue("DisplayVersion");
+    }
+
+    // ---- 1. the package and its list
+    private static void Payload()
+    {
+        Exception error = Throws("ReadManifest", false);
+        Expect(error != null && Contains(error.Message, "Falta el manifiesto"), "no package list: said");
+        Package(false, "2.0.0", "ModOrganizer.exe", @"plugins\a.dll");
+        object list = Call("ReadManifest", false);
+        Expect((string)Get(list, "Version") == "2.0.0" && ((IList)Get(list, "Files")).Count == 2, "the package list is read");
+        Expect(Throws("ReadManifest", true) != null, "the Elden Ring edition's list is another one");
+        Expect(Throws("ValidateManifest", list) == null, "a whole list is accepted");
+
+        string sha = Hash64("x");
+        Expect(Contains(Throws("ValidateManifest", new object[] { null }).Message, "vacío"), "no list: refused");
+        Expect(Contains(Throws("ValidateManifest", Manifest(0)).Message, "vacío"), "an empty list: refused");
+        foreach (string bad in new[] { "", @"..\x.dll", @"C:\x.dll", @"a\\b", @"a\.\b", "a:b" })
+            Expect(Contains(Throws("ValidateManifest", Manifest(1, bad, 1, sha)).Message, "ruta inválida"), "a bad path is refused: " + bad);
+        Expect(Contains(Throws("ValidateManifest", Manifest(2, "a.dll", 1, sha, "A.DLL", 1, sha)).Message, "duplicada"), "the same path twice is refused");
+        Expect(Contains(Throws("ValidateManifest", Manifest(-1, "a.dll", -1, sha)).Message, "datos de archivo"), "a negative size is refused");
+        Expect(Contains(Throws("ValidateManifest", Manifest(1, "a.dll", 1, "abc")).Message, "datos de archivo"), "a short hash is refused");
+        Expect(Contains(Throws("ValidateManifest", Manifest(1, "a.dll", 1, null)).Message, "datos de archivo"), "no hash is refused");
+        Expect(Contains(Throws("ValidateManifest", Manifest(5, "a.dll", 1, sha)).Message, "no coincide"), "a total that doesn't add up is refused");
+
+        // the package against its list
+        BackgroundWorker worker = Worker();
+        object one = Manifest(1, "a.dll", 1, Hash64("x"));
+        resources.Clear();
+        Expect(Contains(Throws("ValidatePayload", one, worker, false).Message, "Falta el paquete"), "no package: said");
+        resources[ZipName] = ZipOf("../a.dll", "x");
+        Expect(Contains(Throws("ValidatePayload", one, worker, false).Message, "no válida"), "a path out of the folder in the package: refused");
+        resources[ZipName] = ZipOf("a.dll", "x", "A.dll", "x");
+        Expect(Contains(Throws("ValidatePayload", one, worker, false).Message, "duplicada"), "a path twice in the package: refused");
+        resources[ZipName] = ZipOf("a.dll", "x", "b.dll", "x");
+        Expect(Contains(Throws("ValidatePayload", one, worker, false).Message, "no coinciden"), "more files than listed: refused");
+        resources[ZipName] = ZipOf("b.dll", "x");
+        Expect(Contains(Throws("ValidatePayload", one, worker, false).Message, "Falta un archivo"), "a listed file missing: refused");
+        resources[ZipName] = ZipOf("a.dll", "xy");
+        Expect(Contains(Throws("ValidatePayload", one, worker, false).Message, "Falta un archivo"), "a file of another size: refused");
+        resources[ZipName] = ZipOf("a.dll", "y");
+        Expect(Contains(Throws("ValidatePayload", one, worker, false).Message, "integridad"), "a file with other contents: refused");
+        resources[ErZipName] = ZipOf(@"sub/a.dll", "x");
+        object sub = Manifest(1, @"sub\a.dll", 1, Hash64("x"));
+        ((IDisposable)Call("ValidatePayload", sub, worker, true)).Dispose();
+        Expect(true, "the Elden Ring package, with its folders");
+        string[] many = new string[300];
+        object[] listed = new object[450];
+        for (int i = 0; i < 150; i++)
+        {
+            many[2 * i] = "f" + i + ".txt";
+            many[2 * i + 1] = "x";
+            listed[3 * i] = "f" + i + ".txt";
+            listed[3 * i + 1] = 1;
+            listed[3 * i + 2] = Hash64("x");
+        }
+        resources[ZipName] = ZipOf(many);
+        progress.Clear();
+        ((IDisposable)Call("ValidatePayload", Manifest(150, listed), worker, false)).Dispose();
+        Expect(progress.Contains("Verificando paquete (150 / 150)…"), "a large package says how far its check is");
+
+        Expect(((IList)Call("WineRuntimeCopies", new object[] { null })).Count == 0, "no list: no Wine copies");
+        Expect(((IList)Call("WineRuntimeCopies", Manifest(3, @"vcruntime-wine\msvcp140.dll", 1, sha, @"vcruntime-wine\sub\x.dll", 1, sha,
+            @"vcruntime-wine\readme.txt", 1, sha))).Count == 2, "a Wine DLL goes beside MO2 and in dlls\\; folders and other files don't");
+        Expect((string)Call("EscapePowerShellLiteral", "it's") == "it''s" && (string)Call("EscapePowerShellLiteral", new object[] { null }) == "", "PowerShell quoting");
+        Expect((int)Call("InstallOrder", "mo2-revamped.install") == 0 && (int)Call("InstallOrder", "ModOrganizer.exe") == 1 &&
+            (int)Call("InstallOrder", "uibase.dll") == 2, "the marker first, then the program, then the rest");
+    }
+
+    // ---- 2. atomic copies
+    private static void Copies()
+    {
+        string file = P("w", "a", "f.txt");
+        Write(file + ".mo2setup.tmp", "what a cut-short run left");
+        Call("WriteBytesAtomically", Encoding.UTF8.GetBytes("one"), file);
+        Expect(Text(file) == "one" && !File.Exists(file + ".mo2setup.tmp"), "written whole; the half copy of a cut-short run goes");
+        string source = Write(P("w", "src.txt"), "two");
+        Write(file + ".mo2setup.tmp", "left");
+        Call("CopyFileAtomically", source, file);
+        Expect(Text(file) == "two" && !File.Exists(file + ".mo2setup.tmp"), "copied over the earlier file");
+        Call("CopyFileAtomically", source, P("w", "b", "new.txt"));
+        Expect(Text(P("w", "b", "new.txt")) == "two", "copied into a new folder");
+        byte[] zip = ZipOf("e.txt", "three");
+        using (ZipArchive archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read))
+        {
+            Write(file + ".mo2setup.tmp", "left");
+            Call("WriteZipEntry", archive.Entries[0], file);
+            Expect(Text(file) == "three" && !File.Exists(file + ".mo2setup.tmp"), "a package file replaces the earlier one");
+            // open by a program that lets it be deleted only: Windows can't swap it, so it is deleted and moved
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete))
+                Call("WriteBytesAtomically", Encoding.UTF8.GetBytes("four"), file);
+            Expect(Text(file) == "four", "a file Windows won't swap is replaced all the same");
+            using (Lock(file))
+                Expect(Throws("WriteZipEntry", archive.Entries[0], file) != null, "a file in use: the copy fails");
+            Expect(Text(file) == "four", "and the file stays as it was");
+        }
+    }
+
+    // ---- 3. the data a migration copies and the ModOrganizer.ini it writes
+    private static object Migration(string data, bool all)
+    {
+        object request = Req(P("m", "unused"), "Migrate");
+        Set(request, "SourceDataDirectory", data);
+        foreach (string option in new[] { "CopyProfiles", "CopyMods", "CopyDownloads", "CopyOverwrite", "CopySettings", "CopyCategories" })
+            Set(request, option, all);
+        return request;
+    }
+
+    private static string SourceData(string data)
+    {
+        string elsewhere = Path.Combine(Path.GetDirectoryName(data), "elsewhere mods");
+        Environment.SetEnvironmentVariable("MO2R_TEST_DOWNLOADS", Path.Combine(data, "dl"));
+        Write(Path.Combine(data, "ModOrganizer.ini"), "[General]\r\ngameName=Skyrim Special Edition\r\n[Settings]\r\n; a comment\r\n" +
+            "mod_directory=\"" + elsewhere.Replace('\\', '/') + "/\"\r\ndownload_directory=%MO2R_TEST_DOWNLOADS%\r\nprofiles_directory=profiles\r\n" +
+            "language=es\r\n[Plugins]\r\nmod_directory=not a setting\r\n");
+        Write(Path.Combine(elsewhere, @"A\a.esp"), "mod a");
+        Write(Path.Combine(elsewhere, @"B\textures\t.dds"), "mod b");
+        Write(Path.Combine(data, @"dl\A.7z"), "archive");
+        Write(Path.Combine(data, @"profiles\Default\modlist.txt"), "+A");
+        Write(Path.Combine(data, @"overwrite\o.txt"), "generated");
+        Write(Path.Combine(data, "categories.dat"), "1|x");
+        Write(Path.Combine(data, "nexuscatmap.dat"), "1|1");
+        Write(Path.Combine(data, @"Elden Ring Shared Saves\ER0000.sl2"), "save");
+        Write(Path.Combine(data, "eldenring_mo2_launch_methods.json"), "{}");
+        string outside = Path.Combine(Path.GetDirectoryName(data), "outside");
+        Write(Path.Combine(outside, "o.esp"), "outside");
+        Junction(Path.Combine(elsewhere, "linked"), outside);
+        return elsewhere;
+    }
+
+    private static void MigrationData()
+    {
+        string data = P("m", "data");
+        SourceData(data);
+        if (!Symlink(P("m", "elsewhere mods", @"A\linked.esp"), P("m", "outside", "o.esp"))) log.WriteLine("note: no file symbolic link (developer mode off)");
+        IList copies = (IList)Call("EnumerateMigrationFiles", Migration(data, true));
+        List<string> names = new List<string>();
+        foreach (object copy in copies) names.Add((string)Get(copy, "RelativePath"));
+        string[] expected = { @"profiles\Default\modlist.txt", @"Elden Ring Shared Saves\ER0000.sl2", @"mods\A\a.esp", @"mods\B\textures\t.dds",
+            @"downloads\A.7z", @"overwrite\o.txt", "ModOrganizer.ini", "eldenring_mo2_launch_methods.json", "categories.dat", "nexuscatmap.dat" };
+        Expect(names.Count == expected.Length && expected.All(name => names.Contains(name)), "every selected file, from where the instance keeps it: " + String.Join(", ", names));
+        Expect(!names.Any(name => name.Contains("linked") || name.Contains("o.esp")), "nothing through a link");
+        object ini = null;
+        foreach (object copy in copies) if ((string)Get(copy, "RelativePath") == "ModOrganizer.ini") ini = copy;
+        string text = Encoding.UTF8.GetString((byte[])Get(ini, "Data"));
+        Expect(Contains(text, "mod_directory=%BASE_DIR%/mods") && Contains(text, "download_directory=%BASE_DIR%/downloads") &&
+            !Contains(text, "elsewhere") && !Contains(text, "MO2R_TEST") && !Contains(text, "profiles_directory=profiles"),
+            "the copied settings point at the new folder's data: " + text);
+        Expect(Contains(text, "gameName=Skyrim Special Edition") && Contains(text, "language=es") && Contains(text, "; a comment") &&
+            Contains(text, "[Plugins]\r\nmod_directory=not a setting"), "everything else stays, other sections too");
+        Expect(((IList)Call("EnumerateMigrationFiles", Migration(data, false))).Count == 0, "nothing selected: nothing copied");
+
+        // the shared saves where earlier builds kept them, beside a customised profiles folder
+        string legacy = P("m", "legacy");
+        Write(Path.Combine(legacy, "ModOrganizer.ini"), "[Settings]\r\nbase_directory=" + legacy.Replace('\\', '/') + "\r\nprofiles_directory=%BASE_DIR%/custom/profiles\r\n");
+        Write(Path.Combine(legacy, @"custom\profiles\P\modlist.txt"), "+");
+        Write(Path.Combine(legacy, @"custom\Nightreign Shared Saves\NR0000.sl2"), "old save");
+        Directory.CreateDirectory(Path.Combine(legacy, "Nightreign Shared Saves"));
+        names.Clear();
+        foreach (object copy in (IList)Call("EnumerateMigrationFiles", Migration(legacy, true))) names.Add((string)Get(copy, "RelativePath"));
+        Expect(names.Contains(@"Nightreign Shared Saves\NR0000.sl2") && names.Contains(@"profiles\P\modlist.txt"), "saves where earlier builds kept them: " + String.Join(", ", names));
+
+        // the window's quick answer
+        foreach (string option in new[] { "CopyProfiles", "CopyMods", "CopyDownloads", "CopyOverwrite", "CopySettings", "CopyCategories" })
+        {
+            object one = Migration(data, false);
+            Set(one, option, true);
+            Expect((bool)Call("HasSelectedMigrationData", one), "something to copy: " + option);
+        }
+        string saves = P("m", "saves-only");
+        Write(Path.Combine(saves, @"Elden Ring Shared Saves Backups\b.sl2"), "backup");
+        object savesOnly = Migration(saves, false);
+        Set(savesOnly, "CopyProfiles", true);
+        Expect((bool)Call("HasSelectedMigrationData", savesOnly), "only saves: something to copy");
+        string nothing = P("m", "nothing");
+        Directory.CreateDirectory(Path.Combine(nothing, "mods", "empty"));
+        Junction(Path.Combine(nothing, "mods", "link"), P("m", "outside"));
+        Junction(Path.Combine(nothing, "downloads"), P("m", "outside"));
+        Write(Path.Combine(nothing, "nexuscatmap.dat"), "1|1");
+        object none = Migration(nothing, true);
+        Set(none, "CopyCategories", false);
+        Expect(!(bool)Call("HasSelectedMigrationData", none), "only empty folders and links: nothing to copy");
+        Set(none, "CopyCategories", true);
+        Expect((bool)Call("HasSelectedMigrationData", none), "the categories alone: something to copy");
+        Write(Path.Combine(nothing, @"mods\empty\deep\x.esp"), "x");
+        Set(none, "CopyCategories", false);
+        Expect((bool)Call("HasSelectedMigrationData", none), "a file deep in a folder: something to copy");
+        Set(none, "SourceDataDirectory", null);
+        Expect(!(bool)Call("HasSelectedMigrationData", none), "no source: nothing");
+
+        // ModOrganizer.ini's shapes
+        string iniPath = Write(P("m", "ini", "end.ini"), "[General]\r\nx=1\r\n[Settings]\r\nbase_directory=D:/old\r\ncache_directory = D:/cache\r\n");
+        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath));
+        Expect(text == "[General]\r\nx=1\r\n[Settings]\r\nprofiles_directory=%BASE_DIR%/profiles\r\nmod_directory=%BASE_DIR%/mods\r\n" +
+            "download_directory=%BASE_DIR%/downloads\r\noverwrite_directory=%BASE_DIR%/overwrite\r\ncache_directory=%BASE_DIR%/cache\r\n",
+            "settings last: the folders at its end: " + text);
+        iniPath = Write(P("m", "ini", "none.ini"), "[General]\r\nx=1");
+        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath));
+        Expect(text.StartsWith("[General]\r\nx=1\r\n[Settings]\r\nprofiles_directory=", StringComparison.Ordinal), "no settings: added");
+        Expect(Call("ReadIniSetting", P("m", "ini", "missing.ini"), "x") == null, "no file: no setting");
+        iniPath = Write(P("m", "ini", "read.ini"), "x=outside\r\n[Settings]\r\n\r\n#x=comment\r\n=empty\r\nnoequals\r\nx = \"C:/a b\" \r\n");
+        Expect((string)Call("ReadIniSetting", iniPath, "x") == "C:/a b" && Call("ReadIniSetting", iniPath, "y") == null, "a setting of the section, quotes off");
+        Expect(PathsEqual((string)Call("ResolveIniPath", "sub", P("m"), P("x")), P("m", "sub")) && PathsEqual((string)Call("ResolveIniPath", "sub", "relbase", P("x")), P("x", "relbase", "sub")), "a relative folder is below the base, a relative base below the data");
+    }
+
+    // ---- 4. what goes back after a failed run or a restore
+    private static object Entry(string path, bool existedBefore, string installed, string original)
+    {
+        object file = New("InstallFileState");
+        Set(file, "Path", path);
+        Set(file, "ExistedBefore", existedBefore);
+        Set(file, "InstalledSha256", installed);
+        Set(file, "OriginalSha256", original);
+        return file;
+    }
+
+    private static object Restorable(string target, string backup, params object[] files)
+    {
+        object state = New("InstallState");
+        Set(state, "TargetDirectory", target);
+        Set(state, "BackupDirectory", backup);
+        Set(state, "Status", "Failed");
+        IList list = ListOf("InstallFileState");
+        foreach (object file in files) list.Add(file);
+        Set(state, "Files", list);
+        Set(state, "ShortcutPaths", new List<string>());
+        return state;
+    }
+
+    private static List<string> Restore(object state, bool preserveUserData, bool uninstallMode, out bool deferred)
+    {
+        object[] args = { state, false, preserveUserData, false, uninstallMode, Worker(), false };
+        List<string> notes = (List<string>)Call("RestoreFiles", args);
+        deferred = (bool)args[6];
+        return notes;
+    }
+
+    private static void RestoreFilesGroup()
+    {
+        bool deferred;
+        string target = P("r", "t");
+        string backup = P("r", "backup");
+        Write(Path.Combine(target, "kept.dll"), "user changed it");
+        Write(Path.Combine(target, "same.dll"), "earlier");
+        Write(Path.Combine(target, "new.dll"), "installed");
+        Write(Path.Combine(target, "folder.dll", "x"), "a folder in its place");
+        Write(Path.Combine(target, "held.dll"), "installed");
+        Write(Path.Combine(target, "held.dll.mo2setup.tmp"), "half");
+        Write(Path.Combine(target, "nocopy.dll"), "installed");
+        Write(Path.Combine(target, "badcopy.dll"), "installed");
+        Write(Path.Combine(target, "plugins", "deep", "gone.dll"), "installed");
+        Write(Path.Combine(backup, "back.dll"), "earlier");
+        Write(Path.Combine(backup, "badcopy.dll"), "not the earlier one");
+        object state = Restorable(target, backup,
+            Entry(@"..\escape.dll", true, null, null),
+            Entry("kept.dll", false, Hash64("installed"), null),
+            Entry("same.dll", true, Hash64("installed"), Hash64("earlier")),
+            Entry("new.dll", false, Hash64("installed"), null),
+            Entry("folder.dll", false, Hash64("installed"), null),
+            Entry("back.dll", true, Hash64("installed"), Hash64("earlier")),
+            Entry("nocopy.dll", true, Hash64("installed"), Hash64("earlier")),
+            Entry("badcopy.dll", true, Hash64("installed"), Hash64("earlier")),
+            Entry("missing.dll", false, Hash64("installed"), null),
+            Entry(@"plugins\deep\gone.dll", false, Hash64("installed"), null),
+            Entry("held.dll", false, Hash64("installed"), null));
+        List<string> notes;
+        using (Lock(Path.Combine(target, "held.dll.mo2setup.tmp")))
+            notes = Restore(state, false, false, out deferred);
+        string all = String.Join("; ", notes);
+        Expect(Contains(all, "escape.dll") && Contains(all, "kept.dll (modificado") && Contains(all, "folder.dll (hay una carpeta") &&
+            Contains(all, "nocopy.dll (copia ausente") && Contains(all, "badcopy.dll (la copia no coincide"), "what can't go back is named: " + all);
+        Expect(Text(Path.Combine(target, "kept.dll")) == "user changed it" && Text(Path.Combine(target, "same.dll")) == "earlier" &&
+            Text(Path.Combine(target, "back.dll")) == "earlier" && Text(Path.Combine(target, "badcopy.dll")) == "installed", "the user's change stays, the earlier files come back");
+        Expect(!File.Exists(Path.Combine(target, "new.dll")) && !Directory.Exists(Path.Combine(target, "plugins")) && !File.Exists(Path.Combine(target, "held.dll")),
+            "what the run added goes, with the folders it leaves empty");
+        Expect(File.Exists(Path.Combine(target, "held.dll.mo2setup.tmp")), "a half copy in use stays");
+        Expect(Directory.Exists(Path.Combine(target, "folder.dll")), "a folder is never removed for a file");
+
+        // without a backup; the portable marker of kept data; the data kept
+        target = P("r", "p");
+        Write(Path.Combine(target, "ModOrganizer.ini"), "[Settings]\r\n");
+        Write(Path.Combine(target, "old.dll"), "installed");
+        Write(Path.Combine(target, @"mods\m\m.esp"), "installed");
+        object marker = Entry("portable.txt", false, Hash64(""), null);
+        Set(marker, "IsPortableMarker", true);
+        object data = Entry(@"mods\m\m.esp", false, Hash64("installed"), null);
+        object userData = Entry("notes.txt", false, Hash64("installed"), null);
+        Set(userData, "IsUserData", true);
+        state = Restorable(target, "", marker, data, userData, Entry("old.dll", true, Hash64("installed"), Hash64("earlier")));
+        notes = Restore(state, true, false, out deferred);
+        Expect(File.Exists(Path.Combine(target, "portable.txt")) && File.Exists(Path.Combine(target, @"mods\m\m.esp")) &&
+            Contains(String.Join("; ", notes), "old.dll (sin copia"), "kept data: its marker is put back, its files stay; no backup: said");
+
+        // the running uninstaller's own file (a restore of the uninstaller run from the installation)
+        target = P("r", "u");
+        backup = P("r", "u-backup");
+        Write(Path.Combine(target, "unins000.exe"), "installed");
+        Write(Path.Combine(target, "helper.exe"), "installed");
+        Write(Path.Combine(backup, "unins000.exe"), "earlier");
+        Call("HoldUninstaller", Path.Combine(target, "unins000.exe"), 1);
+        state = Restorable(target, backup, Entry("unins000.exe", true, Hash64("installed"), Hash64("earlier")));
+        notes = Restore(state, false, false, out deferred);
+        Expect(deferred && notes.Count == 0 && scheduled.Count == 1, "its earlier copy goes back once it closes");
+        scheduleResult = false;
+        notes = Restore(state, false, false, out deferred);
+        Expect(!deferred && Contains(String.Join("; ", notes), "no pudo programar su sustitución"), "Windows can't queue it: said");
+        state = Restorable(target, backup, Entry("unins000.exe", false, Hash64("installed"), null));
+        notes = Restore(state, false, false, out deferred);
+        Expect(Contains(String.Join("; ", notes), "no pudo programar su retirada") && File.Exists(Path.Combine(target, "unins000.exe")), "nor its removal: said, it stays");
+        scheduleResult = true;
+        scheduled.Clear();
+        notes = Restore(state, false, false, out deferred);
+        Expect(deferred && scheduled.Count == 1, "its removal is queued");
+
+        // an uninstall run from inside: the earlier copy comes back when it closes
+        scheduled.Clear();
+        object owned = Entry("unins000.exe", true, Hash64("installed"), Hash64("earlier"));
+        state = Restorable(target, backup, Entry(@"..\bad.exe", true, null, null), owned, Entry("helper.exe", false, Hash64("installed"), null));
+        notes = Restore(state, false, true, out deferred);
+        Expect(deferred && scheduled.Count == 1 && !File.Exists(Path.Combine(target, "helper.exe")), "uninstalled; the running uninstaller queued with its earlier copy");
+        Write(Path.Combine(target, "helper.exe"), "installed");
+        scheduleResult = false;
+        notes = Restore(state, false, true, out deferred);
+        Expect(Contains(String.Join("; ", notes), "unins000.exe (Windows no pudo programar su retirada"), "and when Windows can't queue it: said");
+        scheduleResult = true;
+        Call("HoldUninstaller", null, 0);
+
+        // the shortcuts it made
+        target = P("r", "s");
+        Write(Path.Combine(target, "ModOrganizer.exe"), "x");
+        string desktop = FolderFor(Environment.SpecialFolder.DesktopDirectory);
+        Shortcut(Path.Combine(desktop, "R1.lnk"), Path.Combine(target, "ModOrganizer.exe"));
+        Shortcut(Path.Combine(desktop, "R2.lnk"), Path.Combine(target, "ModOrganizer.exe"));
+        Shortcut(Path.Combine(desktop, "Other.lnk"), P("r", "other.exe"));
+        state = Restorable(target, "");
+        Set(state, "ShortcutPaths", new List<string> { Path.Combine(desktop, "R1.lnk"), Path.Combine(desktop, "R2.lnk"), Path.Combine(desktop, "Other.lnk"), Path.Combine(desktop, "Gone.lnk") });
+        using (Lock(Path.Combine(desktop, "R2.lnk")))
+            notes = Restore(state, false, false, out deferred);
+        Expect(!File.Exists(Path.Combine(desktop, "R1.lnk")) && File.Exists(Path.Combine(desktop, "Other.lnk")) && Contains(String.Join("; ", notes), "R2.lnk"),
+            "its shortcuts go, another program's stays, one in use is named");
+        File.Delete(Path.Combine(desktop, "R2.lnk"));
+        File.Delete(Path.Combine(desktop, "Other.lnk"));
+
+        // the identity files last
+        target = P("r", "id");
+        foreach (string name in new[] { "portable.txt", "MO2-Revamped.install", "unins000.exe", "ModOrganizer.exe" })
+            Write(Path.Combine(target, name), "x");
+        File.SetAttributes(Path.Combine(target, "unins000.exe"), FileAttributes.ReadOnly);
+        notes = new List<string>();
+        using (Lock(Path.Combine(target, "MO2-Revamped.install")))
+            Call("RemoveIdentityFilesLast", target, notes, false, true);
+        Expect(notes.Count == 2 && Contains(notes[0], "MO2-Revamped.install") && Contains(notes[1], "para poder repetir") &&
+            File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !File.Exists(Path.Combine(target, "portable.txt")), "one in use: the rest stays to repeat it");
+        notes.Clear();
+        Call("RemoveIdentityFilesLast", target, notes, false, false);
+        Expect(notes.Count == 0 && !File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !File.Exists(Path.Combine(target, "unins000.exe")), "then they go, read-only too");
+
+        Expect(!(bool)Call("HasKeptData", P("r", "none")) && !(bool)Call("HasKeptData", " "), "no folder: no kept data");
+        target = P("r", "kept");
+        Directory.CreateDirectory(Path.Combine(target, "mods"));
+        Expect(!(bool)Call("HasKeptData", target), "an empty mods folder isn't data");
+        Write(Path.Combine(target, @"Elden Ring Shared Saves\ER0000.sl2"), "save");
+        Expect((bool)Call("HasKeptData", target), "a save is");
+        Write(Path.Combine(target, "ModOrganizer.exe"), "x");
+        Expect(!(bool)Call("HasKeptData", target), "with MO2 still there it's an installation");
+        Expect((bool)Call("IsMigrationDataPath", "/mods/x") && (bool)Call("IsMigrationDataPath", "nexuscatmap.dat") && !(bool)Call("IsMigrationDataPath", " ") &&
+            !(bool)Call("IsMigrationDataPath", @"plugins\x"), "what counts as migrated data");
+    }
+
+    // ---- 5. the install folder's permissions
+    private static readonly SecurityIdentifier Administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+    private static readonly SecurityIdentifier Users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+
+    private static bool Limited(string folder)
+    {
+        DirectorySecurity security = Directory.GetAccessControl(folder);
+        return security.AreAccessRulesProtected && Administrators.Equals(security.GetOwner(typeof(SecurityIdentifier)));
+    }
+
+    private static void Permissions()
+    {
+        string target = P("p", "inst");
+        Write(Path.Combine(target, @"plugins\a.dll"), "x");
+        string outside = P("p", "outside");
+        Write(Path.Combine(outside, "mod.esp"), "x");
+        Junction(Path.Combine(target, "mods"), outside);
+        DirectorySecurity before = Directory.GetAccessControl(outside);
+        string outsideRules = before.GetSecurityDescriptorSddlForm(AccessControlSections.Access | AccessControlSections.Owner);
+        Call("RestrictInstallFolder", target, Worker());
+        Expect(Limited(target), "the folder gets its own rules, Administrators as owner");
+        Expect(!Directory.GetAccessControl(Path.Combine(target, "plugins")).AreAccessRulesProtected, "what is inside only inherits them");
+        Expect(Directory.GetAccessControl(outside).GetSecurityDescriptorSddlForm(AccessControlSections.Access | AccessControlSections.Owner) == outsideRules,
+            "a folder a link inside points to keeps its own permissions");
+        bool usersRead = false;
+        foreach (FileSystemAccessRule rule in Directory.GetAccessControl(target).GetAccessRules(true, false, typeof(SecurityIdentifier)))
+            if (Users.Equals(rule.IdentityReference) && (rule.FileSystemRights & FileSystemRights.Write) == 0) usersRead = true;
+        Expect(usersRead, "the other users read and run, nothing more");
+        Call("RestrictInstallFolder", target, Worker());
+        Expect(Limited(target), "already limited: left as it is");
+        // a rule that lets the other users write opens it again
+        DirectorySecurity open = Directory.GetAccessControl(target);
+        open.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.Modify, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        Directory.SetAccessControl(target, open);
+        Call("RestrictInstallFolder", target, Worker());
+        bool usersWrite = false;
+        foreach (FileSystemAccessRule rule in Directory.GetAccessControl(target).GetAccessRules(true, false, typeof(SecurityIdentifier)))
+            if (Users.Equals(rule.IdentityReference) && (rule.FileSystemRights & FileSystemRights.WriteData) != 0) usersWrite = true;
+        Expect(!usersWrite, "and is limited again");
+
+        // many files: the count goes to the progress; one it can't change is counted
+        string big = P("p", "big");
+        for (int i = 0; i < 2001; i++) Write(Path.Combine(big, (i / 500).ToString(), i + ".txt"), "");
+        string stuck = Path.Combine(big, "0", "0.txt");
+        FileSecurity deny = File.GetAccessControl(stuck);
+        deny.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.TakeOwnership | FileSystemRights.ChangePermissions, AccessControlType.Deny));
+        File.SetAccessControl(stuck, deny);
+        progress.Clear();
+        Call("RestrictInstallFolder", big, Worker());
+        Expect(progress.Contains("Protegiendo la carpeta de la instalación (2000)…"), "a large folder says how far it is");
+        Expect(Limited(big), "and is limited");
+
+        // the ones it leaves as they are
+        string plain = P("p", "plain");
+        Directory.CreateDirectory(plain);
+        Call("RestrictInstallFolder", @"\\server\share\MO2", Worker());
+        Call("RestrictInstallFolder", "Q|:\\bad", Worker());
+        sessionUser = "SYSTEM";
+        sessionDomain = "NT AUTHORITY";
+        Call("RestrictInstallFolder", plain, Worker());
+        Expect(!Limited(plain), "a silent run as SYSTEM: no account to give it to, left as it is");
+        sessionUser = "mo2r-no-such-user-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        sessionDomain = "";
+        Call("RestrictInstallFolder", plain, Worker());
+        Expect(!Limited(plain), "an account Windows doesn't know: left as it is");
+        sessionUser = "";
+        sessionDomain = null;
+        Call("RestrictInstallFolder", plain, Worker());
+        Expect(Limited(plain), "no session user: the account running the setup");
+        sessionUser = null;
+        Call("RestrictInstallFolder", P("p", "missing"), Worker());
+        Expect(!Directory.Exists(P("p", "missing")), "a folder that isn't there: nothing made");
+    }
+
+    // ---- 6. records, cut-short runs, the checks before an install
+    private static void Records()
+    {
+        string target = P("s", "inst");
+        Directory.CreateDirectory(target);
+        Expect(Call("LoadState", " ") == null && Call("LoadState", target) == null, "no record");
+        Write(StateFile(target), "{ not json");
+        Expect(Call("LoadState", target) == null, "a damaged record: none");
+        Write(StateFile(target), "{\"TargetDirectory\":\"" + P("s", "other").Replace("\\", "\\\\") + "\",\"Files\":[]}");
+        Expect(Call("LoadState", target) == null, "a record of another folder: none");
+        File.Delete(StateFile(target));
+        string legacy = Path.Combine(Local(), @"MO2 Fork Installer\state", (string)Call("TargetKey", target) + ".json");
+        Write(legacy, "{\"TargetDirectory\":\"" + target.Replace("\\", "\\\\") + "\",\"Status\":\"Completed\",\"Files\":[]}");
+        Expect(Call("LoadState", target) != null, "the record of the setup's earlier name");
+        Call("DeleteState", target);
+        Expect(!File.Exists(legacy), "and it goes with the record");
+
+        // an update that didn't end
+        string backup = Path.Combine(Backups(target), "1");
+        Write(Path.Combine(backup, "uibase.dll"), "earlier");
+        object entry = Entry("uibase.dll", true, null, null);
+        object state = Restorable(target, backup, Entry(@"..\bad.dll", true, null, null), Entry("data.txt", true, null, null), entry);
+        Set(FileOf(state, "data.txt"), "IsUserData", true);
+        foreach (string status in new[] { "Preparing", "Installing", "RollingBack", "Failed", "Restoring" })
+        {
+            Set(state, "Status", status);
+            Expect((bool)Call("IsUnfinishedUpdate", state, target), "unfinished: " + status);
+        }
+        Set(state, "Status", "Completed");
+        Expect(!(bool)Call("IsUnfinishedUpdate", state, target), "a finished one isn't");
+        Set(state, "Status", null);
+        Expect(!(bool)Call("IsUnfinishedUpdate", state, target), "nor one without a status");
+        Set(state, "Status", "Installing");
+        Expect(!(bool)Call("IsUnfinishedUpdate", null, target), "no record isn't");
+        Set(state, "BackupDirectory", P("s", "elsewhere"));
+        Expect(!(bool)Call("IsUnfinishedUpdate", state, target), "a backup elsewhere isn't this folder's");
+        Set(state, "BackupDirectory", Path.Combine(Backups(target), "2"));
+        Expect(!(bool)Call("IsUnfinishedUpdate", state, target), "a backup that is gone: nothing to restore");
+        Set(state, "BackupDirectory", backup);
+        Set(entry, "ExistedBefore", false);
+        Expect(!(bool)Call("IsUnfinishedUpdate", state, target), "a backup without the earlier files: nothing to restore");
+        Set(state, "BackupDirectory", "");
+        Expect(!(bool)Call("IsUnfinishedUpdate", state, target), "no backup: not an update");
+
+        object marker = Call("MarkerState", target, "portable.txt", true);
+        Expect(!(bool)Get(marker, "ExistedBefore") && (bool)Get(marker, "IsPortableMarker"), "a marker that isn't there is the setup's");
+        Write(Path.Combine(target, "portable.txt"), "");
+        marker = Call("MarkerState", target, "portable.txt", true);
+        Expect((bool)Get(marker, "ExistedBefore") && (string)Get(marker, "OriginalSha256") == Hash64(""), "one kept data had stays the data's");
+        Expect(!(bool)Get(Call("MarkerState", target, "portable.txt", false), "ExistedBefore"), "on a new installation it is the setup's");
+
+        Expect((bool)Call("IsDriveRoot", @"C:\") && (bool)Call("IsDriveRoot", @"\\server\share") && (bool)Call("IsDriveRoot", "a|b") &&
+            !(bool)Call("IsDriveRoot", target), "a drive's root");
+
+        // a failed new installation clears up after itself
+        string made = P("s", "made", "a", "b");
+        Directory.CreateDirectory(made);
+        state = Restorable(made, "", Entry("left.dll", false, null, null), Entry("user.txt", false, null, null), Entry("before.dll", true, null, null));
+        Set(FileOf(state, "user.txt"), "IsUserData", true);
+        Call("SaveState", state);
+        Write(Path.Combine(made, "left.dll"), "x");
+        Call("CleanUpFailedNewInstallation", made, P("s", "made"));
+        Expect(Call("LoadState", made) != null && File.Exists(Path.Combine(made, "left.dll")), "a file it couldn't take back: the record stays for Uninstall");
+        File.Delete(Path.Combine(made, "left.dll"));
+        Set(state, "Status", "Preparing");
+        Call("SaveState", state);
+        Call("CleanUpFailedNewInstallation", made, P("s", "made"));
+        Expect(Call("LoadState", made) == null && !Directory.Exists(P("s", "made")), "nothing left: the record and the folders it made go");
+        Directory.CreateDirectory(made);
+        state = Restorable(made, "", Entry(@"..\bad.dll", false, null, null));
+        Call("SaveState", state);
+        Call("CleanUpFailedNewInstallation", made, null);
+        Expect(Call("LoadState", made) != null && Directory.Exists(made), "a record it can't read whole stays; a folder it didn't make stays");
+        Set(state, "Status", "Completed");
+        Call("SaveState", state);
+        Call("CleanUpFailedNewInstallation", made, null);
+        Expect(Call("LoadState", made) != null, "a record that isn't of a failed run stays");
+        Set(state, "Status", "Failed");
+        Set(state, "Files", ListOf("InstallFileState"));
+        Call("SaveState", state);
+        using (Lock(StateFile(made)))
+        using (HoldFolder(P("s", "made", "a")))
+            Call("CleanUpFailedNewInstallation", made, P("s", "made"));
+        Expect(Call("LoadState", made) != null && Directory.Exists(P("s", "made", "a")), "a record or folder in use stays (it goes to the log)");
+        Call("DeleteState", made);
+
+        // free space
+        Call("CheckSpace", target, 1L, 0L);
+        Call("CheckSpace", target, 1L, 1L);
+        Exception error = Throws("CheckSpace", target, Int64.MaxValue / 2, 0L);
+        Expect(error != null && Contains(error.Message, "espacio libre"), "not enough space: said");
+        Call("RequireSpace", @"Q:\nowhere", Int64.MaxValue);
+        folderOverride[Environment.SpecialFolder.LocalApplicationData] = @"Q:\nowhere";
+        Call("CheckSpace", target, 1L, 1L);
+        folderOverride.Clear();
+        Expect(true, "a drive that can't say: the check is skipped");
+
+        // the oldest installations: an INI and icon pair, no marker
+        target = P("s", "v100");
+        Write(Path.Combine(target, "ModOrganizer.exe"), "x");
+        Expect(!(bool)Call("IsRevampedInstallation", target), "MO2 alone isn't MO2 Revamped");
+        Write(Path.Combine(target, "MO2-Revamped.ico"), "x");
+        foreach (string ini in new[] { "[General]\nlanguage=es", "[Settings]\n; language=es\n#x\nnoequals\nlanguage= \n", "[Settings]\nother=1" })
+        {
+            Write(Path.Combine(target, "MO2-Revamped.ini"), ini);
+            Expect(!(bool)Call("IsRevampedInstallation", target), "no language in its settings: not it: " + ini.Replace("\n", "|"));
+        }
+        Write(Path.Combine(target, "MO2-Revamped.ini"), "\r\n[ Settings ]\r\nLanguage=es\r");
+        Expect((bool)Call("IsRevampedInstallation", target), "1.0.0's settings with a language: it is");
+        Write(Path.Combine(target, "MO2-Revamped.install"), "something else");
+        Expect((bool)Call("IsRevampedInstallation", target), "a marker of other contents doesn't stop it");
+        using (new FileStream(Path.Combine(target, "MO2-Revamped.install"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Expect(!(bool)Call("IsRevampedInstallation", target), "a marker that can't be read: not recognised");
+        Expect(!(bool)Call("IsRevampedInstallation", " ") && !(bool)Call("IsRevampedInstallation", P("s", "none")), "no folder");
+    }
+
+    // ---- 7. a new installation
+    private static object Fresh(string target, string kind)
+    {
+        object request = Req(target, "Fresh");
+        Set(request, "InstanceKind", Kind(kind));
+        return request;
+    }
+
+    private static void Fresh()
+    {
+        Directory.CreateDirectory(P("i"));
+        string target = P("i", "new", "MO2 Revamped");
+        Package(false, "2.0.0", Release2);
+        object request = Fresh(target, "Standard");
+        Set(request, "StartMenuShortcut", true);
+        Set(request, "DesktopShortcut", true);
+        Set(request, "LaunchWhenDone", true);
+        Set(request, "RegisterNxmHandler", true);
+        object result = Execute(request);
+        Expect((bool)Get(result, "Success") && !(bool)Get(result, "HasWarnings") && (string)Get(result, "Message") == "La instalación nueva está lista.", "installed: " + Get(result, "Details"));
+        Expect(Release2.All(file => Text(Path.Combine(target, file)) == Content("2.0.0", file)), "every file of the package is in place");
+        Expect(Text(Path.Combine(target, "setup-language.txt")) == "es" && !File.Exists(Path.Combine(target, "portable.txt")), "MO2 starts in the setup's language; standard: no marker");
+        Expect(!Directory.EnumerateFiles(target, "*.mo2setup.tmp", SearchOption.AllDirectories).Any(), "no half copies");
+        object state = Call("LoadState", target);
+        Expect((string)Get(state, "Status") == "Completed" && (string)Get(state, "Version") == "2.0.0" && PathsEqual((string)Get(state, "CreatedDirectory"), P("i", "new")) &&
+            (bool)Get(state, "TargetWasEmpty") && (string)Get(state, "BackupDirectory") == "", "the record: done, the folders it made, empty before");
+        Expect(DisplayVersion(target) == "2.0.0" && (bool)Call("IsRevampedInstallation", target), "Windows lists it");
+        string startMenu = Path.Combine(FolderFor(Environment.SpecialFolder.StartMenu), @"Programs\MO2 Revamped\MO2 Revamped.lnk");
+        string desktop = Path.Combine(FolderFor(Environment.SpecialFolder.DesktopDirectory), "MO2 Revamped.lnk");
+        Expect(File.Exists(startMenu) && File.Exists(desktop) && ((List<string>)Get(state, "ShortcutPaths")).Count == 2, "its shortcuts");
+        Expect(NxmCommand() == "\"" + Path.Combine(target, "nxmhandler.exe") + "\" \"%1\"", "Nexus links open with it");
+        Expect(vcCalls.Count == 1 && vcCalls[0] && PathsEqual((string)Get(result, "LaunchPath"), Path.Combine(target, "ModOrganizer.exe")), "Visual C++ x64 and x86 checked; MO2 starts");
+        Expect(Limited(target), "the folder is limited to this user, Administrators and SYSTEM");
+        Expect(progress.Any(message => message.StartsWith("Instalando componentes (9 / 9)", StringComparison.Ordinal)), "the progress counts the files");
+
+        // a second installation: its own shortcut and Windows name
+        string second = P("i", "second");
+        request = Fresh(second, "Portable");
+        Set(request, "DesktopShortcut", true);
+        Set(request, "StartMenuShortcut", true);
+        result = Execute(request);
+        string details = (string)Get(result, "Details");
+        Expect((bool)Get(result, "Success") && File.Exists(Path.Combine(second, "portable.txt")) && Contains(details, "como portable") && Get(result, "LaunchPath") == null,
+            "a portable copy beside it: " + details);
+        Expect(File.Exists(desktop) && Directory.GetFiles(FolderFor(Environment.SpecialFolder.DesktopDirectory), "MO2 Revamped - *.lnk").Length == 1,
+            "its shortcut doesn't replace the first one's");
+        using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(second)))
+            Expect(((string)entry.GetValue("DisplayName")).StartsWith("MO2 Revamped (", StringComparison.Ordinal), "Windows tells the two apart");
+
+        // the Elden Ring edition
+        string isolated = P("i", "er");
+        Package(true, "2.0.0", Release2);
+        vcCalls.Clear();
+        result = Execute(Fresh(isolated, "Portable").SetMode("EldenRingPortable"));
+        Expect((bool)Get(result, "Success") && File.Exists(Path.Combine(isolated, "eldenring-only.portable")) && File.Exists(Path.Combine(isolated, "portable.txt")) &&
+            Text(Path.Combine(isolated, "EldenRingOnly.ini")) == "[General]\r\nLanguage=es\r\n" && !File.Exists(Path.Combine(isolated, "setup-language.txt")),
+            "the isolated copy: its markers and its own settings in the setup's language");
+        Expect(vcCalls.Count == 1 && !vcCalls[0] && Contains((string)Get(result, "Details"), "aislado"), "only the x64 runtime for it");
+        File.Delete(Path.Combine(isolated, "eldenring-only.portable"));
+        Write(Path.Combine(isolated, "EldenRingOnly.ini"), "[General]\r\nLanguage=en\r\n");
+        Call("DeleteState", isolated);
+        foreach (string file in Release2) File.Delete(Path.Combine(isolated, file));
+        File.Delete(Path.Combine(isolated, "portable.txt"));
+        object again = Fresh(isolated, "Standard").SetMode("EldenRingPortable");
+        Set(again, "ReinstallOverKeptData", true);
+        Write(Path.Combine(isolated, "nexuscatmap.dat"), "kept");
+        result = Execute(again);
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(isolated, "EldenRingOnly.ini")) == "[General]\r\nLanguage=en\r\n", "an existing choice of language is kept");
+    }
+
+    private static void FreshFailures()
+    {
+        Package(false, "2.0.0", Release2);
+        // a folder of other things: refused before anything changes
+        string full = P("f", "full");
+        Write(Path.Combine(full, "notes.txt"), "the user's");
+        string rules = Directory.GetAccessControl(full).GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+        Exception error = ExecuteThrows(Fresh(full, "Standard"));
+        Expect(error != null && Contains(error.Message, "dejó de estar vacía") && Snapshot(full).Count == 1 && Call("LoadState", full) == null, "a folder with files: refused, nothing changed");
+        Expect(Directory.GetAccessControl(full).GetSecurityDescriptorSddlForm(AccessControlSections.Access) == rules, "nor its permissions");
+        error = ExecuteThrows(Fresh(Path.GetPathRoot(root), "Standard"));
+        Expect(error != null && Contains(error.Message, "raíz de una unidad"), "a drive's root: refused");
+        Expect(Contains(Throws("Execute", null, null).Message, "carpeta válida") && Contains(ExecuteThrows(Fresh(" ", "Standard")).Message, "carpeta válida"), "no folder: refused");
+
+        // the package doesn't match its list: nothing is left, not even the folders it made
+        string target = P("f", "a", "b", "MO2");
+        resources[ZipName] = ZipOf("ModOrganizer.exe", "damaged");
+        resources[ListName] = Encoding.UTF8.GetBytes("{\"Version\":\"2.0.0\",\"TotalBytes\":1,\"Files\":[{\"Path\":\"ModOrganizer.exe\",\"Length\":1,\"Sha256\":\"" + Hash64("x") + "\"}]}");
+        error = ExecuteThrows(Fresh(target, "Standard"));
+        Expect(error != null && Contains(error.Message, "no coinciden") || Contains(error.Message, "Falta un archivo"), "a damaged package: refused: " + error);
+        Expect(!Directory.Exists(P("f", "a")), "the folders it made go");
+        resources[ListName] = Encoding.UTF8.GetBytes("{\"Version\":\"2.0.0\",\"TotalBytes\":0,\"Files\":[]}");
+        Expect(Contains(ExecuteThrows(Fresh(target, "Standard")).Message, "vacío") && !Directory.Exists(P("f", "a")), "an empty list: refused, nothing made");
+
+        // stopped half-way: what it wrote is taken back, the folders it made go
+        Package(false, "2.0.0", Release2);
+        FailAt("Instalando componentes (4 /");
+        error = ExecuteThrows(Fresh(target, "Portable"));
+        Expect(error != null && Contains(error.Message, "test: stopped") && Contains(error.Message, "se revirtieron"), "stopped: said: " + error);
+        Expect(!Directory.Exists(P("f", "a")) && Call("LoadState", target) == null, "nothing left: folders and record");
+        // a file it wrote is held open: the record stays so Uninstall can take it
+        FileStream held = null;
+        atProgress = delegate (string message)
+        {
+            if (!message.StartsWith("Instalando componentes (4 /", StringComparison.Ordinal)) return;
+            held = Lock(Path.Combine(target, "ModOrganizer.exe"));
+            throw new IOException("test: stopped");
+        };
+        error = ExecuteThrows(Fresh(target, "Portable"));
+        held.Dispose();
+        atProgress = null;
+        Expect(error != null && Contains(error.Message, "Revisión de recuperación") && Contains(error.Message, "ModOrganizer.exe"), "a file it couldn't take back is named: " + error);
+        Expect((bool)Call("HasRetryableRecord", target) && File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !File.Exists(Path.Combine(target, "uibase.dll")),
+            "its record stays, everything else went");
+        object result = Call("ReverseInstall", Request(target, "Uninstall", false, false, false), null);
+        Expect((bool)Get(result, "Success") && !Directory.Exists(P("f", "a")), "and Uninstall clears it, the folders it made too");
+
+        // the record can't be written: refused before anything is installed
+        string stateFolder = Path.Combine(Local(), @"MO2 Revamped Installer\state");
+        string moved = stateFolder + "-moved";
+        if (Directory.Exists(stateFolder)) Directory.Move(stateFolder, moved);
+        Write(stateFolder, "a file where the records go");
+        error = ExecuteThrows(Fresh(target, "Standard"));
+        File.Delete(stateFolder);
+        if (Directory.Exists(moved)) Directory.Move(moved, stateFolder);
+        Expect(error != null && !Directory.Exists(P("f", "a")), "no record: no installation, nothing left: " + error);
+
+        // MO2 of that folder open (an installation over kept data)
+        string kept = P("f", "kept");
+        Write(Path.Combine(kept, "ModOrganizer.ini"), "[Settings]\r\n");
+        Process sleeper = Sleeper(Path.Combine(kept, "open"), 60000);
+        processes["ModOrganizer"] = delegate
+        {
+            try { return new Process[] { Process.GetProcessById(sleeper.Id) }; } catch { return new Process[0]; }
+        };
+        object request = Fresh(Path.Combine(kept, "open"), "Portable");
+        error = ExecuteThrows(request);
+        Expect(error != null && Contains(error.Message, "Cierra Mod Organizer 2") && !sleeper.HasExited, "MO2 open there: refused, left open");
+        Set(request, "ForceCloseMo2", true);
+        error = ExecuteThrows(request);
+        Expect(sleeper.WaitForExit(10000) && error != null && Contains(error.Message, "dejó de estar vacía"), "forced: closed, then the folder is checked: " + error);
+        processes.Clear();
+    }
+
+    // ---- 8. a migration into a new portable installation
+    private static void Migrate()
+    {
+        Package(false, "2.0.0", Release2);
+        string data = P("g", "data");
+        string elsewhere = SourceData(data);
+        Dictionary<string, string> source = Snapshot(data);
+        Dictionary<string, string> sourceMods = Snapshot(Path.Combine(elsewhere, "A"));
+        string target = P("g", "new");
+        object request = Migration(data, true);
+        Set(request, "TargetDirectory", target);
+        Set(request, "InstanceKind", Kind("Portable"));
+        Set(request, "SourceInstallDirectory", P("g", "old MO2"));
+        object result = Execute(request);
+        string details = (string)Get(result, "Details");
+        Expect((bool)Get(result, "Success") && (string)Get(result, "Message") == "La instalación nueva recibió los datos seleccionados." && Contains(details, data),
+            "migrated: " + details);
+        Expect(Text(Path.Combine(target, @"mods\A\a.esp")) == "mod a" && Text(Path.Combine(target, @"downloads\A.7z")) == "archive" &&
+            Text(Path.Combine(target, @"Elden Ring Shared Saves\ER0000.sl2")) == "save" && Text(Path.Combine(target, "nexuscatmap.dat")) == "1|1" &&
+            File.Exists(Path.Combine(target, "portable.txt")) && Contains(Text(Path.Combine(target, "ModOrganizer.ini")), "%BASE_DIR%/mods"), "the data is in the new folder");
+        Expect(Differs(source, Snapshot(data)) == "" && Differs(sourceMods, Snapshot(Path.Combine(elsewhere, "A"))) == "", "the source is left as it was");
+        object state = Call("LoadState", target);
+        Expect((bool)Get(FileOf(state, @"mods\A\a.esp"), "IsUserData") && (bool)Get(FileOf(state, "portable.txt"), "IsPortableMarker"), "the record knows the data from the program");
+
+        // stopped while copying: everything it copied goes, the source stays
+        string second = P("g", "second");
+        Set(request, "TargetDirectory", second);
+        FailAt("Copiando datos seleccionados (3 /");
+        Exception error = ExecuteThrows(request);
+        Expect(error != null && !Directory.Exists(second) && Differs(source, Snapshot(data)) == "", "stopped while copying: nothing left, the source as it was");
+
+        // the source's MO2 still open
+        atProgress = null;
+        Process sleeper = Sleeper(P("g", "old MO2"), 60000);
+        processes["ModOrganizer"] = Running(sleeper);
+        error = ExecuteThrows(request);
+        Expect(error != null && Contains(error.Message, "MO2 de origen") && !sleeper.HasExited, "the source's MO2 open: refused");
+        Set(request, "ForceCloseMo2", true);
+        result = Execute(request);
+        Expect(sleeper.WaitForExit(10000) && (bool)Get(result, "Success"), "forced: closed, then migrated");
+        processes.Clear();
+    }
+
+    // ---- 9. updates
+    private static string Earlier(string name, string version)
+    {
+        Directory.CreateDirectory(P("u"));
+        string target = P("u", name);
+        Package(false, version, Release1);
+        object request = Fresh(target, "Portable");
+        Set(request, "DesktopShortcut", true);
+        Expect((bool)Get(Execute(request), "Success"), "the earlier release installed: " + name);
+        return target;
+    }
+
+    private static object UpdateOf(string target)
+    {
+        object request = Req(target, "Update");
+        Set(request, "InstanceKind", Kind("Portable"));
+        return request;
+    }
+
+    private static void UserData(string target)
+    {
+        Write(Path.Combine(target, "ModOrganizer.ini"), "[Settings]\r\nlanguage=es\r\n");
+        Write(Path.Combine(target, @"mods\A\a.esp"), "mod");
+        Write(Path.Combine(target, @"profiles\Default\modlist.txt"), "+A");
+        Write(Path.Combine(target, @"plugins\mine.py"), "the user's plugin");
+        Write(Path.Combine(target, @"plugins\changed.dll"), "the user changed it");
+        Write(Path.Combine(target, @"overwrite\x.ini"), "generated");
+    }
+
+    private static void Update()
+    {
+        string target = Earlier("beta18", "1.1.0-beta.18");
+        UserData(target);
+        // what releases before 1.1.0-beta.20 left that none ships any more
+        Write(Path.Combine(target, @"plugins\plugin_python\libs\PyQt6\QtCore.pyi"), "stub");
+        Write(Path.Combine(target, @"dlls\tls\qopensslbackend.dll"), "openssl");
+        Write(Path.Combine(target, @"plugins\installer_omod\RtfPipe.dll"), "omod");
+        Write(Path.Combine(target, @"plugins\__pycache__\x.cpython-312.pyc"), "cache");
+        Write(Path.Combine(Backups(target), "20200101-000000-000", "old.txt"), "an older update's backup");
+        Dictionary<string, string> before = Snapshot(target);
+        string installDate;
+        using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target), true))
+        {
+            entry.SetValue("InstallDate", "20200101");
+            installDate = "20200101";
+        }
+        using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (RegistryKey legacy = machine.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MO2ForkOptimizado-" + (string)Call("TargetKey", target)))
+            legacy.SetValue("InstallLocation", target);
+
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        string details = (string)Get(result, "Details");
+        Expect((bool)Get(result, "Success") && (string)Get(result, "Message") == "Se actualizaron los archivos del programa." && Contains(details, "Copia de seguridad"), "updated: " + details);
+        Expect(Release2.All(file => Text(Path.Combine(target, file)) == Content("2.0.0", file)), "the new release's files");
+        Expect(!File.Exists(Path.Combine(target, @"plugins\old.dll")) && !File.Exists(Path.Combine(target, @"dlls\tls\qopensslbackend.dll")) &&
+            !File.Exists(Path.Combine(target, @"plugins\plugin_python\libs\PyQt6\QtCore.pyi")) && !File.Exists(Path.Combine(target, @"plugins\installer_omod\RtfPipe.dll")) &&
+            !File.Exists(Path.Combine(target, @"plugins\__pycache__\x.cpython-312.pyc")) && !Directory.Exists(Path.Combine(target, @"dlls\tls")),
+            "what the earlier release had and this one doesn't ship goes, with its empty folders");
+        Expect(Text(Path.Combine(target, @"plugins\changed.dll")) == "the user changed it" && Text(Path.Combine(target, @"plugins\mine.py")) == "the user's plugin" &&
+            Text(Path.Combine(target, @"mods\A\a.esp")) == "mod" && Text(Path.Combine(target, "ModOrganizer.ini")) == "[Settings]\r\nlanguage=es\r\n" &&
+            Text(Path.Combine(target, @"overwrite\x.ini")) == "generated" && File.Exists(Path.Combine(target, "portable.txt")),
+            "the user's files and changes stay, the portable marker too");
+        object state = Call("LoadState", target);
+        string backup = (string)Get(state, "BackupDirectory");
+        Expect((string)Get(state, "Status") == "Completed" && (string)Get(state, "Version") == "2.0.0" && (string)Get(state, "PreviousDisplayVersion") == "1.1.0-beta.18" &&
+            (bool)Get(FileOf(state, "uibase.dll"), "OwnedByRevamped") && (bool)Get(FileOf(state, @"plugins\old.dll"), "RemovedByUpdate") &&
+            PathsEqual((string)Get(state, "CreatedDirectory"), P("u", "beta18")) && (bool)Get(state, "TargetWasEmpty"),
+            "the record: the new version, the earlier one, the files of Revamped's own, what the first installation found");
+        Expect(Text(Path.Combine(backup, "uibase.dll")) == Content("1.1.0-beta.18", "uibase.dll") && Text(Path.Combine(backup, @"plugins\old.dll")) == Content("1.1.0-beta.18", @"plugins\old.dll") &&
+            File.Exists(Path.Combine(backup, @"dlls\tls\qopensslbackend.dll")) && Directory.GetDirectories(Backups(target)).Length == 1, "a backup of what it replaced; older backups go");
+        Expect(DisplayVersion(target) == "2.0.0" && !Registered2(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MO2ForkOptimizado-" + (string)Call("TargetKey", target)),
+            "Windows shows the new version; the entry of the setup's earlier name goes");
+        using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+            Expect((string)entry.GetValue("InstallDate") == installDate, "the date of the first installation is kept");
+        Expect(((List<string>)Get(state, "ShortcutPaths")).Count == 1 && ((List<string>)Get(state, "CreatedShortcutPaths")).Count == 0, "its shortcut is still its");
+        Expect(Limited(target), "the folder is limited (an installation from before 1.1.0-beta.15 too)");
+        Expect(vcCalls.Count == 2 && vcCalls[1], "Visual C++ checked");
+
+        // restore: the earlier release comes back as it was
+        result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && DisplayVersion(target) == "1.1.0-beta.18", "restored: " + Get(result, "Details"));
+        Expect(Differs(before, Snapshot(target)) == "", "the folder is as it was before the update: " + Differs(before, Snapshot(target)));
+
+        // updated twice (the second a repair with the same release): one backup, the last one
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "updated again");
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && Directory.GetDirectories(Backups(target)).Length == 1, "the same release again: done, one backup");
+    }
+
+    private static bool Registered2(string key)
+    {
+        using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (RegistryKey entry = machine.OpenSubKey(key))
+            return entry != null;
+    }
+
+    private static void UpdateFailures()
+    {
+        string target = Earlier("fail", "1.1.0-beta.18");
+        UserData(target);
+        Write(Path.Combine(target, @"dlls\tls\qopensslbackend.dll"), "openssl");
+        Dictionary<string, string> before = Snapshot(target);
+        string record = Text(StateFile(target));
+        Package(false, "2.0.0", Release2);
+
+        // stopped half-way: everything back as it was, the record too
+        FailAt("Instalando componentes (5 /");
+        Exception error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Contains(error.Message, "se revirtieron"), "stopped: said: " + error);
+        Expect(Differs(before, Snapshot(target)) == "", "the folder is as it was: " + Differs(before, Snapshot(target)));
+        Expect(Text(StateFile(target)) == record && (!Directory.Exists(Backups(target)) || Directory.GetDirectories(Backups(target)).Length == 0),
+            "its record is the earlier one, its backup went");
+        Expect(DisplayVersion(target) == "1.1.0-beta.18", "Windows still shows the earlier version");
+
+        // stopped at the very end
+        atProgress = delegate (string message) { if (message.StartsWith("Instalación preparada", StringComparison.Ordinal)) throw new IOException("test: stopped at the end"); };
+        error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Differs(before, Snapshot(target)) == "" && Text(StateFile(target)) == record, "stopped at the end: all of it back: " + Differs(before, Snapshot(target)));
+
+        // a program file that can't be read: nothing changes
+        atProgress = null;
+        using (new FileStream(Path.Combine(target, "uibase.dll"), FileMode.Open, FileAccess.Read, FileShare.None))
+            error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Differs(before, Snapshot(target)) == "" && Text(StateFile(target)) == record &&
+            (!Directory.Exists(Backups(target)) || Directory.GetDirectories(Backups(target)).Length == 0), "a file that can't be read: refused, nothing changed: " + error);
+
+        // the backup stops half-way: the half backup goes (or, held, stays and goes to the log)
+        string[] extra = Enumerable.Range(0, 50).Select(i => @"resources\r" + i + ".txt").ToArray();
+        string big = P("u", "bigbackup");
+        Package(false, "1.1.0-beta.18", Release1.Concat(extra).ToArray());
+        Expect((bool)Get(Execute(Fresh(big, "Portable")), "Success"), "an installation of many files");
+        Dictionary<string, string> bigBefore = Snapshot(big);
+        Package(false, "2.0.0", Release2.Concat(extra).ToArray());
+        FailAt("Guardando copia previa (50)");
+        error = ExecuteThrows(UpdateOf(big));
+        Expect(error != null && Differs(bigBefore, Snapshot(big)) == "" && Directory.GetDirectories(Backups(big)).Length == 0, "the backup stopped: nothing changed, no half backup");
+        FileStream inBackup = null;
+        atProgress = delegate (string message)
+        {
+            if (!message.StartsWith("Guardando copia previa (50)", StringComparison.Ordinal)) return;
+            inBackup = Lock(Directory.GetFiles(Directory.GetDirectories(Backups(big))[0], "*", SearchOption.AllDirectories)[0]);
+            throw new IOException("test: stopped");
+        };
+        error = ExecuteThrows(UpdateOf(big));
+        inBackup.Dispose();
+        atProgress = null;
+        Expect(error != null && Differs(bigBefore, Snapshot(big)) == "" && Directory.GetDirectories(Backups(big)).Length == 1, "a half backup in use stays (logged), nothing changed");
+        Directory.Delete(Directory.GetDirectories(Backups(big))[0], true);
+        Package(false, "2.0.0", Release2);
+
+        // a file it can't put back: the record says so, and a new update waits for Restore
+        FileStream held = null;
+        atProgress = delegate (string message)
+        {
+            if (!message.StartsWith("Instalando componentes (5 /", StringComparison.Ordinal)) return;
+            held = new FileStream(Path.Combine(target, "uibase.dll"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            throw new IOException("test: stopped");
+        };
+        error = ExecuteThrows(UpdateOf(target));
+        held.Dispose();
+        atProgress = null;
+        Expect(error != null && Contains(error.Message, "Revisión de recuperación") && Contains(error.Message, "uibase.dll"), "the file it couldn't put back is named: " + error);
+        object state = Call("LoadState", target);
+        Expect((string)Get(state, "Status") == "Failed" && (bool)Call("IsUnfinishedUpdate", state, target), "the record keeps the backup");
+        Dictionary<string, string> mixed = Snapshot(target);
+        error = ExecuteThrows(UpdateOf(target));
+        Expect(error != null && Contains(error.Message, "no terminó") && Differs(mixed, Snapshot(target)) == "", "a new update is refused, nothing changes");
+        object result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && Differs(before, Snapshot(target)) == "", "Restore brings the earlier release back: " + Differs(before, Snapshot(target)));
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(target, "uibase.dll")) == Content("2.0.0", "uibase.dll"), "then the update works");
+
+        // a power cut while updating: the disk as the cut left it (files, record, backup)
+        string cut = Earlier("cut", "1.1.0-beta.18");
+        Package(false, "2.0.0", Release2);
+        string frozen = P("u", "frozen");
+        string halfRecord = null, cutBackup = null;
+        atProgress = delegate (string message)
+        {
+            if (!message.StartsWith("Instalando componentes (5 /", StringComparison.Ordinal)) return;
+            halfRecord = Text(StateFile(cut));
+            cutBackup = Directory.GetDirectories(Backups(cut))[0];
+            CopyTree(cut, Path.Combine(frozen, "target"));
+            CopyTree(cutBackup, Path.Combine(frozen, "backup"));
+            throw new IOException("test: power cut");
+        };
+        Dictionary<string, string> cutBefore = Snapshot(cut);
+        ExecuteThrows(UpdateOf(cut));
+        atProgress = null;
+        RemoveTree(cut);
+        CopyTree(Path.Combine(frozen, "target"), cut);
+        CopyTree(Path.Combine(frozen, "backup"), cutBackup);
+        Write(StateFile(cut), halfRecord);
+        Expect((string)Get(Call("LoadState", cut), "Status") == "Installing" && Differs(cutBefore, Snapshot(cut)) != "", "the cut left the record Installing and the folder half updated");
+        error = ExecuteThrows(UpdateOf(cut));
+        Expect(error != null && Contains(error.Message, "no terminó"), "after the cut a new update is refused");
+        result = Call("ReverseInstall", Request(cut, "Restore", false, false, false), null);
+        Dictionary<string, string> restored = Snapshot(cut);
+        Expect((bool)Get(result, "Success") && Differs(cutBefore, restored) == "", "Restore brings back the release before the cut: " + Differs(cutBefore, restored) + " " + Get(result, "Details"));
+    }
+
+    // ---- 10. installations from before this setup's record
+    private static void OlderInstallations()
+    {
+        Package(false, "2.0.0", Release2);
+        // no record (an earlier setup's was lost, or MO2 was copied by hand) with the marker
+        string target = P("o", "norecord");
+        foreach (string file in Release1) Write(Path.Combine(target, file), Content("1.1.0-beta.10", file));
+        Write(Path.Combine(target, "ModOrganizer.ini"), "[Settings]\r\n");
+        Write(Path.Combine(target, @"plugins\plugin_python\libs\PyQt6\QtWebEngineCore.pyd"), "pyd");
+        object result = Execute(UpdateOf(target));
+        object state = Call("LoadState", target);
+        Expect((bool)Get(result, "Success") && (bool)Get(FileOf(state, "uibase.dll"), "OwnedByRevamped") && !(bool)Get(FileOf(state, @"plugins\new.dll"), "OwnedByRevamped") &&
+            Get(state, "CreatedDirectory") == null && !(bool)Get(state, "TargetWasEmpty"), "no record: the program files there are Revamped's, nothing above the folder is its");
+        Expect(File.Exists(Path.Combine(target, @"plugins\old.dll")) && Text(Path.Combine(target, "ModOrganizer.ini")) == "[Settings]\r\n",
+            "a file only the lost record knew stays; the settings too");
+
+        // 1.0.0: its INI and icon, no marker
+        target = P("o", "v100");
+        foreach (string file in new[] { "ModOrganizer.exe", "uibase.dll", "MO2-Revamped.ico" }) Write(Path.Combine(target, file), Content("1.0.0", file));
+        Write(Path.Combine(target, "MO2-Revamped.ini"), "[Settings]\r\nlanguage=es\r\n");
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && File.Exists(Path.Combine(target, "MO2-Revamped.install")) && Text(Path.Combine(target, "MO2-Revamped.ini")) == "[Settings]\r\nlanguage=es\r\n",
+            "1.0.0 is updated, its settings kept");
+
+        // a record of the setup's earlier name, from before the fields of later releases
+        target = P("o", "legacy");
+        StringBuilder files = new StringBuilder();
+        foreach (string file in Release1)
+        {
+            Write(Path.Combine(target, file), Content("1.1.0-beta.2", file));
+            if (files.Length > 0) files.Append(',');
+            files.Append("{\"Path\":\"").Append(file.Replace("\\", "\\\\")).Append("\",\"ExistedBefore\":false,\"InstalledSha256\":\"")
+                .Append(Hash64(Content("1.1.0-beta.2", file))).Append("\",\"OriginalSha256\":null,\"IsPortableMarker\":false,\"IsUserData\":false}");
+        }
+        Write(Path.Combine(target, "portable.txt"), "");
+        Write(Path.Combine(target, @"mods\m.esp"), "mod");
+        Write(Path.Combine(Local(), @"MO2 Fork Installer\state", (string)Call("TargetKey", target) + ".json"),
+            "{\"TargetDirectory\":\"" + target.Replace("\\", "\\\\") + "\",\"BackupDirectory\":\"\",\"Status\":\"Completed\",\"Version\":\"1.1.0-beta.2\",\"Files\":[" + files + "],\"ShortcutPaths\":null}");
+        result = Execute(UpdateOf(target));
+        state = Call("LoadState", target);
+        Expect((bool)Get(result, "Success") && !File.Exists(Path.Combine(target, @"plugins\old.dll")) && Text(Path.Combine(target, @"mods\m.esp")) == "mod" &&
+            (bool)Get(FileOf(state, "uibase.dll"), "OwnedByRevamped") && Get(state, "CreatedDirectory") == null, "the old record's files are replaced or removed, the data stays");
+
+        // not MO2 Revamped: refused
+        target = P("o", "mo2");
+        Write(Path.Combine(target, "ModOrganizer.exe"), "upstream");
+        Expect(Contains(ExecuteThrows(UpdateOf(target)).Message, "solo se admite") && Snapshot(target).Count == 1, "another MO2: not updated, not changed");
+
+        // a folder where a program file should be
+        target = P("o", "folder");
+        foreach (string file in Release1) Write(Path.Combine(target, file), Content("1.1.0-beta.18", file));
+        Directory.CreateDirectory(Path.Combine(target, @"plugins\new.dll"));
+        Expect(Contains(ExecuteThrows(UpdateOf(target)).Message, "una carpeta donde debería ir"), "a folder in a program file's place: refused");
+
+        // MO2 of the folder open: refused; forced: closed only after the checks
+        target = P("o", "open");
+        foreach (string file in Release1) Write(Path.Combine(target, file), Content("1.1.0-beta.18", file));
+        Process sleeper = Sleeper(target, 60000);
+        // not known as this folder's MO2, holding its ModOrganizer.exe: named
+        Exception held = ExecuteThrows(UpdateOf(target));
+        Expect(held != null && Contains(held.Message, "están usando archivos") && !sleeper.HasExited, "another program holding a program file: named: " + held);
+        processes["ModOrganizer"] = Running(sleeper);
+        Expect(Contains(ExecuteThrows(UpdateOf(target)).Message, "Cierra Mod Organizer 2") && !sleeper.HasExited, "MO2 open: refused, left open");
+        processes["eldenring"] = Running(sleeper);
+        object forced = UpdateOf(target);
+        Set(forced, "ForceCloseMo2", true);
+        Expect(Contains(ExecuteThrows(forced).Message, "Elden Ring o Nightreign") && !sleeper.HasExited, "a game started from it: refused, MO2 left open");
+        processes.Remove("eldenring");
+        result = Execute(forced);
+        Expect((bool)Get(result, "Success") && sleeper.WaitForExit(10000) && Text(Path.Combine(target, "ModOrganizer.exe")) == Content("2.0.0", "ModOrganizer.exe"),
+            "forced: closed, then updated");
+        processes.Clear();
+    }
+
+    // ---- 11. a new installation over the data an uninstall kept
+    private static void Reinstall()
+    {
+        Package(false, "2.0.0", Release2);
+        string target = P("k", "kept");
+        Write(Path.Combine(target, "ModOrganizer.ini"), "[Settings]\r\n");
+        Write(Path.Combine(target, @"mods\m\m.esp"), "mod");
+        Write(Path.Combine(target, "portable.txt"), "");
+        Dictionary<string, string> data = Snapshot(target);
+        object request = Fresh(target, "Portable");
+        Expect(Contains(ExecuteThrows(request).Message, "dejó de estar vacía"), "without the window's choice: refused");
+        Set(request, "ReinstallOverKeptData", true);
+
+        FailAt("Instalando componentes (3 /");
+        Exception error = ExecuteThrows(request);
+        Expect(error != null && Differs(data, Snapshot(target)) == "" && Call("LoadState", target) == null, "stopped: the kept data as it was, its marker too: " + Differs(data, Snapshot(target)));
+        atProgress = null;
+        object result = Execute(request);
+        object state = Call("LoadState", target);
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(target, @"mods\m\m.esp")) == "mod" && (bool)Get(FileOf(state, "portable.txt"), "ExistedBefore") &&
+            !(bool)Get(state, "TargetWasEmpty"), "installed over the kept data, which stays the user's");
+
+        // a program file there already: refused, nothing changes
+        string other = P("k", "with-program");
+        Write(Path.Combine(other, "ModOrganizer.ini"), "[Settings]\r\n");
+        Write(Path.Combine(other, "uibase.dll"), "a leftover");
+        request = Fresh(other, "Portable");
+        Set(request, "ReinstallOverKeptData", true);
+        Dictionary<string, string> leftover = Snapshot(other);
+        Expect(Contains(ExecuteThrows(request).Message, "contiene archivos del programa") && Differs(leftover, Snapshot(other)) == "", "a program file there: refused, nothing changed");
+        // a migration never goes over kept data
+        request = Migration(P("k", "nothing"), false);
+        Set(request, "SourceInstallDirectory", P("k", "src"));
+        Set(request, "TargetDirectory", other);
+        Set(request, "ReinstallOverKeptData", true);
+        Expect(Contains(ExecuteThrows(request).Message, "dejó de estar vacía"), "a migration into kept data: refused");
+    }
+
+    // ---- 12. what the result says
+    private static void Results()
+    {
+        Package(false, "2.0.0", Release2);
+        // Windows' entry, the shortcuts, Visual C++, the other account: warnings, MO2 installed
+        string target = P("w", "warn");
+        object request = Fresh(target, "Standard");
+        Set(request, "StartMenuShortcut", true);
+        Set(request, "DesktopShortcut", true);
+        Set(request, "LaunchWhenDone", true);
+        Set(request, "RegisterNxmHandler", true);
+        Write(P("w", "not-a-folder"), "x");
+        Write(P("w", "desk-file"), "x");
+        folderOverride[Environment.SpecialFolder.StartMenu] = P("w", "not-a-folder");
+        folderOverride[Environment.SpecialFolder.DesktopDirectory] = P("w", "desk-file");
+        registryThrows = true;
+        vcAnswer = "Falta Visual C++ (test).";
+        sessionUser = "someone-else";
+        object result = Execute(request);
+        registryThrows = false;
+        folderOverride.Clear();
+        string details = (string)Get(result, "Details");
+        Expect((bool)Get(result, "Success") && (bool)Get(result, "HasWarnings") && (string)Get(result, "Message") == "La instalación terminó, pero sin entrada de desinstalación.",
+            "installed, with warnings: " + details);
+        Expect(Contains(details, "Acceso en menú Inicio, Acceso en escritorio") && Contains(details, "Falta Visual C++") && Contains(details, "someone-else") &&
+            Contains(details, "No se pudieron asociar") && Get(result, "LaunchPath") == null, "each one said; MO2 isn't started without Visual C++: " + details);
+        Call("ReverseInstall", Request(target, "Uninstall", false, false, false), null);
+        sessionUser = null;
+
+        vcAnswer = "Falta Visual C++ (test).";
+        target = P("w", "vc");
+        result = Execute(Fresh(target, "Portable"));
+        Expect((string)Get(result, "Message") == "La instalación terminó, pero falta Microsoft Visual C++.", "Visual C++ missing");
+        vcAnswer = null;
+        target = P("w", "shortcut");
+        request = Fresh(target, "Portable");
+        Set(request, "DesktopShortcut", true);
+        folderOverride[Environment.SpecialFolder.DesktopDirectory] = P("w", "not-a-folder");
+        result = Execute(request);
+        folderOverride.Clear();
+        Expect((string)Get(result, "Message") == "La instalación terminó, pero sin acceso directo.", "no shortcut");
+        vcRestart = true;
+        target = P("w", "restart");
+        result = Execute(Fresh(target, "Portable"));
+        Expect((bool)Get(result, "HasWarnings") && Contains((string)Get(result, "Details"), "reiniciar"), "Windows asks for a restart");
+        vcRestart = false;
+
+        // Nexus links of another program
+        string other = Write(P("w", "vortex", "nxmhandler.exe"), "another program");
+        SetNxm(other);
+        target = P("w", "nxm1");
+        request = Fresh(target, "Portable");
+        Set(request, "RegisterNxmHandler", true);
+        result = Execute(request);
+        Expect(NxmCommand() == "\"" + other + "\" \"%1\"" && Contains((string)Get(result, "Details"), "siguen abriéndose con"), "another program's handler stays unless chosen");
+        target = P("w", "nxm2");
+        request = Fresh(target, "Portable");
+        Set(request, "RegisterNxmHandler", true);
+        Set(request, "NxmHandlerToReplace", other);
+        result = Execute(request);
+        Expect(NxmCommand() == "\"" + Path.Combine(target, "nxmhandler.exe") + "\" \"%1\"" && !(bool)Get(result, "HasWarnings"), "chosen: replaced");
+        SetNxm(P("w", "gone", "nxmhandler.exe"));
+        Package(false, "2.0.0", "MO2-Revamped.install", "ModOrganizer.exe");
+        target = P("w", "nxm3");
+        request = Fresh(target, "Portable");
+        Set(request, "RegisterNxmHandler", true);
+        result = Execute(request);
+        Expect(Contains((string)Get(result, "Details"), "No se pudieron asociar") && Contains((string)Get(result, "Details"), "nxmhandler.exe"), "no nxmhandler.exe in the package: said");
+    }
+
+    // ---- 13. Wine and Proton: Microsoft's Visual C++ DLLs beside MO2
+    private static void Wine()
+    {
+        SetWine(true);
+        string[] files = Release2.Concat(new[] { @"vcruntime-wine\msvcp140.dll", @"vcruntime-wine\vcruntime140.dll", @"vcruntime-wine\readme.txt" }).ToArray();
+        Package(false, "2.0.0", files);
+        string target = P("x", "wine");
+        object result = Execute(Fresh(target, "Portable"));
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(target, "msvcp140.dll")) == Content("2.0.0", @"vcruntime-wine\msvcp140.dll") &&
+            Text(Path.Combine(target, @"dlls\vcruntime140.dll")) == Content("2.0.0", @"vcruntime-wine\vcruntime140.dll") && !File.Exists(Path.Combine(target, "readme.txt")),
+            "the DLLs beside MO2 and in dlls\\");
+        Package(false, "2.0.1", files);
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(target, @"dlls\msvcp140.dll")) == Content("2.0.1", @"vcruntime-wine\msvcp140.dll"),
+            "the setup's own copies are updated");
+        // a folder without a record: a DLL of that name there is the user's
+        string own = P("x", "own");
+        foreach (string file in Release2) Write(Path.Combine(own, file), Content("2.0.0", file));
+        Write(Path.Combine(own, @"dlls\msvcp140.dll"), "the user's own");
+        result = Execute(UpdateOf(own));
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(own, @"dlls\msvcp140.dll")) == "the user's own" &&
+            Text(Path.Combine(own, "msvcp140.dll")) == Content("2.0.1", @"vcruntime-wine\msvcp140.dll"), "a DLL the user put there is left alone, the others go in");
+        SetWine(false);
+    }
+
+    // ---- 14. one setup at a time per folder
+    private static void ExecuteGroup()
+    {
+        Package(false, "2.0.0", Release2);
+        string target = P("e", "busy");
+        string name = "Global\\MO2RevampedSetup-" + (string)Call("TargetKey", Path.GetFullPath(target));
+        using (ManualResetEvent taken = new ManualResetEvent(false))
+        using (ManualResetEvent done = new ManualResetEvent(false))
+        {
+            Thread other = new Thread(delegate ()
+            {
+                using (Mutex gate = new Mutex(false, name))
+                {
+                    gate.WaitOne();
+                    taken.Set();
+                    done.WaitOne();
+                    gate.ReleaseMutex();
+                }
+            });
+            other.Start();
+            taken.WaitOne();
+            Exception error = ExecuteThrows(Fresh(target, "Portable"));
+            done.Set();
+            other.Join();
+            Expect(error != null && Contains(error.Message, "Otro instalador") && !Directory.Exists(target), "another setup on the folder: refused, nothing made");
+        }
+        // one that ended without letting go (killed): the next takes over
+        Thread abandoned = new Thread(delegate () { new Mutex(false, name).WaitOne(); });
+        abandoned.Start();
+        abandoned.Join();
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "a setup that died holding the folder doesn't block it");
+    }
+}
+
+internal static class RequestModes
+{
+    // the same request in another mode
+    public static object SetMode(this object request, string mode)
+    {
+        FieldInfo field = request.GetType().GetField("Mode");
+        field.SetValue(request, Enum.Parse(field.FieldType, mode));
+        return request;
+    }
+}

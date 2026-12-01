@@ -350,6 +350,11 @@ namespace Mo2RevampedSetup
         internal static Func<string, string, string, string, bool> ScheduleRunningUninstaller = ScheduleWithWindows;
         // the package list this setup carries (the uninstallers carry none)
         internal static Func<bool, PayloadManifest> PackageManifest = ReadManifest;
+        // the files this setup carries (its package and package list), by resource name
+        internal static Func<string, Stream> PayloadResource = Assembly.GetExecutingAssembly().GetManifestResourceStream;
+        // Microsoft's Visual C++ runtime, installed when missing (see VcRuntime)
+        internal delegate string RuntimeCheck(bool needX86, Action<string> report, out bool restartNeeded);
+        internal static RuntimeCheck EnsureVcRuntime = VcRuntime.Ensure;
 #pragma warning disable 0649
         internal static Action<string, string> BeforeChange;
 #pragma warning restore 0649
@@ -360,6 +365,7 @@ namespace Mo2RevampedSetup
             if (check != null) check(what, path);
         }
 
+        private static void CreateFolder(string path) { Changing("write", path); Directory.CreateDirectory(path); }
         private static void DeleteFile(string path) { Changing("delete", path); File.Delete(path); }
         private static void DeleteDirectory(string path) { Changing("delete", path); Directory.Delete(path); }
         private static void DeleteDirectory(string path, bool recursive) { Changing("delete", path); Directory.Delete(path, recursive); }
@@ -481,7 +487,7 @@ namespace Mo2RevampedSetup
             {
                 bool created;
                 try { gate = new System.Threading.Mutex(false, "Global\\" + name, out created); }
-                catch (UnauthorizedAccessException) { gate = new System.Threading.Mutex(false, "Local\\" + name, out created); }
+                catch (UnauthorizedAccessException) { gate = new System.Threading.Mutex(false, "Local\\" + name, out created); } // cov-exclude: only an account without the right to create global objects; the tests run as an administrator
                 bool owned;
                 try { owned = gate.WaitOne(0); }
                 catch (System.Threading.AbandonedMutexException) { owned = true; }
@@ -539,7 +545,7 @@ namespace Mo2RevampedSetup
             for (string missing = target; !String.IsNullOrEmpty(missing) && !Directory.Exists(missing); missing = Path.GetDirectoryName(missing))
                 createdRoot = missing;
             bool targetWasEmpty = createdRoot != null || Directory.GetFileSystemEntries(target).Length == 0;
-            Directory.CreateDirectory(target);
+            CreateFolder(target);
             // a new installation's folder is limited right away: the payload
             // checks below take a while, and until now another account could
             // put a plugins folder of its own in it. InstallInto still
@@ -645,8 +651,10 @@ namespace Mo2RevampedSetup
                     !(String.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase) ||
                       String.Equals(drive.DriveFormat, "ReFS", StringComparison.OrdinalIgnoreCase)))
                 {
+                    // cov-exclude-begin: every drive of the test PC is a local NTFS one
                     SetupDiagnostics.Info("WARNING: install folder permissions left as they are: drive " + drive.Name + " is " + drive.DriveType + " / " + drive.DriveFormat + " (no permissions to set). Other accounts of this PC may be able to change the program files there, unins000.exe included.");
                     return;
+                    // cov-exclude-end
                 }
                 SecurityIdentifier user = InstallFolderUser();
                 if (user == null)
@@ -703,7 +711,8 @@ namespace Mo2RevampedSetup
                 {
                     // the folder's own rules, protected; everything below takes
                     // them by inheritance only, and Administrators as owner
-                    result = TreeSetNamedSecurityInfoW(full, SeFileObject,
+                    Changing("permissions", full);
+                    result =TreeSetNamedSecurityInfoW(full, SeFileObject,
                         DaclSecurityInformation | OwnerSecurityInformation | ProtectedDaclSecurityInformation,
                         ownerPin.AddrOfPinnedObject(), IntPtr.Zero, aclPin.AddrOfPinnedObject(), IntPtr.Zero,
                         TreeSecInfoReset, progress, ProgressInvokeEveryObject, IntPtr.Zero);
@@ -945,6 +954,7 @@ namespace Mo2RevampedSetup
                     string relative = copy.RelativePath;
                     string dest = SafeCombine(target, relative);
                     if (File.Exists(dest))
+                        // cov-exclude: a migration's folder is empty (checked above) and every copy has its own path
                         throw new InvalidOperationException(InstallerText.T("El destino contiene un archivo que entra en conflicto con los datos que se van a copiar: ") + relative);
                     states.Add(new InstallFileState
                     {
@@ -1024,14 +1034,14 @@ namespace Mo2RevampedSetup
                 EnsureInstallationFree(target, request.ForceCloseMo2, worker);
                 try
                 {
-                    Directory.CreateDirectory(backup);
+                    CreateFolder(backup);
                     int n = 0;
                     foreach (InstallFileState fileState in states)
                     {
                         if (!fileState.ExistedBefore) continue;
                         string src = SafeCombine(target, fileState.Path);
                         string dst = SafeCombine(backup, fileState.Path);
-                        Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                        CreateFolder(Path.GetDirectoryName(dst));
                         CopyFile(src, dst, true);
                         n++;
                         if ((n % 50) == 0) Report(worker, 9, String.Format(InstallerText.T("Guardando copia previa ({0})…"), n));
@@ -1089,7 +1099,7 @@ namespace Mo2RevampedSetup
                 foreach (CopyEntry copy in dataCopies)
                 {
                     string destination = SafeCombine(target, copy.RelativePath);
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    CreateFolder(Path.GetDirectoryName(destination));
                     if (copy.Data == null) CopyFileAtomically(copy.SourcePath, destination);
                     else WriteBytesAtomically(copy.Data, destination);
                     dataIndex++;
@@ -1185,7 +1195,7 @@ namespace Mo2RevampedSetup
                 otherLiveHandler = currentHandler.Length > 0 && File.Exists(currentHandler) &&
                     !IsPathWithinDirectory(currentHandler, target);
             }
-            catch { }
+            catch { } // cov-exclude: File.Exists and IsPathWithinDirectory never throw
             if (request.RegisterNxmHandler && otherLiveHandler && !PathsEqual(currentHandler, request.NxmHandlerToReplace))
             {
                 SetupDiagnostics.Info("nxm:// links stay with '" + currentHandler + "': the request did not name it as the one to replace.");
@@ -1205,7 +1215,7 @@ namespace Mo2RevampedSetup
             // the Microsoft Visual C++ runtime MO2 and usvfs need (see VcRuntime);
             // the Elden Ring edition only runs 64-bit games
             bool vcRestartNeeded;
-            string vcWarning = VcRuntime.Ensure(!eldenRingOnly,
+            string vcWarning = EnsureVcRuntime(!eldenRingOnly,
                 delegate(string text) { Report(worker, 100, text); }, out vcRestartNeeded);
 
             StringBuilder details = new StringBuilder();
@@ -2639,8 +2649,7 @@ namespace Mo2RevampedSetup
                 ? state.Files.OrderBy(entry => RemovalOrder(entry)).ToList()
                 : state.Files;
             bool removalFailed = false;
-            bool keptIdentity = false;
-            foreach (InstallFileState file in ordered)
+            bool keptIdentity = false;            foreach (InstallFileState file in ordered)
             {
                 index++;
                 if (removeTargetFolderAfterSelfCleanup)
@@ -2685,12 +2694,7 @@ namespace Mo2RevampedSetup
                         continue;
                     if (exists && !HashEquals(currentHash, file.InstalledSha256))
                     {
-                        if (removeTargetFolderAfterSelfCleanup)
-                        {
-                            DeleteFile(destination);
-                            RemoveEmptyParents(Path.GetDirectoryName(destination), target);
-                            continue;
-                        }
+                        // (a removal of the whole folder never gets here: see the loop's start)
                         notes.Add(file.Path + InstallerText.T(" (modificado; se conservó)"));
                         continue;
                     }
@@ -2882,6 +2886,7 @@ namespace Mo2RevampedSetup
         [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "MoveFileEx", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool MoveFileExW(string existingName, string newName, int flags);
 
+        // cov-exclude-begin: Windows' queue for the next start and the PowerShell helper that runs after the setup exits; the tests replace them (ScheduleRunningUninstaller) and never start either
         private static bool MoveFileEx(string existingName, string newName, int flags)
         {
             Changing("reboot", existingName);
@@ -3004,6 +3009,7 @@ namespace Mo2RevampedSetup
             Changing("start", start.FileName);
             using (Process helper = Process.Start(start)) return helper != null;
         }
+        // cov-exclude-end
 
         private static string EscapePowerShellLiteral(string value)
         {
@@ -3012,9 +3018,8 @@ namespace Mo2RevampedSetup
 
         private static PayloadManifest ReadManifest(bool eldenRingOnly)
         {
-            Assembly assembly = Assembly.GetExecutingAssembly();
             string resourceName = eldenRingOnly ? EldenRingPayloadManifestResource : PayloadManifestResource;
-            using (Stream stream = assembly.GetManifestResourceStream(resourceName))
+            using (Stream stream = PayloadResource(resourceName))
             {
             if (stream == null) throw new InvalidOperationException(InstallerText.T("Falta el manifiesto de archivos integrado en el instalador."));
                 using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
@@ -3043,7 +3048,7 @@ namespace Mo2RevampedSetup
         {
             Dictionary<string, ZipArchiveEntry> entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
             string payloadResource = eldenRingOnly ? EldenRingPayloadZipResource : PayloadZipResource;
-            Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(payloadResource);
+            Stream stream = PayloadResource(payloadResource);
             if (stream == null) throw new InvalidOperationException(InstallerText.T("Falta el paquete de archivos integrado en el instalador."));
             ZipArchive archive = null;
             try
@@ -3149,7 +3154,7 @@ namespace Mo2RevampedSetup
 
         private static void WriteZipEntry(ZipArchiveEntry entry, string destination)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            CreateFolder(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
             if (File.Exists(temp)) DeleteFile(temp);
             Changing("write", temp);
@@ -3161,7 +3166,7 @@ namespace Mo2RevampedSetup
 
         private static void CopyFileAtomically(string source, string destination)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            CreateFolder(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
             if (File.Exists(temp)) DeleteFile(temp);
             CopyFile(source, temp, true);
@@ -3170,7 +3175,7 @@ namespace Mo2RevampedSetup
 
         private static void WriteBytesAtomically(byte[] bytes, string destination)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            CreateFolder(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
             if (File.Exists(temp)) DeleteFile(temp);
             WriteBytes(temp, bytes);
@@ -3635,7 +3640,8 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(link));
+                    CreateFolder(Path.GetDirectoryName(link));
+                    Changing("write", link);
                     ShellLink.Create(link, target, request.TargetDirectory, "MO2 Revamped", iconPath, 0);
                 }
                 catch (Exception ex)
@@ -4352,7 +4358,7 @@ namespace Mo2RevampedSetup
         private static void SaveState(InstallState state)
         {
             string path = StatePathFor(state.TargetDirectory);
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            CreateFolder(Path.GetDirectoryName(path));
             string temp = path + ".tmp";
             WriteText(temp, Json.Serialize(state), new UTF8Encoding(false));
             if (File.Exists(path))
