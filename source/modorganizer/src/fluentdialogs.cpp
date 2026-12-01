@@ -685,6 +685,10 @@ void polishMessageBox(QMessageBox* box)
     if (iconLabel != nullptr) {
       iconLabel->hide();
     }
+    // moving the buttons to the band drops their focus: a window activated while it
+    // shows would give it to the first button, which Enter would then press instead
+    // of the default one
+    QWidget* const focus = box->focusWidget();
     // Qt wraps a long text only when the layout's minimum width is past its
     // limit, so only a short text gets the dialog's minimum width
     const ContentShape shape = toContentShape(box, box->windowTitle(), icon, 0);
@@ -718,6 +722,9 @@ void polishMessageBox(QMessageBox* box)
     // the band is a widget of its own, whose minimum QMessageBox would not see yet
     shape.footer->parentWidget()->setMinimumWidth(
         48 + static_cast<int>(std::max<qsizetype>(1, buttons->buttons().size())) * 118);
+    if (focus != nullptr) {
+      focus->setFocus();
+    }
   }
 
   matchTitleBar(box);

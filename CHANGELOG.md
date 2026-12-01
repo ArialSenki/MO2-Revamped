@@ -12,6 +12,10 @@
 - **Blacklisted programs:** `usvfs_proxy`, which hooks programs of the other
   bitness (32-bit games and tools), crashed when the program it was given was on
   the executable blacklist, instead of just leaving it alone.
+- **Message boxes:** a question lost the focus of its default button while it was
+  restyled. Depending on when its window became active, Enter could then answer
+  with the first button (such as "Yes" where "No" was the default). The default
+  button now keeps the focus.
 - **New instance window:** its pages weren't discarded when it closed. A Nexus
   API key check or sign-in started on its Nexus step went on without the
   window, and its answer could crash MO2. It now ends with the window.

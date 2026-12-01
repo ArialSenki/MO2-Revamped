@@ -4,10 +4,9 @@
 // every button keeps what it did), the one-time growth of a window that scrolls a little, and
 // the theme editor (themeeditordialog.cpp) on a stylesheets folder in the temp folder: what
 // it writes, what it puts back on Cancel and what it removes. The global settings are kept in
-// memory (fluentdialogs_fakes.h) and the Qt Quick theme question is a stand-in. It uses
-// Windows' own platform on the private desktop: Qt's offscreen one hands a shown window's
-// focus out differently, so which button Enter presses would not be Windows'. The previews'
-// removal waits 3 s.
+// memory (fluentdialogs_fakes.h) and the Qt Quick theme question is a stand-in. It runs on
+// Windows' own platform on the private desktop and passes on Qt's offscreen one too, which
+// activates a window while it shows. The previews' removal waits 3 s.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests fluentdialogs_test
 #include "fluentchoices.h"
 #include "fluentdialogs.h"
