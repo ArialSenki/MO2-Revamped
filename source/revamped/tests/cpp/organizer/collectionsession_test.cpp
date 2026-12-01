@@ -8,6 +8,7 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests collectionsession_test
 #include "collectionsession.h"
 
+#include "../fault_seam.h"
 #include "collectionfiles.h"
 #include "collection_fixtures.inc"
 #include "collectiontest_host.h"
@@ -900,6 +901,26 @@ void testArchiveDownload()
     CHECK(until([&] { return r.s->stage() == Stage::Error; }));
     CHECK(r.s->errorText().contains("couldn't be written"));
   }
+  // the disk fills up while the archive comes, or with its last bytes: said, and
+  // nothing is kept
+  for (const bool atTheEnd : {false, true}) {
+    Rig r("dl-full");
+    auto* reply = new dltest::ManualReply("https://files.test/c.zip");
+    r.host.replies.push_back(reply);
+    begin(r, "https://files.test/c.zip");
+    reply->head(200, {{"Content-Length", "200000"}});
+    faultseam::FailWrites full(L"Qt6Core.dll", L".zip.part");
+    // more than Qt holds back before it writes
+    reply->push(QByteArray(200000, 'x'), atTheEnd);
+    CHECK(reply->wasAborted != atTheEnd);
+    if (atTheEnd) {
+      reply->finish();
+    }
+    CHECK(until([&] { return r.s->stage() == Stage::Error; }));
+    CHECK(full.failed() > 0);
+    CHECK(r.s->errorText().contains(".zip couldn't be written."));
+    CHECK(!QFile::exists(r.archivePath(1) + ".part") && !QFile::exists(r.archivePath(1)));
+  }
   // the session goes while the archive comes
   {
     Rig r("dl-abort");
@@ -964,6 +985,34 @@ void testManifestProblems()
     CHECK(r.s->stage() == Stage::Error);
     CHECK(r.s->errorText().contains("the archive couldn't be opened"));
     CloseHandle(h);
+  }
+
+  // 7z.dll can't be loaded (a broken install), or there is no temporary folder to
+  // read collection.json in: said
+  {
+    Rig r("manifest-nolibrary");
+    placeArchive(r, badJson);
+    faultseam::NoArchiveLibrary none;
+    r.make(1);
+    r.s->load();
+    r.answer("graphql", revisionAnswer(1, {}, ""));
+    CHECK(r.s->stage() == Stage::Error);
+    CHECK(r.s->errorText().contains("the archive library couldn't be loaded"));
+  }
+  {
+    Rig r("manifest-notemp");
+    placeArchive(r, badJson);
+    const QByteArray tmp  = qgetenv("TMP");
+    const QByteArray temp = qgetenv("TEMP");
+    r.make(1);
+    r.s->load();
+    qputenv("TMP", "Q:\\no\\such\\temp");
+    qputenv("TEMP", "Q:\\no\\such\\temp");
+    r.answer("graphql", revisionAnswer(1, {}, ""));
+    CHECK(until([&] { return r.s->stage() == Stage::Error; }));
+    qputenv("TMP", tmp);
+    qputenv("TEMP", temp);
+    CHECK(r.s->errorText().contains("no temporary folder"));
   }
 
   // with Nexus' list: the mods without installer choices or rules

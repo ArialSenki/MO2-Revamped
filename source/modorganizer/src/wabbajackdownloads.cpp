@@ -1445,12 +1445,10 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
     // MO2 Revamped: a list that gives no size gets a ceiling no real archive
     // reaches, so a server can't fill the disk
     if (size <= 0 && e.received + chunk.size() > MaxUnsizedDownload) {
-      // cov-exclude-begin: a download of 64 GiB or more that the list gives no size for: no test can send it
       failDownload(i, tr("The download is larger than %1 and the list doesn't give its size.")
                           .arg(localizedByteSize(MaxUnsizedDownload)),
                    false);
       return;
-      // cov-exclude-end
     }
     if (size > 0 && e.received + chunk.size() > size) {
       // more than the file the list names: not it
@@ -1646,12 +1644,10 @@ void DownloadQueue::startCdnParts(int i, quint64 id)
       return;
     }
     if (j->file.size() != a.size && !j->file.resize(a.size)) {
-      // cov-exclude-begin: resizing the part file fails only when the drive has no room for its full size, which no definition a test can send asks for
       failDownload(i, tr("The disk is full, or %1 can't be written.")
                           .arg(QDir::toNativeSeparators(j->file.fileName())),
                    false);
       return;
-      // cov-exclude-end
     }
     j->speedFrom = m_entries[std::size_t(i)].received;
     j->speedAt.restart();

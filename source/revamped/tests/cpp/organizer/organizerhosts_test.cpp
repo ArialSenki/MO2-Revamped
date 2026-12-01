@@ -1421,6 +1421,22 @@ void testCollections(OrganizerCore& core)
   takeShell();
   h.openUrl(QUrl("https://example.invalid/c"));
   CHECK(takeShell().size() == 1);
+  if (shellseam::findImport("MessageBeep", L"qwindows.dll") != nullptr) {
+    // the sound is counted, not played (the platform plugin's call is the test's own)
+    static int beeps = 0;
+    const auto count = +[](UINT) -> BOOL {
+      ++beeps;
+      return TRUE;
+    };
+    ULONG_PTR real = 0;
+    shellseam::replaceImport("MessageBeep", count, real, L"qwindows.dll");
+    h.beep();
+    shellseam::replaceImport<decltype(count)>("MessageBeep", nullptr, real,
+                                              L"qwindows.dll");
+    CHECK(beeps == 1);
+  } else {
+    h.beep();  // another platform plugin (offscreen): it has no sounds
+  }
 
   core.profile = nullptr;
   core.game    = nullptr;

@@ -14,6 +14,7 @@
 //      <src>\wabbajackfiles.cpp <src>\wabbajackhash.cpp <src>\collectionfiles.cpp
 //      /link <qt>\lib\Qt6Core.lib <uibase build>\uibase.lib
 //   wabbajack_merge_test <work folder>
+#include "../fault_seam.h"
 #include "collectionfiles.h"
 #include "wabbajackfiles.h"
 #include "wabbajacklist.h"
@@ -765,6 +766,19 @@ void testMergeFailures(const QString& work)
     CHECK(!buildMergedPatch(f.request(), inInstall(f.install), nullptr, &error));
     CHECK(error.contains("temporary"));
     release(h);
+  }
+  // the disk fills up while a source goes into the temporary file: said, and the
+  // half-written file goes
+  {
+    Fixture f = makeFixture(work, "joinfull");
+    f.a       = plugin("A", 2000);  // more than Qt holds back before it writes
+    write(installPath(f.install, "mods\\Mod A\\A.esp"), f.a);
+    error.clear();
+    faultseam::FailWrites full(L"Qt6Core.dll", L"stage\\1");
+    CHECK(!buildMergedPatch(f.request(), inInstall(f.install), nullptr, &error));
+    CHECK(full.failed() > 0);
+    CHECK(error.contains("temporary") && !QFileInfo::exists(f.joined));
+    CHECK(!QFileInfo::exists(f.target));
   }
 }
 

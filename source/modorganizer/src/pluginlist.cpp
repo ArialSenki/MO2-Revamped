@@ -700,10 +700,8 @@ int PluginList::findPluginByPriority(int priority)
       return i;
     }
   }
-  // cov-exclude-begin: the callers look the priority up in the list's own index
   log::error("No plugin with priority {}", priority);
   return -1;
-  // cov-exclude-end
 }
 
 void PluginList::setEnabled(const QModelIndexList& indices, bool enabled)

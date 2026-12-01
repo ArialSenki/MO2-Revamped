@@ -1627,7 +1627,6 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
   QObject::connect(archives, &QComboBox::currentIndexChanged, &dlg, [&](int) { update(); });
   QObject::connect(saves, &QCheckBox::toggled, &dlg, [&](bool) { update(); });
   QObject::connect(folder, &QLineEdit::textChanged, &dlg, [&](const QString&) { update(); });
-  // cov-exclude-begin: the shell's folder chooser is a window of its own, which a test can't answer
   QObject::connect(browse, &QPushButton::clicked, &dlg, [&] {
     const QString d = QFileDialog::getExistingDirectory(&dlg, Text::tr("Data folder"),
                                                         folder->text());
@@ -1636,7 +1635,6 @@ QString runTransferWizard(QWidget* parent, const TransferSource& source)
           QDir(d).filePath(MOBase::sanitizeFileName(info.name))));
     }
   });
-  // cov-exclude-end
   QObject::connect(sameDrive, &QPushButton::clicked, &dlg, [&] {
     // beside the Nolvus folder, on its drive
     const QString root = QFileInfo(cleanPath(info.root)).path();

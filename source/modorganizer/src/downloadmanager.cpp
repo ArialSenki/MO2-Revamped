@@ -1022,7 +1022,7 @@ bool DownloadManager::removeFile(int index, bool deleteFile)
   ScopedDisableDirWatcher scopedDirWatcher(this);
 
   if (index >= m_ActiveDownloads.size()) {
-    throw MyException(tr("remove: invalid download index %1").arg(index));  // cov-exclude: removeListed() gives the index it has just looked up
+    throw MyException(tr("remove: invalid download index %1").arg(index));
   }
 
   DownloadInfo* download = m_ActiveDownloads.at(index);
@@ -1306,10 +1306,8 @@ void DownloadManager::resumeDownload(int index)
 void DownloadManager::resumeDownloadInt(int index)
 {
   if ((index < 0) || (index >= m_ActiveDownloads.size())) {
-    // cov-exclude-begin: its callers give the index of a download they have just looked up
     reportError(tr("resume (int): invalid download index %1").arg(index));
     return;
-    // cov-exclude-end
   }
   DownloadInfo* info = m_ActiveDownloads[index];
 

@@ -333,7 +333,7 @@ QString ScriptExtenderSetup::copyToGame(const QList<QPair<QString, QString>>& fi
   QStringList staged, setAside, placed;
   const auto rollBack = [&] {
     for (const QString& target : placed) {
-      QFile::remove(target);  // cov-exclude: a file is placed only when the last rename fails, which needs another program to take the name between two steps
+      QFile::remove(target);
     }
     for (const QString& target : setAside) {
       QFile::rename(target + oldSuffix, target);
@@ -382,12 +382,10 @@ QString ScriptExtenderSetup::copyToGame(const QList<QPair<QString, QString>>& fi
   }
   for (const QString& target : staged) {
     if (!QFile::rename(target + newSuffix, target)) {
-      // cov-exclude-begin: the name was freed a moment ago; it fails only if another program takes it in between
       log::error("can't rename {} to {}", target + newSuffix, target);
       rollBack();
       return tr("%1 couldn't be copied into the game folder.")
           .arg(QFileInfo(target).fileName());
-      // cov-exclude-end
     }
     placed.append(target);
   }
@@ -436,10 +434,8 @@ void ScriptExtenderSetup::showManualSteps(QWidget* parent, const ScriptExtender&
   auto* open  = dialog.addButton(tr("&Open the game folder"), true);
   auto* close = dialog.addButton(tr("Close"));
   QObject::connect(open, &QPushButton::clicked, &dialog, [&dialog, gameDir] {
-    // cov-exclude-begin: Explorer opens a window of its own, which a test must not do
     shell::Explore(gameDir);
     dialog.accept();
-    // cov-exclude-end
   });
   QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
   fitHeight(dialog, 520);

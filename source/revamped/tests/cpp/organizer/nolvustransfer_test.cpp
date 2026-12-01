@@ -28,6 +28,7 @@
 #include <QDir>
 #include <QHBoxLayout>
 #include <QElapsedTimer>
+#include <QFileDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1457,6 +1458,46 @@ void wizard()
     QSettings ini(iniOf(dir), QSettings::IniFormat);
     CHECK(ini.value("Nolvus/registerNxm").toBool());
     CHECK(driver.messages.size() == 1 && driver.messages[0].contains("is now a normal instance"));
+  }
+  {
+    // Browse: the folder chosen gets the instance's name under it; the chooser closed
+    // without one changes nothing (Qt's own chooser, which a test can answer)
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const Fx f = build();
+    Driver driver;
+    driver.transfer = false;
+    const QString chosen = g_root + "/wiz-browsed";
+    QDir().mkpath(chosen);
+    int answered = 0;
+    const auto browse = [&](FluentContentDialog& d, bool accept) {
+      QTimer::singleShot(200, &d, [&, accept] {
+        if (auto* chooser = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+          ++answered;
+          chooser->setDirectory(chosen);
+          // no name typed: the folder shown is the one chosen
+          for (auto* name : chooser->findChildren<QLineEdit*>()) {
+            name->clear();
+          }
+          static_cast<QDialog*>(chooser)->done(accept ? QDialog::Accepted
+                                                      : QDialog::Rejected);
+        }
+      });
+      Driver::button(&d, "Browse")->click();
+    };
+    driver.steps.push_back(measured);
+    driver.steps.push_back([&](FluentContentDialog& d) {
+      auto* folder        = find<QLineEdit>(d, "nolvusTransferFolder");
+      const QString before = folder->text();
+      browse(d, false);
+      CHECK(folder->text() == before);
+      browse(d, true);
+      CHECK(clean(folder->text()) == clean(chosen + "/Nolvus Awakening"));
+      return true;
+    });
+    CHECK(runTransferWizard(nullptr, source(f)).isEmpty());
+    CHECK(answered == 2);
+    CHECK(goneSoon(instDir(f)));
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
   }
   {
     // the wizard that is cancelled

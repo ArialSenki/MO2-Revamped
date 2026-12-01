@@ -1058,12 +1058,10 @@ void Installer::installInline()
     }
     // MO2 Revamped: read whole, so not without end (the list's own files are
     // settings and small generated files)
-    // cov-exclude-begin: needs a file of over 2 GB carried by the list, which no test can make
     if (source.size() > MaxInlineFileSize) {
       fail(d, tr("the list's own copy is too large"));
       continue;
     }
-    // cov-exclude-end
     QByteArray data = source.readAll();
     if (d.type == DirectiveType::RemappedInlineFile) {
       // the list's places for the game, the install and the downloads

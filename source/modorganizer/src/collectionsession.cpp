@@ -1059,11 +1059,9 @@ void CollectionSession::downloadArchive(const QString& link)
     }
     const QByteArray data = m_archiveReply->readAll();
     if (m_archiveFile.write(data) != data.size()) {
-      // cov-exclude-begin: a write that fails needs a full disk or a failing drive
       m_archiveProblem = tr("%1 couldn't be written.")
                              .arg(QDir::toNativeSeparators(m_archivePath));
       m_archiveReply->abort();
-      // cov-exclude-end
     } else if (m_archiveFile.size() > scaled(MaxArchiveSize)) {
       m_archiveProblem = tr("The collection's archive is too large.");
       m_archiveReply->abort();
@@ -1091,10 +1089,8 @@ void CollectionSession::archiveDownloaded()
 
   const QByteArray rest = reply->readAll();
   if (m_archiveProblem.isEmpty() && m_archiveFile.write(rest) != rest.size()) {
-    // cov-exclude-begin: a write that fails needs a full disk or a failing drive
     m_archiveProblem =
         tr("%1 couldn't be written.").arg(QDir::toNativeSeparators(m_archivePath));
-    // cov-exclude-end
   }
   const qint64 written = m_archiveFile.size();
   m_archiveFile.close();
@@ -1143,10 +1139,8 @@ void CollectionSession::readManifest()
   runOnWorker(m_waiting, [&problem, &manifestData, archivePath] {
     std::unique_ptr<Archive> archive = CreateArchive();
     if (!archive->isValid()) {
-      // cov-exclude-begin: the archive library is next to the program, or nothing runs
       problem = tr("the archive library couldn't be loaded");
       return;
-      // cov-exclude-end
     }
     if (!archive->open(archivePath.toStdWString(), {})) {
       problem = tr("the archive couldn't be opened");
@@ -1167,8 +1161,8 @@ void CollectionSession::readManifest()
       // MO2 Revamped: before it is written out, not after
       problem = tr("collection.json is too large");
     } else if (!temp.isValid()) {
-      problem = tr("no temporary folder");  // cov-exclude: the system's temporary folder can't be taken away from a test
-    } else {  // cov-exclude: the jump past the branch above, which can't be made
+      problem = tr("no temporary folder");
+    } else {
       manifestFile->addOutputFilePath(L"collection.json");
       if (!archive->extract(QDir::toNativeSeparators(temp.path()).toStdWString(), {}, {},
                             {})) {

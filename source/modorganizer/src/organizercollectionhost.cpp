@@ -808,12 +808,10 @@ void OrganizerCollectionHost::status(const QString& text)
   MessageDialog::showStatus(text);
 }
 
-// cov-exclude-begin: plays Windows' default sound, which a test mustn't make
 void OrganizerCollectionHost::beep()
 {
   QApplication::beep();
 }
-// cov-exclude-end
 
 void OrganizerCollectionHost::openUrl(const QUrl& url)
 {

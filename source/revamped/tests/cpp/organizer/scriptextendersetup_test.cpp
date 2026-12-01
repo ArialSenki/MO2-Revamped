@@ -9,6 +9,7 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests scriptextendersetup_test
 #include "scriptextendersetup.h"
 
+#include "../shell_seam.h"
 #include "archivefiletree.h"
 #include "fluentchoices.h"
 #include "fluentdialogs.h"
@@ -343,6 +344,16 @@ void detecting()
 
 // ---- the questions
 
+// what the shell was asked to open
+QStringList g_opened;
+
+BOOL WINAPI recordShell(SHELLEXECUTEINFOW* info)
+{
+  g_opened << QString::fromWCharArray(info->lpFile);
+  info->hInstApp = reinterpret_cast<HINSTANCE>(33);
+  return TRUE;
+}
+
 void asking()
 {
   kit::ButtonClicker clicker;
@@ -385,6 +396,15 @@ void asking()
   CHECK(clicker.labelTexts.back().contains("went wrong"));
   clicker.answers = {};
   ScriptExtenderSetup::showManualSteps(nullptr, *e, QDir(gameDirOf("ask")), {});
+  // the game folder is opened in Explorer (the shell call is the test's own)
+  CHECK(QDir().mkpath(gameDirOf("ask")));
+  const auto realShell = shellseam::setShellExecute(&recordShell);
+  g_opened.clear();
+  clicker.answers = {"Open the game folder"};
+  ScriptExtenderSetup::showManualSteps(nullptr, *e, QDir(gameDirOf("ask")), {});
+  shellseam::setShellExecute(realShell);
+  CHECK(g_opened.size() == 1 &&
+        QDir::fromNativeSeparators(g_opened.value(0)) == QDir(gameDirOf("ask")).absolutePath());
 
   // fitting a dialog to the height its texts take
   QDialog plain;
@@ -571,6 +591,19 @@ void copying()
   CHECK(QString::fromUtf8(kit::read(dir + "/skse64_loader.exe")) == "as-it-was");
   CHECK(!QFileInfo::exists(dir + "/skse64_loader.exe.mo2new"));
   CHECK(kit::logHas("can't copy"));
+
+  // the same name twice: the second copy can't take it any more, and what was done
+  // is undone, the new file that had taken it too
+  kit::write(dir + "/skse64_loader.exe", "before-twice");
+  const QList<QPair<QString, QString>> twice = {
+      {"skse64_loader.exe", src + "/skse64_loader.exe"},
+      {"skse64_loader.exe", src + "/skse64_loader.exe"}};
+  kit::logHas("", true);
+  const QString again = ScriptExtenderSetup::copyToGame(twice, QDir(dir), "skse64_", &removed);
+  CHECK(again.contains("skse64_loader.exe couldn't be copied"));
+  CHECK(kit::logHas("can't rename"));
+  CHECK(QString::fromUtf8(kit::read(dir + "/skse64_loader.exe")) == "before-twice");
+  CHECK(!QFileInfo::exists(dir + "/skse64_loader.exe.mo2old") && !QFileInfo::exists(dir + "/skse64_loader.exe.mo2new"));
 
   ScriptExtenderSetup::setTrashForTest({});
 }

@@ -8,6 +8,7 @@
 
 #include "pluginlisthost.h"
 #include "pluginorder.h"
+#include "reachprivate.h"
 #include "shared/directoryentry.h"
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
@@ -33,6 +34,14 @@ using namespace MOBase;
 using namespace MOShared;
 using kit::read;
 using kit::write;
+
+// the private lookup of the plugin at a priority (reachprivate.h)
+struct ByPriority
+{
+  using type = int (PluginList::*)(int);
+  friend type reach(ByPriority);
+};
+template struct Reach<ByPriority, &PluginList::findPluginByPriority>;
 #define CHECK(...) kit::check((__VA_ARGS__), #__VA_ARGS__, __LINE__)
 
 void setExceptionHandlers() {}
@@ -800,6 +809,13 @@ void testPriorities()
   // the load order from outside
   r.list->setLoadOrder({"D.esp", "nobody.esp", "C.esp", "D.esp"});
   CHECK(r.list->priority("D.esp") == 0 && r.list->priority("C.esp") == 1);
+
+  // the plugin at a priority, and a priority nothing has: said in the log
+  const auto at = reach(ByPriority{});
+  CHECK(((*r.list).*at)(0) == rowOf(r, "D.esp"));
+  kit::logLines().clear();
+  CHECK(((*r.list).*at)(99) == -1);
+  CHECK(logged("No plugin with priority 99"));
 
   CHECK(g_modelFailures == 0);
 }

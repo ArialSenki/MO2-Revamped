@@ -4,6 +4,7 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests wabbajacklist_test
 #include "wabbajacklist.h"
 
+#include "../fault_seam.h"
 #include "testkit.h"
 #include "testlog.h"
 #include "wabbajack_testkit.h"
@@ -194,6 +195,58 @@ void testZip()
     s.image = QByteArray(65 * 1024 * 1024, 'i');
     list    = wj::readModList(s.write(at("hugeimage.wabbajack")), &error);
     CHECK(list && list->image.isEmpty());
+  }
+  // 7z.dll can't be loaded (a broken install), or there is no temporary folder: said
+  {
+    Spec s;
+    const QString whole = s.write(at("broken-install.wabbajack"));
+    {
+      faultseam::NoArchiveLibrary none;
+      error.clear();
+      CHECK(!wj::readModList(whole, &error).has_value());
+      CHECK(error == "the archive library couldn't be loaded");
+    }
+    const QByteArray tmp  = qgetenv("TMP");
+    const QByteArray temp = qgetenv("TEMP");
+    qputenv("TMP", "Q:\\no\\such\\temp");
+    qputenv("TEMP", "Q:\\no\\such\\temp");
+    error.clear();
+    CHECK(!wj::readModList(whole, &error).has_value());
+    qputenv("TMP", tmp);
+    qputenv("TEMP", temp);
+    CHECK(error == "no temporary folder could be made");
+    CHECK(wj::readModList(whole, &error).has_value());
+  }
+  // a modlist the zip says is over 4 GB (a zip bomb) isn't written out
+  {
+    QByteArray zip = zipOf({{"modlist", "{}"}});
+    // the entry's sizes, in both of its headers, go into zip64 fields: 0x1'0000'0001
+    // bytes once unpacked, the two stored ones
+    QByteArray extra;
+    put16(extra, 1);  // zip64
+    put16(extra, 16);
+    put32(extra, 1);
+    put32(extra, 1);
+    put32(extra, 2);
+    put32(extra, 0);
+    const QByteArray all(8, '\xff');
+    const qsizetype central = zip.indexOf("PK\x01\x02");
+    zip.replace(central + 20, 8, all);
+    zip[central + 30] = char(extra.size());
+    zip.insert(central + 46 + 7, extra);
+    zip.replace(18, 8, all);
+    zip[28] = char(extra.size());
+    zip.insert(30 + 7, extra);
+    const qsizetype end = zip.lastIndexOf("PK\x05\x06");
+    QByteArray where;
+    put32(where, quint32(46 + 7 + extra.size()));
+    put32(where, quint32(central + extra.size()));
+    zip.replace(end + 12, 8, where);
+    write(at("huge.wabbajack"), zip);
+    error.clear();
+    CHECK(!wj::readModList(at("huge.wabbajack"), &error).has_value());
+    std::printf("huge: %s\n", qPrintable(error));
+    CHECK(error == "its modlist is too large");
   }
   // stopped: before the extraction ends
   {

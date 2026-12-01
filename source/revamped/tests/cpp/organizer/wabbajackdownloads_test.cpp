@@ -7,6 +7,7 @@
 // coverage.ps1 -Only organizer -OnlyTests wabbajackdownloads_test
 #include "wabbajackdownloads.h"
 
+#include "../fault_seam.h"
 #include "downloadtest_net.h"
 #include "testkit.h"
 #include "testlog.h"
@@ -1111,6 +1112,28 @@ void testResume()
     CHECK(f->waitFinished());
     CHECK(f->status(0) == S::Verified);
   }
+  // but not without end: past 64 GiB it stops (the part is a sparse file, which takes
+  // no room on the disk)
+  {
+    auto f              = make("wjd-resume11", 0);
+    const qint64 ceiling = qint64(64) << 30;
+    CHECK(makeSparse(f->path("r.7z.mo2r-part"), ceiling));
+    f->server.routes["/r.7z"] = [&](QTcpSocket* socket, const HttpRequest&) {
+      FakeServer::send(socket, 206, data.left(100),
+                       {{"Content-Range", "bytes " + QByteArray::number(ceiling) + "-" +
+                                              QByteArray::number(ceiling + 99) + "/*"}});
+    };
+    f->q->setFolder(f->dl);
+    f->q->start();
+    CHECK(f->waitFinished());
+    CHECK(header(f->server.last("/r.7z"), "range") ==
+          "bytes=" + QByteArray::number(ceiling) + "-");
+    CHECK(f->status(0) == S::Failed);
+    CHECK(f->q->statusText(0).contains("doesn't give its size"));
+    CHECK(QFileInfo(f->path("r.7z.mo2r-part")).size() == ceiling);
+    f->q.reset();
+    CHECK(QFile::remove(f->path("r.7z.mo2r-part")));
+  }
 }
 
 void testHttpErrors()
@@ -1813,6 +1836,17 @@ void testCdn()
     CHECK(f->server.hits("/cdn/parts/2") == 1);
     CHECK(f->host.sent[0].url().host() == "authored-files.wabbajack.org");
     CHECK(f->host.sent[0].url().path() == "/cdn/definition.json.gz");
+  }
+  // the part file can't be given the file's size (a full drive): said, not tried again
+  {
+    auto f = cdnFix("wjd-cdn-noroom", file);
+    faultseam::FailResize full(L"Qt6Core.dll");
+    f->q->start();
+    CHECK(f->waitFinished());
+    CHECK(f->status(0) == S::Failed);
+    CHECK(f->q->statusText(0).contains("The disk is full, or"));
+    CHECK(f->server.hits("/cdn/definition.json.gz") == 1);
+    CHECK(f->server.hits("/cdn/parts/0") == 0);
   }
   // a definition that doesn't describe the list's file
   {

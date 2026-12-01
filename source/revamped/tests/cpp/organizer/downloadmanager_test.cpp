@@ -7,6 +7,7 @@
 
 #include "downloadlogic.h"
 #include "downloadtest_net.h"
+#include "reachprivate.h"
 #include "testdialogs.h"
 #include "testerevents.h"
 #include "testkit.h"
@@ -39,6 +40,20 @@ using namespace dltest;
 using kit::write;
 using S = DownloadManager;
 #define CHECK(...) kit::check((__VA_ARGS__), #__VA_ARGS__, __LINE__)
+
+// the private steps of removing and resuming (reachprivate.h)
+struct RemoveFile
+{
+  using type = bool (DownloadManager::*)(int, bool);
+  friend type reach(RemoveFile);
+};
+template struct Reach<RemoveFile, &DownloadManager::removeFile>;
+struct ResumeAt
+{
+  using type = void (DownloadManager::*)(int);
+  friend type reach(ResumeAt);
+};
+template struct Reach<ResumeAt, &DownloadManager::resumeDownloadInt>;
 
 namespace
 {
@@ -2004,6 +2019,14 @@ void testInvalid()
   f.dm->removeDownload(3, false);
   CHECK(g_closer->texts.size() >= shown + 7);
   f.dm->openMetaFile(3);
+
+  // the steps behind those, asked for an index that isn't there: an error, no crash
+  CHECK(throws([&] { (f.dm.get()->*reach(RemoveFile{}))(3, true); }));
+  const size_t reported = g_closer->texts.size();
+  (f.dm.get()->*reach(ResumeAt{}))(3);
+  (f.dm.get()->*reach(ResumeAt{}))(-1);
+  CHECK(g_closer->texts.size() == reported + 2);
+  CHECK(g_closer->texts.back().contains("invalid download index -1"));
 }
 
 // a listed download that resumes without any address

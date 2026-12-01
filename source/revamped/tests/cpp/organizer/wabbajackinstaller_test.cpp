@@ -21,6 +21,10 @@
 #include <functional>
 #include <stdexcept>
 
+#include <windows.h>
+
+#include <winioctl.h>
+
 namespace wj = Wabbajack;
 using namespace wjkit;
 
@@ -371,6 +375,39 @@ void testInline()
   CHECK(failedWith(r, "bad\\badhash.txt: the list gives it a hash that isn't one"));
   CHECK(failedWith(r, "..\\outside.txt: its path leads out"));
   CHECK(failedWith(r, "bad\\isfolder: it can't be written"));
+}
+
+// a file the list carries that is over 2 GB isn't read: a sparse file of that size (no
+// room on the disk) takes its place once the list is unpacked
+void testInlineTooLarge()
+{
+  Env env("inline-large");
+  env.spec.blob("id-large", "x");
+  env.spec.directives.append(inlineFile("id-large", "mods\\L\\large.bin", "x"));
+  bool replaced      = false;
+  const QString copy = wj::installStateFolder(env.install) + "/inline/id-large";
+  const auto r       = env.run([&](const QString& text) {
+    if (replaced || !text.startsWith("Writing the list's own")) {
+      return;
+    }
+    HANDLE h = ::CreateFileW(QDir::toNativeSeparators(copy).toStdWString().c_str(),
+                             GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+      return;
+    }
+    DWORD returned = 0;
+    const BOOL sparse =
+        ::DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
+    LARGE_INTEGER size;
+    size.QuadPart = (qint64(2) << 30) + 1;
+    replaced      = sparse && ::SetFilePointerEx(h, size, nullptr, FILE_BEGIN) &&
+               ::SetEndOfFile(h);
+    ::CloseHandle(h);
+  });
+  CHECK(replaced);
+  CHECK(failedWith(r, "mods\\L\\large.bin: the list's own copy is too large"));
+  CHECK(!env.has("mods/L/large.bin"));
 }
 
 // ---- patches ------------------------------------------------------------------------------
@@ -1316,6 +1353,7 @@ int main(int argc, char** argv)
   run("testNested", testNested);
   run("testExtractFails", testExtractFails);
   run("testInline", testInline);
+  run("testInlineTooLarge", testInlineTooLarge);
   run("testPatched", testPatched);
   run("testTextures", testTextures);
   run("testBsaBuild", testBsaBuild);

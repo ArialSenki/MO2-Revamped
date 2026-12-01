@@ -25,6 +25,8 @@
 
 #include <windows.h>
 
+#include <sddl.h>
+
 using namespace RootCopy;
 
 namespace
@@ -92,6 +94,21 @@ QByteArray get(const QString& path)
 bool exists(const QString& path)
 {
   return QFileInfo::exists(path);
+}
+
+// the rights of a folder, as an SDDL list
+bool setRights(const QString& path, const wchar_t* sddl)
+{
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                              &sd, nullptr)) {
+    return false;
+  }
+  const bool ok =
+      ::SetFileSecurityW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                         DACL_SECURITY_INFORMATION, sd) != FALSE;
+  ::LocalFree(sd);
+  return ok;
 }
 
 File file(const QString& rel, const QString& source)
@@ -1142,6 +1159,22 @@ void testMoreFailures()
     const auto r = restore(e.state);
     QDir().rmdir(e.game + "/.a.dll.mo2r-part");
     CHECK(r.pending == 1 && r.restored == 0);
+    CHECK(restore(e.state).restored == 1 && get(e.game + "/a.dll") == "ORIG");
+  }
+  // a state folder that takes no new file: the manifest can't be written, so the game
+  // folder isn't touched
+  {
+    Env e = newEnv();
+    put(e.mod("a.dll"), "MODA");
+    put(e.game + "/a.dll", "ORIG");
+    CHECK(QDir().mkpath(e.state));
+    CHECK(setRights(e.state, L"D:P(D;;0x2;;;WD)(A;OICI;FA;;;WD)"));
+    const auto r = deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over);
+    CHECK(setRights(e.state, L"D:P(A;OICI;FA;;;WD)"));
+    CHECK(r.copied == 0 && r.backedUp == 0 && r.error.contains("can't write"));
+    CHECK(get(e.game + "/a.dll") == "ORIG" && !hasManifest(e.state));
+    CHECK(logged("nothing copied"));
+    CHECK(deploy({file("a.dll", e.mod("a.dll"))}, e.game, e.state, e.over).backedUp == 1);
     CHECK(restore(e.state).restored == 1 && get(e.game + "/a.dll") == "ORIG");
   }
 }

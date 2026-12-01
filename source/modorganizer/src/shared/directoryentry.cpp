@@ -807,9 +807,7 @@ bool DirectoryEntry::dump(const std::wstring& file, std::string* error) const
     // MO2 Revamped: the last lines are written when the buffer is emptied; on a
     // full disk only that fails
     if (std::fflush(f) != 0) {
-      // cov-exclude-begin: a write to a file that opened fails only on a full disk or a removed medium
       throw DumpFailed(lastFileError(errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT));
-      // cov-exclude-end
     }
 
     return true;
@@ -848,10 +846,8 @@ void DirectoryEntry::dump(std::FILE* f, const std::wstring& parentPath) const
       const auto lineu8 = MOShared::ToString(line, true);
 
       if (std::fwrite(lineu8.data(), lineu8.size(), 1, f) != 1) {
-        // cov-exclude-begin: a write to a file that opened fails only on a full disk or a removed medium
         throw DumpFailed(
             lastFileError(errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT));
-        // cov-exclude-end
       }
     }
   }

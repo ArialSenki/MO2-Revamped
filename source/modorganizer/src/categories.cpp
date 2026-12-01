@@ -297,11 +297,9 @@ void CategoryFactory::saveCategories()
     }
     nexusMapFile.commit();
   } catch (const std::exception&) {
-    // cov-exclude-begin: the first file of the pair has just been made and replaced in the same folder; the second fails only if another program takes it in that instant
     reportError(tr("Failed to save nexus category mappings"));
     return;
   }
-  // cov-exclude-end
 
   emit categoriesSaved();
 }

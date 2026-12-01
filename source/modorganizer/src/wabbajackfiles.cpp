@@ -287,14 +287,12 @@ bool buildMergedPatch(const MergeRequest& request, const MergeSourcePath& source
         if (n == 0) {
           break;
         }
-        // cov-exclude-begin: a write to the file just opened fails only when the disk is full
         if (joined.write(buffer.constData(), n) != n) {
           joined.close();
           QFile::remove(request.joinedPath);
           *error = tr("a temporary file can't be written");
           return false;
         }
-        // cov-exclude-end
         h.update(buffer.constData(), std::size_t(n));
       }
       if (sources[i].hash != 0 && h.digest() != sources[i].hash) {

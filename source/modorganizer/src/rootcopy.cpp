@@ -448,7 +448,7 @@ static bool writeManifest(const QString& stateDir, const QJsonObject& manifest)
   }
   QSaveFile file(manifestPath(stateDir));
   if (!file.open(QIODevice::WriteOnly)) {
-    return false;  // cov-exclude: the folder was just made or checked; its temporary file opens unless the disk is gone
+    return false;
   }
   file.write(QJsonDocument(manifest).toJson(QJsonDocument::Indented));
   return file.commit();

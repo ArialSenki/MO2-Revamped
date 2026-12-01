@@ -265,7 +265,7 @@ ShellRemoveResult shellRemove(const QStringList& paths, bool recycle, QWidget* p
 
   for (const QString& path : paths) {
     if (QFileInfo::exists(path)) {
-      result.remaining.append(path);  // cov-exclude: a path survives only when another program holds it open, and the shell then asks in a dialog of its own that a test can't answer
+      result.remaining.append(path);
     }
   }
   return result;

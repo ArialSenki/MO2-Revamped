@@ -6,6 +6,7 @@
 #include "testkit.h"
 #include "testlog.h"
 
+#include "../fault_seam.h"
 #include "envfs.h"
 #include "shared/appconfig.h"
 #include "shared/directoryentry.h"
@@ -406,6 +407,26 @@ void threadName()
   CHECK(true);
 }
 
+// SHFileOperationW as the test answers it: deleting the files itself, or giving up as
+// the shell does when the user cancels its own question
+bool g_shellDeletes     = true;
+FILEOP_FLAGS g_shellFlags = 0;
+HWND g_shellWindow      = nullptr;
+
+int WINAPI fakeFileOperation(SHFILEOPSTRUCTW* operation)
+{
+  g_shellFlags  = operation->fFlags;
+  g_shellWindow = operation->hwnd;
+  if (!g_shellDeletes) {
+    operation->fAnyOperationsAborted = TRUE;
+    return 1223;  // ERROR_CANCELLED
+  }
+  for (const wchar_t* p = operation->pFrom; *p != L'\0'; p += wcslen(p) + 1) {
+    ::DeleteFileW(p);
+  }
+  return 0;
+}
+
 void shellRemoves(const QString& dir)
 {
   CHECK(shellRemove({}, false, nullptr).removed());
@@ -421,16 +442,34 @@ void shellRemoves(const QString& dir)
   CHECK(!QFileInfo::exists(dir + "/rm/sub"));
 
   // to the Recycle Bin, with a widget to own the operation
-  QWidget parent;
-  const QString c = dir + "/rm/c.txt";
-  kit::write(c);
-  r = shellRemove({c}, true, &parent);
-  CHECK(r.removed());
-  CHECK(!QFileInfo::exists(c));
-
   // what isn't there is not an error and isn't left
   r = shellRemove({dir + "/rm/never-existed.txt"}, false, nullptr);
   CHECK(r.removed());
+
+  // the Recycle Bin is the user's: the shell call is the test's own from here on
+  ULONG_PTR real = 0;
+  shellseam::replaceImport("SHFileOperationW", &fakeFileOperation, real, nullptr);
+  QWidget parent;
+  const QString c = dir + "/rm/c.txt";
+  kit::write(c);
+  g_shellDeletes = true;
+  r              = shellRemove({c}, true, &parent);
+  CHECK(r.removed());
+  CHECK(!QFileInfo::exists(c));
+  CHECK(g_shellFlags == (FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_WANTNUKEWARNING));
+  CHECK(g_shellWindow == reinterpret_cast<HWND>(parent.winId()));
+
+  // a file another program holds: the shell asks, the user gives up, and what is
+  // still there is named
+  const QString held = dir + "/rm/held.txt";
+  kit::write(held);
+  g_shellDeletes = false;
+  r              = shellRemove({held, c}, false, nullptr);
+  CHECK(!r.removed() && r.aborted && r.error == 1223);
+  CHECK(r.remaining == QStringList{held});
+  shellseam::replaceImport<decltype(&fakeFileOperation)>("SHFileOperationW", nullptr,
+                                                         real, nullptr);
+  CHECK(QFile::remove(held));
 }
 
 void translators(const QString& dir)
@@ -1178,6 +1217,28 @@ void tree(const QString& dir)
     CHECK(!root.dump(taken, &why));
     CHECK(why == ToString(MOBase::formatSystemMessage(ERROR_SHARING_VIOLATION), true));
     CloseHandle(other);
+  }
+  // the disk fills up: when the last lines are written, and (a longer list, which
+  // the C runtime writes as it goes) halfway
+  {
+    const std::string full =
+        ToString(MOBase::formatSystemMessage(ERROR_DISK_FULL), true);
+    faultseam::FailWrites disk(L"ucrtbase.dll", L"dump-full.txt");
+    std::string why;
+    CHECK(!root.dump(W(dir + "/dump-full.txt"), &why));
+    CHECK(why == full && disk.failed() == 1);
+
+    const QString many = dir + "/many";
+    for (int i = 0; i < 100; ++i) {
+      kit::write(many + "/" + QString(120, 'n') + QString::number(i), "x");
+    }
+    DirectoryStats manyStats;
+    DirectoryEntry longList(L"data", nullptr, 0);
+    longList.addFromOrigin(L"Many", W(many), 1, manyStats);
+    why.clear();
+    CHECK(!longList.dump(W(dir + "/dump-full.txt"), &why));
+    CHECK(why == full && disk.failed() >= 2);
+    CHECK(kit::logHas("failed to write list"));
   }
 
   // archives

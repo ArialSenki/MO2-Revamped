@@ -15,6 +15,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QProgressDialog>
 #include <QSettings>
 #include <QTextDocument>
@@ -24,6 +25,8 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+
+#include <sddl.h>
 
 // installationmanager.cpp reads the names Nexus gives as HTML through texteditor.cpp (a widget file): a
 // plain document stands in for it here
@@ -66,6 +69,21 @@ HANDLE hold(const QString& path)
 {
   return CreateFileW(path.toStdWString().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
                      FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+// the rights of a file or folder, as an SDDL list
+bool setRights(const QString& path, const wchar_t* sddl)
+{
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd,
+                                                            nullptr)) {
+    return false;
+  }
+  const bool ok =
+      SetFileSecurityW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                       DACL_SECURITY_INFORMATION, sd) != FALSE;
+  LocalFree(sd);
+  return ok;
 }
 
 void release(HANDLE h)
@@ -711,6 +729,47 @@ void testOverwrite()
                         QFileDevice::ReadOwner | QFileDevice::WriteOwner);
   CHECK(QFile::remove(e.mod("Cool") + "/a_readonly.txt"));
   CHECK(QFile::remove(e.mod("Cool") + "/hidden.txt"));
+  CHECK(QDir(e.mod("Cool") + "/sub").removeRecursively());
+  makeInstalled(e, "Cool");
+
+  // the mods folder lets the backup be made, but no folder inside it: cancelled, the
+  // half-made copy goes
+  write(e.mod("Cool") + "/sub/s.txt", "s");
+  CHECK(setRights(e.mods, L"D:P(D;CIIO;0x4;;;WD)(A;OICI;FA;;;WD)"));
+  e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{Act::Merge, true});
+  const auto noFolder = e.mgr->testOverwrite(name);
+  CHECK(setRights(e.mods, L"D:P(A;OICI;FA;;;WD)"));
+  CHECK(noFolder.result() == R::RESULT_CANCELED);
+  CHECK(logged("the folder can't be created"));
+  CHECK(!exists(e.mods + "/Cool_backup2"));
+  CHECK(exists(e.mod("Cool") + "/sub/s.txt"));
+
+  // a copy that fails and can't be removed again (nothing in it may be deleted): the
+  // user is told where it is
+  write(e.mod("Cool") + "/sub/locked.txt", "l");
+  HANDLE keeps = hold(e.mod("Cool") + "/sub/locked.txt");
+  CHECK(keeps != INVALID_HANDLE_VALUE);
+  CHECK(setRights(e.mods, L"D:P(D;OICIIO;SD;;;WD)(D;CIIO;0x40;;;WD)(A;OICI;FA;;;WD)"));
+  e.host.overwrites.push_back(IInstallHost::OverwriteAnswer{Act::Merge, true});
+  const auto stays = e.mgr->testOverwrite(name);
+  release(keeps);
+  CHECK(setRights(e.mods, L"D:P(A;OICI;FA;;;WD)"));
+  CHECK(stays.result() == R::RESULT_CANCELED);
+  CHECK(logged("The incomplete backup could not be removed"));
+  CHECK(exists(e.mods + "/Cool_backup2"));
+  {
+    QStringList made = {e.mods + "/Cool_backup2"};
+    QDirIterator it(e.mods + "/Cool_backup2",
+                    QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      made << it.next();
+    }
+    for (const QString& path : made) {
+      CHECK(setRights(path, L"D:P(A;OICI;FA;;;WD)"));
+    }
+  }
+  CHECK(QDir(e.mods + "/Cool_backup2").removeRecursively());
   CHECK(QDir(e.mod("Cool") + "/sub").removeRecursively());
   makeInstalled(e, "Cool");
 

@@ -105,11 +105,9 @@ bool copyBackupTree(const QString& source, const QString& destination,
            QDir::AllDirs | QDir::NoDotAndDotDot | QDir::NoSymLinks | hidden)) {
     const QString target = destination + "/" + name;
     if (!QDir().mkdir(target)) {
-      // cov-exclude-begin: a folder inside the one just made fails only on a full disk
       failed = target;
       reason = QObject::tr("the folder can't be created");
       return false;
-      // cov-exclude-end
     }
     if (!copyBackupTree(source + "/" + name, target, failed, reason)) {
       return false;
@@ -629,10 +627,8 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
                  "installation was cancelled; the installed mod is unchanged.")
                   .arg(QDir::toNativeSeparators(failed), reason);
           if (!removeBackupTree(backupDirectory)) {
-            // cov-exclude-begin: what this copy made only fails to go when another program opens it in between
             message += "\n\n" + tr("The incomplete backup could not be removed: %1")
                                     .arg(QDir::toNativeSeparators(backupDirectory));
-            // cov-exclude-end
           }
           reportError(message);
           return {IPluginInstaller::RESULT_CANCELED};

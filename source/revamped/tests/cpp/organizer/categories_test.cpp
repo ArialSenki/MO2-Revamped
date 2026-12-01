@@ -339,6 +339,8 @@ void gameRoots()
 
 }  // namespace
 
+#include <windows.h>
+
 int main(int argc, char** argv)
 {
   kit::redirect(argc, argv);
@@ -378,6 +380,25 @@ int main(int argc, char** argv)
   CHECK(saved == 0);
   cf.saveCategories();
   CHECK(saved == 1);
+
+  // the mappings can't be replaced (another program holds the file and doesn't let it
+  // go): said, the old mappings stay and nothing is announced
+  data("1|One||0\n", "1|Nexus One|5\n");
+  cf.loadCategories();
+  const QByteArray oldMap = kit::read(g_dir + "/nexuscatmap.dat");
+  const int closed        = closer.closed;
+  HANDLE held             = ::CreateFileW(
+      QDir::toNativeSeparators(g_dir + "/nexuscatmap.dat").toStdWString().c_str(),
+      GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+      nullptr);
+  CHECK(held != INVALID_HANDLE_VALUE);
+  cf.addCategory("Two", {}, 0);  // adds and saves
+  ::CloseHandle(held);
+  CHECK(closer.closed == closed + 1);
+  CHECK(closer.texts.back().contains("nexus category mappings"));
+  CHECK(saved == 1);
+  CHECK(kit::read(g_dir + "/nexuscatmap.dat") == oldMap);
+  CHECK(kit::read(g_dir + "/categories.dat").contains("|Two|"));
 
   return kit::finish("categories_test");
 }

@@ -558,12 +558,10 @@ bool extractEntries(const QString& path, const QString& into, QString* listFile,
                     QString* imageFile, QString* error, const std::atomic_bool* cancel)
 {
   std::unique_ptr<::Archive> archive = CreateArchive();
-  // cov-exclude-begin: archive.dll loads wherever the test (or MO2) runs; only a broken install lacks it
   if (!archive->isValid()) {
     *error = QCoreApplication::translate("Wabbajack", "the archive library couldn't be loaded");
     return false;
   }
-  // cov-exclude-end
   if (!archive->open(path.toStdWString(), {})) {
     *error = QCoreApplication::translate("Wabbajack", "it couldn't be opened as a zip file");
     return false;
@@ -598,13 +596,11 @@ bool extractEntries(const QString& path, const QString& into, QString* listFile,
   // MO2 Revamped: the biggest real lists' modlist is a few hundred MB; a far
   // larger one (a zip bomb) isn't written out
   constexpr uint64_t MaxModlistSize = uint64_t(4) << 30;
-  // cov-exclude-begin: needs a zip whose modlist is over 4 GB (no such file can be made in a test)
   if (list->getSize() > MaxModlistSize) {
     archive->close();
     *error = QCoreApplication::translate("Wabbajack", "its modlist is too large");
     return false;
   }
-  // cov-exclude-end
   list->addOutputFilePath(L"modlist");
   if (image != nullptr && image->getSize() > (uint64_t(64) << 20)) {
     image = nullptr;
@@ -665,12 +661,10 @@ std::optional<ModList> readModList(const QString& path, QString* error,
   }
 
   QTemporaryDir temp;
-  // cov-exclude-begin: QTemporaryDir fails only without a usable temp folder
   if (!temp.isValid()) {
     *error = QCoreApplication::translate("Wabbajack", "no temporary folder could be made");
     return std::nullopt;
   }
-  // cov-exclude-end
 
   QString listFile, imageFile;
   if (!extractEntries(path, temp.path(), &listFile, &imageFile, error, cancel)) {
