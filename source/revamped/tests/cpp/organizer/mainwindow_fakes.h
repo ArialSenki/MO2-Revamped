@@ -983,6 +983,7 @@ public:
     return true;
   }
   void savePluginList() { mw::note("save plugins"); }
+  void waitForDirectoryRefresh() { mw::note("wait refresh"); }
   void setLogLevel(MOBase::log::Levels level)
   {
     mw::note(QString("log level %1").arg(static_cast<int>(level)));

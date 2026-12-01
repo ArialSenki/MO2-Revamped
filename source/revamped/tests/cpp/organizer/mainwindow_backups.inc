@@ -789,6 +789,10 @@ void pluginOrderRestored()
   CHECK(b.currentIs("A"));
   CHECK(mw::called("save plugins"));
   CHECK(mw::called("refresh esp 1"));
+  // a refresh under way ends first (MO 2448): the list saved meanwhile waited for it,
+  // and was written over the restored files once it ended
+  CHECK(mw::called("wait refresh") &&
+        mw::calls.indexOf("wait refresh") < mw::calls.indexOf("save plugins"));
   CHECK(b.staging().isEmpty());
   {
     const QStringList now = b.of("plugins.txt");

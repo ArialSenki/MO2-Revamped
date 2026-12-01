@@ -8308,6 +8308,10 @@ void MainWindow::restorePluginOrderBackup()
       return;
     }
 
+    // MO2 Revamped: a refresh under way ends first. A save asked for during it
+    // waited for its end, and then wrote the list in memory over the restored
+    // files (MO 2448); now it is written here, before the files are kept
+    m_OrganizerCore.waitForDirectoryRefresh();
     m_OrganizerCore.savePluginList();
     if (!backUpBeforeRestore(destinationFiles)) {
       showProfileBackupPrompt(

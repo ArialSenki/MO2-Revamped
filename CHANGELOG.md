@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Restoring a plugin order backup during a refresh:** when the mod list was
+  still being refreshed, the plugin list saved before the restore waited for the
+  refresh and was then written over the restored files, so the backup seemed not
+  to be restored. The restore now waits for the refresh first.
 - **Plugin authors and descriptions:** accents written in UTF-8, other alphabets
   and the quotes and dashes of Windows' Western code page were garbled in the
   plugin list's tooltip. They are read correctly now.
