@@ -1317,7 +1317,7 @@ if ($suites -contains 'own') {
 
 # ---- own: the installer's C#. Its sources go into a library (not instrumented here: collect
 # measures .NET Framework assemblies as they load, from their .pdb) that a test program loads
-if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'release_versions_test'))) {
+if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'release_versions_test') -or ($OnlyTests -contains 'uninstall_test'))) {
   $cs = Join-Path $source 'revamped\installer'
   $csDir = Join-Path $bin 'installer'
   New-Item -ItemType Directory -Force $csDir | Out-Null
@@ -1332,7 +1332,17 @@ if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'r
   & $Csc /nologo /target:exe /platform:x64 "/out:$csDir\release_versions_test.exe" (Join-Path $here '..\installer\release_versions_test.cs') |
     Set-Content -Encoding utf8 (Join-Path $objRoot 'release_versions_test.csc.log')
   if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'release_versions_test.csc.log') -Tail 20 | Out-Host; throw 'release_versions_test: csc failed' }
-  $tests += @{ Name = 'release_versions_test'; Exe = "$csDir\release_versions_test.exe"; Args = @("$csDir\setupparts.dll"); Desk = $false }
+  if (-not $OnlyTests -or ($OnlyTests -contains 'release_versions_test')) {
+    $tests += @{ Name = 'release_versions_test'; Exe = "$csDir\release_versions_test.exe"; Args = @("$csDir\setupparts.dll"); Desk = $false }
+  }
+  # the uninstall over folders and a registry key of its own (SetupEngine's seams; it stops
+  # itself before any change outside them); on the private desktop: it starts copies of itself
+  if (-not $OnlyTests -or ($OnlyTests -contains 'uninstall_test')) {
+    & $Csc /nologo /target:exe /platform:x64 /debug:pdbonly "/out:$csDir\uninstall_test.exe" (Join-Path $here '..\installer\uninstall_test.cs') |
+      Set-Content -Encoding utf8 (Join-Path $objRoot 'uninstall_test.csc.log')
+    if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'uninstall_test.csc.log') -Tail 20 | Out-Host; throw 'uninstall_test: csc failed' }
+    $tests += @{ Name = 'uninstall_test'; Exe = "$csDir\uninstall_test.exe"; Args = @('--out', (Join-Path $runs 'uninstall_test.log'), "$csDir\setupparts.dll"); Desk = $true }
+  }
 }
 
 # ---- usvfs: its own CMake build (x64), the whole tree instrumented

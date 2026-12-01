@@ -334,9 +334,53 @@ namespace Mo2RevampedSetup
         private const string LegacyStateFolder = "MO2 Fork Installer";
         private const string UninstallerFileName = "unins000.exe";
 
+        // What the setup asks Windows for (its folders, the registry, the
+        // running programs, the signed-in user) and every change it makes to
+        // files, keys and processes go through here. The installer's tests
+        // (tests\installer) put their own folders, registry key and processes
+        // in these, and BeforeChange stops them before anything outside their
+        // own folder could change; in the setup it is null.
+        internal static Func<Environment.SpecialFolder, string> FolderPath = Environment.GetFolderPath;
+        internal static Func<Guid, string> KnownFolderPath = WindowsKnownFolderPath;
+        internal static Func<RegistryHive, RegistryView, RegistryKey> RegistryBase = RegistryKey.OpenBaseKey;
+        internal static Func<string, Process[]> ProcessesNamed = Process.GetProcessesByName;
+        internal static Func<bool> ElevatedProcess = IsElevatedProcess;
+        internal static Func<int, string> SessionText = WindowsSessionText;
+        // the running uninstaller's file goes (or comes back) once it exits: a helper, or Windows at the next start
+        internal static Func<string, string, string, string, bool> ScheduleRunningUninstaller = ScheduleWithWindows;
+        // the package list this setup carries (the uninstallers carry none)
+        internal static Func<bool, PayloadManifest> PackageManifest = ReadManifest;
+#pragma warning disable 0649
+        internal static Action<string, string> BeforeChange;
+#pragma warning restore 0649
+
+        private static void Changing(string what, string path)
+        {
+            Action<string, string> check = BeforeChange;
+            if (check != null) check(what, path);
+        }
+
+        private static void DeleteFile(string path) { Changing("delete", path); File.Delete(path); }
+        private static void DeleteDirectory(string path) { Changing("delete", path); Directory.Delete(path); }
+        private static void DeleteDirectory(string path, bool recursive) { Changing("delete", path); Directory.Delete(path, recursive); }
+        private static void SetAttributes(string path, FileAttributes attributes) { Changing("attributes", path); File.SetAttributes(path, attributes); }
+        private static void CopyFile(string source, string destination, bool overwrite) { Changing("write", destination); File.Copy(source, destination, overwrite); }
+        private static void MoveFile(string source, string destination) { Changing("delete", source); Changing("write", destination); File.Move(source, destination); }
+        private static void SwapFile(string source, string destination, string backup, bool ignoreMetadataErrors)
+        {
+            Changing("delete", source);
+            Changing("write", destination);
+            File.Replace(source, destination, backup, ignoreMetadataErrors);
+        }
+        private static void WriteText(string path, string text, Encoding encoding) { Changing("write", path); File.WriteAllText(path, text, encoding); }
+        private static void WriteBytes(string path, byte[] bytes) { Changing("write", path); File.WriteAllBytes(path, bytes); }
+        private static RegistryKey CreateRegistryKey(RegistryKey parent, string name) { Changing("registry", parent.Name + "\\" + name); return parent.CreateSubKey(name); }
+        private static void DeleteRegistryTree(RegistryKey parent, string name) { Changing("registry", parent.Name + "\\" + name); parent.DeleteSubKeyTree(name); }
+        private static void DeleteRegistryTree(RegistryKey parent, string name, bool throwOnMissing) { Changing("registry", parent.Name + "\\" + name); parent.DeleteSubKeyTree(name, throwOnMissing); }
+
         internal static string RevampedAppDataDirectory()
         {
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string localAppData = FolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (String.IsNullOrWhiteSpace(localAppData))
                 throw new InvalidOperationException(InstallerText.T("No se pudo determinar la carpeta AppData local."));
 
@@ -554,7 +598,7 @@ namespace Mo2RevampedSetup
                 for (string directory = target; !String.IsNullOrEmpty(directory); directory = Path.GetDirectoryName(directory))
                 {
                     if (!Directory.Exists(directory) || Directory.GetFileSystemEntries(directory).Length != 0) break;
-                    Directory.Delete(directory, false);
+                    DeleteDirectory(directory, false);
                     if (PathsEqual(directory, createdRoot)) break;
                 }
             }
@@ -981,7 +1025,7 @@ namespace Mo2RevampedSetup
                         string src = SafeCombine(target, fileState.Path);
                         string dst = SafeCombine(backup, fileState.Path);
                         Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                        File.Copy(src, dst, true);
+                        CopyFile(src, dst, true);
                         n++;
                         if ((n % 50) == 0) Report(worker, 9, String.Format(InstallerText.T("Guardando copia previa ({0})…"), n));
                     }
@@ -991,7 +1035,7 @@ namespace Mo2RevampedSetup
                     // nothing was installed yet and no record names this copy:
                     // a half-made backup would only take space (and the one of
                     // the earlier update is still in place)
-                    try { if (Directory.Exists(backup)) Directory.Delete(backup, true); }
+                    try { if (Directory.Exists(backup)) DeleteDirectory(backup, true); }
                     catch (Exception cleanupError) { SetupDiagnostics.Error("Could not remove the unfinished backup '" + backup + "'.", cleanupError); }
                     throw;
                 }
@@ -1014,10 +1058,10 @@ namespace Mo2RevampedSetup
                     request.Mode == SetupMode.Migrate && request.InstanceKind == InstanceKind.Portable)
                 {
                     string marker = Path.Combine(target, "portable.txt");
-                    if (!File.Exists(marker)) File.WriteAllBytes(marker, new byte[0]);
+                    if (!File.Exists(marker)) WriteBytes(marker, new byte[0]);
                 }
                 if (request.Mode == SetupMode.EldenRingPortable && !File.Exists(Path.Combine(target, "eldenring-only.portable")))
-                    File.WriteAllBytes(Path.Combine(target, "eldenring-only.portable"), new byte[0]);
+                    WriteBytes(Path.Combine(target, "eldenring-only.portable"), new byte[0]);
                 int index = 0;
                 foreach (PayloadFile file in manifest.Files.OrderBy(entry => InstallOrder(entry.Path)))
                 {
@@ -1030,7 +1074,7 @@ namespace Mo2RevampedSetup
                 {
                     string stale = SafeCombine(target, stalePath);
                     if (!File.Exists(stale)) continue;
-                    File.Delete(stale);
+                    DeleteFile(stale);
                     RemoveEmptyParents(Path.GetDirectoryName(stale), target);
                 }
 
@@ -1046,20 +1090,20 @@ namespace Mo2RevampedSetup
                 }
 
                 if (leavesSetupLanguage)
-                    File.WriteAllBytes(Path.Combine(target, "setup-language.txt"), setupLanguage);
+                    WriteBytes(Path.Combine(target, "setup-language.txt"), setupLanguage);
                 if (request.Mode == SetupMode.EldenRingPortable)
                 {
                     // A fresh isolated copy starts in the setup language; an existing choice is kept.
                     string settings = Path.Combine(target, "EldenRingOnly.ini");
                     if (!File.Exists(settings))
-                        File.WriteAllText(settings, "[General]\r\nLanguage=" + InstallerText.Language.Replace('-', '_') + "\r\n", new UTF8Encoding(false));
+                        WriteText(settings, "[General]\r\nLanguage=" + InstallerText.Language.Replace('-', '_') + "\r\n", new UTF8Encoding(false));
                 }
 
                 List<string> failedShortcuts = CreateShortcuts(request, state);
                 if (failedShortcuts.Count > 0)
                 {
                     // both are called "MO2 Revamped": the place tells them apart
-                    string startMenu = Environment.GetFolderPath(Environment.SpecialFolder.StartMenu);
+                    string startMenu = FolderPath(Environment.SpecialFolder.StartMenu);
                     List<string> labels = new List<string>();
                     foreach (string link in failedShortcuts)
                         labels.Add(link.StartsWith(startMenu, StringComparison.OrdinalIgnoreCase)
@@ -1102,7 +1146,7 @@ namespace Mo2RevampedSetup
                     {
                         if (earlierState != null) SaveState(earlierState);
                         else DeleteState(target);
-                        if (Directory.Exists(backup)) Directory.Delete(backup, true);
+                        if (Directory.Exists(backup)) DeleteDirectory(backup, true);
                     }
                     catch (Exception recordError)
                     {
@@ -1694,7 +1738,7 @@ namespace Mo2RevampedSetup
                         if (!Mo2ProgramDirectories.Contains(name)) continue;
                         if ((attributes & FileAttributes.ReparsePoint) != 0)
                         {
-                            Directory.Delete(full, false);
+                            DeleteDirectory(full, false);
                         }
                         else if (UserExtensibleDirectories.Contains(name))
                         {
@@ -1709,11 +1753,11 @@ namespace Mo2RevampedSetup
                                 if (!known.Contains(relative.Replace('\\', '/')) || PathsEqual(file, runningExecutable)) continue;
                                 // not through a junction inside the folder
                                 try { SafeCombine(target, relative); }
-                                catch { continue; }
+                                catch { continue; } // cov-exclude: a file listed below the folder without links is always a plain path inside it (no .., no drive, no link above it)
                                 FileAttributes fileAttributes = File.GetAttributes(file);
                                 if ((fileAttributes & FileAttributes.ReadOnly) != 0)
-                                    File.SetAttributes(file, fileAttributes & ~FileAttributes.ReadOnly);
-                                File.Delete(file);
+                                    SetAttributes(file, fileAttributes & ~FileAttributes.ReadOnly);
+                                DeleteFile(file);
                                 RemoveEmptyParents(Path.GetDirectoryName(file), target);
                             }
                         }
@@ -1721,7 +1765,7 @@ namespace Mo2RevampedSetup
                         {
                             DeleteDirectoryContents(full, runningExecutable, notes);
                             if (Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length == 0)
-                                Directory.Delete(full, false);
+                                DeleteDirectory(full, false);
                             else if (Directory.Exists(full))
                                 notes.Add(name + InstallerText.T(" (quedaron archivos que no se pudieron retirar)"));
                         }
@@ -1732,8 +1776,8 @@ namespace Mo2RevampedSetup
                         // ModOrganizer.exe, unins000.exe and the marker go last
                         if (IdentityFiles.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
                         if ((attributes & FileAttributes.ReadOnly) != 0)
-                            File.SetAttributes(full, attributes & ~FileAttributes.ReadOnly);
-                        File.Delete(full);
+                            SetAttributes(full, attributes & ~FileAttributes.ReadOnly);
+                        DeleteFile(full);
                     }
                 }
                 catch (Exception ex)
@@ -1764,7 +1808,7 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    PayloadManifest manifest = ReadManifest(eldenRingOnly);
+                    PayloadManifest manifest = PackageManifest(eldenRingOnly);
                     if (manifest == null || manifest.Files == null) continue;
                     foreach (PayloadFile file in manifest.Files)
                         if (!String.IsNullOrEmpty(file.Path)) paths.Add(file.Path.Replace('\\', '/'));
@@ -1804,8 +1848,8 @@ namespace Mo2RevampedSetup
                 {
                     FileAttributes attributes = File.GetAttributes(path);
                     if ((attributes & FileAttributes.ReadOnly) != 0)
-                        File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-                    File.Delete(path);
+                        SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                    DeleteFile(path);
                 }
                 catch (Exception ex)
                 {
@@ -1834,16 +1878,16 @@ namespace Mo2RevampedSetup
         {
             List<string> notes = new List<string>();
             List<string> roots = new List<string>();
-            roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
-            roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu));
-            string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            roots.Add(FolderPath(Environment.SpecialFolder.DesktopDirectory));
+            roots.Add(FolderPath(Environment.SpecialFolder.StartMenu));
+            string roaming = FolderPath(Environment.SpecialFolder.ApplicationData);
             if (!String.IsNullOrEmpty(roaming))
                 roots.Add(Path.Combine(roaming, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"));
             // the shared desktop and Start menu only change with elevation
-            if (IsElevatedProcess())
+            if (ElevatedProcess())
             {
-                roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
-                roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu));
+                roots.Add(FolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+                roots.Add(FolderPath(Environment.SpecialFolder.CommonStartMenu));
             }
             int removed = 0;
             foreach (string root in roots)
@@ -1866,7 +1910,7 @@ namespace Mo2RevampedSetup
                     {
                         string linkTarget;
                         try { linkTarget = GetShortcutTarget(link); }
-                        catch { continue; }
+                        catch { continue; } // cov-exclude: on Windows what IShellLink cannot read goes to WScript.Shell, which gives an empty path; only under Wine (no late-bound COM) it throws
                         // a shortcut into a folder kept with its data (a
                         // portable copy's mods, say) still works: only those
                         // whose program is gone are dead
@@ -1875,8 +1919,8 @@ namespace Mo2RevampedSetup
                         try
                         {
                             FileAttributes attributes = File.GetAttributes(link);
-                            if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(link, attributes & ~FileAttributes.ReadOnly);
-                            File.Delete(link);
+                            if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(link, attributes & ~FileAttributes.ReadOnly);
+                            DeleteFile(link);
                             removed++;
                             SetupDiagnostics.Info("Removed the shortcut '" + link + "' to '" + linkTarget + "'.");
                         }
@@ -1892,7 +1936,7 @@ namespace Mo2RevampedSetup
                         {
                             if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0) pending.Push(child);
                         }
-                        catch { }
+                        catch { } // cov-exclude: only when a folder vanishes between being listed and being looked at
                     }
                 }
             }
@@ -1901,12 +1945,12 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    string root = Environment.GetFolderPath(menu);
+                    string root = FolderPath(menu);
                     if (String.IsNullOrEmpty(root)) continue;
                     string folder = Path.Combine(root, "Programs", "MO2 Revamped");
                     if (Directory.Exists(folder) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) == 0 &&
                         Directory.GetFileSystemEntries(folder).Length == 0)
-                        Directory.Delete(folder, false);
+                        DeleteDirectory(folder, false);
                 }
                 catch (Exception ex) { SetupDiagnostics.Error("Could not remove the empty MO2 Revamped Start menu folder.", ex); }
             }
@@ -1917,7 +1961,7 @@ namespace Mo2RevampedSetup
         internal static bool IsElevatedProcess()
         {
             try { return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
-            catch { return false; }
+            catch { return false; } // cov-exclude: WindowsIdentity of the running process is always there
         }
 
         private const string NxmClassKey = "Software\\Classes\\nxm";
@@ -1927,7 +1971,8 @@ namespace Mo2RevampedSetup
         {
             try
             {
-                using (RegistryKey command = Registry.CurrentUser.OpenSubKey(NxmClassKey + "\\shell\\open\\command", false))
+                using (RegistryKey user = RegistryBase(RegistryHive.CurrentUser, RegistryView.Default))
+                using (RegistryKey command = user.OpenSubKey(NxmClassKey + "\\shell\\open\\command", false))
                     return command == null ? "" : CommandExecutable(Convert.ToString(command.GetValue("")));
             }
             catch { return ""; }
@@ -1939,12 +1984,13 @@ namespace Mo2RevampedSetup
             string handler = Path.Combine(Path.GetFullPath(target), "nxmhandler.exe");
             if (!File.Exists(handler))
                 throw new FileNotFoundException(InstallerText.T("Falta nxmhandler.exe en la instalación."), handler);
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(NxmClassKey))
+            using (RegistryKey user = RegistryBase(RegistryHive.CurrentUser, RegistryView.Default))
+            using (RegistryKey key = CreateRegistryKey(user, NxmClassKey))
             {
                 if (key == null) throw new InvalidOperationException(InstallerText.T("Windows no dejó escribir la asociación de enlaces nxm://."));
                 key.SetValue("", "URL:NXM Protocol", RegistryValueKind.String);
                 key.SetValue("URL Protocol", "", RegistryValueKind.String);
-                using (RegistryKey command = key.CreateSubKey("shell\\open\\command"))
+                using (RegistryKey command = CreateRegistryKey(key, "shell\\open\\command"))
                 {
                     if (command == null) throw new InvalidOperationException(InstallerText.T("Windows no dejó escribir la asociación de enlaces nxm://."));
                     command.SetValue("", "\"" + handler + "\" \"%1\"", RegistryValueKind.String);
@@ -1964,7 +2010,8 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    Registry.CurrentUser.DeleteSubKeyTree(NxmClassKey, false);
+                    using (RegistryKey user = RegistryBase(RegistryHive.CurrentUser, RegistryView.Default))
+                        DeleteRegistryTree(user, NxmClassKey, false);
                     SetupDiagnostics.Info("Removed the nxm:// association to '" + handler + "'.");
                 }
                 catch (Exception ex)
@@ -1973,7 +2020,7 @@ namespace Mo2RevampedSetup
                     notes.Add(InstallerText.T("asociación nxm:// (") + ex.Message + ")");
                 }
             }
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string localAppData = FolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (!String.IsNullOrEmpty(localAppData))
             {
                 string list = Path.Combine(localAppData, "ModOrganizer", "nxmhandler.ini");
@@ -2048,7 +2095,7 @@ namespace Mo2RevampedSetup
             output.AddRange(other);
             for (int i = end; i < lines.Length; i++) output.Add(lines[i]);
             string temporary = iniPath + ".mo2setup.tmp";
-            File.WriteAllText(temporary, String.Join(newline, output.ToArray()), new UTF8Encoding(false));
+            WriteText(temporary, String.Join(newline, output.ToArray()), new UTF8Encoding(false));
             ReplaceFile(temporary, iniPath);
             SetupDiagnostics.Info("Removed " + dropped + " entr" + (dropped == 1 ? "y" : "ies") + " for '" + target + "' from '" + iniPath + "'.");
         }
@@ -2251,9 +2298,9 @@ namespace Mo2RevampedSetup
                 try
                 {
                     if (!Directory.Exists(directory) || TouchesProtected(directory, protectedPaths)) continue;
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { Directory.Delete(directory, false); continue; }
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteDirectory(directory, false); continue; }
                     DeleteDirectoryContents(directory, runningExecutable, notes, protectedPaths);
-                    if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) Directory.Delete(directory, false);
+                    if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
                 catch (Exception ex)
                 {
@@ -2268,8 +2315,8 @@ namespace Mo2RevampedSetup
                 {
                     if (!File.Exists(file)) continue;
                     FileAttributes attributes = File.GetAttributes(file);
-                    if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
-                    File.Delete(file);
+                    if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
+                    DeleteFile(file);
                 }
                 catch (Exception ex)
                 {
@@ -2292,9 +2339,9 @@ namespace Mo2RevampedSetup
                 try
                 {
                     if (!Directory.Exists(directory)) continue;
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { Directory.Delete(directory, false); continue; }
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteDirectory(directory, false); continue; }
                     DeleteDirectoryContents(directory, runningExecutable, notes);
-                    if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) Directory.Delete(directory, false);
+                    if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
                 catch (Exception ex)
                 {
@@ -2386,9 +2433,9 @@ namespace Mo2RevampedSetup
                 {
                     string directory = Path.Combine(root, name);
                     if (!Directory.Exists(directory) || TouchesProtected(directory, protectedPaths)) continue;
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { Directory.Delete(directory, false); continue; }
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteDirectory(directory, false); continue; }
                     DeleteDirectoryContents(directory, runningExecutable, notes, protectedPaths);
-                    if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) Directory.Delete(directory, false);
+                    if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
                 catch (Exception ex)
                 {
@@ -2416,8 +2463,8 @@ namespace Mo2RevampedSetup
                     string path = SafeCombine(root, relative);
                     if (!File.Exists(path) || TouchesProtected(path, protectedPaths)) continue;
                     FileAttributes attributes = File.GetAttributes(path);
-                    if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-                    File.Delete(path);
+                    if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                    DeleteFile(path);
                     RemoveEmptyParents(Path.GetDirectoryName(path), root);
                 }
                 catch (Exception ex)
@@ -2597,7 +2644,7 @@ namespace Mo2RevampedSetup
                     // the copy a cut-short run was writing (WriteZipEntry,
                     // CopyFileAtomically): the setup's own, never the user's
                     string unfinishedCopy = destination + ".mo2setup.tmp";
-                    try { if (File.Exists(unfinishedCopy)) File.Delete(unfinishedCopy); }
+                    try { if (File.Exists(unfinishedCopy)) DeleteFile(unfinishedCopy); }
                     catch (Exception leftoverError) { SetupDiagnostics.Error("Could not remove '" + unfinishedCopy + "'.", leftoverError); }
                     if (runningUninstallerInTarget && PathsEqual(runningExecutable, destination))
                         continue;
@@ -2609,7 +2656,7 @@ namespace Mo2RevampedSetup
                     }
                     if (file.IsPortableMarker && preserveUserData && HasPortableUserData(target))
                     {
-                        if (!exists) File.WriteAllBytes(destination, new byte[0]);
+                        if (!exists) WriteBytes(destination, new byte[0]);
                         continue;
                     }
                     string currentHash = exists ? HashFile(destination) : null;
@@ -2619,7 +2666,7 @@ namespace Mo2RevampedSetup
                     {
                         if (removeTargetFolderAfterSelfCleanup)
                         {
-                            File.Delete(destination);
+                            DeleteFile(destination);
                             RemoveEmptyParents(Path.GetDirectoryName(destination), target);
                             continue;
                         }
@@ -2672,7 +2719,7 @@ namespace Mo2RevampedSetup
                             notes.Add(file.Path + InstallerText.T(" (Windows no pudo programar su retirada)"));
                             continue;
                         }
-                        File.Delete(destination);
+                        DeleteFile(destination);
                         RemoveEmptyParents(Path.GetDirectoryName(destination), target);
                     }
                 }
@@ -2699,7 +2746,7 @@ namespace Mo2RevampedSetup
                 try
                 {
                     if (File.Exists(shortcut) && PathsEqual(GetShortcutTarget(shortcut), Path.Combine(target, "ModOrganizer.exe")))
-                        File.Delete(shortcut);
+                        DeleteFile(shortcut);
                 }
                 catch { notes.Add(InstallerText.T("acceso directo: ") + Path.GetFileName(shortcut)); }
             }
@@ -2742,8 +2789,8 @@ namespace Mo2RevampedSetup
                 try
                 {
                     FileAttributes attributes = File.GetAttributes(path);
-                    if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-                    File.Delete(path);
+                    if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                    DeleteFile(path);
                 }
                 catch (Exception ex)
                 {
@@ -2764,7 +2811,7 @@ namespace Mo2RevampedSetup
                 if (String.Equals(full, basePath, StringComparison.OrdinalIgnoreCase)) return;
                 if (!full.StartsWith(basePath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
                 if (Directory.GetFileSystemEntries(full).Length != 0) return;
-                Directory.Delete(full);
+                DeleteDirectory(full);
                 current = Path.GetDirectoryName(full);
             }
         }
@@ -2811,20 +2858,28 @@ namespace Mo2RevampedSetup
                 String.Equals(path, "nexuscatmap.dat", StringComparison.OrdinalIgnoreCase);
         }
 
-        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool MoveFileEx(string existingName, string newName, int flags);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "MoveFileEx", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool MoveFileExW(string existingName, string newName, int flags);
 
-        private static bool ScheduleRunningUninstaller(string destination, string backup, string emptyDirectory, string stopAt)
+        private static bool MoveFileEx(string existingName, string newName, int flags)
+        {
+            Changing("reboot", existingName);
+            return MoveFileExW(existingName, newName, flags);
+        }
+
+        private static bool ScheduleWithWindows(string destination, string backup, string emptyDirectory, string stopAt)
         {
             const int MoveFileReplaceExisting = 0x1;
             const int MoveFileDelayUntilReboot = 0x4;
+            // the work folder and the helper below are outside the installation
+            Changing("schedule", destination);
             string restoreCopy = null;
             try
             {
                 if (!String.IsNullOrEmpty(backup))
                 {
                     restoreCopy = Path.Combine(InstallerBackend.CreateWorkFolder(), "MO2RevampedUninstallerRestore.exe");
-                    File.Copy(backup, restoreCopy, true);
+                    CopyFile(backup, restoreCopy, true);
                 }
                 // the helper deletes the file once this process exits and queues
                 // the reboot deletion only if that fails: queued here, it would
@@ -2841,12 +2896,12 @@ namespace Mo2RevampedSetup
             string pending = destination + ".restore-pending";
             try
             {
-                if (File.Exists(pending)) File.Delete(pending);
-                File.Copy(backup, pending, true);
+                if (File.Exists(pending)) DeleteFile(pending);
+                CopyFile(backup, pending, true);
                 if (MoveFileEx(pending, destination, MoveFileReplaceExisting | MoveFileDelayUntilReboot)) return true;
-                File.Delete(pending);
+                DeleteFile(pending);
             }
-            catch { try { if (File.Exists(pending)) File.Delete(pending); } catch { } }
+            catch { try { if (File.Exists(pending)) DeleteFile(pending); } catch { } }
             return false;
         }
 
@@ -2925,6 +2980,7 @@ namespace Mo2RevampedSetup
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden
             };
+            Changing("start", start.FileName);
             using (Process helper = Process.Start(start)) return helper != null;
         }
 
@@ -3074,7 +3130,8 @@ namespace Mo2RevampedSetup
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) File.Delete(temp);
+            if (File.Exists(temp)) DeleteFile(temp);
+            Changing("write", temp);
             using (Stream source = entry.Open())
             using (FileStream output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 source.CopyTo(output);
@@ -3085,8 +3142,8 @@ namespace Mo2RevampedSetup
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) File.Delete(temp);
-            File.Copy(source, temp, true);
+            if (File.Exists(temp)) DeleteFile(temp);
+            CopyFile(source, temp, true);
             ReplaceFile(temp, destination);
         }
 
@@ -3094,8 +3151,8 @@ namespace Mo2RevampedSetup
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) File.Delete(temp);
-            File.WriteAllBytes(temp, bytes);
+            if (File.Exists(temp)) DeleteFile(temp);
+            WriteBytes(temp, bytes);
             ReplaceFile(temp, destination);
         }
 
@@ -3103,14 +3160,14 @@ namespace Mo2RevampedSetup
         {
             if (File.Exists(destination))
             {
-                try { File.Replace(temp, destination, null, true); }
+                try { SwapFile(temp, destination, null, true); }
                 catch
                 {
-                    File.Delete(destination);
-                    File.Move(temp, destination);
+                    DeleteFile(destination);
+                    MoveFile(temp, destination);
                 }
             }
-            else File.Move(temp, destination);
+            else MoveFile(temp, destination);
         }
 
         // the Elden Ring / Nightreign saves an instance keeps beside its
@@ -3494,7 +3551,7 @@ namespace Mo2RevampedSetup
                 foreach (string folder in Directory.GetDirectories(root))
                 {
                     if (PathsEqual(folder, keep)) continue;
-                    try { Directory.Delete(folder, true); }
+                    try { DeleteDirectory(folder, true); }
                     catch (Exception ex) { SetupDiagnostics.Error("Could not remove an older update backup '" + folder + "'.", ex); }
                 }
             }
@@ -3508,12 +3565,12 @@ namespace Mo2RevampedSetup
             string targetExe = Path.Combine(target, "ModOrganizer.exe");
             if (request.StartMenuShortcut)
             {
-                string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "MO2 Revamped");
+                string directory = Path.Combine(FolderPath(Environment.SpecialFolder.StartMenu), "Programs", "MO2 Revamped");
                 paths.Add(ResolveShortcutPath(directory, "MO2 Revamped", target, targetExe));
             }
             if (request.DesktopShortcut)
             {
-                string directory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                string directory = FolderPath(Environment.SpecialFolder.DesktopDirectory);
                 paths.Add(ResolveShortcutPath(directory, "MO2 Revamped", target, targetExe));
             }
             return paths;
@@ -3578,7 +3635,7 @@ namespace Mo2RevampedSetup
             List<Tuple<string, string>> searchRoots = new List<Tuple<string, string>>();
             if (request.StartMenuShortcut)
             {
-                string startMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "MO2 Revamped");
+                string startMenu = Path.Combine(FolderPath(Environment.SpecialFolder.StartMenu), "Programs", "MO2 Revamped");
                 searchRoots.Add(Tuple.Create(
                     startMenu,
                     "MO2 " + folderName + " - "));
@@ -3586,26 +3643,26 @@ namespace Mo2RevampedSetup
             }
             if (request.DesktopShortcut)
                 searchRoots.Add(Tuple.Create(
-                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    FolderPath(Environment.SpecialFolder.DesktopDirectory),
                     "MO2 Revamped - " + folderName + " - "));
 
             List<string> legacyPaths = new List<string>();
             if (request.StartMenuShortcut)
             {
-                string startMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "MO2 Revamped");
+                string startMenu = Path.Combine(FolderPath(Environment.SpecialFolder.StartMenu), "Programs", "MO2 Revamped");
                 legacyPaths.Add(Path.Combine(startMenu, "MO2 " + folderName + ".lnk"));
                 legacyPaths.Add(Path.Combine(startMenu, "MO2 - " + folderName + ".lnk"));
             }
             if (request.DesktopShortcut)
                 legacyPaths.Add(Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    FolderPath(Environment.SpecialFolder.DesktopDirectory),
                     "MO2 Revamped - " + folderName + ".lnk"));
 
             foreach (string legacyPath in legacyPaths)
             {
                 if (activePaths.Any(active => PathsEqual(active, legacyPath))) continue;
                 if (!ShortcutTargets(legacyPath, targetExe)) continue;
-                try { File.Delete(legacyPath); }
+                try { DeleteFile(legacyPath); }
                 catch { }
             }
 
@@ -3623,7 +3680,7 @@ namespace Mo2RevampedSetup
                     if (suffix.Length != 8 || !suffix.All(Uri.IsHexDigit)) continue;
                     if (activePaths.Any(active => PathsEqual(active, link))) continue;
                     if (!ShortcutTargets(link, targetExe)) continue;
-                    try { File.Delete(link); }
+                    try { DeleteFile(link); }
                     catch { }
                 }
             }
@@ -3645,7 +3702,7 @@ namespace Mo2RevampedSetup
             {
                 foreach (string game in new string[] { "eldenring", "nightreign" })
                 {
-                    Process[] running = Process.GetProcessesByName(game);
+                    Process[] running = ProcessesNamed(game);
                     bool fromHere = false;
                     foreach (Process process in running)
                     {
@@ -3669,7 +3726,7 @@ namespace Mo2RevampedSetup
             Report(worker, 1, InstallerText.T("Cerrando MO2 de esta instalación…"));
             foreach (Process process in matches)
             {
-                try { process.CloseMainWindow(); }
+                try { Changing("close", expected); process.CloseMainWindow(); }
                 catch { }
             }
             foreach (Process process in matches)
@@ -3683,6 +3740,7 @@ namespace Mo2RevampedSetup
                 {
                     if (!process.HasExited && PathsEqual(process.MainModule.FileName, expected))
                     {
+                        Changing("kill", expected);
                         process.Kill();
                         if (!process.WaitForExit(5000))
                             throw new InvalidOperationException(InstallerText.T("Windows no pudo cerrar MO2 de esta instalación."));
@@ -3747,7 +3805,7 @@ namespace Mo2RevampedSetup
         [DllImport("wtsapi32.dll")]
         private static extern void WTSFreeMemory(IntPtr memory);
 
-        private static string SessionText(int infoClass)
+        private static string WindowsSessionText(int infoClass)
         {
             IntPtr buffer;
             int bytes;
@@ -3807,7 +3865,7 @@ namespace Mo2RevampedSetup
         private static List<Process> FindMo2Processes(string expectedExecutable)
         {
             List<Process> matches = new List<Process>();
-            foreach (Process process in Process.GetProcessesByName("ModOrganizer"))
+            foreach (Process process in ProcessesNamed("ModOrganizer"))
             {
                 bool match = false;
                 try { match = PathsEqual(process.MainModule.FileName, expectedExecutable); }
@@ -3820,7 +3878,7 @@ namespace Mo2RevampedSetup
 
         private static bool IsAnyRevampedGlobalMo2Running()
         {
-            foreach (Process process in Process.GetProcessesByName("ModOrganizer"))
+            foreach (Process process in ProcessesNamed("ModOrganizer"))
             {
                 try
                 {
@@ -3900,7 +3958,7 @@ namespace Mo2RevampedSetup
                 if (notes.Count == 0 && Directory.Exists(dataDirectory))
                 {
                     if (Directory.GetFileSystemEntries(dataDirectory).Length == 0)
-                        Directory.Delete(dataDirectory, false);
+                        DeleteDirectory(dataDirectory, false);
                     else
                         notes.Add(InstallerText.T("MO2 Revamped AppData (quedaron elementos en ") + dataDirectory + ")");
                 }
@@ -3944,17 +4002,17 @@ namespace Mo2RevampedSetup
                     if (isReparsePoint && TouchesProtected(full, protectedPaths)) continue;
                     if ((attributes & FileAttributes.ReadOnly) != 0)
                     {
-                        File.SetAttributes(full, attributes & ~FileAttributes.ReadOnly);
+                        SetAttributes(full, attributes & ~FileAttributes.ReadOnly);
                         attributes &= ~FileAttributes.ReadOnly;
                     }
                     if (isDirectory && !isReparsePoint)
                     {
                         DeleteDirectoryContents(full, runningExecutable, notes, protectedPaths);
                         if (Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length == 0)
-                            Directory.Delete(full, false);
+                            DeleteDirectory(full, false);
                     }
-                    else if (isDirectory) Directory.Delete(full, false);
-                    else File.Delete(full);
+                    else if (isDirectory) DeleteDirectory(full, false);
+                    else DeleteFile(full);
                 }
                 catch (Exception ex)
                 {
@@ -3979,7 +4037,7 @@ namespace Mo2RevampedSetup
                     if (TouchesProtected(directory, protectedPaths)) continue;
                     RemovePythonCachesBelow(directory);
                     RemoveEmptyDirectoriesBelow(directory);
-                    if (Directory.GetFileSystemEntries(directory).Length == 0) Directory.Delete(directory, false);
+                    if (Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
                 catch { }
             }
@@ -3995,7 +4053,7 @@ namespace Mo2RevampedSetup
                     if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue;
                     if (String.Equals(Path.GetFileName(child), "__pycache__", StringComparison.OrdinalIgnoreCase))
                     {
-                        foreach (string file in Directory.GetFiles(child, "*.pyc")) File.Delete(file);
+                        foreach (string file in Directory.GetFiles(child, "*.pyc")) DeleteFile(file);
                     }
                     else
                     {
@@ -4052,7 +4110,7 @@ namespace Mo2RevampedSetup
                 Environment.SpecialFolder.Fonts
             })
             {
-                string specialPath = Environment.GetFolderPath(folder);
+                string specialPath = FolderPath(folder);
                 if (String.IsNullOrWhiteSpace(specialPath)) continue;
                 try { boundaries.Add(NormalizeCleanupDirectory(specialPath)); }
                 catch { }
@@ -4061,22 +4119,31 @@ namespace Mo2RevampedSetup
             // OneDrive, the media folders, the public ones
             foreach (Guid known in KnownFolderIds)
             {
-                IntPtr pointer = IntPtr.Zero;
                 try
                 {
-                    if (SHGetKnownFolderPath(known, 0x00008000 /* KF_FLAG_DONT_VERIFY */, IntPtr.Zero, out pointer) != 0 || pointer == IntPtr.Zero) continue;
-                    string path = Marshal.PtrToStringUni(pointer);
+                    string path = KnownFolderPath(known);
                     if (!String.IsNullOrWhiteSpace(path)) boundaries.Add(NormalizeCleanupDirectory(path));
                 }
                 catch { }
-                finally { if (pointer != IntPtr.Zero) Marshal.FreeCoTaskMem(pointer); }
             }
             foreach (string library in SteamLibraryFolders())
             {
                 try { boundaries.Add(NormalizeCleanupDirectory(library)); }
-                catch { }
+                catch { } // cov-exclude: SteamLibraryFolders only returns full paths it could already resolve
             }
             return boundaries;
+        }
+
+        // a known folder's path as Windows has it set, or null
+        private static string WindowsKnownFolderPath(Guid known)
+        {
+            IntPtr pointer = IntPtr.Zero;
+            try
+            {
+                if (SHGetKnownFolderPath(known, 0x00008000 /* KF_FLAG_DONT_VERIFY */, IntPtr.Zero, out pointer) != 0 || pointer == IntPtr.Zero) return null;
+                return Marshal.PtrToStringUni(pointer);
+            }
+            finally { if (pointer != IntPtr.Zero) Marshal.FreeCoTaskMem(pointer); }
         }
 
         [DllImport("shell32.dll")]
@@ -4112,7 +4179,8 @@ namespace Mo2RevampedSetup
             try
             {
                 string steam = null;
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Valve\\Steam", false))
+                using (RegistryKey user = RegistryBase(RegistryHive.CurrentUser, RegistryView.Default))
+                using (RegistryKey key = user.OpenSubKey("Software\\Valve\\Steam", false))
                     if (key != null) steam = Convert.ToString(key.GetValue("SteamPath"));
                 if (String.IsNullOrWhiteSpace(steam)) return folders;
                 steam = Path.GetFullPath(steam.Replace('/', '\\'));
@@ -4184,7 +4252,7 @@ namespace Mo2RevampedSetup
                     if (!Directory.Exists(current)) break;
                     if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) break;
                 }
-                catch { break; }
+                catch { break; } // cov-exclude: the folder was just found to exist: reading its attributes only fails if it vanished meanwhile
 
                 candidates.Add(current);
                 // above the folder only what the first installation created
@@ -4194,7 +4262,7 @@ namespace Mo2RevampedSetup
                 if (parent == null) break;
                 string next;
                 try { next = NormalizeCleanupDirectory(parent.FullName); }
-                catch { break; }
+                catch { break; } // cov-exclude: the parent of a full path is a full path
                 if (PathsEqual(current, next)) break;
                 current = next;
             }
@@ -4210,7 +4278,7 @@ namespace Mo2RevampedSetup
                 {
                     if (!Directory.Exists(directory)) continue;
                     if (Directory.GetFileSystemEntries(directory).Length != 0) break;
-                    Directory.Delete(directory, false);
+                    DeleteDirectory(directory, false);
                 }
                 catch { break; }
             }
@@ -4229,7 +4297,7 @@ namespace Mo2RevampedSetup
                     if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
                     RemoveEmptyDirectoriesBelow(child);
                     if (Directory.Exists(child) && Directory.GetFileSystemEntries(child).Length == 0)
-                        Directory.Delete(child, false);
+                        DeleteDirectory(child, false);
                 }
                 catch { }
             }
@@ -4238,7 +4306,7 @@ namespace Mo2RevampedSetup
         private static bool IsMo2Running(string target)
         {
             string expected = Path.GetFullPath(Path.Combine(target, "ModOrganizer.exe"));
-            foreach (Process process in Process.GetProcessesByName("ModOrganizer"))
+            foreach (Process process in ProcessesNamed("ModOrganizer"))
             {
                 try
                 {
@@ -4265,35 +4333,35 @@ namespace Mo2RevampedSetup
             string path = StatePathFor(state.TargetDirectory);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp = path + ".tmp";
-            File.WriteAllText(temp, Json.Serialize(state), new UTF8Encoding(false));
+            WriteText(temp, Json.Serialize(state), new UTF8Encoding(false));
             if (File.Exists(path))
             {
-                try { File.Replace(temp, path, null, true); }
-                catch { File.Delete(path); File.Move(temp, path); }
+                try { SwapFile(temp, path, null, true); }
+                catch { DeleteFile(path); MoveFile(temp, path); }
             }
-            else File.Move(temp, path);
+            else MoveFile(temp, path);
         }
 
         private static string StatePathFor(string target)
         {
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder, "state");
+            string root = Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder, "state");
             return Path.Combine(root, TargetKey(target) + ".json");
         }
 
         private static string LegacyStatePathFor(string target)
         {
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyStateFolder, "state");
+            string root = Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyStateFolder, "state");
             return Path.Combine(root, TargetKey(target) + ".json");
         }
 
         private static string BackupRoot(string target)
         {
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder, "backups", TargetKey(target));
+            return Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder, "backups", TargetKey(target));
         }
 
         private static string LegacyBackupRoot(string target)
         {
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyStateFolder, "backups", TargetKey(target));
+            return Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyStateFolder, "backups", TargetKey(target));
         }
 
         private static void CleanupBackup(string backupDirectory, string target)
@@ -4316,10 +4384,10 @@ namespace Mo2RevampedSetup
             foreach (string allowedRootPath in allowedRootPaths)
             {
                 string rootPath = Path.GetFullPath(allowedRootPath).TrimEnd(Path.DirectorySeparatorChar);
-                if (Directory.Exists(rootPath)) Directory.Delete(rootPath, true);
+                if (Directory.Exists(rootPath)) DeleteDirectory(rootPath, true);
                 string backupsDirectory = Path.GetDirectoryName(rootPath);
                 if (Directory.Exists(backupsDirectory) && Directory.GetFileSystemEntries(backupsDirectory).Length == 0)
-                    Directory.Delete(backupsDirectory, false);
+                    DeleteDirectory(backupsDirectory, false);
             }
         }
 
@@ -4344,25 +4412,25 @@ namespace Mo2RevampedSetup
             string[] paths = new string[] { StatePathFor(target), LegacyStatePathFor(target) };
             foreach (string path in paths)
             {
-                if (File.Exists(path)) File.Delete(path);
+                if (File.Exists(path)) DeleteFile(path);
                 string root = Path.GetDirectoryName(path);
                 if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length == 0)
-                    Directory.Delete(root, false);
+                    DeleteDirectory(root, false);
             }
         }
 
         private static void CleanupInstallerDataRoot()
         {
             string[] roots = new string[] {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyStateFolder)
+                Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder),
+                Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyStateFolder)
             };
             foreach (string root in roots)
             {
                 try
                 {
                     if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length == 0)
-                        Directory.Delete(root, false);
+                        DeleteDirectory(root, false);
                 }
                 catch { }
             }
@@ -4393,8 +4461,8 @@ namespace Mo2RevampedSetup
         {
             string normalizedTarget = Path.GetFullPath(target).TrimEnd('\\');
             string displayName = ChooseDisplayName(normalizedTarget, eldenRingOnly);
-            using (RegistryKey root = RegistryKey.OpenBaseKey(UninstallHive, RegistryView.Registry64))
-            using (RegistryKey key = root.CreateSubKey(UninstallSubKey(normalizedTarget)))
+            using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
+            using (RegistryKey key = CreateRegistryKey(root, UninstallSubKey(normalizedTarget)))
             {
                 if (key == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo registrar la opción de desinstalación."));
                 string executable = Path.Combine(normalizedTarget, "ModOrganizer.exe");
@@ -4429,11 +4497,11 @@ namespace Mo2RevampedSetup
             }
             try
             {
-                using (RegistryKey root = RegistryKey.OpenBaseKey(UninstallHive, RegistryView.Registry64))
+                using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
                 using (RegistryKey legacy = root.OpenSubKey(LegacyUninstallSubKey(normalizedTarget), false))
                 {
                     if (legacy != null && PathsEqual(Convert.ToString(legacy.GetValue("InstallLocation")), normalizedTarget))
-                        root.DeleteSubKeyTree(LegacyUninstallSubKey(normalizedTarget));
+                        DeleteRegistryTree(root, LegacyUninstallSubKey(normalizedTarget));
                 }
             }
             catch { }
@@ -4447,7 +4515,7 @@ namespace Mo2RevampedSetup
             List<string> takenByOthers = new List<string>();
             try
             {
-                using (RegistryKey root = RegistryKey.OpenBaseKey(UninstallHive, RegistryView.Registry64))
+                using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
                 using (RegistryKey uninstall = root.OpenSubKey(UninstallKeyRoot.TrimEnd('\\'), false))
                 {
                     if (uninstall != null)
@@ -4533,7 +4601,7 @@ namespace Mo2RevampedSetup
             try
             {
                 string normalizedTarget = Path.GetFullPath(target).TrimEnd('\\');
-                using (RegistryKey root = RegistryKey.OpenBaseKey(UninstallHive, RegistryView.Registry64))
+                using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
                 using (RegistryKey key = root.OpenSubKey(UninstallSubKey(normalizedTarget), false))
                 {
                     if (key == null || !PathsEqual(Convert.ToString(key.GetValue("InstallLocation")), normalizedTarget)) return null;
@@ -4548,10 +4616,11 @@ namespace Mo2RevampedSetup
         {
             if (String.IsNullOrWhiteSpace(version)) return;
             string normalizedTarget = Path.GetFullPath(target).TrimEnd('\\');
-            using (RegistryKey root = RegistryKey.OpenBaseKey(UninstallHive, RegistryView.Registry64))
+            using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
             using (RegistryKey key = root.OpenSubKey(UninstallSubKey(normalizedTarget), true))
             {
                 if (key == null || !PathsEqual(Convert.ToString(key.GetValue("InstallLocation")), normalizedTarget)) return;
+                Changing("registry", key.Name);
                 key.SetValue("DisplayVersion", version, RegistryValueKind.String);
             }
         }
@@ -4571,7 +4640,7 @@ namespace Mo2RevampedSetup
             List<string> locations = new List<string>();
             try
             {
-                using (RegistryKey root = RegistryKey.OpenBaseKey(UninstallHive, RegistryView.Registry64))
+                using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
                 using (RegistryKey uninstall = root.OpenSubKey(UninstallKeyRoot.TrimEnd('\\'), false))
                 {
                     if (uninstall == null) return locations;
@@ -4597,7 +4666,7 @@ namespace Mo2RevampedSetup
             string[] subKeys = new string[] { UninstallSubKey(target), LegacyUninstallSubKey(target) };
             try
             {
-                using (RegistryKey root = RegistryKey.OpenBaseKey(UninstallHive, RegistryView.Registry64))
+                using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
                 {
                     foreach (string subKey in subKeys)
                     {
@@ -4608,7 +4677,7 @@ namespace Mo2RevampedSetup
                             if (!PathsEqual(registeredPath, target))
                                 return InstallerText.T("La entrada de desinstalación no coincidía con esta carpeta.");
                         }
-                        try { root.DeleteSubKeyTree(subKey); }
+                        try { DeleteRegistryTree(root, subKey); }
                         catch (ArgumentException) { }
                     }
                 }
@@ -4649,7 +4718,7 @@ namespace Mo2RevampedSetup
                     {
                         try
                         {
-                            using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view))
+                            using (RegistryKey baseKey = RegistryBase(hive, view))
                             using (RegistryKey uninstallRoot = baseKey.OpenSubKey(uninstallRootPath, true))
                             {
                                 if (uninstallRoot == null) continue;
@@ -4669,7 +4738,7 @@ namespace Mo2RevampedSetup
                                             (PathsEqual(installLocation, normalizedTarget) || UninstallCommandTargetsDirectory(uninstallCommand, normalizedTarget));
                                     }
                                     if (!matches) continue;
-                                    try { uninstallRoot.DeleteSubKeyTree(subKeyName); }
+                                    try { DeleteRegistryTree(uninstallRoot, subKeyName); }
                                     catch (Exception ex)
                                     {
                                         SetupDiagnostics.Error("Could not remove MO2 uninstall registry entry '" + subKeyName + "'.", ex);
