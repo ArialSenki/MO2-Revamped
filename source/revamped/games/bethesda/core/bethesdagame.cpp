@@ -531,10 +531,14 @@ QStringList BethesdaGame::CCPlugins() const
   // read again only when the file changes: MO2 asks for the primary plugins
   // many times per refresh
   const QString path = gameDirectory().filePath(m_Def.ccFile.toString());
-  return m_CcCache.get(path, [&path] {
+  return m_CcCache.getIfRead(path, [&path]() -> std::optional<QStringList> {
     QStringList plugins;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
+      if (file.exists()) {
+        MOBase::log::warn("failed to read '{}': {}", path, file.errorString());
+        return std::nullopt;
+      }
       return plugins;
     }
     // a few KB with every Creation Club item; anything far larger isn't one
@@ -544,6 +548,10 @@ QStringList BethesdaGame::CCPlugins() const
       return plugins;
     }
     const QByteArray bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
+      MOBase::log::warn("failed to read '{}': {}", path, file.errorString());
+      return std::nullopt;
+    }
     // one name per line, UTF-8; comments, blank lines and repeats (ignoring
     // case) skipped, as MO2 has read it
     for (const std::wstring& name :

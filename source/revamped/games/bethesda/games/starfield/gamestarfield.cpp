@@ -262,10 +262,13 @@ QStringList StarfieldGame::testFilePlugins() const
   }
   // ten INI reads, asked for many times per refresh: once per change of it
   const QString ini = o->profile()->absoluteIniFilePath("StarfieldCustom.ini");
-  return m_TestFileCache.get(ini, [&ini] {
+  return m_TestFileCache.getIfRead(ini, [&ini]() -> std::optional<QStringList> {
     QStringList plugins;
     if (!QFile::exists(ini)) {
       return plugins;
+    }
+    if (!canBeRead(ini)) {
+      return std::nullopt;
     }
     for (int i = 1; i <= 10; ++i) {
       // MAX_PATH characters, as the old plugin read them

@@ -141,6 +141,53 @@ void testMorrowindBadName(const QString& root)
   CHECK(m.list().active("A.esp") && m.list().active("C.esp"));
 }
 
+// a Creation Club list or an INI with sTestFile lines that can't be read just then
+// isn't remembered as empty: it is read again once it can be
+void testUnreadNotKept(const QString& root)
+{
+  const auto check = [](const QString& file, const std::function<QString()>& ask,
+                        const QString& expected) {
+    {
+      Held held(file);
+      CHECK_EQ(ask(), "");
+    }
+    {
+      // it opens, and reading it fails
+      faultseam::LockedBytes locked(QDir::toNativeSeparators(file).toStdWString());
+      CHECK(locked.locked());
+      faultseam::HangGuard guard("reading a locked file");
+      CHECK_EQ(ask(), "");
+    }
+    CHECK_EQ(ask(), expected);
+  };
+  Setup<SkyrimSEGame> se(root + "/se");
+  write(se.dir + "/Skyrim.ccc", "ccA.esm\r\n");
+  check(
+      se.dir + "/Skyrim.ccc",
+      [&] {
+        return se.game.CCPlugins().join('|');
+      },
+      "ccA.esm");
+  Setup<Fallout4Game> f4(root + "/f4");
+  const QString custom = f4.organizer.prof.path + "/Fallout4Custom.ini";
+  write(custom, "[General]\r\nsTestFile1=One.esp\r\n");
+  check(
+      custom,
+      [&] {
+        return f4.game.testFilePlugins().join('|');
+      },
+      "One.esp");
+  Setup<StarfieldGame> sf(root + "/sf");
+  const QString starfield = sf.organizer.prof.path + "/StarfieldCustom.ini";
+  write(starfield, "[General]\r\nsTestFile1=One.esm\r\n");
+  check(
+      starfield,
+      [&] {
+        return sf.game.testFilePlugins().join('|');
+      },
+      "One.esm");
+}
+
 void testFixes(const QString& root)
 {
   std::printf("-- testCopyHeld\n");
@@ -155,4 +202,7 @@ void testFixes(const QString& root)
   std::printf("-- testMorrowindBadName\n");
   std::fflush(stdout);
   testMorrowindBadName(root + "/testMorrowindBadName");
+  std::printf("-- testUnreadNotKept\n");
+  std::fflush(stdout);
+  testUnreadNotKept(root + "/testUnreadNotKept");
 }

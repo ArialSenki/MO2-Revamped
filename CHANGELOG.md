@@ -62,6 +62,10 @@
   outside Windows' code page was written to `Morrowind.ini` as `??.esp` with no
   warning. MO2 now says so and leaves it out of the list, without a gap that
   would turn off the plugins after it.
+- **Creation Club plugins and `sTestFile` lines:** when `Skyrim.ccc`,
+  `Fallout4.ccc` or the INI with the `sTestFile` lines (Fallout 4, Starfield)
+  was held by another program for a moment, MO2 kept it as empty until the file
+  changed. It is read again as soon as it can be.
 - **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
   or off could list the voice archives twice in the game's INI, once more each
   time, and an archive taken out of the second list came back. The second list

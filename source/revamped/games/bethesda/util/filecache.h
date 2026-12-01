@@ -8,15 +8,30 @@
 #pragma once
 
 #include <QDateTime>
+#include <QFile>
 #include <QFileInfo>
 #include <QString>
 
 #include <map>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace mo2r::bethesda
 {
+
+// whether the whole of a (small) file can be read: false while another program
+// holds it or part of it. Windows' INI reader answers for such a file as for a
+// missing one, or never comes back
+inline bool canBeRead(const QString& path)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return false;
+  }
+  file.readAll();
+  return file.error() == QFileDevice::NoError;
+}
 
 struct FileStamp
 {
@@ -48,6 +63,17 @@ public:
   template <typename F>
   T get(const QString& path, F&& compute) const
   {
+    return getIfRead(path, [&compute] {
+      return std::optional<T>(compute());
+    });
+  }
+
+  // as get(), for a compute() that answers nullopt when the file is there and can't
+  // be read just then: nothing is kept, so it is asked again, and the value is T{}
+  // until then
+  template <typename F>
+  T getIfRead(const QString& path, F&& compute) const
+  {
     const FileStamp stamp = FileStamp::of(path);
     const QString key     = path.toCaseFolded();
     {
@@ -57,10 +83,13 @@ public:
         return it->second.second;
       }
     }
-    T value = compute();
+    const std::optional<T> value = compute();
+    if (!value) {
+      return T{};
+    }
     std::scoped_lock lock(m_mutex);
-    m_entries.insert_or_assign(key, std::make_pair(stamp, value));
-    return value;
+    m_entries.insert_or_assign(key, std::make_pair(stamp, *value));
+    return *value;
   }
 
 private:
