@@ -1,6 +1,7 @@
 // MO2 Revamped: lets a test stand in for the shell calls uibase.dll makes (not shipped).
 // It rewrites uibase.dll's import table in the running test, so uibase needs no hook and
-// exports nothing for it. Used by the uibase and organizer tests.
+// exports nothing for it. Used by the uibase and organizer tests, and by quiet.cpp for
+// another module's imports.
 #pragma once
 
 #include <windows.h>
@@ -16,11 +17,12 @@ namespace shellseam
 using ShellExecuteFn = BOOL(WINAPI*)(SHELLEXECUTEINFOW*);
 using FileOpFn       = int(WINAPI*)(SHFILEOPSTRUCTW*);
 
-// the import table entry of uibase.dll for `function`; a test that can't get it ends
-// here, before anything real could be launched
-inline ULONG_PTR* importSlot(const char* function)
+// the import table entry of `module` (uibase.dll) for `function`; a test that can't get
+// it ends here, before anything real could be launched
+inline ULONG_PTR* importSlot(const char* function,
+                             const wchar_t* module = L"uibase.dll")
 {
-  const auto base = reinterpret_cast<BYTE*>(::GetModuleHandleW(L"uibase.dll"));
+  const auto base = reinterpret_cast<BYTE*>(::GetModuleHandleW(module));
   if (base != nullptr) {
     const auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
     const auto nt  = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
@@ -47,17 +49,18 @@ inline ULONG_PTR* importSlot(const char* function)
       }
     }
   }
-  std::printf("shell_seam: uibase.dll doesn't import %s\n", function);
+  std::printf("shell_seam: %ls doesn't import %s\n", module, function);
   std::fflush(stdout);
   std::abort();
 }
 
-// puts `fn` where uibase.dll calls `function`; nullptr puts the real one back. Returns
+// puts `fn` where `module` calls `function`; nullptr puts the real one back. Returns
 // what was set before, nullptr when that was the real one.
 template <class Fn>
-Fn replaceImport(const char* function, Fn fn, ULONG_PTR& real)
+Fn replaceImport(const char* function, Fn fn, ULONG_PTR& real,
+                 const wchar_t* module = L"uibase.dll")
 {
-  ULONG_PTR* slot = importSlot(function);
+  ULONG_PTR* slot = importSlot(function, module);
   if (real == 0) {
     real = *slot;
   }

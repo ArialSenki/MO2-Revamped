@@ -84,7 +84,7 @@ static void exceptionDialog(int line, int num, ...)
   for (int i = 0; i < num; i++) {
     wsprintf(buf, L"%S", va_arg(args, const char*));
     if (i < num - 1)
-      wsprintf(buf, L", ");
+      wsprintf(buf, L", ");  // cov-exclude: two texts come only from the catches below that can't run
     wstr.append(buf);
   }
 
@@ -114,12 +114,14 @@ int main(int argc, char** argv)
     }
     try {
       logger->critical("{}", e.what());
+      // cov-exclude-begin: spdlog hands a logger's own errors to its error handler, so critical() throws no std::exception
     } catch (const spdlog::spdlog_ex& e2) {
       exceptionDialog(__LINE__, 2, e.what(), e2.what());
       // no way to log this
     } catch (const std::exception&) {
       logger->critical(e.what());
     }
+    // cov-exclude-end
     return 1;
   }
 
@@ -211,11 +213,13 @@ int main(int argc, char** argv)
     try {
       logger->critical("unhandled exception: {}", e.what());
       logExtInfo(e);
+      // cov-exclude-begin: spdlog hands a logger's own errors to its error handler, so neither call throws one (logExtInfo() only reads the exception and logs it)
     } catch (const spdlog::spdlog_ex& e2) {
       // no way to log this
       exceptionDialog(__LINE__, 2, e.what(), e2.what());
     } catch (const std::exception&) {
       logger->critical(e.what());
     }
+    // cov-exclude-end
   }
 }

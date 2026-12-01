@@ -5,7 +5,9 @@
 # Makes separate coverage builds (/Od /Zi, linked /DEBUG /PROFILE) of the test exes and of a
 # copy of uibase.dll compiled from source into -Out (nothing in the CMake build is touched),
 # instruments them with Microsoft.CodeCoverage.Console from VS 2022 BuildTools, runs every test
-# under `collect`, merges the results and exports Cobertura (-Out\coverage.cobertura.xml). Then
+# under `collect`, merges the results and exports Cobertura (-Out\coverage.cobertura.xml, or
+# -Out\parts\part*.cobertura.xml for more than -MergeBatch runs: one export of all of them runs
+# out of memory). -MergeOnly does just that again over -Out\runs\*.coverage. Then
 # coverage_report.py prints the per-module figures, an estimate over all of the sources
 # (untested files count as 0%) and the ranked list of files with uncovered lines. Lines that
 # can't run are marked in the source (// cov-exclude: reason, see coverage_report.py) and
@@ -15,13 +17,15 @@
 # (the tests write next to their exes, so the real tree stays clean), is configured with CMake and
 # the vcpkg packages of an earlier usvfs build (-UsvfsDeps, manifest mode off, nothing downloaded),
 # compiled at /Od with the reproducible-build /pathmap options switched off (the paths in the debug
-# info must stay real), and every x64 exe plus usvfs_x64.dll is instrumented. The suites run: tvfs_test,
-# shared_test, benaphore_test, thooklib_test, tinjectlib_test, maptracker_test, usvfs_test_runner and
-# usvfs_global_test_runner (the x86 and ops32 cases need a 32-bit build and are filtered out). collect also follows the child processes the
-# runners start and the processes usvfs is injected into.
+# info must stay real), and every x64 test exe, usvfs_proxy_x64.exe and usvfs_x64.dll are
+# instrumented. The suites run: tvfs_test, shared_test, benaphore_test, thooklib_test, tinjectlib_test,
+# maptracker_test, usvfs_proxy_test, usvfs_test_runner and usvfs_global_test_runner (the x86 and ops32
+# cases need a 32-bit build and are filtered out). collect also follows the child processes the
+# tests start and the processes usvfs is injected into.
 #
 # uibase tests run on the private desktop (D:\mo2build\scripts\vis\desk.ps1) as run.ps1 does;
-# the moc output comes from the uibase CMake build (-UibaseBuild), read only.
+# the moc output comes from the uibase CMake build (-UibaseBuild), read only. quiet.cpp is
+# linked into the uibase and organizer tests: what they show there makes no sound.
 # Before each build and run, memguard.ps1 waits until RAM is under 70%; cl uses /MP4 at most.
 param(
   [string]$Out = (Join-Path $env:TEMP 'mo2r-cppcov'),
@@ -40,7 +44,8 @@ param(
   [string]$VcpkgRoot = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg',
   [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer
   [switch]$KeepRuns,   # keep the earlier -Out\runs\*.coverage and compiled.txt (to redo one suite with -Only)
-  [switch]$MergeOnly   # only merge -Out\runs\*.coverage again and report
+  [switch]$MergeOnly,   # only merge -Out\runs\*.coverage again and report
+  [ValidateRange(1, 1000)][int]$MergeBatch = 40   # most coverage files in one export
 )
 $ErrorActionPreference = 'Stop'
 
@@ -153,6 +158,14 @@ if ($needUibase) {
 if ($PrebuiltUibase -and -not $needUibase) { Copy-Item "$PrebuiltUibase\uibase.dll", "$PrebuiltUibase\uibase.lib" $bin -Force }
 $uibaseLib = "$bin\uibase.lib"
 
+# the object that keeps the Qt tests silent, linked into each of them
+$quiet = @()
+if (($suites -contains 'uibase') -or ($suites -contains 'organizer')) {
+  $quiet = @(Join-Path $objRoot 'quiet.obj')
+  Invoke-Tool 'cl' 'quiet' ($covCl + @('/permissive-', '/DQT_NO_DEBUG', "/Fo$($quiet[0])", "/Fd$objRoot\quiet.cl.pdb") +
+    $qtInc + @(Join-Path $here 'quiet.cpp'))
+}
+
 # test name, exe, arguments, on the private desktop?
 $tests = @()
 
@@ -162,7 +175,7 @@ if ($suites -contains 'uibase') {
   foreach ($t in 'versioninfo', 'utility', 'fileversion', 'log', 'misc', 'ifiletree', 'shell', 'json', 'logic', 'files', 'gui', 'widgets_small', 'report', 'textviewer', 'tutorial', 'filterwidget', 'lines') {
     $exe = "$bin\test_$t.exe"
     Build-Binary "test_$t" @("$dir\test_$t.cpp") (@('/permissive-', '/wd4996', '/DQT_NO_DEBUG', "/I$dir", "/I$uibaseSrc", "/I$uibaseSrc\game_features") + $qtInc) `
-      (@($uibaseLib) + $(if ($t -eq 'tutorial') { $qtLib[0..2] + $qtLib[4..6] } else { $qtLib[0..2] }) + @('version.lib', 'shell32.lib', 'ole32.lib', 'user32.lib')) $exe
+      (@($uibaseLib) + $(if ($t -eq 'tutorial') { $qtLib[0..2] + $qtLib[4..6] } else { $qtLib[0..2] }) + @('version.lib', 'shell32.lib', 'ole32.lib', 'user32.lib') + $quiet) $exe
     Instrument $exe
     $tests += @{ Name = "test_$t"; Exe = $exe; Args = @('--out', "$runs\test_$t.log"); Desk = $true }
   }
@@ -1240,7 +1253,7 @@ if ($suites -contains 'organizer') {
       if ($LASTEXITCODE -ne 0) { throw "rcc failed: $($t.Qrc)" }
       $extra += $qrcOut
     }
-    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + @($t.Src | Where-Object { $_ } | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { "$orgSrc\$_" } }) + $extra) $(if ($t.Logic) { $logicFlags + @($t.Flags) + $uiFlags } else { $orgFlags }) (@($t.Libs) + $resLibs) $exe
+    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + @($t.Src | Where-Object { $_ } | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { "$orgSrc\$_" } }) + $extra) $(if ($t.Logic) { $logicFlags + @($t.Flags) + $uiFlags } else { $orgFlags }) (@($t.Libs) + $resLibs + $quiet) $exe
     Instrument $exe
     $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = [bool]$t.Desk }
   }
@@ -1263,7 +1276,7 @@ if ($suites -contains 'usvfs') {
   $cm = Join-Path $copy 'CMakeLists.txt'
   (Get-Content $cm -Raw).Replace('$<NOT:$<CONFIG:DEBUG>>', '$<CONFIG:CoverageOff>') | Set-Content -Encoding utf8 -NoNewline $cm
   Remove-Item (Join-Path $copy 'test\temp') -Recurse -Force -ErrorAction SilentlyContinue   # leftovers of an aborted run break the next one
-  foreach ($d in 'test\bin', 'lib') {
+  foreach ($d in 'bin', 'test\bin', 'lib') {
     Get-ChildItem (Join-Path $copy $d) -Include *.exe, *.dll -File -ErrorAction SilentlyContinue | Remove-Item -Force
   }
   $env:VCPKG_ROOT = $VcpkgRoot
@@ -1285,13 +1298,17 @@ if ($suites -contains 'usvfs') {
   $code = $LASTEXITCODE
   $ErrorActionPreference = 'Stop'
   if ($code -ne 0) { Get-Content (Join-Path $objRoot 'usvfs.build.log') -Tail 30 | Out-Host; throw 'usvfs build failed' }
-  Get-ChildItem (Join-Path $copy 'src') -Recurse -Include *.cpp, *.c | ForEach-Object FullName | Add-Content -Encoding utf8 $compiledList
+  # Only the precompiled header sources are listed as compiled: they have no code. Any other
+  # source the data doesn't name ran in no instrumented binary, and the report must say so.
+  Get-ChildItem (Join-Path $copy 'src') -Recurse -Filter pch.cpp | ForEach-Object FullName | Add-Content -Encoding utf8 $compiledList
   Set-Content -Encoding utf8 (Join-Path $Out 'usvfs-root.txt') (Join-Path $copy 'src')
   $ubin = Join-Path $copy 'test\bin'
-  foreach ($f in @(Get-ChildItem $ubin -Filter *_x64.exe) + @(Get-ChildItem $ubin -Filter *_x64.dll) + @(Get-Item (Join-Path $copy 'lib\usvfs_x64.dll'))) {
+  foreach ($f in @(Get-ChildItem $ubin -Filter *_x64.exe) + @(Get-ChildItem $ubin -Filter *_x64.dll) +
+      @(Get-Item (Join-Path $copy 'lib\usvfs_x64.dll'), (Join-Path $copy 'bin\usvfs_proxy_x64.exe'))) {
     Instrument $f.FullName
   }
-  foreach ($n in 'tvfs_test', 'shared_test', 'benaphore_test', 'thooklib_test', 'tinjectlib_test', 'maptracker_test', 'usvfs_test_runner', 'usvfs_global_test_runner') {
+  foreach ($n in 'tvfs_test', 'shared_test', 'benaphore_test', 'thooklib_test', 'tinjectlib_test', 'maptracker_test', 'usvfs_proxy_test',
+      'usvfs_test_runner', 'usvfs_global_test_runner') {
     $a = if ($n -like '*runner') { @('--gtest_filter=-*x86*:*ops32*') } else { @() }
     $tests += @{ Name = "usvfs_$n"; Exe = "$ubin\${n}_x64.exe"; Args = $a; Desk = $false; Dir = $copy }
   }
@@ -1329,16 +1346,43 @@ foreach ($t in $tests) {
 # ---- merge and export
 $files = @(Get-ChildItem $runs -Filter *.coverage | ForEach-Object FullName)
 if (-not $files) { throw 'no coverage collected' }
-$cobertura = Join-Path $Out 'coverage.cobertura.xml'
-$ErrorActionPreference = 'Continue'
-$mergeLog = & $cov merge --nologo @files -f cobertura -o $cobertura 2>&1
-$code = $LASTEXITCODE
-$ErrorActionPreference = 'Stop'
-if ($code -ne 0) { $mergeLog | Select-Object -Last 10 | Out-Host; throw 'merge failed' }
-Write-Host "cobertura: $cobertura"
+# an earlier export must not stay beside this one and be taken for it
+$partsDir = Join-Path $Out 'parts'
+$whole = Join-Path $Out 'coverage.cobertura.xml'
+Remove-Item $whole -ErrorAction SilentlyContinue
+Get-ChildItem $partsDir -Filter part*.cobertura.xml -ErrorAction SilentlyContinue | Remove-Item -Force
+
+# exports one batch; a batch that fails (memory) is tried again in two halves
+$script:coberturas = @()
+function Export-Coverage([string[]]$batch) {
+  Wait-Memory
+  $xml = if ($batch.Count -eq $files.Count) { $whole } else {
+    New-Item -ItemType Directory -Force $partsDir | Out-Null
+    Join-Path $partsDir "part$($script:coberturas.Count).cobertura.xml"
+  }
+  $ErrorActionPreference = 'Continue'
+  $mergeLog = & $cov merge --nologo --disable-console-output @batch -f cobertura -o $xml 2>&1
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($code -eq 0 -and (Test-Path $xml)) {
+    $script:coberturas += $xml
+    Write-Host "cobertura: $xml ($($batch.Count) runs)"
+    return
+  }
+  Remove-Item $xml -ErrorAction SilentlyContinue
+  $mergeLog | Select-Object -Last 10 | Out-Host
+  if ($batch.Count -le 1) { throw "merge failed: $($batch -join ', ')" }
+  $half = [int][Math]::Ceiling($batch.Count / 2)
+  Write-Host "merge of $($batch.Count) runs failed, trying $half at a time"
+  Export-Coverage $batch[0..($half - 1)]
+  Export-Coverage $batch[$half..($batch.Count - 1)]
+}
+for ($i = 0; $i -lt $files.Count; $i += $MergeBatch) {
+  Export-Coverage $files[$i..([Math]::Min($i + $MergeBatch, $files.Count) - 1)]
+}
 
 $usvfsRoot = Join-Path $Out 'usvfs-root.txt'
-$reportArgs = @($cobertura, '--source', $source, '--compiled', $compiledList, '--json', (Join-Path $Out 'coverage-summary.json'),
+$reportArgs = $script:coberturas + @('--source', $source, '--compiled', $compiledList, '--json', (Join-Path $Out 'coverage-summary.json'),
   '--files', (Join-Path $Out 'uncovered-files.tsv'), '--excluded', (Join-Path $Out 'excluded-lines.tsv'))
 if ((Test-Path $usvfsRoot) -and ($suites -contains 'usvfs' -or $MergeOnly)) { $reportArgs += @('--usvfs-src', (Get-Content $usvfsRoot -Raw).Trim()) }
 & $Python -I (Join-Path $here 'coverage_report.py') @reportArgs

@@ -1,7 +1,10 @@
 """Line coverage report for the C++ test suites (reads coverage.ps1's Cobertura output).
 
-    python coverage_report.py coverage.cobertura.xml --source <repo>\\source [--compiled compiled.txt]
-        [--usvfs-src <usvfs src folder>] [--json summary.json] [--files uncovered.tsv] [--top 25]
+    python coverage_report.py coverage.cobertura.xml [more.cobertura.xml ...] --source <repo>\\source
+        [--compiled compiled.txt] [--usvfs-src <usvfs src folder>] [--json summary.json]
+        [--files uncovered.tsv] [--top 25]
+
+Several Cobertura files are the parts of one pass: a line is covered if any of them ran it.
 
 Modules: usvfs (its src folder, the copy the coverage build compiled when --usvfs-src is given),
 uibase/src, bsatk/src and modorganizer/src. Per module: covered and instrumented lines from the
@@ -44,19 +47,20 @@ def norm(path):
     return os.path.normcase(os.path.normpath(path))
 
 
-def load_lines(cobertura):
-    """{file: {line: hits}} with the max hits per line."""
+def load_lines(coberturas):
+    """{file: {line: hits}} with the max hits per line, over all the files."""
     files = {}
-    for cls in ET.parse(cobertura).iter('class'):
-        name = cls.get('filename')
-        if not name:
-            continue
-        lines = files.setdefault(norm(name), {})
-        for line in cls.iter('line'):
-            n = int(line.get('number'))
-            h = int(line.get('hits', '0'))
-            if lines.get(n, -1) < h:
-                lines[n] = h
+    for cobertura in coberturas:
+        for cls in ET.parse(cobertura).iter('class'):
+            name = cls.get('filename')
+            if not name:
+                continue
+            lines = files.setdefault(norm(name), {})
+            for line in cls.iter('line'):
+                n = int(line.get('number'))
+                h = int(line.get('hits', '0'))
+                if lines.get(n, -1) < h:
+                    lines[n] = h
     return files
 
 
@@ -160,7 +164,7 @@ def ranges(nums):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cobertura')
+    ap.add_argument('cobertura', nargs='+')
     ap.add_argument('--source', required=True, help='the repo\'s source folder')
     ap.add_argument('--compiled', help='list of the sources the coverage builds compiled, one per line')
     ap.add_argument('--usvfs-src', help='the usvfs src folder the coverage build compiled (default: <source>/usvfs/src)')
