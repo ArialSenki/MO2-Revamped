@@ -50,6 +50,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QTimer>
 #include <QThread>
 #include <QString>
+#include <QStringDecoder>
 #include <QtDebug>
 
 #include <algorithm>
@@ -2207,6 +2208,26 @@ PluginList::ESPInfo::ESPInfo(const QString& name, bool forceLoaded, bool forceEn
   }
 }
 
+// MO2 Revamped: a text of a plugin's header (its author, its description) as UTF-8,
+// or, when it isn't valid UTF-8, in Windows' Western code page (1252). Read as
+// Latin-1, accents written in UTF-8 and other alphabets came out garbled, and so did
+// the quotes and dashes of 0x80-0x9F (upstream PR 2444)
+static QString headerText(const std::string& text)
+{
+  const QByteArray bytes(text.c_str());
+  QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+  const QString decoded = utf8.decode(bytes);
+  if (!utf8.hasError()) {
+    return decoded;
+  }
+  const int size = ::MultiByteToWideChar(1252, 0, bytes.constData(),
+                                         static_cast<int>(bytes.size()), nullptr, 0);
+  std::wstring wide(static_cast<std::size_t>(size), L'\0');
+  ::MultiByteToWideChar(1252, 0, bytes.constData(), static_cast<int>(bytes.size()),
+                        wide.data(), size);
+  return QString::fromStdWString(wide);
+}
+
 // MO2 Revamped: runs on worker threads; touches nothing but the file
 PluginList::PluginHeader PluginList::readPluginHeader(const QString& fullPath,
                                                       bool mediumSupported)
@@ -2218,8 +2239,8 @@ PluginList::PluginHeader PluginList::readPluginHeader(const QString& fullPath,
     header.isLight     = file.isLight(mediumSupported);
     header.isMedium    = file.isMedium();
     header.isDummy     = file.isDummy();
-    header.author      = QString::fromLatin1(file.author().c_str());
-    header.description = QString::fromLatin1(file.description().c_str());
+    header.author      = headerText(file.author());
+    header.description = headerText(file.description());
     for (auto&& m : file.masters()) {
       header.masters.insert(QString::fromStdString(m));
     }

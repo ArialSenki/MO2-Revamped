@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Plugin authors and descriptions:** accents written in UTF-8, other alphabets
+  and the quotes and dashes of Windows' Western code page were garbled in the
+  plugin list's tooltip. They are read correctly now.
 - **A locked plugin that is turned off:** a plugin with a locked load order that
   was then disabled moved one row up or down at every refresh, and the plugin
   lists were written again each time. It now stays where it is; its lock holds

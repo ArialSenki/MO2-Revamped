@@ -66,6 +66,10 @@ struct PluginSpec
   QString author;
   QString description;
   int records = 1;  // 0: a dummy plugin
+  // the author's and the description's bytes as they are in the file (instead of the
+  // Latin-1 of the texts above)
+  QByteArray authorBytes;
+  QByteArray descriptionBytes;
 };
 
 QByteArray sub(const char* type, const QByteArray& data)
@@ -87,11 +91,13 @@ QByteArray pluginBytes(const PluginSpec& s)
   hedr.append(reinterpret_cast<const char*>(&records), 4);
   hedr.append(reinterpret_cast<const char*>(&next), 4);
   QByteArray data = sub("HEDR", hedr);
-  if (!s.author.isEmpty()) {
-    data += sub("CNAM", s.author.toLatin1() + '\0');
+  if (!s.author.isEmpty() || !s.authorBytes.isEmpty()) {
+    data += sub("CNAM", (s.authorBytes.isEmpty() ? s.author.toLatin1() : s.authorBytes) + '\0');
   }
-  if (!s.description.isEmpty()) {
-    data += sub("SNAM", s.description.toLatin1() + '\0');
+  if (!s.description.isEmpty() || !s.descriptionBytes.isEmpty()) {
+    data += sub("SNAM",
+                (s.descriptionBytes.isEmpty() ? s.description.toLatin1() : s.descriptionBytes) +
+                    '\0');
   }
   for (const QString& m : s.masters) {
     data += sub("MAST", m.toLatin1() + '\0');
@@ -1747,6 +1753,27 @@ void testLimits()
   r.list->generatePluginIndexes();
   CHECK(has(tip(r, "L4096.esl"), "limit of regular plugins") || has(tip(r, "L4096.esl"), "past the game's limit"));
 }
+
+// the author and the description as their authors wrote them: UTF-8, or else the
+// Windows code page of Western Europe (read as Latin-1 before, which garbled UTF-8 and
+// the quotes and dashes of 0x80-0x9F)
+void testHeaderTexts()
+{
+  Rig r("pluginlist-headertexts");
+  r.plugin("ModA", "U.esp",
+           {.authorBytes = QString::fromWCharArray(L"J\x00F6rg \x00D1and\x00FA \x4E2D\x6587").toUtf8(),
+            .descriptionBytes = QString::fromWCharArray(L"\x0420\x0443\x0441").toUtf8()});
+  r.plugin("ModA", "W.esp",
+           {.authorBytes = QByteArray("Ren\xE9", 4),
+            .descriptionBytes = QByteArray("\x93quoted\x94 \x96 \x80", 13)});
+  r.plugin("ModA", "A.esp", {.author = "plain", .description = "text"});
+  r.refresh();
+  CHECK(has(tip(r, "U.esp"), QString::fromWCharArray(L"J\x00F6rg \x00D1and\x00FA \x4E2D\x6587")));
+  CHECK(has(tip(r, "U.esp"), QString::fromWCharArray(L"<b>Description</b>: \x0420\x0443\x0441")));
+  CHECK(has(tip(r, "W.esp"), QString::fromWCharArray(L"Ren\x00E9")));
+  CHECK(has(tip(r, "W.esp"), QString::fromWCharArray(L"\x201Cquoted\x201D \x2013 \x20AC")));
+  CHECK(has(tip(r, "A.esp"), "plain") && has(tip(r, "A.esp"), "<b>Description</b>: text"));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1757,7 +1784,7 @@ int main(int argc, char** argv)
   g_oldHandler = qInstallMessageHandler(countFailures);
 
   testStatics();
-  testRefreshFlags();testEnable();testNotifyThrows();testPriorities();testDrop();testBatchOrder();testStatesFile();testLocked();testSaveLoadOrder();testRefreshGuards();testRefreshRows();testHighlight();testHeaderCache();testSpellings();testBadFiles();testLongPath();testData();testForcedOff();testLoot();testOffThread();testLimits();
+  testRefreshFlags();testEnable();testNotifyThrows();testPriorities();testDrop();testBatchOrder();testStatesFile();testLocked();testSaveLoadOrder();testRefreshGuards();testRefreshRows();testHighlight();testHeaderCache();testSpellings();testBadFiles();testLongPath();testData();testForcedOff();testLoot();testOffThread();testLimits();testHeaderTexts();
 
   CHECK(g_modelFailures == 0);
   return kit::finish("pluginlist_test");
