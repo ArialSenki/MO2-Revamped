@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **A save that can't be read:** its card said both that the plugin list can't be
+  read and that every plugin it uses is active (Morrowind's only the latter). It
+  now only says it can't be read.
 - **Starfield saves:** "Restore required plugins" left out the missing medium
   plugins.
 - **Save names:** a character or place name with `%2` or the like was replaced by

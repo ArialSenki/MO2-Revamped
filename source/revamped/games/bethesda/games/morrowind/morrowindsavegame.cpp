@@ -223,6 +223,12 @@ void MorrowindSaveGameWidget::setSave(MOBase::ISaveGame const& save)
                 QLocale::system().toString(t.time(), QLocale::FormatType::ShortFormat))});
 
   card.clearSections();
+  if (!s.detailsRead()) {
+    // damaged or held since it was listed, as in the other games' card
+    card.finishUnread(QCoreApplication::translate(
+        "GamebryoSaveGameInfoWidget", "The plugin list of this save can't be read"));
+    return;
+  }
   MOBase::IPluginList* pluginList = m_Game->organizer()->pluginList();
   QStringList missing;
   for (const QString& plugin : s.plugins()) {

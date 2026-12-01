@@ -180,6 +180,14 @@ public:
     }
   }
 
+  // instead of the sections' end when the save's plugin list can't be read:
+  // that line alone, never that every plugin is active
+  void finishUnread(const QString& note)
+  {
+    addNote(note);
+    m_host->adjustSize();
+  }
+
   // after the sections: a line when nothing is missing
   void finish()
   {

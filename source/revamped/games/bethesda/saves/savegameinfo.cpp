@@ -145,8 +145,7 @@ void BethesdaSaveGameWidget::setSave(MOBase::ISaveGame const& save)
   }
   if (!s.detailsRead()) {
     // damaged or cut short: say so rather than show nothing missing
-    card.addNote(tr("The plugin list of this save can't be read"));
-    card.finish();
+    card.finishUnread(tr("The plugin list of this save can't be read"));
     return;
   }
   MOBase::IPluginList* pluginList = m_Game->organizer()->pluginList();
