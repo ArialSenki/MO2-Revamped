@@ -3258,7 +3258,7 @@ namespace Mo2RevampedSetup
             Changing("write", destination);
             if (!MoveFileExW(source, destination, 0x1)) // MOVEFILE_REPLACE_EXISTING
                 throw new IOException(new Win32Exception().Message + " (" + destination + ")");
-        }
+        } // cov-exclude: no case found where Windows refuses the swap and then allows the rename over the file
 
         private static void ReplaceFile(string temp, string destination)
         {

@@ -58,6 +58,10 @@ internal static partial class UninstallTest
         Run("results", Results);
         Run("wine", Wine);
         Run("execute", ExecuteGroup);
+        Run("record writes", RecordWrites);
+        Run("backups", Backup);
+        Run("uninstall entry", UninstallEntry);
+        Run("unreadable record", UnreadableRecord);
     }
 
     private static void SetWine(bool running)
@@ -794,6 +798,195 @@ internal static partial class UninstallTest
         Expect(!(bool)Call("IsRevampedInstallation", " ") && !(bool)Call("IsRevampedInstallation", P("s", "none")), "no folder");
     }
 
+    // ---- 15. the record and the files are never lost to a replacement that fails
+    private static void RecordWrites()
+    {
+        string target = P("w", "saved");
+        Directory.CreateDirectory(target);
+        object state = Restorable(target, "", Entry("a.dll", false, null, null));
+        Set(state, "Status", "Completed");
+        Call("SaveState", state);
+        Set(state, "Status", "Installing");
+        string temp = Write(StateFile(target) + ".tmp", "x");
+        // a program reading the new copy without letting it be renamed (a virus scanner)
+        Exception error;
+        using (new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            error = Throws("SaveState", state);
+        object saved = Call("LoadState", target);
+        Expect(error != null && saved != null && (string)Get(saved, "Status") == "Completed", "a record that can't take the old one's place leaves the old one: " + error);
+        Call("SaveState", state);
+        Expect((string)Get(Call("LoadState", target), "Status") == "Installing" && !File.Exists(temp), "and is written once it can");
+        Call("DeleteState", target);
+
+        string destination = Write(P("w", "list.ini"), "the user's");
+        temp = Write(destination + ".mo2setup.tmp", "new");
+        using (new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read))
+            error = Throws("ReplaceFile", temp, destination);
+        Expect(error != null && Text(destination) == "the user's", "a file whose new copy can't be moved stays: " + error);
+        Call("ReplaceFile", temp, destination);
+        Expect(Text(destination) == "new" && !File.Exists(temp), "and is replaced once it can");
+    }
+
+    // ---- 16. backups: only this folder's, and an old one is kept when the record can't say
+    private static void Backup()
+    {
+        string target = P("w", "backed");
+        Directory.CreateDirectory(target);
+        string legacy = Path.Combine(Local(), @"MO2 Fork Installer\backups", (string)Call("TargetKey", target));
+        string older = Write(Path.Combine(legacy, "1", "uibase.dll"), "earlier name");
+        Write(Path.Combine(Backups(target), "2", "uibase.dll"), "this name");
+        string foreign = Write(P("w", "elsewhere", "1", "uibase.dll"), "not a backup");
+        Exception error = Throws("CleanupBackup", Path.GetDirectoryName(foreign), target);
+        Expect(error != null && Contains(error.Message, "no pertenece") && File.Exists(foreign) && File.Exists(older), "a folder that isn't this installation's backup: nothing goes");
+        Call("CleanupBackup", "", target);
+        Expect(File.Exists(older), "no backup named: nothing to do");
+        Call("CleanupBackup", Path.GetDirectoryName(older), target);
+        Expect(!Directory.Exists(legacy) && !Directory.Exists(Backups(target)) && File.Exists(foreign), "a backup under the setup's earlier name goes with this one's");
+        Expect(!(bool)Call("IsBackupPathForTarget", "a|b", target), "a path that is none");
+
+        // an update keeps its own copy; an older one in use stays, and so does all of
+        // it when the copies can't be listed
+        string keep = Path.GetDirectoryName(Write(Path.Combine(Backups(target), "new", "a.dll"), "new"));
+        string held = Write(Path.Combine(Backups(target), "old", "a.dll"), "old");
+        using (Lock(held))
+            Call("PruneOlderBackups", target, keep);
+        Expect(File.Exists(held) && Directory.Exists(keep), "an older copy in use stays");
+        Deny(Backups(target));
+        Call("PruneOlderBackups", target, keep);
+        Allow(Backups(target));
+        Expect(File.Exists(held), "copies that can't be listed stay");
+        Call("PruneOlderBackups", target, "");
+        Expect(File.Exists(held), "without the copy to keep, none goes");
+        Call("PruneOlderBackups", target, keep);
+        Expect(!File.Exists(held) && Directory.Exists(keep), "then the older one goes");
+        Directory.Delete(Backups(target), true);
+
+        string data = Path.Combine(Local(), "MO2 Revamped Installer");
+        foreach (string left in Directory.Exists(data) ? Directory.GetFileSystemEntries(data) : new string[0])
+            if (Directory.Exists(left)) RemoveTree(left); else File.Delete(left);
+        Directory.CreateDirectory(data);
+        using (HoldFolder(data))
+            Call("CleanupInstallerDataRoot");
+        Expect(Directory.Exists(data), "a data folder in use stays");
+        Call("CleanupInstallerDataRoot");
+        Expect(!Directory.Exists(data), "an empty one goes");
+
+        Directory.CreateDirectory(P("w", "safe"));
+        error = Throws("SafeCombine", P("w", "safe"), @".. \outside.txt");
+        Expect(error != null && Contains(error.Message, "sale de su carpeta"), "a name Windows would take for the parent: " + error);
+        Junction(P("w", "safe", "link"), P("w", "elsewhere"));
+        error = Throws("SafeCombine", P("w", "safe"), @"link\1\uibase.dll");
+        Expect(error != null && Contains(error.Message, "sale de su carpeta"), "nor through a link: " + error);
+        Expect(!(bool)Call("PathsEqual", "a|b", "a|b"), "paths that are none aren't equal");
+        Expect(!(bool)Call("IsEldenRingOnlyInstallation", " ") && !(bool)Call("IsEldenRingOnlyInstallation", "a|b") &&
+            !(bool)Call("IsEldenRingOnlyInstallation", P("w", "safe")), "not the Elden Ring edition");
+        Write(P("w", "er", "ModOrganizer.exe"), "x");
+        Write(P("w", "er", "eldenring-only.portable"), "");
+        Expect((bool)Call("IsEldenRingOnlyInstallation", P("w", "er")), "the Elden Ring edition");
+    }
+
+    // ---- 17. Windows' uninstall entry
+    private static RegistryKey Machine() { return RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64); }
+
+    private const string Uninstalls = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
+
+    private static void EntryValues(string name, params string[] namesAndValues)
+    {
+        using (RegistryKey machine = Machine())
+        using (RegistryKey key = machine.CreateSubKey(Uninstalls + name))
+            for (int i = 0; i < namesAndValues.Length; i += 2) key.SetValue(namesAndValues[i], namesAndValues[i + 1]);
+    }
+
+    private static bool HasEntry(string name)
+    {
+        using (RegistryKey machine = Machine())
+            return machine.OpenSubKey(Uninstalls + name) != null;
+    }
+
+    // refused (or allowed again) for this user on a key of the test's own
+    private static void Refuse(string name, RegistryRights rights, bool refuse)
+    {
+        using (RegistryKey machine = Machine())
+        using (RegistryKey key = machine.OpenSubKey(Uninstalls + name, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions))
+        {
+            RegistrySecurity security = key.GetAccessControl(AccessControlSections.Access);
+            RegistryAccessRule rule = new RegistryAccessRule(WindowsIdentity.GetCurrent().User, rights, AccessControlType.Deny);
+            if (refuse) security.AddAccessRule(rule); else security.RemoveAccessRule(rule);
+            key.SetAccessControl(security);
+        }
+    }
+
+    private static void UninstallEntry()
+    {
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(Uninstalls.TrimEnd('\\'), false);
+        string target = P("w", "listed"), other = P("w", "other");
+        Directory.CreateDirectory(target);
+        string key = "MO2Revamped-" + (string)Call("TargetKey", target);
+        string old = "MO2ForkOptimizado-" + (string)Call("TargetKey", target);
+
+        Expect((string)Call("InstalledReleaseVersion", target) == "", "neither record nor entry: no version");
+        EntryValues(key, "InstallLocation", target, "DisplayVersion", "1.0.0", "DisplayName", "MO2 Revamped");
+        Expect((string)Call("InstalledReleaseVersion", target) == "1.0.0", "the one Windows lists");
+        object state = Restorable(target, "", Entry("a.dll", false, null, null));
+        Set(state, "Version", "1.1.0");
+        Call("SaveState", state);
+        Expect((string)Call("InstalledReleaseVersion", target) == "1.1.0", "the record's first");
+        Call("DeleteState", target);
+        Expect(Call("RegisteredDisplayVersion", "a|b") == null, "a path that is none");
+
+        // an entry of its own with the bare name, taken by another folder's: told apart
+        EntryValues("MO2Revamped-another", "InstallLocation", other, "DisplayName", "MO2 Revamped");
+        EntryValues("Some other program", "InstallLocation", other, "DisplayName", "Other");
+        Expect((string)Call("ChooseDisplayName", target, false) == "MO2 Revamped (" + target + ")", "a second installation's name");
+        Expect(((List<string>)Call("RegisteredInstallLocations")).Count == 0, "no folder with MO2 Revamped in it, none listed");
+
+        // the entry of the setup's earlier name can't be looked at: the new one is written all the same
+        EntryValues(old, "InstallLocation", target);
+        Refuse(old, RegistryRights.QueryValues, true);
+        Call("RegisterUninstallEntry", target, "2.0.0", 4096L, false);
+        Refuse(old, RegistryRights.QueryValues, false);
+        Expect(HasEntry(old) && (string)Call("RegisteredDisplayVersion", target) == "2.0.0", "registered; what it couldn't read stays");
+
+        // another folder's data in this one's entry: nothing is removed
+        EntryValues(key, "InstallLocation", other);
+        string note = (string)Call("RemoveUninstallEntry", target);
+        Expect(note != null && Contains(note, "no coincid") && HasEntry(key), "an entry of another folder stays: " + note);
+        registryThrows = true;
+        note = (string)Call("RemoveUninstallEntry", target);
+        Expect(note != null && Contains(note, "no registry"), "no registry: said");
+        Expect(((List<string>)Call("RegisteredInstallLocations")).Count == 0 && ((List<string>)Call("RemoveMo2UninstallEntriesForTarget", target)).Count == 0, "no registry: nothing found");
+        registryThrows = false;
+
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(Uninstalls.TrimEnd('\\'), false);
+        string unins = Path.Combine(target, "unins000.exe");
+        EntryValues("bare command", "DisplayName", "Mod Organizer", "UninstallString", unins + " /S");
+        EntryValues("command alone", "DisplayName", "MO2 Fork", "UninstallString", unins);
+        EntryValues("open quote", "DisplayName", "Mod Organizer", "UninstallString", "\"" + unins);
+        EntryValues("not a path", "DisplayName", "Mod Organizer", "UninstallString", "a|b /S");
+        EntryValues("another program", "DisplayName", "Other", "InstallLocation", target);
+        EntryValues("held", "DisplayName", "Mod Organizer", "InstallLocation", target);
+        Refuse("held", RegistryRights.Delete, true);
+        List<string> notes = (List<string>)Call("RemoveMo2UninstallEntriesForTarget", target);
+        Refuse("held", RegistryRights.Delete, false);
+        Expect(!HasEntry("bare command") && !HasEntry("command alone"), "MO2's entries that run this folder's uninstaller go");
+        Expect(HasEntry("open quote") && HasEntry("not a path") && HasEntry("another program"), "the others stay");
+        Expect(notes.Count == 1 && Contains(notes[0], "held") && HasEntry("held"), "one that can't be removed is named: " + String.Join("|", notes.ToArray()));
+        Expect(((List<string>)Call("RemoveMo2UninstallEntriesForTarget", "a|b")).Count == 0, "a path that is none");
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(Uninstalls.TrimEnd('\\'), false);
+    }
+
+    // ---- 18. a record that is there and can't be read: the earlier copies stay
+    private static void UnreadableRecord()
+    {
+        string target = Earlier("damaged", "1.1.0-beta.18");
+        string older = Write(Path.Combine(Backups(target), "20200101-000000-000", "uibase.dll"), "the only copy of the version before");
+        Write(StateFile(target), "");
+        Package(false, "2.0.0", Release2);
+        object result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && File.Exists(older), "updated, and the earlier backup is still there");
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && Directory.GetDirectories(Backups(target)).Length == 1, "the next update, with a record that reads, prunes as always");
+    }
     // ---- 7. a new installation
     private static object Fresh(string target, string kind)
     {
