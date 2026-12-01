@@ -845,29 +845,37 @@ void testReplaceFails()
                              FILE_ATTRIBUTE_NORMAL, nullptr);
     r.fetch();
     r.serveParts();
-    CHECK(r.status().contains("can't be replaced"));
+    // kept under a name of its own, which the removal of old part files leaves alone
+    CHECK(r.status().contains("can't be replaced") && r.status().contains(".mo2r-kept"));
     CHECK(kit::read(r.lists(file)) == "old");
-    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
+    CHECK(!QFileInfo::exists(r.lists(file + ".mo2r-part")));
     CHECK(r.opened.isEmpty() && r.w->isVisible());
-    ::CloseHandle(h);
     // the next try stopped, or failed, before it wrote anything: the kept file stays
     r.installButton()->click();
     pump(20);
     r.button("Stop")->click();
-    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
     r.installButton()->click();
     pump(20);
     CHECK(serve("definition.json.gz", {}, QNetworkReply::HostNotFoundError));
-    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
     // one that gets as far as writing has a part file of its own: the kept one is
     // never opened, also when that download is stopped
     r.fetch();
     CHECK(serve("/parts/0", part(0)));
-    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
-    CHECK(QFileInfo::exists(r.lists(file + ".2.mo2r-part")));
+    CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
+    CHECK(QFileInfo::exists(r.lists(file + ".mo2r-part")));
     r.button("Stop")->click();
-    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
-    CHECK(!QFileInfo::exists(r.lists(file + ".2.mo2r-part")));
+    CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
+    CHECK(!QFileInfo::exists(r.lists(file + ".mo2r-part")));
+    // a second one that can't replace it is kept beside the first
+    r.fetch();
+    r.serveParts();
+    CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
+    CHECK(kit::read(r.lists(file + ".2.mo2r-kept")) == FileData);
+    CHECK(r.status().contains(".2.mo2r-kept"));
+    ::CloseHandle(h);
     // or ends well
     r.fetch();
     r.serveParts();
@@ -875,7 +883,20 @@ void testReplaceFails()
       return r.w.isNull();
     }));
     CHECK(r.opened.size() == 1 && kit::read(r.lists(file)) == FileData);
-    CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+    CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
+    CHECK(!QFileInfo::exists(r.lists(file + ".mo2r-part")));
+  }
+  // a part file of this list already there (MO2 closed hard less than a week ago, or
+  // another MO2 downloading it): never written over, the download takes another name
+  {
+    Rig r("part-taken");
+    r.ready();
+    kit::write(r.lists(file + ".mo2r-part"), "left");
+    r.fetch();
+    CHECK(serve("/parts/0", part(0)));
+    CHECK(QFileInfo::exists(r.lists(file + ".2.mo2r-part")));
+    CHECK(kit::read(r.lists(file + ".mo2r-part")) == "left");
+    r.button("Stop")->click();
     CHECK(!QFileInfo::exists(r.lists(file + ".2.mo2r-part")));
   }
   // another program (a virus scanner) holds the new one: the old one stays in its place
@@ -948,7 +969,9 @@ void testOldParts()
   const QStringList stay{"Beta 1.0.wabbajack.mo2r-part",  // six days old
                          "Held.wabbajack.mo2r-part",      // in use
                          "notes.mo2r-part", "Mine.wabbajack.mine.mo2r-part",
-                         "Mine.wabbajack.mo2r-part.bak", "Old.wabbajack"};
+                         "Mine.wabbajack.mo2r-part.bak", "Old.wabbajack",
+                         // a whole file kept because the old one couldn't be replaced
+                         "Kept 1.0.wabbajack.mo2r-kept", "Kept 1.0.wabbajack.2.mo2r-kept"};
   aged(stay[0], 6);
   for (int i = 1; i < stay.size(); ++i) {
     aged(stay[i], 30);
@@ -1069,7 +1092,7 @@ void testPutBackFails()
   CHECK(kit::logHas("couldn't be put back", false));
   const QStringList aside = QDir(r.lists("replaced")).entryList(QDir::Files);
   CHECK(aside.size() == 1 && kit::read(r.lists("replaced/" + aside.value(0))) == "old");
-  CHECK(kit::read(r.lists(file + ".mo2r-part")) == FileData);
+  CHECK(kit::read(r.lists(file + ".mo2r-kept")) == FileData);
   CHECK(r.opened.isEmpty() && r.w->isVisible());
 }
 

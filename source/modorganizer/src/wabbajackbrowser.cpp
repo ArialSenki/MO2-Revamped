@@ -1052,7 +1052,15 @@ void ListBrowser::nextPart()
         log::warn("wabbajack gallery: {} couldn't be put back, it is now {}", d.target,
                   moved);
       }
-      // the whole file came, checked: it stays, under its part name
+      // the whole file came, checked: it stays, under a name the removal of old part
+      // files leaves alone (under its part name if even that rename fails)
+      QString kept = d.target + QStringLiteral(".mo2r-kept");
+      for (int i = 2; QFileInfo::exists(kept); ++i) {
+        kept = d.target + QStringLiteral(".%1.mo2r-kept").arg(i);
+      }
+      if (QFile::rename(d.file.fileName(), kept)) {
+        d.file.setFileName(kept);
+      }
       finishDownload(false,
                      tr("%1 can't be replaced (another program has it open); the downloaded "
                         "file is kept as %2.")

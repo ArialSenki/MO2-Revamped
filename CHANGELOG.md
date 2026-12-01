@@ -488,7 +488,9 @@
 - **Wabbajack lists gallery:** unfinished downloads of list files
   (".mo2r-part", left by a crash or by Windows or MO2 closing hard) piled up in
   the "Wabbajack lists" folder. Those more than a week old are now removed when
-  a list's download begins; one still being downloaded is never touched.
+  a list's download begins; one still being downloaded is never touched. A
+  complete list file kept because the old one couldn't be replaced is now named
+  ".mo2r-kept" and is never removed by this.
 - **Quitting during a Wabbajack install:** after you agreed to stop it, the
   install stopped even if you then cancelled quitting (the downloads question,
   a mod being installed, a program still running) and MO2 stayed open. It now
