@@ -21669,6 +21669,10 @@ Si MO2 Revamped está instalado en una carpeta protegida como Archivos de progra
         <numerusform>… y %n archivos más.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>the patch can&apos;t be read</source>
+      <translation>no se puede leer el parche</translation>
+    </message>
 </context>
 <context>
     <name>Wabbajack::ListBrowser</name>

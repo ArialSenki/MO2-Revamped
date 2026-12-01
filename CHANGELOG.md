@@ -26,6 +26,10 @@
   plugin list, the locked plugin order, the archive list, the mod list, the
   categories and others) replaced it with an empty or cut file. The save now
   fails, says so and keeps the previous version.
+- **Wabbajack patches:** a patch whose rest couldn't be read (held by another
+  program, a drive that stops answering) was taken as finished, and the cut
+  file was only caught later as having the wrong size. It now says the patch
+  can't be read.
 - **German, French, Italian and Brazilian Portuguese:** about 85 texts that
   were already in Spanish showed in English, among them the question before
   Reforged's Gideon runs, the question about mods deleted from a collection,

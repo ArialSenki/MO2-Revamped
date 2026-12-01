@@ -21648,6 +21648,10 @@ Wenn MO2 Revamped in einem geschützten Ordner wie Programme installiert ist, st
         <numerusform>… und %n weitere Dateien.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>the patch can&apos;t be read</source>
+      <translation>der Patch kann nicht gelesen werden</translation>
+    </message>
 </context>
 <context>
     <name>Wabbajack::ListBrowser</name>

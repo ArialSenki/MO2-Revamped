@@ -21820,6 +21820,10 @@ Si MO2 Revamped est installé dans un dossier protégé comme Program Files, lan
         <numerusform>… et %n fichiers de plus.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>the patch can&apos;t be read</source>
+      <translation>le patch ne peut pas être lu</translation>
+    </message>
 </context>
 <context>
     <name>Wabbajack::ListBrowser</name>

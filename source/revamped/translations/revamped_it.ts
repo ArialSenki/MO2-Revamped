@@ -21938,6 +21938,10 @@ Se MO2 Revamped è installato in una cartella protetta come Programmi, avvialo u
         <numerusform>… e altri %n file.</numerusform>
       </translation>
     </message>
+    <message>
+      <source>the patch can&apos;t be read</source>
+      <translation>impossibile leggere la patch</translation>
+    </message>
 </context>
 <context>
     <name>Wabbajack::ListBrowser</name>

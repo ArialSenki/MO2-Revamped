@@ -286,6 +286,32 @@ void testPatchAlone(const QString& work)
   putInt64(outside, 100);
   write(dir + "/outside", outside);
   CHECK(!applyPatch(dir + "/basis", dir + "/outside", dir + "/out4", 0, &why));
+
+  // a delta whose start reads and whose rest can't be read (another program holds it,
+  // a drive that stops answering) right where a command begins: refused, nothing
+  // written; it used to be taken as the end of the delta and the cut file was kept
+  QByteArray held("OCTODELTA");
+  held.append(char(1)).append(char(4)).append("SHA1");
+  held.append(reinterpret_cast<const char*>(&zero), 4).append(">>>");
+  const qint64 first = 16384 - held.size() - 9;  // the second command starts at 16384
+  held.append(char(0x80));
+  putInt64(held, first);
+  held.append(QByteArray(first, 'a'));
+  held.append(char(0x80));
+  putInt64(held, 100);
+  held.append(QByteArray(100, 'b'));
+  write(dir + "/held", held);
+  QFile::remove(dir + "/out5");
+  {
+    faultseam::FailReads rest(L"Qt6Core.dll", L"\\patch\\held", ERROR_LOCK_VIOLATION, 16384);
+    why.clear();
+    CHECK(!applyPatch(dir + "/basis", dir + "/held", dir + "/out5", first + 100, &why));
+    CHECK(rest.failed() > 0);
+  }
+  CHECK(why.contains("can't be read"));
+  CHECK(!QFileInfo::exists(dir + "/out5"));
+  CHECK_MSG(applyPatch(dir + "/basis", dir + "/held", dir + "/out5", first + 100, &why), why);
+  CHECK(read(dir + "/out5").size() == first + 100);
 }
 
 void testMerge(const QString& work)

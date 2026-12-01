@@ -97,7 +97,10 @@ bool applyOctoDiff(const QString& basisPath, QFile& delta, const QString& outPat
   while (!delta.atEnd()) {
     char command;
     if (!delta.getChar(&command)) {
-      break;  // cov-exclude: atEnd() was false a line above, so a byte is there
+      // atEnd() was false: the rest can't be read (another program holds it, a drive
+      // that stopped answering). It was taken for the end, and the cut file was kept
+      *error = tr("the patch can't be read");
+      return false;
     }
     if (uchar(command) == 0x60) {
       qint64 start = 0, length = 0;
