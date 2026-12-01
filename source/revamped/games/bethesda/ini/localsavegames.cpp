@@ -7,6 +7,7 @@
 #include "ini/inifiles.h"
 
 #include <iprofile.h>
+#include <log.h>
 
 #include <QDir>
 #include <QFile>
@@ -62,12 +63,15 @@ bool IniLocalSavegames::prepareProfile(MOBase::IProfile* profile)
   }
 
   if (enable && !alreadyEnabled) {
-    // the user's own values, for when local saves are turned off again
-    if (path != Skip) {
-      setIniValue(saved, "General", "sLocalSavePath", path);
-    }
-    if (myGames != Skip) {
-      setIniValue(saved, "General", "bUseMyGamesDirectory", myGames);
+    // the user's own values, for when local saves are turned off again; if they
+    // can't be put aside, the game's INI keeps them
+    const auto putAside = [&saved](const QString& key, const QString& value) {
+      return value == Skip || setIniValue(saved, "General", key, value);
+    };
+    if (!putAside("sLocalSavePath", path) ||
+        !putAside("bUseMyGamesDirectory", myGames)) {
+      MOBase::log::warn("can't write \"{}\", the saves stay where they were", saved);
+      return false;
     }
     setIniValue(ini, "General", "sLocalSavePath", dummy);
     setIniValue(ini, "General", "bUseMyGamesDirectory", "1");
@@ -79,14 +83,17 @@ bool IniLocalSavegames::prepareProfile(MOBase::IProfile* profile)
           iniValue(saved, "General", "sLocalSavePath", Delete.toString(), MaxValue);
       const QString oldMyGames =
           iniValue(saved, "General", "bUseMyGamesDirectory", Delete.toString(), MaxValue);
-      // a value the user didn't have is removed again
-      for (const auto& [key, value] : {std::pair{QStringLiteral("sLocalSavePath"), oldPath},
-                                       std::pair{QStringLiteral("bUseMyGamesDirectory"),
-                                                 oldMyGames}}) {
-        if (value != Delete) {
-          setIniValue(ini, "General", key, value);
-        } else {
-          removeIniValue(ini, "General", key);
+      // a value the user didn't have is removed again. The path last: while it
+      // points at the profile's saves, the next time tries again
+      for (const auto& [key, value] :
+           {std::pair{QStringLiteral("bUseMyGamesDirectory"), oldMyGames},
+            std::pair{QStringLiteral("sLocalSavePath"), oldPath}}) {
+        const bool back = value != Delete ? setIniValue(ini, "General", key, value)
+                                          : removeIniValue(ini, "General", key);
+        if (!back) {
+          // the only copy of the user's values stays
+          MOBase::log::warn("can't write \"{}\", \"{}\" is kept", ini, saved);
+          return false;
         }
       }
       QFile::remove(saved);

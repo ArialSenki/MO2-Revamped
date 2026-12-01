@@ -675,6 +675,34 @@ void testLocalSaves(const QString& root)
   CHECK_EQ(general(ini, "sLocalSavePath"), "<none>");
   CHECK_EQ(general(ini, "bUseMyGamesDirectory"), "0");
 
+  // their values can't be put aside: the game's INI keeps them
+  write(ini, "[General]\r\nsLocalSavePath=Mine\\\r\n");
+  QDir().mkpath(kept);  // a folder where the file would go
+  profile.localSaves = true;
+  CHECK(!saves.prepareProfile(&profile));
+  CHECK_EQ(general(ini, "sLocalSavePath"), "Mine\\");
+  CHECK(QDir().rmdir(kept));
+  write(ini, "[General]\r\nbUseMyGamesDirectory=0\r\n");
+  QDir().mkpath(kept);
+  CHECK(!saves.prepareProfile(&profile));
+  CHECK_EQ(general(ini, "bUseMyGamesDirectory"), "0");
+  CHECK_EQ(general(ini, "sLocalSavePath"), "<none>");
+  CHECK(QDir().rmdir(kept));
+
+  // an INI held while they go back: the copy stays for the next time
+  write(ini, "[General]\r\nsLocalSavePath=Mine\\\r\nbUseMyGamesDirectory=0\r\n");
+  CHECK(saves.prepareProfile(&profile));
+  profile.localSaves = false;
+  {
+    Held held(ini, FILE_SHARE_READ);
+    CHECK(!saves.prepareProfile(&profile));
+    CHECK(QFile::exists(kept));
+  }
+  CHECK(saves.prepareProfile(&profile));
+  CHECK_EQ(general(ini, "sLocalSavePath"), "Mine\\");
+  CHECK_EQ(general(ini, "bUseMyGamesDirectory"), "0");
+  CHECK(!QFile::exists(kept));
+
   // a game with its own folder for them (Enderal)
   Game other(Skyrim, root + "/other");
   IniLocalSavegames elsewhere(&other);

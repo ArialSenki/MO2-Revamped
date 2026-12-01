@@ -11,6 +11,10 @@
 - **Archive invalidation with a full drive:** a cut `Invalidation.bsa` stayed in
   the game's Data folder and was taken as the whole one from then on. None of it
   is left now, and it is written at the next start.
+- **Saves in the profile:** if the game's own save settings couldn't be put
+  aside or written back (a folder or an INI that can't be written, an INI held
+  by another program), the user's `sLocalSavePath` was lost. The game's INI now
+  keeps it, and the copy in the profile stays until it is back.
 - **Mods in a network folder:** the program started from MO2 couldn't open the
   files of a mod kept in a network path (`\\server\share\...`), as when the
   mods or overwrite folder is on another computer. The virtual file system gave
