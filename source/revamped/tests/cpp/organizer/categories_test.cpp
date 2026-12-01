@@ -380,8 +380,12 @@ void unreadable(CategoryFactory& cf, kit::DialogCloser& closer, const int& saved
         ::CloseHandle(whole);
       }
     }
-    // free again, but what was read is still a part: a save is still refused
+    // free again, but what was read is still a part: a save is still refused, and not
+    // said again at every change
+    const int told = closer.closed;
     cf.saveCategories();
+    cf.addCategory("Four", {}, 0);
+    CHECK(closer.closed == told);
     CHECK(saved == savedBefore);
     CHECK(kit::read(g_dir + "/categories.dat") == cats);
     CHECK(kit::read(g_dir + "/nexuscatmap.dat") == map);

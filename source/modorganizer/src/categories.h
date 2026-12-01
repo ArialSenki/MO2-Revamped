@@ -269,6 +269,8 @@ private:
   // MO2 Revamped: a file of the categories that is there and couldn't be read when
   // they were loaded: nothing is saved over it until they are loaded again
   QString m_Unreadable;
+  // and whether the save refused because of it has been said
+  bool m_ToldUnreadable = false;
 
 private:
   // called by isDescendantOf()

@@ -88,6 +88,7 @@ void CategoryFactory::loadCategories()
 {
   reset();
   m_Unreadable.clear();
+  m_ToldUnreadable = false;
 
   // MO2 Revamped: a file that is there and can't be read is never saved over with
   // what could be read (saveCategories() refuses until it is loaded again)
@@ -293,10 +294,14 @@ void CategoryFactory::setParents()
 void CategoryFactory::saveCategories()
 {
   if (!m_Unreadable.isEmpty()) {
-    reportError(tr("The categories can't be read from %1, so changes to them aren't "
-                   "saved. Check that no other program has the file open, then restart "
-                   "Mod Organizer.")
-                    .arg(QDir::toNativeSeparators(m_Unreadable)));
+    // said once, not at every change
+    if (!m_ToldUnreadable) {
+      m_ToldUnreadable = true;
+      reportError(tr("The categories can't be read from %1, so changes to them aren't "
+                     "saved. Check that no other program has the file open, then restart "
+                     "Mod Organizer.")
+                      .arg(QDir::toNativeSeparators(m_Unreadable)));
+    }
     return;
   }
 
