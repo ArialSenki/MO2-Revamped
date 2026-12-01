@@ -72,7 +72,16 @@ public:
   QString getArchivePath(int index) const { return "C:/dl/" + getFileName(index); }
   qint64 getFileSize(int index) const { return downloads.at(index).size; }
   QDateTime getFileTime(int index) const { return downloads.at(index).time; }
-  DownloadState getState(int index) const { return downloads.at(index).state; }
+  // how many of the next questions find the download gone, as the real one says it
+  mutable int goneForState = 0;
+  DownloadState getState(int index) const
+  {
+    if (goneForState > 0) {
+      --goneForState;
+      throw std::out_of_range("getState: no such download");
+    }
+    return downloads.at(index).state;
+  }
   QString getLastError(int index) const { return downloads.at(index).error; }
   QString getSourceList(int index) const { return downloads.at(index).sourceList; }
   bool isInfoIncomplete(int index) const { return downloads.at(index).info == nullptr; }

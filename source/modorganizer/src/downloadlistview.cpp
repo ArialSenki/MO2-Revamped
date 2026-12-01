@@ -299,8 +299,10 @@ DownloadListView::DownloadListView(QWidget* parent) : QTreeView(parent)
   m_MoveScroll->setInterval(40);
   connect(m_MoveScroll, &QTimer::timeout, this, [this] {
     if (!m_Gesture.active()) {
+      // cov-exclude-begin: every end of a drag stops the timer (endMove()); only a move without the button resets the drag by itself, which Qt doesn't deliver without mouse tracking
       m_MoveScroll->stop();
       return;
+      // cov-exclude-end
     }
     const int margin = autoScrollMargin();
     const int step   = qMax(8, verticalScrollBar()->singleStep());
@@ -1074,6 +1076,7 @@ void DownloadListView::setAllGroupsExpanded(bool expanded)
   // one group at a time: QTreeView::expandAll() says nothing per group, so
   // what it opened wasn't kept and closed again at the next refresh
   if (model() == nullptr) {
+    // cov-exclude: only the menu's Expand and Collapse all call this, offered only with a model
     return;
   }
   for (int row = 0; row < model()->rowCount(); ++row) {
@@ -1141,6 +1144,7 @@ QStringList DownloadListView::selectedFileNames() const
 void DownloadListView::newCategory(const QStringList& moveHere)
 {
   if (m_Groups == nullptr) {
+    // cov-exclude: only the category entries of the menu call this, which addGroupActions() adds only with groups
     return;
   }
   DownloadGroups& groups = m_Groups->groups();
@@ -1500,6 +1504,7 @@ QModelIndex DownloadListView::dropGroupAt(const QPoint& pos,
     index = index.parent();
   }
   if (!index.isValid()) {
+    // cov-exclude: in a grouped list every row is a group or inside one, pending ones too
     return {};
   }
   index = index.siblingAtColumn(0);

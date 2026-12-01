@@ -17,6 +17,7 @@
 #include "revampedtheme.h"
 #include "settings.h"
 #include "startupdiagnostics.h"
+#include "reachprivate.h"
 #include "testdialogs.h"
 #include "testkit.h"
 #include "testlog.h"
@@ -59,9 +60,45 @@ void Explore(const QString& path)
 }
 }  // namespace testshell
 
+// a drag Windows runs: what is dragged is kept, and it ends at once (a real one would
+// wait for the mouse)
+namespace
+{
+QStringList g_dragged;
+int g_drags = 0;
+}  // namespace
+
+class TestDrag : public QDrag
+{
+public:
+  using QDrag::QDrag;
+  Qt::DropAction exec(Qt::DropActions, Qt::DropAction wanted)
+  {
+    ++g_drags;
+    g_dragged = QString::fromUtf8(mimeData()->data(DownloadList::namesMimeType()))
+                    .split('\n', Qt::SkipEmptyParts);
+    return wanted;
+  }
+};
+
 #define shell testshell
+#define QDrag TestDrag
 #include "downloadlistview.cpp"
+#undef QDrag
 #undef shell
+
+struct StartDrag
+{
+  using type = void (DownloadListView::*)(Qt::DropActions);
+  friend type reach(StartDrag);
+};
+template struct Reach<StartDrag, &DownloadListView::startDrag>;
+struct SelectedArchives
+{
+  using type = QStringList (DownloadListView::*)() const;
+  friend type reach(SelectedArchives);
+};
+template struct Reach<SelectedArchives, &DownloadListView::selectedArchives>;
 
 namespace
 {
@@ -1183,6 +1220,194 @@ void columns()
   empty.manager.downloads.push_back(one);
   CHECK(empty.view->grab().toImage() != help);
 }
+
+// the system drag, towards the mod list: the dragged downloads' names, copied only
+void systemDrag()
+{
+  Rig r(true);
+  g_drags = 0;
+  r.select({"ready.7z", "installed.7z"});
+  const QPoint from = r.view->visualRect(r.find("ready.7z")).center();
+  const QPoint outside(from.x(), r.view->viewport()->height() + 30);
+  r.mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton,
+          Qt::ControlModifier);
+  r.select({"ready.7z", "installed.7z"});
+  r.mouse(QEvent::MouseMove, outside, Qt::NoButton, Qt::LeftButton);
+  CHECK(g_drags == 1);
+  g_dragged.sort();
+  CHECK(g_dragged == QStringList({"installed.7z", "ready.7z"}));
+  CHECK(kit::logHas("downloads: dragging 2 download(s)", false));
+  CHECK(QWidget::keyboardGrabber() == nullptr);
+
+  // a model that gives no data to drag: nothing starts
+  class NoData : public QSortFilterProxyModel
+  {
+  public:
+    QMimeData* mimeData(const QModelIndexList&) const override { return nullptr; }
+  };
+  NoData none;
+  none.setSourceModel(r.list.get());
+  r.view->setModel(&none);
+  r.view->expandAll();
+  r.view->selectAll();
+  const int before = g_drags;
+  (r.view.get()->*reach(StartDrag{}))(Qt::CopyAction);
+  CHECK(g_drags == before);
+  r.view->setModel(r.proxy.get());
+}
+
+// a list not yet given its model or its groups, rows that went and odd mouse moves
+void oddStates()
+{
+  // before the window gives it a model, and without groups: nothing to do
+  {
+    Rig r;
+    DownloadListView bare;
+    bare.setGroupsModel(r.list.get());
+    bare.setSearching(true);
+    CHECK((bare.*reach(SelectedArchives{}))().isEmpty());
+    DownloadListView plain;
+    plain.setModel(r.proxy.get());
+    plain.setManager(&r.manager);
+    plain.setContextMenuPolicy(Qt::CustomContextMenu);
+    plain.setSearching(true);
+    plain.resize(500, 300);
+    plain.show();
+    QApplication::processEvents();
+    emit plain.customContextMenuRequested(QPoint(5, plain.viewport()->height() - 3));
+    CHECK(!r.driver.menuEntries.contains("Group by origin"));
+    // a cell the model has no download for is drawn as any other
+    QImage canvas(120, 24, QImage::Format_ARGB32);
+    canvas.fill(Qt::white);
+    QPainter painter(&canvas);
+    QStyleOptionViewItem option;
+    option.rect   = canvas.rect();
+    option.widget = &plain;
+    r.view->itemDelegate()->paint(&painter, option, QModelIndex());
+  }
+  // a group per mod list the downloads came from
+  {
+    Rig r(true);
+    r.manager.downloads[0].sourceList = "A collection";
+    r.list->groups().setGrouped(false);
+    r.list->groups().setGrouped(true);
+    QApplication::processEvents();
+    const QModelIndex group = r.find("A collection");
+    CHECK(group.isValid() &&
+          group.data(DownloadList::GroupKindRole).toInt() == DownloadList::GROUP_LIST);
+    CHECK(!r.view->grab().isNull());
+    // a double click on a download is a double click
+    const QPoint on = r.at(r.find("installed.7z"));
+    r.mouse(QEvent::MouseButtonDblClick, on, Qt::LeftButton, Qt::LeftButton);
+    r.mouse(QEvent::MouseButtonRelease, on, Qt::LeftButton, Qt::NoButton);
+  }
+  // one of the selected can be installed: a double click on it installs that one
+  {
+    Rig r;
+    r.select({"ready.7z", "paused.7z"});
+    r.mouse(QEvent::MouseButtonPress, r.at(r.find("ready.7z")), Qt::LeftButton,
+            Qt::LeftButton);
+    emit r.view->doubleClicked(r.find("ready.7z"));
+    CHECK(r.asked == QStringList{"install ready.7z"});
+  }
+  // a download that goes as its menu opens: the list's own entries only
+  {
+    Rig r;
+    r.select({"ready.7z"});
+    const QModelIndex row    = r.find("ready.7z");
+    const QPoint pos         = r.at(row);
+    r.manager.goneForState = 1;
+    emit r.view->customContextMenuRequested(pos);
+    CHECK(r.manager.goneForState == 0);
+    CHECK(!r.driver.menuEntries.contains("Install") &&
+          r.driver.menuEntries.contains("Group by origin"));
+  }
+  // moves with nothing to move: the selection emptied after the press, a press that
+  // can't start a drag, and moves after a cancelled one
+  {
+    Rig r(true);
+    r.list->groups().addCategory("Armor");
+    QApplication::processEvents();
+    const QPoint from = r.at(r.find("ready.7z"));
+    r.mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    r.view->clearSelection();
+    r.mouse(QEvent::MouseMove, from + QPoint(0, 40), Qt::NoButton, Qt::LeftButton);
+    CHECK(QWidget::keyboardGrabber() == nullptr);
+    r.mouse(QEvent::MouseButtonRelease, from, Qt::LeftButton, Qt::NoButton);
+    kit::logLines().clear();
+    const QPoint nowhere(10, r.view->viewport()->height() - 2);
+    r.mouse(QEvent::MouseButtonPress, nowhere, Qt::LeftButton, Qt::LeftButton);
+    r.mouse(QEvent::MouseMove, nowhere - QPoint(0, 5), Qt::NoButton, Qt::LeftButton);
+    r.mouse(QEvent::MouseButtonRelease, nowhere, Qt::LeftButton, Qt::NoButton);
+    CHECK(kit::logHas("first move with the button held", false));
+    // Escape, then the pointer moves with the button let go: the next drag works
+    r.select({"ready.7z"});
+    r.mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    r.mouse(QEvent::MouseMove, from + QPoint(0, 40), Qt::NoButton, Qt::LeftButton);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(r.view.get(), &escape);
+    // (Qt only delivers a move without the button to a widget that tracks the mouse)
+    r.view->viewport()->setMouseTracking(true);
+    r.mouse(QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton);
+    r.view->viewport()->setMouseTracking(false);
+    r.select({"ready.7z"});
+    r.mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    r.mouse(QEvent::MouseMove, from + QPoint(0, 40), Qt::NoButton, Qt::LeftButton);
+    CHECK(QWidget::keyboardGrabber() == r.view.get());
+    QApplication::sendEvent(r.view.get(), &escape);
+    r.mouse(QEvent::MouseButtonRelease, from, Qt::LeftButton, Qt::NoButton);
+  }
+  // the target group's frame: with its rows, with its last row hidden, and the group
+  // itself hidden
+  {
+    Rig r(true);
+    r.list->groups().addCategory("Armor");
+    r.list->groups().setCategory(QStringList{"installed.7z", "error.7z"}, "Armor");
+    QApplication::processEvents();
+    const QModelIndex armor = r.find("Armor");
+    r.view->expand(armor);
+    r.select({"ready.7z"});
+    const QPoint from = r.at(r.find("ready.7z"));
+    const QPoint over = r.view->visualRect(armor).center();
+    r.mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    r.mouse(QEvent::MouseMove, from + QPoint(0, 40), Qt::NoButton, Qt::LeftButton);
+    r.mouse(QEvent::MouseMove, over, Qt::NoButton, Qt::LeftButton);
+    const QImage whole = r.view->viewport()->grab().toImage();
+    r.view->setRowHidden(1, armor, true);
+    CHECK(r.view->viewport()->grab().toImage() != whole);
+    r.view->setRowHidden(armor.row(), QModelIndex(), true);
+    CHECK(!r.view->viewport()->grab().isNull());
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(r.view.get(), &escape);
+    r.mouse(QEvent::MouseButtonRelease, from, Qt::LeftButton, Qt::NoButton);
+  }
+  // a system drag over a list without groups, with no names, or over a row of no group
+  {
+    QMimeData named;
+    named.setData(DownloadList::namesMimeType(), "ready.7z");
+    QMimeData empty;
+    empty.setData(DownloadList::namesMimeType(), "");
+    Rig flat;
+    const QPoint on = flat.at(flat.find("installed.7z"));
+    QDragEnterEvent enter(on, Qt::CopyAction, &named, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(flat.view->viewport(), &enter);
+    QDragMoveEvent move(on, Qt::CopyAction, &named, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(flat.view->viewport(), &move);
+    CHECK(!move.isAccepted());
+    Rig grouped(true);
+    const QPoint pending = grouped.at(grouped.pendingRow());
+    QDragEnterEvent entered(pending, Qt::CopyAction, &named, Qt::LeftButton,
+                            Qt::NoModifier);
+    QApplication::sendEvent(grouped.view->viewport(), &entered);
+    QDragMoveEvent over(pending, Qt::CopyAction, &named, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(grouped.view->viewport(), &over);
+    CHECK(!over.isAccepted());
+    QDragMoveEvent nothing(pending, Qt::CopyAction, &empty, Qt::LeftButton,
+                           Qt::NoModifier);
+    QApplication::sendEvent(grouped.view->viewport(), &nothing);
+    CHECK(!nothing.isAccepted());
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1205,7 +1430,9 @@ int main(int argc, char** argv)
       {"bulk", bulk},
       {"categories", categories},
       {"dragging", dragging},
-      {"columns", columns}};
+      {"columns", columns},
+      {"systemDrag", systemDrag},
+      {"oddStates", oddStates}};
   const QByteArray only = qgetenv("MO2R_DV_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {
