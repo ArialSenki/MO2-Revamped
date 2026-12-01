@@ -529,6 +529,17 @@ TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
   wchar_t tiny[4]{};
   EXPECT_GT(GetCurrentDirectoryW(4, tiny), 4u);
 
+  // a current folder longer than MAX_PATH (a virtual one, see the runner): the ANSI
+  // variant gives all of it, and the size it needs
+  const auto deep = data / std::wstring(220, L'l');
+  ASSERT_TRUE(SetCurrentDirectoryW(deep.c_str())) << GetLastError();
+  std::string longer(1024, '\0');
+  const DWORD ln = GetCurrentDirectoryA(1024, longer.data());
+  EXPECT_GT(ln, static_cast<DWORD>(MAX_PATH));
+  EXPECT_EQ(narrow(deep), longer.substr(0, ln));
+  EXPECT_EQ(ln + 1, GetCurrentDirectoryA(0, nullptr));
+  ASSERT_TRUE(SetCurrentDirectoryW(docs.c_str()));
+
   // relative names resolve against the virtual current folder
   wchar_t full[MAX_PATH]{};
   wchar_t* part = nullptr;

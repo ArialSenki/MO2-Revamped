@@ -54,6 +54,10 @@ TEST_F(UsvfsGlobalTest, SkipFilesTest)
 // creates land in overwrite
 TEST_F(UsvfsGlobalTest, ApiSurfaceTest)
 {
+  // a mapped folder whose path is longer than MAX_PATH, with a short real folder
+  const auto elsewhere = ActualFolder() / "elsewhere";
+  touch(elsewhere / "in-the-long-folder.txt");
+  AddFolderLink(elsewhere, ActualFolder() / "data" / std::wstring(220, L'l'));
   SetUpOverwrite(true);
   ASSERT_EQ(0, Run());
   // a CREATE_NEW on a file that only the mods have failed, instead of creating it in

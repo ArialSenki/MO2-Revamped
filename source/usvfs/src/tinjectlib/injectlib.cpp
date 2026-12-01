@@ -469,7 +469,7 @@ void InjectLib::InjectDLL(HANDLE processHandle, HANDLE threadHandle, LPCWSTR dll
     } catch (...) {
       resumeAll();
       throw;
-    }
+    }  // cov-exclude: nothing runs past the rethrow
 
     resumeAll();
   } else {

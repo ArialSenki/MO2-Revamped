@@ -43,6 +43,14 @@ public:
     m_file_links.emplace_back(source, destination);
   }
 
+  // link a folder to a path (whose name can be any) when running
+  //
+  void AddFolderLink(const std::filesystem::path& source,
+                     const std::filesystem::path& destination)
+  {
+    m_folder_links.emplace_back(source, destination);
+  }
+
   // run the test, return the exit code of the google test process
   //
   int Run() const;
@@ -95,4 +103,5 @@ private:
 
   std::vector<std::filesystem::path> m_extra_mods;
   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> m_file_links;
+  std::vector<std::pair<std::filesystem::path, std::filesystem::path>> m_folder_links;
 };

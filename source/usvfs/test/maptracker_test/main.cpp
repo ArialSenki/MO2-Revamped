@@ -268,6 +268,25 @@ TEST_F(MapTrackerTest, CreatingOverAMappingToAFolderGoesToANewPlace)
   EXPECT_NE(folder.wstring(), rerouter.fileName());
 }
 
+TEST_F(MapTrackerTest, APathOnADriveThatIsNotThereIsNotUnderAFile)
+{
+  // a drive letter nothing uses: no folder above the path is in the tree or on disk, so
+  // it is not under a file and Windows gets to give its own error
+  const DWORD used = ::GetLogicalDrives();
+  wchar_t letter   = L'Q';
+  while (letter < L'Z' && (used & (1u << (letter - L'A'))) != 0) {
+    ++letter;
+  }
+  const std::wstring path = std::wstring(1, letter) + L":\\none\\new.txt";
+  HookCallContext call;
+  bool underFile = false;
+  RerouteW reroute =
+      RerouteW::createOrNew(reading(), call, path.c_str(), false, nullptr, &underFile);
+  EXPECT_FALSE(underFile);
+  EXPECT_FALSE(reroute.wasRerouted());
+  EXPECT_EQ(path, reroute.fileName());
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
