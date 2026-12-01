@@ -86,14 +86,19 @@ bool ExitModOrganizer(ExitFlags)
   return g_restarts;
 }
 
-// MO2 is asking whether to quit
+// MO2 is asking whether to quit; quitting is certain
 namespace
 {
-bool g_exiting = false;
+bool g_exiting  = false;
+bool g_canClose = false;
 }
 bool ModOrganizerExiting()
 {
   return g_exiting;
+}
+bool ModOrganizerCanCloseNow()
+{
+  return g_canClose;
 }
 
 void Wabbajack::writeInstanceInfo(const QString&, const InstanceInfo& info)
@@ -973,7 +978,8 @@ void testFailed()
 }
 
 // an install that ends while MO2 asks about quitting (it goes on until quitting is
-// certain) asks nothing over that question: the window says how it ended
+// certain) asks nothing over that question: the window says how it ended, and its box
+// shows once the quit is cancelled; a quit that goes ahead shows nothing
 void testEndsWhileQuitting()
 {
   for (const bool fails : {false, true}) {
@@ -988,12 +994,39 @@ void testEndsWhileQuitting()
     driver.press = "Restart in the new instance";
     g_exiting    = true;
     r.installAs(driver, "Mine", r.install);
-    g_exiting = false;
+    pumpFor(600);
     CHECK(driver.boxes.isEmpty());
     CHECK(g_restarted == 0 && InstanceManager::singleton().switched.isEmpty());
     CHECK(r.status().startsWith(fails ? "The install failed: " : "Installed into "));
     CHECK(CreateInstanceDialog::made().size() == (fails ? 0u : 1u));
     CHECK(r.button("wabbajackInstall")->text() == "Install");
+    g_exiting = false;
+    CHECK(waitUntil([&] {
+      return !driver.boxes.isEmpty();
+    }));
+    CHECK(driver.boxes.size() == 1);
+    CHECK(fails ? driver.boxes.value(0).startsWith("The install failed: ")
+                : driver.boxes.value(0).contains("\" is installed in the instance \"Mine\"."));
+    if (!fails) {
+      CHECK(g_restarted == 1 && InstanceManager::singleton().switched.size() == 1);
+    }
+    pumpFor(600);
+    CHECK(driver.boxes.size() == 1);
+  }
+  {
+    Rig r("quitting-goes-ahead");
+    r.usualList();
+    r.open();
+    r.check();
+    Driver driver;
+    g_exiting = true;
+    r.installAs(driver, "Mine", r.install);
+    g_exiting  = false;
+    g_canClose = true;
+    pumpFor(600);
+    g_canClose = false;
+    CHECK(driver.boxes.isEmpty() && g_restarted == 0);
+    CHECK(r.status().startsWith("Installed into "));
   }
 }
 

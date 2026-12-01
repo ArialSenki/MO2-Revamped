@@ -492,7 +492,8 @@
   install stopped even if you then cancelled quitting (the downloads question,
   a mod being installed, a program still running) and MO2 stayed open. It now
   goes on until MO2 is really quitting; if it finishes meanwhile, its window
-  says so without asking to restart.
+  says so, and its usual box (the offer to restart in the new instance, or the
+  failure) shows once you cancel quitting.
 - **Import categories window:** the headings of its two groups ("MO2 category
   list" and "Nexus mappings") were missing.
 

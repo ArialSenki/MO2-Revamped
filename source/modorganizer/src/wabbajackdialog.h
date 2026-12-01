@@ -16,6 +16,7 @@
 #include <QSet>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -159,6 +160,11 @@ private:
   // asks for the instance's name and folder, then installs
   void startInstall();
   void onInstalled();
+  // MO2 Revamped: `show` now, or once MO2 no longer asks about quitting (never if it
+  // quits)
+  void whenNotQuitting(std::function<void()> show);
+  // the box of an install that worked, with the offer to restart in its instance
+  void offerRestart(int failed, const QStringList& lines, const QString& dataPath);
   void onRunFinished();
   // an instance made by an install into this folder that didn't finish
   static bool sameInstall(const QString& instanceFolder, const QString& installFolder);

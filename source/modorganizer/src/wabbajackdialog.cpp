@@ -2229,18 +2229,17 @@ void WabbajackDialog::onInstalled()
   if (!r.ok) {
     m_status->setText(tr("The install failed: %1").arg(r.error));
     // MO2 Revamped: it ended while MO2 asks about quitting: no box over that question
-    if (ModOrganizerExiting()) {
-      return;
-    }
-    if (!isActiveWindow()) {
-      QApplication::alert(this);
-    }
-    const ModalScope modal(this);
-    // plain: the error can quote paths and names from the list
-    QMessageBox box(QMessageBox::Warning, tr("Install the list"),
-                    tr("The install failed: %1").arg(r.error), QMessageBox::Ok, this);
-    box.setTextFormat(Qt::PlainText);
-    box.exec();
+    whenNotQuitting([this, error = r.error] {
+      if (!isActiveWindow()) {
+        QApplication::alert(this);
+      }
+      const ModalScope modal(this);
+      // plain: the error can quote paths and names from the list
+      QMessageBox box(QMessageBox::Warning, tr("Install the list"),
+                      tr("The install failed: %1").arg(error), QMessageBox::Ok, this);
+      box.setTextFormat(Qt::PlainText);
+      box.exec();
+    });
     return;
   }
   if (!made) {
@@ -2248,24 +2247,49 @@ void WabbajackDialog::onInstalled()
     return;
   }
   m_status->setText(tr("Installed into %1.").arg(QDir::toNativeSeparators(m_installFolder)));
-  // MO2 Revamped: nor the offer to restart, which the quit under way would swallow
-  // (summary.txt, in the install folder, has everything)
-  if (ModOrganizerExiting()) {
-    return;
-  }
-
   // the box shows the first failures; summary.txt has them all
   if (r.failed > 0) {
     lines << tr("%n files failed:", nullptr, r.failed);
     lines << r.failures.mid(0, 30);
   }
+  // MO2 Revamped: nor the offer to restart, which the quit under way would swallow
+  // (summary.txt, in the install folder, has everything)
+  whenNotQuitting([this, failed = r.failed, lines, dataPath] {
+    offerRestart(failed, lines, dataPath);
+  });
+}
+
+void WabbajackDialog::whenNotQuitting(std::function<void()> show)
+{
+  if (!ModOrganizerExiting()) {
+    show();
+    return;
+  }
+  auto* wait = new QTimer(this);
+  connect(wait, &QTimer::timeout, this, [wait, show = std::move(show)] {
+    if (ModOrganizerExiting()) {
+      return;
+    }
+    wait->stop();
+    wait->deleteLater();
+    // the quit went ahead: MO2 closes
+    if (!ModOrganizerCanCloseNow()) {
+      show();
+    }
+  });
+  wait->start(250);
+}
+
+void WabbajackDialog::offerRestart(int failed, const QStringList& lines,
+                                   const QString& dataPath)
+{
 
   // the box brings its own sound; behind other windows the taskbar button
   // flashes too
   if (!isActiveWindow()) {
     QApplication::alert(this);
   }
-  QMessageBox box(r.failed > 0 ? QMessageBox::Warning : QMessageBox::Information,
+  QMessageBox box(failed > 0 ? QMessageBox::Warning : QMessageBox::Information,
                   tr("Install the list"),
                   tr("\"%1\" is installed in the instance \"%2\".")
                       .arg(m_list->name, m_instanceName),
