@@ -180,7 +180,12 @@ public:
 
   QString modsPath() const { return root + "/mods"; }
   QString basePath() const { return root + "/base"; }
-  QString overwritePath() const { return root + "/overwrite"; }
+  // true: the instance names no overwrite folder
+  bool noOverwrite = false;
+  QString overwritePath() const
+  {
+    return noOverwrite ? QString() : root + "/overwrite";
+  }
 
   MOBase::IModInterface* createMod(MOBase::GuessedValue<QString>& name, bool finish)
   {

@@ -48,6 +48,7 @@
 #include <widgetutility.h>
 
 #include <QApplication>
+#include <QProxyStyle>
 #include <QClipboard>
 #include <QCursor>
 #include <QDragEnterEvent>
@@ -195,6 +196,12 @@ struct ModListContextMenu::Peek
     return v.indexViewToModel(i);
   }
   static QModelIndexList selectedIndexes(ModListView& v) { return v.selectedIndexes(); }
+  static void updateBranches(ModListView& v) { v.updateBranchDecoration(); }
+  static void filterActive(ModListView& v, bool on) { v.onModFilterActive(on); }
+  static void markersAndPlugins(ModListView& v) { v.refreshMarkersAndPlugins(); }
+  static bool toggle(ModListView& v) { return v.toggleSelectionState(); }
+  static ModListSortProxy*& sortProxy(ModListView& v) { return v.m_sortProxy; }
+  static void move(ModListView& v, QMouseEvent* e) { v.mouseMoveEvent(e); }
   static void dragging(ModListView& v, bool inMove) { v.m_inDragMoveEvent = inMove; }
   static void startOpenTimer(ModListView& v) { v.m_openTimer.start(1, &v); }
   static void setDragState(ModListView& v, bool on)
@@ -413,6 +420,8 @@ struct Options
   bool descending      = true;
   bool freshLayout     = true;
   bool wabbajackLayout = false;
+  // the settings file of an earlier run, to start from what it saved
+  QString ini;
 };
 
 // Early | SepA (A1 A2) | SepB (B1) | DLC (unmanaged) | Backup | Overwrite
@@ -449,6 +458,9 @@ struct Rig
     root = kit::scratch("modlistview-" + name);
     for (const char* d : {"mods", "base", "overwrite", "settings"}) {
       QDir().mkpath(root + "/" + d);
+    }
+    if (!options.ini.isEmpty()) {
+      CHECK(QFile::copy(options.ini, root + "/settings/ModOrganizer.ini"));
     }
     if (!options.freshLayout) {
       QSettings ini(root + "/settings/ModOrganizer.ini", QSettings::IniFormat);
@@ -2060,6 +2072,291 @@ void layout()
   }
 }
 
+// ---- what only unusual lists reach
+
+// a style whose check boxes take no room
+class NoBoxStyle : public QProxyStyle
+{
+public:
+  NoBoxStyle() : QProxyStyle("Fusion") {}
+  QRect subElementRect(SubElement element, const QStyleOption* option,
+                       const QWidget* widget) const override
+  {
+    if (element == SE_ItemViewItemCheckIndicator) {
+      return {};
+    }
+    return QProxyStyle::subElementRect(element, option, widget);
+  }
+};
+
+// a one-column model whose mark colour the test changes without telling anyone
+class MarkModel : public QAbstractListModel
+{
+public:
+  QColor mark;
+  int rowCount(const QModelIndex& parent = {}) const override
+  {
+    return parent.isValid() ? 0 : 3;
+  }
+  QVariant data(const QModelIndex& index, int role) const override
+  {
+    return role == Qt::UserRole + 1 && index.row() == 1 ? QVariant(mark) : QVariant();
+  }
+};
+
+void switchAnimations()
+{
+  Rig r("switchanimations");
+  ModListView& v = *r.view;
+  // as the themes give the switch its colors
+  for (const char* name : {"switchOnColor", "switchOffColor", "switchBorderColor",
+                           "switchKnobOnColor", "switchKnobOffColor"}) {
+    v.setProperty(name, QColor(Qt::magenta));
+  }
+  auto* delegate = v.itemDelegate();
+  const auto running = [&] {
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return delegate->findChildren<QVariantAnimation*>().size();
+  };
+  const auto toggle = [&](const QString& name) {
+    r.profile.enabled[name] = !r.profile.enabled[name];
+    v.viewport()->grab();
+  };
+  v.viewport()->grab();
+  CHECK(running() == 0);
+  // toggled: the switch slides; toggled again on its way, one animation still
+  toggle("A1");
+  CHECK(running() == 1);
+  auto* first = delegate->findChildren<QVariantAnimation*>().value(0);
+  QPointer<QVariantAnimation> old(first);
+  toggle("A1");
+  CHECK(running() == 1);
+  CHECK(old.isNull());
+  // a refresh renumbers the mods: what was sliding stops
+  toggle("B1");
+  CHECK(running() == 2);
+  r.list->notifyChange(-1);
+  CHECK(running() == 0);
+
+  // animations switched off: it jumps
+  v.viewport()->grab();
+  FluentMotion::setEnabled(false);
+  toggle("A1");
+  CHECK(running() == 0);
+  FluentMotion::setEnabled(true);
+
+  // a style without room for a switch draws none
+  NoBoxStyle style;
+  v.setStyle(&style);
+  v.viewport()->grab();
+  toggle("A1");
+  CHECK(running() == 0);
+  v.setStyle(nullptr);
+}
+
+void unusualLists()
+{
+  // before setup() the list groups nothing
+  {
+    ModListView bare(nullptr);
+    CHECK(bare.groupByMode() == ModListView::GroupByMode::NONE);
+  }
+
+  Rig r("unusual");
+  ModListView& v = *r.view;
+
+  // nothing selected: the toggle has nothing to do
+  r.core->calls.clear();
+  const QStringList hostCalls = r.host.calls;
+  v.selectionModel()->clearSelection();
+  CHECK(Peek::toggle(v));
+  CHECK(r.host.calls == hostCalls);
+
+  // several indexes at once
+  const QModelIndexList sources{r.source("A1"), r.source("B1")};
+  const QModelIndexList shown = Peek::toView(v, sources);
+  CHECK(shown.size() == 2 && r.nameOf(shown.value(0)) == "A1" &&
+        r.nameOf(shown.value(1)) == "B1");
+
+  // the filter edge when the list sits in no card
+  r.card->setProperty("fluentCard", false);
+  r.card->setProperty("filterActive", QVariant());
+  Peek::filterActive(v, true);
+  CHECK(!r.ui.clearFiltersButton->isHidden());
+  CHECK(!r.card->property("filterActive").isValid());
+  r.card->setProperty("fluentCard", true);
+  Peek::filterActive(v, true);
+  CHECK(r.card->property("filterActive").toBool());
+  Peek::filterActive(v, false);
+  CHECK(!r.card->property("filterActive").toBool());
+  CHECK(r.ui.clearFiltersButton->isHidden());
+
+  // a drag of the mouse goes on to the tree (no press on an arrow)
+  QMouseEvent moved(QEvent::MouseMove, QPointF(r.centre("A1")),
+                    v.viewport()->mapToGlobal(QPointF(r.centre("A1"))), Qt::NoButton,
+                    Qt::NoButton, Qt::NoModifier);
+  moved.ignore();
+  Peek::move(v, &moved);
+  CHECK(v.selectionModel()->selectedRows().isEmpty());
+
+  const auto dragTo = [&](const QMimeData* data, const QPoint& pos,
+                          Qt::DropActions moveActions) {
+    QDragEnterEvent enter(pos, Qt::CopyAction | Qt::MoveAction, data, Qt::LeftButton,
+                          Qt::NoModifier);
+    QApplication::sendEvent(v.viewport(), &enter);
+    QDragMoveEvent move(pos, moveActions, data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(v.viewport(), &move);
+  };
+  const auto dropAt = [&](const QMimeData* data, const QPoint& pos) {
+    QDropEvent e(pos, Qt::CopyAction | Qt::MoveAction, data, Qt::LeftButton,
+                 Qt::NoModifier);
+    QApplication::sendEvent(v.viewport(), &e);
+  };
+  // a drop on empty space below the rows
+  {
+    r.select({"Early"});
+    std::unique_ptr<QMimeData> mods(r.list->mimeData({r.source("Early", 0)}));
+    QSignalSpy dropped(&v, &ModListView::dropEntered);
+    const QPoint below(60, v.viewport()->height() - 4);
+    CHECK(!v.indexAt(below).isValid());
+    dragTo(mods.get(), below, Qt::CopyAction | Qt::MoveAction);
+    dropAt(mods.get(), below);
+    CHECK(dropped.count() == 1);
+  }
+
+  // archives kept for the end of the list, but the drop brings none after all
+  {
+    const QString outer = kit::scratch("modlistview-unusual");
+    kit::write(outer + "/one.zip");
+    QMimeData archive;
+    archive.setUrls({QUrl::fromLocalFile(outer + "/one.zip")});
+    v.sortByColumn(ModList::COL_NAME, Qt::AscendingOrder);
+    const QPoint below(60, v.viewport()->height() - 4);
+    dragTo(&archive, below, Qt::LinkAction);
+    CHECK(Peek::atEnd(v));
+    QMimeData none;
+    none.setText("not an archive");
+    r.core->calls.clear();
+    dropAt(&none, below);
+    wait(30);
+    CHECK(!Peek::atEnd(v));
+    CHECK(r.core->calls.isEmpty());
+    v.sortByColumn(ModList::COL_PRIORITY, Qt::AscendingOrder);
+  }
+
+  // the next and previous mod step over a group's heading
+  {
+    const QModelIndex heading = r.groupByPage();
+    CHECK(heading.isValid());
+    v.expandAll();
+    QStringList forward, back;
+    for (const char* name : {"Early", "A1", "A2", "B1", "DLC"}) {
+      const auto next = v.nextMod(r.id(name));
+      const auto prev = v.prevMod(r.id(name));
+      CHECK(next && prev);
+      if (next && prev) {
+        const auto n = ModInfo::getByIndex(*next);
+        const auto p = ModInfo::getByIndex(*prev);
+        CHECK(!n->isOverwrite() && !n->isBackup() && !n->isSeparator());
+        CHECK(!p->isOverwrite() && !p->isBackup() && !p->isSeparator());
+        forward << n->name();
+        back << p->name();
+      }
+    }
+    forward.removeDuplicates();
+    back.removeDuplicates();
+    CHECK(forward.size() > 2 && back.size() > 2);
+
+    // a double click on a heading opens no mod
+    wait(200);
+    ModListViewActions::calls.clear();
+    emit v.doubleClicked(heading);
+    CHECK(ModListViewActions::calls.isEmpty());
+    r.ui.groupCombo->setCurrentIndex(0);
+  }
+
+  // a sort proxy over nothing: nothing to decide about branches
+  {
+    const bool decorated = v.rootIsDecorated();
+    ModListSortProxy empty(&r.profile, r.core.get());
+    ModListSortProxy*& used = Peek::sortProxy(v);
+    ModListSortProxy* real  = used;
+    used                    = &empty;
+    v.setRootIsDecorated(!decorated);
+    Peek::updateBranches(v);
+    CHECK(v.rootIsDecorated() == !decorated);
+    used = real;
+    Peek::updateBranches(v);
+    CHECK(v.rootIsDecorated() == decorated);
+  }
+
+  // a plugin list that marks its scroll bar reads the marks again
+  {
+    MarkModel marks;
+    marks.mark = Qt::red;
+    r.ui.espList->setModel(&marks);
+    auto* bar = new ViewMarkingScrollBar(r.ui.espList, Qt::UserRole + 1);
+    r.ui.espList->setVerticalScrollBar(bar);
+    bar->resize(16, 200);
+    const auto has = [&](const QColor& color) {
+      const QImage image = bar->grab().toImage();
+      for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+          if (image.pixelColor(x, y).rgb() == color.rgb()) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    CHECK(has(Qt::red));
+    marks.mark = Qt::magenta;
+    CHECK(!has(Qt::magenta));
+    Peek::markersAndPlugins(v);
+    CHECK(has(Qt::magenta));
+    r.ui.espList->setModel(nullptr);
+  }
+
+  // a folder dropped on an instance with no overwrite folder set
+  {
+    const QString outer = kit::scratch("modlistview-nooverwrite");
+    kit::write(outer + "/stuff/file.txt");
+    Answers answers;
+    r.core->noOverwrite = true;
+    r.core->calls.clear();
+    emit r.list->externalFolderDropped(QUrl::fromLocalFile(outer + "/stuff"), -1);
+    CHECK(answers.errors.isEmpty() && answers.prompts.size() == 1);
+    CHECK(r.core->calls.isEmpty());
+    r.core->noOverwrite = false;
+  }
+}
+
+// the columns saved by an earlier run are there when the list is set up
+void savedColumns()
+{
+  QString ini;
+  {
+    Rig r("savedcolumns-first");
+    QHeaderView* h = r.view->header();
+    h->setSectionHidden(ModList::COL_CATEGORY, false);
+    h->setSectionHidden(ModList::COL_PRIORITY, true);
+    h->setSectionResizeMode(ModList::COL_CATEGORY, QHeaderView::Interactive);
+    h->resizeSection(ModList::COL_CATEGORY, 133);
+    CHECK(h->sectionSize(ModList::COL_CATEGORY) == 133);
+    r.view->saveState(*r.settings);
+    CHECK(r.settings->sync() == QSettings::NoError);
+    ini = kit::scratch("modlistview-savedini") + "/ModOrganizer.ini";
+    CHECK(QFile::copy(r.settings->filename(), ini));
+  }
+  Options o;
+  o.ini = ini;
+  Rig r("savedcolumns-again", o);
+  QHeaderView* h = r.view->header();
+  CHECK(!h->isSectionHidden(ModList::COL_CATEGORY));
+  CHECK(h->isSectionHidden(ModList::COL_PRIORITY));
+  CHECK(h->sectionSize(ModList::COL_CATEGORY) == 133);
+}
+
 #include "modlistview_paint.inc"
 }  // namespace
 
@@ -2127,6 +2424,9 @@ int main(int argc, char** argv)
       {"contentIcons", contentIconDelegate},
       {"versionIcons", versionIcons},
       {"counters", counters},
+      {"switchAnimations", switchAnimations},
+      {"unusualLists", unusualLists},
+      {"savedColumns", savedColumns},
       {"markBar", markBar},
       {"dropCard", dropCard}};
   const QByteArray only = qgetenv("MO2R_MLV_ONLY");
