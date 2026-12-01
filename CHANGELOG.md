@@ -461,6 +461,10 @@
 - **Wabbajack lists gallery:** if the end of a list's file couldn't be written
   to disk, the incomplete file was taken as downloaded and opened. The download
   now fails and says that the file can't be written.
+- **Wabbajack lists gallery:** unfinished downloads of list files
+  (".mo2r-part", left by a crash or by Windows or MO2 closing hard) piled up in
+  the "Wabbajack lists" folder. Those more than a week old are now removed when
+  a list's download begins; one still being downloaded is never touched.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

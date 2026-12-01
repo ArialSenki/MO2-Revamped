@@ -925,6 +925,62 @@ void testWriteFails()
   ::CloseHandle(h);
 }
 
+// part files that downloads left behind (MO2 closed hard, a crash, a file kept because
+// the old one couldn't be replaced) go once they are a week old, when a download begins;
+// one in use, and anything MO2 didn't name, stay
+void testOldParts()
+{
+  Rig r("old-parts");
+  r.ready();
+  const auto aged = [&](const QString& name, int days) {
+    kit::write(r.lists(name), "left");
+    QFile f(r.lists(name));
+    CHECK(f.open(QIODevice::ReadWrite));
+    CHECK(f.setFileTime(QDateTime::currentDateTime().addDays(-days),
+                        QFileDevice::FileModificationTime));
+  };
+  const QStringList gone{"Alpha 0.9.wabbajack.mo2r-part", "Alpha 0.9.wabbajack.2.mo2r-part",
+                         "Other 3.wabbajack.17.mo2r-part", "Alpha 1.0.wabbajack.mo2r-part"};
+  aged(gone[0], 30);
+  aged(gone[1], 8);
+  aged(gone[2], 400);
+  aged(gone[3], 9);
+  const QStringList stay{"Beta 1.0.wabbajack.mo2r-part",  // six days old
+                         "Held.wabbajack.mo2r-part",      // in use
+                         "notes.mo2r-part", "Mine.wabbajack.mine.mo2r-part",
+                         "Mine.wabbajack.mo2r-part.bak", "Old.wabbajack"};
+  aged(stay[0], 6);
+  for (int i = 1; i < stay.size(); ++i) {
+    aged(stay[i], 30);
+  }
+  QDir().mkpath(r.lists("Folder.wabbajack.mo2r-part"));
+  // another MO2 downloading into the same folder holds its part file open, as this one
+  QFile held(r.lists(stay[1]));
+  CHECK(held.open(QIODevice::ReadWrite));
+  // outside the lists' folder nothing is looked at
+  kit::write(r.downloads() + "/archive.wabbajack.mo2r-part", "a download's");
+  {
+    QFile f(r.downloads() + "/archive.wabbajack.mo2r-part");
+    CHECK(f.open(QIODevice::ReadWrite));
+    CHECK(f.setFileTime(QDateTime::currentDateTime().addDays(-30),
+                        QFileDevice::FileModificationTime));
+  }
+  // nothing goes by looking at the gallery
+  CHECK(QFileInfo::exists(r.lists(gone[0])));
+  r.fetch();
+  for (const QString& name : gone.mid(0, 3)) {
+    CHECK(!QFileInfo::exists(r.lists(name)));
+  }
+  // the old one of this list went too, and the new download has its name
+  CHECK(QFileInfo(r.lists(gone[3])).size() == FileData.size());
+  for (const QString& name : stay) {
+    CHECK(QFileInfo::exists(r.lists(name)));
+  }
+  CHECK(QFileInfo(r.lists("Folder.wabbajack.mo2r-part")).isDir());
+  CHECK(QFileInfo::exists(r.downloads() + "/archive.wabbajack.mo2r-part"));
+  r.button("Stop")->click();
+}
+
 // Stop, the title bar's X and Esc stop a download and keep the window
 void testStop()
 {
@@ -1044,6 +1100,7 @@ int main(int argc, char** argv)
   testRetries();
   testReplaceFails();
   testWriteFails();
+  testOldParts();
   testStop();
   testNames();
 

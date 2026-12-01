@@ -33,6 +33,7 @@
 #include <QNetworkReply>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QShortcut>
 #include <QTimer>
@@ -164,6 +165,26 @@ QString fileNameFor(const QString& download, const QString& title, const QString
     clean += QStringLiteral(" ") + v;
   }
   return clean + QStringLiteral(".wabbajack");
+}
+
+// MO2 Revamped: the part files that downloads of a list's file left behind (MO2 closed
+// hard, a crash, one kept because the old file couldn't be replaced) go once they are
+// this old. Only the names this window gives ("x.wabbajack.mo2r-part",
+// "x.wabbajack.2.mo2r-part"); one a download holds open can't be removed
+constexpr int OldPartDays = 7;
+
+void removeOldParts(const QString& folder)
+{
+  static const QRegularExpression ours(
+      QStringLiteral(R"(\.wabbajack(\.\d+)?\.mo2r-part$)"),
+      QRegularExpression::CaseInsensitiveOption);
+  const QDateTime old = QDateTime::currentDateTime().addDays(-OldPartDays);
+  for (const QFileInfo& fi : QDir(folder).entryInfoList(QDir::Files | QDir::Hidden)) {
+    if (!fi.isSymLink() && ours.match(fi.fileName()).hasMatch() && fi.lastModified() < old &&
+        QFile::remove(fi.absoluteFilePath())) {
+      log::info("wabbajack gallery: old part file removed: {}", fi.absoluteFilePath());
+    }
+  }
 }
 
 }  // namespace
@@ -913,6 +934,7 @@ void ListBrowser::install()
 
 void ListBrowser::startDownload(const Entry& e, const QString& target)
 {
+  removeOldParts(m_listsFolder);
   m_download         = std::make_unique<Download>();
   m_download->id     = ++s_downloadIds;
   m_download->title  = e.title;
