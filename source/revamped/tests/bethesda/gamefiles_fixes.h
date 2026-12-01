@@ -188,6 +188,28 @@ void testUnreadNotKept(const QString& root)
       "One.esm");
 }
 
+// Starfield's unmanaged mods: a name with [ ] is a name, and a plugin added by hand
+// doesn't take a Creation's name and files because that one's name starts like its own
+void testStarfieldModNames(const QString& root)
+{
+  Setup<StarfieldGame> s(root);
+  const QString game = s.dir + "/Data/";
+  write(s.appData + "/Starfield/ContentCatalog.txt",
+        "{\"TM_1\":{\"Title\":\"Bar Creation\",\"Files\":[\"FooBar.esm\","
+        "\"FooBar - Main.ba2\"]}}");
+  for (const char* name : {"Foo.esp", "FooBar.esm", "Hand [made].esp", "Hand [made] - Main.ba2"}) {
+    write(game + name, "x");
+  }
+  const auto mods = s.feature<UnmanagedMods>();
+  CHECK_EQ(mods->displayName("Foo"), "Foo");
+  CHECK_EQ(mods->displayName("foobar"), "Bar Creation");
+  CHECK(!mods->secondaryFiles("Foo").contains("FooBar.esm"));
+  CHECK(mods->secondaryFiles("FooBar").contains("FooBar.esm"));
+  CHECK_EQ(mods->referenceFile("Hand [made]").fileName(), "Hand [made].esp");
+  CHECK_EQ(mods->secondaryFiles("Hand [made]").join('|'), game + "Hand [made] - Main.ba2");
+  CHECK_EQ(mods->referenceFile("Foo").fileName(), "Foo.esp");
+}
+
 void testFixes(const QString& root)
 {
   std::printf("-- testCopyHeld\n");
@@ -205,4 +227,7 @@ void testFixes(const QString& root)
   std::printf("-- testUnreadNotKept\n");
   std::fflush(stdout);
   testUnreadNotKept(root + "/testUnreadNotKept");
+  std::printf("-- testStarfieldModNames\n");
+  std::fflush(stdout);
+  testStarfieldModNames(root + "/testStarfieldModNames");
 }

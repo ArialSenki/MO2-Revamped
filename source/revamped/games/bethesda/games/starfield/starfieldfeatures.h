@@ -24,6 +24,7 @@
 #include <QStringList>
 
 #include <map>
+#include <optional>
 
 namespace MOBase
 {
@@ -92,6 +93,9 @@ public:
   QStringList secondaryFiles(const QString& modName) const override;
 
 private:
+  // the Creation with the plugin the mod is named after
+  std::optional<StarfieldCreation> creationOf(const QString& modName) const;
+
   const BethesdaGame* m_Game;
   QString m_AppDataFolder;
 };

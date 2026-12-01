@@ -163,27 +163,47 @@ QStringList StarfieldUnmanagedMods::mods(bool onlyOfficial) const
   return out;
 }
 
+// the name is compared as text, not as a wildcard pattern ([ and ] are common in
+// names)
 QFileInfo StarfieldUnmanagedMods::referenceFile(const QString& modName) const
 {
-  QFileInfoList files;
+  const QString start = modName + ".es";
   for (const QDir& folder : dataFolders(m_Game)) {
-    files += folder.entryInfoList({modName + ".es*"});
+    for (const QString& name : folder.entryList(QDir::Files, QDir::Name | QDir::IgnoreCase)) {
+      if (name.startsWith(start, Qt::CaseInsensitive)) {
+        return QFileInfo(folder.absoluteFilePath(name));
+      }
+    }
   }
-  return files.isEmpty() ? QFileInfo() : files.first();
+  return {};
+}
+
+std::optional<StarfieldCreation>
+StarfieldUnmanagedMods::creationOf(const QString& modName) const
+{
+  // the plugin of exactly that name: MO2's old plugin took any that started so,
+  // and gave "Foo" the Creation of "FooBar"
+  for (const auto& [plugin, creation] :
+       parseContentCatalog(m_AppDataFolder, m_Game->gameShortName())) {
+    if (plugin.chopped(4).compare(modName, Qt::CaseInsensitive) == 0) {
+      return creation;
+    }
+  }
+  return std::nullopt;
 }
 
 QStringList StarfieldUnmanagedMods::secondaryFiles(const QString& modName) const
 {
   QStringList files;
-  for (const auto& [plugin, creation] : parseContentCatalog(m_AppDataFolder, m_Game->gameShortName())) {
-    if (plugin.startsWith(modName, Qt::CaseInsensitive)) {
-      files += creation.files;
-      break;
-    }
+  if (const auto creation = creationOf(modName)) {
+    files += creation->files;
   }
   for (const QDir& folder : dataFolders(m_Game)) {
-    for (const QString& archive : folder.entryList({modName + "*.ba2"})) {
-      files.append(folder.absoluteFilePath(archive));
+    for (const QString& name : folder.entryList(QDir::Files, QDir::Name | QDir::IgnoreCase)) {
+      if (name.startsWith(modName, Qt::CaseInsensitive) &&
+          name.endsWith(".ba2", Qt::CaseInsensitive)) {
+        files.append(folder.absoluteFilePath(name));
+      }
     }
   }
   return files;
@@ -191,12 +211,8 @@ QStringList StarfieldUnmanagedMods::secondaryFiles(const QString& modName) const
 
 QString StarfieldUnmanagedMods::displayName(const QString& modName) const
 {
-  for (const auto& [plugin, creation] : parseContentCatalog(m_AppDataFolder, m_Game->gameShortName())) {
-    if (plugin.startsWith(modName, Qt::CaseInsensitive)) {
-      return creation.name;
-    }
-  }
-  return modName;
+  const auto creation = creationOf(modName);
+  return creation ? creation->name : modName;
 }
 
 // --- contents ---

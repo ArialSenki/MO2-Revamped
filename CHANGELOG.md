@@ -66,6 +66,9 @@
   `Fallout4.ccc` or the INI with the `sTestFile` lines (Fallout 4, Starfield)
   was held by another program for a moment, MO2 kept it as empty until the file
   changed. It is read again as soon as it can be.
+- **Starfield, mods installed by hand into the game:** one whose name starts like
+  a Creation's (`Foo.esp` next to `FooBar.esm`) took that Creation's name and
+  files, and one with `[ ]` in its name was shown without its plugin file.
 - **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
   or off could list the voice archives twice in the game's INI, once more each
   time, and an archive taken out of the second list came back. The second list
