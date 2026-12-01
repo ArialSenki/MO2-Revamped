@@ -52,6 +52,9 @@
 
 #include <windows.h>
 
+#include <aclapi.h>
+#include <sddl.h>
+
 #include <deque>
 
 using namespace MOBase;
@@ -1518,7 +1521,8 @@ int main(int argc, char** argv)
       {"direct", withoutTheWizard}, {"singlePage", singlePage},
       {"saves", saves},           {"isolated", isolatedCopy},
       {"eldenRingOnly", eldenRingOnly},
-      {"nexusPageGoes", nexusPageGoes}};
+      {"nexusPageGoes", nexusPageGoes},
+      {"copyTroubles", copyTroubles}};
   const QByteArray only = qgetenv("MO2R_CI_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

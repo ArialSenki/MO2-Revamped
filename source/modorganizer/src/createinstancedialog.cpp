@@ -61,6 +61,24 @@ class Failed
 
 namespace {
 
+// whether Windows lists the folder
+bool canList(const QString& folder)
+{
+  QString path = QDir::toNativeSeparators(folder + QStringLiteral("/*"));
+  // past MAX_PATH only with the long path prefix
+  path = path.startsWith(QStringLiteral("\\\\"))
+             ? QStringLiteral("\\\\?\\UNC\\") + path.mid(2)
+             : QStringLiteral("\\\\?\\") + path;
+  WIN32_FIND_DATAW data;
+  const HANDLE search = ::FindFirstFileW(path.toStdWString().c_str(), &data);
+  if (search == INVALID_HANDLE_VALUE) {
+    // the root of a drive with nothing on it has no entry at all
+    return ::GetLastError() == ERROR_FILE_NOT_FOUND;
+  }
+  ::FindClose(search);
+  return true;
+}
+
 bool copyIsolatedApplication(const QString& sourcePath,
                              const QString& destinationPath,
                              const std::function<void(QString)>& log,
@@ -102,6 +120,13 @@ bool copyIsolatedApplication(const QString& sourcePath,
   std::function<bool(const QDir&, const QDir&, bool)> copyDirectory;
   copyDirectory = [&](const QDir& source, const QDir& destination,
                       bool topLevel) {
+    // MO2 Revamped: Qt lists a folder it can't read as an empty one, and the copy
+    // was reported as made without its files
+    if (!canList(source.absolutePath())) {
+      log(QObject::tr("Could not copy %1 to the isolated MO2 folder.")
+              .arg(source.absolutePath()));
+      return false;
+    }
     const auto entries = source.entryInfoList(
         QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
         QDir::Name | QDir::IgnoreCase);
