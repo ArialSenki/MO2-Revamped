@@ -14,7 +14,9 @@
 #include "fsmodelrelease.h"
 #include "menuutils.h"
 #include "mo2foldericonprovider.h"
+
 #include "overwriteinfodialog.h"
+#include "reachprivate.h"
 #include "shared/util.h"
 
 #include <report.h>
@@ -32,6 +34,8 @@
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
+
+#include <sddl.h>
 
 #include <deque>
 
@@ -774,6 +778,108 @@ void searching()
         int(Qt::AlignLeft | Qt::AlignVCenter));
   CHECK(!r.model()->data(again, Qt::DecorationRole).isNull());
 }
+
+}  // namespace
+
+// parts of the window, reached directly in states its buttons never leave it in
+struct FilesModel
+{
+  using type = QFileSystemModel* OverwriteInfoDialog::*;
+  friend type reach(FilesModel);
+};
+struct FilesSelection
+{
+  using type = QStringList OverwriteInfoDialog::*;
+  friend type reach(FilesSelection);
+};
+struct OverwriteMod
+{
+  using type = ModInfo::Ptr OverwriteInfoDialog::*;
+  friend type reach(OverwriteMod);
+};
+struct Emptying
+{
+  using type = void (OverwriteInfoDialog::*)();
+  friend type reach(Emptying);
+};
+struct CardLayout
+{
+  using type = void (OverwriteInfoDialog::*)();
+  friend type reach(CardLayout);
+};
+template struct Reach<FilesModel, &OverwriteInfoDialog::m_FileSystemModel>;
+template struct Reach<FilesSelection, &OverwriteInfoDialog::m_FileSelection>;
+template struct Reach<OverwriteMod, &OverwriteInfoDialog::m_ModInfo>;
+template struct Reach<Emptying, &OverwriteInfoDialog::emptyOverwrite>;
+template struct Reach<CardLayout, &OverwriteInfoDialog::buildFluentLayout>;
+namespace
+{
+
+// a folder that can't take a new one, a window without what a step works on, and the
+// icons of the files
+void odd()
+{
+  Rig r({"a.log"});
+  r.open();
+  kit::DialogCloser closer;
+  r.index("a.log");
+
+  // no right to make folders in Overwrite: told
+  const std::wstring native = QDir::toNativeSeparators(at()).toStdWString();
+  const auto rights         = [&](const wchar_t* sddl) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                                &sd, nullptr));
+    CHECK(::SetFileSecurityW(native.c_str(), DACL_SECURITY_INFORMATION, sd));
+    ::LocalFree(sd);
+  };
+  rights(L"D:P(D;;0x4;;;WD)(A;OICI;FA;;;WD)");
+  r.tree()->selectionModel()->clearSelection();
+  // as a right click on empty space leaves it: the folder shown
+  (*r.dialog).*reach(FilesSelection{}) = {at()};
+  CHECK(QMetaObject::invokeMethod(r.dialog.get(), "createDirectoryTriggered",
+                                  Qt::DirectConnection));
+  rights(L"D:P(A;OICI;FA;;;WD)");
+  CHECK(!QFileInfo::exists(at("New Folder")));
+  CHECK(closer.texts.size() == 1 &&
+        closer.texts[0] == "Failed to create \"New Folder\"");
+
+  // the search while there is no model (a removal has put it away): nothing to filter
+  auto* search = r.dialog->findChild<QLineEdit*>("instanceFilter");
+  QFileSystemModel*& used = (*r.dialog).*reach(FilesModel{});
+  QFileSystemModel* model = used;
+  used                    = nullptr;
+  search->setText("log");
+  CHECK(model->nameFilters().isEmpty());
+  used = model;
+
+  // nothing to empty without the Overwrite mod
+  ModInfo::Ptr& shown    = (*r.dialog).*reach(OverwriteMod{});
+  const ModInfo::Ptr mod = shown;
+  shown.reset();
+  g_removals.clear();
+  ((*r.dialog).*reach(Emptying{}))();
+  CHECK(g_removals.empty() && QFileInfo::exists(at("a.log")));
+  shown = mod;
+
+  // without a layout the window isn't rearranged
+  delete r.dialog->layout();
+  const int children = r.dialog->findChildren<QWidget*>().size();
+  ((*r.dialog).*reach(CardLayout{}))();
+  CHECK(r.dialog->findChildren<QWidget*>().size() == children);
+
+  // folders get the themes' icon, files the same as in the Data tab
+  QFileIconProvider* icons = mo2FolderIconProvider();
+  const auto picture       = [](const QIcon& icon) {
+    return icon.pixmap(32, 32).toImage();
+  };
+  CHECK(picture(icons->icon(QFileIconProvider::Folder)) ==
+        picture(FluentIcons::icon(":/MO/gui/folder")));
+  CHECK(picture(icons->icon(QFileIconProvider::File)) ==
+        picture(QFileIconProvider().icon(QFileIconProvider::File)));
+  CHECK(picture(icons->icon(QFileInfo(at("a.log")))) ==
+        picture(FluentIcons::file("a.log", false)));
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -790,7 +896,8 @@ int main(int argc, char** argv)
       {"deleting", deleting},
       {"changingUnderneath", changingUnderneath},
       {"menu", menu},
-      {"searching", searching}};
+      {"searching", searching},
+      {"odd", odd}};
   const QByteArray only = qgetenv("MO2R_OW_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {
