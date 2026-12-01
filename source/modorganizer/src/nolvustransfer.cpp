@@ -256,20 +256,18 @@ public:
   {
     std::vector<QJsonObject> list;
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-      if (!f.exists()) {
-        return list;
-      }
-    } else {
-      const QByteArray content = f.readAll();
-      if (f.error() == QFileDevice::NoError) {
-        for (const QByteArray& line : content.split('\n')) {
-          if (!line.trimmed().isEmpty()) {
-            list.push_back(QJsonDocument::fromJson(line.trimmed()).object());
-          }
+    const bool opened = f.open(QIODevice::ReadOnly | QIODevice::Text);
+    if (!opened && !f.exists()) {
+      return list;
+    }
+    const QByteArray content = opened ? f.readAll() : QByteArray();
+    if (opened && f.error() == QFileDevice::NoError) {
+      for (const QByteArray& line : content.split('\n')) {
+        if (!line.trimmed().isEmpty()) {
+          list.push_back(QJsonDocument::fromJson(line.trimmed()).object());
         }
-        return list;
       }
+      return list;
     }
     log::error("Nolvus transfer: the record '{}' can't be read: {}",
                QDir::toNativeSeparators(path), f.errorString());
