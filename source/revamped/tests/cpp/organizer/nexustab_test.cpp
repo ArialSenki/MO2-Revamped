@@ -21,7 +21,9 @@
 #include <QDialog>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QStyle>
+#include <QWhatsThisClickedEvent>
 
 // ---- the stand-in for the browser
 
@@ -685,6 +687,18 @@ void testLinks()
   r.closeDescription();
 }
 
+// the field for the mod's ID: a text to start with, and the links of its "What's this?"
+void testIDField()
+{
+  ModIDLineEdit field(QString("42"));
+  CHECK(field.text() == "42");
+  QSignalSpy clicked(&field, &ModIDLineEdit::linkClicked);
+  QWhatsThisClickedEvent event(" https://example.invalid/help ");
+  QApplication::sendEvent(&field, &event);
+  CHECK(clicked.size() == 1 &&
+        clicked[0][0].toString() == "https://example.invalid/help");
+}
+
 void testClosing()
 {
   auto a = mod("A");
@@ -718,6 +732,7 @@ int main(int argc, char** argv)
   testDescription();
   testLinks();
   testClosing();
+  testIDField();
 
   return kit::finish("nexustab_test");
 }

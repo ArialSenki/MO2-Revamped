@@ -12,10 +12,23 @@
 #include <QApplication>
 #include <QWidget>
 
+#include <functional>
+
 namespace
 {
 QString g_dir;
 int g_n = 0;
+
+// run for each line the renamer logs: the moment between two of its steps
+std::function<void(const std::string&)> g_onLine;
+
+void watchLog(MOBase::log::Entry e)
+{
+  kit::onLog(e);
+  if (g_onLine) {
+    g_onLine(e.message);
+  }
+}
 
 // a pair of files: the one to rename, and the one in its way (or not)
 struct Pair
@@ -270,6 +283,78 @@ int main(int argc, char** argv)
     CHECK(kit::read(dir + "/e.mohidden/inside.txt") == "inside");
     CHECK(names(dir).size() == 4);
   }
+
+  // what can't be removed, with several files: Cancel stops there, everything as it was
+  {
+    const QString dir = kit::scratch("filerenamer-cancel");
+    kit::write(dir + "/f.txt", "new");
+    kit::write(dir + "/f.txt.mohidden", "old");
+    CHECK(QFile::setPermissions(dir + "/f.txt.mohidden",
+                                QFile::ReadOwner | QFile::ReadUser));
+    R r(&parent, fl(R::HIDE | R::MULTIPLE));
+    closer.answers = {B::Yes, B::Cancel};
+    CHECK(r.rename(dir + "/f.txt", dir + "/f.txt.mohidden") == R::RESULT_CANCEL);
+    CHECK(kit::read(dir + "/f.txt") == "new");
+    CHECK(kit::read(dir + "/f.txt.mohidden") == "old");
+    CHECK((names(dir) == QStringList{"f.txt", "f.txt.mohidden"}));
+    QFile::setPermissions(dir + "/f.txt.mohidden", QFile::ReadOwner | QFile::WriteOwner);
+  }
+
+  MOBase::log::getDefault().setCallback(watchLog);
+
+  // the rename fails and a new file takes the target's name before the old one is back:
+  // the old one stays under its temporary name, said in the log, and nothing is lost
+  {
+    const QString dir = kit::scratch("filerenamer-putback");
+    kit::write(dir + "/g.txt", "new");
+    kit::write(dir + "/g.txt.mohidden", "old");
+    HANDLE h = ::CreateFileW((dir + "/g.txt").toStdWString().c_str(), GENERIC_READ,
+                             FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    g_onLine = [&](const std::string& line) {
+      if (line.find("failed to rename") != std::string::npos) {
+        kit::write(dir + "/g.txt.mohidden", "newcomer");
+      }
+    };
+    R r(&parent, fl(R::HIDE | R::REPLACE_ALL));
+    kit::logLines().clear();
+    closer.answers = {B::Ok};
+    CHECK(r.rename(dir + "/g.txt", dir + "/g.txt.mohidden") == R::RESULT_SKIP);
+    g_onLine = nullptr;
+    ::CloseHandle(h);
+    CHECK(kit::logHas("failed to put"));
+    CHECK(kit::read(dir + "/g.txt") == "new");
+    CHECK(kit::read(dir + "/g.txt.mohidden") == "newcomer");
+    CHECK(kit::read(dir + "/g.txt.mohidden.mo2tmp") == "old");
+  }
+
+  // the replaced file can't be removed and the rename can't be undone: both are kept,
+  // the old one under its temporary name
+  {
+    const QString dir = kit::scratch("filerenamer-undo");
+    kit::write(dir + "/h.txt", "new");
+    kit::write(dir + "/h.txt.mohidden", "old");
+    CHECK(QFile::setPermissions(dir + "/h.txt.mohidden",
+                                QFile::ReadOwner | QFile::ReadUser));
+    g_onLine = [&](const std::string& line) {
+      if (line.find("failed to remove") != std::string::npos) {
+        kit::write(dir + "/h.txt", "newcomer");
+      }
+    };
+    R r(&parent, fl(R::HIDE | R::REPLACE_ALL));
+    kit::logLines().clear();
+    const int boxes = closer.closed;
+    CHECK(r.rename(dir + "/h.txt", dir + "/h.txt.mohidden") == R::RESULT_OK);
+    g_onLine = nullptr;
+    CHECK(kit::logHas("failed to undo the rename"));
+    CHECK(closer.closed == boxes);
+    CHECK(kit::read(dir + "/h.txt") == "newcomer");
+    CHECK(kit::read(dir + "/h.txt.mohidden") == "new");
+    CHECK(kit::read(dir + "/h.txt.mohidden.mo2tmp") == "old");
+    QFile::setPermissions(dir + "/h.txt.mohidden.mo2tmp",
+                          QFile::ReadOwner | QFile::WriteOwner);
+  }
+  MOBase::log::getDefault().setCallback(kit::onLog);
 
   return kit::finish("filerenamer_test");
 }

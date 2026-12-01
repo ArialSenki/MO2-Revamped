@@ -464,6 +464,20 @@ void testTester()
   o = testerOutcome(R::RESULT_MANUALREQUESTED, "a.7z", "Mod", "x");
   CHECK(o.result == T::Failed && o.detail == "a.7z: failed (x)");
 }
+// the values kept beside a merge: a file that names no archive isn't one of them
+void testKeptValues()
+{
+  const QString path = g_dir + "/kept.ini";
+  CHECK(!loadMetaValues(path));
+  kit::write(path, "[General]\nversion=1.0\n");
+  CHECK(!loadMetaValues(path));
+  MetaValues values;
+  values.installationFile = "mod.zip";
+  values.version          = "2.0";
+  CHECK(saveMetaValues(path, values));
+  const auto read = loadMetaValues(path);
+  CHECK(read && read->installationFile == "mod.zip" && read->version == "2.0");
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -483,5 +497,6 @@ int main(int argc, char** argv)
   testPasswordAndInstallers();
   testExtraction();
   testTester();
+  testKeptValues();
   return kit::finish("installdecisions_test");
 }
