@@ -1,5 +1,6 @@
-r"""Line coverage of the Python plugins: runs every suite under coverage.py and
-prints one report per file.
+r"""Line coverage of the Python plugins and of the release and branding scripts
+(source/revamped/installer, source/revamped/branding): runs every suite under
+coverage.py and prints one report per file.
 
     py -3.12 -I source/revamped/tests/coverage_py.py [suite ...]
 
@@ -32,6 +33,8 @@ include =
     */er-plugins-*/*
     {repo}/source/revamped/plugins/*
     {repo}/source/mo2-python-plugins/*
+    {repo}/source/revamped/installer/*
+    {repo}/source/revamped/branding/*
 omit =
     */vendor/*
     */lib/*
@@ -92,7 +95,12 @@ cov = Coverage(config_file=rc)
 cov.load()
 seen = {pathlib.Path(f).resolve() for f in cov.get_data().measured_files()}
 total = missing = 0
-for folder in ("source/revamped/plugins", "source/mo2-python-plugins"):
+for folder in (
+    "source/revamped/plugins",
+    "source/mo2-python-plugins",
+    "source/revamped/installer",
+    "source/revamped/branding",
+):
     for path in sorted(pathlib.Path(repo, folder).rglob("*.py")):
         parts = set(path.parts)
         if parts & {"vendor", "lib", "__pycache__", "me3_compat", "tests"} or path.resolve() in seen:
@@ -109,7 +117,7 @@ print(f"NEVER IMPORTED: {total} statements")
 
 
 def never_imported(rc: Path, env: dict) -> str:
-    """The plugin files no suite imports, which the report does not list."""
+    """The files no suite imports, which the report does not list."""
     done = subprocess.run(
         [sys.executable, "-c", NEVER, str(rc), str(REPO)], env=env, capture_output=True, text=True
     )
@@ -117,7 +125,7 @@ def never_imported(rc: Path, env: dict) -> str:
 
 
 def true_total(report: str, never: str) -> str:
-    """The percentage over every plugin file, imported or not."""
+    """The percentage over every file measured, imported or not."""
     import re
 
     row = re.search(r"^TOTAL\s+(\d+)\s+(\d+)", report, re.M)

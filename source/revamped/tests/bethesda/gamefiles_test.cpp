@@ -1,0 +1,905 @@
+// MO2 Revamped: tests for the files the Bethesda game plugins write (not shipped):
+// the profile's plugin lists, the games' INIs, the invalidation BSA and the saves'
+// settings, all in temp folders with a stand-in organizer. The framework and every
+// game plugin are compiled in, so the coverage data has all of their lines. Build
+// and run: coverage.ps1 -Only own in ..\cpp.
+#include "test_common.h"
+#include "test_fakes.h"
+
+#include "shell_seam.h"
+
+#include "archives/bsainvalidation.h"
+#include "archives/dummybsa.h"
+#include "archives/iniarchives.h"
+#include "archives/resourcedirsinvalidation.h"
+#include "content/unmanagedmods.h"
+#include "core/bethesdagame.h"
+#include "ini/inifiles.h"
+#include "ini/localsavegames.h"
+#include "plugins/asteriskplugins.h"
+#include "plugins/filetimeplugins.h"
+
+#include <imodinterface.h>
+#include <imodlist.h>
+#include <ipluginlist.h>
+#include <iprofile.h>
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QTemporaryDir>
+#include <QTimer>
+
+#include <climits>
+
+using namespace MOBase;
+using namespace mo2r::bethesda;
+using uitest::failures;
+using uitest::passed;
+
+#define CHECK(x)                                                                 \
+  do {                                                                           \
+    if (x) {                                                                     \
+      ++passed;                                                                  \
+    } else {                                                                     \
+      ++failures;                                                                \
+      std::printf("FAIL line %d: %s\n", __LINE__, #x);                           \
+    }                                                                            \
+  } while (0)
+
+#define CHECK_EQ(a, b)                                                           \
+  do {                                                                           \
+    const QString va = (a);                                                      \
+    const QString vb = (b);                                                      \
+    if (va == vb) {                                                              \
+      ++passed;                                                                  \
+    } else {                                                                     \
+      ++failures;                                                                \
+      std::printf("FAIL line %d: %s is \"%s\", not \"%s\"\n", __LINE__, #a,      \
+                  qUtf8Printable(va), qUtf8Printable(vb));                       \
+    }                                                                            \
+  } while (0)
+
+namespace
+{
+
+// ---- files
+
+QByteArray read(const QString& path)
+{
+  QFile f(path);
+  return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+}
+
+void write(const QString& path, const QByteArray& bytes)
+{
+  QDir().mkpath(QFileInfo(path).absolutePath());
+  QFile f(path);
+  if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) {
+    ++failures;
+    std::printf("can't write %s\n", qUtf8Printable(path));
+  }
+}
+
+void setTime(const QString& path, const QDateTime& when)
+{
+  QFile f(path);
+  CHECK(f.open(QIODevice::ReadWrite) &&
+        f.setFileTime(when, QFileDevice::FileModificationTime));
+}
+
+// a file another program holds: nobody else can write it, and with share 0 nobody
+// can open it at all
+class Held
+{
+public:
+  explicit Held(const QString& path, DWORD share = 0)
+      : m_Handle(::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                               GENERIC_READ, share, nullptr, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, nullptr))
+  {
+    CHECK(m_Handle != INVALID_HANDLE_VALUE);
+  }
+  ~Held()
+  {
+    if (m_Handle != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(m_Handle);
+    }
+  }
+  Held(const Held&)            = delete;
+  Held& operator=(const Held&) = delete;
+
+private:
+  HANDLE m_Handle;
+};
+
+// the shell's copy: done here with CopyFileW, so no window of Windows' can open
+int WINAPI copyOnly(SHFILEOPSTRUCTW* op)
+{
+  if (op->wFunc == FO_COPY && ::CopyFileW(op->pFrom, op->pTo, TRUE)) {
+    return 0;
+  }
+  return ERROR_FILE_NOT_FOUND;
+}
+
+// the error boxes a call shows, closed as they come up
+QStringList g_boxes;
+
+QStringList takeBoxes()
+{
+  QStringList out = g_boxes;
+  g_boxes.clear();
+  return out;
+}
+
+// ---- stand-ins
+
+class Profile : public IProfile
+{
+public:
+  QString path;
+  bool localSaves    = false;
+  bool localSettings = true;
+  bool invalidation  = false;
+
+  QString name() const override { return "Default"; }
+  QString absolutePath() const override { return path; }
+  bool localSavesEnabled() const override { return localSaves; }
+  bool localSettingsEnabled() const override { return localSettings; }
+  bool invalidationActive(bool*) const override { return invalidation; }
+  QString absoluteIniFilePath(QString file) const override { return path + "/" + file; }
+};
+
+class Plugins : public IPluginList
+{
+public:
+  QStringList names;
+  QHash<QString, PluginStates> states;  // by lower-case name
+  QHash<QString, QString> origins;
+  QStringList order;  // as setLoadOrder() last got it
+
+  void add(const QString& name, PluginStates state = STATE_INACTIVE,
+           const QString& origin = "data")
+  {
+    names.append(name);
+    states[name.toLower()] = state;
+    origins[name.toLower()] = origin;
+  }
+  bool active(const QString& name) const { return state(name) == STATE_ACTIVE; }
+
+  QStringList pluginNames() const override { return names; }
+  PluginStates state(const QString& name) const override
+  {
+    return states.value(name.toLower(), STATE_MISSING);
+  }
+  void setState(const QString& name, PluginStates state) override
+  {
+    if (states.contains(name.toLower())) {
+      states[name.toLower()] = state;
+    }
+  }
+  int priority(const QString& name) const override
+  {
+    return static_cast<int>(names.indexOf(name));
+  }
+  bool setPriority(const QString&, int) override { return false; }
+  int loadOrder(const QString&) const override { return -1; }
+  void setLoadOrder(const QStringList& list) override { order = list; }
+  bool isMaster(const QString&) const override { return false; }
+  QStringList masters(const QString&) const override { return {}; }
+  QString origin(const QString& name) const override
+  {
+    return origins.value(name.toLower());
+  }
+  bool onRefreshed(const std::function<void()>&) override { return false; }
+  bool onPluginMoved(const std::function<void(const QString&, int, int)>&) override
+  {
+    return false;
+  }
+  bool onPluginStateChanged(
+      const std::function<void(const std::map<QString, PluginStates>&)>&) override
+  {
+    return false;
+  }
+  bool hasMasterExtension(const QString&) const override { return false; }
+  bool hasLightExtension(const QString&) const override { return false; }
+  bool isMasterFlagged(const QString&) const override { return false; }
+  bool isMediumFlagged(const QString&) const override { return false; }
+  bool isLightFlagged(const QString&) const override { return false; }
+  bool hasNoRecords(const QString&) const override { return false; }
+};
+
+class Mod : public IModInterface
+{
+public:
+  QString folder;
+  QString name() const override { return "mod"; }
+  QString absolutePath() const override { return folder; }
+  QString comments() const override { return {}; }
+  QString notes() const override { return {}; }
+  QString gameName() const override { return {}; }
+  QString repository() const override { return {}; }
+  int nexusId() const override { return 0; }
+  VersionInfo version() const override { return {}; }
+  VersionInfo newestVersion() const override { return {}; }
+  VersionInfo ignoredVersion() const override { return {}; }
+  QString installationFile() const override { return {}; }
+  std::set<std::pair<int, int>> installedFiles() const override { return {}; }
+  bool converted() const override { return false; }
+  bool validated() const override { return false; }
+  QColor color() const override { return {}; }
+  QString url() const override { return {}; }
+  int primaryCategory() const override { return 0; }
+  QStringList categories() const override { return {}; }
+  TrackedState trackedState() const override { return TrackedState::TRACKED_FALSE; }
+  EndorsedState endorsedState() const override { return EndorsedState::ENDORSED_NEVER; }
+  std::shared_ptr<const IFileTree> fileTree() const override { return nullptr; }
+  bool isOverwrite() const override { return false; }
+  bool isBackup() const override { return false; }
+  bool isSeparator() const override { return false; }
+  bool isForeign() const override { return false; }
+  void setVersion(const VersionInfo&) override {}
+  void setNewestVersion(const VersionInfo&) override {}
+  void setIsEndorsed(bool) override {}
+  void setNexusID(int) override {}
+  void setInstallationFile(const QString&) override {}
+  void addNexusCategory(int) override {}
+  void addCategory(const QString&) override {}
+  bool removeCategory(const QString&) override { return false; }
+  void setUrl(const QString&) override {}
+  void setGameName(const QString&) override {}
+  bool setPluginSetting(const QString&, const QString&, const QVariant&) override
+  {
+    return false;
+  }
+  std::map<QString, QVariant> clearPluginSettings(const QString&) override { return {}; }
+  QVariant pluginSetting(const QString&, const QString&, const QVariant& d) const override
+  {
+    return d;
+  }
+  std::map<QString, QVariant> pluginSettings(const QString&) const override { return {}; }
+};
+
+class Mods : public IModList
+{
+public:
+  QHash<QString, Mod*> mods;
+  QString displayName(const QString& name) const override { return name; }
+  QStringList allMods() const override { return {}; }
+  QStringList allModsByProfilePriority(IProfile*) const override { return {}; }
+  IModInterface* getMod(const QString& name) const override { return mods.value(name); }
+  bool removeMod(IModInterface*) override { return false; }
+  IModInterface* renameMod(IModInterface*, const QString&) override { return nullptr; }
+  ModStates state(const QString&) const override { return {}; }
+  bool setActive(const QString&, bool) override { return false; }
+  int setActive(const QStringList&, bool) override { return 0; }
+  int priority(const QString&) const override { return 0; }
+  bool setPriority(const QString&, int) override { return false; }
+  bool onModInstalled(const std::function<void(IModInterface*)>&) override
+  {
+    return false;
+  }
+  bool onModRemoved(const std::function<void(QString const&)>&) override
+  {
+    return false;
+  }
+  bool onModStateChanged(
+      const std::function<void(const std::map<QString, ModStates>&)>&) override
+  {
+    return false;
+  }
+  bool onModMoved(const std::function<void(const QString&, int, int)>&) override
+  {
+    return false;
+  }
+};
+
+class ManagedGame : public uitest::FakeGame
+{
+public:
+  QStringList primary;
+  QString data;
+  QStringList primaryPlugins() const override { return primary; }
+  QDir dataDirectory() const override { return QDir(data); }
+};
+
+class Organizer : public uitest::FakeOrganizer
+{
+public:
+  mutable Profile prof;
+  mutable Plugins plugins;
+  mutable Mods mods;
+  ManagedGame managed;
+  Organizer() { game = &managed; }
+  IProfile* profile() const override { return &prof; }
+  IPluginList* pluginList() const override { return &plugins; }
+  IModList* modList() const override { return &mods; }
+};
+
+// the framework's game with its folders where the test puts them (never the user's
+// Documents)
+class Game : public BethesdaGame
+{
+public:
+  Game(const GameDefinition& definition, const QString& root) : BethesdaGame(definition)
+  {
+    m_GamePath    = root + "/game";
+    m_MyGamesPath = root + "/mygames";
+    QDir().mkpath(m_GamePath + "/Data");
+    QDir().mkpath(m_MyGamesPath);
+  }
+};
+
+// ---- definitions: one archive key (Fallout), two keys (Skyrim), and no BSA
+// (Fallout 4)
+
+constexpr QStringView FalloutVanilla[] = {u"Fallout - Textures.bsa",
+                                          u"Fallout - Meshes.bsa"};
+constexpr GameDefinition fallout()
+{
+  GameDefinition d{};
+  d.dataFolder    = u"Data";
+  d.localSavesIni = u"fallout.ini";
+  d.archives.iniFile                = u"fallout.ini";
+  d.archives.listKey                = u"SArchiveList";
+  d.archives.maxListLength          = 1024;
+  d.archives.vanilla                = FalloutVanilla;
+  d.archives.invalidationBsa        = u"Fallout - Invalidation.bsa";
+  d.archives.invalidationBsaVersion = 0x68;
+  return d;
+}
+const GameDefinition Fallout = fallout();
+
+constexpr GameDefinition skyrim()
+{
+  GameDefinition d       = fallout();
+  d.archives.listKey2    = u"SResourceArchiveList2";
+  d.archives.listKey     = u"SResourceArchiveList";
+  d.archives.splitLength = 255;
+  d.archives.maxListLength = 256;
+  d.archives.invalidationBsa = u"Skyrim - Invalidation.bsa";
+  d.localSavesDummy          = u"..\\Other\\__MO_Saves\\";
+  return d;
+}
+const GameDefinition Skyrim = skyrim();
+
+constexpr QStringView Dlc[]            = {u"DLCOne.esm", u"DLCTwo.esm"};
+constexpr QStringView Primary[]        = {u"Main.esm", u"DLCOne.esm"};
+constexpr ModDisplayName DisplayNames[] = {{u"dlcone", u"The First DLC"}};
+constexpr GameDefinition fallout4()
+{
+  GameDefinition d = fallout();
+  d.archives.invalidationBsa = {};
+  d.archives.resourceDirsIni = u"Fallout4Custom.ini";
+  d.primaryPlugins           = Primary;
+  d.dlcPlugins               = Dlc;
+  d.ccFile                   = u"Game.ccc";
+  d.unmanaged.archiveExtension = u".ba2";
+  d.unmanaged.displayNames     = DisplayNames;
+  return d;
+}
+const GameDefinition Fallout4 = fallout4();
+
+QString value(const QString& ini, const QString& key, const QString& section = "Archive")
+{
+  return iniValue(ini, section, key, "<none>", 1024);
+}
+
+// ---- the INI helpers
+
+void testIniFiles(const QString& root)
+{
+  QDir().mkpath(root);
+  const QString ini = root + "/a.ini";
+  CHECK_EQ(iniValue(ini, "S", "k", "def"), "def");
+  CHECK(setIniValue(ini, "S", "k", "long value"));
+  CHECK_EQ(iniValue(ini, "S", "k", "def"), "long value");
+  CHECK_EQ(iniValue(ini, "S", "k", "def", 5), "long");
+  CHECK(removeIniValue(ini, "S", "k"));
+  CHECK_EQ(iniValue(ini, "S", "k", "def"), "def");
+  CHECK(!setIniValue(root + "/no folder/a.ini", "S", "k", "v"));
+
+  Profile profile;
+  profile.path = root + "/profile";
+  CHECK_EQ(profileIniFolder(&profile, root + "/mine"), profile.path);
+  profile.localSettings = false;
+  CHECK_EQ(profileIniFolder(&profile, root + "/mine"), root + "/mine");
+
+  write(root + "/source/a.ini", "[A]\r\n");
+  QDir().mkpath(root + "/copies");
+  const QDir copies(root + "/copies");
+  copyIfMissing(root + "/source", copies, "a.ini", "b.ini");
+  CHECK(read(root + "/copies/b.ini") == "[A]\r\n");
+  // what the profile has stays
+  write(root + "/copies/b.ini", "mine");
+  copyIfMissing(root + "/source", copies, "a.ini", "b.ini");
+  CHECK(read(root + "/copies/b.ini") == "mine");
+  // nothing to copy: an empty file
+  copyIfMissing(root + "/source", copies, "none.ini", "c.ini");
+  CHECK(read(root + "/copies/c.ini") == QByteArray());
+  // and no folder to put it in: only a warning
+  copyIfMissing(root + "/source", QDir(root + "/no folder"), "none.ini", "d.ini");
+  CHECK(!QFile::exists(root + "/no folder/d.ini"));
+}
+
+// ---- archive lists
+
+void testArchiveLists(const QString& root)
+{
+  Game game(Fallout, root);
+  Profile profile;
+  profile.path = root + "/profile";
+  QDir().mkpath(profile.path);
+  IniDataArchives archives(&game);
+  CHECK_EQ(archives.vanillaArchives().join('|'),
+           "Fallout - Textures.bsa|Fallout - Meshes.bsa");
+  CHECK(archives.archives(&profile).isEmpty());
+
+  const QString ini = profile.path + "/fallout.ini";
+  write(ini, "[Archive]\r\nSArchiveList=one.bsa, two.bsa\r\n");
+  CHECK_EQ(archives.archives(&profile).join('|'), "one.bsa|two.bsa");
+  archives.addArchive(&profile, 0, "first.bsa");
+  archives.addArchive(&profile, INT_MAX, "last.bsa");
+  archives.addArchive(&profile, 0, "ONE.bsa");  // there already
+  CHECK_EQ(value(ini, "SArchiveList"), "first.bsa, one.bsa, two.bsa, last.bsa");
+  archives.removeArchive(&profile, "Two.BSA");
+  archives.removeArchive(&profile, "absent.bsa");
+  CHECK_EQ(value(ini, "SArchiveList"), "first.bsa, one.bsa, last.bsa");
+
+  // an INI another program holds for writing: unchanged
+  {
+    Held held(ini, FILE_SHARE_READ);
+    archives.addArchive(&profile, 0, "held.bsa");
+    CHECK_EQ(value(ini, "SArchiveList"), "first.bsa, one.bsa, last.bsa");
+  }
+
+  // without the profile's own INIs, the game's
+  profile.localSettings = false;
+  write(root + "/mygames/fallout.ini", "[Archive]\r\nSArchiveList=mine.bsa\r\n");
+  CHECK_EQ(archives.archives(&profile).join('|'), "mine.bsa");
+}
+
+// ---- the dummy BSA and BSA invalidation
+
+void testDummyBsa(const QString& root)
+{
+  const QByteArray bytes = dummyBsa(0x68);
+  CHECK(bytes.startsWith(QByteArray("BSA\0\x68\0\0\0\x24\0\0\0", 12)));
+  CHECK(bytes.size() == 0x24 + 16 + 1 + 16 + 10 + 4);
+  CHECK(dummyBsa(0x67)[4] == '\x67');
+  CHECK(bsaHash("") == 0);
+  CHECK(bsaHash("DUMMY.DDS") == bsaHash("dummy.dds"));
+  CHECK(bsaHash("a\\b.nif") == bsaHash("a/b.nif"));
+  CHECK((bsaHash("a.kf") & 0x80) != 0);
+  CHECK((bsaHash("a.nif") & 0x8000) != 0);
+  CHECK((bsaHash("abcd.wav") & 0x80000000) != 0);
+  CHECK((bsaHash("abcd.txt") >> 32) != 0);
+  CHECK((bsaHash("abcd") >> 32) == 0);
+
+  CHECK(writeDummyBsa(root + "/x.bsa", 0x68));
+  CHECK(read(root + "/x.bsa") == bytes);
+  CHECK(!writeDummyBsa(root + "/no folder/x.bsa", 0x68));
+}
+
+void testBsaInvalidation(const QString& root)
+{
+  Game game(Fallout, root);
+  Profile profile;
+  profile.path         = root + "/profile";
+  profile.invalidation = true;
+  QDir().mkpath(profile.path);
+  IniDataArchives archives(&game);
+  DummyBsaInvalidation invalidation(&archives, &game);
+  const QString ini = profile.path + "/fallout.ini";
+  const QString bsa = root + "/game/Data/Fallout - Invalidation.bsa";
+  write(ini, "[Archive]\r\nSArchiveList=one.bsa\r\n");
+
+  CHECK(invalidation.isInvalidationBSA("fallout - invalidation.BSA"));
+  CHECK(!invalidation.isInvalidationBSA("one.bsa"));
+  CHECK(invalidation.prepareProfile(&profile));
+  CHECK_EQ(value(ini, "bInvalidateOlderFiles"), "1");
+  CHECK_EQ(value(ini, "SArchiveList"), "Fallout - Invalidation.bsa, one.bsa");
+  CHECK_EQ(value(ini, "SInvalidationFile"), "");
+  CHECK(read(bsa) == dummyBsa(0x68));
+  CHECK(!invalidation.prepareProfile(&profile));
+  invalidation.activate(&profile);
+
+  profile.invalidation = false;
+  invalidation.deactivate(&profile);
+  CHECK_EQ(value(ini, "SArchiveList"), "one.bsa");
+  CHECK_EQ(value(ini, "SInvalidationFile"), "ArchiveInvalidation.txt");
+  CHECK(!QFile::exists(bsa));
+  CHECK(!invalidation.prepareProfile(&profile));
+
+  // an INI that can't be written: reported to the log, the call goes on
+  write(ini, "[Archive]\r\nSArchiveList=one.bsa\r\n");
+  {
+    Held held(ini, FILE_SHARE_READ);
+    profile.invalidation = true;
+    CHECK(invalidation.prepareProfile(&profile));
+    CHECK_EQ(value(ini, "bInvalidateOlderFiles"), "<none>");
+    profile.invalidation = false;
+    CHECK(invalidation.prepareProfile(&profile));
+    CHECK_EQ(value(ini, "SInvalidationFile"), "<none>");
+  }
+  QFile::remove(bsa);
+
+  // no Data folder to write it to
+  QDir(root + "/game/Data").removeRecursively();
+  CHECK(invalidation.prepareProfile(&profile));
+  CHECK(!QFile::exists(bsa));
+}
+
+void testResourceDirs(const QString& root)
+{
+  Game game(Fallout4, root);
+  Profile profile;
+  profile.path = root + "/profile";
+  QDir().mkpath(profile.path);
+  ResourceDirsInvalidation invalidation(&game);
+  const QString ini = profile.path + "/Fallout4Custom.ini";
+
+  CHECK(!invalidation.isInvalidationBSA("Fallout - Invalidation.bsa"));
+  CHECK(!invalidation.prepareProfile(&profile));
+  CHECK(!QFile::exists(ini));
+  profile.invalidation = true;
+  CHECK(invalidation.prepareProfile(&profile));
+  CHECK_EQ(value(ini, "bInvalidateOlderFiles"), "1");
+  CHECK_EQ(value(ini, "sResourceDataDirsFinal"), "");
+  CHECK(!invalidation.prepareProfile(&profile));
+  invalidation.activate(&profile);
+  invalidation.deactivate(&profile);
+
+  write(ini, "[Archive]\r\nbInvalidateOlderFiles=0\r\n");
+  Held held(ini, FILE_SHARE_READ);
+  CHECK(invalidation.prepareProfile(&profile));
+  CHECK_EQ(value(ini, "bInvalidateOlderFiles"), "0");
+}
+
+// ---- local saves
+
+void testLocalSaves(const QString& root)
+{
+  Game game(Fallout, root);
+  Profile profile;
+  profile.path = root + "/profile";
+  QDir().mkpath(profile.path);
+  IniLocalSavegames saves(&game);
+  const QString ini   = profile.path + "/fallout.ini";
+  const QString kept  = profile.path + "/savepath.ini";
+  const QString dummy = "__MO_Saves\\";
+  const auto general  = [&](const QString& file, const QString& key) {
+    return value(file, key, "General");
+  };
+
+  const auto mapping = saves.mappings(QDir(profile.path + "/saves"));
+  CHECK(mapping.size() == 1 && mapping[0].isDirectory && mapping[0].createTarget);
+  CHECK_EQ(mapping[0].source, profile.path + "/saves");
+  CHECK_EQ(mapping[0].destination, root + "/mygames/__MO_Saves");
+
+  // the user's own values, kept and put back
+  write(ini, "[General]\r\nsLocalSavePath=Mine\\\r\nbUseMyGamesDirectory=0\r\n");
+  CHECK(!saves.prepareProfile(&profile));
+  profile.localSaves = true;
+  CHECK(saves.prepareProfile(&profile));
+  CHECK(QDir(root + "/mygames/__MO_Saves").exists());
+  CHECK_EQ(general(ini, "sLocalSavePath"), dummy);
+  CHECK_EQ(general(ini, "bUseMyGamesDirectory"), "1");
+  CHECK(!saves.prepareProfile(&profile));
+  profile.localSaves = false;
+  CHECK(saves.prepareProfile(&profile));
+  CHECK_EQ(general(ini, "sLocalSavePath"), "Mine\\");
+  CHECK_EQ(general(ini, "bUseMyGamesDirectory"), "0");
+  CHECK(!QFile::exists(kept));
+
+  // none of their own: removed again, with the copy or without it
+  write(ini, "[General]\r\n");
+  profile.localSaves = true;
+  CHECK(saves.prepareProfile(&profile));
+  profile.localSaves = false;
+  CHECK(saves.prepareProfile(&profile));
+  CHECK_EQ(general(ini, "sLocalSavePath"), "<none>");
+  CHECK_EQ(general(ini, "bUseMyGamesDirectory"), "<none>");
+  write(ini, "[General]\r\nbUseMyGamesDirectory=0\r\n");
+  profile.localSaves = true;
+  CHECK(saves.prepareProfile(&profile));
+  profile.localSaves = false;
+  CHECK(saves.prepareProfile(&profile));
+  CHECK_EQ(general(ini, "sLocalSavePath"), "<none>");
+  CHECK_EQ(general(ini, "bUseMyGamesDirectory"), "0");
+
+  // a game with its own folder for them (Enderal)
+  Game other(Skyrim, root + "/other");
+  IniLocalSavegames elsewhere(&other);
+  CHECK(elsewhere.mappings(QDir(profile.path))[0].destination.endsWith(
+      "Other/__MO_Saves"));
+}
+
+// ---- plugin lists
+
+const QByteArray Header = "# This file was automatically generated by Mod Organizer.\r\n";
+
+struct Lists
+{
+  Organizer organizer;
+  QString plugins;
+  QString loadOrder;
+
+  explicit Lists(const QString& root)
+  {
+    organizer.prof.path    = root + "/profile";
+    organizer.managed.data = root + "/Data";
+    organizer.managed.primary = {"Main.esm"};
+    QDir().mkpath(organizer.prof.path);
+    QDir().mkpath(organizer.managed.data);
+    plugins   = organizer.prof.path + "/plugins.txt";
+    loadOrder = organizer.prof.path + "/loadorder.txt";
+    organizer.plugins.add("Main.esm");
+    // by file time: B, then A, then C
+    int minute = 0;
+    for (const QString name : {"B.esp", "A.esp", "C.esp"}) {
+      organizer.plugins.add(name);
+      write(root + "/Data/" + name, "x");
+      setTime(root + "/Data/" + name,
+              QDateTime(QDate(2020, 1, 1), QTime(12, ++minute)));
+    }
+  }
+  Plugins& list() { return organizer.plugins; }
+};
+
+void touchNow(const QString& path)
+{
+  setTime(path, QDateTime::currentDateTime().addSecs(60));
+}
+
+void testFileTimeLists(const QString& root)
+{
+  Lists p(root);
+  FileTimeGamePlugins game(&p.organizer);
+  CHECK(!game.lightPluginsAreSupported() && !game.mediumPluginsAreSupported());
+
+  // never read: nothing is written
+  game.writePluginLists(&p.list());
+  CHECK(!QFile::exists(p.plugins) && !QFile::exists(p.loadOrder));
+
+  // no lists: the order from file times, only the game's own active
+  CHECK_EQ(game.getLoadOrder().join('|'), "Main.esm|B.esp|A.esp|C.esp");
+  game.readPluginLists(&p.list());
+  CHECK_EQ(p.list().order.join('|'), "Main.esm|B.esp|A.esp|C.esp");
+  CHECK(p.list().active("Main.esm") && !p.list().active("A.esp"));
+
+  p.list().setState("A.esp", IPluginList::STATE_ACTIVE);
+  game.writePluginLists(&p.list());
+  CHECK(read(p.plugins) == Header + "Main.esm\r\nA.esp\r\n");
+  CHECK(read(p.loadOrder) == Header + "Main.esm\r\nB.esp\r\nA.esp\r\nC.esp\r\n");
+
+  // loadorder.txt gives the order, plugins.txt the active ones
+  write(p.loadOrder, Header + "C.esp\r\nmain.esm\r\nc.esp\r\nA.esp\r\n");
+  write(p.plugins, Header + "C.esp\r\n");
+  touchNow(p.loadOrder);
+  game.readPluginLists(&p.list());
+  CHECK_EQ(p.list().order.join('|'), "Main.esm|C.esp|A.esp");
+  CHECK(p.list().active("C.esp") && !p.list().active("A.esp"));
+
+  // only plugins.txt changed since (a tool): the order from the file times, a
+  // mod's file from the mod's folder
+  Mod mod;
+  mod.folder = root + "/mod";
+  write(mod.folder + "/C.esp", "x");
+  setTime(mod.folder + "/C.esp", QDateTime(QDate(2019, 1, 1), QTime(12, 0)));
+  p.organizer.mods.mods["a mod"] = &mod;
+  p.list().origins["c.esp"]      = "a mod";
+  // two of the same time: by name
+  setTime(root + "/Data/B.esp", QDateTime(QDate(2020, 1, 1), QTime(12, 2)));
+  setTime(p.loadOrder, QDateTime(QDate(2020, 1, 1), QTime(12, 0)));
+  write(p.plugins, Header + "B.esp\r\n");
+  touchNow(p.plugins);
+  CHECK_EQ(game.getLoadOrder().join('|'), "Main.esm|C.esp|A.esp|B.esp");
+  game.readPluginLists(&p.list());
+  CHECK_EQ(p.list().order.join('|'), "Main.esm|C.esp|A.esp|B.esp");
+  CHECK(p.list().active("B.esp") && !p.list().active("C.esp"));
+
+  // an empty plugins.txt is a broken one
+  write(p.plugins, "");
+  p.list().setState("B.esp", IPluginList::STATE_ACTIVE);
+  game.readPluginLists(&p.list());
+  CHECK(!p.list().active("B.esp"));
+
+  // names the code page can't hold: said, and written as an empty line
+  if (::GetACP() != CP_UTF8) {
+    const QString bad = QString::fromWCharArray(L"\x4E2D\x6587.esp");
+    if (::GetACP() != 936 && ::GetACP() != 932 && ::GetACP() != 950) {
+      p.list().add(bad, IPluginList::STATE_ACTIVE);
+      takeBoxes();
+      game.writePluginLists(&p.list());
+      CHECK(takeBoxes().size() == 1);
+      CHECK(read(p.plugins) == Header + "Main.esm\r\n\r\n");
+      p.list().names.removeOne(bad);
+    }
+  }
+
+  // nothing active, or nothing at all: the files stay as they are
+  write(p.plugins, "kept");
+  write(p.loadOrder, "kept too");
+  Plugins none;
+  none.add("A.esp");
+  game.writePluginLists(&none);
+  CHECK(read(p.plugins) == "kept");
+  CHECK(read(p.loadOrder) == Header + "A.esp\r\n");
+  write(p.loadOrder, "kept too");
+  const Plugins empty;
+  game.writePluginLists(&empty);
+  CHECK(read(p.loadOrder) == "kept too");
+
+  // Skyrim 2011: loadorder.txt's order even when only plugins.txt changed
+  FileTimeGamePlugins skyrim(&p.organizer, true);
+  skyrim.readPluginLists(&p.list());
+  write(p.loadOrder, Header + "A.esp\r\nB.esp\r\n");
+  setTime(p.loadOrder, QDateTime(QDate(2020, 1, 1), QTime(12, 0)));
+  write(p.plugins, Header + "A.esp\r\n");
+  touchNow(p.plugins);
+  skyrim.readPluginLists(&p.list());
+  CHECK_EQ(p.list().order.join('|'), "Main.esm|A.esp|B.esp");
+  CHECK(p.list().active("A.esp") && !p.list().active("B.esp"));
+}
+
+constexpr QStringView FirstActive[] = {u"Main.esm", u"SkyUI.esp"};
+
+class IgnoredPluginsTxt : public AsteriskGamePlugins
+{
+public:
+  using AsteriskGamePlugins::AsteriskGamePlugins;
+  bool inUse = false;
+
+protected:
+  bool pluginsTxtInUse() const override { return inUse; }
+};
+
+void testAsteriskLists(const QString& root)
+{
+  Lists p(root);
+  AsteriskGamePlugins game(&p.organizer, true);
+  CHECK(game.lightPluginsAreSupported() && !game.mediumPluginsAreSupported());
+  CHECK(AsteriskGamePlugins(&p.organizer, false, true).mediumPluginsAreSupported());
+
+  game.writePluginLists(&p.list());
+  CHECK(!QFile::exists(p.plugins) && !QFile::exists(p.loadOrder));
+
+  CHECK_EQ(game.getLoadOrder().join('|'), "Main.esm|A.esp|B.esp|C.esp");
+  game.readPluginLists(&p.list());
+  CHECK(p.list().active("Main.esm"));
+
+  p.list().setState("A.esp", IPluginList::STATE_ACTIVE);
+  game.writePluginLists(&p.list());
+  CHECK(read(p.plugins) == Header + "B.esp\r\n*A.esp\r\nC.esp\r\n");
+  CHECK(read(p.loadOrder) == Header + "Main.esm\r\nB.esp\r\nA.esp\r\nC.esp\r\n");
+
+  // loadorder.txt's order, plugins.txt's states; not listed: inactive
+  write(p.loadOrder, Header + "C.esp\r\nA.esp\r\n");
+  write(p.plugins, Header + "Main.esm\r\n*C.esp\r\nA.esp\r\n");
+  touchNow(p.loadOrder);
+  p.list().setState("B.esp", IPluginList::STATE_ACTIVE);
+  game.readPluginLists(&p.list());
+  CHECK_EQ(p.list().order.join('|'), "Main.esm|C.esp|A.esp|B.esp");
+  CHECK(p.list().active("C.esp") && !p.list().active("A.esp") &&
+        !p.list().active("B.esp") && p.list().active("Main.esm"));
+
+  // only plugins.txt changed: its order
+  setTime(p.loadOrder, QDateTime(QDate(2020, 1, 1), QTime(12, 0)));
+  write(p.plugins, Header + "*B.esp\r\n*A.esp\r\n");
+  touchNow(p.plugins);
+  CHECK_EQ(game.getLoadOrder().join('|'), "Main.esm|B.esp|A.esp|C.esp");
+  game.readPluginLists(&p.list());
+  CHECK_EQ(p.list().order.join('|'), "Main.esm|B.esp|A.esp|C.esp");
+
+  // an empty plugins.txt: the states stay
+  write(p.plugins, "");
+  game.readPluginLists(&p.list());
+  CHECK(p.list().active("A.esp"));
+
+  // nothing at all: loadorder.txt stays, plugins.txt gets its header
+  write(p.loadOrder, "kept");
+  const Plugins empty;
+  game.writePluginLists(&empty);
+  CHECK(read(p.loadOrder) == "kept");
+  CHECK(read(p.plugins) == Header);
+
+  if (::GetACP() != CP_UTF8 && ::GetACP() != 936 && ::GetACP() != 932 &&
+      ::GetACP() != 950) {
+    p.list().add(QString::fromWCharArray(L"\x4E2D\x6587.esp"));
+    takeBoxes();
+    game.writePluginLists(&p.list());
+    CHECK(takeBoxes().size() == 1);
+    p.list().names.removeLast();
+  }
+
+  // Enderal SE's lines first
+  AsteriskGamePlugins enderal(&p.organizer, true, false, FirstActive);
+  enderal.readPluginLists(&p.list());
+  enderal.writePluginLists(&p.list());
+  CHECK(read(p.plugins).startsWith(Header + "*Main.esm\r\n*SkyUI.esp\r\n"));
+
+  // a game that ignores plugins.txt: neither read nor written
+  IgnoredPluginsTxt ignored(&p.organizer, true);
+  write(p.plugins, "mine");
+  QFile::remove(p.loadOrder);
+  p.list().setState("A.esp", IPluginList::STATE_ACTIVE);
+  ignored.readPluginLists(&p.list());
+  CHECK(p.list().active("A.esp"));
+  CHECK_EQ(p.list().order.join('|'), "Main.esm|A.esp|B.esp|C.esp");
+  ignored.writePluginLists(&p.list());
+  CHECK(read(p.plugins) == "mine");
+  CHECK(read(p.loadOrder).startsWith(Header + "Main.esm"));
+}
+
+// ---- the plugins MO2 didn't install
+
+void testUnmanaged(const QString& root)
+{
+  Game game(Fallout4, root);
+  const QString data = root + "/game/Data/";
+  for (const char* name : {"Main.esm", "DLCOne.esm", "DLCTwo.esm", "ccThing.esl",
+                           "Hand [made].esp", "Hand [made] - Main.ba2", "readme.txt",
+                           "DLCOne - Textures.ba2"}) {
+    write(data + name, "x");
+  }
+  write(root + "/game/Game.ccc", "ccThing.esl\r\n");
+  DataFolderMods mods(&game);
+  CHECK_EQ(mods.mods(false).join('|'), "ccThing|DLCOne|DLCTwo|Hand [made]");
+  CHECK_EQ(mods.mods(true).join('|'), "ccThing|DLCOne|DLCTwo");
+  CHECK_EQ(mods.displayName("DLCOne"), "The First DLC");
+  CHECK_EQ(mods.displayName("Hand [made]"), "Hand [made]");
+  CHECK_EQ(mods.referenceFile("Hand [made]").fileName(), "Hand [made].esp");
+  CHECK(mods.referenceFile("absent").filePath().isEmpty());
+  CHECK(mods.secondaryFiles("Hand [made]").size() == 1);
+  CHECK(mods.secondaryFiles("DLCOne").first().endsWith("DLCOne - Textures.ba2"));
+  // the folder changes: listed again
+  ::Sleep(50);
+  write(data + "New.esp", "x");
+  CHECK(mods.mods(false).contains("New"));
+
+  Game fallout(Fallout, root + "/fallout");
+  write(root + "/fallout/game/Data/Mod.bsa", "x");
+  CHECK(DataFolderMods(&fallout).secondaryFiles("Mod").size() == 1);
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+  uitest::redirect(argc, argv);
+  QApplication app(argc, argv);
+  shellseam::setFileOperation(&copyOnly);
+  QTimer closer;
+  QObject::connect(&closer, &QTimer::timeout, [] {
+    if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+      g_boxes.append(box->text());
+      box->accept();
+    }
+  });
+  closer.start(10);
+
+  QTemporaryDir temp;
+  const QString root = QDir::fromNativeSeparators(temp.path());
+  std::printf("-- %s\n", "testIniFiles");
+  testIniFiles(root + "/ini");
+  std::printf("-- %s\n", "testArchiveLists");
+  testArchiveLists(root + "/archives");
+  std::printf("-- %s\n", "testDummyBsa");
+  testDummyBsa(root + "/ini");
+  std::printf("-- %s\n", "testBsaInvalidation");
+  testBsaInvalidation(root + "/invalidation");
+  std::printf("-- %s\n", "testResourceDirs");
+  testResourceDirs(root + "/resources");
+  std::printf("-- %s\n", "testLocalSaves");
+  testLocalSaves(root + "/saves");
+  std::printf("-- %s\n", "testFileTimeLists");
+  testFileTimeLists(root + "/filetime");
+  std::printf("-- %s\n", "testAsteriskLists");
+  testAsteriskLists(root + "/asterisk");
+  std::printf("-- %s\n", "testUnmanaged");
+  testUnmanaged(root + "/unmanaged");
+  return uitest::finish("gamefiles_test");
+}

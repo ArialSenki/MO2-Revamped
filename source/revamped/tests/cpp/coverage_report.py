@@ -7,18 +7,20 @@
 Several Cobertura files are the parts of one pass: a line is covered if any of them ran it.
 
 Modules: usvfs (its src folder, the copy the coverage build compiled when --usvfs-src is given),
-uibase/src, bsatk/src and modorganizer/src. Per module: covered and instrumented lines from the
-Cobertura data. A line counted by several binaries or functions is counted once, covered if any ran it.
+uibase/src, bsatk/src, modorganizer/src and MO2 Revamped's own native and .NET code under
+revamped: games (the Bethesda plugins), borderless, installer (C# and the Qt window) and
+me3_compat (Rust, plugins/basic_games/games/me3_compat/src). Per module: covered and instrumented
+lines from the Cobertura data. A line counted by several binaries or functions is counted once, covered if any ran it.
 
-Only files under those four source roots count, which leaves out by construction boost, fmt, spdlog,
+Only files under those source roots count, which leaves out by construction boost, fmt, spdlog,
 Qt, the Windows SDK and the standard library (they are headers elsewhere on disk), the test programs
 themselves (they live under tests/ and usvfs/test) and the generated sources. Generated files that
 do sit under a root (moc_*, mocs_compilation*, ui_*, qrc_*, *.moc) are dropped explicitly.
 
-Whole-module estimate: .cpp files that no test binary compiled count as fully uncovered, with their
-executable lines ESTIMATED as non-blank, non-comment lines scaled by the ratio instrumented/NBNC
-measured on the .cpp files that were compiled (headers that no test pulled in are left out: mostly
-declarations). The ranked file list (--files, TSV) holds every file with uncovered lines: measured
+Whole-module estimate: source files (.cpp, .cs, .rs) that no test binary compiled count as fully
+uncovered, with their executable lines ESTIMATED as non-blank, non-comment lines scaled by the
+ratio instrumented/NBNC measured on the .cpp files that were compiled (in a module with none, on
+those of all the modules; headers that no test pulled in are left out: mostly declarations). The ranked file list (--files, TSV) holds every file with uncovered lines: measured
 ones with their exact uncovered line ranges, untested .cpp files marked 'untested' with the estimate.
 
 Lines that can't run (defensive branches for out-of-memory, a failing OS call, code after a throw) are
@@ -39,6 +41,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 CPP_EXT = ('.cpp', '.cc', '.cxx', '.c')
+SOURCE_EXT = CPP_EXT + ('.cs', '.rs')
 MARK = re.compile(r'//\s*cov-exclude(-begin|-end)?\s*:?\s*(.*)$')
 GENERATED = re.compile(r'^(moc_.*|mocs_compilation.*|ui_.*\.h|qrc_.*|.*\.moc)$', re.I)
 
@@ -180,6 +183,10 @@ def main():
         'uibase': norm(os.path.join(src, 'upstream', 'modorganizer_super', 'uibase', 'src')),
         'bsatk': norm(os.path.join(src, 'upstream', 'modorganizer_super', 'bsatk', 'src')),
         'organizer': norm(os.path.join(src, 'modorganizer', 'src')),
+        'games': norm(os.path.join(src, 'revamped', 'games')),
+        'borderless': norm(os.path.join(src, 'revamped', 'borderless')),
+        'installer': norm(os.path.join(src, 'revamped', 'installer')),
+        'me3_compat': norm(os.path.join(src, 'revamped', 'plugins', 'basic_games', 'games', 'me3_compat', 'src')),
     }
     data = load_lines(a.cobertura)
     compiled = set()
@@ -216,8 +223,13 @@ def main():
         return files
 
     rows = []  # (module, relpath, covered, total, kind, uncovered lines)
+    per_module = {mod: measured(root, mod) for mod, root in roots.items()}
+    # instrumented lines per non-blank non-comment line, for a module no test compiles
+    all_cpp = [(p, l) for files in per_module.values() for p, l in files.items() if p.endswith(CPP_EXT)]
+    all_nb = sum(nbnc_lines(p) for p, _ in all_cpp)
+    default_ratio = sum(len(l) for _, l in all_cpp) / all_nb if all_nb else 1.0
     for mod, root in roots.items():
-        files = measured(root, mod)
+        files = per_module[mod]
         cov = sum(stats(l)[0] for l in files.values())
         tot = sum(stats(l)[1] for l in files.values())
         nb = vt = 0
@@ -225,10 +237,10 @@ def main():
             if p.endswith(CPP_EXT):
                 nb += nbnc_lines(p)
                 vt += len(l)
-        ratio = vt / nb if nb else 1.0
+        ratio = vt / nb if nb else default_ratio
         est = 0.0
         never = []
-        for p in walk(root, CPP_EXT):
+        for p in walk(root, SOURCE_EXT):
             if p not in files and p not in compiled:
                 n = nbnc_lines(p)
                 # marked lines of a file no test compiles leave the estimate too
@@ -259,10 +271,10 @@ def main():
     print('MEASURED (files that some test binary compiled; lines the instrumentation knows)')
     for mod, m in summary['modules'].items():
         print(f'  {mod:10} {m["covered"]:6}/{m["total"]:<6} {m["percent"]:5.1f}%  ({m["files"]} files)')
-    print('\nWHOLE SOURCE (ESTIMATE: untested .cpp files count as 0%, sized by non-blank non-comment lines x instrumented/NBNC)')
+    print('\nWHOLE SOURCE (ESTIMATE: untested source files count as 0%, sized by non-blank non-comment lines x instrumented/NBNC)')
     for mod, m in summary['modules'].items():
         print(f'  {mod:10} {m["covered"]:6}/{m["whole_total_estimate"]:<6} {m["whole_percent_estimate"]:5.1f}%'
-              f'  (+ ~{m["untested_estimate"]} lines in {m["untested_cpp_files"]} untested .cpp, ratio {m["instrumented_per_nbnc"]})')
+              f'  (+ ~{m["untested_estimate"]} lines in {m["untested_cpp_files"]} untested source files, ratio {m["instrumented_per_nbnc"]})')
     c = sum(m['covered'] for m in summary['modules'].values())
     t = sum(m['whole_total_estimate'] for m in summary['modules'].values())
     summary['all_modules'] = {'covered': c, 'total_estimate': t, 'percent_estimate': round(pct(c, t), 1)}
@@ -291,7 +303,7 @@ def main():
     print(f'\nEXCLUDED LINES (marked cov-exclude in the source, reason each): {ex_total} lines in {len(excluded_rows)} groups')
     for m, r, n, why in sorted(excluded_rows):
         print(f'  {m:9} {r:34} {len(n):3} lines  {why}')
-    print('\nEXCLUDED (files in the coverage data outside the four source roots, or generated):')
+    print('\nEXCLUDED (files in the coverage data outside the source roots, or generated):')
     for k, n in sorted(leftovers.items()):
         print(f'  {k}: {n} files')
 

@@ -143,6 +143,17 @@ int main(int argc, char** argv)
     CHECK(completeLoadOrder(prim, listed, present) == names);
   }
 
+  // a UTF-8 BOM an editor added, a bare '*' and an empty name
+  {
+    const auto read = readPluginsTxt("\xEF\xBB\xBF*A.esp\r\n*\r\n", PluginsTxtStyle::Asterisk);
+    CHECK(read.size() == 1 && read[0].name == L"A.esp" && read[0].active);
+    CHECK(readLoadOrderTxt("\xEF\xBB\xBF" "B.esp\r\n") == std::vector<std::wstring>{L"B.esp"});
+    const std::vector<PluginState> nameless = {{L"", true}};
+    CHECK(writePluginsTxt(nameless, {}, PluginsTxtStyle::ActiveOnly).bytes ==
+          std::string(MO2Header) + "\r\n");
+    CHECK(writeLoadOrderTxt(nameless) == std::string(MO2Header) + "\r\n");
+  }
+
   std::printf(failures ? "%d failures\n" : "all passed\n", failures);
   return failures ? 1 : 0;
 }

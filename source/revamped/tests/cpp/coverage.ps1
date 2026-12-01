@@ -1,6 +1,11 @@
-# MO2 Revamped: line coverage of ALL the standalone C++ test programs (uibase, bsatk, organizer, usvfs).
+# MO2 Revamped: line coverage of ALL the standalone C++ test programs (uibase, bsatk, organizer, own,
+# usvfs). "own" is MO2 Revamped's code outside those trees: the Bethesda game plugins
+# (revamped\games, tests in tests\bethesda) and the installer's C# (compiled with the .NET
+# Framework's csc into a library no part of which installs anything; tests in tests\installer).
+# coverage_report.py also counts revamped\borderless, the installer's Qt window and me3_compat
+# (Rust), which no suite builds yet, as uncovered, by an estimate of their lines.
 #
-#   powershell -ExecutionPolicy Bypass -File coverage.ps1 [-Out <folder>] [-Only uibase,bsatk,organizer,usvfs]
+#   powershell -ExecutionPolicy Bypass -File coverage.ps1 [-Out <folder>] [-Only uibase,bsatk,organizer,own,usvfs]
 #
 # Makes separate coverage builds (/Od /Zi, linked /DEBUG /PROFILE) of the test exes and of a
 # copy of uibase.dll compiled from source into -Out (nothing in the CMake build is touched),
@@ -38,11 +43,12 @@ param(
   [string]$Python = 'C:\Program Files\Python312\python.exe',
   [string]$VsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat',
   [string]$MemGuard = 'D:\mo2build\scripts\memguard.ps1',
+  [string]$Csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe",   # for the installer's C#
   [string]$Desk = 'D:\mo2build\scripts\vis\desk.ps1',
   [string]$UsvfsDeps = 'D:\mo2build\usvfs-beta19-out\build64\vcpkg_installed',   # vcpkg packages (x64-windows-static-md, with gtest)
   [string]$ArchiveDir = 'D:\mo2build\upstream-out-612\install',   # archive.lib (libs) and archive.dll + 7z.dll (bin\dlls), for installationmanager_test
   [string]$VcpkgRoot = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg',
-  [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer
+  [string]$PrebuiltUibase,   # folder with a built uibase.lib/.dll: use it (not instrumented) instead of compiling uibase, for -Only organizer,own
   [switch]$KeepRuns,   # keep the earlier -Out\runs\*.coverage and compiled.txt (to redo one suite with -Only)
   [switch]$MergeOnly,   # only merge -Out\runs\*.coverage again and report
   [ValidateRange(1, 1000)][int]$MergeBatch = 40   # most coverage files in one export
@@ -57,7 +63,7 @@ $orgSrc = Join-Path $source 'modorganizer\src'
 $usvfsSrc = Join-Path $source 'usvfs'
 $cov = Join-Path (Split-Path (Split-Path $VsDevCmd)) 'IDE\Extensions\Microsoft\CodeCoverage.Console\Microsoft.CodeCoverage.Console.exe'
 if (-not (Test-Path $cov)) { throw "Microsoft.CodeCoverage.Console not found: $cov" }
-if ($Only) { $suites = @($Only | ForEach-Object { $_ -split ',' }) } else { $suites = @('uibase', 'bsatk', 'organizer', 'usvfs') }
+if ($Only) { $suites = @($Only | ForEach-Object { $_ -split ',' }) } else { $suites = @('uibase', 'bsatk', 'organizer', 'own', 'usvfs') }
 
 $bin = Join-Path $Out 'bin'
 $objRoot = Join-Path $Out 'obj'
@@ -127,7 +133,7 @@ $qtLib = @('Qt6Core', 'Qt6Gui', 'Qt6Widgets', 'Qt6Network', 'Qt6Qml', 'Qt6Quick'
 # Qt's private headers, for the tests that stand in for a running drag (drag_seam.h)
 $qtPrivate = @('QtCore', 'QtGui') | ForEach-Object { "/I$Qt\include\$_\6.12.0"; "/I$Qt\include\$_\6.12.0\$_" }
 $boost = Join-Path $Deps 'boost_1_85_0'
-$needUibase = (($suites -contains 'uibase') -or ($suites -contains 'organizer')) -and -not ($PrebuiltUibase -and $suites -notcontains 'uibase')
+$needUibase = (($suites -contains 'uibase') -or ($suites -contains 'organizer') -or ($suites -contains 'own')) -and -not ($PrebuiltUibase -and $suites -notcontains 'uibase')
 
 # ---- uibase.dll, coverage copy (sources + moc from the CMake build, flags of uibase.vcxproj)
 if ($needUibase) {
@@ -162,7 +168,7 @@ $uibaseLib = "$bin\uibase.lib"
 
 # the object that keeps the Qt tests silent, linked into each of them
 $quiet = @()
-if (($suites -contains 'uibase') -or ($suites -contains 'organizer')) {
+if (($suites -contains 'uibase') -or ($suites -contains 'organizer') -or ($suites -contains 'own')) {
   $quiet = @(Join-Path $objRoot 'quiet.obj')
   Invoke-Tool 'cl' 'quiet' ($covCl + @('/permissive-', '/DQT_NO_DEBUG', "/Fo$($quiet[0])", "/Fd$objRoot\quiet.cl.pdb") +
     $qtInc + @(Join-Path $here 'quiet.cpp'))
@@ -1261,6 +1267,70 @@ if ($suites -contains 'organizer') {
     Instrument $exe
     $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = [bool]$t.Desk }
   }
+}
+
+# ---- own: the Bethesda game plugins (revamped\games\bethesda)
+if ($suites -contains 'own') {
+  $dir = (Resolve-Path (Join-Path $here '..\bethesda')).Path
+  $bg = Join-Path $source 'revamped\games\bethesda'
+  $zlib = Join-Path $Deps 'zlib-v1.3.1'
+  $zlibLib = "$zlib\lib\zlibstatic.lib"
+  $ownFlags = @('/permissive-', '/DQT_NO_DEBUG', "/I$bg", "/I$zlib\include")
+  # the console tests of the readers and the list formats: they exit with 0 when all pass
+  $readers = @(
+    @{ Name = 'boundedreader_test'; Src = @(); Flags = @("/I$bg\util"); Args = @() },
+    @{ Name = 'savereaders_test'; Args = @()
+       Src = @('saves\lz4block.cpp', 'saves\zlibprefix.cpp', 'saves\skyrimsave.cpp', 'saves\fallout4save.cpp', 'saves\fallout3save.cpp') },
+    @{ Name = 'savereaders_more_test'; Src = @('saves\oblivionsave.cpp', 'saves\morrowindsave.cpp', 'saves\starfieldsave.cpp'); Args = @() },
+    @{ Name = 'loadorderfiles_test'; Src = @('plugins\loadorderfiles.cpp'); Flags = @("/I$bg\plugins"); Args = @("$dir\golden\skyrimse") },
+    @{ Name = 'steamlibraries_test'; Src = @('detection\steamlibraries.cpp'); Flags = @("/I$bg\detection"); Args = @() })
+  foreach ($t in $readers) {
+    if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
+    $exe = "$bin\$($t.Name).exe"
+    Build-Binary $t.Name (@("$dir\$($t.Name).cpp") + @($t.Src | Where-Object { $_ } | ForEach-Object { "$bg\$_" })) ($ownFlags + @($t.Flags)) @($zlibLib, 'user32.lib', 'advapi32.lib') $exe
+    Instrument $exe
+    $tests += @{ Name = $t.Name; Exe = $exe; Args = $t.Args; Desk = $false }
+  }
+  # the framework and every game plugin in one program, so all their lines are measured: the files
+  # the plugins write (the profile's lists, the games' INIs and Data folders), on temp folders with
+  # a stand-in organizer. QT_STATICPLUGIN: one program can't export fourteen Qt plugins
+  if (-not $OnlyTests -or ($OnlyTests -contains 'gamefiles_test')) {
+    $mocDir = Join-Path $runs 'moc-bethesda'
+    New-Item -ItemType Directory -Force $mocDir | Out-Null
+    $bgSources = @(Get-ChildItem $bg -Recurse -Filter *.cpp | ForEach-Object FullName)
+    $bgHeaders = @(Get-ChildItem $bg -Recurse -Filter *.h | Where-Object { Select-String -Path $_.FullName -Pattern '^\s*Q_OBJECT\b' -Quiet })
+    $bgMocs = @(foreach ($h in $bgHeaders) {
+        $mocOut = Join-Path $mocDir "moc_$($h.BaseName).cpp"
+        & "$Qt\bin\moc.exe" $h.FullName -o $mocOut "-I$bg" "-I$uibaseSrc" "-I$uibaseSrc\game_features" "-I$Qt\include" "-I$Qt\include\QtCore" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "moc failed: $($h.FullName)" }
+        $mocOut })
+    $exe = "$bin\gamefiles_test.exe"
+    Build-Binary 'gamefiles_test' (@("$dir\gamefiles_test.cpp") + $bgSources + $bgMocs) ($ownFlags + @('/DQT_STATICPLUGIN', "/I$here",
+        "/I$here\uibase", "/I$uibaseSrc", "/I$uibaseSrc\game_features", "/I$source\upstream\modorganizer_super\revamped_fluent") + $qtInc) `
+      (@($uibaseLib, $zlibLib) + $qtLib[0..2] + @('version.lib', 'advapi32.lib', 'shell32.lib', 'ole32.lib', 'user32.lib', 'shlwapi.lib', 'gdi32.lib') + $quiet) $exe
+    Instrument $exe
+    $tests += @{ Name = 'gamefiles_test'; Exe = $exe; Args = @('--out', "$runs\gamefiles_test.log", '-platform', 'offscreen'); Desk = $true }
+  }
+}
+
+# ---- own: the installer's C#. Its sources go into a library (not instrumented here: collect
+# measures .NET Framework assemblies as they load, from their .pdb) that a test program loads
+if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'release_versions_test'))) {
+  $cs = Join-Path $source 'revamped\installer'
+  $csDir = Join-Path $bin 'installer'
+  New-Item -ItemType Directory -Force $csDir | Out-Null
+  $csSources = @(Get-ChildItem $cs -Filter *.cs | ForEach-Object FullName)
+  $refs = @('System.Windows.Forms', 'System.Drawing', 'System.Web.Extensions', 'System.IO.Compression',
+    'System.IO.Compression.FileSystem' | ForEach-Object { "/reference:$_.dll" })
+  $csSources | Add-Content -Encoding utf8 $compiledList
+  Wait-Memory
+  & $Csc /nologo /target:library /langversion:5 /debug:full /optimize- /platform:x64 "/out:$csDir\setupparts.dll" @refs @csSources |
+    Set-Content -Encoding utf8 (Join-Path $objRoot 'setupparts.csc.log')
+  if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'setupparts.csc.log') -Tail 20 | Out-Host; throw 'setupparts: csc failed' }
+  & $Csc /nologo /target:exe /platform:x64 "/out:$csDir\release_versions_test.exe" (Join-Path $here '..\installer\release_versions_test.cs') |
+    Set-Content -Encoding utf8 (Join-Path $objRoot 'release_versions_test.csc.log')
+  if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'release_versions_test.csc.log') -Tail 20 | Out-Host; throw 'release_versions_test: csc failed' }
+  $tests += @{ Name = 'release_versions_test'; Exe = "$csDir\release_versions_test.exe"; Args = @("$csDir\setupparts.dll"); Desk = $false }
 }
 
 # ---- usvfs: its own CMake build (x64), the whole tree instrumented
