@@ -414,8 +414,9 @@ void backupsMade()
     CHECK(d.saw("MO2 could not create these backup parts: plugin order."));
     CHECK(d.saw("An incomplete plugin-order backup cannot be restored."));
   }
+  // the files of that plugin order made before the failure go with it
   CHECK(b.of("modlist.txt").size() == 4);
-  CHECK(b.of("plugins.txt").size() == 3 && b.of("loadorder.txt").size() == 2);
+  CHECK(b.of("plugins.txt").size() == 2 && b.of("loadorder.txt").size() == 2);
   nextSecond();
   {
     FileOps ops([](SHFILEOPSTRUCTW* op) {
@@ -489,9 +490,9 @@ void pluginOrderTrimmed()
   for (int i = 0; i < 10; ++i) {
     CHECK(complete(i));
   }
-  // the plugin list it saved stays (it is no complete backup); a complete one trims the
-  // oldest sets whole
-  CHECK(b.of("plugins.txt").size() == 12);
+  // the plugin list it saved goes too: it can't be restored alone, and kept it would count
+  // as one of the ten and push a complete set out; a complete one trims the oldest sets whole
+  CHECK(b.of("plugins.txt").size() == 11);
   nextSecond();
   {
     Dialogs d({press("Create backup"), press("OK")});
@@ -502,9 +503,7 @@ void pluginOrderTrimmed()
   CHECK(b.of("loadorder.txt").size() == b.of("lockedorder.txt").size());
   for (const QString& f : b.of("plugins.txt")) {
     const QString suffix = f.mid(QString("plugins.txt").size());
-    if (!QFileInfo::exists(b.file("loadorder.txt" + suffix))) {
-      continue;  // the half one made above
-    }
+    CHECK(QFileInfo::exists(b.file("loadorder.txt" + suffix)));
     CHECK(QFileInfo::exists(b.file("lockedorder.txt" + suffix)));
   }
   // every set left whole or gone whole

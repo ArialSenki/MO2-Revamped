@@ -8109,15 +8109,22 @@ void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrde
     // sets. File by file, a backup that failed half way had already deleted an older
     // complete set's plugin list, which then couldn't be restored
     bool pluginOrderCreated = true;
+    QStringList made;
     for (const QString& filePath : pluginOrderFiles) {
       if (!createBackup(filePath, now, false)) {
         pluginOrderCreated = false;
         break;
       }
+      made.append(filePath + "." + now.toString(PATTERN_BACKUP_DATE));
     }
     if (pluginOrderCreated) {
       removeOldBackupSets(pluginOrderFiles, PATTERN_BACKUP_GLOB);
     } else {
+      // the files of this set already made go: it can't be restored without all of them,
+      // and kept, it would count as one of the ten and push out a complete one
+      for (const QString& file : made) {
+        QFile::remove(file);
+      }
       failedParts.append(tr("plugin order"));
     }
   }
