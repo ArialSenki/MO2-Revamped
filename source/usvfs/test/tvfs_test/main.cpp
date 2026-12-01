@@ -2158,6 +2158,78 @@ TEST_F(USVFSTest, ExitedThreadsLeaveNoHandles)
   EXPECT_LT(after, before + Threads / 2) << before << " -> " << after;
 }
 
+// a path given with the 8.3 short name of a real folder (C:\PROGRA~2 for C:\Program
+// Files (x86)) finds what is mapped below it: the tree has the long names, and the
+// lookup missed (usvfs issue 105: programs built with Nuitka, which load their modules
+// through their folder's short name, didn't start)
+TEST_F(USVFSTest, AShortNameInThePathFindsTheMappedFile)
+{
+  auto params = defaultUsvfsParams();
+  std::unique_ptr<usvfs::HookContext> context(
+      usvfsCreateHookContext(*params, ::GetModuleHandle(nullptr)));
+  ScratchFolder game(L"usvfs short name game");
+  ScratchFolder mod(L"usvfs_short_name_mod");
+  const sfs::path data = game.path / L"A Long Folder Name";
+  sfs::create_directories(data);
+  std::ofstream(mod.path / L"real.txt", std::ios::binary) << "the mod's";
+  std::ofstream(data / L"own.txt", std::ios::binary) << "the folder's";
+  wchar_t shortName[MAX_PATH] = {};
+  const DWORD n = ::GetShortPathNameW(data.c_str(), shortName, MAX_PATH);
+  const std::wstring shortData(shortName, n);
+  if (n == 0 || n >= MAX_PATH || shortData.find(L'~') == std::wstring::npos) {
+    GTEST_SKIP() << "no 8.3 names on this drive";
+  }
+  context->redirectionTable().addFile(
+      (data / L"virtual.txt").wstring(),
+      usvfs::RedirectionDataLocal(narrow((mod.path / L"real.txt").wstring())));
+  const auto read = [&](HANDLE h) {
+    std::string text(64, '\0');
+    DWORD got = 0;
+    ::ReadFile(h, text.data(), 64, &got, nullptr);
+    text.resize(got);
+    usvfs::hook_NtClose(h);
+    return text;
+  };
+
+  // the open of ntdll
+  const std::wstring virtualFile = shortData + L"\\virtual.txt";
+  HANDLE h = hooked_NtOpenFile(virtualFile.c_str(), GENERIC_READ | SYNCHRONIZE,
+                               FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  EXPECT_EQ("the mod's", read(h));
+  // the create (CreateFileW and the like)
+  const std::wstring nt = L"\\??\\" + virtualFile;
+  UNICODE_STRING string{static_cast<USHORT>(nt.size() * 2),
+                        static_cast<USHORT>(nt.size() * 2), const_cast<PWSTR>(nt.c_str())};
+  OBJECT_ATTRIBUTES attributes{};
+  attributes.Length     = sizeof(attributes);
+  attributes.ObjectName = &string;
+  IO_STATUS_BLOCK status{};
+  HANDLE created     = INVALID_HANDLE_VALUE;
+  const NTSTATUS res = usvfs::hook_NtCreateFile(
+      &created, GENERIC_READ | SYNCHRONIZE, &attributes, &status, nullptr,
+      FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
+      1,  // FILE_OPEN
+      FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+  ASSERT_EQ(STATUS_SUCCESS, res) << std::hex << res;
+  EXPECT_EQ("the mod's", read(created));
+  // kernel32's
+  EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(virtualFile.c_str()));
+
+  // what isn't mapped is the real file, by either name
+  h = hooked_NtOpenFile((shortData + L"\\own.txt").c_str(), GENERIC_READ | SYNCHRONIZE,
+                        FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT);
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  EXPECT_EQ("the folder's", read(h));
+  // and a short name of a folder that isn't there stays as it is
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
+            usvfs::hook_GetFileAttributesW((game.path / L"NOSUCH~1\\virtual.txt").c_str()));
+  // as does a long name with a ~ in it
+  sfs::create_directories(game.path / L"tilde~name");
+  EXPECT_EQ(INVALID_FILE_ATTRIBUTES,
+            usvfs::hook_GetFileAttributesW((game.path / L"tilde~name\\virtual.txt").c_str()));
+  context.reset();
+}
 
 namespace
 {

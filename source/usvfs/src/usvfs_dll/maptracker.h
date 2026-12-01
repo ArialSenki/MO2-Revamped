@@ -42,6 +42,39 @@ static inline bool pathDirectlyAvailable(LPCWSTR pathName)
   return attrib == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
 }
 
+// `path` with the 8.3 short names of its folders on disk given as their long names
+// (C:\PROGRA~2\x for C:\Program Files (x86)\x), up to its last component with a `~` in
+// it (what follows needn't exist: a file only the mods have); empty when there is no
+// `~` or Windows expands nothing. The redirection tree has the long names, so a path
+// with a short one missed it (usvfs issue 105: a program that loads its modules through
+// the short name of its folder, as those made with Nuitka do, couldn't start). Only
+// for a lookup that failed: no other path pays for it
+static inline std::wstring withLongNames(const std::wstring& path)
+{
+  const std::size_t tilde = path.rfind(L'~');
+  if (tilde == std::wstring::npos) {
+    return {};
+  }
+  const std::size_t end   = path.find_first_of(L"\\/", tilde);
+  const std::wstring head = path.substr(0, end);
+  // the folders on disk, which none of the hooks the lookup calls reroutes
+  FunctionGroupLock onDisk(MutExHookGroup::ALL_GROUPS);
+  const DWORD size = ::GetLongPathNameW(head.c_str(), nullptr, 0);
+  if (size == 0) {
+    return {};
+  }
+  std::wstring longHead(size, L'\0');
+  const DWORD written = ::GetLongPathNameW(head.c_str(), longHead.data(), size);
+  if (written == 0 || written >= size) {
+    return {};  // cov-exclude: the folders were renamed between the two calls
+  }
+  longHead.resize(written);
+  if (longHead == head) {
+    return {};
+  }
+  return end == std::wstring::npos ? longHead : longHead + path.substr(end);
+}
+
 class MapTracker
 {
 public:
@@ -364,6 +397,14 @@ public:
     return interestingPathImpl(inPath);
   }
 
+  // a node the tree maps somewhere: a file with a target, or a directory
+  template <class NodePtr>
+  static bool mapped(const NodePtr& node)
+  {
+    return node.get() != nullptr &&
+           (!node->data().linkTarget.empty() || node->isDirectory());
+  }
+
   // the path as the tree is looked up: absolute, lexically normal, `\` separators,
   // no trailing separator (see shared::normalizePath())
   static std::wstring normalizePath(const wchar_t* inPath)
@@ -397,6 +438,18 @@ public:
             inverse ? context->inverseTable() : context->redirectionTable();
         result.m_FileNode = table->findNodeUtf8(shared::string_cast<std::string>(
             result.m_RealPath, shared::CodePage::UTF8));
+        // not found: maybe because of a short name (see withLongNames())
+        if (!mapped(result.m_FileNode)) {
+          std::wstring longPath = withLongNames(result.m_RealPath);
+          if (!longPath.empty()) {
+            auto node = table->findNodeUtf8(
+                shared::string_cast<std::string>(longPath, shared::CodePage::UTF8));
+            if (mapped(node)) {
+              result.m_FileNode = node;
+              result.m_RealPath = std::move(longPath);
+            }
+          }
+        }
 
         if (result.m_FileNode.get() && (!result.m_FileNode->data().linkTarget.empty() ||
                                         result.m_FileNode->isDirectory())) {

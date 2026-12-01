@@ -184,6 +184,19 @@ RedirectionInfo applyReroute(const usvfs::HookContext::ConstPtr& context,
     std::string lookupPath = ush::string_cast<std::string>(
         static_cast<LPCWSTR>(result.path) + 4, ush::CodePage::UTF8);
     auto node = context->redirectionTable()->findNodeUtf8(lookupPath);
+    // not found: maybe because of a short name (see withLongNames())
+    if (!usvfs::RerouteW::mapped(node)) {
+      const std::wstring longPath =
+          usvfs::withLongNames(static_cast<LPCWSTR>(result.path) + 4);
+      if (!longPath.empty()) {
+        std::string longLookup = ush::string_cast<std::string>(longPath, ush::CodePage::UTF8);
+        auto longNode = context->redirectionTable()->findNodeUtf8(longLookup);
+        if (usvfs::RerouteW::mapped(longNode)) {
+          node       = longNode;
+          lookupPath = std::move(longLookup);
+        }
+      }
+    }
     // if so, replace the file name with the path to the mapped file
     if ((node.get() != nullptr) &&
         (!node->data().linkTarget.empty() || node->isDirectory())) {

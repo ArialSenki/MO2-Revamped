@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Programs that use short (8.3) folder names:** a program started from MO2 that
+  reaches its files through the short name of a folder (`C:\PROGRA~2\...`), as
+  programs made with Nuitka do (Dynamic Interface Patcher), didn't find the files
+  of the mods there and didn't start. They are found now.
 - **Handles left by the virtual file system:** each thread of the game or of a
   tool that called a file function and ended left an open handle behind, up to
   about a thousand a second in programs that start many threads. None is left now.
