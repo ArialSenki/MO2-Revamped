@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **`archives.txt` held by another program:** when it couldn't even be opened, MO2
+  wrote the default archives over it. It is left as it is now.
 - **Installer, an update with a damaged install record:** a record that couldn't be
   read (emptied by a power cut) let the next update delete the earlier backups,
   which could be the only copy of the version before. They are kept now.

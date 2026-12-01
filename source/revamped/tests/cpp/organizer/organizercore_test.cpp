@@ -1988,6 +1988,19 @@ void structureQueries()
   }
   core.refreshBSAList();
   CHECK(core.isArchivesInit());
+  // ... nor while another program holds all of it (it can't even be opened)
+  {
+    const HANDLE whole = ::CreateFileW(
+        QDir::toNativeSeparators(w.profiles + "/Default/archives.txt").toStdWString().c_str(),
+        GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(whole != INVALID_HANDLE_VALUE);
+    CHECK(core.enabledArchives().empty());
+    core.refreshBSAList();
+    CHECK(!core.isArchivesInit());
+    ::CloseHandle(whole);
+  }
+  core.refreshBSAList();
+  CHECK(core.isArchivesInit());
   CHECK(kit::read(w.profiles + "/Default/archives.txt") == "ModC.bsa\r\n");
 
   CHECK(QFileInfo(core.resolvePath("textures/sky.dds")) ==

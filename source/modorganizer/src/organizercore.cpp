@@ -2627,6 +2627,12 @@ std::vector<QString> OrganizerCore::enabledArchives()
       while (!list.atEnd()) {
         result.push_back(QString::fromUtf8(list.readLine()).trimmed());
       }
+    } else if (archiveFile.exists()) {
+      // there, and another program holds all of it
+      log::error("the archive list '{}' can't be read: {}",
+                 QDir::toNativeSeparators(archiveFile.fileName()),
+                 archiveFile.errorString());
+      m_ArchivesUnreadable = true;
     }
   }
   return result;
