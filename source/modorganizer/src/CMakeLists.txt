@@ -83,6 +83,10 @@ if(NOT MO2_USVFS_OVERRIDE_ROOT STREQUAL "")
 		INTERFACE_INCLUDE_DIRECTORIES "${MO2_USVFS_OVERRIDE_ROOT}/include/usvfs")
 endif()
 
+# paths longer than MAX_PATH where Windows allows them (LongPathsEnabled); merged
+# into the manifest the linker writes (upstream 0c95bf2)
+target_sources(organizer PRIVATE app.manifest)
+
 target_link_libraries(organizer PUBLIC Shlwapi)
 if(WIN32)
 	target_link_libraries(organizer PRIVATE Dwmapi)

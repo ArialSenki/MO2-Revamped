@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Long paths:** `ModOrganizer.exe` now declares that it handles paths longer
+  than 260 characters, which Windows allows when long paths are turned on.
 - **Downloads through a redirection:** a link without a file name that the server
   redirects to the file itself (as Thunderstore's) was saved as `unknown`. It now
   takes the name of the file it was redirected to.
