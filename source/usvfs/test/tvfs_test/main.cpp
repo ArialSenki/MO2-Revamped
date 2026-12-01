@@ -2357,6 +2357,8 @@ void listWithoutNameMatching()
 TEST(DirListingByHand, PatternsAreMatchedWithoutTheSystemsFunction)
 {
   GTEST_FLAG_SET(death_test_style, "threadsafe");
+  // that process ends by exit(), which leaves its folder: removed here
+  ScratchFolder left(L"usvfs_byhand_test");
   EXPECT_EXIT(listWithoutNameMatching(), ::testing::ExitedWithCode(0), "");
 }
 
