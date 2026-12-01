@@ -245,7 +245,6 @@ private:
   // adds a line to the creation log
   //
   void logCreation(const QString& s);
-  void logCreation(const std::wstring& s);
 
   // calls the given member function on all pages until one returns an object
   // that's not empty; used by gatherInfo()

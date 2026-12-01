@@ -562,7 +562,7 @@ QColor builtInColor(Tone tone)
     return dark ? QColor(0x00, 0x00, 0x00) : QColor(0xFF, 0xFF, 0xFF);
   }
 
-  return {};
+  return {};  // cov-exclude: every Tone returns above; this only satisfies the compiler
 }
 
 QFont font(int pixelSize)

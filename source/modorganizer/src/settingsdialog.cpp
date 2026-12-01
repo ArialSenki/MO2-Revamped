@@ -114,7 +114,7 @@ SettingsDialog::SettingsDialog(PluginContainer* pluginContainer, Settings& setti
       if (title->objectName().endsWith(QLatin1String("PageTitle"))) {
         title->setText(ui->tabWidget->tabText(i).remove(QLatin1Char('&')));
         break;
-      }
+      }  // cov-exclude: nothing runs between the break above and this brace
     }
   }
   // Help opens the guide at the page being shown

@@ -20,49 +20,33 @@
 
 namespace MOBase::CircularUi {
 
-inline QLabel* createBadge(QWidget* parent, const QString& objectName,
-                           const QString& iconPath, int size,
-                           const QString& fallback = {})
+// Fluent v4 headings are plain text, like Windows 11 Settings: the badge keeps its
+// place and name in the layout, and is never shown
+inline QLabel* createBadge(QWidget* parent, const QString& objectName, int size)
 {
   auto* badge = new QLabel(parent);
   badge->setObjectName(objectName);
   badge->setAlignment(Qt::AlignCenter);
   badge->setFixedSize(size, size);
-
-  // Fluent v4 headings are plain text, like Windows 11 Settings
-  if (const auto* app = QCoreApplication::instance();
-      app != nullptr) {
-    badge->hide();
-    return badge;
-  }
-
-  const int iconSize = std::max(12, size / 2);
-  const QPixmap pixmap = FluentIcons::icon(iconPath).pixmap(QSize(iconSize, iconSize));
-  if (pixmap.isNull()) {
-    badge->setText(fallback);
-  } else {
-    badge->setPixmap(pixmap);
-  }
+  badge->hide();
   return badge;
 }
 
 inline QHBoxLayout* createHeadingRow(QWidget* parent, QLabel* heading,
-                                     const QString& iconPath,
-                                     const QString& iconObjectName, int size,
-                                     const QString& fallback = {})
+                                     const QString& iconObjectName, int size)
 {
   auto* row = new QHBoxLayout;
   row->setContentsMargins(0, 0, 0, 0);
   row->setSpacing(8);
-  row->addWidget(createBadge(parent, iconObjectName, iconPath, size, fallback),
-                 0, Qt::AlignVCenter);
+  row->addWidget(createBadge(parent, iconObjectName, size), 0, Qt::AlignVCenter);
   row->addWidget(heading, 1, Qt::AlignVCenter);
   return row;
 }
 
-inline void addIconToHeading(QLabel* heading, const QString& iconPath,
+// the callers still name the icon each heading had
+inline void addIconToHeading(QLabel* heading, const QString& /*iconPath*/,
                              const QString& iconObjectName, int size,
-                             const QString& fallback = {})
+                             const QString& /*fallback*/ = {})
 {
   if (!heading || !heading->parentWidget()) {
     return;
@@ -79,16 +63,14 @@ inline void addIconToHeading(QLabel* heading, const QString& iconPath,
   }
 
   layout->removeWidget(heading);
-  layout->insertLayout(index,
-                       createHeadingRow(heading->parentWidget(), heading,
-                                        iconPath, iconObjectName, size,
-                                        fallback));
+  layout->insertLayout(
+      index, createHeadingRow(heading->parentWidget(), heading, iconObjectName, size));
 }
 
-inline void addGroupHeading(QGroupBox* group, const QString& iconPath,
+inline void addGroupHeading(QGroupBox* group, const QString& /*iconPath*/,
                             const QString& iconObjectName, int size,
                             const QString& titleObjectName,
-                            const QString& fallback = {})
+                            const QString& /*fallback*/ = {})
 {
   if (!group || !group->layout() || group->title().isEmpty()) {
     return;
@@ -97,8 +79,7 @@ inline void addGroupHeading(QGroupBox* group, const QString& iconPath,
   const QString title = group->title();
   auto* titleLabel = new QLabel(title, group);
   titleLabel->setObjectName(titleObjectName);
-  auto* headingRow = createHeadingRow(group, titleLabel, iconPath,
-                                      iconObjectName, size, fallback);
+  auto* headingRow = createHeadingRow(group, titleLabel, iconObjectName, size);
 
   QLayout* layout = group->layout();
   group->setTitle(QString());

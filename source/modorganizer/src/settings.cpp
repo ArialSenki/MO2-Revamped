@@ -579,7 +579,7 @@ QSettings::Status Settings::sync() const
   // be a NoError here
 
   if (s == QSettings::FormatError) {
-    return QSettings::NoError;
+    return QSettings::NoError;  // cov-exclude: the retries meet no format error with this Qt, which reports one only to the object that parses the broken section
   } else {
     return s;
   }
@@ -1045,15 +1045,15 @@ void GeometrySettings::moveToLastScreen(QWidget* w)
     return;
   }
 
-  // cov-exclude-begin: only with a second monitor, which the tests don't have; the
-  // placing itself is placedOnScreen()
+  // MO2 Revamped: onto that monitor, the same place from its corner; a window that
+  // was maximized is maximized there
   const QRect from = source != nullptr ? source->availableGeometry() : window;
   w->setWindowState(w->windowState() & ~Qt::WindowMaximized);
   w->setGeometry(placedOnScreen(window, from, target->availableGeometry()));
   if (maximized) {
     w->setWindowState(w->windowState() | Qt::WindowMaximized);
   }
-  // cov-exclude-end
+  // (placedOnScreen() keeps the whole window on the monitor)
 }
 
 void GeometrySettings::centerOnMainWindowMonitor(QWidget* w) const

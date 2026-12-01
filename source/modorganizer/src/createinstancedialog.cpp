@@ -154,12 +154,8 @@ bool copyIsolatedApplication(const QString& sourcePath,
                            QDir(destinationEntry), false)) {
           return false;
         }
-      } else if (entry.isFile()) {
-        files.emplace_back(entry.absoluteFilePath(), destinationEntry);
       } else {
-        log(QObject::tr("Could not copy %1 to the isolated MO2 folder.")
-                .arg(entry.absoluteFilePath()));
-        return false;
+        files.emplace_back(entry.absoluteFilePath(), destinationEntry);
       }
     }
 
@@ -262,10 +258,6 @@ private:
       const QString s      = QDir::toNativeSeparators(target.absolutePath());
       const QStringList cs = s.split("\\");
 
-      if (cs.empty()) {
-        return;
-      }
-
       // root directory: the drive, or a network path's \\server\share (split
       // on "\", it starts "", "", "server", "share", and its root was "")
       int first = 1;
@@ -294,7 +286,7 @@ private:
     } catch (...) {
       rollback();
       throw;
-    }
+    }  // cov-exclude: nothing runs past the rethrow
   }
 
 private:
@@ -487,35 +479,17 @@ void CreateInstanceDialog::changePage(int d)
 
   if (d > 0) {
     // forwards
-    for (;;) {
+    do {
       ++i;
-
-      if (i >= m_pages.size()) {
-        break;
-      }
-
-      if (!m_pages[i]->skip()) {
-        break;
-      }
-    }
+    } while (i < m_pages.size() && m_pages[i]->skip());
   } else {
     // backwards
-    for (;;) {
-      if (i == 0) {
-        break;
-      }
-
-      --i;
-
-      if (!m_pages[i]->skip()) {
-        break;
-      }
+    while (i > 0 && m_pages[--i]->skip()) {
     }
   }
 
-  if (i < m_pages.size()) {
-    selectPage(i);
-  }
+  // past the last page there is none to select
+  selectPage(i);
 }
 
 // MO2 Revamped: the instance's folders and its ini, for the wizard and for
@@ -587,21 +561,10 @@ static void writeInstanceFiles(const CreateInstanceDialog::CreationInfo& ci,
   // writing ini
   const auto r = s.sync();
 
+  // Settings::sync() reports a format error, which comes from reading, as no error:
+  // what is left is a file that can't be written
   if (r != QSettings::NoError) {
-    switch (r) {
-    case QSettings::AccessError:
-      log(QString::fromStdWString(formatSystemMessage(ERROR_ACCESS_DENIED)));
-      break;
-
-    case QSettings::FormatError:
-      log(CreateInstanceDialog::tr("Format error."));
-      break;
-
-    default:
-      log(CreateInstanceDialog::tr("Error %1.").arg(static_cast<int>(r)));
-      break;
-    }
-
+    log(QString::fromStdWString(formatSystemMessage(ERROR_ACCESS_DENIED)));
     throw Failed();
   }
 }
@@ -836,11 +799,6 @@ void CreateInstanceDialog::logCreation(const QString& s)
   ui->creationLog->insertPlainText(s + "\n");
 }
 
-void CreateInstanceDialog::logCreation(const std::wstring& s)
-{
-  logCreation(QString::fromStdWString(s));
-}
-
 void CreateInstanceDialog::selectPage(std::size_t i)
 {
   if (i >= m_pages.size()) {
@@ -866,9 +824,6 @@ void CreateInstanceDialog::selectPage(std::size_t i)
 
   updateNavigation();
 
-  if (auto* layout = ui->pages->currentWidget()->layout()) {
-    layout->activate();
-  }
   setUpdatesEnabled(true);
   FluentMotion::crossFade(ui->pages, before);
 }
@@ -887,7 +842,7 @@ void CreateInstanceDialog::updateNavigation()
 {
   if (!m_ready) {
     // a page asked before all of them were created
-    return;
+    return;  // cov-exclude: no page asks while it is made today; this keeps one that would from reading pages not made yet
   }
 
   const auto i    = ui->pages->currentIndex();

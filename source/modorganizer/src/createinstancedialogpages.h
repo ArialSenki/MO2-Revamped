@@ -293,7 +293,6 @@ private:
   // current selection
   Game* m_selection;
   bool m_isolatedModeActive = false;
-  bool m_showAllGames = false;
   MOBase::IPluginGame* m_lockedGame = nullptr;
   QString m_lockNote;
   QString m_lockGoneFolder;

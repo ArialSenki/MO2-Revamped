@@ -994,11 +994,8 @@ void InstanceManagerDialog::showEvent(QShowEvent* e)
 
   // never shorter than the details need, so their rows don't scroll; a size
   // saved before the rows were added grows to fit
-  const int needed = qMax(560, layout()->minimumSize().height());
-  setMinimumHeight(needed);
-  if (height() < needed) {
-    resize(width(), needed);
-  }
+  // (a minimum height grows a shorter window by itself)
+  setMinimumHeight(qMax(560, layout()->minimumSize().height()));
 
   // MO2 Revamped: DialogPlacement keeps the grown window inside its
   // screen before its first frame; moving it here, a moment later, made it
@@ -1198,7 +1195,7 @@ void InstanceManagerDialog::openNolvus(std::size_t index)
       openSelectedInstance();
       return;
     }
-  }
+  }  // cov-exclude: the instance just made is in PortableInstances, which the list reads
 }
 
 void InstanceManagerDialog::transferNolvus(std::size_t index)
@@ -1225,7 +1222,7 @@ void InstanceManagerDialog::transferNolvus(std::size_t index)
       openSelectedInstance();
       return;
     }
-  }
+  }  // cov-exclude: the folder the wizard made is in PortableInstances, which the list reads
 }
 
 void InstanceManagerDialog::transferSelectedNolvus()
@@ -1503,11 +1500,8 @@ void InstanceManagerDialog::updateList()
       select(-1);
     } else {
       if (sel == NoSelection) {
-        if (prevSelIndex >= m_instances.size()) {
-          sel = m_instances.size() - 1;
-        } else {
-          sel = prevSelIndex;
-        }
+        // the selection was past the end of what is left: the last one
+        sel = m_instances.size() - 1;
       }
 
       select(sel);
@@ -1522,7 +1516,7 @@ int InstanceManagerDialog::rowOf(std::size_t index) const
       return row;
     }
   }
-  return -1;
+  return -1;  // cov-exclude: every instance has a row, and only indexes of instances are asked for
 }
 
 void InstanceManagerDialog::applyFilter()

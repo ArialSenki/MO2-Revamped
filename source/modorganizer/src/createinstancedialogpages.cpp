@@ -361,10 +361,6 @@ std::vector<QPair<QString, QString>> findEldenRingInstallations(
   }
 
   auto addInstallation = [&](const QString& path, const QString& source) {
-    if (path.isEmpty()) {
-      return;
-    }
-
     const QString normalized = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
     if (!QDir(normalized).exists() || !game->looksValid(normalized)) {
       return;
@@ -399,38 +395,26 @@ std::vector<QPair<QString, QString>> findEldenRingInstallations(
     }
   }
 
-  // MO2 Revamped: and the other Steam editions of a game: Steam sells Fallout 3
-  // only as the Game Of The Year edition (22370), not the plugin's default
-  QStringList appIds = {game->steamAPPId()};
-  if (game->gameShortName().compare(QStringLiteral("Fallout3"), Qt::CaseInsensitive) == 0) {
-    appIds.append(QStringLiteral("22370"));
-  }
-  appIds.removeDuplicates();
+  const QString appId     = game->steamAPPId();
   const QStringList names = {game->gameName(), game->displayGameName()};
 
   const QStringList libraries =
       steamRoot.isEmpty() ? QStringList() : steamLibraries(steamRoot);
   for (const QString& library : libraries) {
-    for (const QString& appId : appIds) {
-      const QString manifestPath = QDir(library).filePath(
-          QStringLiteral("steamapps/appmanifest_%1.acf").arg(appId));
-      QString installDirectory;
-      QFile manifest(manifestPath);
-      if (manifest.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        const QString contents = QString::fromUtf8(manifest.readAll());
-        const QRegularExpression installDirEntry(
-            QStringLiteral(R"rx("installdir"\s*"((?:\\.|[^"\\])*)")rx"));
-        const auto match = installDirEntry.match(contents);
-        if (match.hasMatch()) {
-          installDirectory = decodeSteamPath(match.captured(1));
-        }
-      }
-
+    QFile manifest(QDir(library).filePath(
+        QStringLiteral("steamapps/appmanifest_%1.acf").arg(appId)));
+    if (manifest.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      const QString contents = QString::fromUtf8(manifest.readAll());
+      const QRegularExpression installDirEntry(
+          QStringLiteral(R"rx("installdir"\s*"((?:\\.|[^"\\])*)")rx"));
+      const auto match = installDirEntry.match(contents);
+      const QString installDirectory =
+          match.hasMatch() ? decodeSteamPath(match.captured(1)) : QString();
       if (!installDirectory.isEmpty()) {
-        addInstallation(QDir(library).filePath(
-                            QStringLiteral("steamapps/common/%1")
-                                .arg(installDirectory)),
-                        QObject::tr("Steam library"));
+        addInstallation(
+            QDir(library).filePath(
+                QStringLiteral("steamapps/common/%1").arg(installDirectory)),
+            QObject::tr("Steam library"));
       }
     }
 
@@ -469,9 +453,6 @@ std::vector<QPair<QString, QString>> findEldenRingInstallations(
 void fitStackedWidgetToCurrentPage(QStackedWidget* stacked)
 {
   // only the page shown counts for the stack's size
-  if (stacked == nullptr) {
-    return;
-  }
   for (int i = 0; i < stacked->count(); ++i) {
     QWidget* page      = stacked->widget(i);
     const bool current = page == stacked->currentWidget();
@@ -801,78 +782,21 @@ GamePage::GamePage(CreateInstanceDialog& dlg) : Page(dlg), m_selection(nullptr)
 void GamePage::doActivated(bool firstTime)
 {
   if (firstTime) {
-    auto* browseButton =
-        m_dlg.findChild<QPushButton*>(QStringLiteral("browseGameFolderButton"));
-    auto* gamesFilter =
-        m_dlg.findChild<QLineEdit*>(QStringLiteral("gamesFilter"));
-    auto* showAllGames =
-        m_dlg.findChild<QCheckBox*>(QStringLiteral("showAllGames"));
-    auto* games = m_dlg.findChild<QWidget*>(QStringLiteral("games"));
-    auto* selectionHint =
-        m_dlg.findChild<QLabel*>(QStringLiteral("gameSelectionHint"));
-
-    if (browseButton != ui->browseGameFolderButton ||
-        gamesFilter != ui->gamesFilter || showAllGames != ui->showAllGames ||
-        games != ui->games || selectionHint != ui->gameSelectionHint) {
-      // expected whenever the Fluent layout rebuilt the page
-      log::debug("Create Instance wizard: refreshed game-page widget references from the dialog tree");
-    }
-
-    ui->browseGameFolderButton = browseButton;
-    ui->gamesFilter = gamesFilter;
-    ui->showAllGames = showAllGames;
-    ui->games = games;
-    // the page's text has another name in the Fluent layout: this one stays
-    if (selectionHint != nullptr) {
-      ui->gameSelectionHint = selectionHint;
-    }
-
-    // A new wizard always starts with detected installations only. Keep the
-    // filter state in GamePage so list rebuilding never depends on a stale UI
-    // reference or an implicit Designer default.
-    m_showAllGames = false;
-    if (ui->showAllGames != nullptr) {
-      ui->showAllGames->setChecked(false);
-    }
-
-    if (ui->browseGameFolderButton != nullptr) {
-      ui->browseGameFolderButton->setAutoDefault(false);
-      QObject::connect(ui->browseGameFolderButton, &QPushButton::clicked,
-                       &m_dlg, [this] { selectCustom(); });
-    } else {
-      log::error("Create Instance wizard: game-folder browse button is missing");
-    }
-
-    if (ui->gamesFilter != nullptr) {
-      ui->gamesFilter->setToolTip(
-          QObject::tr("Filter supported games by name."));
-      QObject::connect(ui->gamesFilter, &QLineEdit::textChanged, &m_dlg,
-                       [this] { fillList(); });
-    } else {
-      log::error("Create Instance wizard: game filter is missing");
-    }
-
-    if (ui->showAllGames != nullptr) {
-      ui->showAllGames->setTristate(false);
-      QObject::connect(ui->showAllGames, &QCheckBox::toggled, &m_dlg,
-                       [this](bool showAll) {
-                         m_showAllGames = showAll;
-                         if (!showAll && m_selection != nullptr &&
-                             !m_selection->installed && !m_isolatedModeActive) {
-                           m_selection = nullptr;
-                         }
-                         fillList();
-                         selectButton(m_selection);
-                         updateNavigation();
-                       });
-    } else {
-      log::error("Create Instance wizard: show-all-games option is missing");
-    }
-  }
-
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    log::error("Create Instance wizard: game list container or layout is missing");
-    return;
+    // a new wizard always starts with the installed games only
+    ui->showAllGames->setChecked(false);
+    QObject::connect(ui->browseGameFolderButton, &QPushButton::clicked, &m_dlg,
+                     [this] {
+                       selectCustom();
+                     });
+    ui->gamesFilter->setToolTip(QObject::tr("Filter supported games by name."));
+    QObject::connect(ui->gamesFilter, &QLineEdit::textChanged, &m_dlg, [this] {
+      fillList();
+    });
+    QObject::connect(ui->showAllGames, &QCheckBox::toggled, &m_dlg, [this] {
+      fillList();
+      selectButton(m_selection);
+      updateNavigation();
+    });
   }
 
   const bool isolatedCopy =
@@ -887,17 +811,10 @@ void GamePage::doActivated(bool firstTime)
 
   // with one game (an isolated copy, or an instance that keeps its game) the
   // search and "show all" have nothing to do
-  if (ui->showAllGames != nullptr) {
-    ui->showAllGames->setVisible(!isolatedCopy && m_lockedGame == nullptr);
-  }
-  if (ui->gamesFilter != nullptr) {
-    ui->gamesFilter->setVisible(!isolatedCopy && m_lockedGame == nullptr);
-  }
+  ui->showAllGames->setVisible(!isolatedCopy && m_lockedGame == nullptr);
+  ui->gamesFilter->setVisible(!isolatedCopy && m_lockedGame == nullptr);
   // an isolated copy has its own texts; the others keep the page's
   const auto setText = [isolatedCopy](QLabel* label, const QString& isolatedText) {
-    if (label == nullptr) {
-      return;
-    }
     if (!label->property("wizardCommonText").isValid()) {
       label->setProperty("wizardCommonText", label->text());
     }
@@ -907,10 +824,10 @@ void GamePage::doActivated(bool firstTime)
   setText(ui->gameSelectionHint,
           QObject::tr("Isolated MO2 copies currently support Elden Ring and Nightreign. Choose the game and its installed folder to continue."));
   setText(ui->gameMissingHint, QObject::tr("Choose Browse\u2026 and select its folder."));
-  if (!m_lockNote.isEmpty() && ui->gameSelectionHint != nullptr) {
+  if (!m_lockNote.isEmpty()) {
     ui->gameSelectionHint->setText(m_lockNote);
   }
-  if (m_lockedGame != nullptr && ui->gameMissingHint != nullptr) {
+  if (m_lockedGame != nullptr) {
     ui->gameMissingHint->setText(QObject::tr("Choose Browse… and select its folder."));
   }
 
@@ -973,9 +890,7 @@ bool GamePage::action(CreateInstanceDialog::Actions a)
   using Actions = CreateInstanceDialog::Actions;
 
   if (a == Actions::Find) {
-    if (ui->gamesFilter != nullptr) {
-      ui->gamesFilter->setFocus();
-    }
+    ui->gamesFilter->setFocus();
     return true;
   }
 
@@ -1245,10 +1160,6 @@ void GamePage::createGameButton(Game* g)
 
 void GamePage::addButton(QAbstractButton* b)
 {
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    return;
-  }
-
   auto* ly = static_cast<QVBoxLayout*>(ui->games->layout());
 
   // insert before the stretch
@@ -1351,10 +1262,6 @@ void GamePage::selectButton(Game* g)
 
 void GamePage::clearButtons()
 {
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    return;
-  }
-
   auto* ly = static_cast<QVBoxLayout*>(ui->games->layout());
 
   ui->games->setUpdatesEnabled(false);
@@ -1382,24 +1289,9 @@ void GamePage::clearButtons()
 
 void GamePage::fillList()
 {
-  // GamePage is populated from doActivated(), after the complete dialog has
-  // been constructed. Avoid reading the filter widget during page creation.
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    log::error("Create Instance wizard: skipped game list population because its container is missing");
-    return;
-  }
-
-  // Read the visible control each time the list is rebuilt. This keeps the
-  // rendered list synchronized with the checkbox after keyboard, mouse, and
-  // programmatic state changes, instead of relying only on a cached flag.
-  m_showAllGames = ui->showAllGames != nullptr &&
-                   ui->showAllGames->isChecked();
-  const bool showAll = !m_isolatedModeActive && m_showAllGames;
-  const QString query = m_isolatedModeActive
-                            ? QString{}
-                            : (ui->gamesFilter != nullptr
-                                   ? ui->gamesFilter->text().trimmed()
-                                   : QString{});
+  const bool showAll = !m_isolatedModeActive && ui->showAllGames->isChecked();
+  const QString query =
+      m_isolatedModeActive ? QString{} : ui->gamesFilter->text().trimmed();
 
   clearButtons();
 

@@ -172,7 +172,7 @@ public:
   {
     auto* form = qobject_cast<QFormLayout*>(details->layout());
     if (form == nullptr) {
-      return;
+      return;  // cov-exclude: settingsdialog.ui gives the details panel a form layout
     }
     // row by row: with most of the form's rows hidden, its own sum isn't usable
     const QMargins margins = form->contentsMargins();

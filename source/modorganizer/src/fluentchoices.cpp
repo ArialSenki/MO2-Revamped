@@ -80,7 +80,7 @@ FluentThemeCard::Colors themeColors(FluentChoices::Theme theme)
     return {QColor(0, 0, 0), QColor(0x0B0B0B), QColor(0x262626), QColor(0xE6E6E6),
             QColor(0xA3A3A3), QColor(0x5AA9D6), QColor(Qt::black)};
   }
-  return {};
+  return {};  // cov-exclude: the tiles are made of the three themes above only
 }
 }  // namespace
 

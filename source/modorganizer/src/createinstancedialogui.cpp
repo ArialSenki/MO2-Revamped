@@ -200,12 +200,9 @@ QToolButton* browseButton(QWidget* parent, const char* name)
 }
 
 // one of the page's rows: hairline above, the card's padding
-QFrame* row(QWidget* parent, QVBoxLayout* rows, bool first = false)
+QFrame* row(QWidget* parent, QVBoxLayout* rows)
 {
   auto* frame = named(new QFrame(parent), "fluentSettingRow");
-  if (first) {
-    frame->setProperty("fluentGridRow", true);
-  }
   rows->addWidget(frame);
   return frame;
 }
@@ -248,9 +245,9 @@ QLabel* fieldRow(QWidget* parent, QVBoxLayout* rows, const QString& title,
 
 // an information row: glyph, title and description; returns the description
 QLabel* infoRow(QWidget* parent, QVBoxLayout* rows, char16_t code, const QString& title,
-                const QString& description, bool first = false)
+                const QString& description)
 {
-  auto* frame  = row(parent, rows, first);
+  auto* frame  = row(parent, rows);
   auto* layout = new QHBoxLayout(frame);
   layout->setContentsMargins(20, 12, 16, 12);
   layout->setSpacing(14);

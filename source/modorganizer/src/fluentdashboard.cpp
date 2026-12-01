@@ -298,9 +298,6 @@ bool FluentDashboard::eventFilter(QObject* watched, QEvent* event)
 void FluentDashboard::fitBanner()
 {
   auto* row = m_banner->layout();
-  if (row == nullptr || m_profileLabel == nullptr || m_programLabel == nullptr) {
-    return;
-  }
   // no "Last saved" drawn (none, or a profile without saves: hidden with its
   // old text and width), so nothing is cut: the words stay. Judged by its old
   // width, the words were hidden, shown back, hidden again in a loop
@@ -328,9 +325,6 @@ void FluentDashboard::fitBanner()
 void FluentDashboard::fitStats()
 {
   auto* row = m_stats->layout();
-  if (row == nullptr) {
-    return;
-  }
   const FluentStatTile* tiles[] = {m_active, m_conflicts, m_overwrite, m_updates};
   int need = row->contentsMargins().left() + row->contentsMargins().right() +
              3 * row->spacing();

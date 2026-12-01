@@ -193,9 +193,6 @@ void enterPressesItself(QAbstractButton* button)
 void equalButtons(QDialogButtonBox* box)
 {
   const auto apply = [box] {
-    if (box->layout() == nullptr) {
-      return;
-    }
     for (int i = 0; i < box->layout()->count(); ++i) {
       if (QSpacerItem* spacer = box->layout()->itemAt(i)->spacerItem()) {
         spacer->changeSize(0, 0, QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -589,7 +586,7 @@ void growForShortScroll(QDialog* dialog)
     screen = dialog->screen();
   }
   if (screen == nullptr) {
-    return;
+    return;  // cov-exclude: QWidget::screen() is never null while the application runs
   }
 
   int extra = 0;

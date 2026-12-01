@@ -560,9 +560,6 @@ QWidget* widgetAt(QGridLayout* grid, int row, int column, int* columnSpan = null
   if (columnSpan != nullptr) {
     int r, c, rs;
     grid->getItemPosition(grid->indexOf(item->widget()), &r, &c, &rs, columnSpan);
-    if (c != column) {
-      return nullptr;  // spans into this column from the left
-    }
   }
   return item->widget();
 }

@@ -26,7 +26,7 @@ marked IN THE SOURCE, with their reason:
     // cov-exclude-end
 
 An excluded line that no test ran leaves both the covered and the total count; one that did run stays
-counted as covered. The list of what was excluded, with the reasons, goes to --excluded (TSV).
+counted as covered. Marked lines of a .cpp no test compiles leave its estimate. The list of what was excluded, with the reasons, goes to --excluded (TSV).
 """
 import argparse
 import json
@@ -227,6 +227,17 @@ def main():
         for p in walk(root, CPP_EXT):
             if p not in files and p not in compiled:
                 n = nbnc_lines(p)
+                # marked lines of a file no test compiles leave the estimate too
+                marks, _ = exclusions(p)
+                if marks:
+                    by_reason = {}
+                    for line, why in marks.items():
+                        by_reason.setdefault(why, []).append(line)
+                    for why, nums in by_reason.items():
+                        excluded_rows.append((mod, os.path.relpath(p, root), nums, why))
+                    n = max(0, n - len(marks))
+                    if not n:
+                        continue
                 never.append((p, n))
                 est += n * ratio
         for p, l in files.items():

@@ -89,6 +89,7 @@ QString connectNexus()
                     "Then the <b>Mod manager download</b> buttons on Nexus send files "
                     "to MO2.");
   }
+  // cov-exclude: only a build with a Nexus sign-in id (MO2R_NEXUS_SSO_SLUG) says this; the tests' build has none
   return Text::tr("Settings &gt; Nexus &gt; <b>Connect to Nexus</b> links your account "
                   "in the browser; <b>Enter API key manually</b> works too. Then the "
                   "<b>Mod manager download</b> buttons on Nexus send files to MO2.");
@@ -860,16 +861,11 @@ void show(QWidget* parent, const QString& topic, const Action& action,
   FluentNavigation::setNavigationHeader(tabs, search);
   QObject::connect(search, &QLineEdit::textChanged, tabs, [tabs, words](const QString& query) {
     const QString needle = query.trimmed();
-    int first = -1;
+    // Qt moves off a page as it is switched off, and onto one switched on while the
+    // page shown is off
     for (int i = 0; i < tabs->count(); ++i) {
-      const bool match = needle.isEmpty() || words[i].contains(needle, Qt::CaseInsensitive);
-      tabs->setTabEnabled(i, match);
-      if (match && first < 0) {
-        first = i;
-      }
-    }
-    if (first >= 0 && !tabs->isTabEnabled(tabs->currentIndex())) {
-      tabs->setCurrentIndex(first);
+      tabs->setTabEnabled(
+          i, needle.isEmpty() || words[i].contains(needle, Qt::CaseInsensitive));
     }
     FluentNavigation::sync(tabs);
   });

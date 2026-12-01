@@ -36,7 +36,7 @@ QString colorLabel(const QString& key)
   } else if (key == QStringLiteral("muted")) {
     return QObject::tr("Secondary text");
   }
-  return key;
+  return key;  // cov-exclude: every key of UserTheme::colorKeys() has its name above
 }
 
 QIcon swatchIcon(const QColor& color)
@@ -250,7 +250,7 @@ void ThemeEditorDialog::baseChanged()
 {
   const bool dark = m_base->currentData().toBool();
   if (dark == m_dark) {
-    return;
+    return;  // cov-exclude: only a change of the list's choice calls this, and its two bases differ
   }
   // colors still at the old base's follow the new one; picked ones stay
   const auto oldBase = UserTheme::builtInColors(m_dark);

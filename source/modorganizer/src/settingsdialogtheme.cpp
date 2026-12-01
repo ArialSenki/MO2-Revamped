@@ -48,7 +48,7 @@ void stackThemeStyleControls(QGroupBox* group)
 {
   auto* layout = group ? qobject_cast<QBoxLayout*>(group->layout()) : nullptr;
   if (!layout || layout->direction() != QBoxLayout::LeftToRight) {
-    return;
+    return;  // cov-exclude: settingsdialog.ui lays the theme card out in a horizontal box
   }
 
   auto* controlsRow = new QHBoxLayout;
@@ -216,7 +216,7 @@ void ThemeSettingsTab::addThemeButtons()
 {
   auto* layout = qobject_cast<QBoxLayout*>(ui->themeStyleGroup->layout());
   if (!layout) {
-    return;
+    return;  // cov-exclude: settingsdialog.ui gives the theme card a box layout
   }
 
   // the theme as a settings row, its title on the left and the picker on the
