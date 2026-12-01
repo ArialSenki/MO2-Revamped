@@ -720,8 +720,8 @@ QString offlineNotesHtml(const QString& notes)
     cursor.setPosition(range.position + range.length, QTextCursor::KeepAnchor);
     cursor.setCharFormat(range.format);
   }
+  // cov-exclude-begin: the list stays empty, see where it is filled
   for (const auto& [position, format] : blocks) {
-    // cov-exclude-begin: the list stays empty, see where it is filled
     QTextCursor cursor(&document);
     cursor.setPosition(position);
     cursor.setBlockFormat(format);
