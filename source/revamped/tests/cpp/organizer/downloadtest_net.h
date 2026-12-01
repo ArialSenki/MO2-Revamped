@@ -422,6 +422,7 @@ public:
   int gets          = 0;
   std::vector<QUrl> requestedUrls;
   QNetworkRequest lastRequest;
+  QPointer<QNetworkReply> lastSent;  // the network's latest reply
   // run while the manager asks the user (to change the list meanwhile)
   std::function<void()> whileAsking;
 
@@ -499,7 +500,8 @@ public:
       url.setPort(httpsPort);
       sent.setUrl(url);
     }
-    return nam.get(sent);
+    lastSent = nam.get(sent);
+    return lastSent;
   }
 
   int record(const QString& kind, const QString& game, int mod, int file, QObject* receiver,

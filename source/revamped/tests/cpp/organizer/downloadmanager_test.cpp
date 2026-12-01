@@ -1661,6 +1661,12 @@ void testWriteFailure()
   };
   const size_t shown = g_closer->texts.size();
   CHECK(f.start(f.server.url("/w.7z"), "w.7z"));
+  // the reply tells of its data from inside Qt, and the message box about the failed
+  // write opens in there: the reply must still be there when that returns
+  bool deletedUnderBox = false;
+  QObject::connect(f.host.lastSent.data(), &QObject::destroyed, [&] {
+    deletedUnderBox = deletedUnderBox || QApplication::activeModalWidget() != nullptr;
+  });
   const QString partial = f.path("w.7z.unfinished");
   CHECK(waitFor([&] { return QFile::exists(partial); }));
   // another handle locks the file: writing to it fails
@@ -1673,6 +1679,7 @@ void testWriteFailure()
   CHECK(::LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped));
   CHECK(f.waitState("w.7z", S::STATE_PAUSED));
   CHECK(g_closer->texts.size() > shown && g_closer->texts.back().contains("Not enough space"));
+  CHECK(!deletedUnderBox);
   ::UnlockFileEx(lock, 0, MAXDWORD, MAXDWORD, &overlapped);
   ::CloseHandle(lock);
   f.dm->resumeDownload(f.find("w.7z"));
@@ -2126,29 +2133,38 @@ int main(int argc, char** argv)
       std::printf("unknown exception in %s\n", name);
     }
   };
-  run("testManual", testManual);
-  run("testShortReply", testShortReply);
-  run("testNexusResume", testNexusResume);
-  run("testBulk", testBulk);
-  run("testGone", testGone);
-  run("testCallbacks", testCallbacks);
-  run("testManual2", testManual2);
-  run("testAgain", testAgain);
-  run("testRemovalFailure", testRemovalFailure);
-  run("testPlain", testPlain);
-  run("testNaming", testNaming);
-  run("testNexusLink", testNexusLink);
-  run("testNexusInfo", testNexusInfo);
-  run("testQueries", testQueries);
-  run("testOpening", testOpening);
-  run("testPauseResume", testPauseResume);
-  run("testBadReplies", testBadReplies);
-  run("testWriteFailure", testWriteFailure);
-  run("testList", testList);
-  run("testReadOnly", testReadOnly);
-  run("testInvalid", testInvalid);
-  run("testNoUrl", testNoUrl);
-  run("testSlow", testSlow);
+  // the scenarios run inside the application's event loop, as MO2 does: with none
+  // running, Qt takes a deleteLater() as posted before it and carries it out in the
+  // loop of a message box, under the very reply whose signal opened the box (the test
+  // crashed in QNetworkReply::downloadProgress now and then, in testWriteFailure)
+  app.setQuitOnLastWindowClosed(false);  // the boxes come and go
+  QTimer::singleShot(0, &app, [&] {
+    run("testManual", testManual);
+    run("testShortReply", testShortReply);
+    run("testNexusResume", testNexusResume);
+    run("testBulk", testBulk);
+    run("testGone", testGone);
+    run("testCallbacks", testCallbacks);
+    run("testManual2", testManual2);
+    run("testAgain", testAgain);
+    run("testRemovalFailure", testRemovalFailure);
+    run("testPlain", testPlain);
+    run("testNaming", testNaming);
+    run("testNexusLink", testNexusLink);
+    run("testNexusInfo", testNexusInfo);
+    run("testQueries", testQueries);
+    run("testOpening", testOpening);
+    run("testPauseResume", testPauseResume);
+    run("testBadReplies", testBadReplies);
+    run("testWriteFailure", testWriteFailure);
+    run("testList", testList);
+    run("testReadOnly", testReadOnly);
+    run("testInvalid", testInvalid);
+    run("testNoUrl", testNoUrl);
+    run("testSlow", testSlow);
+    app.exit(0);
+  });
+  app.exec();
   if (kit::failed != 0 || std::getenv("MO2R_DM_LOG") != nullptr) {
     // what the manager logged, to read a failure by
     for (const auto& line : g_allLog) {
