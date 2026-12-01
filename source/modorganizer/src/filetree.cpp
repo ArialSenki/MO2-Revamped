@@ -898,7 +898,7 @@ void FileTree::addOpenMenus(QMenu& menu, const MOShared::FileEntry& file)
   // bold the first enabled option, only first three are considered
   for (int i = 0; i < 3; ++i) {
     if (i >= menu.actions().size()) {
-      break;
+      break;  // cov-exclude: the three open entries were just added, so there are three
     }
 
     auto* a = menu.actions()[i];

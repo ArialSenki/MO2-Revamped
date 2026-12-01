@@ -6,7 +6,13 @@
 // runner, the programs list and the settings are stand-ins (filetree_fakes.h). Explorer, the
 // shell's menu and the save picker are stand-ins: filetree.cpp is part of this source.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests filetree_test
+#include "modinfodialogfwd.h"
+#include <QObject>
+
+// the shell menu is asked for directly: its stand-in keeps what it was given
+#define private public
 #include "filetree.h"
+#undef private
 
 #include "datatab.h"
 #include "envshell.h"
@@ -31,14 +37,17 @@
 #include <QApplication>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QMainWindow>
 #include <QMenu>
 #include <QSignalSpy>
+#include <QSortFilterProxyModel>
 #include <QTest>
 #include <QTimer>
 #include <QTreeView>
 #include <QVBoxLayout>
 
 #include <deque>
+#include <functional>
 
 void setExceptionHandlers() {}
 
@@ -105,6 +114,7 @@ struct ShellShown
   QStringList captions;   // of a merged menu
   QString details;
   int single = 0, merged = 0;
+  QMainWindow* window = nullptr;  // the one the last single menu was made for
 };
 ShellShown g_shell;
 QString g_saveAs;
@@ -115,7 +125,7 @@ namespace env
 class TestShellMenu
 {
 public:
-  explicit TestShellMenu(QMainWindow*) {}
+  explicit TestShellMenu(QMainWindow* window) : m_window(window) {}
   void addFile(QFileInfo info)
   {
     m_files << QDir::fromNativeSeparators(info.filePath());
@@ -124,10 +134,12 @@ public:
   void exec(const QPoint&)
   {
     ++g_shell.single;
-    g_shell.files = m_files;
+    g_shell.files  = m_files;
+    g_shell.window = m_window;
   }
 
 private:
+  QMainWindow* m_window = nullptr;
   QStringList m_files;
 };
 
@@ -189,6 +201,8 @@ public:
   QStringList disabled;
   QStringList bold;
   int menus = 0;
+  // run after a menu closed, before its chosen entry is pressed
+  std::function<void()> before;
 
   MenuPicker()
   {
@@ -224,6 +238,9 @@ public:
       }
       menu->close();
       if (target) {
+        if (before) {
+          before();
+        }
         target->trigger();
       }
     });
@@ -925,6 +942,204 @@ void testShellMenu()
   CHECK(kit::logHas("does not exist"));
 }
 
+// a proxy that can point its rows at a place the model hasn't got, as an index kept past a
+// change would
+class StaleProxy : public QSortFilterProxyModel
+{
+public:
+  bool stale = false;
+  QModelIndex mapToSource(const QModelIndex& index) const override
+  {
+    const QModelIndex real = QSortFilterProxyModel::mapToSource(index);
+    if (!stale || !real.isValid()) {
+      return real;
+    }
+    struct Open : QAbstractItemModel
+    {
+      using QAbstractItemModel::createIndex;
+    };
+    return static_cast<const Open*>(sourceModel())
+        ->createIndex(999, 0, real.internalPointer());
+  }
+};
+
+bool shellMenu(Rig& r)
+{
+  g_shell = ShellShown();
+  return r.tree->showShellMenu(QPoint(5, 5));
+}
+
+// the same rows as the menus and double clicks find them in unusual states
+void testOddRows()
+{
+  fresh();
+  kit::write(mod("A", "readme.txt"), "r");
+  kit::write(mod("A", "tool.exe"), "MZ");
+  kit::write(mod("A", "textures/sub/t.dds"), "t");
+  Rig r;
+  Answerer answers;
+
+  const auto entry = [&](const wchar_t* name) {
+    return r.root->searchFile(name, nullptr);
+  };
+  CHECK(canRunFile(*entry(L"tool.exe")) && !canRunFile(*entry(L"readme.txt")));
+  CHECK(canOpenFile(*entry(L"readme.txt")));
+
+  // previews on, a file without one: opened
+  r.core.m_settings.m_interface.previews = true;
+  r.plugins.previews.suffixes            = {"dds"};
+  r.tree->activate(r.item("readme.txt"));
+  CHECK(fake::calls == N{"run readme.txt plain"});
+  fake::calls.clear();
+  r.core.m_settings.m_interface.previews = false;
+
+  // nothing selected: no Windows menu, said in the log
+  kit::logLines().clear();
+  CHECK(!shellMenu(r));
+  CHECK(g_shell.single == 0 && g_shell.merged == 0);
+  CHECK(kit::logHas("no menus to show"));
+
+  // a row the model can't answer for: nothing is run, shown or crashed on
+  {
+    StaleProxy proxy;
+    proxy.setSourceModel(r.tree->model());
+    r.view->setModel(&proxy);
+    const QModelIndex source = r.find("readme.txt");
+    const QModelIndex shown  = proxy.mapFromSource(source);
+    r.view->selectionModel()->select(shown, QItemSelectionModel::Select |
+                                                QItemSelectionModel::Rows);
+    proxy.stale = true;
+    emit r.view->activated(shown);
+    CHECK(fake::calls.isEmpty());
+    kit::logLines().clear();
+    CHECK(!shellMenu(r));
+    CHECK(kit::logHas("no menus to show"));
+    proxy.stale = false;
+    emit r.view->activated(shown);
+    CHECK(fake::calls == N{"run readme.txt plain"});
+    fake::calls.clear();
+    r.view->setModel(r.tree->model());
+  }
+
+  // inside a main window, the Windows menu belongs to it
+  {
+    QMainWindow window;
+    window.setCentralWidget(r.view.get());
+    r.select({"readme.txt"});
+    CHECK(shellMenu(r));
+    CHECK(g_shell.single == 1 && g_shell.window == &window);
+    window.takeCentralWidget()->setParent(nullptr);
+  }
+
+  // "Expand all below" reads the folders under it that weren't read yet
+  MenuPicker picker;
+  r.tree->clear();
+  r.tree->refresh();
+  r.select({"textures"});
+  picker.choose = {"Expand all below"};
+  r.menu();
+  const QModelIndex sub = r.find("textures/sub");
+  CHECK(sub.isValid() && r.view->isExpanded(sub));
+
+  // the folder goes away while its menu is open: nothing to expand
+  r.view->collapseAll();
+  r.select({"textures"});
+  picker.choose = {"Expand all below"};
+  picker.before = [&] {
+    QDir(mod("A", "textures")).removeRecursively();
+    r.reload();
+  };
+  r.menu();
+  picker.before = nullptr;
+  CHECK(!r.find("textures").isValid());
+  CHECK(picker.menus == 2);
+}
+
+// files in archives and conflicts the structure no longer agrees with
+void testShellMenuOddFiles()
+{
+  fresh();
+  kit::write(mod("A", "a.esp"), "a");
+  kit::write(mod("A", "both.txt"), "from A");
+  kit::write(mod("B", "both.txt"), "from B");
+  kit::write(mod("A", "packed.dds"), "x");
+  Rig r({"A", "B"});
+  {
+    auto packed = r.root->searchFile(L"packed.dds", nullptr);
+    const int a = r.root->getOriginByName(L"A").getID();
+    packed->removeOrigin(a);
+    packed->addOrigin(a, FILETIME{}, L"A.bsa", 1);
+    r.core.m_settings.parsing = true;
+    r.tree->model()->setFlags(FileTreeModel::Archives);
+    r.tree->clear();
+    r.tree->refresh();
+    r.tree->ensureFullyLoaded();
+  }
+  MenuPicker picker;
+
+  // an archive's file has no Windows menu, and no way to be opened
+  r.select({"packed.dds"});
+  kit::logLines().clear();
+  CHECK(!shellMenu(r));
+  CHECK(kit::logHas("files from archives do not have shell menus", false));
+  CHECK(!kit::logHas("no menus to show"));
+  r.menu();
+  CHECK(picker.disabled.contains("&Open") && picker.disabled.contains("&Preview"));
+  CHECK(picker.bold.isEmpty());
+
+  // a file two mods have: a menu for each of them
+  r.select({"both.txt"});
+  CHECK(shellMenu(r));
+  CHECK(g_shell.merged == 1 && g_shell.captions == N({"A", "B"}));
+  CHECK(g_shell.details.isEmpty());
+
+  // the other mod's copy is gone from the disk: said in the log
+  QFile::remove(mod("A", "both.txt"));
+  kit::logLines().clear();
+  CHECK(shellMenu(r));
+  CHECK(kit::logHas("does not exist"));
+  kit::write(mod("A", "both.txt"), "from A");
+
+  // an origin the structure doesn't know among the others: left out, said in the log
+  {
+    auto both  = r.root->searchFile(L"both.txt", nullptr);
+    auto& alts = const_cast<AlternativesVector&>(both->getAlternatives());
+    alts.push_back({999, {L"", -1}});
+    kit::logLines().clear();
+    CHECK(shellMenu(r));
+    CHECK(g_shell.captions == N({"A", "B"}));
+    CHECK(kit::logHas("not found in origin 999", false));
+    CHECK(kit::logHas("origin 999 not found for merged menus"));
+    alts.pop_back();
+  }
+
+  // the structure was read again meanwhile: without the file...
+  DirectoryStats stats;
+  DirectoryEntry empty(L"data", nullptr, 0);
+  r.core.directory = &empty;
+  r.select({"both.txt"});
+  kit::logLines().clear();
+  CHECK(shellMenu(r));
+  CHECK(g_shell.single == 1 && g_shell.files == N{mod("B", "both.txt")});
+  CHECK(kit::logHas("file 'both.txt' not found"));
+  r.select({"both.txt", "a.esp"});
+  kit::logLines().clear();
+  CHECK(shellMenu(r));
+  CHECK(g_shell.merged == 1 && g_shell.captions.isEmpty());
+  CHECK(kit::logHas("not found for merged menus"));
+
+  // ...or with it in one mod only
+  DirectoryEntry one(L"data", nullptr, 0);
+  one.addFromOrigin(L"B", W(mod("B")), 1, stats);
+  r.core.directory = &one;
+  r.select({"both.txt"});
+  kit::logLines().clear();
+  CHECK(shellMenu(r));
+  CHECK(g_shell.single == 1);
+  CHECK(kit::logHas("has no alternative origins"));
+  r.core.directory = r.root.get();
+}
+
 // the tab around the tree: its saved layout and options, when it reads the files, the filter
 struct TabRig
 {
@@ -1099,6 +1314,8 @@ int main(int argc, char** argv)
   testHideHeld();
   testSaveTree();
   testShellMenu();
+  testOddRows();
+  testShellMenuOddFiles();
   testDataTab();
 
   return kit::finish("filetree_test");
