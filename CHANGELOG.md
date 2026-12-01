@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Starfield saves:** "Restore required plugins" left out the missing medium
+  plugins.
 - **Save names:** a character or place name with `%2` or the like was replaced by
   the save's number or level in the Saves tab.
 - **A damaged save's screenshot:** a save with a wrong picture size could make MO2

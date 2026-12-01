@@ -41,7 +41,8 @@ BethesdaSaveGameInfo::getMissingAssets(MOBase::ISaveGame const& save) const
 
   // the save's plugins that aren't active: an inactive one's own mod has it
   MissingAssets missing;
-  for (const QStringList* list : {&bethesdaSave.plugins(), &bethesdaSave.lightPlugins()}) {
+  for (const QStringList* list : {&bethesdaSave.plugins(), &bethesdaSave.mediumPlugins(),
+                                  &bethesdaSave.lightPlugins()}) {
     for (const QString& plugin : *list) {
       switch (pluginList->state(plugin)) {
       case MOBase::IPluginList::STATE_INACTIVE:
