@@ -1962,6 +1962,20 @@ QString DownloadManager::getFileNameFromNetworkReply(QNetworkReply* reply)
   return QString();
 }
 
+QString DownloadManager::nameForUnnamed(QNetworkReply* reply)
+{
+  const QString name = getFileNameFromNetworkReply(reply);
+  if (!name.isEmpty()) {
+    return name;
+  }
+  // MO 2298: a link without a name (https://h/package/download/x/1.0/) that the
+  // server redirects to the file itself stayed "unknown"
+  bool none = true;
+  const QString fromUrl =
+      DownloadUrl::downloadBaseName(MOBase::sanitizeFileName(reply->url().fileName()), &none);
+  return none ? QString() : fromUrl;
+}
+
 void DownloadManager::setState(DownloadManager::DownloadInfo* info,
                                DownloadManager::DownloadState state)
 {
@@ -2854,7 +2868,7 @@ void DownloadManager::downloadFinished(int index)
         setState(info, STATE_NOFETCH);
       }
 
-      QString newName = getFileNameFromNetworkReply(reply);
+      QString newName = nameForUnnamed(reply);
       QString oldName = QFileInfo(info->m_Output).fileName();
 
       startDisableDirWatcher();
@@ -2964,7 +2978,7 @@ void DownloadManager::metaDataChanged()
     // the server answered: the time without data counts from here (it may
     // have waited in Qt's queue for a connection before)
     info->m_LastDataAt = info->m_StartTime.elapsed();
-    QString newName = getFileNameFromNetworkReply(info->m_Reply);
+    QString newName = nameForUnnamed(info->m_Reply);
     if (!newName.isEmpty() && (info->m_FileName.isEmpty() || info->m_NameIsFallback)) {
       // MO2 Revamped: a free name. Two nameless links the server names alike
       // (the same link started twice) took the same one: the second rename

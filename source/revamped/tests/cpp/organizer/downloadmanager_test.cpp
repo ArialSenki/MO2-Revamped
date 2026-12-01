@@ -284,6 +284,20 @@ void testNaming()
   CHECK(f.dm->getDownloadFileName("x.7z") == f.dir + "/x.7z");
   CHECK(f.dm->getDownloadFileName("plain.7z", true) != f.dir + "/plain.7z");
   pump(300);
+
+  // a link with no name that the server redirects to a file, without Content-Disposition:
+  // named after where it went (MO 2298: it stayed "unknown")
+  f.server.routes["/package/download/pack/5.4/"] = [=](QTcpSocket* s, const HttpRequest&) {
+    FakeServer::send(s, 302, "", {{"Location", "/live/Pack-5.4.zip"}});
+  };
+  f.server.routes["/live/Pack-5.4.zip"] = [=](QTcpSocket* s, const HttpRequest& r) {
+    FakeServer::file(s, r, body);
+  };
+  CHECK(f.dm->startDownloadURLs({f.server.url("/package/download/pack/5.4/")}) >= 0);
+  CHECK(waitFor([&] { return f.is("Pack-5.4.zip", S::STATE_READY); }));
+  CHECK(kit::read(f.path("Pack-5.4.zip")) == body);
+  CHECK(!QFile::exists(f.path("unknown")) && f.stateOf("unknown") == -1);
+  pump(300);
 }
 
 // ---- replies the test drives itself: the order of events a real network only gives by chance

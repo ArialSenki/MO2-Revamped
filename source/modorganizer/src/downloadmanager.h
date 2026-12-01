@@ -654,6 +654,9 @@ private:
   void refreshAlphabeticalTranslation();
 
   QString getFileNameFromNetworkReply(QNetworkReply* reply);
+  // for a download still without a name: the server's (Content-Disposition), else the
+  // file name of the address the reply ended at after its redirects
+  QString nameForUnnamed(QNetworkReply* reply);
 
   void setState(DownloadInfo* info, DownloadManager::DownloadState state);
 

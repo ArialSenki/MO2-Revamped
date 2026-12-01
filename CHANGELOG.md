@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Downloads through a redirection:** a link without a file name that the server
+  redirects to the file itself (as Thunderstore's) was saved as `unknown`. It now
+  takes the name of the file it was redirected to.
 - **Files archived on Nexus:** a mod whose file its author archived on Nexus
   wasn't marked as having an update, unlike an old or removed one. It is now.
 - **The temporary folder after an install:** an installer that put a file right
