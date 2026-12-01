@@ -220,6 +220,7 @@ void CollectionDialog::placeWindow()
   QWidget* anchor = m_anchor;
   QScreen* screen = anchor != nullptr ? anchor->screen() : QGuiApplication::primaryScreen();
   if (screen == nullptr) {
+    // cov-exclude: Qt always has a screen for a widget (the primary one without a main window)
     return;
   }
   const QRect available = screen->availableGeometry();
@@ -1453,7 +1454,7 @@ QString CollectionDialog::statusText(const CollectionSession::Entry& e) const
     return e.reason.isEmpty() ? tr("Failed")
                               : tr("Failed: %1", "status with the reason").arg(e.reason);
   }
-  return {};
+  return {};  // cov-exclude: the switch above returns for every status
 }
 
 QString CollectionDialog::sourceText(SourceType t) const

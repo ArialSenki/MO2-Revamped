@@ -19,6 +19,7 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QCheckBox>
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QImage>
 #include <QLineEdit>
@@ -648,6 +649,42 @@ void testOffline()
   }
   Settings::current() = nullptr;
 }
+
+// answers that come at awkward moments, and rows that bring no game of their own
+void testOddMoments()
+{
+  {
+    // "Load more" again while it is asked: one request; a collection without a game of
+    // its own is the chosen one's
+    Rig r;
+    send(r.pages()[0].id, page(45, {node("nodom", "No domain", "")}));
+    CHECK(r.list()->topLevelItem(0)->text(1) == "Skyrim SE");
+    r.button("Load more")->click();
+    emit r.button("Load more")->clicked();
+    CHECK(r.pages().size() == 2);
+  }
+  {
+    // the box's list open when the counts come: it isn't rebuilt under the cursor, and a
+    // section of a game it doesn't hold opens nothing
+    Rig r({{"skyrimspecialedition", "Skyrim SE"}, {"zz", "Zz"}},
+          {"skyrimspecialedition"}, true);
+    send(r.overviews()[0].id,
+         answer({{"g0", listing(1, {node("se", "Special")})}, {"g1", listing(0, {})}}));
+    CHECK(r.game()->findData("zz") < 0);
+    r.button("Refresh")->click();
+    r.game()->showPopup();
+    pump(20);
+    CHECK(r.game()->view()->isVisible());
+    send(r.overviews()[1].id,
+         answer({{"g0", listing(3, {node("se", "Special")})},
+                 {"g1", listing(2, {node("z", "Zed", "zz")})}}));
+    CHECK(r.game()->findData("zz") < 0 && r.game()->itemText(0) == "All games (1)");
+    CHECK(r.list()->topLevelItemCount() == 2);
+    r.game()->hidePopup();
+    emit r.list()->itemClicked(r.list()->topLevelItem(1), 0);
+    CHECK(r.game()->currentData().toString().isEmpty() && r.pages().empty());
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -685,6 +722,7 @@ int main(int argc, char** argv)
   testPictures();
   testWindow();
   testOffline();
+  testOddMoments();
 
   return kit::finish("collectionbrowser_test");
 }

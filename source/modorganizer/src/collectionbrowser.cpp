@@ -800,11 +800,13 @@ void CollectionBrowser::readOverview(const QVariantMap& data)
   }
   m_more->hide();
   // nothing came at all: Nexus' failure, not an empty search
+  // cov-exclude-begin: an answer without any game has returned above, so m_overviewData (data) holds one here
   if (m_overviewData.isEmpty() && !m_overviewError.isEmpty()) {
     m_status->setText(tr("Nexus didn't answer: %1").arg(m_overviewError));
     showDetails();
     return;
   }
+  // cov-exclude-end
   m_status->setText(all == 0 ? tr("No collections found.")
                              : tr("%1 collections in %2 games. Choose a game to see all "
                                   "of its own.")

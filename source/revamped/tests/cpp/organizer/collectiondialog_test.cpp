@@ -993,6 +993,281 @@ void testPlacing()
   CHECK(r.dlg->size() == left);
   Settings::current() = nullptr;
 }
+
+// ---- what the window says of the collection's kinds of mods
+
+// bundled mods, another game's files, many categories, a mod's own instructions and a file
+// arriving
+void testKinds()
+{
+  Rig r("kinds");
+  QJsonArray mods{
+      withSource(modJson("Inside", "bundle"), "fileExpression", "inside"),
+      with(modJson("Away", "nexus", 5, 55), "domainName", "fallout4"),
+      with(modJson("Told", "nexus", 1, 101), "instructions", "Read this first")};
+  // ten categories, one of them twice
+  for (int i = 0; i < 11; ++i) {
+    mods.append(with(withSource(modJson(QString("Extra %1").arg(i), "browse"), "url",
+                                "https://example.com/e"),
+                     "details",
+                     QJsonObject{{"category", QString("Kind %1").arg(i == 10 ? 9 : i)}}));
+  }
+  r.ready(mods, {nexusFile(101, 1, "Told", false, 1000)});
+  CHECK(shows(r.dlg, "1 mod(s) bundled in the collection"));
+  CHECK(shows(r.dlg, "1 file(s) of another game's page, to install by hand"));
+  // the largest category first, eight named
+  CHECK(shows(r.dlg, "Categories: Kind 9 (2), Kind 0 (1)"));
+  CHECK(shows(r.dlg, "Kind 6 (1), 2 more"));
+  int inside = -1, away = -1, told = -1;
+  for (int row = 0; row < r.tree()->topLevelItemCount(); ++row) {
+    if (r.cell(row, 0) == "Inside") {
+      inside = row;
+    } else if (r.cell(row, 0) == "Away") {
+      away = row;
+    } else if (r.cell(row, 0) == "Told") {
+      told = row;
+    }
+  }
+  CHECK(inside >= 0 && away >= 0 && told >= 0);
+  if (inside < 0 || away < 0 || told < 0) {
+    return;
+  }
+  CHECK(r.cell(inside, 3) == "Bundled");
+  CHECK(r.cell(away, 5) == "Install by hand: another game's file");
+  CHECK(r.tree()->topLevelItem(told)->toolTip(0).contains("Read this first"));
+  r.select(away);
+  CHECK(r.visible("collectionExternal"));
+  CHECK(shows(r.dlg, "This file is for another game on Nexus (fallout4), so Mod Organizer "
+                     "can't download it here."));
+  // with no row chosen, the card's button asks for nothing
+  QPushButton* choose = r.byText("Choose file…");
+  CHECK(choose != nullptr);
+  r.tree()->setCurrentItem(nullptr);
+  pump(40);
+  const int picks = g_picks;
+  choose->click();
+  CHECK(g_picks == picks);
+
+  // a row that isn't there
+  emit r.session()->entryChanged(-1);
+  emit r.session()->entryChanged(r.tree()->topLevelItemCount());
+  // a file arriving: its row and the downloads' bar follow
+  auto& entry    = const_cast<CollectionSession::Entry&>(r.session()->entries()[told]);
+  entry.status   = CollectionSession::Status::Downloading;
+  entry.progress = 50;
+  emit r.session()->entryChanged(told);
+  CHECK(r.cell(told, 5) == "Downloading 50%");
+  const auto bars = r.dlg->findChildren<QProgressBar*>();
+  bool half       = false;
+  for (const QProgressBar* bar : bars) {
+    half = half || (bar->maximum() == 1000 && bar->value() > 0);
+  }
+  CHECK(half);
+}
+
+// an archive that can't be read: the reduced install says so, in the caution color; an
+// update says what changed
+void testNotes()
+{
+  Rig r("reduced");
+  r.placeArchive("not a zip");
+  r.create();
+  pump(20);
+  // no link to fetch the damaged archive again
+  QVariantMap data     = revisionAnswer(1, threeFiles()).value("data").toMap();
+  QVariantMap revision = data.value("collectionRevision").toMap();
+  revision["downloadLink"] = "";
+  data["collectionRevision"] = revision;
+  r.answerRevision(QVariantMap{{"data", data}});
+  CHECK(until([&] {
+    return r.session()->stage() == Stage::Ready;
+  }));
+  pump(220);
+  CHECK(r.session()->isReduced());
+  CHECK(shows(r.dlg, "this is a reduced install: the mod list from Nexus"));
+  QColor color;
+  for (auto* l : r.dlg->findChildren<QLabel*>()) {
+    if (l->text().contains("reduced install")) {
+      color = l->palette().color(QPalette::WindowText);
+    }
+  }
+  CHECK(color == RevampedTheme::cautionText());
+  // the current profile has no name for the host: the one of the running instance is said
+  r.host.profile.clear();
+  r.choose("collectionTarget", CollectionSession::Target::CurrentProfile);
+  r.host.issuesAnswers.push_back(true);
+  r.button("collectionStart")->click();
+  pump(250);
+  r.button("collectionStart")->click();  // pause: the options show again
+  pump(220);
+  CHECK(r.session()->profileName().isEmpty());
+  CHECK(shows(r.dlg, "Installing into the profile \"" + r.core.currentProfile()->name() +
+                         "\"."));
+  delete r.dlg.data();
+  pump(20);
+
+  Rig u("update");
+  u.ready(threeMods(), threeFiles());
+  u.start();
+  u.button("collectionStart")->click();  // pause
+  pump(220);
+  delete u.dlg.data();
+  pump(20);
+  u.placeArchive(archiveOf(threeMods()), 2);
+  u.dlg = new CollectionDialog(
+      u.core, Collections::CollectionLink{"skyrimspecialedition", "my-col", 2}, nullptr);
+  u.dlg->setUpdateFrom(1);
+  u.dlg->setAutoStart(false);
+  u.dlg->show();
+  pump(20);
+  u.answerRevision(revisionAnswer(2, threeFiles()));
+  CHECK(until([&] {
+    return u.session()->stage() != Stage::Loading;
+  }));
+  pump(220);
+  CHECK(u.session()->updateNote().startsWith("Update from revision 1:") &&
+        shows(u.dlg, u.session()->updateNote()));
+}
+
+// the buttons with nothing to do, the order being worked out, a pause by Nexus and the
+// end of an install nobody is looking at
+void testSteps()
+{
+  Rig r("steps");
+  r.ready({withSource(modJson("Gamma", "browse"), "url", "https://example.com/g")}, {});
+  // not offered: nothing opens
+  r.button("collectionUpdate")->click();
+  CHECK(!r.dlg.isNull());
+  // page by page, with nothing to open from Nexus
+  QComboBox* mode = r.combo("collectionDownloadMode");
+  mode->setCurrentIndex(mode->findData(0));
+  emit mode->activated(mode->currentIndex());
+  r.start();
+  CHECK(r.button("collectionNext")->isEnabled());
+  r.button("collectionNext")->click();
+  CHECK(shows(r.dlg, "All files from Nexus have arrived."));
+
+  // Nexus asks for a short wait: said, and gone by itself after it
+  NexusInterface& nexus = NexusInterface::instance();
+  nexus.pause           = QDateTime::currentDateTimeUtc().addMSecs(100);
+  emit nexus.requestsPaused(nexus.pause);
+  CHECK(shows(r.dlg, "Nexus request limit reached"));
+  nexus.pause = {};
+  CHECK(until([&] {
+    return !shows(r.dlg, "Nexus request limit reached");
+  }, 4000));
+
+  // the order of the mods being worked out: its step is busy
+  bool busy = false;
+  QObject::connect(r.session(), &CollectionSession::changed, r.dlg, [&] {
+    if (r.session()->finalizing()) {
+      emit r.session()->entryChanged(0);
+      busy = busy || shows(r.dlg, "Mod order, plugins and settings…");
+    }
+  });
+  r.host.refreshNow = false;
+  r.select(0);
+  r.byText("Mark as done")->click();
+  CHECK(until([&] {
+    r.host.runRefreshCallbacks();
+    return r.session()->stage() == Stage::Done;
+  }));
+  CHECK(busy);
+  // finished while a question of MO2 is up: the window doesn't come in front of it
+  QDialog question;
+  question.setModal(true);
+  question.show();
+  pump(40);
+  emit r.session()->finished();
+  CHECK(QApplication::activeModalWidget() == &question);
+}
+
+// the page's answers that bring nothing: no collection in it, a picture that isn't one;
+// and a link without a name asks nothing
+void testEmptyPageAnswers()
+{
+  {
+    Rig r("emptyinfo");
+    r.ready({modJson("Alpha", "nexus", 1, 101)}, {nexusFile(101, 1, "Alpha")});
+    auto& nexus = NexusInterface::instance();
+    emit nexus.nxmApiV2Available({}, QVariantMap{}, nexus.requests.at(0).id);
+    pump(60);
+    CHECK(!r.visible("collectionPage"));
+  }
+  {
+    Rig r("badpicture");
+    g_picture = "not a picture";
+    r.ready({modJson("Alpha", "nexus", 1, 101)}, {nexusFile(101, 1, "Alpha")});
+    auto& nexus = NexusInterface::instance();
+    QVariantMap c;
+    c["tileImage"] =
+        QVariantMap{{"thumbnailUrl", "https://media.nexusmods.com/broken.png"}};
+    emit nexus.nxmApiV2Available(
+        {}, QVariantMap{{"data", QVariantMap{{"collection", c}}}},
+        nexus.requests.at(0).id);
+    CHECK(until([&] {
+      return !g_urls.empty();
+    }));
+    pump(120);
+    CHECK(!r.visible("collectionImage"));
+    g_picture = png(512, 128);
+  }
+  {
+    Rig r("nameless");
+    r.dlg = new CollectionDialog(r.core, Collections::CollectionLink{"", "", 1}, nullptr);
+    r.dlg->show();
+    pump(60);
+    CHECK(NexusInterface::instance().requests.empty());
+    CHECK(r.session()->stage() == Stage::Error);
+  }
+}
+
+// the window follows the main window only until the user places it, and not when it is
+// maximized
+void testPlacingByHand()
+{
+  Rig r("byhand");
+  Settings settings;
+  settings.file       = r.root + "/ModOrganizer.ini";
+  Settings::current() = &settings;
+  for (const bool moved : {true, false}) {
+    QMainWindow main;
+    main.resize(400, 300);
+    main.show();
+    r.create(1, &main);
+    pump(100);
+    // as the window manager moves or sizes it for the user
+    const QRect at = r.dlg->windowHandle()->geometry();
+    r.dlg->windowHandle()->setGeometry(
+        moved ? at.translated(7, 9) : QRect(at.topLeft(), at.size() + QSize(11, 13)));
+    pump(100);
+    const QRect left = r.dlg->geometry();
+    main.resize(700, 500);
+    pump(200);
+    CHECK(r.dlg->geometry() == left);
+    delete r.dlg.data();
+    pump(20);
+    QFile::remove(settings.file);
+  }
+  // nothing remembered: the window follows, but not once maximized
+  Settings::current() = nullptr;
+  {
+    QMainWindow main;
+    main.resize(400, 300);
+    // maximized before it is shown, so no move of the user's counts
+    r.dlg = new CollectionDialog(
+        r.core, Collections::CollectionLink{"skyrimspecialedition", "my-col", 1},
+        &main);
+    r.dlg->setWindowState(Qt::WindowMaximized);
+    const QRect full = r.dlg->geometry();
+    main.show();
+    main.resize(500, 340);
+    pump(200);
+    CHECK(r.dlg->isMaximized() && r.dlg->geometry() == full);
+    delete r.dlg.data();
+    pump(20);
+  }
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1025,6 +1300,11 @@ int main(int argc, char** argv)
   testPageInfo();
   testNoPageInfo();
   testPlacing();
+  testKinds();
+  testNotes();
+  testSteps();
+  testEmptyPageAnswers();
+  testPlacingByHand();
 
   return kit::finish("collectiondialog_test");
 }
