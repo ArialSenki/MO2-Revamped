@@ -5,30 +5,37 @@
 // coverage.ps1); nothing is changed on disk. modlistcontextmenu.cpp is part of this source:
 // Explorer is a stand-in.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests modmenu_test
-#include "modlistcontextmenu.h"
-
-#include "testkit.h"
-
-#include "menuutils.h"
-
 #include <QApplication>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QMenu>
+
+// the list-wide menu next to a mod is the context menu's own to make: made here too
+#define protected public
+#include "modlistcontextmenu.h"
+#undef protected
+
+#include "testkit.h"
+#include "testlog.h"
+
+// uibase's own declarations first: "shell" is renamed further down
+#include <utility.h>
 
 namespace
 {
 QStringList g_explored;
 }
 
-namespace testshell
+namespace MOBase::testshell
 {
 void Explore(const QString& path)
 {
   g_explored << path;
 }
-}  // namespace testshell
+}  // namespace MOBase::testshell
 
 #define shell testshell
+#include "menuutils.h"
 #include "modlistcontextmenu.cpp"
 #undef shell
 
@@ -633,6 +640,154 @@ void categories()
   CHECK(a1->primaryCategory() == 20);
 }
 
+// ---- the commands that go next to a mod, rows that expand and odd selections
+
+void nextToAMod()
+{
+  Rig r;
+  const auto filled = [&](const QString& name) {
+    auto menu = std::make_unique<ModListGlobalContextMenu>(r.core, r.view.get(),
+                                                           r.index(name), nullptr);
+    emit menu->aboutToShow();
+    return menu;
+  };
+  // nothing goes next to a backup
+  auto backup              = filled("B1_backup");
+  const QStringList beside = Rig::entries(*backup);
+  CHECK(!beside.contains("Install mod above…") && !beside.contains("Install mod..."));
+  CHECK(beside.contains("Enable all"));
+  // sorted by something else, no position means anything
+  r.view->m_sortColumn = ModList::COL_NAME;
+  CHECK(Rig::entries(*filled("A2")).contains("Install mod..."));
+  r.view->m_sortColumn = ModList::COL_PRIORITY;
+
+  // the form with the three profile backup commands: install goes above the mod
+  QStringList ran;
+  const auto note = [&](const QString& what) {
+    return std::function<void()>([&ran, what] {
+      ran << what;
+    });
+  };
+  ModListGlobalContextMenu next(r.core, r.view.get(), r.index("A1"), nullptr,
+                                note("create"), note("restore"), note("delete"));
+  emit next.aboutToShow();
+  const QStringList entries = Rig::entries(next);
+  CHECK(entries.contains("Install mod above…"));
+  CHECK(entries.contains("Create mod list backup") &&
+        !entries.contains("Create plugin order backup"));
+  for (QAction* a : next.actions()) {
+    if (a->text() == "Restore mod list backup…" || a->text() == "Install mod above…") {
+      calls.clear();
+      a->trigger();
+      if (a->text() == "Install mod above…") {
+        CHECK(calls == N{"installMod A1"});
+      }
+    }
+  }
+  CHECK(ran == N{"restore"});
+}
+
+void expandableRows()
+{
+  Rig r;
+  const int sepA = ModInfo::getIndex("SepA"), a1 = ModInfo::getIndex("A1");
+  r.core.list.parents = {sepA, a1};
+  r.view->expand(r.index("SepA"));
+  r.open("A1");
+  CHECK(r.has("Expand all") && r.has("Collapse all") && r.has("Collapse others"));
+  // the others close; the clicked row stays as it was
+  r.run("Collapse others");
+  CHECK(!r.view->isExpanded(r.index("SepA")) && !r.view->isExpanded(r.index("A1")));
+  r.view->expand(r.index("SepA"));
+  r.view->expand(r.index("A1"));
+  r.open("A1");
+  r.run("Collapse others");
+  CHECK(!r.view->isExpanded(r.index("SepA")) && r.view->isExpanded(r.index("A1")));
+  r.run("Collapse all");
+  CHECK(!r.view->isExpanded(r.index("A1")));
+  r.run("Expand all");
+  CHECK(r.view->isExpanded(r.index("SepA")) && r.view->isExpanded(r.index("A1")));
+  // a row with nothing under it has none of these
+  r.open("A2");
+  CHECK(!r.has("Collapse others"));
+}
+
+// a group's heading among the selected rows decides nothing
+void headingSelected()
+{
+  Rig r;
+  const int b1 = ModInfo::getIndex("B1");
+  // A1 is on; the heading's row would be B1's, which is off
+  r.core.list.headings = {b1};
+  r.open("A1", {"A1", "B1"});
+  CHECK(r.has("Disable selected") && !r.has("Enable selected"));
+}
+
+// "Open folder" keeps a divider where asked and shows the folder chosen
+void openFolderMenu()
+{
+  Rig r;
+  QMenu menu;
+  QDir().mkpath(g_root + "/there");
+  QMenu* folders = addOpenFolderMenu(
+      &menu, {{"There", g_root + "/there"}, {"", ""}, {"Gone", g_root + "/gone"}});
+  CHECK(folders->actions().size() == 3);
+  CHECK(folders->actions().value(1)->isSeparator());
+  CHECK(!folders->actions().value(2)->isEnabled());
+  folders->actions().value(0)->trigger();
+  CHECK(g_explored == N{g_root + "/there"});
+}
+
+// an endorsement Nexus doesn't allow yet can still be asked for
+void endorseNever()
+{
+  Rig r;
+  auto a1        = r.info("A1");
+  a1->m_nexusId  = 5;
+  a1->m_endorsed = EndorsedState::ENDORSED_NEVER;
+  r.open("A1");
+  CHECK(r.run("Nexus/Endorse") == N{"setEndorsed 1 A1"});
+}
+
+void categoryOddities()
+{
+  Rig r;
+  auto a1          = r.info("A1");
+  a1->m_categories = {10, 20};
+  a1->m_primary    = 10;
+  r.open("A1");
+  QMenu* sub     = r.find(*r.menu, "Categories")->menu();
+  const auto box = [&](const QString& name) -> QCheckBox* {
+    for (auto* b : sub->findChildren<QCheckBox*>()) {
+      if (b->text() == name) {
+        return b;
+      }
+    }
+    return nullptr;
+  };
+  // the primary category unticked and ticked again is the primary again
+  box("Armor")->setChecked(false);
+  emit sub->aboutToHide();
+  CHECK(a1->primaryCategory() == 20);
+  box("Armor")->setChecked(true);
+  emit sub->aboutToHide();
+  CHECK(a1->getCategories() == std::set<int>({10, 20}) && a1->primaryCategory() == 10);
+
+  // a category without a name is logged and has no button; with the primary among
+  // those, passing over the submenu picks nothing
+  r.open("A1");
+  r.categories.unnamed = {static_cast<unsigned int>(r.categories.getCategoryIndex(10))};
+  QMenu* primary       = r.find(*r.menu, "Primary category")->menu();
+  kit::logLines().clear();
+  emit primary->aboutToShow();
+  CHECK(kit::logHas("failed to create category checkbox: no name"));
+  CHECK(primary->actions().size() == 2);
+  CHECK(primary->findChildren<QRadioButton*>().size() == 1);
+  calls.clear();
+  emit primary->aboutToHide();
+  CHECK(calls.isEmpty() && a1->primaryCategory() == 10);
+}
+
 // ---- no selection
 
 void nothingSelected()
@@ -654,13 +809,20 @@ int main(int argc, char** argv)
 {
   kit::redirect(argc, argv);
   QApplication app(argc, argv);
+  kit::captureLog("modmenu_test");
   g_root = kit::scratch("modmenu");
 
   const std::pair<const char*, void (*)()> parts[] = {
       {"regular", regular},       {"several", several},     {"nexus", nexus},
       {"folders", folders},       {"separators", separators}, {"others", others},
       {"wholeList", wholeList},   {"categories", categories},
-      {"nothingSelected", nothingSelected}};
+      {"nothingSelected", nothingSelected},
+      {"nextToAMod", nextToAMod},
+      {"expandableRows", expandableRows},
+      {"headingSelected", headingSelected},
+      {"openFolderMenu", openFolderMenu},
+      {"endorseNever", endorseNever},
+      {"categoryOddities", categoryOddities}};
   for (const auto& [name, part] : parts) {
     std::printf("-- %s\n", name);
     part();

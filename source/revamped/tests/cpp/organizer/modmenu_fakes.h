@@ -169,7 +169,15 @@ public:
   unsigned int numCategories() const { return static_cast<unsigned int>(list.size()); }
   int getParentID(unsigned int i) const { return list.at(i).parent; }
   int getCategoryID(unsigned int i) const { return list.at(i).id; }
-  QString getCategoryName(unsigned int i) const { return list.at(i).name; }
+  // categories whose name can't be had
+  std::set<unsigned int> unnamed;
+  QString getCategoryName(unsigned int i) const
+  {
+    if (unnamed.count(i) > 0) {
+      throw std::out_of_range("no name");
+    }
+    return list.at(i).name;
+  }
   bool hasChildren(unsigned int i) const
   {
     for (const auto& c : list) {
@@ -232,6 +240,12 @@ public:
                                                             : QModelIndex();
   }
   QModelIndex parent(const QModelIndex&) const override { return {}; }
+  // rows that can be expanded, and rows that are no mod (a group's heading)
+  std::set<int> parents, headings;
+  bool hasChildren(const QModelIndex& i = {}) const override
+  {
+    return !i.isValid() || parents.count(i.row()) > 0;
+  }
   int rowCount(const QModelIndex& parent = {}) const override
   {
     return parent.isValid() ? 0 : static_cast<int>(ModInfo::getNumMods());
@@ -243,7 +257,7 @@ public:
       return {};
     }
     if (role == IndexRole) {
-      return i.row();
+      return headings.count(i.row()) > 0 ? QVariant() : QVariant(i.row());
     }
     if (role == Qt::DisplayRole) {
       return ModInfo::getByIndex(i.row())->name();
