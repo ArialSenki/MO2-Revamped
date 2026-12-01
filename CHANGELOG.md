@@ -10,6 +10,8 @@
 - **Isolated copy** (New instance): a folder of MO2's that Windows didn't let it
   read was left empty in the copy, and the copy was reported as made. It now
   fails and says which folder.
+- **Icons in menus and buttons** drawn in the theme's colour (plugins' icons,
+  among others) looked the same when disabled. They are now faded.
 - **Copying a mod folder** (a backup of a mod, a folder dropped on the mod
   list): a folder inside it that Windows didn't let MO2 read was left empty in
   the copy, and the copy was reported as made. It now fails and says which

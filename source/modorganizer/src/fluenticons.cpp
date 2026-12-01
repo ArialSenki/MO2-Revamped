@@ -515,8 +515,9 @@ QPixmap recolor(const QPixmap& source, const QColor& ink)
           (0.2126 * qRed(px) + 0.7152 * qGreen(px) + 0.0722 * qBlue(px)) / 255.0;
       const double strength =
           singleColor ? 1.0 : std::clamp((1.0 - luminance) / 0.55, 0.0, 1.0);
+      // the ink's own opacity too: a disabled icon is drawn in a fainter ink
       line[x] = qRgba(ink.red(), ink.green(), ink.blue(),
-                      static_cast<int>(alpha * strength));
+                      static_cast<int>(alpha * strength * ink.alphaF()));
     }
   }
   QPixmap result = QPixmap::fromImage(image);

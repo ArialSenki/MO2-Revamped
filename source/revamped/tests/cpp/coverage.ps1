@@ -1180,6 +1180,12 @@ if ($suites -contains 'organizer') {
      Libs = $logicLibs + $bsatkLibs + @("$Qt\lib\Qt6Test.lib", "$Qt\lib\Qt6Concurrent.lib", 'psapi.lib', 'wbemuuid.lib',
        'uuid.lib', 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'mainwindow_test.log'), '-platform', 'offscreen'); Desk = $true }
+  # the icon glyphs from their SVGs and the recolored icons, with MO2's own resources; offscreen
+  $org += @{ Name = 'fluenticons_test'; Logic = $true; Moc = @('usertheme.h');
+     Flags = @('/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$Qt\include\QtGui\6.12.0", "/I$Qt\include\QtGui\6.12.0\QtGui",
+       "/I$Qt\include\QtCore\6.12.0", "/I$Qt\include\QtCore\6.12.0\QtCore");
+     Qrc = '..\..\..\..\modorganizer\src\resources.qrc'; Src = @('fluenticons.cpp', 'usertheme.cpp');
+     Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'fluenticons_test.log'), '-platform', 'offscreen'); Desk = $true }
   if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   foreach ($t in $org) {
     if ($OnlyTests -and ($OnlyTests -notcontains $t.Name)) { continue }
