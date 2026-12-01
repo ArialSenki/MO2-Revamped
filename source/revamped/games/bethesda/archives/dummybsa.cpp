@@ -115,7 +115,16 @@ bool writeDummyBsa(const QString& path, std::uint32_t version)
     return false;
   }
   const QByteArray bytes = dummyBsa(version);
-  return file.write(bytes) == bytes.size();
+  // flushed here: closing the file drops the error of a full drive
+  if (file.write(bytes) == bytes.size() && file.flush()) {
+    return true;
+  }
+  // part of it would pass for the whole archive from then on (only its being
+  // there is checked). QFile::remove() of this object gives up when closing it
+  // reports the same error again
+  file.close();
+  QFile::remove(path);
+  return false;
 }
 
 }  // namespace mo2r::bethesda

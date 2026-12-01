@@ -6,7 +6,7 @@
 #include "test_common.h"
 #include "test_fakes.h"
 
-#include "shell_seam.h"
+#include "fault_seam.h"
 
 #include "archives/bsainvalidation.h"
 #include "archives/dummybsa.h"
@@ -578,6 +578,18 @@ void testBsaInvalidation(const QString& root)
     CHECK_EQ(value(ini, "SInvalidationFile"), "<none>");
   }
   QFile::remove(bsa);
+
+  // a full drive: no part of the archive is left in Data, where it would be taken
+  // for the whole one from then on
+  profile.invalidation = true;
+  {
+    faultseam::FailWrites full(L"Qt6Core.dll", L"Invalidation.bsa");
+    CHECK(invalidation.prepareProfile(&profile));
+    CHECK(full.failed() > 0);
+    CHECK(!QFile::exists(bsa));
+  }
+  invalidation.prepareProfile(&profile);
+  CHECK(read(bsa) == dummyBsa(0x68));
 
   // no Data folder to write it to
   QDir(root + "/game/Data").removeRecursively();

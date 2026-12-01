@@ -25,7 +25,7 @@ std::uint64_t bsaHash(std::string_view name);
 // the dummy archive's bytes for a BSA version
 QByteArray dummyBsa(std::uint32_t version);
 
-// writes it; false if the file can't be written
+// writes it; false if the file can't be written (then none of it is left)
 bool writeDummyBsa(const QString& path, std::uint32_t version);
 
 }  // namespace mo2r::bethesda

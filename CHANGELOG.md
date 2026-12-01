@@ -8,6 +8,9 @@
   or off could list the voice archives twice in the game's INI, once more each
   time, and an archive taken out of the second list came back. The second list
   is now emptied when everything fits in the first.
+- **Archive invalidation with a full drive:** a cut `Invalidation.bsa` stayed in
+  the game's Data folder and was taken as the whole one from then on. None of it
+  is left now, and it is written at the next start.
 - **Mods in a network folder:** the program started from MO2 couldn't open the
   files of a mod kept in a network path (`\\server\share\...`), as when the
   mods or overwrite folder is on another computer. The virtual file system gave
