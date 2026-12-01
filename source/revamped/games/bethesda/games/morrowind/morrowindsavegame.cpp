@@ -47,7 +47,7 @@ namespace
   QByteArray readStart(QFile& file, qint64 bytes)
   {
     if (!file.seek(0)) {
-      return {};
+      return {};  // cov-exclude: a file that opened can always seek to its start
     }
     return file.read(std::clamp<qint64>(bytes, 0, MaxSaveBytes));
   }
@@ -75,7 +75,7 @@ namespace
   {
     constexpr int Side = static_cast<int>(MorrowindScreenshotSide);
     if (pixels.size() != std::size_t{Side} * Side * 4) {
-      return {};
+      return {};  // cov-exclude: the reader gives a picture of that size or no data at all
     }
     QImage image(Side, Side, QImage::Format_RGBA8888);
     const auto* p = reinterpret_cast<const unsigned char*>(pixels.data());

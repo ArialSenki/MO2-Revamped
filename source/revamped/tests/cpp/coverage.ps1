@@ -1273,6 +1273,7 @@ if ($suites -contains 'organizer') {
 
 # ---- own: the Bethesda game plugins (revamped\games\bethesda)
 if ($suites -contains 'own') {
+  if ($OnlyTests) { $OnlyTests = @($OnlyTests | ForEach-Object { $_ -split ',' }) }
   $dir = (Resolve-Path (Join-Path $here '..\bethesda')).Path
   $bg = Join-Path $source 'revamped\games\bethesda'
   $zlib = Join-Path $Deps 'zlib-v1.3.1'

@@ -23,6 +23,7 @@
 #include "games/falloutnv/gamefalloutnv.h"
 #include "games/morrowind/gamemorrowind.h"
 #include "games/morrowind/morrowindplugins.h"
+#include "games/morrowind/morrowindsavegame.h"
 #include "games/nehrim/gamenehrim.h"
 #include "games/oblivion/gameoblivion.h"
 #include "games/skyrim/gameskyrim.h"
@@ -36,6 +37,11 @@
 #include "plugins/asteriskplugins.h"
 #include "plugins/filetimeplugins.h"
 #include "saves/bethesdasavegame.h"
+#include "saves/fallout3save.h"
+#include "saves/fallout4save.h"
+#include "saves/morrowindsave.h"
+#include "saves/skyrimsave.h"
+#include "saves/starfieldsave.h"
 
 #include <dataarchives.h>
 #include <gameplugins.h>
@@ -48,6 +54,7 @@
 #include <scriptextender.h>
 #include <unmanagedmods.h>
 #include <isavegame.h>
+#include <isavegameinfowidget.h>
 #include <imodinterface.h>
 #include <imodlist.h>
 #include <ipluginlist.h>
@@ -58,8 +65,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLabel>
 #include <QMessageBox>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QTimer>
 
 #include <KnownFolders.h>
@@ -256,7 +265,8 @@ class Mod : public IModInterface
 {
 public:
   QString folder;
-  QString name() const override { return "mod"; }
+  QString title = "mod";
+  QString name() const override { return title; }
   QString absolutePath() const override { return folder; }
   QString comments() const override { return {}; }
   QString notes() const override { return {}; }
@@ -307,9 +317,10 @@ class Mods : public IModList
 {
 public:
   QHash<QString, Mod*> mods;
+  QStringList byPriority;
   QString displayName(const QString& name) const override { return name; }
   QStringList allMods() const override { return {}; }
-  QStringList allModsByProfilePriority(IProfile*) const override { return {}; }
+  QStringList allModsByProfilePriority(IProfile*) const override { return byPriority; }
   IModInterface* getMod(const QString& name) const override { return mods.value(name); }
   bool removeMod(IModInterface*) override { return false; }
   IModInterface* renameMod(IModInterface*, const QString&) override { return nullptr; }
@@ -387,6 +398,7 @@ public:
   ManagedGame managed;
   bool noProfile = false;
   QString profileFolder;
+  QString overwrite;
   QHash<QString, QVariant> settings;  // "plugin name/key"
   QStringList files;                  // what findFiles() finds with a filter function
   QStringList found;                  // ... and with name filters
@@ -398,6 +410,7 @@ public:
   IModList* modList() const override { return &mods; }
   IGameFeatures* gameFeatures() const override { return &features; }
   QString profilePath() const override { return profileFolder; }
+  QString overwritePath() const override { return overwrite; }
   QVariant pluginSetting(const QString& plugin, const QString& key) const override
   {
     return settings.value(plugin + "/" + key);
@@ -1320,6 +1333,7 @@ void testUnmanaged(const QString& root)
 
 #include "gamefiles_games.h"
 #include "gamefiles_fixes.h"
+#include "gamefiles_saves.h"
 
 }  // namespace
 
@@ -1416,6 +1430,7 @@ int main(int argc, char** argv)
     run("testMorrowindArchives", testMorrowindArchives);
     run("testMorrowindSaves", testMorrowindSaves);
     testFixes(root + "/fixes");
+    testSaves(root + "/saves of each game");
   }
   return uitest::finish("gamefiles_test");
 }

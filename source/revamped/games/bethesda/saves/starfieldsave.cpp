@@ -109,7 +109,7 @@ std::optional<std::size_t> inflateStarfieldData(std::span<const std::byte> file,
     z_stream stream{};
     // a zlib or gzip header, as the old plugin accepted
     if (inflateInit2(&stream, 15 + 32) != Z_OK) {
-      break;
+      break;  // cov-exclude: inflateInit2 only fails for lack of memory
     }
     const auto in    = file.subspan(static_cast<std::size_t>(pos));
     const auto inLen = std::min<std::size_t>(in.size(), UINT_MAX);

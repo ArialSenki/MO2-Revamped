@@ -14,7 +14,7 @@ std::optional<std::size_t> inflatePrefix(std::span<const std::byte> in,
 {
   z_stream stream{};
   if (inflateInit(&stream) != Z_OK) {
-    return std::nullopt;
+    return std::nullopt;  // cov-exclude: inflateInit only fails for lack of memory
   }
   // zlib counts in 32 bits: feed and drain at most 1 GB at a time
   constexpr std::size_t Step = std::size_t{1} << 30;

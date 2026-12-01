@@ -22,7 +22,7 @@ namespace
       }
       const auto b = std::to_integer<std::size_t>(in[pos++]);
       if (length > SIZE_MAX - b) {
-        return false;
+        return false;  // cov-exclude: a length that long needs more input than memory holds
       }
       length += b;
       if (b != 255) {

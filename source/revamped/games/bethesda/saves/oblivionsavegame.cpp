@@ -34,7 +34,7 @@ namespace
   QByteArray readStart(QFile& file, qint64 bytes)
   {
     if (!file.seek(0)) {
-      return {};
+      return {};  // cov-exclude: a file that opened can always seek to its start
     }
     return file.read(std::clamp<qint64>(bytes, 0, MaxSaveBytes));
   }
