@@ -737,6 +737,8 @@ internal static class UninstallTest
         if (symlink)
             Expect(File.GetAttributes(P("l", "file-target.txt")) == (FileAttributes.Hidden | FileAttributes.ReadOnly) && File.Exists(P("l", "file-target.txt")),
                 "leftovers and data files: the file outside keeps its attributes");
+        Expect(!Directory.Exists(Path.Combine(folder, "logs")), "a read-only link named like a leftover goes as a link");
+        if (symlink) Expect(!File.Exists(Path.Combine(folder, "nxmhandler.log")) && !File.Exists(Path.Combine(folder, "categories.dat")), "read-only file links named like leftovers or data go");
         File.SetAttributes(P("l", "target"), FileAttributes.Normal);
         File.SetAttributes(P("l", "file-target.txt"), FileAttributes.Normal);
     }

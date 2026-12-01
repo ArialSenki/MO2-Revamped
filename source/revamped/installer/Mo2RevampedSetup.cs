@@ -363,6 +363,13 @@ namespace Mo2RevampedSetup
         private static void DeleteFile(string path) { Changing("delete", path); File.Delete(path); }
         private static void DeleteDirectory(string path) { Changing("delete", path); Directory.Delete(path); }
         private static void DeleteDirectory(string path, bool recursive) { Changing("delete", path); Directory.Delete(path, recursive); }
+        // a folder link (junction): the link only, read-only too; Windows sets the attribute on the link itself
+        private static void DeleteFolderLink(string path)
+        {
+            FileAttributes attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+            DeleteDirectory(path, false);
+        }
         private static void SetAttributes(string path, FileAttributes attributes) { Changing("attributes", path); File.SetAttributes(path, attributes); }
         private static void CopyFile(string source, string destination, bool overwrite) { Changing("write", destination); File.Copy(source, destination, overwrite); }
         private static void MoveFile(string source, string destination) { Changing("delete", source); Changing("write", destination); File.Move(source, destination); }
@@ -1738,7 +1745,7 @@ namespace Mo2RevampedSetup
                         if (!Mo2ProgramDirectories.Contains(name)) continue;
                         if ((attributes & FileAttributes.ReparsePoint) != 0)
                         {
-                            DeleteDirectory(full, false);
+                            DeleteFolderLink(full);
                         }
                         else if (UserExtensibleDirectories.Contains(name))
                         {
@@ -2312,7 +2319,7 @@ namespace Mo2RevampedSetup
                 try
                 {
                     if (!Directory.Exists(directory) || TouchesProtected(directory, protectedPaths)) continue;
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteDirectory(directory, false); continue; }
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteFolderLink(directory); continue; }
                     DeleteDirectoryContents(directory, runningExecutable, notes, protectedPaths);
                     if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
@@ -2353,7 +2360,7 @@ namespace Mo2RevampedSetup
                 try
                 {
                     if (!Directory.Exists(directory)) continue;
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteDirectory(directory, false); continue; }
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteFolderLink(directory); continue; }
                     DeleteDirectoryContents(directory, runningExecutable, notes);
                     if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }
@@ -2447,7 +2454,7 @@ namespace Mo2RevampedSetup
                 {
                     string directory = Path.Combine(root, name);
                     if (!Directory.Exists(directory) || TouchesProtected(directory, protectedPaths)) continue;
-                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteDirectory(directory, false); continue; }
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) { DeleteFolderLink(directory); continue; }
                     DeleteDirectoryContents(directory, runningExecutable, notes, protectedPaths);
                     if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
                 }

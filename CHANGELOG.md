@@ -615,6 +615,10 @@
   MO2's entries (open in another program, read-only), a half-written
   `nxmhandler.ini.mo2setup.tmp` stayed beside it. The list stays as it was and
   nothing is left beside it.
+- **Uninstall, read-only links:** a read-only link (junction) in a folder that
+  an uninstall removes by name (`logs`, `downloads`, a program folder…)
+  couldn't be removed, and the uninstall always ended with something pending.
+  The link goes; the folder it points to is never touched.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
