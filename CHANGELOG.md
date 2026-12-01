@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- **Files archived on Nexus:** a mod whose file its author archived on Nexus
+  wasn't marked as having an update, unlike an old or removed one. It is now.
 - **The temporary folder after an install:** an installer that put a file right
   in the temporary folder could make MO2 remove that folder (`%TEMP%`) when it was
   left empty, mostly under Wine, and what was saved there afterwards failed. It is

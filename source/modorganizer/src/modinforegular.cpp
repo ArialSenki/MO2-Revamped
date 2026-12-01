@@ -422,7 +422,9 @@ bool ModInfoRegular::updateAvailable() const
   if (m_IgnoredVersion.isValid() && (m_IgnoredVersion == m_NewestVersion)) {
     return false;
   }
-  if (m_NexusFileStatus == 4 || m_NexusFileStatus == 6) {
+  // old (4), removed (6) and, MO2 Revamped (upstream ca7a149), archived by its author
+  // (7): NexusInterface::FileStatus
+  if (m_NexusFileStatus == 4 || m_NexusFileStatus == 6 || m_NexusFileStatus == 7) {
     return true;
   }
   return m_NewestVersion.isValid() && (m_Version < m_NewestVersion);

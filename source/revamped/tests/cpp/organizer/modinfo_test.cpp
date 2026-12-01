@@ -663,6 +663,12 @@ void updates()
   CHECK(mod->updateAvailable());
   mod->setNexusFileStatus(6);
   CHECK(mod->updateAvailable());
+  // and so does one its author archived (upstream ca7a149)
+  mod->setNexusFileStatus(7);
+  CHECK(mod->updateAvailable());
+  // a current one doesn't
+  mod->setNexusFileStatus(1);
+  CHECK(!mod->updateAvailable());
 
   // when it can be checked again
   CHECK(!mod->canBeUpdated());  // no Nexus id
