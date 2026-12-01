@@ -27,8 +27,6 @@
 #include <QSet>
 #include <QStringEncoder>
 
-#include <Windows.h>
-
 #include <algorithm>
 #include <mutex>
 #include <optional>
@@ -196,10 +194,9 @@ QStringList MorrowindGamePlugins::readGameFiles(IPluginList* pluginList) const
 void MorrowindGamePlugins::writeGameFiles(const QStringList& order,
                                           const IPluginList* pluginList) const
 {
-  const QString path    = iniPath();
-  const std::wstring w  = path.toStdWString();
+  const QString path = iniPath();
   // the section is written again from scratch
-  ::WritePrivateProfileSectionW(L"Game Files", nullptr, w.c_str());
+  removeIniSection(path, "Game Files");
 
   // the game reads its INI in the system code page
   QStringEncoder encoder(QStringConverter::Encoding::System);

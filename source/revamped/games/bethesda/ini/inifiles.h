@@ -28,6 +28,10 @@ bool setIniValue(const QString& iniPath, const QString& section, const QString& 
 // removes a key; false on failure
 bool removeIniValue(const QString& iniPath, const QString& section, const QString& key);
 
+// removes a section with all its keys, asking about a read-only INI as the writes
+// do; false on failure
+bool removeIniSection(const QString& iniPath, const QString& section);
+
 // the folder with the INIs a profile uses: its own with local settings,
 // otherwise the game's My Games folder
 QString profileIniFolder(const MOBase::IProfile* profile, const QString& myGamesPath);

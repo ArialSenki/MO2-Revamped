@@ -47,6 +47,13 @@ bool removeIniValue(const QString& iniPath, const QString& section, const QStrin
   return MOBase::WriteRegistryValue(s.c_str(), k.c_str(), nullptr, p.c_str());
 }
 
+bool removeIniSection(const QString& iniPath, const QString& section)
+{
+  const auto s = section.toStdWString();
+  const auto p = iniPath.toStdWString();
+  return MOBase::WriteRegistryValue(s.c_str(), nullptr, nullptr, p.c_str());
+}
+
 QString profileIniFolder(const MOBase::IProfile* profile, const QString& myGamesPath)
 {
   return profile->localSettingsEnabled() ? profile->absolutePath()

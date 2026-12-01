@@ -12,8 +12,6 @@
 
 #include <QDir>
 
-#include <Windows.h>
-
 #include <climits>
 
 namespace mo2r::bethesda
@@ -78,9 +76,8 @@ void MorrowindDataArchives::removeArchive(MOBase::IProfile* profile, const QStri
 
 void MorrowindDataArchives::write(MOBase::IProfile* profile, const QStringList& archives)
 {
-  const QString ini    = iniPath(profile);
-  const std::wstring w = ini.toStdWString();
-  ::WritePrivateProfileSectionW(L"Archives", nullptr, w.c_str());
+  const QString ini = iniPath(profile);
+  removeIniSection(ini, "Archives");
   int written = 0;
   for (const QString& name : archives) {
     if (!setIniValue(ini, "Archives", "Archive " + QString::number(written), name)) {

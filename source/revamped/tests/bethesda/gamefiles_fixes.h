@@ -83,6 +83,39 @@ void testMorrowindIniUnreadable(const QString& root)
   }
 }
 
+// a read-only Morrowind.ini (as Wabbajack lists leave them), once the user lets MO2
+// write it: the lists written replace the old ones, none of whose entries stay behind
+void testMorrowindReadOnly(const QString& root)
+{
+  Morrowind m(root);
+  const auto readOnly = [](const QString& path) {
+    CHECK(::SetFileAttributesW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                               FILE_ATTRIBUTE_READONLY));
+  };
+  write(m.ini, "[General]\r\nkept=1\r\n[Game Files]\r\nGameFile0=Morrowind.esm\r\n"
+               "GameFile1=A.esp\r\nGameFile2=B.esp\r\nGameFile3=C.esp\r\n");
+  m.lists->readPluginLists(&m.list());
+  m.list().setState("A.esp", IPluginList::STATE_INACTIVE);
+  m.list().setState("B.esp", IPluginList::STATE_INACTIVE);
+  readOnly(m.ini);
+  takeBoxes();
+  m.lists->writePluginLists(&m.list());
+  CHECK_EQ(takeBoxes().join('|'), "read-only");
+  CHECK_EQ(gameFiles(m.ini), "0:morrowind.esm|1:C.esp");
+  CHECK_EQ(value(m.ini, "kept", "General"), "1");
+
+  const auto archives = m.s.feature<DataArchives>();
+  const QString ini   = m.s.organizer.prof.path + "/archives/morrowind.ini";
+  m.s.organizer.prof.path += "/archives";
+  write(ini, "[Archives]\r\nArchive 0=one.bsa\r\nArchive 1=two.bsa\r\nArchive 2=three.bsa\r\n");
+  readOnly(ini);
+  takeBoxes();
+  archives->removeArchive(&m.s.organizer.prof, "two.bsa");
+  CHECK_EQ(takeBoxes().join('|'), "read-only");
+  CHECK_EQ(archives->archives(&m.s.organizer.prof).join('|'), "one.bsa|three.bsa");
+  CHECK_EQ(value(ini, "Archive 2", "Archives"), "<none>");
+}
+
 void testFixes(const QString& root)
 {
   std::printf("-- testCopyHeld\n");
@@ -91,4 +124,7 @@ void testFixes(const QString& root)
   std::printf("-- testMorrowindIniUnreadable\n");
   std::fflush(stdout);
   testMorrowindIniUnreadable(root + "/testMorrowindIniUnreadable");
+  std::printf("-- testMorrowindReadOnly\n");
+  std::fflush(stdout);
+  testMorrowindReadOnly(root + "/testMorrowindReadOnly");
 }
