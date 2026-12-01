@@ -1,5 +1,6 @@
 #include "mergestaging.h"
 
+#include <QBuffer>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -156,7 +157,7 @@ bool writePlan(const QString& stagedDir, const QString& planFile)
     it.next();
     const QByteArray line = staged.relativeFilePath(it.filePath()).toUtf8() + '\n';
     if (file.write(line) != line.size()) {
-      return false;  // cov-exclude: a write to a file just opened fails only when the disk is full
+      return false;
     }
   }
   // on the disk before the first file moves
@@ -170,10 +171,18 @@ bool undoInterrupted(const QString& planFile, const QString& stagedDir,
   if (!file.open(QIODevice::ReadOnly)) {
     return false;
   }
+  // read whole: a read that fails gave empty lines for ever. Nothing is undone from
+  // a plan read in part
+  QByteArray content = file.readAll();
+  if (file.error() != QFileDevice::NoError) {
+    return false;
+  }
+  QBuffer plan(&content);
+  plan.open(QIODevice::ReadOnly);
   const QString target = QDir::cleanPath(targetDir);
   bool clean           = true;
-  while (!file.atEnd()) {
-    QByteArray line = file.readLine();
+  while (!plan.atEnd()) {
+    QByteArray line = plan.readLine();
     while (line.endsWith('\n') || line.endsWith('\r')) {
       line.chop(1);
     }

@@ -492,20 +492,27 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
     return;
   }
 
+  // MO2 Revamped: read whole first. A read that failed (part of the file another
+  // program locked, a drive or a cloud folder that stopped answering) gave empty
+  // lines for ever and MO2 hung; a list read in part is never written back
+  QByteArray content = modList.readAll();
+  const bool read    = modList.error() == QFileDevice::NoError;
+  modList.close();
+  if (!read) {
+    reportError(tr("The mod list %1 can't be read. Check that it exists and that no "
+                   "other program has it open.")
+                    .arg(QDir::toNativeSeparators(modList.fileName())));
+    return;
+  }
+
+  QBuffer inBuffer(&content);
+  inBuffer.open(QIODevice::ReadOnly);
   QBuffer outBuffer;
   outBuffer.open(QIODevice::WriteOnly);
 
   int renamed = 0;
-  while (!modList.atEnd()) {
-    QByteArray line = modList.readLine();
-
-    if (line.length() == 0) {
-      // cov-exclude-begin: readLine() gives an empty line only for a read error, atEnd() was false
-      // ignore empty lines
-      log::warn("mod list contained invalid data: empty line");
-      continue;
-      // cov-exclude-end
-    }
+  while (!inBuffer.atEnd()) {
+    QByteArray line = inBuffer.readLine();
 
     char spec = line.at(0);
     if (spec == '#') {
@@ -531,7 +538,6 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
     outBuffer.write(qUtf8Printable(modName));
     outBuffer.write("\r\n");
   }
-  modList.close();
 
   if (renamed) {
     // MO2 Revamped: through a temporary file, as doWriteModlist() does; opening
@@ -595,15 +601,27 @@ void Profile::refreshModStatus()
   }
 
   QFile file(getModlistFileName());
-  // a profile only looked at may have no list yet: it reads as empty (a closed
-  // file is at its end), and isn't created
+  // a profile only looked at may have no list yet: it reads as empty, and isn't
+  // created
   const bool noListToRead = m_ReadOnly && !file.exists();
-  if (!noListToRead && !file.open(QIODevice::ReadOnly)) {
-    throw MyException(
-        tr("The mod list %1 can't be read. Check that it exists and that no other "
-           "program has it open.")
-            .arg(QDir::toNativeSeparators(getModlistFileName())));
+  QByteArray content;
+  if (!noListToRead) {
+    const bool opened = file.open(QIODevice::ReadOnly);
+    // MO2 Revamped: read whole, before anything here changes. A read that failed
+    // gave empty lines for ever and MO2 hung
+    if (opened) {
+      content = file.readAll();
+    }
+    if (!opened || file.error() != QFileDevice::NoError) {
+      throw MyException(
+          tr("The mod list %1 can't be read. Check that it exists and that no other "
+             "program has it open.")
+              .arg(QDir::toNativeSeparators(getModlistFileName())));
+    }
+    file.close();
   }
+  QBuffer list(&content);
+  list.open(QIODevice::ReadOnly);
 
   bool modStatusModified = false;
   m_ModStatus.clear();
@@ -617,8 +635,8 @@ void Profile::refreshModStatus()
 
   // load mods from file and update enabled state and priority for them
   int index = 0;
-  while (!file.atEnd()) {
-    QByteArray line = file.readLine().trimmed();
+  while (!list.atEnd()) {
+    QByteArray line = list.readLine().trimmed();
 
     // find the mod name and the enabled status
     bool enabled = true;
@@ -694,9 +712,7 @@ void Profile::refreshModStatus()
       modStatusModified = true;
     }
 
-  }  // while (!file.atEnd())
-
-  file.close();
+  }  // while (!list.atEnd())
 
   const int numKnownMods = index;
   int topInsert          = 0;

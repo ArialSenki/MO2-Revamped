@@ -9,6 +9,7 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests profile_test
 #include "profile.h"
 
+#include "../fault_seam.h"
 #include "eldenringsavesettings.h"
 #include "game_features.h"
 #include "instancemanager.h"
@@ -1105,6 +1106,51 @@ void renamingMods(Fixture& fx)
   }
   CHECK(!closer.texts.empty() && closer.texts.back().contains("failed to write mod list"));
   CHECK(QString::fromUtf8(kit::read(one + "/modlist.txt")).contains("+New Name"));   // as it was
+
+  // a list another program holds part of: it opens and can't be read. Reported,
+  // left as it is, and the other profiles are still done
+  {
+    const QByteArray was = kit::read(one + "/modlist.txt");
+    kit::write(three + "/modlist.txt", "+New Name\r\n");
+    closer.texts.clear();
+    {
+      faultseam::HangGuard guard("renaming with a mod list that can't be read");
+      faultseam::LockedBytes held((one + "/modlist.txt").toStdWString());
+      CHECK(held.locked());
+      Profile::renameModInAllProfiles("New Name", "Newer");
+    }
+    CHECK(closer.texts.size() == 1 && closer.texts.back().contains("can't be read"));
+    CHECK(kit::read(one + "/modlist.txt") == was);
+    CHECK(kit::read(three + "/modlist.txt") == "+Newer\r\n");
+  }
+}
+
+// ---- a mod list that opens and can't be read
+
+void unreadableModList(Fixture& fx)
+{
+  clearMods();
+  fx.withFeatures(false);
+  auto a = addMod("A");
+  auto b = addMod("B");
+  addOverwrite();
+  const QString dir = profilesDir() + "/Held";
+  QDir().mkpath(dir);
+  writeModlist("Held", {"-B", "+A"});
+  const QByteArray was = kit::read(dir + "/modlist.txt");
+  const unsigned int iA = ModInfo::getIndex("A"), iB = ModInfo::getIndex("B");
+  Profile p(QDir(dir), &fx.game, fx.features);
+  CHECK(p.modEnabled(iA) && !p.modEnabled(iB));
+  {
+    faultseam::HangGuard guard("reading a mod list that can't be read");
+    faultseam::LockedBytes held((dir + "/modlist.txt").toStdWString());
+    CHECK(held.locked());
+    CHECK(throwsMy([&] { p.refreshModStatus(); }));
+    CHECK(throwsMy([&] { Profile again(QDir(dir), &fx.game, fx.features); }));
+  }
+  // what had been read stays, and the file is as it was
+  CHECK(p.modEnabled(iA) && !p.modEnabled(iB));
+  CHECK(kit::read(dir + "/modlist.txt") == was);
 }
 
 // ---- copying, renaming and removing profiles
@@ -1555,6 +1601,8 @@ int main(int argc, char** argv)
   enabledAndPriorities(fx);
   std::printf("-- renamingMods\n");
   renamingMods(fx);
+  std::printf("-- unreadableModList\n");
+  unreadableModList(fx);
   std::printf("-- copyingProfiles\n");
   copyingProfiles(fx);
   std::printf("-- filesAndNames\n");

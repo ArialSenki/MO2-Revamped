@@ -3,6 +3,7 @@
 // and a move that can't finish leaves the mod as it was.
 // Build and run: run.ps1 in this folder.
 //   merge_staging_test <work folder>
+#include "../fault_seam.h"
 #include "mergestaging.h"
 
 #include <QDir>
@@ -366,6 +367,40 @@ void testPlanFiles(const QString& work)
   }
   CHECK(!MergeStaging::writePlan(c.staged, plan));
   release(h);
+
+  // the disk fills up while the list is written (more than Qt holds back before it
+  // writes)
+  Case big(work, "plan-full");
+  for (int i = 0; i < 120; ++i) {
+    write(big.staged + "/" + QString(150, 'n') + QString::number(i), "x");
+  }
+  {
+    faultseam::FailWrites full(L"Qt6Core.dll", L"plan-full-moving.txt");
+    CHECK(!MergeStaging::writePlan(big.staged, work + "/plan/plan-full-moving.txt"));
+    CHECK(full.failed() > 0);
+  }
+  CHECK(MergeStaging::writePlan(big.staged, work + "/plan/plan-full-moving.txt"));
+}
+
+// a plan another program holds part of: it opens and can't be read, so nothing is
+// undone and the caller keeps the files (it used to read empty lines for ever)
+void testUndoUnreadablePlan(const QString& work)
+{
+  Case c(work, "died-unreadable");
+  stopPartway(c);
+  const QString plan = c.staged + "/../moving.txt";
+  const auto mod     = snapshot(c.mod);
+  const auto backup  = snapshot(c.backup);
+  const auto staged  = snapshot(c.staged);
+  {
+    faultseam::HangGuard guard("undoing a merge whose plan can't be read");
+    faultseam::LockedBytes held(QDir::toNativeSeparators(plan).toStdWString());
+    CHECK(held.locked());
+    CHECK(!MergeStaging::undoInterrupted(plan, c.staged, c.mod, c.backup));
+  }
+  CHECK(snapshot(c.mod) == mod && snapshot(c.backup) == backup &&
+        snapshot(c.staged) == staged);
+  CHECK(MergeStaging::undoInterrupted(plan, c.staged, c.mod, c.backup));
 }
 
 void testUndoInterruptedFailures(const QString& work)
@@ -420,6 +455,7 @@ int main(int argc, char** argv)
   testUndoFailures(work);
   testPlanFiles(work);
   testUndoInterruptedFailures(work);
+  testUndoUnreadablePlan(work);
   std::printf("merge_staging_test: %d passed, %d failed\n", g_passed, g_failed);
   return g_failed == 0 ? 0 : 1;
 }
