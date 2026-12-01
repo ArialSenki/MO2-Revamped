@@ -25,6 +25,7 @@
 
 #include <bsainvalidation.h>
 #include <report.h>
+#include <utility.h>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -33,6 +34,7 @@
 #include <QDialogButtonBox>
 #include <QLineEdit>
 #include <QProgressDialog>
+#include <QProxyStyle>
 #include <QStackedWidget>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -55,12 +57,21 @@
 #include <aclapi.h>
 #include <sddl.h>
 
+#include "../shell_seam.h"
+
 #include <deque>
+#include <stdexcept>
 
 using namespace MOBase;
 using Dialog = CreateInstanceDialog;
 
 void setExceptionHandlers() {}
+
+namespace cid
+{
+// the review's name of a kind of instance (createinstancedialogpages.cpp)
+QString toLocalizedString(CreateInstanceDialog::Types t);
+}
 
 UpdateChannel SelfUpdater::buildChannel()
 {
@@ -1521,8 +1532,11 @@ int main(int argc, char** argv)
       {"direct", withoutTheWizard}, {"singlePage", singlePage},
       {"saves", saves},           {"isolated", isolatedCopy},
       {"eldenRingOnly", eldenRingOnly},
-      {"nexusPageGoes", nexusPageGoes},
-      {"copyTroubles", copyTroubles}};
+      {"steam", steamInstallations},    {"storeFolders", storeFolders},
+      {"oddFolders", oddFolders},       {"iconsAndNames", iconsAndNames},
+      {"pagesAsked", pagesAsked},       {"keys", keys},
+      {"nexusPageGoes", nexusPageGoes}, {"copyTroubles", copyTroubles},
+      {"writingTroubles", writingTroubles}};
   const QByteArray only = qgetenv("MO2R_CI_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

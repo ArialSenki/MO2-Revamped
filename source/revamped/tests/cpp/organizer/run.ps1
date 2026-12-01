@@ -194,6 +194,9 @@
 # fluentmotion_test has fluentmotion.cpp (the animations) as part of its own source (Windows' "Animation effects" is a
 # stand-in, the screen's rate is changed through Qt's own events; about 30 s) and runmenubutton_test the Run button
 # (runmenutoolbutton.h) with synthetic mouse events (both private desktop, offscreen platform);
+# fluentwidgets_test runs the shared Fluent pieces (Settings rows, the page list, switches, plain headings, the
+# game badge) over widgets of its own, and fluenticons_test the icon glyphs drawn from their SVGs and the
+# recolored icons with MO2's resources (both private desktop, offscreen platform);
 # colortable_test runs colortable.cpp over the real icon delegates, with stand-ins for the settings and the mod list
 # (colortable_fakes.h; private desktop, offscreen platform);
 # genericicondelegate_test has genericicondelegate.cpp as part of its own source and paints picture files (private

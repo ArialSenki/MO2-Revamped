@@ -2069,6 +2069,8 @@ void prepareProgramFolder()
   kit::write(g_app + "/stylesheets/Ember.qss",
              "/* mo2r-theme\n   name: Ember\n   base: dark\n*/\n");
 }
+
+#include "settingsdialog_more.inc"
 }  // namespace
 
 int main(int argc, char** argv)
@@ -2118,7 +2120,13 @@ int main(int argc, char** argv)
       {"nxm", nxmHandler},
       {"pluginlist", pluginList},
       {"pluginoptions", pluginOptions},
-      {"pluginsonoff", pluginsOnAndOff}};
+      {"pluginsonoff", pluginsOnAndOff},
+      {"english", englishByShortName},
+      {"nobase", themesWithoutBase},
+      {"barewindow", bareMainWindow},
+      {"emptybase", emptiedBaseFolder},
+      {"pluginodd", pluginOddRows},
+      {"nogame", pluginsWithoutAGame}};
   const QByteArray only = qgetenv("MO2R_SD_ONLY");
   try {
     for (const auto& [name, part] : parts) {

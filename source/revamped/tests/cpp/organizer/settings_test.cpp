@@ -360,6 +360,17 @@ void syncAndDump()
     CHECK(s.iniStatus() == QSettings::FormatError);
     CHECK(s.sync() == QSettings::NoError);
   }
+  // a file with a broken section that can't be written: the change isn't saved, and
+  // sync() says so
+  kit::write(ini("broken"), "[Settings]\ncheck_for_updates=true\n[broken\n");
+  {
+    Settings s(ini("broken"), false);
+    s.setCheckForUpdates(false);
+    QFile::setPermissions(ini("broken"), QFile::ReadOwner | QFile::ReadUser);
+    CHECK(s.sync() == QSettings::AccessError);
+    CHECK(kit::read(ini("broken")).contains("check_for_updates=true"));
+    QFile::setPermissions(ini("broken"), QFile::ReadOwner | QFile::WriteOwner);
+  }
 
   // one that can't be written: any other status comes back as it is
   kit::write(ini("readonly"), "[Settings]\ncheck_for_updates=true\n");
@@ -788,6 +799,33 @@ void monitors()
   const QRect before = window.geometry();
   GeometrySettings::moveToLastScreen(&window);
   CHECK(window.geometry() == before);
+  // a widget with no window geometry of its own goes by where it is
+  QWidget parent;
+  QWidget child(&parent);
+  child.setGeometry(screen.left() + 10, screen.top() + 10, 100, 80);
+  const QRect inside = child.geometry();
+  GeometrySettings::moveToLastScreen(&child);
+  CHECK(child.geometry() == inside);
+  // the last main window was on another monitor: the same place from its corner
+  QScreen* other_screen = QGuiApplication::screens().value(1);
+  CHECK(other_screen != nullptr && other_screen->name() == "second");
+  const QRect from = QGuiApplication::primaryScreen()->availableGeometry();
+  const QRect to   = other_screen->availableGeometry();
+  GlobalSettings::setLastMainWindowScreen("second");
+  GeometrySettings::moveToLastScreen(&window);
+  CHECK(window.geometry() == GeometrySettings::placedOnScreen(before, from, to));
+  CHECK(to.contains(window.geometry()));
+  // a maximized window is maximized there too
+  QWidget large;
+  large.setGeometry(before);
+  large.setWindowState(Qt::WindowMaximized);
+  GeometrySettings::moveToLastScreen(&large);
+  CHECK(large.windowState().testFlag(Qt::WindowMaximized));
+  // one off every monitor is brought onto it
+  window.setGeometry(9000, 9000, 300, 200);
+  GeometrySettings::moveToLastScreen(&window);
+  CHECK(to.contains(window.geometry()));
+  window.setGeometry(before);
   GlobalSettings::setLastMainWindowScreen("a monitor that is gone");
   GeometrySettings::moveToLastScreen(&window);
   CHECK(window.geometry() == before);
@@ -1721,10 +1759,19 @@ void globalInstance(const QString& path)
 int main(int argc, char** argv)
 {
   kit::redirect(argc, argv);
+  g_scratch = kit::scratch("settings");
+  // Qt's offscreen platform with two named monitors (the primary one is the first by
+  // name): the last main window's is remembered by its name, and windows move between
+  // them
+  kit::write(g_scratch + "/screens/screen.json",
+             R"({"screens":[{"name":"first","x":0,"y":0,"width":1920,"height":1080},
+{"name":"second","x":1920,"y":0,"width":1280,"height":720}]})");
+  QDir::setCurrent(g_scratch + "/screens");
+  qputenv("QT_QPA_PLATFORM", "offscreen:configfile=screen.json");
   QApplication app(argc, argv);
+  CHECK(QGuiApplication::primaryScreen()->name() == "first");
   QStandardPaths::setTestModeEnabled(true);
   kit::captureLog("settings_test");
-  g_scratch = kit::scratch("settings");
   setCredentialPrefix(QString("mo2r-settings-test-%1_").arg(::GetCurrentProcessId()));
   GlobalSettings::setApplicationDirectory(g_scratch + "/app");
   std::printf("-- %s\n", "startupAndUpdates");

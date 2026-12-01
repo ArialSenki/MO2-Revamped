@@ -26,16 +26,20 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFrame>
+#include <QHBoxLayout>
+#include <QHoverEvent>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
 #include <QTest>
 #include <QTimer>
+#include <QToolBar>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -866,6 +870,8 @@ void themeEdited()
   CHECK(kit::logHas("can't write the theme preview") && broken.applied.isEmpty());
   broken.d->reject();
 }
+
+#include "fluentdialogs_more.inc"
 }  // namespace
 
 int main(int argc, char** argv)
@@ -886,6 +892,10 @@ int main(int argc, char** argv)
   growth();
   themeEditor();
   themeEdited();
+  oddDialogs();
+  cardsDrawn();
+  growthElsewhere();
+  nativeInside();
 
   return kit::finish("fluentdialogs_test");
 }

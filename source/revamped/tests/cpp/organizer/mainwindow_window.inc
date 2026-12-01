@@ -462,6 +462,13 @@ void wiring()
   emit w.core->mods.modPrioritiesChanged({});
   waitFor([&] { return kit::read(written).contains("A mod.bsa"); });
   CHECK(kit::read(written) == "A mod.bsa\r\n");
+  // and at once through the window's writer, as plugins ask for it
+  archive->setCheckState(0, Qt::Unchecked);
+  win.archivesWriter().writeImmediately(false);
+  CHECK(kit::read(written).isEmpty());
+  archive->setCheckState(0, Qt::Checked);
+  win.archivesWriter().writeImmediately(false);
+  CHECK(kit::read(written) == "A mod.bsa\r\n");
   // the sort button follows the game after a refresh: nothing sorts this one's
   auto* sort = child<QWidget>(win, "sortButton");
   sort->setEnabled(true);

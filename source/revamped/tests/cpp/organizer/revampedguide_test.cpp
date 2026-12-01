@@ -289,6 +289,15 @@ void search()
     for (int i = 0; i < tabs->count(); ++i) {
       CHECK(tabs->isTabEnabled(i));
     }
+    // from a page that doesn't mention it, the first one that does is shown
+    tabs->setCurrentIndex(0);
+    CHECK(current(tabs) != "Cyberpunk 2077");
+    edit->setText("redscript");
+    CHECK(current(tabs) == "Cyberpunk 2077");
+    edit->setText("qqqqq");
+    edit->setText("redscript");
+    CHECK(current(tabs) == "Cyberpunk 2077");
+    edit->clear();
   });
 }
 

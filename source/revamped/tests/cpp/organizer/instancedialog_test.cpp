@@ -43,6 +43,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QRadioButton>
@@ -65,23 +66,51 @@ UpdateChannel SelfUpdater::buildChannel()
   return UpdateChannel::Stable;
 }
 
+// the Qt Quick interface is on where a test turns it on
+static bool g_quick = false;
+
 namespace QuickUi
 {
 bool enabled()
 {
-  return false;
+  return g_quick;
 }
 }  // namespace QuickUi
 
+// the bridge to the window's Qt Quick version: its view is a plain widget (or can't be
+// made), and what the window tells it is counted. A friend of the window, so a test also
+// reaches the window's own parts through it
 #define MO2R_INSTANCESQUICKBRIDGE_H
 class InstancesQuickBridge : public QObject
 {
 public:
+  static inline bool works = true;
+  static inline int searches = 0, syncs = 0, filled = 0;
+  static inline QPointer<QWidget> shown;
+
+  static void reset(bool viewWorks)
+  {
+    works    = viewWorks;
+    searches = syncs = filled = 0;
+  }
+  static QWidget* view() { return shown; }
+
   explicit InstancesQuickBridge(QObject*) {}
-  QWidget* createView(QWidget*) { return nullptr; }
-  void openSearch() {}
-  void scheduleSync() {}
-  void listRefilled() {}
+  QWidget* createView(QWidget* parent)
+  {
+    if (!works) {
+      return nullptr;
+    }
+    shown = new QWidget(parent);
+    return shown;
+  }
+  void openSearch() { ++searches; }
+  void scheduleSync() { ++syncs; }
+  void listRefilled() { ++filled; }
+
+  static void createNew(InstanceManagerDialog* d);
+  static void stopScan(InstanceManagerDialog* d);
+  static void rowMenu(InstanceManagerDialog* d, const QModelIndex& index);
 };
 
 // ---- the wizard: what the next one answers
@@ -227,6 +256,8 @@ namespace
 {
 // the copies of the next calls: 0 for the real one, else the Windows error it fails with
 std::deque<DWORD> g_copyErrors;
+// told where each real copy went, once it is done
+std::function<void(const QString&)> g_afterCopy;
 }  // namespace
 
 namespace MOBase
@@ -240,7 +271,11 @@ bool testShellCopy(const QStringList& from, const QStringList& to, QWidget* pare
     g_copyErrors.pop_front();
   }
   if (error == 0) {
-    return shellCopy(from, to, parent);
+    const bool copied = shellCopy(from, to, parent);
+    if (copied && g_afterCopy) {
+      g_afterCopy(to.value(0));
+    }
+    return copied;
   }
   const QString ini = from.value(0) + "/ModOrganizer.ini";
   if (QFileInfo::exists(ini)) {
@@ -269,6 +304,21 @@ struct TestFileDialog
 #undef QFileDialog
 #undef shell
 #undef shellRemove
+
+void InstancesQuickBridge::createNew(InstanceManagerDialog* d)
+{
+  d->createNew();
+}
+
+void InstancesQuickBridge::stopScan(InstanceManagerDialog* d)
+{
+  d->stopSizeScan();
+}
+
+void InstancesQuickBridge::rowMenu(InstanceManagerDialog* d, const QModelIndex& index)
+{
+  d->showRowMenu(index, QPoint(10, 10));
+}
 
 namespace
 {
@@ -498,6 +548,9 @@ struct Rig
     dialog->setRestartOnSelect(true);
     dialog->show();
     dialog->activateWindow();
+    // the keys and the focus need an active window; offscreen makes it active a
+    // moment later
+    CHECK(QTest::qWaitForWindowActive(dialog.get()));
     QApplication::processEvents();
   }
 
@@ -1631,20 +1684,24 @@ void organizing()
   // keys act on the selection, only when its button could
   r.choose("Beta");
   r.driver.clear();
-  r.list()->setFocus();
-  QTest::keyClick(r.list(), Qt::Key_Delete);
-  QTest::keyClick(r.list(), Qt::Key_F2);
-  QTest::qWait(50);
+  // a closed menu or window leaves offscreen with no active window, which the keys need
+  const auto press = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = {}) {
+    r.dialog->activateWindow();
+    CHECK(QTest::qWaitForWindowActive(r.dialog.get()));
+    r.list()->setFocus();
+    QTest::keyClick(r.list(), key, modifiers);
+    QTest::qWait(50);
+  };
+  press(Qt::Key_Delete);
+  press(Qt::Key_F2);
   CHECK(r.driver.titles.isEmpty());
   r.choose("Alpha");
-  QTest::keyClick(r.list(), Qt::Key_Delete);
-  QTest::qWait(50);
+  press(Qt::Key_Delete);
   CHECK(r.driver.names.contains("DeleteInstanceDialog") && g_removals.empty());
-  QTest::keyClick(r.list(), Qt::Key_F2);
-  QTest::keyClick(r.list(), Qt::Key_D, Qt::ControlModifier);
-  QTest::qWait(50);
+  press(Qt::Key_F2);
+  press(Qt::Key_D, Qt::ControlModifier);
   CHECK(r.driver.names.count("InstanceNameDialog") == 2);
-  QTest::keyClick(r.list(), Qt::Key_F, Qt::ControlModifier);
+  press(Qt::Key_F, Qt::ControlModifier);
   CHECK(filter->hasFocus());
 
   // help
@@ -1675,6 +1732,8 @@ void organizing()
   n.view("Find Nolvus instances in a folder…");
   CHECK(n.driver.saw("No Nolvus instance was found"));
 }
+
+#include "instancedialog_more.inc"
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1682,6 +1741,9 @@ int main(int argc, char** argv)
   kit::redirect(argc, argv);
   QApplication app(argc, argv);
   app.setQuitOnLastWindowClosed(false);
+  // the desktop shortcuts need COM, which only Windows' own platform starts by itself
+  const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  Q_UNUSED(com);
   QStandardPaths::setTestModeEnabled(true);
   kit::captureLog("instancedialog_test");
   g_root    = kit::scratch("instancedialog");
@@ -1713,7 +1775,15 @@ int main(int argc, char** argv)
       {"nolvusMoving", nolvusMoving},
       {"nolvusCutOff", nolvusCutOff},
       {"switching", switching},
-      {"organizing", organizing}};
+      {"organizing", organizing},
+      {"lastUse", lastUse},
+      {"goneOutside", goneOutside},
+      {"badSettings", badSettings},
+      {"lockedThings", lockedThings},
+      {"smallThings", smallThings},
+      {"sizeScans", sizeScans},
+      {"eldenRingSetup", eldenRingSetup},
+      {"quickVersion", quickVersion}};
   const QByteArray only = qgetenv("MO2R_ID_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {
