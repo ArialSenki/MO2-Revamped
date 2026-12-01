@@ -898,6 +898,33 @@ void testReplaceFails()
   }
 }
 
+// a part that can't reach the disk (the last one too, whose few bytes are still buffered
+// when the write returns) fails the download: a file with a hole is never taken
+void testWriteFails()
+{
+  const QString target = "Alpha 1.0.wabbajack";
+  Rig r("write-fails");
+  r.ready();
+  r.fetch();
+  CHECK(serve("/parts/0", part(0)));
+  CHECK(serve("/parts/1", part(1)));
+  // another handle holds a lock on the bytes of the last part: writing them fails
+  HANDLE h = ::CreateFileW(r.lists(target + ".mo2r-part").toStdWString().c_str(),
+                           GENERIC_READ | GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  CHECK(h != INVALID_HANDLE_VALUE);
+  OVERLAPPED at{};
+  at.Offset = 2 * PartSize;
+  CHECK(::LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, DWORD(part(2).size()), 0, &at));
+  CHECK(serve("/parts/2", part(2)));
+  CHECK(r.opened.isEmpty());
+  CHECK(!r.w.isNull() && r.status().contains("The disk is full, or"));
+  CHECK(!QFileInfo::exists(r.lists(target)));
+  ::UnlockFileEx(h, 0, DWORD(part(2).size()), 0, &at);
+  ::CloseHandle(h);
+}
+
 // Stop, the title bar's X and Esc stop a download and keep the window
 void testStop()
 {
@@ -1016,6 +1043,7 @@ int main(int argc, char** argv)
   testDownloadFailures();
   testRetries();
   testReplaceFails();
+  testWriteFails();
   testStop();
   testNames();
 

@@ -458,6 +458,9 @@
 - **A collection's window in offline mode:** it said it was waiting for the
   Nexus sign-in, which offline mode never checks, and stayed loading. It now
   says that offline mode is on and Nexus isn't asked, and sends nothing.
+- **Wabbajack lists gallery:** if the end of a list's file couldn't be written
+  to disk, the incomplete file was taken as downloaded and opened. The download
+  now fails and says that the file can't be written.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

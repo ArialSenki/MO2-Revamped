@@ -1077,8 +1077,10 @@ void ListBrowser::nextPart()
       });
       return;
     }
+    // flushed here: a few bytes stay buffered after write(), and a failure to write
+    // them later would go unnoticed (the whole's hash is of what arrived)
     if (!d.file.seek(part.value("Offset").toVariant().toLongLong()) ||
-        d.file.write(data) != data.size()) {
+        d.file.write(data) != data.size() || !d.file.flush()) {
       finishDownload(false, tr("The disk is full, or %1 can't be written.")
                                 .arg(QDir::toNativeSeparators(d.file.fileName())));
       return;
