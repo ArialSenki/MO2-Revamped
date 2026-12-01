@@ -1470,6 +1470,8 @@ void eldenRingOnly()
   }
   QFile::remove(g_app + "/eldenring-only.portable");
 }
+
+#include "createinstance_more.inc"
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1515,7 +1517,8 @@ int main(int argc, char** argv)
       {"creating", creating},     {"failing", failing},
       {"direct", withoutTheWizard}, {"singlePage", singlePage},
       {"saves", saves},           {"isolated", isolatedCopy},
-      {"eldenRingOnly", eldenRingOnly}};
+      {"eldenRingOnly", eldenRingOnly},
+      {"nexusPageGoes", nexusPageGoes}};
   const QByteArray only = qgetenv("MO2R_CI_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

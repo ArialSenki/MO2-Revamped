@@ -52,7 +52,10 @@ class NexusConnectionUI
 {
 public:
   static inline int made = 0;
+  static inline int destroyed = 0;
   static inline QListWidget* log = nullptr;
+
+  ~NexusConnectionUI() { ++destroyed; }
 
   NexusConnectionUI(QWidget*, Settings*, QAbstractButton*, QAbstractButton*,
                     QAbstractButton*, QListWidget* logList)

@@ -55,6 +55,9 @@ class Page
 {
 public:
   Page(CreateInstanceDialog& dlg);
+  // MO2 Revamped: the dialog owns its pages as Page: without this, none of them ended
+  // with the wizard, and the Nexus page's sign-in went on writing to its closed window
+  virtual ~Page() = default;
 
   // whether this page has been filled and is valid; used by the dialog to
   // determine if it can move to the next page

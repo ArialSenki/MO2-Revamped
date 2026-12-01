@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **New instance window:** its pages weren't discarded when it closed. A Nexus
+  API key check or sign-in started on its Nexus step went on without the
+  window, and its answer could crash MO2. It now ends with the window.
 - **Copying a mod folder** (a backup of a mod, a folder dropped on the mod
   list): a folder inside it that Windows didn't let MO2 read was left empty in
   the copy, and the copy was reported as made. It now fails and says which
