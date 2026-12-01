@@ -14,6 +14,8 @@
 #include "archives/resourcedirsinvalidation.h"
 #include "content/unmanagedmods.h"
 #include "core/bethesdagame.h"
+#include "games/starfield/gamestarfield.h"
+#include "games/starfield/starfieldfeatures.h"
 #include "ini/inifiles.h"
 #include "ini/localsavegames.h"
 #include "plugins/asteriskplugins.h"
@@ -904,6 +906,42 @@ void testUnreadableLists(const QString& root, const QByteArray& pluginsText,
   }
 }
 
+// Starfield: the game's official plugins, kept out of plugins.txt with the blueprint
+// plugins the game loads with their own plugin
+void testStarfieldPlugins(const QString& root)
+{
+  StarfieldGame starfield;
+  const QStringList primary = starfield.primaryPlugins();
+  for (const char* name : {"SFBGS00D.esm", "SFBGS047.esm", "SFBGS050.esm", "ShatteredSpace.esm"}) {
+    CHECK(primary.contains(QString::fromLatin1(name), Qt::CaseInsensitive));
+  }
+
+  struct PluginsTxtGame : ManagedGame
+  {
+    LoadOrderMechanism loadOrderMechanism() const override
+    {
+      return LoadOrderMechanism::PluginsTxt;
+    }
+  };
+  Lists p(root);
+  PluginsTxtGame managed;
+  managed.primary = p.organizer.managed.primary;
+  managed.data    = p.organizer.managed.data;
+  p.organizer.game = &managed;
+  p.list().add("MyShips.esm", IPluginList::STATE_ACTIVE);
+  p.list().add("BlueprintShips-MyShips.esm", IPluginList::STATE_ACTIVE);
+  StarfieldGamePlugins lists(&p.organizer);
+  lists.readPluginLists(&p.list());
+  p.list().setState("MyShips.esm", IPluginList::STATE_ACTIVE);
+  p.list().setState("BlueprintShips-MyShips.esm", IPluginList::STATE_ACTIVE);
+  lists.writePluginLists(&p.list());
+  const QByteArray written = read(p.plugins);
+  CHECK(written.contains("*MyShips.esm\r\n"));
+  CHECK(!written.contains("BlueprintShips"));
+  // loadorder.txt still has every plugin, for the tools that read it
+  CHECK(read(p.loadOrder).contains("BlueprintShips-MyShips.esm"));
+}
+
 constexpr QStringView FirstActive[] = {u"Main.esm", u"SkyUI.esp"};
 
 class IgnoredPluginsTxt : public AsteriskGamePlugins
@@ -1070,6 +1108,8 @@ int main(int argc, char** argv)
   std::printf("-- %s\n", "testUnreadableLists<Starred>");
   testUnreadableLists<Starred>(root + "/unreadable", Header + "*A.esp\r\nB.esp\r\nC.esp\r\n",
                                "asterisk");
+  std::printf("-- %s\n", "testStarfieldPlugins");
+  testStarfieldPlugins(root + "/starfield");
   std::printf("-- %s\n", "testUnmanaged");
   testUnmanaged(root + "/unmanaged");
   return uitest::finish("gamefiles_test");

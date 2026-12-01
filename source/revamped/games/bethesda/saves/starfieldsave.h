@@ -76,8 +76,13 @@ struct StarfieldSaveData
 };
 
 // true for the game's own plugins, which have no Creation data after their
-// names (MO2 asks the game's primary plugins)
+// names
 using StarfieldCorePlugin = std::function<bool(std::string_view)>;
+
+// the plugins a save lists without Creation data: a fixed set, as upstream's
+// game_starfield 2dd9593 has it. Not the game's primary plugins: Shattered Space
+// and the later official ones have Creation data like any Creation (case ignored)
+bool isStarfieldSaveCorePlugin(std::string_view name);
 
 // the plugin lists after the header in the decoded data
 std::optional<StarfieldSaveData> readStarfieldSaveData(std::span<const std::byte> data,

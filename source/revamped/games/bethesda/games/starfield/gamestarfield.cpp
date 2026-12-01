@@ -31,12 +31,16 @@ namespace
   constexpr QStringView Variants[] = {u"Regular"};
 
   constexpr QStringView IniFiles[] = {u"StarfieldPrefs.ini", u"StarfieldCustom.ini"};
-  // with the Shattered Space expansion and the later official content
+  // with the Shattered Space expansion and the later official content (SFBGS00D,
+  // SFBGS047 and SFBGS050 as upstream game_bethesda c06ec48: without them those could
+  // be turned off or moved, MO 2358)
   constexpr QStringView Primary[] = {u"Starfield.esm",  u"Constellation.esm",
                                      u"OldMars.esm",    u"BlueprintShips-Starfield.esm",
                                      u"SFBGS007.esm",   u"SFBGS008.esm",
                                      u"SFBGS006.esm",   u"SFBGS003.esm",
-                                     u"SFBGS004.esm",   u"ShatteredSpace.esm"};
+                                     u"SFBGS004.esm",   u"ShatteredSpace.esm",
+                                     u"SFBGS00D.esm",   u"SFBGS047.esm",
+                                     u"SFBGS050.esm"};
 
   constexpr QStringView VanillaArchives[] = {
       u"Starfield - Animations.ba2",        u"Starfield - DensityMaps.ba2",

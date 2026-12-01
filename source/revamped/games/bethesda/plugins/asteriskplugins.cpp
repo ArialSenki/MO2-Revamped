@@ -192,8 +192,14 @@ void AsteriskGamePlugins::writePluginLists(const IPluginList* pluginList)
   // the Creation Club plugins are primary ones too: the game loads them from
   // its .ccc, so they're left out like the masters
   if (pluginsTxtInUse()) {
-    WrittenList plugins = writePluginsTxt(
-        order, toWide(m_Organizer->managedGame()->primaryPlugins()), PluginsTxtStyle::Asterisk);
+    QStringList omitted = m_Organizer->managedGame()->primaryPlugins();
+    for (const QString& name : names) {
+      if (leftOutOfPluginsTxt(name)) {
+        omitted.append(name);
+      }
+    }
+    WrittenList plugins =
+        writePluginsTxt(order, toWide(omitted), PluginsTxtStyle::Asterisk);
     if (!m_FirstActive.empty()) {
       std::string first;
       for (const QStringView name : m_FirstActive) {

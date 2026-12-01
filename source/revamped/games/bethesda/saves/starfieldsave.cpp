@@ -10,11 +10,27 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <cctype>
 #include <climits>
 #include <cstring>
+#include <iterator>
 
 namespace mo2r::bethesda
 {
+
+bool isStarfieldSaveCorePlugin(std::string_view name)
+{
+  static constexpr std::string_view Core[] = {
+      "Starfield.esm", "Constellation.esm", "OldMars.esm", "BlueprintShips-Starfield.esm",
+      "SFBGS003.esm",  "SFBGS006.esm",      "SFBGS007.esm", "SFBGS008.esm"};
+  return std::any_of(std::begin(Core), std::end(Core), [name](std::string_view core) {
+    return core.size() == name.size() &&
+           std::equal(core.begin(), core.end(), name.begin(), [](char a, char b) {
+             return std::tolower(static_cast<unsigned char>(a)) ==
+                    std::tolower(static_cast<unsigned char>(b));
+           });
+  });
+}
 
 namespace
 {

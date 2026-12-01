@@ -47,6 +47,11 @@ bool StarfieldGamePlugins::pluginsTxtInUse() const
          MOBase::IPluginGame::LoadOrderMechanism::PluginsTxt;
 }
 
+bool StarfieldGamePlugins::leftOutOfPluginsTxt(const QString& name) const
+{
+  return name.startsWith(QLatin1String("blueprintships-"), Qt::CaseInsensitive);
+}
+
 // --- archives ---
 
 QStringList StarfieldDataArchives::vanillaArchives() const

@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **Starfield's official plugins:** `SFBGS00D.esm`, `SFBGS047.esm` and
+  `SFBGS050.esm` are now the game's own (they could be turned off or moved), the
+  blueprint plugins (`BlueprintShips-*.esm`) are left out of `plugins.txt`, which
+  the game doesn't want them in, and the plugin lists of saves with Shattered
+  Space are read as the game writes them.
 - **Signing in to Nexus with an SSL error:** on some computers the connection to
   Nexus failed with an SSL error since Nexus' certificate comes from Let's
   Encrypt's newer roots. MO2 now uses Windows' own TLS, which knows them, and an

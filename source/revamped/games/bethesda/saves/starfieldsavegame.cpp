@@ -94,7 +94,7 @@ namespace
     return out;
   }
 
-  SaveDetails readStarfieldDetails(const BethesdaGame* game, const QString& path)
+  SaveDetails readStarfieldDetails(const QString& path)
   {
     SaveDetails details;
     QFile file(path);
@@ -102,12 +102,9 @@ namespace
       MOBase::log::warn("failed to open {}", path);
       return details;
     }
-    // the game's own plugins have no Creation data in the lists
-    const QStringList core = game->primaryPlugins();
-    const StarfieldCorePlugin isCore = [&core](std::string_view name) {
-      return core.contains(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())),
-                           Qt::CaseInsensitive);
-    };
+    // the game's own plugins have no Creation data in the lists: a fixed set, not
+    // the game's primary plugins (see isStarfieldSaveCorePlugin())
+    const StarfieldCorePlugin isCore = &isStarfieldSaveCorePlugin;
     std::optional<StarfieldSaveData> data;
     for (const std::size_t limit : ListBytes) {
       const auto body = decodeStart(file, limit);
@@ -158,8 +155,8 @@ std::shared_ptr<const BethesdaSaveGame> readStarfieldSaveGame(const BethesdaGame
   summary.savedAt        = fromFileTime(info->fileTime);
   return std::make_shared<const BethesdaSaveGame>(
       game, path, std::move(summary),
-      [game](const QString& p) {
-        return readStarfieldDetails(game, p);
+      [](const QString& p) {
+        return readStarfieldDetails(p);
       },
       true, true);
 }

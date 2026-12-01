@@ -46,6 +46,10 @@ public:
 protected:
   // only while the load order is plugins.txt's (no sTestFile lines)
   bool pluginsTxtInUse() const override;
+  // the blueprint plugins (BlueprintShips-<plugin>.esm): the game loads each with
+  // its own plugin, and they don't belong in plugins.txt (upstream game_bethesda
+  // c06ec48)
+  bool leftOutOfPluginsTxt(const QString& name) const override;
 
 private:
   MOBase::IOrganizer* m_Organizer;

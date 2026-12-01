@@ -351,6 +351,39 @@ void testStarfield()
       }
     }
   }
+  // the game's own plugins in a save are a fixed set (upstream game_bethesda 2dd9593):
+  // Shattered Space and the later official plugins have Creation data like any
+  // Creation. Taken for the game's own, the bytes after them were read as the next
+  // plugin's name and the lists came out wrong
+  check(isStarfieldSaveCorePlugin("Starfield.esm") && isStarfieldSaveCorePlugin("oldmars.esm") &&
+            isStarfieldSaveCorePlugin("BlueprintShips-Starfield.esm") &&
+            !isStarfieldSaveCorePlugin("ShatteredSpace.esm") &&
+            !isStarfieldSaveCorePlugin("SFBGS004.esm") && !isStarfieldSaveCorePlugin("SFBGS050.esm") &&
+            !isStarfieldSaveCorePlugin("Starfield.esm2"),
+        "starfield: the save's own plugins");
+  {
+    const auto creation = [](Writer& b) {
+      b.w("A Creation").w("SFBGS00X").v<std::uint16_t>(2).v<std::uint16_t>(0x0101)
+          .v<std::uint8_t>(1);
+    };
+    Writer d;
+    d.raw("SFS_SAVEGAME").v<std::uint32_t>(200).v<std::uint32_t>(1).v(std::uint8_t{140});
+    d.v<std::uint32_t>(77).w("Spacer").v<std::uint32_t>(31).w("New Atlantis").w("12.34.56");
+    d.w("HumanRace").v<std::uint16_t>(1).v(1.0f).v(2.0f).v<std::uint64_t>(133500000000000000ULL);
+    d.zeros(12).v<std::uint8_t>(109).w("1.15.216.0").w("1.15.216.0").v<std::uint32_t>(500);
+    d.v<std::uint8_t>(3).w("Starfield.esm").w("ShatteredSpace.esm");
+    creation(d);
+    d.w("MyMod.esm");
+    creation(d);
+    d.v<std::uint16_t>(0).v<std::uint32_t>(0);
+    const auto info = readStarfieldSaveInfo(view(d.b));
+    const auto data = info ? readStarfieldSaveData(view(d.b), *info, &isStarfieldSaveCorePlugin)
+                           : std::nullopt;
+    check(data && data->plugins == std::vector<std::string>{"Starfield.esm", "ShatteredSpace.esm",
+                                                            "MyMod.esm"},
+          "starfield: Shattered Space's Creation data");
+  }
+
   // the header's size can't ask for more than 4 GB, nor start inside it
   Bytes bad = starfieldFile(starfieldBody(122));
   std::memset(bad.data() + 32, 0xFF, 8);

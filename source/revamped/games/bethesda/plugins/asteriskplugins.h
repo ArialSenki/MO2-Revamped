@@ -53,6 +53,9 @@ protected:
   // false while the game ignores plugins.txt (Starfield's sTestFile lines):
   // plugins.txt is then neither read nor written, loadorder.txt still is
   virtual bool pluginsTxtInUse() const { return true; }
+  // a plugin plugins.txt leaves out besides the primary ones (Starfield's
+  // blueprint plugins); loadorder.txt still lists it
+  virtual bool leftOutOfPluginsTxt(const QString&) const { return false; }
 
 private:
   QString profileFile(const QString& name) const;
