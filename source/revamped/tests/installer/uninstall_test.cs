@@ -1707,6 +1707,30 @@ internal static partial class UninstallTest
         removed = Call("UninstallUnregisteredMo2", Request(bare, "Uninstall", true, false, false), null);
         Expect((bool)Get(removed, "Success") && File.Exists(Path.Combine(bare, @"Nightreign Global Save Backups\g.sl2")) && !Directory.Exists(Path.Combine(bare, "mods")),
             "MO2 without a record: its shared saves stay too");
+
+        // what can't be read is skipped: an invalid folder, no AppData, an instance whose
+        // ModOrganizer.ini names an impossible base folder
+        Expect(((List<string>)Call("SharedSaveFolders", "bad|path", false)).Count == 0, "an invalid folder: no shared saves");
+        string odd = P("v", "saves-odd");
+        Write(Path.Combine(odd, @"Elden Ring Shared Saves\ER0000.sl2"), "save");
+        Write(Path.Combine(odd, @"PortableInstances\Q\ModOrganizer.ini"), "[Settings]\r\nbase_directory=bad|path\r\n");
+        Write(Path.Combine(odd, @"PortableInstances\Q\Nightreign Shared Saves\NR0000.sl2"), "instance save");
+        folderOverride[Environment.SpecialFolder.LocalApplicationData] = "";
+        List<string> saves = (List<string>)Call("SharedSaveFolders", odd, true);
+        folderOverride.Clear();
+        Expect(saves.Count == 2 && Has(saves, Path.Combine(odd, "Elden Ring Shared Saves")) &&
+            Has(saves, Path.Combine(odd, @"PortableInstances\Q\Nightreign Shared Saves")),
+            "no AppData and an impossible base folder: the shared saves by their names: " + String.Join("; ", saves));
+
+        // a data folder that can't be read stays and is named; the rest goes
+        string unread = P("v", "saves-unread");
+        Write(Path.Combine(unread, @"cache\c"), "c");
+        Write(Path.Combine(unread, @"mods\m.esp"), "mod");
+        Deny(Path.Combine(unread, "cache"));
+        List<string> notes = (List<string>)Call("RemoveInstanceData", unread, new List<string>());
+        Allow(Path.Combine(unread, "cache"));
+        Expect(File.Exists(Path.Combine(unread, @"cache\c")) && !Directory.Exists(Path.Combine(unread, "mods")) &&
+            notes.Any(n => n.StartsWith("cache (")), "a data folder that can't be read: " + String.Join("; ", notes));
     }
 
     private static string BackupFor(string target)
