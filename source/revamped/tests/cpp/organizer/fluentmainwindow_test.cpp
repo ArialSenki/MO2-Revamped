@@ -18,6 +18,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QFontDatabase>
 #include <QMainWindow>
 #include <QMenu>
 #include <QOperatingSystemVersion>
@@ -808,6 +809,12 @@ int main(int argc, char** argv)
   kit::redirect(argc, argv);
   QApplication app(argc, argv);
   QApplication::setQuitOnLastWindowClosed(false);
+  // the offscreen platform has no fonts of its own: without Windows' icon fonts the
+  // glyphs draw nothing, in any color and all alike
+  const QString fonts = qEnvironmentVariable("WINDIR") + "/Fonts/";
+  for (const char* file : {"SegoeIcons.ttf", "segmdl2.ttf"}) {
+    QFontDatabase::addApplicationFont(fonts + file);
+  }
 
   testMica();
   testLayout();

@@ -1075,26 +1075,34 @@ void keys()
   r.choose("Other");
   r.list()->setFocus();
 
+  const auto press = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = {}) {
+    // the keys go to the active window, and offscreen leaves none once a question or
+    // a name prompt closes; Windows gives it back to this one by itself
+    if (QGuiApplication::platformName() == "offscreen") {
+      r.dialog->activateWindow();
+      CHECK(QTest::qWaitForWindowActive(r.dialog.get()));
+      r.list()->setFocus();
+    }
+    QTest::keyClick(r.list(), key, modifiers);
+    QTest::qWait(50);
+  };
+
   r.driver.answers = {QMessageBox::No};
-  QTest::keyClick(r.list(), Qt::Key_Delete);
-  QTest::qWait(50);
+  press(Qt::Key_Delete);
   CHECK(r.driver.saw("Remove profile \"Other\"?"));
   CHECK(QFileInfo::exists(at("Other")));
 
   r.driver.clear();
   r.driver.names = {"Renamed by key"};
-  QTest::keyClick(r.list(), Qt::Key_F2);
-  QTest::qWait(50);
+  press(Qt::Key_F2);
   CHECK(QFileInfo::exists(at("Renamed by key/modlist.txt")));
 
   r.driver.names = {"Copied by key"};
-  QTest::keyClick(r.list(), Qt::Key_D, Qt::ControlModifier);
-  QTest::qWait(50);
+  press(Qt::Key_D, Qt::ControlModifier);
   CHECK(QFileInfo::exists(at("Copied by key/modlist.txt")));
 
   r.driver.names = {"New by key"};
-  QTest::keyClick(r.list(), Qt::Key_N, Qt::ControlModifier);
-  QTest::qWait(50);
+  press(Qt::Key_N, Qt::ControlModifier);
   CHECK(QFileInfo::exists(at("New by key/modlist.txt")));
 }
 

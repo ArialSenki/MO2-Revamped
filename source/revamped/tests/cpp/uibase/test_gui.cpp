@@ -322,6 +322,10 @@ int main(int argc, char** argv)
 {
   uitest::redirect(argc, argv);
   QApplication app(argc, argv);
+  // the taskbar button is a COM object; the Windows platform initializes COM for the
+  // program, the offscreen one doesn't
+  const HRESULT com = ::OleInitialize(nullptr);
+  CHECK(SUCCEEDED(com));
   taskProgress();
   shellOwners();
   widgetsAndIcons();
