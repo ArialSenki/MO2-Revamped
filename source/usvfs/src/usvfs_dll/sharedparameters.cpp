@@ -181,7 +181,11 @@ bool SharedParameters::executableBlacklisted(const std::string& appName,
   }
 
   if (blacklisted) {
-    spdlog::get("usvfs")->info(log);
+    // usvfs_proxy asks too, and this library has no logger there (the proxy logs the
+    // answer itself): without the check the proxy crashed on a blacklisted program
+    if (const auto logger = spdlog::get("usvfs")) {
+      logger->info(log);
+    }
     return true;
   }
 
