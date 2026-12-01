@@ -29,6 +29,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDrag>
+#include <QFontDatabase>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
@@ -1417,6 +1418,12 @@ int main(int argc, char** argv)
   app.setQuitOnLastWindowClosed(false);
   QStandardPaths::setTestModeEnabled(true);
   kit::captureLog("downloadlistview_test");
+  // offscreen has no fonts of its own: without Windows' icon font the group headers'
+  // chevrons draw nothing, and an open group with no downloads looks like a closed one
+  const QString fonts = qEnvironmentVariable("WINDIR") + "/Fonts/";
+  for (const char* file : {"SegoeIcons.ttf", "segmdl2.ttf"}) {
+    QFontDatabase::addApplicationFont(fonts + file);
+  }
   g_root = kit::scratch("downloadlistview");
   Settings settings(g_root + "/settings/ModOrganizer.ini", true);
   g_settings = &settings;
