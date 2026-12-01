@@ -1190,6 +1190,17 @@ void foldersAndDumps()
   CHECK(core.installationManager()->downloadDirectory == w.settings->paths().downloads());
   w.settings->paths().setDownloads(w.downloads);
 
+  // a network share that isn't there: the same (going up from it ended at the current
+  // drive's root, which is there, and the start stopped)
+  w.settings->paths().setDownloads("//localhost/mo2r-share-that-isnt-there/MO2 downloads");
+  {
+    Answerer answers;
+    CHECK(core.bootstrap());
+    CHECK(answers.texts.size() == 1);
+    CHECK(answers.saw("is on a drive that isn't there right now"));
+  }
+  w.settings->paths().setDownloads(w.downloads);
+
   // a folder that can't be made
   kit::write(w.root + "/file");
   w.settings->paths().setDownloads(w.root + "/file/downloads");

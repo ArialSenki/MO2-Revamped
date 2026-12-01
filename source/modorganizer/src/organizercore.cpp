@@ -613,6 +613,12 @@ bool OrganizerCore::createDirectory(const QString& path)
 bool OrganizerCore::driveMissing(const QString& path)
 {
   QString at = QFileInfo(path).absoluteFilePath();
+  // MO2 Revamped: a network folder's root is its share (//server/share); going up past
+  // it ended at the current drive's root, which is there
+  if (at.startsWith(u"//")) {
+    const QStringList parts = at.mid(2).split(u'/');
+    return !QFileInfo::exists("//" + parts.value(0) + "/" + parts.value(1));
+  }
   while (!QFileInfo::exists(at)) {
     const QString up = QFileInfo(at).absolutePath();
     if (up == at) {

@@ -38,7 +38,8 @@
   sign-in, which offline mode never checks. It now says that offline mode is on
   and Nexus isn't asked, and sends nothing.
 - **Downloads folder on a missing drive:** if the drive of the downloads folder
-  wasn't there (unplugged, or a letter no longer mapped), MO2 showed two errors
+  wasn't there (unplugged, a letter no longer mapped, or a network share that
+  can't be reached), MO2 showed two errors
   and didn't start. It now starts with a warning that lets you choose another
   folder or go on without it. The folder set stays as it is unless you choose
   another, so it works again when the drive is back; nothing is created
