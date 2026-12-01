@@ -110,9 +110,18 @@ void SafeWriteFile::commit()
 
   // the content written so far; the temporary file keeps its handle open (its
   // close() only rewinds it) and doesn't share it for a move, so it stays where
-  // it is and goes with this object
-  m_TempFile.seek(0);
+  // it is and goes with this object. A write to it that failed (its drive full: the
+  // temporary folder on a full C:, the file elsewhere) left it short or empty, and that
+  // replaced the file: any error of the temporary file fails the commit, the callers
+  // that don't look at what write() returned too
+  const bool rewound    = m_TempFile.seek(0);
   const QByteArray data = m_TempFile.readAll();
+  if (!rewound || m_TempFile.error() != QFileDevice::NoError) {
+    const QString error = m_TempFile.errorString();
+    const auto code     = m_TempFile.error();
+    m_TempFile.close();
+    fail(error, code);
+  }
   m_TempFile.close();
 
   const QString target = QFileInfo(m_FileName).absoluteFilePath();
@@ -129,14 +138,12 @@ void SafeWriteFile::commit()
       fail(file.errorString(), file.error());
     }
     if (file.write(data) != data.size() || !file.flush()) {
-      // cov-exclude-begin: a write to a file just made fails only on a full disk
       const QString error = file.errorString();
       const auto code     = file.error();
       file.close();
       ::DeleteFileW(besideW.c_str());
       fail(error, code);
     }
-    // cov-exclude-end
   }
 
   // a read-only file can't be replaced: the attribute goes, and comes back if

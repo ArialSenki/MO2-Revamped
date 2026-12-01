@@ -6,6 +6,8 @@
 // Build and run: powershell -File run.ps1 -Only files   (from this folder)
 #include "test_common.h"
 
+#include "../fault_seam.h"
+
 #include <delayedfilewriter.h>
 #include <exceptions.h>
 #include <log.h>
@@ -303,6 +305,41 @@ static void safeWriteReplace()
     CHECK(commitError(dir + "/linked.txt", "own").isEmpty());
     CHECK(readAll(dir + "/linked.txt") == "own");
     CHECK(readAll(dir + "/linked2.txt") == "shared");
+
+    // the file's own drive fills up while the new content is written beside it:
+    // thrown, the old file stays and nothing is left beside it
+    CHECK(write(dir + "/beside.txt", "old"));
+    QString full;
+    {
+      faultseam::FailWrites disk(L"Qt6Core.dll", L".mo2tmp");
+      full = commitError(dir + "/beside.txt", "new");
+      CHECK(disk.failed() > 0);
+    }
+    CHECK(full.contains("The previous version of the file was kept."));
+    CHECK(readAll(dir + "/beside.txt") == "old");
+    CHECK(leftovers(dir).isEmpty());
+  }
+
+  // the temporary folder's drive is full (TEMP on a full C:, the instance elsewhere):
+  // the content never reaches the temporary file, and the file isn't replaced by an
+  // empty one; a big write that fails (a caller that doesn't look) isn't saved either
+  {
+    const QString fullTemp = dir + "/full-temp";
+    QDir().mkpath(fullTemp);
+    TempFolder full(fullTemp);
+    const QString target = dir + "/kept.txt";
+    CHECK(write(target, "old"));
+    for (const QByteArray& data : {QByteArray("new"), QByteArray(100000, 'n')}) {
+      QString error;
+      {
+        faultseam::FailWrites disk(L"Qt6Core.dll", L"full-temp");
+        error = commitError(target, data);
+        CHECK(disk.failed() > 0);
+      }
+      CHECK(error.contains("The previous version of the file was kept."));
+      CHECK(readAll(target) == "old");
+      CHECK(leftovers(dir).isEmpty());
+    }
   }
 
   // the temporary folder on another drive than the file (the usual case: TEMP on
@@ -509,7 +546,18 @@ static void steam()
     CHECK_STR(findSteamGame("Skyrim", "TESV.exe"),
               QDir(dir + "/steam/steamapps/common/Skyrim").absolutePath());
 
-    // a library list that can't be read: only the install folder is searched
+    // a library list that opens and can't be read (another program holds part of it):
+    // no hang, only the install folder is searched
+    {
+      faultseam::HangGuard guard("a library list that can't be read");
+      faultseam::LockedBytes held(
+          QDir::toNativeSeparators(dir + "/steam/steamapps/libraryfolders.vdf").toStdWString());
+      CHECK(held.locked());
+      CHECK_STR(findSteamGame("Fallout 4", ""), "");
+      CHECK_STR(findSteamGame("Skyrim", ""), QDir(dir + "/steam/steamapps/common/Skyrim").absolutePath());
+    }
+
+    // a library list that can't be opened: only the install folder is searched
     CHECK(QFile::remove(dir + "/steam/steamapps/libraryfolders.vdf"));
     CHECK_STR(findSteamGame("Fallout 4", ""), "");
     CHECK_STR(findSteamGame("Skyrim", ""), QDir(dir + "/steam/steamapps/common/Skyrim").absolutePath());

@@ -21,6 +21,11 @@
   with the part that could be read: the categories and the locked plugin order
   say so and stay as they are, and a Nolvus transfer whose record can't be read
   puts nothing back and keeps it for another try.
+- **Saving with a full temporary drive:** when the drive of the temporary folder
+  (usually C:) was full, saving a file of an instance on another drive (the
+  plugin list, the locked plugin order, the archive list, the mod list, the
+  categories and others) replaced it with an empty or cut file. The save now
+  fails, says so and keeps the previous version.
 - **German, French, Italian and Brazilian Portuguese:** about 85 texts that
   were already in Spanish showed in English, among them the question before
   Reforged's Gideon runs, the question about mods deleted from a collection,
