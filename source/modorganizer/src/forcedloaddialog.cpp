@@ -166,7 +166,7 @@ void ForcedLoadDialog::buildFluentLayout()
   // the table of rule widgets stays hidden; this edits the selected one from the details card
   auto* root = qobject_cast<QVBoxLayout*>(layout());
   if (root == nullptr) {
-    return;
+    return;  // cov-exclude: the form's layout is a QVBoxLayout
   }
   ui->rulesGroup->hide();
   root->setContentsMargins(16, 16, 16, 12);
@@ -437,7 +437,7 @@ QString ForcedLoadDialog::libraryFile(ForcedLoadDialogWidget* rule) const
 void ForcedLoadDialog::refreshFluent()
 {
   if (!m_cardsBuilt) {
-    return;
+    return;  // cov-exclude: nothing calls this before the cards are built
   }
 
   // one list row per table row, in the same order

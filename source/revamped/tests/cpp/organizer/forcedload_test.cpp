@@ -515,6 +515,50 @@ void filesAndMenu()
   r.dialog->findChild<QToolButton*>("instanceHelpButton")->click();
   CHECK(seen == QStringList{"ForcedLoadHelpDialog"});
 }
+
+// the table behind the cards: its selection when the list has none, and a row without a
+// rule
+void tableRows()
+{
+  Rig r;
+  auto* table = r.dialog->findChild<QTableWidget*>("tableWidget");
+  CHECK(table != nullptr);
+  if (table == nullptr) {
+    return;
+  }
+  r.list()->setCurrentRow(-1);
+  table->selectRow(0);
+  CHECK(QMetaObject::invokeMethod(r.dialog.get(), "removeSelectedRules"));
+  CHECK(r.values() == "game.exe|tools/other.dll|off;game.exe|needed.dll|on|forced");
+
+  // a row with no rule in it keeps its place in the list, empty, and its menu offers
+  // only adding
+  table->insertRow(table->rowCount());
+  r.list()->setCurrentRow(0);
+  r.load()->click();
+  CHECK(r.rows().size() == 3 && r.rows().last().isEmpty());
+  QStringList offered;
+  QTimer closer;
+  QObject::connect(&closer, &QTimer::timeout, [&] {
+    if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+      for (QAction* a : menu->actions()) {
+        offered << a->text().section('\t', 0, 0);
+      }
+      menu->close();
+    }
+  });
+  closer.start(20);
+  emit r.list()->customContextMenuRequested(
+      r.list()->visualItemRect(r.list()->item(2)).center());
+  QTest::qWait(60);
+  CHECK(offered.isEmpty() || offered == QStringList{"Add library"});
+
+  // a heading for a group that isn't there, or without a column to put it in
+  addRulesGroupHeading(nullptr);
+  QGroupBox bare("Bare");
+  addRulesGroupHeading(&bare);
+  CHECK(bare.title() == "Bare");
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -533,6 +577,7 @@ int main(int argc, char** argv)
   removing();
   browsing();
   filesAndMenu();
+  tableRows();
 
   QDir(g_root).removeRecursively();
   return kit::finish("forcedload_test");

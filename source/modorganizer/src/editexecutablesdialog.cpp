@@ -310,7 +310,7 @@ int EditExecutablesDialog::exec()
 
   auto* targetScreen = screen();
   if (!targetScreen) {
-    targetScreen = QGuiApplication::primaryScreen();
+    targetScreen = QGuiApplication::primaryScreen();  // cov-exclude: a widget always has a screen
   }
 
   if (targetScreen) {
@@ -877,6 +877,7 @@ void EditExecutablesDialog::saveOrder()
 bool EditExecutablesDialog::canMove(const QListWidgetItem* item, int direction)
 {
   if (!item) {
+    // cov-exclude: every caller has an item: the buttons, the menu and up and down check it first
     return false;
   }
 
@@ -889,7 +890,7 @@ bool EditExecutablesDialog::canMove(const QListWidgetItem* item, int direction)
     return (ui->list->row(item) < (ui->list->count() - 1));
   }
 
-  return false;
+  return false;  // cov-exclude: only -1 (up) and +1 (down) are asked
 }
 
 void EditExecutablesDialog::move(QListWidgetItem* item, int direction)
@@ -1314,7 +1315,7 @@ void EditExecutablesDialog::buildFluentLayout()
   // handlers above keep working on them
   auto* root = qobject_cast<QVBoxLayout*>(layout());
   if (root == nullptr) {
-    return;
+    return;  // cov-exclude: the form's layout is a QVBoxLayout
   }
 
   ui->headerCard->hide();
@@ -1562,7 +1563,7 @@ void EditExecutablesDialog::refreshFluentItem(QListWidgetItem* item)
 
   auto itor = m_executablesList.find(item->text());
   if (itor == m_executablesList.end()) {
-    return;
+    return;  // cov-exclude: every caller passes the row of a program of the list
   }
 
   const Executable& exe = *itor;

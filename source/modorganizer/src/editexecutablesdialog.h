@@ -98,8 +98,10 @@ public:
     auto itor = m_map.find(title);
 
     if (itor == m_map.end()) {
+      // cov-exclude-begin: Configure is on only for a program with an entry (ticking the box makes one), so there is always one here
       m_map.emplace(title, Value(true, std::move(value)));
     } else {
+      // cov-exclude-end
       itor->second.value = std::move(value);
     }
   }

@@ -560,7 +560,7 @@ QListWidgetItem* ProfilesDialog::addItem(const QString& name)
 void ProfilesDialog::updateItem(QListWidgetItem* item)
 {
   if (item == nullptr) {
-    return;
+    return;  // cov-exclude: every caller passes an item of the list
   }
 
   const bool active = item->text().compare(m_ActiveProfileName, Qt::CaseInsensitive) == 0;
@@ -598,7 +598,7 @@ void ProfilesDialog::createProfile(const QString& name, bool useDefaultSettings)
   } catch (const std::exception&) {
     m_FailState = true;
     throw;
-  }
+  }  // cov-exclude: the brace after a rethrow never runs
 }
 
 void ProfilesDialog::createProfile(const QString& name, const Profile& reference)
@@ -626,7 +626,7 @@ void ProfilesDialog::createProfile(const QString& name, const Profile& reference
   } catch (const std::exception&) {
     m_FailState = true;
     throw;
-  }
+  }  // cov-exclude: the brace after a rethrow never runs
 }
 
 void ProfilesDialog::fillDetails()

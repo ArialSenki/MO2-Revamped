@@ -1143,6 +1143,89 @@ void shortcutAndMenu()
   CHECK(!n.titles().contains("Tool (1)"));
   CHECK(n.savedTitles() == QStringList({"Tool", "Other", "Third"}));
 }
+
+// a title already taken, a row that no longer matches a program, a mod for a new
+// program, the buttons with nothing selected and too many copies
+void oddEntries()
+{
+  {
+    Rig r;
+    r.open();
+    // typed into another's name: the program keeps its own
+    r.type("title", "Other");
+    r.type("arguments", "-kept");
+    r.apply();
+    CHECK(r.savedTitles() == QStringList({"Tool", "Other", "Third"}));
+    CHECK(r.saved("Tool").arguments() == "-kept");
+
+    // a new program's files go to a mod
+    g_pickFile = g_root + "/tools/added.exe";
+    CHECK(QMetaObject::invokeMethod(r.dialog.get(), "on_add_clicked"));
+    CHECK(r.current() == "added");
+    r.check("createFilesInMod", true);
+    r.mods()->setCurrentText("Other output");
+    // and libraries of its own
+    g_librariesChosen = QList<ExecutableForcedLoadSetting>{
+        ExecutableForcedLoadSetting("added.exe", "own.dll")};
+    r.check("forceLoadLibraries", true);
+    r.w<QAbstractButton>("configureLibraries")->click();
+    r.apply();
+    CHECK(r.stored("Default", "custom_overwrites/added").toString() == "Other output");
+  }
+  {
+    // a row whose name matches no program: nothing is done with it, and saving leaves
+    // it out
+    Rig r;
+    r.open();
+    r.choose("Third");
+    r.list()->item(2)->setText("Nobody");
+    QApplication::processEvents();
+    CHECK(QMetaObject::invokeMethod(r.dialog.get(), "on_remove_clicked"));
+    CHECK(r.titles().contains("Nobody"));
+    CHECK(kit::logHas("trying to remove entry but nothing is selected", false));
+    r.driver.menu = {"Duplicate"};
+    emit r.list()->customContextMenuRequested(
+        r.list()->visualItemRect(r.list()->item(2)).center());
+    QTest::qWait(60);
+    CHECK(r.driver.menuEntries.isEmpty() && r.titles().size() == 3);
+    r.driver.menu.clear();
+    r.choose("Tool");
+    r.choose("Nobody");
+    CHECK(!r.w<QLineEdit>("title")->isEnabled());
+    r.choose("Tool");
+    CHECK(QMetaObject::invokeMethod(r.dialog.get(), "on_down_clicked"));
+    r.apply();
+    CHECK(kit::logHas("executable 'Nobody' not found", false));
+    CHECK(!r.savedTitles().contains("Nobody"));
+  }
+  {
+    // nothing selected: moving does nothing
+    Rig r;
+    r.open();
+    r.list()->clearSelection();
+    r.list()->setCurrentItem(nullptr);
+    CHECK(QMetaObject::invokeMethod(r.dialog.get(), "on_up_clicked"));
+    CHECK(r.titles() == QStringList({"Tool", "Other", "Third"}) && !r.dirty());
+  }
+  {
+    // no name left for another copy: none is made
+    Rig r;
+    for (int i = 1; i < 100; ++i) {
+      r.core.executables.setExecutable(Executable(QString("Tool (%1)").arg(i)));
+    }
+    r.open();
+    r.choose("Tool");
+    const auto count = r.titles().size();
+    r.labelled("Duplicate")->click();
+    CHECK(r.titles().size() == count && !r.dirty());
+    CHECK(kit::logHas("ran out of executable titles", false));
+  }
+  // a heading for a group that isn't there, or without a column to put it in
+  addExecutableGroupHeading(nullptr, "x", {}, "icon");
+  QGroupBox bare("Bare");
+  addExecutableGroupHeading(&bare, "x", {}, "icon");
+  CHECK(bare.findChild<QLabel*>("icon") == nullptr);
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1163,7 +1246,7 @@ int main(int argc, char** argv)
       {"renaming", renaming},   {"adding", adding},       {"removing", removing},
       {"restoring", restoring}, {"restoringKeepsSettings", restoringKeepsSettings},
       {"ordering", ordering},   {"libraries", libraries},
-      {"shortcutAndMenu", shortcutAndMenu}};
+      {"shortcutAndMenu", shortcutAndMenu}, {"oddEntries", oddEntries}};
   const QByteArray only = qgetenv("MO2R_EE_ONLY");
   for (const auto& [name, part] : parts) {
     if (!only.isEmpty() && !only.split(',').contains(name)) {

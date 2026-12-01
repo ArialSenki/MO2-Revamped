@@ -1489,6 +1489,21 @@ void listMenu()
   QTest::qWait(50);
   CHECK(r.dialog->selectedProfile() == std::optional<QString>("Other"));
 }
+
+// a prompt's Cancel is styled as its No, and a name that only settles on a second pass
+// is given settled
+void namesAndPrompts()
+{
+  QMessageBox prompt(QMessageBox::Warning, "t", "x",
+                     QMessageBox::Ok | QMessageBox::Cancel);
+  styleProfilePrompt(prompt, QMessageBox::Ok);
+  CHECK(prompt.button(QMessageBox::Cancel)->objectName() == "profileCancelButton");
+  CHECK(prompt.button(QMessageBox::Ok)->objectName() == "profilePromptConfirmButton");
+
+  ProfileInputDialog input(nullptr);
+  input.findChild<QLineEdit*>("nameEdit")->setText("Test.?");
+  CHECK(input.getName() == "Test");
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1519,7 +1534,8 @@ int main(int argc, char** argv)
       {"listing", listing},     {"selecting", selecting}, {"creating", creating},
       {"copying", copying},     {"removing", removing},   {"keys", keys},
       {"broken", broken},       {"renaming", renaming},   {"eldenRing", eldenRing},
-      {"switches", switches},   {"listMenu", listMenu}};
+      {"switches", switches},   {"listMenu", listMenu},
+      {"namesAndPrompts", namesAndPrompts}};
   for (const auto& [name, part] : parts) {
     std::printf("-- %s\n", name);
     part();
