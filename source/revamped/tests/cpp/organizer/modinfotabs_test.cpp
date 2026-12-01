@@ -7,7 +7,12 @@
 // Build and run: coverage.ps1 -Only organizer -OnlyTests modinfotabs_test
 #include "categories.h"
 #include "modinfodialogcategories.h"
+#include "modinfodialogtab.h"
+
+// the tab's two lists are swapped, to reach what its buttons never ask of a row
+#define private public
 #include "modinfodialogesps.h"
+#undef private
 #include "modinfodialogtab.h"
 #include "ui_modinfodialog.h"
 
@@ -19,6 +24,10 @@
 #include <QTranslator>
 #include <QApplication>
 #include <QColorDialog>
+
+#include "colorseam.h"
+
+#include <sddl.h>
 #include <QFocusEvent>
 #include <QLabel>
 #include <QSignalSpy>
@@ -384,6 +393,56 @@ private:
   QString m_word;
 };
 
+// rows that aren't there, rows already where they should go, and a mod that can't take
+// the "optional" folder
+void espOdd()
+{
+  Esps r("odd", {"m.esp", "optional/o.esp"});
+  Names names;
+  auto* active   = r.ui.activeESPList;
+  auto* inactive = r.ui.inactiveESPList;
+  // a row past the end
+  active->setCurrentIndex(active->model()->index(99, 0));
+  inactive->setCurrentIndex(inactive->model()->index(99, 0));
+  r.ui.activateESP->click();
+  r.ui.deactivateESP->click();
+  CHECK(r.exists("m.esp") && r.exists("optional/o.esp"));
+  CHECK(r.modified->count() == 0);
+
+  // asked to activate an active plugin, or to deactivate an optional one: logged
+  select(active, "m.esp");
+  select(inactive, "o.esp");
+  std::swap(r.tab->m_activeModel, r.tab->m_inactiveModel);
+  // the buttons now look the row up in the other list's model
+  kit::logLines().clear();
+  r.ui.activateESP->click();
+  CHECK(kit::logHas("item is already active"));
+  r.ui.deactivateESP->click();
+  CHECK(kit::logHas("item is already inactive"));
+  std::swap(r.tab->m_activeModel, r.tab->m_inactiveModel);
+  CHECK(r.exists("m.esp") && r.exists("optional/o.esp"));
+  CHECK(r.modified->count() == 0);
+
+  // no right to make folders in the mod: told, the plugin stays
+  Esps q("nomkdir", {"m.esp"});
+  const std::wstring folder = QDir::toNativeSeparators(q.root).toStdWString();
+  const auto rights         = [&](const wchar_t* sddl) {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                                &sd, nullptr));
+    CHECK(::SetFileSecurityW(folder.c_str(), DACL_SECURITY_INFORMATION, sd));
+    ::LocalFree(sd);
+  };
+  rights(L"D:P(D;;0x4;;;WD)(A;OICI;FA;;;WD)");
+  select(q.ui.activeESPList, "m.esp");
+  q.ui.deactivateESP->click();
+  rights(L"D:P(A;OICI;FA;;;WD)");
+  CHECK(!names.errors.isEmpty() &&
+        names.errors.last() == "Failed to create directory \"optional\"");
+  CHECK(q.exists("m.esp") && !q.exists("optional"));
+  CHECK(q.modified->count() == 0);
+}
+
 void categories()
 {
   kit::write(g_root + "/categories.dat", "1|Armour||0\n2|Heavy||1\n3|Plate||2\n"
@@ -588,6 +647,13 @@ void notes()
   accept = false;
   r.ui.setColorButton->click();
   CHECK(offered == QColor(10, 20, 30, 40));
+  // accepted with no color: the note keeps the one it has
+  {
+    colorseam::NoColor none;
+    accept = true;
+    r.ui.setColorButton->click();
+  }
+  CHECK(r.mod->color() == QColor(10, 20, 30, 40));
 
   tab.clear();
   CHECK(r.ui.comments->text().isEmpty() && r.ui.notes->toPlainText().isEmpty());
@@ -612,6 +678,7 @@ int main(int argc, char** argv)
   const std::pair<const char*, void (*)()> parts[] = {
       {"espLists", espLists},         {"espActivate", espActivate},
       {"espNameTaken", espNameTaken}, {"espDeactivate", espDeactivate},
+      {"espOdd", espOdd},
       {"categories", categories},     {"common", common},
       {"notes", notes}};
   const QByteArray only = qgetenv("MO2R_MIT_ONLY");

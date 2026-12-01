@@ -10,6 +10,7 @@
 #include "csvbuilder.h"
 #include "filerenamer.h"
 #include "modelutils.h"
+#include "colorseam.h"
 #include "testkit.h"
 #include "testlog.h"
 
@@ -40,7 +41,10 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#include <sddl.h>
+
 #include <deque>
+#include <functional>
 
 using fake::calls;
 
@@ -106,7 +110,36 @@ void Explore(const QString& path)
 
 #define shellMove ::testShellMove
 #define shell testshell
+// the copy of each file, which a test steps into: what it runs before says whether the
+// copy is then cancelled, as Windows does once the progress routine asks for it
+namespace
+{
+std::function<bool(const QString&)> g_beforeCopy;
+std::function<void(const QString&)> g_afterCopy;
+
+BOOL testCopyFile(LPCWSTR from, LPCWSTR to, LPPROGRESS_ROUTINE routine, LPVOID data,
+                  LPBOOL cancel, DWORD flags)
+{
+  const QString name = QFileInfo(QString::fromWCharArray(from)).fileName();
+  if (g_beforeCopy && g_beforeCopy(name)) {
+    const LARGE_INTEGER none{};
+    if (routine(none, none, none, none, 1, CALLBACK_CHUNK_FINISHED, nullptr, nullptr,
+                data) == PROGRESS_CANCEL) {
+      ::SetLastError(ERROR_REQUEST_ABORTED);
+      return FALSE;
+    }
+  }
+  const BOOL copied = ::CopyFileExW(from, to, routine, data, cancel, flags);
+  if (copied && g_afterCopy) {
+    g_afterCopy(name);
+  }
+  return copied;
+}
+}  // namespace
+
+#define CopyFileExW testCopyFile
 #include "modlistviewactions.cpp"
+#undef CopyFileExW
 #undef shell
 #undef shellMove
 
@@ -1201,6 +1234,189 @@ void testCopyFolder()
   QDir().rmdir(source + "/loop");
 }
 
+// the rights of a folder, as an SDDL list
+void setRights(const QString& path, const wchar_t* sddl)
+{
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  CHECK(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
+                                                              &sd, nullptr));
+  CHECK(::SetFileSecurityW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                           DACL_SECURITY_INFORMATION, sd));
+  ::LocalFree(sd);
+}
+
+// shows the copy's progress window as soon as it has its title, and runs a step before or
+// after each file is copied
+class DuringCopy : public QObject
+{
+public:
+  using Step = std::function<void(const QString& name, QProgressDialog*)>;
+
+  DuringCopy(Step before, Step after)
+  {
+    qApp->installEventFilter(this);
+    g_beforeCopy = [this, before](const QString& name) {
+      if (before && m_dialog) {
+        before(name, m_dialog);
+      }
+      return m_dialog && m_dialog->wasCanceled();
+    };
+    g_afterCopy = [this, after](const QString& name) {
+      if (after && m_dialog) {
+        after(name, m_dialog);
+      }
+    };
+  }
+  ~DuringCopy()
+  {
+    g_beforeCopy = nullptr;
+    g_afterCopy  = nullptr;
+  }
+
+  bool eventFilter(QObject* o, QEvent* e) override
+  {
+    if (e->type() == QEvent::WindowTitleChange) {
+      if (auto* progress = qobject_cast<QProgressDialog*>(o)) {
+        m_dialog = progress;
+        progress->show();
+      }
+    }
+    return false;
+  }
+
+private:
+  QPointer<QProgressDialog> m_dialog;
+};
+
+HANDLE holdFile(const QString& path)
+{
+  return ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(),
+                       GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+}
+
+void testCopyFolderTrouble()
+{
+  using Result = ModListViewActions::CopyResult;
+  const QString root = kit::scratch("modlistactions-copytrouble");
+  const QString mods = root + "/mods";
+  QDir().mkpath(mods);
+  QString error;
+
+  // paths past the old limit get the prefix Windows wants for them
+  const std::wstring tail(300, L'x');
+  CHECK(longPath(QString::fromStdWString(L"\\\\server\\share\\" + tail)) ==
+        L"\\\\?\\UNC\\server\\share\\" + tail);
+  CHECK(longPath(QString::fromStdWString(L"relative\\" + tail)) == L"relative\\" + tail);
+  setHiddenFolder(root + "/not there", true);
+  CHECK(!QFileInfo::exists(root + "/not there"));
+
+
+
+  const QString source = root + "/source";
+  kit::write(source + "/a.txt", "a");
+  kit::write(source + "/b.txt", "b");
+  kit::write(source + "/c.txt", "c");
+
+  // Cancel pressed between two files
+  {
+    DuringCopy during(nullptr, [&](const QString& name, QProgressDialog* d) {
+      if (name == "a.txt") {
+        d->cancel();
+      }
+    });
+    error.clear();
+    CHECK(ModListViewActions::copyFolder(nullptr, source, mods + "/cancelled", "Copying",
+                                         &error) == Result::Cancelled);
+    CHECK(error.isEmpty());
+    CHECK(everything(mods).isEmpty());
+  }
+
+  // Cancel pressed while a large file is on its way
+  {
+    const QString large = root + "/large";
+    kit::write(large + "/large.bin", QByteArray(1024, 'x'));
+    bool pressed = false;
+    DuringCopy during(
+        [&](const QString&, QProgressDialog* d) {
+          pressed = true;
+          d->cancel();
+        },
+        nullptr);
+    error.clear();
+    CHECK(ModListViewActions::copyFolder(nullptr, large, mods + "/large", "Copying",
+                                         &error) == Result::Cancelled);
+    CHECK(pressed && error.isEmpty());
+    CHECK(everything(mods).isEmpty());
+  }
+
+  // folders can't be made in the copy
+  {
+    const QString deep = root + "/withfolder";
+    kit::write(deep + "/sub/d.txt", "d");
+    const QString closed = root + "/closed";
+    QDir().mkpath(closed);
+    setRights(closed, L"D:P(D;CIIO;0x4;;;WD)(A;OICI;FA;;;WD)");
+    error.clear();
+    CHECK(ModListViewActions::copyFolder(nullptr, deep, closed + "/mod", "Copying",
+                                         &error) == Result::Failed);
+    CHECK(error.contains("could not be created") && error.contains("sub"));
+    CHECK(everything(closed).isEmpty());
+    setRights(closed, L"D:P(A;OICI;FA;;;WD)");
+  }
+
+  // a program holds a copied file: the copy can't take its name, nor be removed
+  {
+    HANDLE held         = INVALID_HANDLE_VALUE;
+    const QString temp = mods + "/.named.copying1";
+    {
+      DuringCopy during(nullptr, [&](const QString& name, QProgressDialog*) {
+        if (name == "c.txt") {
+          held = holdFile(temp + "/a.txt");
+        }
+      });
+      error.clear();
+      kit::logLines().clear();
+      CHECK(ModListViewActions::copyFolder(nullptr, source, mods + "/named", "Copying",
+                                           &error) == Result::Failed);
+    }
+    CHECK(held != INVALID_HANDLE_VALUE);
+    CHECK(error.contains("could not be named"));
+    CHECK(kit::logHas("could not remove the unfinished copy"));
+    CHECK(!QFileInfo::exists(mods + "/named"));
+    ::CloseHandle(held);
+    CHECK(QDir(temp).removeRecursively());
+  }
+
+  // a file can't be moved into a folder that is there: what had moved in goes out
+  // again, and the folder is as it was
+  {
+    const QString target = mods + "/merged";
+    const QString temp   = mods + "/.merged.copying1";
+    kit::write(target + "/own.txt", "own");
+    HANDLE held = INVALID_HANDLE_VALUE;
+    {
+      DuringCopy during(nullptr, [&](const QString& name, QProgressDialog*) {
+        if (name == "c.txt") {
+          held = holdFile(temp + "/b.txt");
+          // and nothing can be put back into the copy: what moved is deleted
+          setRights(temp, L"D:P(D;;0x2;;;WD)(A;OICI;FA;;;WD)");
+        }
+      });
+      error.clear();
+      CHECK(ModListViewActions::copyFolder(nullptr, source, target, "Copying", &error) ==
+            Result::Failed);
+    }
+    CHECK(held != INVALID_HANDLE_VALUE);
+    CHECK(error.contains("could not be moved into"));
+    CHECK(everything(target) == N{"own.txt"});
+    CHECK(kit::read(target + "/own.txt") == "own");
+    CHECK(kit::read(source + "/a.txt") == "a");
+    ::CloseHandle(held);
+    setRights(temp, L"D:P(A;OICI;FA;;;WD)");
+    QDir(temp).removeRecursively();
+  }
+}
+
 void testBackup()
 {
   Rig r;
@@ -1459,6 +1675,17 @@ void testColors()
   startsAt(QColor(8, 9, 10));
   r.actions->setColor(r.rows({0}), r.at(0));
   CHECK(script.done());
+
+  // accepted with no color: nothing changes
+  calls.clear();
+  {
+    colorseam::NoColor none;
+    script.color(QColor(1, 2, 3));
+    r.actions->setColor(r.rows({0, 1}), r.at(0));
+  }
+  CHECK(!a->color().isValid() && b->color() == QColor(5, 6, 7));
+  CHECK(*colors.previous == QColor(8, 9, 10));
+  CHECK(calls.isEmpty());
 
   calls.clear();
   r.actions->resetColor(r.rows({0, 1}));
@@ -1880,6 +2107,7 @@ int main(int argc, char** argv)
   testLinks();
   testReinstall();
   testCopyFolder();
+  testCopyFolderTrouble();
   testBackup();
   testRestoreBackup();
   testHiddenFiles();
