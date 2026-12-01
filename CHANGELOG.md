@@ -8,6 +8,8 @@
   wrote the default archives over it. It is left as it is now.
 - **Categories that can't be read:** every change to them opened the same error
   again. It is said once.
+- **A mod's Nexus tab after changing its source game or ID:** a late answer about the
+  game or ID before could fill in its description and endorsement.
 - **Installer, an update with a damaged install record:** a record that couldn't be
   read (emptied by a power cut) let the next update delete the earlier backups,
   which could be the only copy of the version before. They are kept now.

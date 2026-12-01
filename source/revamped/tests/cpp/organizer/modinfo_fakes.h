@@ -129,9 +129,10 @@ public:
   explicit NexusBridge(PluginContainer*) { mi_fakes::bridges.push_back(this); }
   ~NexusBridge() { std::erase(mi_fakes::bridges, this); }
 
-  void requestDescription(const QString& game, int modID, const QVariant&)
+  void requestDescription(const QString& game, int modID, const QVariant& userData)
   {
-    mi_fakes::note(QString("description %1 %2").arg(game).arg(modID));
+    mi_fakes::note(
+        QString("description %1 %2 %3").arg(game).arg(modID).arg(userData.toString()));
   }
   void requestToggleEndorsement(const QString& game, int modID, const QString& version,
                                 bool endorse, const QVariant& userData)

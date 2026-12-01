@@ -438,9 +438,19 @@ bool ModInfoRegular::downgradeAvailable() const
   return m_NewestVersion.isValid() && (m_NewestVersion < m_Version);
 }
 
-void ModInfoRegular::nxmDescriptionAvailable(QString, int, QVariant,
+void ModInfoRegular::nxmDescriptionAvailable(QString, int modID, QVariant userData,
                                              QVariant resultData)
 {
+  // MO2 Revamped: a late answer to a question asked before the source game or the id
+  // changed is about another mod (the question carries the game as the mod names it;
+  // the answer names it as Nexus does)
+  const QString askedFor = userData.toString();
+  if (modID != m_NexusID ||
+      (!askedFor.isEmpty() && askedFor.compare(m_GameName, Qt::CaseInsensitive) != 0)) {
+    log::debug("description for {} {} left out: the mod is now {} {}", askedFor, modID,
+               m_GameName, m_NexusID);
+    return;
+  }
   QVariantMap result = resultData.toMap();
   setNexusDescription(result["description"].toString());
 
@@ -507,7 +517,7 @@ void ModInfoRegular::nxmRequestFailed(QString, int, int, QVariant userData,
 bool ModInfoRegular::updateNXMInfo()
 {
   if (needsDescriptionUpdate()) {
-    m_NexusBridge.requestDescription(m_GameName, m_NexusID, QVariant());
+    m_NexusBridge.requestDescription(m_GameName, m_NexusID, QVariant(m_GameName));
     return true;
   }
 

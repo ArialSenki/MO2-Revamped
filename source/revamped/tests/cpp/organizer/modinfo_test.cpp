@@ -796,7 +796,7 @@ void nexus()
   CHECK(!mod->updateNXMInfo());  // no id
   mod->setNexusID(42);
   CHECK(mod->updateNXMInfo());
-  CHECK(allCalls() == "description SkyrimSE 42");
+  CHECK(allCalls() == "description SkyrimSE 42 SkyrimSE");  // the game, as asked for
   CHECK(mi_fakes::bridges.size() == 1);
   NexusBridge* bridge = mi_fakes::bridges.back();
 
@@ -823,6 +823,18 @@ void nexus()
   CHECK(mod->endorsedState() == EndorsedState::ENDORSED_NEVER);
   describe("Endorsed");  // never means never
   CHECK(mod->endorsedState() == EndorsedState::ENDORSED_NEVER);
+  // a late answer about another game or mod (asked before the source game or the id
+  // changed) is left out; Nexus names the game its own way
+  const QVariantMap other{{"description", "another mod"}, {"updated_timestamp", 5}};
+  emit bridge->descriptionAvailable("oblivion", 42, QVariant("Oblivion"), other);
+  emit bridge->descriptionAvailable("skyrimspecialedition", 7, QVariant("SkyrimSE"), other);
+  CHECK(mod->getNexusDescription() == "from Nexus");
+  CHECK(mod->getNexusLastModified().toSecsSinceEpoch() == 1000000);
+  emit bridge->descriptionAvailable("skyrimspecialedition", 42, QVariant("skyrimse"),
+                                    QVariantMap{{"description", "from Nexus"},
+                                                {"updated_timestamp", 1000000}});
+  CHECK(updated.count() == 7);
+  updated.removeLast();
   CHECK(updated.count() == 6);
   CHECK(updated.last().at(0).toBool());
 
