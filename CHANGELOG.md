@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- **Installer, an update with a damaged install record:** a record that couldn't be
+  read (emptied by a power cut) let the next update delete the earlier backups,
+  which could be the only copy of the version before. They are kept now.
 - **Installer, a file that can't be replaced:** when another program (an antivirus
   reading the new copy) kept Windows from swapping it in, the setup deleted the old
   file and then failed to move the new one: the file (an install record,

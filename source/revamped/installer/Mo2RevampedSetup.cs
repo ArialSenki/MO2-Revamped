@@ -847,6 +847,10 @@ namespace Mo2RevampedSetup
             // what the earlier MO2 Revamped setup installed: those files stay
             // Revamped's own after this update
             InstallState earlierState = request.Mode == SetupMode.Update ? LoadState(target) : null;
+            // a record that is there and can't be read (emptied by a power cut)
+            // doesn't say whether an earlier copy is still needed: none is pruned
+            bool recordUnreadable = request.Mode == SetupMode.Update && earlierState == null &&
+                (File.Exists(StatePathFor(target)) || File.Exists(LegacyStatePathFor(target)));
             // an update cut short (a power cut, the setup closed by force) left
             // the folder mixing two versions, and its backup is the only copy
             // of the version before: updating again would back up the mix and
@@ -1131,7 +1135,7 @@ namespace Mo2RevampedSetup
                 state.Status = "Completed";
                 SaveState(state);
                 // Restore only uses this update's copy: earlier ones just took space
-                if (request.Mode == SetupMode.Update) PruneOlderBackups(target, state.BackupDirectory);
+                if (request.Mode == SetupMode.Update && !recordUnreadable) PruneOlderBackups(target, state.BackupDirectory);
                 Report(worker, 100, InstallerText.T("Instalación preparada correctamente."));
             }
             catch (Exception installError)
@@ -4780,7 +4784,7 @@ namespace Mo2RevampedSetup
                                 return InstallerText.T("La entrada de desinstalación no coincidía con esta carpeta.");
                         }
                         try { DeleteRegistryTree(root, subKey); }
-                        catch (ArgumentException) { }
+                        catch (ArgumentException) { } // cov-exclude: only when the key goes away between being opened just above and deleted
                     }
                 }
                 return null;
