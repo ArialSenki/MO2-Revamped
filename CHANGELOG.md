@@ -688,6 +688,13 @@
   with the proxy's exit code and the program it left without mods. The program
   still starts as before.
 
+### Notes
+
+- **Baldur's Gate 3:** an "Application Error" of `bg3.exe` in `ntdll.dll` in the
+  Event Viewer when the game starts with the Script Extender from MO2 is
+  harmless: the game goes on, with the Script Extender loaded (see the guide's
+  Games page).
+
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 
 ### New

@@ -114,6 +114,12 @@ Antes de iniciar el juego, MO2 avisa cuando:
 - un mod está instalado dos veces, o hay dos mods incompatibles activos;
 - el juego desactivó mods en su último inicio.
 
+Un «Error de aplicación» de `bg3.exe` en `ntdll.dll` en el Visor de eventos de
+Windows (y un volcado, si Windows los guarda) al iniciar el juego con el Script
+Extender desde MO2 es inofensivo: el juego sigue, con el Script Extender cargado.
+Viene de que el hilo del cargador del Script Extender termina antes de que el
+juego haya arrancado.
+
 Wiki de la comunidad: <https://wiki.bg3.community>
 
 ## The Witcher 3
