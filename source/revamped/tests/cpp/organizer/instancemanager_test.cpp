@@ -757,6 +757,76 @@ void deletion()
     CHECK(!listed(o, "C:/", false));
     CHECK(!listed(o, "//localhost/C$", false));
   }
+  // folders of another MO2 installation (a copy that kept using the original's mods): a folder
+  // whose parent holds a ModOrganizer.ini or ModOrganizer.exe is not offered, nor that folder itself
+  {
+    const QString orig = g_root + "/origmo2";
+    const QString exeOnly = g_root + "/origexe";
+    QDir().mkpath(orig + "/mods");
+    QDir().mkpath(orig + "/downloads");
+    QDir().mkpath(exeOnly + "/profiles");
+    kit::write(orig + "/ModOrganizer.ini", "[General]\n");
+    kit::write(exeOnly + "/ModOrganizer.exe", "x");
+    const QString own = g_root + "/copyown/mods";  // a plain folder elsewhere is still listed
+    QDir().mkpath(own);
+    const QString d = makeInstance(globalDir("Copy"), "Skyrim Special Edition", gameFolder);
+    {
+      Settings s(iniOf(d));
+      s.paths().setMods(orig + "/mods");
+      s.paths().setDownloads(orig + "/downloads");
+      s.paths().setProfiles(exeOnly + "/profiles");
+      s.paths().setOverwrite(orig);
+      s.paths().setCache(own);
+      s.sync();
+    }
+    Instance i(d, false);
+    CHECK(i.readFromIni());
+    const auto o = i.objectsForDeletion();
+    CHECK(listed(o, d, true));
+    CHECK(!listed(o, orig + "/mods", false));
+    CHECK(!listed(o, orig + "/downloads", false));
+    CHECK(!listed(o, exeOnly + "/profiles", false));
+    CHECK(!listed(o, orig, false));
+    CHECK(listed(o, own, false));
+    CHECK(o.size() == 2);
+  }
+  // a folder another known instance also uses is not offered
+  {
+    const QString shared = g_root + "/sharedmods";
+    QDir().mkpath(shared);
+    const QString a = makeInstance(globalDir("ShareA"), "Skyrim Special Edition", gameFolder);
+    const QString b = makeInstance(globalDir("ShareB"), "Skyrim Special Edition", gameFolder);
+    for (const QString& d : {a, b}) {
+      Settings s(iniOf(d));
+      s.paths().setMods(shared);
+      s.sync();
+    }
+    Instance i(a, false);
+    CHECK(i.readFromIni());
+    const auto o = i.objectsForDeletion();
+    CHECK(listed(o, a, true));
+    CHECK(!listed(o, shared, false));
+    // once the other one stops using it, it is offered again
+    {
+      Settings s(iniOf(b));
+      s.paths().setMods(globalDir("ShareB") + "/mods");
+      s.sync();
+    }
+    CHECK(listed(i.objectsForDeletion(), shared, false));
+    // a folder deep inside another instance's folder, beside an instance whose ini can't be read
+    const QString deep = globalDir("ShareB") + "/stash/mods";
+    QDir().mkpath(deep);
+    QDir().mkpath(iniOf(globalDir("Share0Bad")));
+    {
+      Settings s(iniOf(a));
+      s.paths().setMods(deep);
+      s.sync();
+    }
+    Instance j(a, false);
+    CHECK(j.readFromIni());
+    CHECK(!listed(j.objectsForDeletion(), deep, false));
+    QDir(globalDir("Share0Bad")).removeRecursively();
+  }
   // the ordering of two objects
   {
     Instance::Object a("a", true), b("b", false), c("c", true);

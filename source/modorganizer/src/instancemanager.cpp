@@ -584,6 +584,52 @@ std::vector<Instance::Object> Instance::objectsForDeletion() const
                        [&](const QString& folder) { return dirInRoot(dir, folder); });
   };
 
+  // MO2 Revamped: a folder outside the instance that belongs to another MO2
+  // installation or instance is never offered either. A copy made without its
+  // mods (or downloads) points at the original's folders; deleting them would
+  // take the original's mods. Belongs: the folder or its parent holds a
+  // ModOrganizer.ini or ModOrganizer.exe, or another known instance uses it or
+  // holds it.
+  auto holdsMo2 = [](const QString& dir) {
+    const QDir d(dir);
+    return QFileInfo::exists(d.filePath(QStringLiteral("ModOrganizer.ini"))) ||
+           QFileInfo::exists(d.filePath(QStringLiteral("ModOrganizer.exe")));
+  };
+  std::vector<QString> otherInstances = manager.globalInstancePaths();
+  for (const auto& p : manager.portableInstancePaths()) {
+    otherInstances.push_back(p);
+  }
+  auto usedElsewhere = [&](const QString& dir) {
+    if (holdsMo2(dir)) {
+      return true;
+    }
+    const QString parent = QFileInfo(QDir::cleanPath(dir)).path();
+    if (!samePath(parent, loc) && holdsMo2(parent)) {
+      return true;
+    }
+    for (const auto& other : otherInstances) {
+      if (samePath(other, loc)) {
+        continue;
+      }
+      if (dirInRoot(other, dir)) {
+        return true;
+      }
+      Settings s(manager.iniPath(other));
+      if (s.iniStatus() != QSettings::NoError) {
+        continue;
+      }
+      for (const QString& used : {s.paths().downloads(), s.paths().mods(), s.paths().cache(),
+                                  s.paths().profiles(), s.paths().overwrite()}) {
+        // a folder that holds the other's; or one inside the other's, unless
+        // that is a drive, a user folder or the like (never deleted anyway)
+        if (dirInRoot(dir, used) || (dirInRoot(used, dir) && !mustKeep(used))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   // directories that might contain the individual files and directories
   // set in the path settings
   std::vector<Object> roots;
@@ -633,7 +679,7 @@ std::vector<Instance::Object> Instance::objectsForDeletion() const
     if (!inRoots) {
       // not in roots, this is a path that was changed by the user; make
       // sure it exists
-      if (QDir(f.path).exists() && !mustKeep(f.path)) {
+      if (QDir(f.path).exists() && !mustKeep(f.path) && !usedElsewhere(f.path)) {
         cleanDirs.push_back({prettyDir(f.path), f.mandatoryDelete});
       }
     }

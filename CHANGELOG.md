@@ -9,6 +9,13 @@
   none of their mods. It now uses the mods from their original folder (the summary
   names it); nothing there is moved or changed, and uninstalling the new
   installation never touches that folder.
+- **Delete instance and another installation's folders:** for an instance whose
+  mods, downloads, profiles or overwrite folder lies outside it, the list of what
+  to delete offered that folder too, even when it belonged to another MO2
+  installation (a copy made without its mods uses the original's) or another
+  instance used it: ticking it deleted the other one's mods. A folder that holds,
+  or sits right beside, a `ModOrganizer.ini` or `ModOrganizer.exe`, or that another
+  known instance uses, is no longer offered.
 - **Uninstall keeping the data:** a `logs`, `crashes` or `diagnostics` folder, and
   any `.log` or `.dmp` file at the top of the installation, were deleted by name,
   even when they were there before MO2. They now go only when the install record
