@@ -1174,8 +1174,10 @@ bool confirmManualFiles(QWidget* parent, IWabbajackInstanceHost& host, const QFi
     CopyAnswer   = 1,
     StartAnswer  = 2
   };
-  auto* copy   = dialog.addButton(Text::tr("Copy now"), true);
-  auto* start  = dialog.addButton(Text::tr("Start anyway"));
+  // by keyboard too (a run from the command line waits here): the focus starts on Cancel,
+  // the safe answer, and the two ways on have access keys
+  auto* copy   = dialog.addButton(Text::tr("&Copy now"), true);
+  auto* start  = dialog.addButton(Text::tr("&Start anyway"));
   auto* cancel = dialog.addButton(Text::tr("Cancel"));
   QObject::connect(copy, &QPushButton::clicked, &dialog, [&dialog] {
     dialog.done(CopyAnswer);
@@ -1217,7 +1219,7 @@ bool confirmManualFiles(QWidget* parent, IWabbajackInstanceHost& host, const QFi
   }
   FluentContentDialog failed(parent, QStringLiteral("WabbajackCopyFailedDialog"),
                              Text::tr("The files couldn't be copied"), error);
-  auto* anyway = failed.addButton(Text::tr("Start anyway"));
+  auto* anyway = failed.addButton(Text::tr("&Start anyway"));
   auto* stopIt = failed.addButton(Text::tr("Cancel"), true);
   QObject::connect(anyway, &QPushButton::clicked, &failed, &QDialog::accept);
   QObject::connect(stopIt, &QPushButton::clicked, &failed, &QDialog::reject);

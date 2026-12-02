@@ -22096,6 +22096,14 @@ Si MO2 Revamped est installé dans un dossier protégé comme Program Files, lan
       <translation>%1 a été fait pour la version %2 du jeu, et le jeu est maintenant en %3 (une mise à jour du jeu la change). Son script extender et certains de ses mods peuvent refuser de démarrer, ou le jeu peut se fermer aussitôt. Le guide de la liste explique comment obtenir la version %2.</translation>
     </message>
     <message>
+      <source>&amp;Start anyway</source>
+      <translation>&amp;Lancer quand même</translation>
+    </message>
+    <message>
+      <source>&amp;Copy now</source>
+      <translation>&amp;Copier maintenant</translation>
+    </message>
+    <message>
       <source>Start anyway</source>
       <translation>Lancer quand même</translation>
     </message>

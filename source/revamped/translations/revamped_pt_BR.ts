@@ -21900,6 +21900,14 @@ Se o MO2 Revamped estiver instalado em uma pasta protegida como Arquivos de Prog
       <translation>%1 foi feito para a versão %2 do jogo, e o jogo agora é a %3 (uma atualização do jogo a muda). O script extender e alguns mods dela podem se recusar a iniciar, ou o jogo pode fechar na hora. O guia da lista diz como obter a versão %2.</translation>
     </message>
     <message>
+      <source>&amp;Start anyway</source>
+      <translation>&amp;Iniciar mesmo assim</translation>
+    </message>
+    <message>
+      <source>&amp;Copy now</source>
+      <translation>&amp;Copiar agora</translation>
+    </message>
+    <message>
       <source>Start anyway</source>
       <translation>Iniciar mesmo assim</translation>
     </message>

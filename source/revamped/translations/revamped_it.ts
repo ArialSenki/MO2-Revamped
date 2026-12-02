@@ -22214,6 +22214,14 @@ Se MO2 Revamped è installato in una cartella protetta come Programmi, avvialo u
       <translation>%1 è stata fatta per la versione %2 del gioco, e ora il gioco è la %3 (un aggiornamento del gioco la cambia). Il suo script extender e alcune delle sue mod potrebbero non avviarsi, o il gioco potrebbe chiudersi subito. La guida della lista spiega come ottenere la versione %2.</translation>
     </message>
     <message>
+      <source>&amp;Start anyway</source>
+      <translation>&amp;Avvia comunque</translation>
+    </message>
+    <message>
+      <source>&amp;Copy now</source>
+      <translation>&amp;Copia ora</translation>
+    </message>
+    <message>
       <source>Start anyway</source>
       <translation>Avvia comunque</translation>
     </message>

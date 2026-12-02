@@ -189,8 +189,9 @@ std::set<QDialog*> g_handled;
 
 QPushButton* button(QDialog* dialog, const QString& text)
 {
+  // a button's access key (&) doesn't count: "Start anyway" finds "&Start anyway"
   for (QPushButton* b : dialog->findChildren<QPushButton*>()) {
-    if (b->text() == text) {
+    if (b->text() == text || QString(b->text()).remove(u'&') == text) {
       return b;
     }
   }
@@ -1189,6 +1190,30 @@ void testLaunchQuestion()
     CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
     expect("copied", 5);
   }
+  // by keyboard (a run from the command line waits on this question): the focus starts on
+  // Cancel, the safe answer (Copy now replaces files in the game folder, Start anyway may start
+  // the game without the list's extender), Esc cancels, and both ways on have an access key
+  {
+    Env e("wjinst-lk");
+    skyrimList(e);
+    extenderInPlace(e);
+    reset();
+    g_script = {[](QDialog* d) {
+      QPushButton* copy   = button(d, "Copy now");
+      QPushButton* start  = button(d, "Start anyway");
+      QPushButton* cancel = button(d, "Cancel");
+      CHECK(copy != nullptr && start != nullptr && cancel != nullptr);
+      if (copy == nullptr || start == nullptr || cancel == nullptr) {
+        return;
+      }
+      CHECK(d->focusWidget() == cancel);
+      CHECK(start->shortcut() == QKeySequence(Qt::ALT | Qt::Key_S));
+      CHECK(copy->shortcut() == QKeySequence(Qt::ALT | Qt::Key_C));
+      start->click();
+    }};
+    CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
+    expect("keyboard", 1);
+  }
   // a DLL that isn't the list's: Copy now replaces it, backed up
   {
     Env e("wjinst-l2");
@@ -1321,7 +1346,18 @@ void testLaunchQuestion()
     std::wstring cmd = L"\"" + QDir::toNativeSeparators(exe).toStdWString() + L"\" -n 60 127.0.0.1";
     CHECK(CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                          nullptr, &si, &pi) != FALSE);
-    g_script = {press("Copy now"), press("Cancel")};
+    // asked the same way by keyboard: the focus on Cancel, an access key to start
+    g_script = {press("Copy now"), [](QDialog* d) {
+                  QPushButton* start  = button(d, "Start anyway");
+                  QPushButton* cancel = button(d, "Cancel");
+                  CHECK(start != nullptr && cancel != nullptr);
+                  if (start == nullptr || cancel == nullptr) {
+                    return;
+                  }
+                  CHECK(d->focusWidget() == cancel);
+                  CHECK(start->shortcut() == QKeySequence(Qt::ALT | Qt::Key_S));
+                  cancel->click();
+                }};
     CHECK(!Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));
     g_script = {press("Copy now"), press("Start anyway")};
     CHECK(Wabbajack::confirmGameVersion(nullptr, e.host, loader(e)));

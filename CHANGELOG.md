@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **Wabbajack lists, the question about missing manual-step files before a game
+  starts:** "Start anyway" and "Copy now" couldn't be reached with an access key, so
+  the question (which also stops a start from the command line) needed the mouse.
+  They have Alt+S and Alt+C now; the focus still starts on Cancel, the safe answer,
+  and Esc cancels. The same for "Start anyway" when the copy fails.
 - **A Creation Club list or an INI that can't be read:** while another program held
   `Skyrim.ccc`, `Fallout4.ccc` or the INI with the `sTestFile` lines, a refresh took
   them as empty and saved the plugin lists without them (the Creation Club plugins

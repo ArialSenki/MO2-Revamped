@@ -21924,6 +21924,14 @@ Wenn MO2 Revamped in einem geschützten Ordner wie Programme installiert ist, st
       <translation>%1 wurde für Version %2 des Spiels gemacht, und das Spiel ist jetzt %3 (ein Spielupdate ändert sie). Sein Script Extender und einige seiner Mods starten vielleicht nicht, oder das Spiel schließt sich sofort. Die Anleitung der Liste sagt, wie du Version %2 bekommst.</translation>
     </message>
     <message>
+      <source>&amp;Start anyway</source>
+      <translation>&amp;Trotzdem starten</translation>
+    </message>
+    <message>
+      <source>&amp;Copy now</source>
+      <translation>&amp;Jetzt kopieren</translation>
+    </message>
+    <message>
       <source>Start anyway</source>
       <translation>Trotzdem starten</translation>
     </message>
