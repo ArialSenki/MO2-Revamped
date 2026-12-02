@@ -309,11 +309,10 @@ bool BethesdaSaveGame::hasScriptExtenderFile() const
 QStringList BethesdaSaveGame::allFiles() const
 {
   QStringList files{m_Path};
-  // the co-save goes with the save (deleting, copying) when the game has a
-  // script extender
-  MOBase::IOrganizer* organizer = m_Game->organizer();
-  if (organizer != nullptr &&
-      organizer->gameFeatures()->gameFeature<MOBase::ScriptExtender>() != nullptr) {
+  // the co-save goes with the save (deleting, copying, moving) when the game's
+  // extender writes one, also where MO2 registers no loader for it (Fallout 4
+  // VR's F4SEVR, Morrowind's MWSE: they were left behind)
+  if (m_Game->organizer() != nullptr && !m_Game->coSaveExtension().isEmpty()) {
     const QFileInfo coSave(coSavePath());
     if (coSave.isFile()) {
       files.append(coSave.absoluteFilePath());

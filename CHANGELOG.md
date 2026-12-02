@@ -9,6 +9,9 @@
   the question (which also stops a start from the command line) needed the mouse.
   They have Alt+S and Alt+C now; the focus still starts on Cancel, the safe answer,
   and Esc cancels. The same for "Start anyway" when the copy fails.
+- **Fallout 4 VR and Morrowind saves:** deleting, copying or moving a save left its
+  script extender co-save (`.f4se`, `.mwse`) behind, as in MO2. It goes with the
+  save now, as in the other games.
 - **A Creation Club list or an INI that can't be read:** while another program held
   `Skyrim.ccc`, `Fallout4.ccc` or the INI with the `sTestFile` lines, a refresh took
   them as empty and saved the plugin lists without them (the Creation Club plugins

@@ -265,7 +265,8 @@ void checkSaveFiles(const QString& root, const QString& ext, const QString& co,
 
   write(coSave, "co-save");
   CHECK(ours(listed)->hasScriptExtenderFile());
-  // without a script extender feature (Morrowind, Fallout 4 VR) the save goes alone
+  // also without a script extender feature (Morrowind, Fallout 4 VR: their extenders write
+  // co-saves too, MO2 registers no loader for them)
   CHECK_EQ(listed->allFiles().join('|'), extender ? save + "|" + coSave : save);
 }
 
@@ -277,9 +278,9 @@ void testSaveFiles(const QString& root)
   checkSaveFiles<EnderalSEGame>(root + "/2", "ess", "skse", true, skyrim);
   checkSaveFiles<Fallout3Game>(root + "/3", "fos", "fose", true, fallout3Save(false, s));
   checkSaveFiles<Fallout4Game>(root + "/4", "fos", "f4se", true, fallout4Save(s));
-  checkSaveFiles<Fallout4VRGame>(root + "/5", "fos", "f4se", false, fallout4Save(s));
+  checkSaveFiles<Fallout4VRGame>(root + "/5", "fos", "f4se", true, fallout4Save(s));
   checkSaveFiles<FalloutNVGame>(root + "/6", "fos", "nvse", true, fallout3Save(true, s));
-  checkSaveFiles<MorrowindGame>(root + "/7", "ess", "mwse", false, morrowindSave(s));
+  checkSaveFiles<MorrowindGame>(root + "/7", "ess", "mwse", true, morrowindSave(s));
   checkSaveFiles<NehrimGame>(root + "/8", "ess", "obse", true, oblivionSave(s));
   checkSaveFiles<OblivionGame>(root + "/9", "ess", "obse", true, oblivionSave(s));
   checkSaveFiles<SkyrimGame>(root + "/10", "ess", "skse", true, skyrimSave(s, 0, 9));
