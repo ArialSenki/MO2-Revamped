@@ -56,6 +56,24 @@ int main(int argc, char** argv)
   for (int i = 0; i < 100; ++i) deep += " \"b\" {";
   CHECK(parseSteamLibraries(deep).empty());
   CHECK(parseSteamLibraries("").empty());
+  std::string nested = "\"a\"";
+  for (int i = 0; i < 20; ++i) nested += " { \"b\"";
+  CHECK(parseSteamLibraries(nested).empty());           // nested deeper than any list
+  CHECK(parseSteamLibraries("\"a\" { \"b\"").empty());  // cut after a key
+  CHECK(parseSteamLibraries("\"libraryfolders\" { \"0\" { \"path\" } }").empty());
+
+  // names of the same size that aren't the ones asked for, other blocks, any case
+  auto mixed = parseSteamLibraries(R"y("Other" { "0" { "path" "X" } }
+"LibraryFolders" { "0" { "PATH" "C:\\a" "pate" "no" "labs" { "1" "2" } "Apps" { "5" "1" } }
+"1" { "paths" "z" } "2" { "apps" { "7" "1" } } })y");
+  CHECK(mixed.size() == 1 && mixed[0].path == "C:\\a");
+  CHECK(mixed.size() == 1 && mixed[0].apps.size() == 1 && mixed[0].apps[0] == "5");
+
+  // unquoted words, and the escapes of a quoted one (n, t, a backslash and a quote)
+  auto bare = parseSteamLibraries("libraryfolders { 0 { path D:\\Steam apps { 489830 1 } } }");
+  CHECK(bare.size() == 1 && bare[0].path == "D:\\Steam" && bare[0].apps.size() == 1);
+  auto escaped = parseSteamLibraries(R"y("libraryfolders" { "0" { "path" "a\nb\tc\\d\"e" } })y");
+  CHECK(escaped.size() == 1 && escaped[0].path == "a\nb\tc\\d\"e");
 
   if (argc > 1) {
     std::ifstream f(argv[1], std::ios::binary);

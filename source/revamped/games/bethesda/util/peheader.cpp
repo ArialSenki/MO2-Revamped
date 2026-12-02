@@ -60,9 +60,11 @@ std::uint16_t peMachineOfFile(const QString& path)
     return machine;
   }
   // a DOS stub longer than the first 4 KB (rare): the headers read from there
+  // cov-exclude-begin: QFile only fails a seek for a negative position, and that case returned above
   if (!file.seek(ntOffset)) {
     return 0;
   }
+  // cov-exclude-end
   const QByteArray nt = file.read(6);
   return machineAt(std::as_bytes(std::span(nt.constData(), nt.size())));
 }

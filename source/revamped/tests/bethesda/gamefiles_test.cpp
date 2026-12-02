@@ -14,7 +14,9 @@
 #include "archives/resourcedirsinvalidation.h"
 #include "content/unmanagedmods.h"
 #include "core/bethesdagame.h"
+#include "detection/stores.h"
 #include "extender/bethesdaextender.h"
+#include "extender/extenderchecks.h"
 #include "games/enderal/gameenderal.h"
 #include "games/enderalse/gameenderalse.h"
 #include "games/fallout3/gamefallout3.h"
@@ -43,6 +45,8 @@
 #include "saves/skyrimsave.h"
 #include "saves/starfieldsave.h"
 #include "util/filecache.h"
+#include "util/peheader.h"
+#include "util/winfolders.h"
 
 #include <dataarchives.h>
 #include <gameplugins.h>
@@ -325,7 +329,8 @@ public:
   IModInterface* getMod(const QString& name) const override { return mods.value(name); }
   bool removeMod(IModInterface*) override { return false; }
   IModInterface* renameMod(IModInterface*, const QString&) override { return nullptr; }
-  ModStates state(const QString&) const override { return {}; }
+  QHash<QString, ModStates> states;
+  ModStates state(const QString& name) const override { return states.value(name); }
   bool setActive(const QString&, bool) override { return false; }
   int setActive(const QStringList&, bool) override { return 0; }
   int priority(const QString&) const override { return 0; }
@@ -406,6 +411,8 @@ public:
   QStringList found;                  // ... and with name filters
   mutable QString searched;           // the last folder and name filters
   std::function<bool(const QString&)> aboutToRun;
+  // set: what findFiles() with name filters finds, from the folder and the filters
+  std::function<QStringList(const QString&, const QStringList&)> finder;
   Organizer() { game = &managed; }
   IProfile* profile() const override { return noProfile ? nullptr : &prof; }
   IPluginList* pluginList() const override { return &plugins; }
@@ -420,7 +427,7 @@ public:
   QStringList findFiles(const QString& path, const QStringList& filters) const override
   {
     searched = path + ":" + filters.join('|');
-    return found;
+    return finder ? finder(path, filters) : found;
   }
   QStringList findFiles(const QString&,
                         const std::function<bool(const QString&)>& filter) const override
@@ -515,6 +522,16 @@ public:
   void user(const QString& path, const QString& name, const QString& value)
   {
     set(m_User, path, name, value);
+  }
+  // a value of any type, as the registry holds it
+  void userRaw(const QString& path, const QString& name, DWORD type, const QByteArray& bytes)
+  {
+    const HKEY at = key(m_User, path.toStdWString());
+    CHECK(at != nullptr);
+    CHECK(::RegSetValueExW(at, name.toStdWString().c_str(), 0, type,
+                           reinterpret_cast<const BYTE*>(bytes.constData()),
+                           static_cast<DWORD>(bytes.size())) == ERROR_SUCCESS);
+    ::RegCloseKey(at);
   }
 
 private:
@@ -1385,6 +1402,7 @@ void testUnmanaged(const QString& root)
 #include "gamefiles_games.h"
 #include "gamefiles_fixes.h"
 #include "gamefiles_saves.h"
+#include "gamefiles_detect.h"
 
 }  // namespace
 
@@ -1486,6 +1504,14 @@ int main(int argc, char** argv)
     run("testMorrowindArchives", testMorrowindArchives);
     run("testMorrowindSaves", testMorrowindSaves);
     testFixes(root + "/fixes");
+    run("testDataChecker", testDataChecker);
+    run("testContentColumn", testContentColumn);
+    run("testExtenderChecks", testExtenderChecks);
+    std::printf("-- testWinFolders\n");
+    testWinFolders(root + "/winfolders", registry);
+    std::printf("-- testStoreFiles\n");
+    testStoreFiles(root + "/stores", registry);
+    run("testPeHeader", testPeHeader);
     testSaves(root + "/saves of each game");
   }
   return uitest::finish("gamefiles_test");

@@ -37,12 +37,14 @@ namespace
       if (r == ERROR_SUCCESS) {
         return QString::fromWCharArray(buffer.data());
       }
+      // cov-exclude-begin: the value grew (or went) between two calls of Windows: a race with a writer of the registry
       if (r != ERROR_MORE_DATA) {
         return {};
       }
       size = bytes;
     }
     return {};
+    // cov-exclude-end
   }
 
   // the registry's own idea of a shell folder (User Shell Folders), expanded
@@ -57,13 +59,17 @@ namespace
     }
     const auto source = base.toStdWString();
     const DWORD n     = ::ExpandEnvironmentStringsW(source.c_str(), nullptr, 0);
+    // cov-exclude-begin: ExpandEnvironmentStrings never fails for a text that is not empty
     if (n == 0) {
       return base;
     }
+    // cov-exclude-end
     std::wstring expanded(n, L'\0');
+    // cov-exclude-begin: the same
     if (::ExpandEnvironmentStringsW(source.c_str(), expanded.data(), n) == 0) {
       return base;
     }
+    // cov-exclude-end
     return QString::fromWCharArray(expanded.c_str());
   }
 }  // namespace
