@@ -136,8 +136,12 @@ unsafe extern "C" fn block_size(_: NonNull<DlAllocator>, block: *mut u8) -> usiz
         unsafe { mi_usable_size(block as _) }
     }
 }
-/// ELDEN RING's heap size in me3: 12 GB, committed up front.
+/// ELDEN RING's heap size in me3: 12 GB, committed up front. The tests use a
+/// small one: they only need an arena, not the game's.
+#[cfg(not(test))]
 const HEAP_SIZE: usize = 12 * 1024 * 1024 * 1024;
+#[cfg(test)]
+const HEAP_SIZE: usize = 256 * 1024 * 1024;
 
 /// A contiguous, pre-committed heap used in place of mimalloc's default heap,
 /// as me3 does, to reduce crashes from the game's bad memory accesses; made the
@@ -147,44 +151,52 @@ struct Heap(*mut mi_heap_t);
 unsafe impl Send for Heap {}
 unsafe impl Sync for Heap {}
 
-static MI_HEAP: LazyLock<Heap> = LazyLock::new(|| unsafe {
-    extern "system" {
-        fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
-    }
-    const MEM_COMMIT: u32 = 0x1000;
-    const MEM_RESERVE: u32 = 0x2000;
-    const MEM_TOP_DOWN: u32 = 0x10_0000;
-    const PAGE_READWRITE: u32 = 0x04;
-    // keep purged pages committed: the game reads past some blocks' ends, and
-    // a decommitted page there is a crash
-    const MI_OPTION_PURGE_DECOMMITS: i32 = 5;
-    mi_option_set(MI_OPTION_PURGE_DECOMMITS as _, 0);
+static MI_HEAP: LazyLock<Heap> = LazyLock::new(|| new_heap(HEAP_SIZE));
 
-    let memory = VirtualAlloc(
-        std::ptr::null_mut(),
-        HEAP_SIZE,
-        MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN,
-        PAGE_READWRITE,
-    );
-    if memory.is_null() {
-        log::error!("mem_patch: the 12 GB arena could not be committed; mimalloc's own heap is used");
-        return Heap(std::ptr::null_mut());
+fn new_heap(size: usize) -> Heap {
+    unsafe {
+        extern "system" {
+            fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
+        }
+        const MEM_COMMIT: u32 = 0x1000;
+        const MEM_RESERVE: u32 = 0x2000;
+        const MEM_TOP_DOWN: u32 = 0x10_0000;
+        const PAGE_READWRITE: u32 = 0x04;
+        // keep purged pages committed: the game reads past some blocks' ends, and
+        // a decommitted page there is a crash
+        const MI_OPTION_PURGE_DECOMMITS: i32 = 5;
+        mi_option_set(MI_OPTION_PURGE_DECOMMITS as _, 0);
+
+        let memory = VirtualAlloc(
+            std::ptr::null_mut(),
+            size,
+            MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN,
+            PAGE_READWRITE,
+        );
+        if memory.is_null() {
+            log::error!("mem_patch: the 12 GB arena could not be committed; mimalloc's own heap is used");
+            return Heap(std::ptr::null_mut());
+        }
+        let mut arena_id: mi_arena_id_t = std::mem::zeroed();
+        if !mi_manage_os_memory_ex(memory, size, true, false, false, -1, true, &mut arena_id) {
+            log::error!("mem_patch: mimalloc did not take the arena; its own heap is used");
+            return Heap(std::ptr::null_mut());
+        }
+        Heap(mi_heap_new_in_arena(arena_id))
     }
-    let mut arena_id: mi_arena_id_t = std::mem::zeroed();
-    if !mi_manage_os_memory_ex(memory, HEAP_SIZE, true, false, false, -1, true, &mut arena_id) {
-        log::error!("mem_patch: mimalloc did not take the arena; its own heap is used");
-        return Heap(std::ptr::null_mut());
-    }
-    Heap(mi_heap_new_in_arena(arena_id))
-});
+}
 
 unsafe extern "C" fn allocate(this: NonNull<DlAllocator>, size: usize) -> *mut u8 {
     unsafe { allocate_aligned(this, size, 16) }
 }
 unsafe extern "C" fn allocate_aligned(_: NonNull<DlAllocator>, size: usize, alignment: usize) -> *mut u8 {
+    unsafe { alloc_in(MI_HEAP.0, size, alignment) }
+}
+/// `size` bytes from `heap`; from mimalloc's global heap when there is none
+/// (the arena could not be made) or when the arena is full.
+unsafe fn alloc_in(heap: *mut mi_heap_t, size: usize, alignment: usize) -> *mut u8 {
     let alignment = alignment.max(16);
     let size = size.next_multiple_of(alignment);
-    let heap = MI_HEAP.0;
     let mut ptr = if heap.is_null() {
         std::ptr::null_mut()
     } else {
@@ -204,9 +216,11 @@ unsafe extern "C" fn reallocate_aligned(
     new_size: usize,
     alignment: usize,
 ) -> *mut u8 {
+    unsafe { realloc_in(MI_HEAP.0, old, new_size, alignment) }
+}
+unsafe fn realloc_in(heap: *mut mi_heap_t, old: *mut u8, new_size: usize, alignment: usize) -> *mut u8 {
     let alignment = alignment.max(16);
     let size = new_size.next_multiple_of(alignment);
-    let heap = MI_HEAP.0;
     if heap.is_null() {
         unsafe { mi_realloc_aligned(old as _, size, alignment) as _ }
     } else {
@@ -322,22 +336,41 @@ fn rip_target(disp32: &[u8]) -> *const u8 {
     unsafe { disp32.as_ptr_range().end.byte_offset(displacement as isize) }
 }
 
-/// Before the game's main: the game asks one function for its system
-/// allocator; it answers mimalloc from now on.
-pub fn hook_system_allocator() -> Result<(), String> {
-    let exe = game();
+/// The address of the function the game asks for its system allocator, found
+/// in its code.
+fn find_system_allocator(text: &[u8]) -> Result<*const u8, String> {
     let re = Regex::new(
         r"(?s-u)\xe8.{4}\x48\x8b\x74\x24\x30\x48\x8b\x5c\x24\x38\x48\x83\xc4\x20\x5f\xe9(.{4})",
     )
     .unwrap();
+    Ok(rip_target(unique_capture(&re, text, "system allocator")?))
+}
+
+/// Before the game's main: the game asks one function for its system
+/// allocator; it answers mimalloc from now on.
+pub fn hook_system_allocator() -> Result<(), String> {
+    let exe = game();
     let text = pe::section(exe, ".text").map_err(|_| ".text section is missing")?;
     let text = exe.get_section_bytes(text).map_err(|e| e.to_string())?;
-    let get_system_allocator = rip_target(unique_capture(&re, text, "system allocator")?);
+    let get_system_allocator = find_system_allocator(text)?;
 
+    // cov-exclude-begin: patches the running game's code; needs the game
     extern "C" fn get_allocator_override() -> NonNull<DlAllocator> {
         NonNull::from_ref(&MIMALLOC_DLALLOC)
     }
     unsafe { detour(get_system_allocator as _, get_allocator_override as _) }
+    // cov-exclude-end
+}
+
+/// CSMemoryImp's vtable, found by the code that sets it up, for a game whose
+/// RTTI does not name it.
+fn find_memory_vtable(image: &[u8]) -> Result<*const CSMemoryVtable, String> {
+    let re = Regex::new(
+        r"(?s-u)\xe8.{4}\x90\x48\x8d\x05(.{4})\x48\x89\x03\xc6\x83.\x02\x00\x00\x00\x48\x8b\xc3\x48\x83\xc4.\x5b\xc3",
+    )
+    .unwrap();
+    let address = unique_capture(&re, image, "CSMemoryImp")?;
+    Ok(rip_target(address) as *const CSMemoryVtable)
 }
 
 /// After the game's main has set up its heaps (me3 runs this once
@@ -348,22 +381,19 @@ pub fn hook_heap_allocators() -> Result<(), String> {
 
     let vtable: &CSMemoryVtable = match class_map
         .get("CS::CSMemoryImp")
+        // cov-exclude: the game's RTTI names CSMemoryImp; this program has none
         .and_then(|vtables| vtables.first())
     {
+        // cov-exclude: the game's RTTI names CSMemoryImp; this program has none
         Some(vtable) => unsafe { vtable.as_ref::<CSMemoryVtable>() },
-        None => {
-            let re = Regex::new(
-                r"(?s-u)\xe8.{4}\x90\x48\x8d\x05(.{4})\x48\x89\x03\xc6\x83.\x02\x00\x00\x00\x48\x8b\xc3\x48\x83\xc4.\x5b\xc3",
-            )
-            .unwrap();
-            let address = unique_capture(&re, exe.image(), "CSMemoryImp")?;
-            unsafe { &*(rip_target(address) as *const CSMemoryVtable) }
-        }
+        None => unsafe { &*find_memory_vtable(exe.image())? },
     };
 
     // found before anything is changed, so a bad match leaves the game as it was
+    // cov-exclude: only reached once CSMemoryImp was found, which needs the game
     let table = allocator_table()?;
 
+    // cov-exclude-begin: detours the running game's heap functions and rewrites its allocator table; needs the game
     // ELDEN RING: CSGraphicsImp's first virtual function does nothing
     let graphics = class_map
         .get("CS::CSGraphicsImp")
@@ -401,13 +431,21 @@ pub fn hook_heap_allocators() -> Result<(), String> {
         keep_detour(hook);
     }
     Ok(())
+    // cov-exclude-end
 }
 
 fn allocator_table() -> Result<&'static mut [Option<NonNull<DlAllocator>>], String> {
-    let exe = game();
+    let (first, count) = allocator_range(game().image())?;
+    // cov-exclude: the game's own table, only in the game
+    unsafe { Ok(slice::from_raw_parts_mut(first, count)) }
+}
+
+/// The game's table of heap allocators in its code: the first entry and how
+/// many there are.
+fn allocator_range(image: &[u8]) -> Result<(*mut Option<NonNull<DlAllocator>>, usize), String> {
     let first_re =
         Regex::new(r"(?s-u)\x48\x89\x05(.{4})\x4c\x8b\xc0\xba\x08\x00\x00\x00\x8d\x4a\x08").unwrap();
-    let first_ptr = rip_target(unique_capture(&first_re, exe.image(), "first allocator")?)
+    let first_ptr = rip_target(unique_capture(&first_re, image, "first allocator")?)
         as *mut Option<NonNull<DlAllocator>>;
 
     let last_re = Regex::new(
@@ -415,7 +453,7 @@ fn allocator_table() -> Result<&'static mut [Option<NonNull<DlAllocator>>], Stri
     )
     .unwrap();
     let mut last_candidates = last_re
-        .captures_iter(exe.image())
+        .captures_iter(image)
         .map(|c| rip_target(c.get(1).unwrap().as_bytes()) as *mut Option<NonNull<DlAllocator>>)
         .collect::<Vec<_>>();
     last_candidates.sort();
@@ -430,12 +468,7 @@ fn allocator_table() -> Result<&'static mut [Option<NonNull<DlAllocator>>], Stri
     if count > MAX_ALLOCATORS {
         return Err(format!("allocator range of {count} entries is not the game's table"));
     }
-    unsafe {
-        Ok(slice::from_raw_parts_mut(
-            first_ptr,
-            last_ptr.offset_from_unsigned(first_ptr) + 1,
-        ))
-    }
+    Ok((first_ptr, count))
 }
 
 /// Runs `after` once SteamAPI_Init has returned true, which me3 uses as "after
@@ -453,7 +486,9 @@ pub fn after_steam_init(after: fn()) -> Result<(), String> {
     let module = unsafe { LoadLibraryW(name.as_ptr()) };
     if module.is_null() {
         return Err("steam_api64.dll could not be loaded".into());
+    // cov-exclude: the way on, when the DLL did load
     }
+    // cov-exclude-begin: needs a steam_api64.dll to load, and hooks its SteamAPI_Init inside the running game; needs the game and Steam
     let init = unsafe { GetProcAddress(module, c"SteamAPI_Init".as_ptr().cast()) };
     if init.is_null() {
         return Err("SteamAPI_Init not found".into());
@@ -478,4 +513,9 @@ pub fn after_steam_init(after: fn()) -> Result<(), String> {
     unsafe { hook.enable() }.map_err(|e| e.to_string())?;
     keep_detour(hook);
     Ok(())
+    // cov-exclude-end
 }
+
+#[cfg(test)]
+#[path = "../tests_unit/mem_patch.rs"]
+mod tests;

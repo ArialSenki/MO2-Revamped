@@ -67,6 +67,7 @@ fn device_manager() -> Option<NonNull<DlDeviceManager>> {
                 .get()
                 .map(|address| unsafe { &*(*address as *const DlAllocator) });
             match dl_device::find_device_manager(game(), main) {
+                // cov-exclude: the game's device manager, only in the game
                 Ok(manager) => DeviceManager(Some(manager)),
                 Err(error) => {
                     log::warn!("BootBoost: the game's device manager was not found: {error}");
@@ -93,6 +94,7 @@ static USED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 fn mark_used(path: &Path) {
     if let Ok(mut used) = USED.lock() {
         used.push(path.to_path_buf());
+    // cov-exclude: a poisoned lock; nothing panics while holding it
     }
 }
 
@@ -137,15 +139,25 @@ fn prune_cache(folder: &Path) {
 }
 
 fn schedule_cache_prune(folder: PathBuf) {
+    schedule_prune_after(folder, PRUNE_DELAY);
+}
+
+fn schedule_prune_after(folder: PathBuf, delay: Duration) -> Option<std::thread::JoinHandle<()>> {
     let started = std::thread::Builder::new()
         .name("bootboost-cache-prune".into())
         .spawn(move || {
-            std::thread::sleep(PRUNE_DELAY);
+            std::thread::sleep(delay);
             // nothing here may end the game
             let _ = std::panic::catch_unwind(|| prune_cache(&folder));
         });
-    if let Err(error) = started {
-        log::warn!("BootBoost: old cached headers are kept: {error}");
+    match started {
+        Ok(handle) => Some(handle),
+        // cov-exclude-begin: the OS cannot start a thread
+        Err(error) => {
+            log::warn!("BootBoost: old cached headers are kept: {error}");
+            None
+        }
+        // cov-exclude-end
     }
 }
 
@@ -162,6 +174,7 @@ fn cache_folder() -> Option<PathBuf> {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
+    // cov-exclude: read_dir fails right after create_dir_all made the folder
     }
     Some(folder)
 }
@@ -176,6 +189,7 @@ pub fn install(main_allocator: Option<*const ()>) -> Result<(), String> {
     schedule_cache_prune(cache.clone());
     let _ = CACHE.set(cache);
     let mount = ebl::mount_ebl(game()).ok_or("MountEbl not found")?;
+    // cov-exclude-begin: hooks the game's MountEbl; needs the game
     unsafe {
         let detour = RawDetour::new(mount as *const (), mount_ebl_hook as *const ())
             .map_err(|error| error.to_string())?;
@@ -186,6 +200,7 @@ pub fn install(main_allocator: Option<*const ()>) -> Result<(), String> {
         mem::forget(detour);
     }
     Ok(())
+    // cov-exclude-end
 }
 
 unsafe extern "C" fn mount_ebl_hook(
@@ -205,23 +220,28 @@ unsafe extern "C" fn mount_ebl_hook(
         load_cached(bhd_path, allocator, rsa_key, key_len, &mount)
     }));
     match cached {
+        // cov-exclude: only after a header was mounted from the cache or cached, which needs the game's device manager
         Ok(Ok(())) => true,
         Ok(Err(error)) => {
             log::warn!("BootBoost: {error}; the game decrypts this archive itself");
             mount(bhd_path)
         }
+        // cov-exclude-begin: a panic inside load_cached; nothing in it panics before the game's device manager
         Err(_) => {
             log::error!("BootBoost: panicked; the game decrypts this archive itself");
             mount(bhd_path)
         }
+        // cov-exclude-end
     }
 }
 
 /// An `EblFileDevice`'s BHD5 holder (ELDEN RING and later; me3's
 /// `EblFileDeviceSdt`).
+// cov-exclude-begin: reads the game's device structure; needs the game
 unsafe fn bhd_holder(device: NonNull<DlDevice>) -> NonNull<Bhd5Holder> {
     unsafe { device.cast::<u8>().byte_add(0xb0).cast() }
 }
+// cov-exclude-end
 
 fn wide_null(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(Some(0)).collect()
@@ -310,6 +330,7 @@ fn base64_decode(text: &str) -> Option<Vec<u8>> {
 /// Mounts through the game and takes the new mount out of its device
 /// manager: `keep` puts it back for good, and a mount that is dropped
 /// instead stays out (a failed attempt then leaves no trace).
+// cov-exclude-begin: works on the game's device manager and mounts; needs the game
 fn mount_and_take(
     manager: NonNull<DlDeviceManager>,
     mount: &dyn Fn(*const u16) -> bool,
@@ -333,6 +354,51 @@ fn keep(manager: NonNull<DlDeviceManager>, mounts: &VfsMounts) {
     let mut guard = DlDeviceManager::lock(manager);
     mem::forget(guard.push_vfs_mounts(mounts));
 }
+// cov-exclude-end
+
+/// One cached copy on disk: `[decrypted length][xxh3 of it][deflate]`.
+fn encode_cache(file_size: u32, contents: &[u8]) -> Vec<u8> {
+    let mut file = Vec::with_capacity(CACHE_HEADER + contents.len() / 2);
+    file.extend_from_slice(&file_size.to_le_bytes());
+    file.extend_from_slice(&xxh3::xxh3_64(contents).to_le_bytes());
+    file.extend_from_slice(&compress_to_vec(contents, 7));
+    file
+}
+
+/// The copy at `path`, unless it is too short for its own header (which
+/// counts as missing).
+fn read_cache_file(path: &Path) -> Option<Vec<u8>> {
+    std::fs::read(path).ok().filter(|bytes| bytes.len() > CACHE_HEADER)
+}
+
+/// The decrypted length and checksum a copy declares.
+fn cache_header(cached: &[u8]) -> (u32, u64) {
+    let length = u32::from_le_bytes(cached[0..4].try_into().unwrap());
+    let checksum = u64::from_le_bytes(cached[4..12].try_into().unwrap());
+    (length, checksum)
+}
+
+/// Inflates a copy into `buffer` (the declared length); false when it is
+/// damaged: it does not inflate, it is not as long as declared or its
+/// checksum differs.
+fn inflate_cached(cached: &[u8], buffer: &mut [u8], checksum: u64) -> bool {
+    let mut state = InflateState::new_boxed(DataFormat::Raw);
+    let result = inflate(&mut state, &cached[CACHE_HEADER..], buffer, MZFlush::Finish);
+    !(result.status.is_err() || result.bytes_written != buffer.len() || xxh3::xxh3_64(buffer) != checksum)
+}
+
+/// Writes a copy to a temporary name first and renames it into place: a copy
+/// cut short by a crash is never read.
+fn store_cache(cache: &Path, hash: u128, cached_path: &Path, file: &[u8]) -> Result<(), String> {
+    let temporary = cache.join(format!("{hash:032x}.{}.tmp", std::process::id()));
+    let written = std::fs::File::create(&temporary)
+        .and_then(|mut out| out.write_all(file).and_then(|_| out.sync_all()))
+        .and_then(|_| std::fs::rename(&temporary, cached_path));
+    written.map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
+        error.to_string()
+    })
+}
 
 fn load_cached(
     bhd_path: *const u16,
@@ -342,6 +408,7 @@ fn load_cached(
     mount: &dyn Fn(*const u16) -> bool,
 ) -> Result<(), String> {
     let manager = device_manager().ok_or("no device manager")?;
+    // cov-exclude-begin: mounts archives through the game and its device manager; the cache format is tested through the helpers above
     let cache = CACHE.get().ok_or("no cache folder")?;
 
     let disk_path = {
@@ -355,11 +422,9 @@ fn load_cached(
     let hash = xxh3::xxh3_128_with_seed(&original, 1);
     let cached_path = cache.join(format!("{hash:032x}.{CACHE_EXTENSION}"));
 
-    // a copy too short for its own header counts as missing
-    let cached = std::fs::read(&cached_path).ok().filter(|bytes| bytes.len() > CACHE_HEADER);
+    let cached = read_cache_file(&cached_path);
     if let Some(cached) = cached {
-        let cached_len = u32::from_le_bytes(cached[0..4].try_into().unwrap());
-        let checksum = u64::from_le_bytes(cached[4..12].try_into().unwrap());
+        let (cached_len, checksum) = cache_header(&cached);
         // the game mounts a one-block copy, which gives the device and the
         // decrypted size without decrypting the whole header
         let stub = std::env::temp_dir().join(format!("mo2-bootboost-{hash:032x}.bhd"));
@@ -387,12 +452,7 @@ fn load_cached(
             }
             slice::from_raw_parts_mut(pointer, length)
         };
-        let mut state = InflateState::new_boxed(DataFormat::Raw);
-        let result = inflate(&mut state, &cached[CACHE_HEADER..], buffer, MZFlush::Finish);
-        if result.status.is_err()
-            || result.bytes_written != length
-            || xxh3::xxh3_64(buffer) != checksum
-        {
+        if !inflate_cached(&cached, buffer, checksum) {
             unsafe { allocator.dealloc(buffer.as_mut_ptr(), layout) };
             let _ = std::fs::remove_file(&cached_path);
             return Err("the cached header is damaged; it is made again".into());
@@ -414,24 +474,20 @@ fn load_cached(
         return Ok(());
     };
     let contents = header.as_slice();
-    let mut file = Vec::with_capacity(CACHE_HEADER + contents.len() / 2);
-    file.extend_from_slice(&header.file_size().to_le_bytes());
-    file.extend_from_slice(&xxh3::xxh3_64(contents).to_le_bytes());
-    file.extend_from_slice(&compress_to_vec(contents, 7));
-    // a temporary name first: a copy cut short by a crash is never read
-    let temporary = cache.join(format!("{hash:032x}.{}.tmp", std::process::id()));
-    let written = std::fs::File::create(&temporary)
-        .and_then(|mut out| out.write_all(&file).and_then(|_| out.sync_all()))
-        .and_then(|_| std::fs::rename(&temporary, &cached_path));
-    match written {
+    let file = encode_cache(header.file_size(), contents);
+    match store_cache(cache, hash, &cached_path, &file) {
         Ok(()) => {
             mark_used(&cached_path);
             log::info!("BootBoost: cached {}", PathBuf::from(&disk_path).display())
         }
         Err(error) => {
-            let _ = std::fs::remove_file(&temporary);
             log::warn!("BootBoost: {} not cached: {error}", PathBuf::from(&disk_path).display());
         }
     }
     Ok(())
+    // cov-exclude-end
 }
+
+#[cfg(test)]
+#[path = "../tests_unit/boot_boost.rs"]
+mod tests;
