@@ -62,6 +62,7 @@ internal static partial class UninstallTest
         Run("backups", Backup);
         Run("uninstall entry", UninstallEntry);
         Run("unreadable record", UnreadableRecord);
+        BackendGroups();
     }
 
     private static void SetWine(bool running)

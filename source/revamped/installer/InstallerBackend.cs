@@ -22,6 +22,10 @@ namespace Mo2RevampedSetup
         // where the process was started from, for relative paths on its
         // command line (/dir=.\MO2); the process itself moves away from it
         private static string startDirectory = "";
+        // what the installer's tests replace (like SetupEngine's seams): where
+        // this program's file is, and starting a program
+        internal static Func<string> HostPath = () => Application.ExecutablePath;
+        internal static Func<ProcessStartInfo, Process> StartProcess = Process.Start;
 
         public static void LeaveStartDirectory()
         {
@@ -30,7 +34,7 @@ namespace Mo2RevampedSetup
                 startDirectory = Environment.CurrentDirectory;
                 Environment.CurrentDirectory = Environment.SystemDirectory;
             }
-            catch { }
+            catch { } // cov-exclude: Windows' own folder is always there
         }
 
         private static string FullPathFromStart(string path)
@@ -136,20 +140,21 @@ namespace Mo2RevampedSetup
 
         public static bool TryLaunchQtInstaller(string[] args)
         {
-            Assembly assembly = Assembly.GetExecutingAssembly();
-            using (Stream resource = assembly.GetManifestResourceStream(QtRuntimeResource))
+            using (Stream resource = SetupEngine.PayloadResource(QtRuntimeResource))
             {
                 if (resource == null) return false;
 
                 // held until the window has its own copy of the handle (see LockHost)
-                FileStream hostLock = LockHost(Application.ExecutablePath);
+                FileStream hostLock = LockHost(HostPath());
                 string extractionRoot = CreateWorkFolder();
                 bool cleanupScheduled = false;
                 string archivePath = Path.Combine(extractionRoot, "qt-runtime.zip");
                 try
                 {
+                    SetupEngine.Changing("write", archivePath);
                     using (FileStream archiveFile = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         resource.CopyTo(archiveFile);
+                    SetupEngine.Changing("write", extractionRoot);
                     ZipFile.ExtractToDirectory(archivePath, extractionRoot);
                     File.Delete(archivePath);
 
@@ -158,7 +163,7 @@ namespace Mo2RevampedSetup
                     string iconPath = Path.Combine(extractionRoot, "MO2RevampedSetup.ico");
                     try
                     {
-                        using (Stream embeddedIcon = assembly.GetManifestResourceStream("Mo2RevampedSetup.icon.ico"))
+                        using (Stream embeddedIcon = SetupEngine.PayloadResource("Mo2RevampedSetup.icon.ico"))
                         {
                             if (embeddedIcon != null)
                             {
@@ -167,7 +172,7 @@ namespace Mo2RevampedSetup
                             else
                             {
                                 // Icon.Save keeps only 32 px in 16 colors: a last resort
-                                System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                                System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(HostPath());
                                 if (hostIcon != null) using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) hostIcon.Save(iconFile);
                             }
                         }
@@ -180,18 +185,19 @@ namespace Mo2RevampedSetup
                     bool fixedTask = IsUninstallRequest(args);
 #endif
                     // a relative --uninstall folder means one below where it was started
-                    string fixedTarget = fixedTask ? FullPathFromStart(ResolveTarget(args, Application.ExecutablePath)) : null;
+                    string fixedTarget = fixedTask ? FullPathFromStart(ResolveTarget(args, HostPath())) : null;
                     // an uninstaller inside the folder it removes runs from a
                     // copy in this work folder: the window and the engine then
                     // hold nothing in it, and the folder can go entirely. The
                     // copy goes with the work folder when the window closes.
-                    string host = Application.ExecutablePath;
+                    string host = HostPath();
                     bool hostCopied = false;
                     if (fixedTarget != null && SetupEngine.IsPathWithinDirectory(host, fixedTarget))
                     {
                         try
                         {
                             string copy = Path.Combine(extractionRoot, "MO2RevampedUninstall.exe");
+                            SetupEngine.Changing("write", copy);
                             File.Copy(host, copy, true);
                             host = copy;
                             hostCopied = true;
@@ -245,7 +251,7 @@ namespace Mo2RevampedSetup
                             variable.StartsWith("QML", StringComparison.OrdinalIgnoreCase))
                             start.EnvironmentVariables.Remove(variable);
                     }
-                    Process process = Process.Start(start);
+                    Process process = StartProcess(start);
                     // the window inherited the handle; the cleanup helper must
                     // not, or it couldn't delete a copied uninstaller
                     if (hostLock != null) { hostLock.Dispose(); hostLock = null; }
@@ -365,7 +371,7 @@ namespace Mo2RevampedSetup
             // unins000.exe without a folder removes the installation it is in
             if (String.IsNullOrWhiteSpace(folder))
             {
-                string own = Path.GetDirectoryName(Application.ExecutablePath);
+                string own = Path.GetDirectoryName(HostPath());
                 if (SetupEngine.IsRevampedInstallation(own)) folder = own;
             }
 #endif
@@ -420,11 +426,12 @@ namespace Mo2RevampedSetup
                 // a copy outside it (see TryLaunchQtInstaller). It waits for
                 // the copy and returns its exit code; the copy leaves this
                 // file to a helper that deletes it once this process ends.
-                if (uninstall && !options.ContainsKey("from-copy") && SetupEngine.IsPathWithinDirectory(Application.ExecutablePath, target))
+                if (uninstall && !options.ContainsKey("from-copy") && SetupEngine.IsPathWithinDirectory(HostPath(), target))
                 {
                     string work = CreateWorkFolder();
                     string copy = Path.Combine(work, "MO2RevampedUninstall.exe");
-                    File.Copy(Application.ExecutablePath, copy, true);
+                    SetupEngine.Changing("write", copy);
+                    File.Copy(HostPath(), copy, true);
                     List<string> again = new List<string>();
                     again.Add("/S");
                     again.Add("/uninstall");
@@ -437,7 +444,7 @@ namespace Mo2RevampedSetup
                     ProcessStartInfo start = new ProcessStartInfo(copy, JoinArguments(again));
                     start.WorkingDirectory = work;
                     start.UseShellExecute = false;
-                    using (Process process = Process.Start(start))
+                    using (Process process = StartProcess(start))
                     {
                         if (process == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo abrir la ventana del instalador."));
                         if (!ScheduleExtractionCleanup(work, process.Id))
@@ -540,19 +547,20 @@ namespace Mo2RevampedSetup
         internal static string LogFolder()
         {
             if (IsElevated())
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup", LogFolderName);
+                return Path.Combine(SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup", LogFolderName);
             return Path.Combine(Path.GetTempPath(), "MO2 Revamped", LogFolderName);
         }
 
         internal static string CreateWorkFolder()
         {
             string name = Guid.NewGuid().ToString("N");
-            if (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+            if (IsElevated())
             {
                 try
                 {
-                    string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                    string programFiles = SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles);
                     string parent = Path.Combine(programFiles, "MO2 Revamped Setup");
+                    SetupEngine.Changing("write", parent);
                     Directory.CreateDirectory(parent);
                     // what a power cut or a killed setup left behind
                     foreach (string old in Directory.GetDirectories(parent))
@@ -561,7 +569,7 @@ namespace Mo2RevampedSetup
                         if (String.Equals(Path.GetFileName(old), LogFolderName, StringComparison.OrdinalIgnoreCase)) continue;
                         try
                         {
-                            if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) Directory.Delete(old, true);
+                            if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) { SetupEngine.Changing("delete", old); Directory.Delete(old, true); }
                         }
                         catch (IOException) { }
                         catch (UnauthorizedAccessException) { }
@@ -574,6 +582,7 @@ namespace Mo2RevampedSetup
                             InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
                     }
                     string secured = Path.Combine(programFiles, "MO2 Revamped Setup", name);
+                    SetupEngine.Changing("write", secured);
                     Directory.CreateDirectory(secured, security);
                     return secured;
                 }
@@ -583,6 +592,7 @@ namespace Mo2RevampedSetup
             string temporaryParent = Path.Combine(Path.GetTempPath(), "MO2 Revamped Setup");
             PruneOldWorkFolders(temporaryParent);
             string folder = Path.Combine(temporaryParent, name);
+            SetupEngine.Changing("write", folder);
             Directory.CreateDirectory(folder);
             return folder;
         }
@@ -602,7 +612,7 @@ namespace Mo2RevampedSetup
                         Guid ignored;
                         if (!Guid.TryParseExact(Path.GetFileName(old), "N", out ignored)) continue;
                         if ((File.GetAttributes(old) & FileAttributes.ReparsePoint) != 0) continue;
-                        if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) Directory.Delete(old, true);
+                        if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) { SetupEngine.Changing("delete", old); Directory.Delete(old, true); }
                     }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
@@ -620,7 +630,9 @@ namespace Mo2RevampedSetup
         {
             try
             {
+                SetupEngine.Changing("delete", folder);
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                SetupEngine.Changing("delete", Path.GetDirectoryName(folder));
                 Directory.Delete(Path.GetDirectoryName(folder));
             }
             catch (IOException) { }
@@ -629,11 +641,7 @@ namespace Mo2RevampedSetup
 
         internal static bool IsElevated()
         {
-#if INSTALLER_TEST
-            return Environment.GetEnvironmentVariable("MO2R_TEST_ELEVATED") == "1";
-#else
-            return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
-#endif
+            return SetupEngine.ElevatedProcess();
         }
 
         // An elevated run reads its request and writes its answers only in the
@@ -643,10 +651,7 @@ namespace Mo2RevampedSetup
         private static void RequireProtectedPath(string path)
         {
             if (!IsElevated()) return;
-            string protectedRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup");
-#if INSTALLER_TEST
-            protectedRoot = Environment.GetEnvironmentVariable("MO2R_TEST_PROTECTED_ROOT") ?? protectedRoot;
-#endif
+            string protectedRoot = Path.Combine(SetupEngine.FolderPath(Environment.SpecialFolder.ProgramFiles), "MO2 Revamped Setup");
             string prefix = Path.GetFullPath(protectedRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (!Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(InstallerText.T("Un instalador con permisos de administrador solo trabaja dentro de su carpeta protegida: ") + path);
@@ -740,7 +745,7 @@ namespace Mo2RevampedSetup
                 cleanup.UseShellExecute = false;
                 cleanup.CreateNoWindow = true;
                 cleanup.WindowStyle = ProcessWindowStyle.Hidden;
-                Process helper = Process.Start(cleanup);
+                Process helper = StartProcess(cleanup);
                 if (helper == null) return false;
                 helper.Dispose();
                 return true;
@@ -868,7 +873,7 @@ namespace Mo2RevampedSetup
                 string exe = Path.Combine(full, "ModOrganizer.exe");
                 if (File.Exists(exe)) version = FileVersionInfo.GetVersionInfo(exe).FileVersion ?? "";
             }
-            catch { }
+            catch { } // cov-exclude: GetVersionInfo answers an empty version for a file it can't read
             result["exists"] = exists;
             result["recognized"] = recognized;
             bool eldenRingOnly = recognized && (SetupEngine.IsEldenRingOnlyInstallation(full) ||
@@ -905,7 +910,7 @@ namespace Mo2RevampedSetup
             string nxmHandler = SetupEngine.RegisteredNxmHandler();
             bool nxmLive = false;
             try { nxmLive = nxmHandler.Length > 0 && File.Exists(nxmHandler); }
-            catch { }
+            catch { } // cov-exclude: File.Exists answers false, it doesn't throw
             result["nxmHandler"] = nxmHandler;
             result["nxmHandlerLive"] = nxmLive;
             result["nxmHandlerHere"] = full.Length > 0 && nxmHandler.Length > 0 && SetupEngine.IsPathWithinDirectory(nxmHandler, full);
@@ -938,7 +943,7 @@ namespace Mo2RevampedSetup
 
         private static void AppendEvent(string path, string line)
         {
-            try { lock (EventFileLock) File.AppendAllText(path, line + Environment.NewLine, new UTF8Encoding(false)); }
+            try { SetupEngine.Changing("write", path); lock (EventFileLock) File.AppendAllText(path, line + Environment.NewLine, new UTF8Encoding(false)); }
             catch { }
         }
 
@@ -946,6 +951,7 @@ namespace Mo2RevampedSetup
         {
             RequireProtectedPath(path);
             string directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            SetupEngine.Changing("write", path);
             Directory.CreateDirectory(directory);
             string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temporary, content, new UTF8Encoding(false));
@@ -1160,16 +1166,15 @@ namespace Mo2RevampedSetup
                         IntPtr ntdll = GetModuleHandle("ntdll.dll");
                         running = ntdll != IntPtr.Zero && GetProcAddress(ntdll, "wine_get_version") != IntPtr.Zero;
                     }
-                    catch { running = false; }
+                    catch { running = false; } // cov-exclude: GetModuleHandle and GetProcAddress answer a null pointer, they don't throw
                     // as MO2 does (env::runningUnderWine): Wine builds that hide
                     // their exports from programs still have their own key
                     if (!running.Value)
                     {
                         try
                         {
-                            using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.RegistryKey
-                                .OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Default)
-                                .OpenSubKey(@"Software\Wine"))
+                            using (Microsoft.Win32.RegistryKey machine = SetupEngine.RegistryBase(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Default))
+                            using (Microsoft.Win32.RegistryKey key = machine.OpenSubKey(@"Software\Wine"))
                             {
                                 running = key != null;
                             }
@@ -1244,6 +1249,10 @@ namespace Mo2RevampedSetup
             int GetItemObject(uint item, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object result);
         }
 
+        // the desktop shell: what the installer's tests replace
+        internal delegate bool ShellExecuteCall(string path, string directory, out Exception error);
+        internal static ShellExecuteCall ShellExecute = TryShellExecute;
+
         public static bool Start(string executable)
         {
             string path;
@@ -1253,7 +1262,7 @@ namespace Mo2RevampedSetup
             string directory = Path.GetDirectoryName(path);
 
             Exception shellError;
-            if (TryShellExecute(path, directory, out shellError)) return true;
+            if (ShellExecute(path, directory, out shellError)) return true;
             if (shellError != null) SetupDiagnostics.Error("The desktop shell could not start MO2 unelevated.", shellError);
             // Wine has no administrator boundary to keep MO2 out of: it starts
             // like any program
@@ -1264,7 +1273,7 @@ namespace Mo2RevampedSetup
                     ProcessStartInfo start = new ProcessStartInfo(path);
                     start.WorkingDirectory = directory;
                     start.UseShellExecute = false;
-                    Process.Start(start);
+                    InstallerBackend.StartProcess(start);
                     SetupDiagnostics.Info("Started MO2 directly under Wine.");
                     return true;
                 }
@@ -1289,7 +1298,7 @@ namespace Mo2RevampedSetup
                 !uri.AbsolutePath.StartsWith("/ArialSenki/MO2-Revamped", StringComparison.OrdinalIgnoreCase))
                 return false;
             Exception shellError;
-            if (TryShellExecute(uri.AbsoluteUri, "", out shellError)) return true;
+            if (ShellExecute(uri.AbsoluteUri, "", out shellError)) return true;
             if (shellError != null) SetupDiagnostics.Error("The desktop shell could not open the release notes.", shellError);
             return false;
         }
@@ -1305,11 +1314,12 @@ namespace Mo2RevampedSetup
             bool log = !folder && File.Exists(path) && String.Equals(Path.GetExtension(path), ".log", StringComparison.OrdinalIgnoreCase);
             if (!folder && !log) return false;
             Exception shellError;
-            if (TryShellExecute(path, folder ? path : Path.GetDirectoryName(path), out shellError)) return true;
+            if (ShellExecute(path, folder ? path : Path.GetDirectoryName(path), out shellError)) return true;
             if (shellError != null) SetupDiagnostics.Error("The desktop shell could not open '" + path + "'.", shellError);
             return false;
         }
 
+        // cov-exclude-begin: it speaks to the running Explorer and opens what it is given on the user's desktop; the tests answer for it (ShellExecute)
         private static bool TryShellExecute(string path, string directory, out Exception error)
         {
             error = null;
@@ -1354,5 +1364,6 @@ namespace Mo2RevampedSetup
                     if (item != null && Marshal.IsComObject(item)) Marshal.ReleaseComObject(item);
             }
         }
+        // cov-exclude-end
     }
 }

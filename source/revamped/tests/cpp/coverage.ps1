@@ -1347,7 +1347,7 @@ if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'r
   }
   # the install, update and restore: the same harness with install_test.cs (INSTALL_TEST)
   if (-not $OnlyTests -or ($OnlyTests -contains 'install_test')) {
-    & $Csc /nologo /target:exe /platform:x64 /debug:pdbonly /define:INSTALL_TEST /reference:System.IO.Compression.dll "/out:$csDir\install_test.exe" (Join-Path $here '..\installer\uninstall_test.cs') (Join-Path $here '..\installer\install_test.cs') |
+    & $Csc /nologo /target:exe /platform:x64 /debug:pdbonly /define:INSTALL_TEST /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll "/out:$csDir\install_test.exe" (Join-Path $here '..\installer\uninstall_test.cs') (Join-Path $here '..\installer\install_test.cs') (Join-Path $here '..\installer\backend_test.cs') (Join-Path $here '..\installer\vcruntime_test.cs') (Join-Path $here '..\installer\engine_edges_test.cs') |
       Set-Content -Encoding utf8 (Join-Path $objRoot 'install_test.csc.log')
     if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $objRoot 'install_test.csc.log') -Tail 20 | Out-Host; throw 'install_test: csc failed' }
     $tests += @{ Name = 'install_test'; Exe = "$csDir\install_test.exe"; Args = @('--out', (Join-Path $runs 'install_test.log'), "$csDir\setupparts.dll"); Desk = $true }

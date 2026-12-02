@@ -26,7 +26,15 @@ namespace Mo2RevampedSetup
         internal const string LinkX86 = "https://aka.ms/vc14/vc_redist.x86.exe";
 
         private const int DownloadTimeoutMs = 120000;
-        private const int InstallTimeoutMs = 600000;
+
+        // what the installer's tests replace: the runtime's own installer,
+        // where it is downloaded from and which sites are accepted, and the
+        // waits
+        internal static Func<string, int> RunInstaller = Run;
+        internal static Func<string, string> LinkFor = architecture => architecture == "x86" ? LinkX86 : LinkX64;
+        internal static Func<Uri, bool> TrustedSource = IsMicrosoftDownload;
+        internal static int InstallTimeoutMs = 600000;
+        internal static int RetryDelayMs = 30000;
 
         // the installed runtime of one architecture ("x64" or "x86"), or null
         public static Version InstalledVersion(string architecture)
@@ -36,7 +44,7 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    using (RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                    using (RegistryKey root = SetupEngine.RegistryBase(RegistryHive.LocalMachine, view))
                     using (RegistryKey key = root.OpenSubKey(@"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\" + architecture, false))
                     {
                         if (key == null) continue;
@@ -72,10 +80,10 @@ namespace Mo2RevampedSetup
             try
             {
                 string folder = architecture == "x86"
-                    ? Environment.GetFolderPath(Environment.SpecialFolder.SystemX86)
+                    ? SetupEngine.FolderPath(Environment.SpecialFolder.SystemX86)
                     : (Environment.Is64BitProcess
-                        ? Environment.SystemDirectory
-                        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Sysnative"));
+                        ? SetupEngine.FolderPath(Environment.SpecialFolder.System)
+                        : Path.Combine(SetupEngine.FolderPath(Environment.SpecialFolder.Windows), "Sysnative")); // cov-exclude: the tests run as a 64-bit process
                 // every one MO2, usvfs and the plugins import: a partial copy
                 // from an old winetricks run doesn't count
                 List<string> names = new List<string> {
@@ -169,7 +177,8 @@ namespace Mo2RevampedSetup
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Wine\DllOverrides"))
+                using (RegistryKey user = SetupEngine.RegistryBase(RegistryHive.CurrentUser, RegistryView.Default))
+                using (RegistryKey key = CreateWineKey(user))
                 {
                     List<string> set = new List<string>();
                     foreach (string dll in WineOverrideDlls)
@@ -187,6 +196,12 @@ namespace Mo2RevampedSetup
             {
                 SetupDiagnostics.Error("Could not set Wine's DLL overrides for Visual C++.", ex);
             }
+        }
+
+        private static RegistryKey CreateWineKey(RegistryKey user)
+        {
+            SetupEngine.Changing("registry", user.Name + "\\Software\\Wine\\DllOverrides");
+            return user.CreateSubKey(@"Software\Wine\DllOverrides");
         }
 
         private static string EnsureInstalled(bool needX86, Action<string> report, out bool restartNeeded)
@@ -239,14 +254,14 @@ namespace Mo2RevampedSetup
                         Verify(installer);
                         if (report != null)
                             report(String.Format(InstallerText.T("Instalando Microsoft Visual C++ ({0})…"), architecture));
-                        int exitCode = Run(installer);
+                        int exitCode = RunInstaller(installer);
                         // 1618: another installation (often Windows Update) is
                         // running; one more try after it had time to finish
                         if (exitCode == 1618)
                         {
                             SetupDiagnostics.Info("vc_redist." + architecture + ".exe: another installation is running, retrying.");
-                            System.Threading.Thread.Sleep(30000);
-                            exitCode = Run(installer);
+                            System.Threading.Thread.Sleep(RetryDelayMs);
+                            exitCode = RunInstaller(installer);
                         }
                         SetupDiagnostics.Info("vc_redist." + architecture + ".exe finished with code " + exitCode + ".");
                         // 3010: installed, Windows wants a restart; 1638: a newer
@@ -286,7 +301,7 @@ namespace Mo2RevampedSetup
                 if (folder != null)
                 {
                     try { InstallerBackend.RemoveWorkFolder(folder); }
-                    catch (Exception ex) { SetupDiagnostics.Error("Could not remove '" + folder + "'.", ex); }
+                    catch (Exception ex) { SetupDiagnostics.Error("Could not remove '" + folder + "'.", ex); } // cov-exclude: RemoveWorkFolder swallows what it can't remove
                 }
             }
             if (failed.Count == 0) return null;
@@ -301,7 +316,7 @@ namespace Mo2RevampedSetup
 
         internal static string Download(string architecture, string folder)
         {
-            string url = architecture == "x86" ? LinkX86 : LinkX64;
+            string url = LinkFor(architecture);
             string destination = Path.Combine(folder, "vc_redist." + architecture + ".exe");
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
@@ -314,9 +329,7 @@ namespace Mo2RevampedSetup
                 if (response.StatusCode != HttpStatusCode.OK)
                     throw new InvalidOperationException(String.Format(InstallerText.T("la descarga respondió {0}"), (int)response.StatusCode));
                 // a redirect must end at Microsoft's own download servers
-                string host = response.ResponseUri.Host.ToLowerInvariant();
-                if (response.ResponseUri.Scheme != Uri.UriSchemeHttps ||
-                    !(host == "microsoft.com" || host.EndsWith(".microsoft.com")))
+                if (!TrustedSource(response.ResponseUri))
                     throw new InvalidOperationException(InstallerText.T("la descarga no vino de los servidores de Microsoft"));
                 using (Stream input = response.GetResponseStream())
                 using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write))
@@ -324,6 +337,12 @@ namespace Mo2RevampedSetup
             }
             SetupDiagnostics.Info("Downloaded " + url + " (" + new FileInfo(destination).Length + " bytes).");
             return destination;
+        }
+
+        internal static bool IsMicrosoftDownload(Uri address)
+        {
+            string host = address.Host.ToLowerInvariant();
+            return address.Scheme == Uri.UriSchemeHttps && (host == "microsoft.com" || host.EndsWith(".microsoft.com"));
         }
 
         // a valid Authenticode signature whose signer is Microsoft Corporation
@@ -395,10 +414,12 @@ namespace Mo2RevampedSetup
                         return Marshal.PtrToStringUni(pointer);
                 }
             }
+            // cov-exclude-begin: none of the Windows calls above throws: they answer 0 or false
             catch (Exception ex)
             {
                 SetupDiagnostics.Error("Could not read the " + field + " of '" + path + "'.", ex);
             }
+            // cov-exclude-end
             finally
             {
                 if (data != IntPtr.Zero) Marshal.FreeHGlobal(data);

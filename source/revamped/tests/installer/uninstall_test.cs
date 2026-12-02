@@ -133,8 +133,12 @@ internal static partial class UninstallTest
         if (!SeamsInPlace()) Abort("the seams did not take");
     }
 
+    private static int folderCalls, folderThrowAt;
+    private static bool sessionThrows;
+
     private static string FolderFor(Environment.SpecialFolder folder)
     {
+        if (folderThrowAt > 0 && ++folderCalls == folderThrowAt) throw new InvalidOperationException("test: no folder this time");
         string path;
         if (folderOverride.TryGetValue(folder, out path))
         {
@@ -167,6 +171,7 @@ internal static partial class UninstallTest
 
     private static string SessionFor(int infoClass)
     {
+        if (sessionThrows) throw new InvalidOperationException("test: no session");
         if (infoClass == 5) return sessionUser ?? Environment.UserName;
         if (infoClass == 7) return sessionDomain ?? Environment.UserDomainName;
         return null;
@@ -394,7 +399,13 @@ internal static partial class UninstallTest
 
     private static int Main(string[] args)
     {
-        if (args.Length == 2 && args[0] == "--sleep") { Thread.Sleep(Int32.Parse(args[1])); return 0; }
+        if (args.Length >= 2 && args[0] == "--sleep") { Thread.Sleep(Int32.Parse(args[1])); return args.Length > 2 ? Int32.Parse(args[2]) : 0; }
+        // the stand-in for Microsoft's installer (VcRuntime.Run): waits and exits as the test says
+        if (args.Length >= 1 && args[0] == "/install")
+        {
+            Thread.Sleep(Int32.Parse(Environment.GetEnvironmentVariable("MO2R_FAKE_SLEEP") ?? "0"));
+            return Int32.Parse(Environment.GetEnvironmentVariable("MO2R_FAKE_EXIT") ?? "0");
+        }
         log = new StreamWriter(args[1], false, new UTF8Encoding(false));
         int code = 1;
         Thread watchdog = new Thread(() => { Thread.Sleep(300000); Abort("still running after five minutes"); });
@@ -479,6 +490,8 @@ internal static partial class UninstallTest
         processes.Clear();
         folderOverride.Clear();
         elevated = false;
+        sessionThrows = false;
+        folderThrowAt = 0;
         sessionUser = sessionDomain = null;
         registryThrows = registryReadOnly = manifestThrows = false;
         scheduleResult = true;

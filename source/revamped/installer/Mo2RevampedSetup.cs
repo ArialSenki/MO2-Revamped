@@ -109,6 +109,7 @@ namespace Mo2RevampedSetup
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetDefaultDllDirectories(uint directoryFlags);
 
+        // cov-exclude-begin: the entry point sets the DLL search policy of the whole process and ends in a modal message box; its parts are tested one by one (TryHandleCommandLine, TryRunSilent, TryLaunchQtInstaller)
         [STAThread]
         private static void Main(string[] args)
         {
@@ -147,6 +148,7 @@ namespace Mo2RevampedSetup
                     MessageBoxIcon.Error);
             }
         }
+        // cov-exclude-end
     }
 
     internal sealed class OperationResult
@@ -181,7 +183,7 @@ namespace Mo2RevampedSetup
                         object[] attributes = Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(AssemblyInformationalVersionAttribute), false);
                         if (attributes.Length > 0) version = ((AssemblyInformationalVersionAttribute)attributes[0]).InformationalVersion ?? "";
                     }
-                    catch { }
+                    catch { } // cov-exclude: the setup's own assembly always has its version, and reading it doesn't throw
                     setupVersion = version;
                 }
                 return setupVersion;
@@ -208,6 +210,7 @@ namespace Mo2RevampedSetup
                 {
                     if (Directory.Exists(folder) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
                         throw new IOException("The log folder is a link.");
+                    SetupEngine.Changing("write", folder);
                     Directory.CreateDirectory(folder);
                 }
                 string suffix = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Process.GetCurrentProcess().Id;
@@ -298,6 +301,7 @@ namespace Mo2RevampedSetup
                     text.Append(i == 0 ? "[" + stamp + " " + level + "] " : "    ")
                         .AppendLine(lines[i]);
                 }
+                SetupEngine.Changing("write", path);
                 lock (Sync)
                     File.AppendAllText(path, text.ToString(), new UTF8Encoding(false));
             }
@@ -317,7 +321,7 @@ namespace Mo2RevampedSetup
                 foreach (FileInfo file in logs.Skip(10))
                 {
                     if (String.Equals(file.FullName, current, StringComparison.OrdinalIgnoreCase)) continue;
-                    try { file.Delete(); }
+                    try { SetupEngine.Changing("delete", file.FullName); file.Delete(); }
                     catch { }
                 }
             }
@@ -359,7 +363,7 @@ namespace Mo2RevampedSetup
         internal static Action<string, string> BeforeChange;
 #pragma warning restore 0649
 
-        private static void Changing(string what, string path)
+        internal static void Changing(string what, string path)
         {
             Action<string, string> check = BeforeChange;
             if (check != null) check(what, path);
@@ -400,7 +404,7 @@ namespace Mo2RevampedSetup
             string normalizedLocalAppData = NormalizeCleanupDirectory(localAppData);
             string dataDirectory = NormalizeCleanupDirectory(Path.Combine(normalizedLocalAppData, "MO2 Revamped"));
             if (!PathsEqual(Path.GetDirectoryName(dataDirectory), normalizedLocalAppData))
-                throw new InvalidOperationException(InstallerText.T("La carpeta de datos de MO2 Revamped no está dentro de AppData local."));
+                throw new InvalidOperationException(InstallerText.T("La carpeta de datos de MO2 Revamped no está dentro de AppData local.")); // cov-exclude: the folder is made by Path.Combine directly below AppData, even at a drive's root
 
             return dataDirectory;
         }
@@ -417,7 +421,7 @@ namespace Mo2RevampedSetup
                 return state != null && (String.Equals(state.Status, "UninstallNeedsAttention", StringComparison.OrdinalIgnoreCase) ||
                                          String.Equals(state.Status, "Failed", StringComparison.OrdinalIgnoreCase));
             }
-            catch { return false; }
+            catch { return false; } // cov-exclude: LoadState answers null and never throws
         }
 
         internal static bool UsesRevampedGlobalData(string target)
@@ -438,7 +442,7 @@ namespace Mo2RevampedSetup
                     !File.Exists(Path.Combine(directory, "portable.txt")) &&
                     !File.Exists(Path.Combine(directory, "ModOrganizer.ini"));
             }
-            catch { return false; }
+            catch { return false; } // cov-exclude: LoadState answers a record with its file list or null, nothing here throws
         }
 
         private static readonly HashSet<string> Mo2ProgramDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -3636,7 +3640,7 @@ namespace Mo2RevampedSetup
                         }
                 }
             }
-            catch (Exception ex) { SetupDiagnostics.Error("Restart Manager could not list the programs using the installation.", ex); }
+            catch (Exception ex) { SetupDiagnostics.Error("Restart Manager could not list the programs using the installation.", ex); } // cov-exclude: Restart Manager answers with codes, it doesn't throw
             finally { RmEndSession(session); }
             return names;
         }
@@ -3696,7 +3700,7 @@ namespace Mo2RevampedSetup
         private static bool ShortcutTargets(string link, string targetExe)
         {
             try { return PathsEqual(GetShortcutTarget(link), targetExe); }
-            catch { return false; }
+            catch { return false; } // cov-exclude: ShellLink.Target answers an empty text for a shortcut it can't read; it throws only where Windows has no shortcut object at all
         }
 
         // a shortcut that can't be made is a warning, not a failed install:
@@ -3828,12 +3832,12 @@ namespace Mo2RevampedSetup
             foreach (Process process in matches)
             {
                 try { Changing("close", expected); process.CloseMainWindow(); }
-                catch { }
+                catch { } // cov-exclude: the process exited between listing it and asking it to close: a race
             }
             foreach (Process process in matches)
             {
                 try { process.WaitForExit(2500); }
-                catch { }
+                catch { } // cov-exclude: the same race
             }
             foreach (Process process in matches)
             {
@@ -3844,15 +3848,17 @@ namespace Mo2RevampedSetup
                         Changing("kill", expected);
                         process.Kill();
                         if (!process.WaitForExit(5000))
-                            throw new InvalidOperationException(InstallerText.T("Windows no pudo cerrar MO2 de esta instalación."));
+                            throw new InvalidOperationException(InstallerText.T("Windows no pudo cerrar MO2 de esta instalación.")); // cov-exclude: a process Windows won't end
                     }
                 }
+                // cov-exclude-begin: the process exited between the checks and the kill (a race), or Windows refuses to kill it
                 catch (InvalidOperationException) { throw; }
                 catch (Exception ex)
                 {
                     if (!process.HasExited)
                         throw new InvalidOperationException(InstallerText.T("No se pudo forzar el cierre de MO2 en esta carpeta: ") + ex.Message, ex);
                 }
+                // cov-exclude-end
                 finally { process.Dispose(); }
             }
         }
@@ -3869,7 +3875,7 @@ namespace Mo2RevampedSetup
                 {
                     string file;
                     try { file = module.FileName; }
-                    catch { continue; }
+                    catch { continue; } // cov-exclude: ProcessModule.FileName is a stored text, it doesn't throw
                     if (IsPathWithinDirectory(file, target)) return true;
                 }
                 return false;
