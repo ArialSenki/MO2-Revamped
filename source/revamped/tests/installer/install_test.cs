@@ -51,6 +51,7 @@ internal static partial class UninstallTest
         Run("fresh", Fresh);
         Run("fresh failures", FreshFailures);
         Run("migrate", Migrate);
+        Run("migrate mods in place", MigrateModsInPlace);
         Run("update", Update);
         Run("update failures", UpdateFailures);
         Run("older installations", OlderInstallations);
@@ -62,6 +63,8 @@ internal static partial class UninstallTest
         Run("backups", Backup);
         Run("uninstall entry", UninstallEntry);
         Run("unreadable record", UnreadableRecord);
+        Run("entries before", EntriesBefore);
+        Run("gone installations", GoneInstallations);
         BackendGroups();
     }
 
@@ -387,6 +390,32 @@ internal static partial class UninstallTest
             Contains(text, "[Plugins]\r\nmod_directory=not a setting"), "everything else stays, other sections too");
         Expect(((IList)Call("EnumerateMigrationFiles", Migration(data, false))).Count == 0, "nothing selected: nothing copied");
 
+        // the mods not copied: the copied settings point at them where they are
+        object inPlace = Migration(data, true);
+        Set(inPlace, "CopyMods", false);
+        names.Clear();
+        ini = null;
+        foreach (object copy in (IList)Call("EnumerateMigrationFiles", inPlace))
+        {
+            names.Add((string)Get(copy, "RelativePath"));
+            if ((string)Get(copy, "RelativePath") == "ModOrganizer.ini") ini = copy;
+        }
+        text = Encoding.UTF8.GetString((byte[])Get(ini, "Data"));
+        Expect(!names.Any(name => name.StartsWith(@"mods\", StringComparison.Ordinal)) &&
+            Contains(text, "\r\nmod_directory=" + P("m", "elsewhere mods").Replace('\\', '/') + "\r\n") &&
+            Contains(text, "download_directory=%BASE_DIR%/downloads") && !Contains(text, "MO2R_TEST"),
+            "mods not copied: the new instance uses the original mods folder, the rest its own: " + text);
+        string noMods = P("m", "no-mods");
+        Write(Path.Combine(noMods, "ModOrganizer.ini"), "[Settings]\r\nmod_directory=" + P("m", "gone").Replace('\\', '/') + "\r\n");
+        object noModsRequest = Migration(noMods, true);
+        Set(noModsRequest, "CopyMods", false);
+        foreach (object copy in (IList)Call("EnumerateMigrationFiles", noModsRequest))
+            if ((string)Get(copy, "RelativePath") == "ModOrganizer.ini") text = Encoding.UTF8.GetString((byte[])Get(copy, "Data"));
+        Expect(Contains(text, "mod_directory=%BASE_DIR%/mods") && !Contains(text, "gone"), "no mods folder at the source: the new instance's own");
+        Expect((string)Call("QtIniPath", @"D:\Mods, old\") == "\"D:/Mods, old\"" && (string)Call("QtIniPath", @"D:\a;b") == "\"D:/a;b\"" &&
+            (string)Call("QtIniPath", @"D:\a=b") == "\"D:/a=b\"" && (string)Call("QtIniPath", @"D:\") == "D:/" &&
+            (string)Call("QtIniPath", @"C:\Juegos\Mods ñ") == "C:/Juegos/Mods ñ", "a path as Qt writes it: quoted when a comma, a semicolon or = would cut it");
+
         // the shared saves where earlier builds kept them, beside a customised profiles folder
         string legacy = P("m", "legacy");
         Write(Path.Combine(legacy, "ModOrganizer.ini"), "[Settings]\r\nbase_directory=" + legacy.Replace('\\', '/') + "\r\nprofiles_directory=%BASE_DIR%/custom/profiles\r\n");
@@ -427,12 +456,12 @@ internal static partial class UninstallTest
 
         // ModOrganizer.ini's shapes
         string iniPath = Write(P("m", "ini", "end.ini"), "[General]\r\nx=1\r\n[Settings]\r\nbase_directory=D:/old\r\ncache_directory = D:/cache\r\n");
-        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath));
+        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath, null));
         Expect(text == "[General]\r\nx=1\r\n[Settings]\r\nprofiles_directory=%BASE_DIR%/profiles\r\nmod_directory=%BASE_DIR%/mods\r\n" +
             "download_directory=%BASE_DIR%/downloads\r\noverwrite_directory=%BASE_DIR%/overwrite\r\ncache_directory=%BASE_DIR%/cache\r\n",
             "settings last: the folders at its end: " + text);
         iniPath = Write(P("m", "ini", "none.ini"), "[General]\r\nx=1");
-        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath));
+        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath, null));
         Expect(text.StartsWith("[General]\r\nx=1\r\n[Settings]\r\nprofiles_directory=", StringComparison.Ordinal), "no settings: added");
         Expect(Call("ReadIniSetting", P("m", "ini", "missing.ini"), "x") == null, "no file: no setting");
         iniPath = Write(P("m", "ini", "read.ini"), "x=outside\r\n[Settings]\r\n\r\n#x=comment\r\n=empty\r\nnoequals\r\nx = \"C:/a b\" \r\n");
@@ -976,6 +1005,126 @@ internal static partial class UninstallTest
         using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(Uninstalls.TrimEnd('\\'), false);
     }
 
+    // ---- 19. what the folder held before MO2: an uninstall keeps those names
+    private static List<string> Before(string target)
+    {
+        object state = Call("LoadState", target);
+        return state == null ? null : (List<string>)Get(state, "EntriesBefore");
+    }
+
+    private static void EntriesBefore()
+    {
+        Package(false, "2.0.0", Release2);
+        string target = P("eb", "new");
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success") && Before(target) != null && Before(target).Count == 0, "a new folder: nothing before");
+        Package(false, "2.0.1", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Before(target) != null && Before(target).Count == 0, "an update keeps it");
+
+        // a record from before the list: an empty folder had nothing, any other is not known
+        foreach (bool wasEmpty in new[] { true, false })
+        {
+            object state = Call("LoadState", target);
+            Set(state, "EntriesBefore", null);
+            Set(state, "TargetWasEmpty", wasEmpty);
+            Call("SaveState", state);
+            Package(false, wasEmpty ? "2.0.2" : "2.0.3", Release2);
+            Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "updated over an older record");
+            Expect(wasEmpty ? Before(target) != null && Before(target).Count == 0 : Before(target) == null,
+                wasEmpty ? "an old record of an empty folder: nothing before" : "an old record of a folder that held things: not known");
+        }
+        Call("DeleteState", target);
+        Package(false, "2.0.4", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && Before(target) == null, "an update without any record: not known");
+
+        // a reinstall over kept data: what is there now was there before
+        string kept = P("eb", "kept");
+        Write(Path.Combine(kept, "ModOrganizer.ini"), "[General]\r\n");
+        Write(Path.Combine(kept, @"logs\mine.log"), "the user's");
+        object again = Fresh(kept, "Portable");
+        Set(again, "ReinstallOverKeptData", true);
+        Expect((bool)Get(Execute(again), "Success"), "reinstalled over kept data");
+        List<string> before = Before(kept);
+        Expect(before != null && before.Count == 2 && before.Contains("ModOrganizer.ini") && before.Contains("logs"), "the names there before: " + (before == null ? "null" : String.Join(", ", before)));
+        Write(Path.Combine(kept, "ModOrganizer.log"), "MO2's");
+        Write(Path.Combine(kept, @"crashDumps\c.dmp"), "MO2's");
+        object result = Call("ReverseInstall", Request(kept, "Uninstall", false, false, false), null);
+        Expect((bool)Get(result, "Success") && File.Exists(Path.Combine(kept, @"logs\mine.log")) && !File.Exists(Path.Combine(kept, "ModOrganizer.log")) &&
+            !Directory.Exists(Path.Combine(kept, "crashDumps")), "uninstalled: the folder's own logs stay, MO2's go: " + Get(result, "Details"));
+
+        // a restore keeps the list for the version it brings back
+        object update = New("InstallState");
+        Set(update, "Files", ListOf("InstallFileState"));
+        Set(update, "EntriesBefore", new List<string> { "x" });
+        object restored = Call("RecordOfRestoredVersion", update);
+        Expect(((List<string>)Get(restored, "EntriesBefore")).Contains("x"), "a restored version's record keeps the list");
+    }
+
+    // ---- 20. installations that are gone: Windows' entry goes, nothing else
+    private static void GoneInstallations()
+    {
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(Uninstalls.TrimEnd('\\'), false);
+        string deleted = P("go", "deleted"), emptied = P("go", "emptied"), halfway = P("go", "halfway"), alive = P("go", "alive");
+        string unplugged = @"Q:\MO2 Revamped", other = P("go", "other");
+        Directory.CreateDirectory(Path.Combine(emptied, "mods"));
+        Write(Path.Combine(emptied, @"mods\m.esp"), "the user's");
+        Write(Path.Combine(alive, "ModOrganizer.exe"), "exe");
+        Write(Path.Combine(alive, "MO2-Revamped.install"), "MO2-REVAMPED-INSTALLATION-MARKER");
+        Write(Path.Combine(halfway, "unins000.exe"), "kept to repeat the uninstall");
+        foreach (string location in new[] { deleted, emptied, halfway, alive, unplugged })
+            EntryValues("MO2Revamped-" + (string)Call("TargetKey", location), "InstallLocation", location, "DisplayName", "MO2 Revamped");
+        EntryValues("MO2ForkOptimizado-" + (string)Call("TargetKey", other), "InstallLocation", other);
+        // not this setup's keys, or a key whose name doesn't match its folder
+        EntryValues("MO2Revamped-0123", "InstallLocation", deleted);
+        EntryValues("Other program", "InstallLocation", deleted);
+        EntryValues("MO2Revamped-" + (string)Call("TargetKey", P("go", "no location")));
+        EntryValues("MO2Revamped-relative", "InstallLocation", "relative");
+        Expect((bool)Call("IsGoneInstallation", deleted) && (bool)Call("IsGoneInstallation", emptied) && !(bool)Call("IsGoneInstallation", halfway) &&
+            !(bool)Call("IsGoneInstallation", alive) && !(bool)Call("IsGoneInstallation", unplugged) && !(bool)Call("IsGoneInstallation", "a|b") &&
+            !(bool)Call("IsGoneInstallation", P("go").Substring(0, 3)), "gone: deleted or emptied of the program; not a drive that isn't there, a drive, a bad path or one that can be uninstalled");
+        List<string> removed = (List<string>)Call("RemoveOrphanUninstallEntries");
+        Expect(removed.Count == 3 && removed.Contains(deleted) && removed.Contains(emptied) && removed.Contains(other),
+            "the entries of installations that are gone go: " + String.Join(", ", removed));
+        Expect(HasEntry("MO2Revamped-" + (string)Call("TargetKey", halfway)) && HasEntry("MO2Revamped-" + (string)Call("TargetKey", alive)) &&
+            HasEntry("MO2Revamped-" + (string)Call("TargetKey", unplugged)) && HasEntry("MO2Revamped-0123") && HasEntry("Other program") &&
+            HasEntry("MO2Revamped-relative"), "the others stay");
+        Expect(File.Exists(Path.Combine(emptied, @"mods\m.esp")), "nothing in a folder is touched");
+        // a key that can't be removed: the log, nothing thrown
+        EntryValues("MO2Revamped-" + (string)Call("TargetKey", deleted), "InstallLocation", deleted);
+        Refuse("MO2Revamped-" + (string)Call("TargetKey", deleted), RegistryRights.Delete, true);
+        removed = (List<string>)Call("RemoveOrphanUninstallEntries");
+        Refuse("MO2Revamped-" + (string)Call("TargetKey", deleted), RegistryRights.Delete, false);
+        Expect(removed.Count == 0, "a key Windows won't remove: left, logged");
+        registryThrows = true;
+        Expect(((List<string>)Call("RemoveOrphanUninstallEntries")).Count == 0, "no registry: nothing");
+        registryThrows = false;
+
+        // Uninstall on a folder that is gone: its entry and its shortcuts go
+        string shortcut = Path.Combine(FolderFor(Environment.SpecialFolder.DesktopDirectory), "Gone MO2.lnk");
+        Shortcut(shortcut, Path.Combine(deleted, "ModOrganizer.exe"));
+        object result = Execute(Request(deleted, "Uninstall", false, false, false));
+        Expect((bool)Get(result, "Success") && !HasEntry("MO2Revamped-" + (string)Call("TargetKey", deleted)) && !File.Exists(shortcut) && !Directory.Exists(deleted),
+            "uninstalling a folder that is gone: its entry and shortcut go: " + Get(result, "Details"));
+        // no entry of its own: refused as before, nothing changed
+        Exception error = ExecuteThrows(Request(P("go", "never"), "Uninstall", false, false, false));
+        Expect(error != null && Contains(error.Message, "identificada"), "a folder Windows doesn't list: refused");
+        // a removal that fails is said
+        EntryValues("MO2Revamped-" + (string)Call("TargetKey", deleted), "InstallLocation", deleted);
+        Shortcut(shortcut, Path.Combine(deleted, "ModOrganizer.exe"));
+        registryReadOnly = true;
+        using (new FileStream(shortcut, FileMode.Open, FileAccess.Read, FileShare.Read))
+            result = Call("UninstallGoneInstallation", deleted);
+        registryReadOnly = false;
+        Expect(!(bool)Get(result, "Success") && (bool)Get(result, "HasWarnings") && Contains((string)Get(result, "Details"), "entrada") &&
+            Contains((string)Get(result, "Details"), "Gone MO2.lnk"), "an entry or a shortcut that couldn't go is said: " + Get(result, "Details"));
+        File.Delete(shortcut);
+        // after any run, the entries of installations that are gone are cleaned up
+        EntryValues("MO2Revamped-" + (string)Call("TargetKey", deleted), "InstallLocation", deleted);
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(Fresh(P("go", "fresh"), "Portable")), "Success") && !HasEntry("MO2Revamped-" + (string)Call("TargetKey", deleted)),
+            "any run of the setup cleans up the entries of installations that are gone");
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(Uninstalls.TrimEnd('\\'), false);
+    }
+
     // ---- 18. a record that is there and can't be read: the earlier copies stay
     private static void UnreadableRecord()
     {
@@ -1177,6 +1326,45 @@ internal static partial class UninstallTest
         result = Execute(request);
         Expect(sleeper.WaitForExit(10000) && (bool)Get(result, "Success"), "forced: closed, then migrated");
         processes.Clear();
+    }
+
+    // ---- 8b. a migration without the mods: the new copy uses them where
+    // they are, and no uninstall of it ever touches them
+    private static void MigrateModsInPlace()
+    {
+        Package(false, "2.0.0", Release2);
+        string data = P("gm", "data");
+        string elsewhere = SourceData(data);
+        Write(Path.Combine(elsewhere, @"A\meta.ini"), "[General]");
+        Dictionary<string, string> mods = Snapshot(elsewhere);
+        foreach (bool removeAll in new[] { false, true })
+        {
+            string target = P("gm", removeAll ? "all" : "keep");
+            object request = Migration(data, true);
+            Set(request, "CopyMods", false);
+            Set(request, "TargetDirectory", target);
+            Set(request, "InstanceKind", Kind("Portable"));
+            Set(request, "SourceInstallDirectory", P("gm", "old MO2"));
+            object result = Execute(request);
+            string details = (string)Get(result, "Details");
+            Expect((bool)Get(result, "Success") && !Directory.Exists(Path.Combine(target, "mods")) && Contains(details, elsewhere) &&
+                Contains(Text(Path.Combine(target, "ModOrganizer.ini")), "mod_directory=" + elsewhere.Replace('\\', '/')),
+                "migrated without the mods: they are used from where they are, and the summary says so: " + details);
+            Expect(((List<string>)Call("ExternalDataFolders", target, false)).Exists(folder => PathsEqual(folder, elsewhere)), "the window lists them as kept outside");
+            result = Call("ReverseInstall", Request(target, "Uninstall", removeAll, false, false), null);
+            Expect((bool)Get(result, "Success") && Differs(mods, Snapshot(elsewhere)) == "",
+                (removeAll ? "remove everything" : "keep the data") + ": the original mods folder is left exactly as it was");
+        }
+        // without the settings no ModOrganizer.ini points anywhere: nothing said
+        string bare = P("gm", "bare");
+        object noSettings = Migration(data, true);
+        Set(noSettings, "CopyMods", false);
+        Set(noSettings, "CopySettings", false);
+        Set(noSettings, "TargetDirectory", bare);
+        Set(noSettings, "InstanceKind", Kind("Portable"));
+        Set(noSettings, "SourceInstallDirectory", P("gm", "old MO2"));
+        Expect(!Contains((string)Get(Execute(noSettings), "Details"), elsewhere), "settings not copied: the mods folder isn't named");
+        Expect(Differs(mods, Snapshot(elsewhere)) == "", "and still untouched");
     }
 
     // ---- 9. updates

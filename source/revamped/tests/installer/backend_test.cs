@@ -646,7 +646,10 @@ internal static partial class UninstallTest
 
         // --installations
         string list = P("bk", "installs.json");
+        string goneKey = "MO2Revamped-" + (string)Call("TargetKey", P("bk", "deleted by hand"));
+        EntryValues(goneKey, "InstallLocation", P("bk", "deleted by hand"));
         Expect(Cmd("TryHandleCommandLine", "--installations", list) && ((ArrayList)Json(list)["paths"]).Count >= 3, "the installations Windows lists");
+        Expect(!HasEntry(goneKey), "opening the window removes the entry of an installation deleted by hand");
 
         // --backend: the elevated window's request, its progress and its answer
         string fresh = P("bk", "backend", "MO2");

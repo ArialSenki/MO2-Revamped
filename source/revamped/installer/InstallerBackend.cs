@@ -18,6 +18,9 @@ namespace Mo2RevampedSetup
     internal static class InstallerBackend
     {
         private const string QtRuntimeResource = "Mo2RevampedSetup.qt-runtime.zip";
+
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int processId);
         private static readonly object EventFileLock = new object();
         // where the process was started from, for relative paths on its
         // command line (/dir=.\MO2); the process itself moves away from it
@@ -87,6 +90,9 @@ namespace Mo2RevampedSetup
                 if (String.Equals(args[0], "--installations", StringComparison.OrdinalIgnoreCase))
                 {
                     if (args.Length < 2) return true;
+                    // the window asks this when it opens: Windows' entries of
+                    // installations deleted by hand go first
+                    SetupEngine.RemoveOrphanUninstallEntries();
                     Dictionary<string, object> data = new Dictionary<string, object>();
                     data["paths"] = SetupEngine.RegisteredInstallLocations().ToArray();
                     WriteAtomic(args[1], NewSerializer().Serialize(data));
@@ -257,6 +263,11 @@ namespace Mo2RevampedSetup
                     if (hostLock != null) { hostLock.Dispose(); hostLock = null; }
                     if (process == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo abrir la ventana del instalador."));
                     int processId = process.Id;
+                    // this process came to the front from the elevation prompt
+                    // (Installed apps' Uninstall, say) and has no window: the
+                    // setup window takes its place there, instead of opening
+                    // behind Settings and looking like nothing happened
+                    AllowSetForegroundWindow(processId);
                     cleanupScheduled = ScheduleExtractionCleanup(extractionRoot, processId);
                     // waiting here would keep this uninstaller, inside the
                     // folder being removed, running until the window closes

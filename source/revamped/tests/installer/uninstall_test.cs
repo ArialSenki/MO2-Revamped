@@ -562,10 +562,14 @@ internal static partial class UninstallTest
         Expect((string)Call("DecodeQtIniValue", @"D:\x00e9t\xe9") == "D:\u00e9t\u00e9", "\\x escapes, four digits or fewer");
         Expect((string)Call("DecodeQtIniValue", @"a\tb\nc\rd\""e\") == "a\tb\nc\rd\"e\\", "the other escapes and a final backslash");
         Expect((string)Call("DecodeQtIniValue", new object[] { null }) == "", "no value");
-        Expect((bool)Call("IsKnownMo2ProgramFile", "unins001.dat") && (bool)Call("IsKnownMo2ProgramFile", "unins000.msg") &&
-            (bool)Call("IsKnownMo2ProgramFile", "Qt6Core.dll") && (bool)Call("IsKnownMo2ProgramFile", "uibase.dll"), "MO2's program files by name");
+        Expect((bool)Call("IsKnownMo2ProgramFile", "unins000.dat") && (bool)Call("IsKnownMo2ProgramFile", "unins000.msg") &&
+            (bool)Call("IsKnownMo2ProgramFile", "Qt6Core.dll") && (bool)Call("IsKnownMo2ProgramFile", "Qt5Gui.dll") &&
+            (bool)Call("IsKnownMo2ProgramFile", "uibase.dll"), "MO2's program files by name");
         Expect(!(bool)Call("IsKnownMo2ProgramFile", "unins.txt") && !(bool)Call("IsKnownMo2ProgramFile", "Qtnotes.txt") &&
-            !(bool)Call("IsKnownMo2ProgramFile", "mine.dll"), "other files are not");
+            !(bool)Call("IsKnownMo2ProgramFile", "mine.dll") && !(bool)Call("IsKnownMo2ProgramFile", "unins001.dat") &&
+            !(bool)Call("IsKnownMo2ProgramFile", "unins001.exe") && !(bool)Call("IsKnownMo2ProgramFile", "QtHelper.dll") &&
+            !(bool)Call("IsKnownMo2ProgramFile", "Qt6notes.txt"),
+            "other files are not: another program's uninstaller beside MO2's, a DLL that only starts with Qt");
         Expect((bool)Call("IsElevatedProcess") == new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator), "elevation as Windows says");
         Expect(PathsEqual((string)Call("RunningUninstaller"), Process.GetCurrentProcess().MainModule.FileName), "the running uninstaller is this program");
         Expect((int)Call("RunningUninstallerProcessId") == Process.GetCurrentProcess().Id, "and its process");
@@ -787,7 +791,7 @@ internal static partial class UninstallTest
             Symlink(Path.Combine(folder, "categories.dat"), P("l", "file-target.txt"));
             SetOwnAttributes(Path.Combine(folder, "categories.dat"), FileAttributes.ReadOnly);
         }
-        Call("RemoveRuntimeLeftovers", folder, new List<string>());
+        Call("RemoveRuntimeLeftovers", folder, new List<string>(), Recorded(folder));
         Call("RemoveInstanceData", folder, new List<string>());
         Expect(File.GetAttributes(P("l", "target")) == (FileAttributes.Directory | FileAttributes.Hidden | FileAttributes.ReadOnly), "leftovers: the folder outside keeps its attributes");
         if (symlink)
@@ -919,7 +923,7 @@ internal static partial class UninstallTest
         List<string> notes;
         using (Lock(Path.Combine(target, @"crashes\held.dmp")))
         using (Lock(Path.Combine(target, "held.log")))
-            notes = (List<string>)Call("RemoveRuntimeLeftovers", target, new List<string> { Path.Combine(target, "crashDumps") });
+            notes = (List<string>)Call("RemoveRuntimeLeftovers", target, new List<string> { Path.Combine(target, "crashDumps") }, Recorded(target));
         Expect(!Directory.Exists(Path.Combine(target, "logs")) && !Directory.Exists(Path.Combine(target, "webcache")), "logs and caches go");
         Expect(File.Exists(Path.Combine(target, @"crashDumps\kept.dmp")), "a kept folder stays");
         Expect(!Directory.Exists(Path.Combine(target, "diagnostics")) && File.Exists(P("r", "diag-elsewhere", "d.txt")), "a link: only the link");
@@ -929,10 +933,10 @@ internal static partial class UninstallTest
         Expect(notes.Count == 2, "files in use are named: " + String.Join("; ", notes));
         Directory.CreateDirectory(Path.Combine(target, "logs"));
         using (HoldFolder(Path.Combine(target, "logs")))
-            notes = (List<string>)Call("RemoveRuntimeLeftovers", target, null);
+            notes = (List<string>)Call("RemoveRuntimeLeftovers", target, null, Recorded(target));
         Expect(notes.Count == 1 && Contains(notes[0], "logs"), "a folder Windows holds is named");
         Deny(target);
-        notes = (List<string>)Call("RemoveRuntimeLeftovers", target, null);
+        notes = (List<string>)Call("RemoveRuntimeLeftovers", target, null, Recorded(target));
         Allow(target);
         Expect(File.Exists(Path.Combine(target, "notes.txt")), "a folder that can't be listed: nothing of the user's goes");
         // everything left, when the folder was empty before MO2
@@ -946,6 +950,41 @@ internal static partial class UninstallTest
         using (Lock(Path.Combine(target, "held.txt")))
             notes = (List<string>)Call("RemoveAllRemainingContents", target, null);
         Expect(File.Exists(Path.Combine(target, "ModOrganizer.exe")) && notes.Count == 2, "something in use: the program stays so the uninstall can be repeated");
+
+        // names any program could use: MO2's only when the record shows the
+        // folder didn't have them before MO2
+        string mixed = P("r", "mixed");
+        Func<object, string> leftovers = delegate (object state)
+        {
+            if (Directory.Exists(mixed)) Directory.Delete(mixed, true);
+            foreach (string file in new[] { @"logs\mo_interface.log", @"crashes\c.dmp", @"diagnostics\d.txt", @"webcache\w", @"crashDumps\x.dmp",
+                                             "old.log", "ModOrganizer.dmp", "nxmhandler.ini", "nxmhandler.log", @"plugins\plugin_python\data\settings.json" })
+                Write(Path.Combine(mixed, file), "x");
+            List<string> left = (List<string>)Call("RemoveRuntimeLeftovers", mixed, new List<string>(), state);
+            if (left.Count > 0) return "notes: " + String.Join("; ", left);
+            return String.Join(",", Directory.GetFileSystemEntries(mixed).Select(entry => Path.GetFileName(entry)).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray());
+        };
+        string kept = leftovers(null);
+        Expect(kept == "crashes,diagnostics,logs,ModOrganizer.dmp,old.log", "no record: only the names only MO2 uses go: " + kept);
+        object old = Recorded(mixed);
+        Set(old, "EntriesBefore", null);
+        kept = leftovers(old);
+        Expect(kept == "crashes,diagnostics,logs,ModOrganizer.dmp,old.log", "a record too old to say what the folder held: the same: " + kept);
+        Set(old, "TargetWasEmpty", true);
+        kept = leftovers(old);
+        Expect(kept == "", "an old record of a folder that was empty: everything is MO2's: " + kept);
+        kept = leftovers(Recorded(mixed, "logs", "OLD.LOG", "webcache"));
+        Expect(kept == "logs,old.log,webcache", "what the folder held before MO2 stays, whatever its name: " + kept);
+    }
+
+    // the record of an installation whose folder held these names before
+    // MO2 (none: it was empty)
+    private static object Recorded(string target, params string[] before)
+    {
+        object state = New("InstallState");
+        Set(state, "TargetDirectory", target);
+        Set(state, "EntriesBefore", new List<string>(before));
+        return state;
     }
 
     // ---- 9. what an uninstall says it left
@@ -969,18 +1008,27 @@ internal static partial class UninstallTest
 
         Expect(((List<string>)Call("UnknownEntries", "bad|path")).Count == 0 && ((List<string>)Call("UnknownEntries", P("k", "missing"))).Count == 0, "no folder: nothing unknown");
         string install = P("k", "known");
-        foreach (string name in new[] { "ModOrganizer.exe", "Qt6Core.dll", "unins001.dat", "mo.log", "crash.dmp", "nxmhandler.ini", "setup-language.txt", "portable.txt", "notes.txt" })
+        foreach (string name in new[] { "ModOrganizer.exe", "Qt6Core.dll", "unins000.dat", "mo.log", "crash.dmp", "nxmhandler.ini", "setup-language.txt", "portable.txt", "notes.txt" })
             Write(Path.Combine(install, name), "x");
         foreach (string name in new[] { "plugins", "logs", "mods", "custom", "vcruntime-wine", "MyStuff" })
             Directory.CreateDirectory(Path.Combine(install, name));
         object state = State(install, new Dictionary<string, string> { { @"custom\x.dll", null } });
+        Set(state, "EntriesBefore", new List<string>());
         Call("SaveState", state);
         List<string> unknown = (List<string>)Call("UnknownEntries", install);
         Expect(unknown.Count == 2 && unknown.Contains("notes.txt") && unknown.Contains("MyStuff"), "only what is neither MO2's nor its data: " + String.Join(", ", unknown));
+        Set(state, "EntriesBefore", new List<string> { "logs", "mo.log", "nxmhandler.ini" });
+        Call("SaveState", state);
+        unknown = (List<string>)Call("UnknownEntries", install);
+        Expect(unknown.Count == 5 && unknown.Contains("logs") && unknown.Contains("mo.log") && unknown.Contains("nxmhandler.ini") && !unknown.Contains("crash.dmp"),
+            "what the folder held before MO2 is the user's: " + String.Join(", ", unknown));
+        Write(Path.Combine(install, "unins001.dat"), "another program's");
         Call("DeleteState", install);
         manifestThrows = true;
         unknown = (List<string>)Call("UnknownEntries", install);
         Expect(unknown.Contains("custom") && unknown.Contains("vcruntime-wine"), "without a record or package list those are unknown too");
+        Expect(unknown.Contains("logs") && unknown.Contains("mo.log") && unknown.Contains("crash.dmp") && unknown.Contains("unins001.dat") &&
+            !unknown.Contains("nxmhandler.ini") && !unknown.Contains("unins000.dat"), "and so are names any program could use: " + String.Join(", ", unknown));
     }
 
     // an install record: the files it lists (hash from the file when it exists)
@@ -1359,8 +1407,9 @@ internal static partial class UninstallTest
         sessionUser = "someone-else";
         object result = Call("UninstallUnregisteredMo2", Request(target, "Uninstall", false, false, false), null);
         Expect((bool)Get(result, "Success") && (bool)Get(result, "HasWarnings"), "uninstalled, with the other account's warning");
-        Expect(!File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !Directory.Exists(Path.Combine(target, "logs")) && !Directory.Exists(Path.Combine(target, "dlls")),
+        Expect(!File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !Directory.Exists(Path.Combine(target, "dlls")),
             "the program and its leftovers go");
+        Expect(File.Exists(Path.Combine(target, @"logs\x.log")), "without a record a \"logs\" folder may be the user's: it stays");
         Expect(File.Exists(Path.Combine(target, @"mods\m.esp")) && File.Exists(Path.Combine(target, "notes.txt")) &&
             File.Exists(Path.Combine(target, @"PortableInstances\P\ModOrganizer.ini")), "the data and the user's files stay");
         string details = (string)Get(result, "Details");
@@ -1428,9 +1477,9 @@ internal static partial class UninstallTest
         // a file in use and MO2 already gone: the entries still go
         target = P("u", "gone");
         Program(target, true);
-        Write(Path.Combine(target, @"logs\held.log"), "held");
+        Write(Path.Combine(target, @"crashDumps\held.dmp"), "held");
         Register(target, "MO2 Revamped", target);
-        using (Lock(Path.Combine(target, @"logs\held.log")))
+        using (Lock(Path.Combine(target, @"crashDumps\held.dmp")))
             result = Call("UninstallUnregisteredMo2", Request(target, "Uninstall", false, false, false), null);
         Expect(!(bool)Get(result, "Success") && !Registered(target) && !Contains((string)Get(result, "Details"), "Vuelve a ejecutar"), "the program gone: Windows' entry goes even with a leftover in use");
     }
@@ -1532,7 +1581,7 @@ internal static partial class UninstallTest
 
         // something in use: the record says so and the uninstall can be repeated
         target = Installed("held", true, false);
-        Write(Path.Combine(target, @"logs\held.log"), "held");
+        Write(Path.Combine(target, @"crashDumps\held.dmp"), "held");
         using (Lock(Path.Combine(target, "uibase.dll")))
             result = Call("ReverseInstall", Request(target, "Uninstall", false, false, false), null);
         details = (string)Get(result, "Details");

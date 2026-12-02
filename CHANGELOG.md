@@ -4,6 +4,25 @@
 
 ### Fixes
 
+- **Installer, copying an installation's data without its mods:** the new
+  installation pointed at an empty `mods` folder of its own, so its profiles found
+  none of their mods. It now uses the mods from their original folder (the summary
+  names it); nothing there is moved or changed, and uninstalling the new
+  installation never touches that folder.
+- **Uninstall keeping the data:** a `logs`, `crashes` or `diagnostics` folder, and
+  any `.log` or `.dmp` file at the top of the installation, were deleted by name,
+  even when they were there before MO2. They now go only when the install record
+  shows the folder didn't have them before MO2 was first installed; without a
+  record (older installations) they stay and are named. Without a record, another
+  program's `unins001.exe`, or a DLL whose name only starts with "Qt", no longer
+  counts as MO2's either.
+- **Windows' list of installed apps:** an installation whose folder was deleted by
+  hand stayed listed, and Uninstall there could only fail. Each run of the setup
+  now removes the entries of its own installations that are gone (never one on a
+  drive that isn't connected), and uninstalling such a folder from the setup
+  removes its entry and shortcuts without touching anything else.
+- **Uninstalling from Installed apps:** the setup window could open behind
+  Settings, so the uninstall seemed stuck. It now comes to the front.
 - **Wabbajack lists, the question about missing manual-step files before a game
   starts:** "Start anyway" and "Copy now" couldn't be reached with an access key, so
   the question (which also stops a start from the command line) needed the mouse.
