@@ -8,8 +8,10 @@ Several Cobertura files are the parts of one pass: a line is covered if any of t
 
 Modules: usvfs (its src folder, the copy the coverage build compiled when --usvfs-src is given),
 uibase/src, bsatk/src, modorganizer/src and MO2 Revamped's own native and .NET code under
-revamped: games (the Bethesda plugins), borderless, installer (C# and the Qt window) and
-me3_compat (Rust, plugins/basic_games/games/me3_compat/src). Per module: covered and instrumented
+revamped: games (the Bethesda plugins), borderless, installer (C# and the Qt window),
+me3_compat (Rust, plugins/basic_games/games/me3_compat/src; lcov from cargo llvm-cov) and powershell
+(the installer folder's .ps1 build scripts; lcov made by tests/installer/powershell/Invoke-PowerShellTests.ps1).
+Cobertura and lcov (.lcov, .info) files can be mixed. Per module: covered and instrumented
 lines from the Cobertura data. A line counted by several binaries or functions is counted once, covered if any ran it.
 
 Only files under those source roots count, which leaves out by construction boost, fmt, spdlog,
@@ -26,7 +28,7 @@ ones with their exact uncovered line ranges, untested .cpp files marked 'unteste
 Lines that can't run (defensive branches for out-of-memory, a failing OS call, code after a throw) are
 marked IN THE SOURCE, with their reason:
 
-    // cov-exclude: why              this line (after code), or the next line with code (alone on its line)
+    // cov-exclude: why              (or # cov-exclude: why in a .ps1) this line (after code), or the next line with code (alone on its line)
     // cov-exclude-begin: why        every line down to
     // cov-exclude-end
 
@@ -42,7 +44,9 @@ import xml.etree.ElementTree as ET
 
 CPP_EXT = ('.cpp', '.cc', '.cxx', '.c')
 SOURCE_EXT = CPP_EXT + ('.cs', '.rs')
-MARK = re.compile(r'//\s*cov-exclude(-begin|-end)?\s*:?\s*(.*)$')
+# a module that counts other files than SOURCE_EXT (the .ps1 build scripts share the installer's folder)
+MODULE_EXT = {'powershell': ('.ps1',)}
+MARK = re.compile(r'(?://|#)\s*cov-exclude(-begin|-end)?\s*:?\s*(.*)$')
 GENERATED = re.compile(r'^(moc_.*|mocs_compilation.*|ui_.*\.h|qrc_.*|.*\.moc)$', re.I)
 
 
@@ -50,10 +54,28 @@ def norm(path):
     return os.path.normcase(os.path.normpath(path))
 
 
+def load_lcov(path, files):
+    """Adds an lcov file (cargo llvm-cov for Rust, Pester's CoverageGutters for PowerShell): SF: file, DA: line,hits."""
+    lines = None
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for raw in f:
+            raw = raw.strip()
+            if raw.startswith('SF:'):
+                lines = files.setdefault(norm(raw[3:]), {})
+            elif raw.startswith('DA:') and lines is not None:
+                n, h = raw[3:].split(',')[:2]
+                n, h = int(n), int(h)
+                if lines.get(n, -1) < h:
+                    lines[n] = h
+
+
 def load_lines(coberturas):
     """{file: {line: hits}} with the max hits per line, over all the files."""
     files = {}
     for cobertura in coberturas:
+        if cobertura.lower().endswith(('.lcov', '.info')):
+            load_lcov(cobertura, files)
+            continue
         for cls in ET.parse(cobertura).iter('class'):
             name = cls.get('filename')
             if not name:
@@ -187,7 +209,14 @@ def main():
         'borderless': norm(os.path.join(src, 'revamped', 'borderless')),
         'installer': norm(os.path.join(src, 'revamped', 'installer')),
         'me3_compat': norm(os.path.join(src, 'revamped', 'plugins', 'basic_games', 'games', 'me3_compat', 'src')),
+        'powershell': norm(os.path.join(src, 'revamped', 'installer')),
     }
+
+    def counts(path, mod):
+        """Whether a file belongs to a module: the .ps1 scripts are the powershell module's, not the installer's."""
+        if mod in MODULE_EXT:
+            return path.lower().endswith(MODULE_EXT[mod])
+        return not path.lower().endswith('.ps1')
     data = load_lines(a.cobertura)
     compiled = set()
     if a.compiled and os.path.exists(a.compiled):
@@ -200,7 +229,7 @@ def main():
     def measured(root, mod):
         files = {}
         for p, l in data.items():
-            if not (under(p, root) and l and not GENERATED.match(os.path.basename(p))):
+            if not (under(p, root) and l and counts(p, mod) and not GENERATED.match(os.path.basename(p))):
                 continue
             marks, count = exclusions(p)
             # code the compiler puts after the last line of a file: the destructors of its statics,
@@ -240,7 +269,7 @@ def main():
         ratio = vt / nb if nb else default_ratio
         est = 0.0
         never = []
-        for p in walk(root, SOURCE_EXT):
+        for p in walk(root, MODULE_EXT.get(mod, SOURCE_EXT)):
             if p not in files and p not in compiled:
                 n = nbnc_lines(p)
                 # marked lines of a file no test compiles leave the estimate too

@@ -2,8 +2,10 @@
 # usvfs). "own" is MO2 Revamped's code outside those trees: the Bethesda game plugins
 # (revamped\games, tests in tests\bethesda) and the installer's C# (compiled with the .NET
 # Framework's csc into a library no part of which installs anything; tests in tests\installer).
-# coverage_report.py also counts revamped\borderless, the installer's Qt window and me3_compat
-# (Rust), which no suite builds yet, as uncovered, by an estimate of their lines.
+# me3_compat (Rust, the DLL injected into Elden Ring) is measured by cargo llvm-cov over its unit
+# tests (-Only rust, also part of own), and the build and publish scripts (revamped\installer\*.ps1)
+# by Pester 6 (-Only powershell, also part of own); both come back as lcov, which
+# coverage_report.py reads (marks: // cov-exclude in Rust, # cov-exclude in the scripts).
 #
 #   powershell -ExecutionPolicy Bypass -File coverage.ps1 [-Out <folder>] [-Only uibase,bsatk,organizer,own,usvfs]
 #
@@ -45,6 +47,8 @@ param(
   [string]$MemGuard = 'D:\mo2build\scripts\memguard.ps1',
   [string]$Csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe",   # for the installer's C#
   [string]$Desk = 'D:\mo2build\scripts\vis\desk.ps1',
+  [string]$CargoBin = "$env:USERPROFILE\.cargo\bin",   # cargo and rustup, for me3_compat (Rust)
+  [string]$LlvmCovDir = 'D:\mo2build\tools\cargo-llvm-cov',   # cargo-llvm-cov.exe (and the llvm-tools component of rustup)
   [string]$UsvfsDeps = 'D:\mo2build\usvfs-beta19-out\build64\vcpkg_installed',   # vcpkg packages (x64-windows-static-md, with gtest)
   [string]$ArchiveDir = 'D:\mo2build\upstream-out-612\install',   # archive.lib (libs) and archive.dll + 7z.dll (bin\dlls), for installationmanager_test
   [string]$VcpkgRoot = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\vcpkg',
@@ -73,6 +77,7 @@ $compiledList = Join-Path $Out 'compiled.txt'
 if ($MergeOnly) { $suites = @() }
 elseif (-not $KeepRuns) {
   Get-ChildItem $runs -Filter *.coverage -ErrorAction SilentlyContinue | Remove-Item -Force
+  Get-ChildItem $runs -Filter *.lcov -ErrorAction SilentlyContinue | Remove-Item -Force
   Remove-Item $compiledList -ErrorAction SilentlyContinue
 }
 
@@ -1463,9 +1468,57 @@ foreach ($t in $tests) {
   if (-not (Test-Path $covFile)) { Write-Host "$($t.Name): no coverage file"; $failed += $t.Name }
 }
 
+# ---- own: me3_compat, the Rust crate of the DLL injected into Elden Ring. cargo llvm-cov runs its unit
+# tests (tests_unit\*.rs, included by the sources with #[path]) and writes lcov; what only runs inside the
+# game is marked `// cov-exclude: why` in the source, as in the C++. Offline: the dependencies are in
+# cargo's cache; the tests' temp files go to a folder of their own
+if (($suites -contains 'own' -or $suites -contains 'rust') -and (-not $OnlyTests -or ($OnlyTests -contains 'me3_compat_test'))) {
+  $crate = Join-Path $source 'revamped\plugins\basic_games\games\me3_compat'
+  $rustTarget = Join-Path $Out 'rust-target'
+  $rustTmp = Join-Path $Out 'rust-tmp'
+  New-Item -ItemType Directory -Force $rustTmp | Out-Null
+  Wait-Memory
+  $savedEnv = @{ PATH = $env:PATH; TEMP = $env:TEMP; TMP = $env:TMP; CARGO_TARGET_DIR = $env:CARGO_TARGET_DIR }
+  $env:PATH = "$LlvmCovDir;$CargoBin;$env:PATH"
+  $env:CARGO_TARGET_DIR = $rustTarget; $env:TEMP = $rustTmp; $env:TMP = $rustTmp
+  Push-Location $crate
+  $ErrorActionPreference = 'Continue'   # cargo writes its progress to stderr
+  try {
+    & cargo.exe llvm-cov --offline --lib --lcov --ignore-filename-regex tests_unit --output-path (Join-Path $runs 'me3_compat.lcov') 2>&1 |
+      Tee-Object (Join-Path $objRoot 'me3_compat.cargo.log') | Where-Object { "$_" -match 'test result|FAILED|panicked|error' } | Select-Object -First 8 | Out-Host
+    $rustCode = $LASTEXITCODE
+  } finally {
+    Pop-Location; $ErrorActionPreference = 'Stop'
+    foreach ($k in $savedEnv.Keys) { if ($null -ne $savedEnv[$k]) { Set-Item -Path "env:$k" -Value $savedEnv[$k] } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
+  }
+  Write-Host "me3_compat_test: cargo llvm-cov exit $rustCode"
+  if ($rustCode -ne 0 -or -not (Test-Path (Join-Path $runs 'me3_compat.lcov'))) { $failed += 'me3_compat_test' }
+  # the build folder is large (about a gigabyte): kept only with -KeepRuns, for the next run
+  if (-not $KeepRuns) { Remove-Item $rustTarget -Recurse -Force -ErrorAction SilentlyContinue }
+  Remove-Item $rustTmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# ---- own: the build and publish scripts (revamped\installer\*.ps1), by Pester 6 in a process of its own:
+# they are never run as they are (see tests\installer\powershell\harness.ps1); the coverage comes back as lcov
+if (($suites -contains 'own' -or $suites -contains 'powershell') -and (-not $OnlyTests -or ($OnlyTests -contains 'powershell_test'))) {
+  Wait-Memory
+  $psOut = Join-Path $Out 'powershell'
+  New-Item -ItemType Directory -Force $psOut | Out-Null
+  $ErrorActionPreference = 'Continue'
+  try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here '..\installer\powershell\Invoke-PowerShellTests.ps1') -Out $psOut -Lcov (Join-Path $runs 'powershell.lcov') *> (Join-Path $objRoot 'powershell.pester.log')
+    $psCode = $LASTEXITCODE
+  } finally { $ErrorActionPreference = 'Stop' }
+  Get-Content (Join-Path $objRoot 'powershell.pester.log') | Where-Object { $_ -match '^(Tests Passed|powershell_test|coverage:|\[-\])' } | Out-Host
+  Write-Host "powershell_test: Pester exit $psCode"
+  if ($psCode -ne 0 -or -not (Test-Path (Join-Path $runs 'powershell.lcov'))) { $failed += 'powershell_test' }
+  Remove-Item $psOut -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # ---- merge and export
 $files = @(Get-ChildItem $runs -Filter *.coverage | ForEach-Object FullName)
-if (-not $files) { throw 'no coverage collected' }
+$lcovs = @(Get-ChildItem $runs -Filter *.lcov | ForEach-Object FullName)   # Rust and PowerShell: lcov, which coverage_report.py reads as it is
+if (-not $files -and -not $lcovs) { throw 'no coverage collected' }
 # an earlier export must not stay beside this one and be taken for it
 $partsDir = Join-Path $Out 'parts'
 $whole = Join-Path $Out 'coverage.cobertura.xml'
@@ -1500,6 +1553,7 @@ function Export-Coverage([string[]]$batch) {
 for ($i = 0; $i -lt $files.Count; $i += $MergeBatch) {
   Export-Coverage $files[$i..([Math]::Min($i + $MergeBatch, $files.Count) - 1)]
 }
+$script:coberturas += $lcovs
 
 $usvfsRoot = Join-Path $Out 'usvfs-root.txt'
 $reportArgs = $script:coberturas + @('--source', $source, '--compiled', $compiledList, '--json', (Join-Path $Out 'coverage-summary.json'),

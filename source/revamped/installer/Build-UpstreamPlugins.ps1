@@ -195,6 +195,7 @@ if ($WriteAbiReference) {
     return
 }
 
+# cov-exclude-begin: the build itself: cmake, msbuild, nmake and sip build MO2's whole upstream, USVFS, 7z.dll and PyQt6, and the ABI checks read the install tree they make; never run by the tests (only -WriteAbiReference and the helper functions above are)
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\')
 if ($outputRoot.StartsWith($repoRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw "The output directory must be outside the repository: $outputRoot"
@@ -547,3 +548,4 @@ $manifest = [ordered]@{
 }
 [IO.File]::WriteAllText((Join-Path $stageRoot 'upstream-manifest.json'), ($manifest | ConvertTo-Json -Depth 4) + "`n", [Text.UTF8Encoding]::new($false))
 Write-Host "Upstream build checked and staged: $($files.Count) files in $stageRoot"
+# cov-exclude-end

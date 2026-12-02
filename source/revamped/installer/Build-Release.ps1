@@ -31,6 +31,7 @@ param(
     [string]$PythonExecutable = (Join-Path $env:ProgramFiles 'Python312\python.exe')
 )
 
+# cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $ErrorActionPreference = 'Stop'
 $version = '1.1.0-beta.19'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
@@ -90,6 +91,7 @@ $upstreamManifest = Get-Content -LiteralPath $upstreamManifestPath -Raw | Conver
 if ($upstreamManifest.sourceChanged) {
     throw 'The upstream stage was built from uncommitted changes in source\upstream or source\usvfs; commit them and build it again.'
 }
+# cov-exclude-end
 
 function Get-GitOutput {
     # git's own errors would stop the script with a bare "fatal:" line
@@ -105,6 +107,7 @@ function Get-GitOutput {
     }
 }
 
+# cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 foreach ($sourceFolder in @('source/upstream', 'source/usvfs')) {
     $builtTree = Get-GitOutput @('rev-parse', "$($upstreamManifest.sourceCommit):$sourceFolder")
     $currentTree = Get-GitOutput @('rev-parse', "HEAD:$sourceFolder")
@@ -197,6 +200,7 @@ $numericVersion = ($version -split '-')[0] + '.0'
 if ((Get-Content -LiteralPath $manifestPath -Raw) -notmatch ('assemblyIdentity\s+version="' + [regex]::Escape($numericVersion) + '"')) {
     throw "source\revamped\installer\app.manifest does not name $numericVersion; update its assemblyIdentity version."
 }
+# cov-exclude-end
 
 function Invoke-Compiler {
     param([string[]]$Arguments)
@@ -255,6 +259,7 @@ function Invoke-SetupCompile {
     }
 }
 
+# cov-exclude-begin: builds the Qt installer interface with CMake, Ninja and MinGW's g++, deploys it with windeployqt and zips it; needs the Qt 6.10.3 MinGW kit and compiles
 function Build-QtInstallerRuntime {
     $qtPrefix = Join-Path $qtSdkRoot '6.10.3\mingw_64'
     $qtBin = Join-Path $qtPrefix 'bin'
@@ -322,6 +327,7 @@ function Build-QtInstallerRuntime {
         $env:PATH = $oldPath
     }
 }
+# cov-exclude-end
 
 function Test-ExcludedRuntimeFile {
     param([string]$RelativePath)
@@ -418,6 +424,7 @@ function Copy-UpstreamBinaries {
 
 # the organizer's own files beside ModOrganizer.exe, from source\modorganizer
 # and the Revamped branding; the runtime still has the 1.0.1 splash and icons
+# cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $organizerFiles = [ordered]@{
     'MO2-Revamped.ico'        = 'source\revamped\branding\MO2-Revamped.ico'
     'splash.png'              = 'source\modorganizer\src\splash.png'
@@ -425,6 +432,7 @@ $organizerFiles = [ordered]@{
     'resources\markdown.html' = 'source\modorganizer\src\resources\markdown.html'
     'dlls\dlls.manifest'      = 'source\modorganizer\src\dlls.manifest.qt6'
 }
+# cov-exclude-end
 
 function Copy-OrganizerFiles {
     param([string]$DestinationRoot)
@@ -438,6 +446,7 @@ function Copy-OrganizerFiles {
 # the MO2 translations, compiled from source\upstream\translations (the 2.5.2
 # .qm files as .ts, which lrelease turns back into the same bytes); only Qt's
 # own qt_ and qtbase_ files still come from the runtime
+# cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $mo2TranslationSource = Join-Path $repoRoot 'source\upstream\translations'
 $mo2Translations = @(Get-ChildItem -LiteralPath $mo2TranslationSource -Filter '*.ts' -File | Sort-Object Name)
 if ($mo2Translations.Count -eq 0) { throw "No MO2 translation sources were found in $mo2TranslationSource" }
@@ -455,6 +464,7 @@ if (Test-Path -LiteralPath $runtimeTranslations) {
         }
     }
 }
+# cov-exclude-end
 
 function Copy-Mo2Translations {
     param([string]$DestinationRoot)
@@ -471,6 +481,7 @@ function Copy-Mo2Translations {
 
 # the BAIN wizard interpreter is in source\mo2-python-plugins with the plugin;
 # the runtime keeps only the antlr4 runtime and chardet it imports
+# cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $pythonPluginPrefixes = @(
     'plugins\installer_wizard\lib\wizard\',
     'plugins\installer_wizard\lib\bain_wizard_interpreter-',
@@ -483,6 +494,7 @@ $pythonPluginPrefixes = @(
     # them in installer_omod\dotnet\, behind the native stand-in
     'plugins\installer_omod\'
 )
+# cov-exclude-end
 
 function Copy-PythonPluginOverlay {
     # the Python plugins come from source\mo2-python-plugins, not from the
@@ -541,6 +553,7 @@ function Copy-RevampedSources {
         $saveIsolationSourceHash = (Get-FileHash -LiteralPath $saveIsolationSource -Algorithm SHA256).Hash
         $saveIsolationStageHash = (Get-FileHash -LiteralPath $saveIsolationStage -Algorithm SHA256).Hash
         if ($saveIsolationSourceHash -ine $saveIsolationStageHash) {
+            # cov-exclude: the copy above just made the stage's file the source's, so the files cannot differ; a check of the copy
             throw 'The Complete stage does not contain the maintained Save Isolation source.'
         }
     }
@@ -550,6 +563,7 @@ function Copy-RevampedSources {
         $overlayStage = Join-Path $pluginDestination $overlaid
         if ((Get-FileHash -LiteralPath $overlaySource -Algorithm SHA256).Hash -ine
             (Get-FileHash -LiteralPath $overlayStage -Algorithm SHA256).Hash) {
+            # cov-exclude: the copy above just made the stage's file the source's; a check of the copy
             throw "The Complete stage does not contain the maintained $overlaid."
         }
     }
@@ -587,6 +601,7 @@ function Copy-RevampedSources {
         $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
         $stagedHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
         if ($sourceHash -ine $stagedHash) {
+            # cov-exclude: the copy above just made the staged theme the source's; a check of the copy
             throw "The staged $($theme.Destination) theme does not match its reviewed source."
         }
     }
@@ -663,6 +678,7 @@ function Copy-OpenSslRuntime {
         Copy-Item -LiteralPath $source -Destination $destination -Force
         $version = (Get-Item -LiteralPath $destination).VersionInfo.FileVersion
         if (-not $version.StartsWith('3.5.9', [StringComparison]::Ordinal)) {
+            # cov-exclude: the copy of a file whose version was just checked; a check of the copy
             throw "OpenSSL staging verification failed for $destination; found '$version'."
         }
     }
@@ -864,6 +880,7 @@ function Copy-EldenRingPlugins {
         $saveIsolationSourceHash = (Get-FileHash -LiteralPath $saveIsolationSource -Algorithm SHA256).Hash
         $saveIsolationTargetHash = (Get-FileHash -LiteralPath $saveIsolationTarget -Algorithm SHA256).Hash
         if ($saveIsolationSourceHash -ine $saveIsolationTargetHash) {
+            # cov-exclude: the copy above just made the isolated file the complete one's; a check of the copy
             throw 'The Isolated stage does not match Complete for Save Isolation.'
         }
     }
@@ -892,6 +909,7 @@ function Copy-EldenRingPlugins {
         'installer_omod\installer_omod.dll', 'basic_games\lib\psutil\tests'
     )) {
         if (Test-Path -LiteralPath (Join-Path $targetPlugins $unwanted)) {
+            # cov-exclude: the filters above never let these files in; a defensive check of what the copy kept out
             throw "The Elden Ring-only payload includes an unrelated or user-specific plugin file: $unwanted"
         }
     }
@@ -903,10 +921,12 @@ function Copy-EldenRingPlugins {
                 $_.DirectoryName -ine (Join-Path $gameDirectory 'eldenring')
             }
     )
+    # cov-exclude-begin: the filters above keep every file of another game out of games; a defensive check of the copy
     if ($nestedGameFiles.Count -gt 0) {
         $names = $nestedGameFiles | ForEach-Object { $_.FullName.Substring($gameDirectory.Length).TrimStart('\') }
         throw "The Elden Ring-only payload includes nested files for another game: $([string]::Join(', ', $names))"
     }
+    # cov-exclude-end
 }
 
 function Test-IsolatedCoreParity {
@@ -1119,6 +1139,7 @@ function Invoke-CmdScript([string]$Path) {
     }
 }
 
+# cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $bridgePath = Join-Path $buildRoot 'eldenring_mo2_bridge.dll'
 Build-QtInstallerRuntime
 $bridgeBuildScript = Join-Path $repoRoot 'source\revamped\plugins\basic_games\games\build_bridge.ps1'
@@ -1281,3 +1302,4 @@ Test-NoLocalBuildPaths -StagePaths @($releaseRoot)
 
 Write-Host "Complete payload: $fullCount files; Elden Ring isolated payload: $erCount files."
 Write-Host "Release installers are in: $releaseRoot"
+# cov-exclude-end
