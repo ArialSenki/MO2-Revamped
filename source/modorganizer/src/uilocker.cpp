@@ -26,6 +26,7 @@ public:
     if (m_topLevel) {
       // Unlock and Cancel can destroy this interface from a button callback.
       // Hide now and let Qt delete the widget after it finishes the click.
+      releaseOwnedWindows();
       m_topLevel->hide();
       m_topLevel->deleteLater();
     }
@@ -158,6 +159,37 @@ private:
 
   bool hasMainUI() const { return (m_target != nullptr); }
 
+  // the lock's own window or one owned by it, also a separate window such as a
+  // dialog (QWidget::isAncestorOf() stops at window boundaries)
+  bool insideLock(const QWidget* w) const
+  {
+    for (; m_topLevel && w; w = w->parentWidget()) {
+      if (w == m_topLevel.data()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // MO2 Revamped: windows other code opened over the lock's own window (with
+  // qApp->activeWindow() as parent) belong to that code, often on its stack:
+  // they leave the lock's window before it is deleted, and stay as they were
+  void releaseOwnedWindows()
+  {
+    const auto children =
+        m_topLevel->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto* child : children) {
+      if (!child->isWindow()) {
+        continue;
+      }
+      const bool shown = child->isVisible();
+      child->setParent(nullptr, child->windowFlags());
+      if (shown) {
+        child->show();
+      }
+    }
+  }
+
   QWidget* findTarget()
   {
     auto isValidTarget = [](QWidget* w) {
@@ -183,6 +215,14 @@ private:
     QWidget* w = QApplication::activeModalWidget();
 
     while (w && w != m_mainUI.data()) {
+      // MO2 Revamped: a window inside the lock's own one (the active window of a
+      // launch without MO2 on screen, e.g. the one preparing the mods of a second
+      // run) is already under the lock. Covering it would delete the lock's window
+      // and that window with it, which its owner may still hold on the stack
+      if (insideLock(w)) {
+        return m_target.data();
+      }
+
       if (isValidTarget(w)) {
         return w;
       }
@@ -220,6 +260,7 @@ private:
   QFrame* createOverlay(QWidget* mainUI)
   {
     if (m_topLevel) {
+      releaseOwnedWindows();
       delete m_topLevel.data();
       m_topLevel.clear();
     }
@@ -248,6 +289,7 @@ private:
   QFrame* createDialog()
   {
     if (m_topLevel) {
+      releaseOwnedWindows();
       delete m_topLevel.data();
       m_topLevel.clear();
     }

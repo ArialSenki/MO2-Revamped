@@ -453,6 +453,82 @@ void testCoveredDialogDestroyed()
   CHECK(main.allEnabled());
 }
 
+// a launch without MO2 on screen (run -e) is waiting and a second run comes in: its window
+// preparing the mods is a modal child of the lock's own window (the active one). The lock
+// looking again must not take it for a window to cover and delete its own window, and the
+// child with it: that child lives on the stack of the second run (crash 2026-12-03, c0000374)
+void testWindowInsideLockDialog()
+{
+  UILocker locker;
+  locker.setUserInterface(nullptr);
+  auto session = locker.lock(UILocker::LockUI);
+  pump();
+  QPointer<QWidget> lock = lockDialog();
+  CHECK(lock != nullptr);
+  if (!lock) {
+    return;
+  }
+
+  // low (the lock's window itself would be the target) and high enough for a card
+  for (const int height : {100, 300}) {
+    QPointer<QDialog> progress = new QDialog(lock);
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setFixedSize(420, height);
+    progress->show();
+    pump();
+    CHECK(QApplication::activeModalWidget() == progress.data());
+    tick();
+    tick();
+    CHECK(progress != nullptr);
+    CHECK(lockDialog() == lock);
+    CHECK(lock != nullptr && overlaysIn(lock).isEmpty());
+    delete progress.data();
+    tick();
+    CHECK(lockDialog() == lock);
+  }
+
+  // a message box in it, skipped itself, leads to its parent: the lock's window
+  {
+    QPointer<QMessageBox> box = new QMessageBox(lock);
+    box->setWindowModality(Qt::ApplicationModal);
+    box->show();
+    tick();
+    CHECK(box != nullptr);
+    CHECK(lockDialog() == lock);
+    delete box.data();
+  }
+
+  // the lock goes (or moves over another modal window) with such a window still open:
+  // the window stays, on screen
+  QPointer<QDialog> still = new QDialog(lock);
+  still->resize(420, 100);
+  still->show();
+  pump();
+  {
+    QDialog other;
+    other.setModal(true);
+    other.resize(400, 300);
+    other.show();
+    other.activateWindow();
+    tick();
+    CHECK(overlayIn(&other) != nullptr);
+    CHECK(lock == nullptr);
+    CHECK(still != nullptr && still->isVisible());
+  }
+  tick();
+  QPointer<QWidget> again = lockDialog();
+  CHECK(again != nullptr);
+  if (again) {
+    still->setParent(again, still->windowFlags());
+    still->show();
+  }
+  session.reset();
+  pump();
+  CHECK(lockDialog() == nullptr);
+  CHECK(still != nullptr && still->isVisible());
+  delete still.data();
+}
+
 // a session let go of on another thread leaves on the interface's thread
 void testOtherThread()
 {
@@ -515,6 +591,7 @@ int main(int argc, char** argv)
   testOverWindow();
   testFollowsDialogs();
   testCoveredDialogDestroyed();
+  testWindowInsideLockDialog();
   testOtherThread();
   testDestroyedWhileLocked();
 

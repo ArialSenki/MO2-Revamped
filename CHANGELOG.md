@@ -4,6 +4,12 @@
 
 ### Fixes
 
+- **Running programs from shortcuts:** MO2 could crash (heap corruption) when a
+  second program was started from a shortcut or the command line while a first
+  one, started the same way without MO2's main window, was still running: the
+  lock's window took the new "Preparing the mods" window for one to cover and
+  deleted it along with itself. Windows opened over the lock now stay as they
+  are, also when the lock goes.
 - **Uninstall and Python's caches:** a `.pyc` in a `__pycache__` folder of the
   installation that Python had written again (for example after an update removed
   the old one and MO2 started) counted as a file the user changed, so the
