@@ -54,6 +54,7 @@ internal static partial class UninstallTest
         Run("migrate mods in place", MigrateModsInPlace);
         Run("update", Update);
         Run("update failures", UpdateFailures);
+        Run("changed program files", ChangedProgramFiles);
         Run("older installations", OlderInstallations);
         Run("reinstall", Reinstall);
         Run("results", Results);
@@ -519,9 +520,9 @@ internal static partial class UninstallTest
 
     private static List<string> Restore(object state, bool preserveUserData, bool uninstallMode, out bool deferred)
     {
-        object[] args = { state, false, preserveUserData, false, uninstallMode, Worker(), false };
+        object[] args = { state, false, preserveUserData, false, uninstallMode, null, Worker(), false };
         List<string> notes = (List<string>)Call("RestoreFiles", args);
-        deferred = (bool)args[6];
+        deferred = (bool)args[7];
         return notes;
     }
 
@@ -554,9 +555,10 @@ internal static partial class UninstallTest
             Entry(@"plugins\deep\gone.dll", false, Hash64("installed"), null),
             Entry("held.dll", false, Hash64("installed"), null));
         List<string> notes;
+        string all;
         using (Lock(Path.Combine(target, "held.dll.mo2setup.tmp")))
             notes = Restore(state, false, false, out deferred);
-        string all = String.Join("; ", notes);
+        all = String.Join("; ", notes);
         Expect(Contains(all, "escape.dll") && Contains(all, "kept.dll (modificado") && Contains(all, "folder.dll (hay una carpeta") &&
             Contains(all, "nocopy.dll (copia ausente") && Contains(all, "badcopy.dll (la copia no coincide"), "what can't go back is named: " + all);
         Expect(Text(Path.Combine(target, "kept.dll")) == "user changed it" && Text(Path.Combine(target, "same.dll")) == "earlier" &&
@@ -565,6 +567,25 @@ internal static partial class UninstallTest
             "what the run added goes, with the folders it leaves empty");
         Expect(File.Exists(Path.Combine(target, "held.dll.mo2setup.tmp")), "a half copy in use stays");
         Expect(Directory.Exists(Path.Combine(target, "folder.dll")), "a folder is never removed for a file");
+
+        // Python's caches beside the plugins: Python writes them again by itself, so a changed one isn't the user's
+        target = P("r", "py");
+        backup = P("r", "py-backup");
+        Write(Path.Combine(target, @"plugins\__pycache__\FNISTool.cpython-312.opt-2.pyc"), "Python wrote it again");
+        Write(Path.Combine(target, @"plugins\pkg\__pycache__\m.cpython-312.opt-2.pyc"), "Python wrote it again");
+        Write(Path.Combine(backup, @"plugins\pkg\__pycache__\m.cpython-312.opt-2.pyc"), "earlier cache");
+        Write(Path.Combine(target, @"plugins\loose.pyc"), "changed");
+        state = Restorable(target, backup,
+            Entry(@"plugins\__pycache__\FNISTool.cpython-312.opt-2.pyc", false, null, null),
+            Entry(@"plugins\pkg\__pycache__\m.cpython-312.opt-2.pyc", true, Hash64("installed"), Hash64("earlier cache")),
+            Entry(@"plugins\loose.pyc", false, Hash64("installed"), null));
+        notes = Restore(state, true, true, out deferred);
+        all = String.Join("; ", notes);
+        Expect(notes.Count == 1 && Contains(all, @"loose.pyc (modificado") && !File.Exists(Path.Combine(target, @"plugins\__pycache__\FNISTool.cpython-312.opt-2.pyc")) &&
+            Text(Path.Combine(target, @"plugins\pkg\__pycache__\m.cpython-312.opt-2.pyc")) == "earlier cache",
+            "a cache Python wrote again goes (or its earlier copy comes back); a .pyc outside one is still the user's: " + all);
+        Expect((bool)Call("IsPythonCache", @"a\__pycache__\b.pyc") && !(bool)Call("IsPythonCache", @"__pycache__\b.py") && !(bool)Call("IsPythonCache", "b.pyc") &&
+            !(bool)Call("IsPythonCache", @"mods\m\__pycache__\b.pyc") && !(bool)Call("IsPythonCache", (string)null), "what counts as Python's cache");
 
         // without a backup; the portable marker of kept data; the data kept
         target = P("r", "p");
@@ -1700,6 +1721,134 @@ internal static partial class UninstallTest
         result = Call("ReverseInstall", Request(cut, "Restore", false, false, false), null);
         Dictionary<string, string> restored = Snapshot(cut);
         Expect((bool)Get(result, "Success") && Differs(cutBefore, restored) == "", "Restore brings back the release before the cut: " + Differs(cutBefore, restored) + " " + Get(result, "Details"));
+    }
+
+    // ---- 9b. program files changed after the installation: Python's caches, and a
+    // build copied over the setup's by hand (an installation of a development setup)
+    private static string Pyc(string target) { return Path.Combine(target, @"plugins\__pycache__\FNISTool.cpython-312.opt-2.pyc"); }
+
+    private static object UninstallOf(string target, bool removeChanged)
+    {
+        object request = Req(target, "Uninstall");
+        Set(request, "RemoveModifiedProgramFiles", removeChanged);
+        return request;
+    }
+
+    private static string[] RemovedCopies()
+    {
+        string copies = Path.Combine(Local(), @"MO2 Revamped Installer\removed-files");
+        return Directory.Exists(copies) ? Directory.GetFiles(copies, "*", SearchOption.AllDirectories) : new string[0];
+    }
+
+    private static void ChangedProgramFiles()
+    {
+        // an update of a release that shipped plugins\__pycache__ (removed as obsolete), then
+        // MO2 started and Python wrote the cache again: the uninstall isn't stopped by it
+        string target = Earlier("pycache", "1.1.0-beta.18");
+        Write(Pyc(target), "the release's cache");
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && !File.Exists(Pyc(target)), "updated: the old cache went");
+        Write(Pyc(target), "Python wrote it again");
+        object result = Execute(UninstallOf(target, false));
+        string details = (string)Get(result, "Details");
+        Expect((bool)Get(result, "Success") && !File.Exists(Pyc(target)) && (int)Get(result, "ModifiedProgramFiles") == 0 && Call("LoadState", target) == null,
+            "Python's cache written again: uninstalled at the first try: " + details);
+
+        // the same cache at a restore: the release's own copy comes back
+        target = Earlier("pycache-restore", "1.1.0-beta.18");
+        Write(Pyc(target), "the release's cache");
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "updated again");
+        Write(Pyc(target), "Python wrote it again");
+        result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && Text(Pyc(target)) == "the release's cache", "restored with the release's cache: " + Get(result, "Details"));
+
+        // a cache an update finds rewritten is removed (and backed up) like an unchanged one
+        target = Earlier("pycache-stale", "1.1.0-beta.18");
+        Package(false, "1.1.0-beta.18", Release1.Concat(new[] { @"plugins\pkg\__pycache__\m.cpython-312.opt-2.pyc" }).ToArray());
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "a release with a package's cache");
+        Write(Path.Combine(target, @"plugins\pkg\__pycache__\m.cpython-312.opt-2.pyc"), "Python wrote it again");
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success") && !File.Exists(Path.Combine(target, @"plugins\pkg\__pycache__\m.cpython-312.opt-2.pyc")),
+            "the next release drops it: the rewritten cache goes too");
+
+        // a development setup's installation whose program files were replaced by hand
+        target = Earlier("dev", "1.1.0-dev.2");
+        UserData(target);
+        foreach (string file in new[] { "ModOrganizer.exe", "uibase.dll", @"plugins\shipped.dll" })
+            Write(Path.Combine(target, file), "a development build of " + file);
+        Write(Path.Combine(target, @"profiles\Default\saves\s.sl2"), "a save");
+        result = Execute(UninstallOf(target, false));
+        details = (string)Get(result, "Details");
+        Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 4 && Contains(details, "modificado; se conservó") &&
+            Contains(details, "Quitar también los archivos modificados") && Text(Path.Combine(target, "ModOrganizer.exe")) == "a development build of ModOrganizer.exe",
+            "changed program files are kept and counted, and the way out is named: " + details);
+        Dictionary<string, string> kept = Snapshot(target);
+        result = Execute(UninstallOf(target, false));
+        Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 4 && Differs(kept, Snapshot(target)) == "", "the same again changes nothing");
+        // the user asks for them too: they go (a copy kept), the data stays
+        result = Execute(UninstallOf(target, true));
+        details = (string)Get(result, "Details");
+        Expect((bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 0 && Call("LoadState", target) == null &&
+            !File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !File.Exists(Path.Combine(target, "uibase.dll")) &&
+            !File.Exists(Path.Combine(target, @"plugins\shipped.dll")) && !File.Exists(Path.Combine(target, @"plugins\changed.dll")),
+            "asked for: the changed program files go too: " + details);
+        Expect(Text(Path.Combine(target, "ModOrganizer.ini")) == "[Settings]\r\nlanguage=es\r\n" && Text(Path.Combine(target, @"mods\A\a.esp")) == "mod" &&
+            Text(Path.Combine(target, @"profiles\Default\modlist.txt")) == "+A" && Text(Path.Combine(target, @"profiles\Default\saves\s.sl2")) == "a save" &&
+            Text(Path.Combine(target, @"plugins\mine.py")) == "the user's plugin" && Text(Path.Combine(target, @"overwrite\x.ini")) == "generated" &&
+            File.Exists(Path.Combine(target, "portable.txt")), "settings, mods, profiles, saves, overwrite and files not in the record stay");
+        string[] copies = RemovedCopies();
+        Expect(copies.Length == 4 && copies.Any(copy => copy.EndsWith(@"\ModOrganizer.exe") && Text(copy) == "a development build of ModOrganizer.exe") &&
+            Contains(details, "removed-files"), "a copy of each, and where it is: " + String.Join(", ", copies));
+        Directory.Delete(Path.Combine(Local(), @"MO2 Revamped Installer\removed-files"), true);
+
+        // the same installation updated with this setup first, then uninstalled
+        target = Earlier("devupdate", "1.1.0-dev.2");
+        UserData(target);
+        Write(Path.Combine(target, "ModOrganizer.exe"), "a development build");
+        Write(Path.Combine(target, @"plugins\old.dll"), "a development build of old.dll");
+        Package(false, "2.0.0", Release2);
+        result = Execute(UpdateOf(target));
+        object state = Call("LoadState", target);
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(target, "ModOrganizer.exe")) == Content("2.0.0", "ModOrganizer.exe") &&
+            Text(Path.Combine(target, @"plugins\old.dll")) == "a development build of old.dll" && FileOf(state, @"plugins\old.dll") != null &&
+            !(bool)Get(FileOf(state, @"plugins\old.dll"), "RemovedByUpdate"), "updated: a changed file the release dropped stays, and its record still names it");
+        result = Execute(UninstallOf(target, false));
+        Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 2, "the uninstall keeps the two changed files: " + Get(result, "Details"));
+        result = Execute(UninstallOf(target, true));
+        Expect((bool)Get(result, "Success") && Call("LoadState", target) == null && !File.Exists(Path.Combine(target, @"plugins\old.dll")) &&
+            !File.Exists(Path.Combine(target, "ModOrganizer.exe")) && Text(Path.Combine(target, @"mods\A\a.esp")) == "mod", "and goes when asked: " + Get(result, "Details"));
+        Directory.Delete(Path.Combine(Local(), @"MO2 Revamped Installer\removed-files"), true);
+
+        // a restore after such an update keeps the changed file, and an uninstall still names it
+        target = Earlier("devrestore", "1.1.0-dev.2");
+        Write(Path.Combine(target, @"plugins\old.dll"), "a development build of old.dll");
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "updated");
+        result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(target, @"plugins\old.dll")) == "a development build of old.dll", "restored, the changed file as it was: " + Get(result, "Details"));
+        result = Execute(UninstallOf(target, false));
+        Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 1 && File.Exists(Path.Combine(target, @"plugins\old.dll")),
+            "after the restore the uninstall still keeps it: " + Get(result, "Details"));
+
+        // a long list: the window shows the first ones, the log has them all
+        target = Earlier("many", "1.1.0-dev.2");
+        object many = Call("LoadState", target);
+        IList files = (IList)Get(many, "Files");
+        for (int i = 0; i < 30; i++)
+        {
+            string path = @"resources\r" + i + ".txt";
+            Write(Path.Combine(target, path), "changed");
+            object entry = New("InstallFileState");
+            Set(entry, "Path", path);
+            Set(entry, "InstalledSha256", Hash64("installed"));
+            files.Add(entry);
+        }
+        Call("SaveState", many);
+        result = Execute(UninstallOf(target, false));
+        details = (string)Get(result, "Details");
+        Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 30 && Contains(details, "y 20 más") && !Contains(details, @"r29.txt"),
+            "thirty: ten named, the rest counted: " + details);
     }
 
     // ---- 10. installations from before this setup's record

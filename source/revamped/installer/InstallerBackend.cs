@@ -818,6 +818,7 @@ namespace Mo2RevampedSetup
                     result["error"] = error == null ? "" : error.GetBaseException().Message;
                     result["logPath"] = SetupDiagnostics.CurrentPath;
                     result["warnings"] = operation != null && operation.HasWarnings;
+                    result["modifiedProgramFiles"] = operation == null ? 0 : operation.ModifiedProgramFiles;
                     if (error != null) SetupDiagnostics.Error("Operation failed; the Qt installer backend returned an exception.", error);
                     try { WriteAtomic(resultPath, NewSerializer().Serialize(result)); }
                     catch (Exception writeError) { SetupDiagnostics.Error("Could not write the Qt installer result file.", writeError); }

@@ -1105,6 +1105,8 @@ private:
                                mode_ == 4 ? QStringLiteral("Restaurar copia anterior") :
                                mode_ == 2 ? (isolated_ ? QStringLiteral("Actualizar instalación aislada") : QStringLiteral("Actualizar MO2 Revamped")) :
                                mode_ == 3 ? QStringLiteral("Copiar datos") : QStringLiteral("Instalar");
+        // the offer of a failed uninstall belongs to it (see completeOperation)
+        changedFiles_ = 0;
         actionButton_->setText(tr(action));
         actionButton_->setObjectName(mode_ == 5 ? QStringLiteral("dangerButton") : QStringLiteral("primaryButton"));
         repolish(actionButton_);
@@ -1980,11 +1982,23 @@ private:
         // rebuild the page) under them, or the backend would get another
         // folder than the one confirmed
         asking_ = true;
-        validate([this](bool valid) {
-            const bool confirmed = valid && confirm();
+        // after an uninstall that kept changed program files, the button offers
+        // to remove them too: asked on its own, with how many
+        const bool changed = mode_ == 5 && changedFiles_ > 0 &&
+            QDir::cleanPath(target_->text().trimmed()) == changedTarget_;
+        validate([this, changed](bool valid) {
+            const bool confirmed = valid && (changed ? confirmChangedFiles() : confirm());
             asking_ = false;
+            removeChanged_ = confirmed && changed;
             if (confirmed) startOperation();
         });
+    }
+
+    bool confirmChangedFiles() {
+        QString body = tr(QStringLiteral("{0} archivos del programa de esta instalación cambiaron después de instalarse (por ejemplo, porque se copiaron encima otras compilaciones), así que se conservaron. Si continúas, también se quitarán; antes se guarda una copia de cada uno en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlos?"));
+        body.replace(QStringLiteral("{0}"), QString::number(changedFiles_));
+        return contentDialog(tr(QStringLiteral("Archivos del programa modificados")), body,
+                             tr(QStringLiteral("Quitarlos")), tr(QStringLiteral("No")), true);
     }
 
     void startOperation() {
@@ -2035,6 +2049,8 @@ private:
         }
         request.insert(QStringLiteral("RemoveAllRemainingContents"), removeAll);
         request.insert(QStringLiteral("RemoveRevampedAppData"), removeAppData);
+        request.insert(QStringLiteral("RemoveModifiedProgramFiles"), mode_ == 5 && removeChanged_);
+        removeChanged_ = false;
         closeWhenDone_ = checked(QStringLiteral("closeWhenDone"));
         logPath_.clear();
         QFile requestFile(requestPath_);
@@ -2219,7 +2235,12 @@ private:
             // Keep the window usable so the user can fix the cause and retry.
             setInputsEnabled(true);
             setStatus(message, QStringLiteral("error"));
-            actionButton_->setText(tr(QStringLiteral("Reintentar")));
+            // program files changed after the installation: running the same
+            // uninstall again can't change them, removing them too can
+            changedFiles_ = mode_ == 5 ? result.value(QStringLiteral("modifiedProgramFiles")).toInt() : 0;
+            changedTarget_ = QDir::cleanPath(target_->text().trimmed());
+            actionButton_->setText(changedFiles_ > 0 ? tr(QStringLiteral("Quitar también los archivos modificados…"))
+                                                     : tr(QStringLiteral("Reintentar")));
             detailsButton_->setChecked(true);
             if (!logPath_.isEmpty()) log_->appendPlainText(tr(QStringLiteral("Registro detallado: {0}")).replace(QStringLiteral("{0}"), QDir::toNativeSeparators(logPath_)));
             if (failureActions_) failureActions_->show();
@@ -2238,6 +2259,11 @@ private:
     bool prefetchDone_ = false;
     bool reinstall_ = false;
     bool waiting_ = false;
+    // a failed uninstall's changed program files, the folder they are in, and
+    // whether the next run removes them too (the user said yes)
+    int changedFiles_ = 0;
+    QString changedTarget_;
+    bool removeChanged_ = false;
     QString waitStatus_, waitState_;
     QString themeOverride_;
     QPushButton *whatsNewButton_ = nullptr;

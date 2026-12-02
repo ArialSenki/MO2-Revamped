@@ -4,6 +4,24 @@
 
 ### Fixes
 
+- **Uninstall and Python's caches:** a `.pyc` in a `__pycache__` folder of the
+  installation that Python had written again (for example after an update removed
+  the old one and MO2 started) counted as a file the user changed, so the
+  uninstall ended "with files kept or pending" and only a second try finished it.
+  Python's caches now go (or, at a restore, come back) like any unchanged program
+  file, also when an update drops them.
+- **Uninstall of an installation whose program files were replaced:** program
+  files that changed after the installation (development builds copied over a
+  setup's, say) are still kept, but "Try again" could never change that and the
+  uninstall stayed unfinished for good. The window now offers "Also remove the
+  modified files…", which asks first with how many; it removes them, after saving
+  a copy of each in `%LOCALAPPDATA%\MO2 Revamped Installer\removed-files`, and
+  never touches profiles, mods, downloads, overwrite, settings, saves or any file
+  the installer didn't install. "Try again" stays for what another run can fix (a
+  file in use); a silent uninstall behaves as before. An update now keeps such a
+  file of the earlier version in its record, so a later uninstall still finds it.
+  A long list of kept files shows the first ten and how many more; the full list
+  is in the installer's log.
 - **Installer, copying an installation's data without its mods or downloads:** the
   new installation pointed at an empty `mods` (or `downloads`) folder of its own, so
   its profiles found none of their mods. It now uses them from their original

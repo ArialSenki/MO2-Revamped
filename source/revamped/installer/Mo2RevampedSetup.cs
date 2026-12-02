@@ -75,6 +75,10 @@ namespace Mo2RevampedSetup
         // A file of the previous version that the update removed; Restore
         // puts it back from the update's backup.
         public bool RemovedByUpdate { get; set; }
+        // A file of the previous version, changed after it was installed, that
+        // the update left in place: InstalledSha256 is still what that version
+        // installed, so an uninstall (also after a restore) keeps naming it.
+        public bool KeptAsChanged { get; set; }
     }
 
     // filled from the window's JSON request (JavaScriptSerializer) or the
@@ -99,6 +103,10 @@ namespace Mo2RevampedSetup
         public bool ForceCloseMo2;
         public bool RemoveAllRemainingContents;
         public bool RemoveRevampedAppData;
+        // an uninstall also removes the program files of its record that changed
+        // after the installation (a copy of each is kept); only the window asks
+        // for it, after an uninstall that kept them, never a silent run
+        public bool RemoveModifiedProgramFiles;
         // a new installation into a folder that kept its data after an uninstall
         public bool ReinstallOverKeptData;
         // HKCU\Software\Classes\nxm opens Nexus links with this nxmhandler.exe
@@ -165,6 +173,19 @@ namespace Mo2RevampedSetup
         // it worked, with something the user should read (a missing
         // shortcut, a link left behind): "Close when finished" waits for them
         public bool HasWarnings;
+        // an uninstall's program files kept because they changed after the
+        // installation: the window offers to remove them too
+        public int ModifiedProgramFiles;
+    }
+
+    // what an uninstall does with the program files of its record that changed
+    // after the installation: kept and named (CopyRoot null), or, when the user
+    // asked, copied below CopyRoot and removed
+    internal sealed class ChangedProgramFiles
+    {
+        public string CopyRoot;
+        public readonly List<string> Kept = new List<string>();
+        public readonly List<string> Removed = new List<string>();
     }
 
     internal static class SetupDiagnostics
@@ -262,7 +283,8 @@ namespace Mo2RevampedSetup
                 "; reinstall over kept data=" + request.ReinstallOverKeptData +
                 "; force close MO2=" + request.ForceCloseMo2 +
                 "; remove all contents=" + request.RemoveAllRemainingContents +
-                "; remove MO2 Revamped AppData=" + request.RemoveRevampedAppData + ".");
+                "; remove MO2 Revamped AppData=" + request.RemoveRevampedAppData +
+                "; remove changed program files=" + request.RemoveModifiedProgramFiles + ".");
         }
 
         public static void Progress(int percent, string message)
@@ -922,7 +944,23 @@ namespace Mo2RevampedSetup
                 catch { continue; }
                 if (!File.Exists(stale)) continue;
                 string staleHash = HashFile(stale);
-                if (!HashEquals(staleHash, earlier.InstalledSha256)) continue;
+                // changed after its installation (Python's cache aside, which
+                // Python rewrites): it stays, and the record keeps naming it
+                if (!HashEquals(staleHash, earlier.InstalledSha256) && !IsPythonCache(earlier.Path))
+                {
+                    // one an earlier update had removed and something put back: not this record's
+                    if (String.IsNullOrEmpty(earlier.InstalledSha256)) continue;
+                    states.Add(new InstallFileState
+                    {
+                        Path = earlier.Path,
+                        ExistedBefore = true,
+                        InstalledSha256 = earlier.InstalledSha256,
+                        OriginalSha256 = staleHash,
+                        OwnedByRevamped = true,
+                        KeptAsChanged = true
+                    });
+                    continue;
+                }
                 staleFiles.Add(earlier.Path);
                 states.Add(new InstallFileState
                 {
@@ -1176,7 +1214,7 @@ namespace Mo2RevampedSetup
                     Files = state.Files,
                     ShortcutPaths = shortcutsCreatedByThisOperation
                 };
-                List<string> rollbackNotes = RestoreFiles(rollbackState, false, false, false, false, worker, out deferredCleanup);
+                List<string> rollbackNotes = RestoreFiles(rollbackState, false, false, false, false, null, worker, out deferredCleanup);
                 state.Status = "Failed";
                 TrySaveState(state);
                 // a cleanly reverted update leaves the folder as the earlier
@@ -1515,8 +1553,14 @@ namespace Mo2RevampedSetup
             // empty: in a folder that held other things before (or a record
             // too old to say), only MO2's program and data go
             bool wholeFolder = removeAllContents && state.TargetWasEmpty;
+            // program files changed after the installation: kept, or (asked for)
+            // copied to the installer's folder in AppData and removed
+            ChangedProgramFiles changed = restoreMode ? null : new ChangedProgramFiles
+            {
+                CopyRoot = request.RemoveModifiedProgramFiles ? RemovedFilesCopyRoot(target) : null
+            };
             List<string> notes = RestoreFiles(filesState, true, !removeAllContents,
-                wholeFolder, !restoreMode, worker, out deferredCleanup);
+                wholeFolder, !restoreMode, changed, worker, out deferredCleanup);
             if (!restoreMode && !wholeFolder)
                 notes.AddRange(RemoveLegacyUninstallerFiles(target));
             if (wholeFolder)
@@ -1603,10 +1647,17 @@ namespace Mo2RevampedSetup
                 TrySaveState(state);
             }
 
+            int keptChanged = changed == null ? 0 : changed.Kept.Count;
+            if (notes.Count > 0)
+                SetupDiagnostics.Info("Left for attention (" + notes.Count + "): " + String.Join("; ", notes.ToArray()));
+            if (changed != null && changed.Removed.Count > 0)
+                SetupDiagnostics.Info("Removed " + changed.Removed.Count + " changed program files at the user's request; copies in '" + changed.CopyRoot + "'.");
             string message;
             string details;
-            string pendingDetails = InstallerText.T("Se conservaron archivos modificados o que no pudieron procesarse: ") + String.Join(", ", notes.ToArray()) +
-                Environment.NewLine + InstallerText.T("La copia de seguridad y el estado se mantienen para poder revisar la operación.");
+            string pendingDetails = InstallerText.T("Se conservaron archivos modificados o que no pudieron procesarse: ") + SummarizedNotes(notes) +
+                Environment.NewLine + InstallerText.T("La copia de seguridad y el estado se mantienen para poder revisar la operación.") +
+                (keptChanged == 0 ? "" : Environment.NewLine + String.Format(InstallerText.T(
+                    "{0} son archivos del programa que cambiaron después de instalarse; repetir la desinstalación no los cambia. «Quitar también los archivos modificados» los quita guardando una copia y conservando tus datos."), keptChanged));
             if (restoreMode)
             {
                 message = notes.Count == 0 ? "MO2 anterior restaurado." : "La restauración terminó con elementos pendientes.";
@@ -1633,6 +1684,9 @@ namespace Mo2RevampedSetup
                             : InstallerText.T("Se retiraron los archivos de MO2 Revamped, se restauró la instalación previa cuando correspondía y se conservaron los datos personales.")
                     : pendingDetails;
                 if (notes.Count == 0) details += KeptEntriesDetails(target, deferredCleanup);
+                if (changed.Removed.Count > 0)
+                    details += Environment.NewLine + String.Format(InstallerText.T("Se quitaron también {0} archivos del programa que habían cambiado; hay una copia en:\n{1}"),
+                        changed.Removed.Count, changed.CopyRoot);
             }
             if (!restoreMode && notes.Count == 0 && request.RemoveRevampedAppData)
                 details += Environment.NewLine + (dataNotes.Count == 0
@@ -1646,9 +1700,29 @@ namespace Mo2RevampedSetup
             {
                 Success = notes.Count == 0 && dataNotes.Count == 0,
                 // something to read: the window doesn't close by itself on it
-                HasWarnings = linkNotes.Count > 0 || dataNotes.Count > 0 || !String.IsNullOrEmpty(OtherAccountWarning()),
-                Message = message, Details = details, LaunchPath = null
+                HasWarnings = linkNotes.Count > 0 || dataNotes.Count > 0 || !String.IsNullOrEmpty(OtherAccountWarning()) ||
+                    (changed != null && changed.Removed.Count > 0),
+                Message = message, Details = details, LaunchPath = null,
+                ModifiedProgramFiles = keptChanged
             };
+        }
+
+        // the first notes of a long list, and how many more (all of them go to the log)
+        private const int NotesShown = 10;
+        internal static string SummarizedNotes(List<string> notes)
+        {
+            if (notes.Count <= NotesShown) return String.Join(", ", notes.ToArray());
+            return String.Join(", ", notes.Take(NotesShown).ToArray()) +
+                String.Format(InstallerText.T(" y {0} más (la lista completa está en el registro del instalador)"), notes.Count - NotesShown);
+        }
+
+        // where an uninstall keeps a copy of the changed program files it removes:
+        // a folder of its own for each run, beside the installer's records
+        private static string RemovedFilesCopyRoot(string target)
+        {
+            string name = Path.GetFileName(Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar));
+            return Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), StateFolder, "removed-files",
+                DateTime.Now.ToString("yyyyMMdd-HHmmss") + " " + name);
         }
 
         // after a clean restore: the earlier version's program files are the
@@ -1661,7 +1735,9 @@ namespace Mo2RevampedSetup
             {
                 // a file of unknown origin stays out, so no uninstall can delete it
                 if (!file.ExistedBefore || !file.OwnedByRevamped || file.IsUserData || file.IsPortableMarker || String.IsNullOrEmpty(file.OriginalSha256)) continue;
-                files.Add(new InstallFileState { Path = file.Path, ExistedBefore = false, InstalledSha256 = file.OriginalSha256, OwnedByRevamped = true });
+                // a changed one keeps what its version installed, so it is still named as changed
+                files.Add(new InstallFileState { Path = file.Path, ExistedBefore = false, InstalledSha256 = file.KeptAsChanged ? file.InstalledSha256 : file.OriginalSha256,
+                    OwnedByRevamped = true, KeptAsChanged = file.KeptAsChanged });
             }
             List<string> shortcuts = new List<string>();
             foreach (string shortcut in update.ShortcutPaths ?? new List<string>())
@@ -1738,6 +1814,8 @@ namespace Mo2RevampedSetup
             // without a record, only the folder itself, never its parents
             if (notes.Count == 0 && !deferredCleanup) RemoveEmptyInstallFolder(target, null);
 
+            if (notes.Count > 0)
+                SetupDiagnostics.Info("Left for attention (" + notes.Count + "): " + String.Join("; ", notes.ToArray()));
             string message = notes.Count == 0
                 ? "MO2 Revamped se desinstaló."
                 : "La desinstalación terminó con elementos pendientes.";
@@ -1747,7 +1825,7 @@ namespace Mo2RevampedSetup
                     : request.RemoveRevampedAppData
                         ? InstallerText.T("Se quitaron los componentes conocidos del programa y tus instancias. Los archivos que no se reconocieron se conservaron.")
                         : InstallerText.T("Se quitaron los componentes conocidos del programa. Los datos de usuario y los archivos que no se reconocieron se conservaron.")
-                : InstallerText.T("No se completaron estos elementos: ") + String.Join(", ", notes.ToArray()) +
+                : InstallerText.T("No se completaron estos elementos: ") + SummarizedNotes(notes) +
                   (programGone ? "" : Environment.NewLine) + (programGone ? "" : InstallerText.T("Vuelve a ejecutar la desinstalación sobre la misma carpeta para terminar la limpieza."));
             if (notes.Count == 0) details += KeptEntriesDetails(target, deferredCleanup);
             if (notes.Count == 0 && request.RemoveRevampedAppData)
@@ -2775,8 +2853,10 @@ namespace Mo2RevampedSetup
                 Environment.UserName, sessionUser);
         }
 
+        // changed: an uninstall's program files that changed after the
+        // installation, kept or removed (see ChangedProgramFiles); null otherwise
         private static List<string> RestoreFiles(InstallState state, bool report, bool preserveUserData,
-            bool removeTargetFolderAfterSelfCleanup, bool uninstallMode, BackgroundWorker worker, out bool deferredCleanup)
+            bool removeTargetFolderAfterSelfCleanup, bool uninstallMode, ChangedProgramFiles changed, BackgroundWorker worker, out bool deferredCleanup)
         {
             List<string> notes = new List<string>();
             deferredCleanup = false;
@@ -2863,11 +2943,23 @@ namespace Mo2RevampedSetup
                     string currentHash = exists ? HashFile(destination) : null;
                     if (existedBefore && exists && !String.IsNullOrEmpty(file.OriginalSha256) && HashEquals(currentHash, file.OriginalSha256))
                         continue;
-                    if (exists && !HashEquals(currentHash, file.InstalledSha256))
+                    // Python's cache of a plugin, which Python writes again by itself,
+                    // is never the user's change: it goes (or comes back) like an unchanged file
+                    if (exists && !HashEquals(currentHash, file.InstalledSha256) && !IsPythonCache(file.Path))
                     {
                         // (a removal of the whole folder never gets here: see the loop's start)
-                        notes.Add(file.Path + InstallerText.T(" (modificado; se conservó)"));
-                        continue;
+                        bool programFile = changed != null && IsChangeableProgramFile(file);
+                        if (!programFile || changed.CopyRoot == null)
+                        {
+                            notes.Add(file.Path + InstallerText.T(" (modificado; se conservó)"));
+                            if (programFile) changed.Kept.Add(file.Path);
+                            continue;
+                        }
+                        // the user asked for these too: a copy first, then as an unchanged file
+                        string copy = SafeCombine(changed.CopyRoot, file.Path);
+                        CreateFolder(Path.GetDirectoryName(copy));
+                        CopyFile(destination, copy, true);
+                        changed.Removed.Add(file.Path);
                     }
                     if (!exists && !existedBefore) continue;
 
@@ -2948,6 +3040,24 @@ namespace Mo2RevampedSetup
             }
                 if (report) Report(worker, 100, InstallerText.T("Restauración revisada."));
             return notes;
+        }
+
+        // a .pyc in a __pycache__ folder of the installation (not in its data):
+        // Python's cache, which it writes again whenever it wants
+        internal static bool IsPythonCache(string relativePath)
+        {
+            if (String.IsNullOrEmpty(relativePath) || IsMigrationDataPath(relativePath)) return false;
+            string path = relativePath.Replace('/', '\\');
+            return path.EndsWith(".pyc", StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "__pycache__", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // a program file of the record an uninstall may remove although it
+        // changed, when the user asks: never data, a marker or a settings file
+        private static bool IsChangeableProgramFile(InstallFileState file)
+        {
+            return !file.IsUserData && !file.IsPortableMarker && !IsMigrationDataPath(file.Path) &&
+                !String.Equals(Path.GetExtension(file.Path), ".ini", StringComparison.OrdinalIgnoreCase);
         }
 
         // what makes a folder a MO2 Revamped installation for IsRevampedInstallation

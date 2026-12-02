@@ -657,7 +657,8 @@ internal static partial class UninstallTest
         string events = P("bk", "events.txt"), result = P("bk", "result.json");
         Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, result, "fr"), "--backend");
         Dictionary<string, object> answer = Json(result);
-        Expect((bool)answer["success"] && ((string)answer["error"]) == "" && ((string)answer["message"]).Length > 0 && ((string)answer["message"]) != "La instalación nueva está lista.", "the answer: success, its message in the language asked for");
+        Expect((bool)answer["success"] && ((string)answer["error"]) == "" && ((string)answer["message"]).Length > 0 && ((string)answer["message"]) != "La instalación nueva está lista." &&
+            (int)answer["modifiedProgramFiles"] == 0, "the answer: success, its message in the language asked for, no changed program files");
         string[] lines = File.ReadAllLines(events);
         Expect(lines.Length > 3 && lines.All(line => line.StartsWith("{\"type\":\"progress\"")) && File.Exists(Path.Combine(fresh, "ModOrganizer.exe")), "progress, in order, one line each");
         SetupType("InstallerText").GetMethod("SetLanguage").Invoke(null, new object[] { "es" });
@@ -665,6 +666,14 @@ internal static partial class UninstallTest
         // an engine that throws, a request that can't be answered into the result file
         File.WriteAllText(requestFile, Serialized(Req(P("bk", "nothing here"), "Update")));
         Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, result) && !(bool)Json(result)["success"] && ((string)Json(result)["error"]).Length > 0, "an update of what isn't MO2 Revamped: the error in the answer");
+        // an uninstall that kept changed program files: how many, for the window's offer
+        Write(Path.Combine(fresh, "uibase.dll"), "a build copied over by hand");
+        File.WriteAllText(requestFile, Serialized(Req(fresh, "Uninstall")));
+        Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, result) && !(bool)Json(result)["success"] && (int)Json(result)["modifiedProgramFiles"] == 1 &&
+            File.Exists(Path.Combine(fresh, "uibase.dll")), "an uninstall keeping a changed program file: counted in the answer");
+        File.WriteAllText(requestFile, Serialized(Req(fresh, "Uninstall")).Replace("\"RemoveModifiedProgramFiles\":false", "\"RemoveModifiedProgramFiles\":true"));
+        Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, result) && (bool)Json(result)["success"] && !File.Exists(Path.Combine(fresh, "uibase.dll")),
+            "asked for in the request: it goes too");
         Directory.CreateDirectory(P("bk", "result as folder"));
         File.WriteAllText(requestFile, Serialized(Fresh(P("bk", "backend", "two"), "Portable")));
         Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, P("bk", "result as folder")), "a result that can't be written: said in the log, not thrown");

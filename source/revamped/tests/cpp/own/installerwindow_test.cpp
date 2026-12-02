@@ -1312,6 +1312,66 @@ void testUninstall()
   CHECK(f->taskTiles_.size() == 4);
 }
 
+// an uninstall that kept program files changed after the installation: no "Try again",
+// which can't change them, but the offer to remove them too, asked with how many
+void testUninstallChangedFiles()
+{
+  clearScripts();
+  script("installations.json", QJsonObject{{"paths", QJsonArray{}}});
+  inspectAnswers(recognized("portable"));
+  const QString target = installation("changed-target");
+  QJsonObject kept = backendResult(false, "Kept", QString(), "the list");
+  kept["modifiedProgramFiles"] = 101;
+  backend(kept, 80);
+  auto w = make();
+  w->setMode(5);
+  setTarget(*w, target);
+  answers = {true};
+  run(*w);
+  CHECK(waitUntil([&] { return !w->failureActions_->isHidden(); }));
+  CHECK(w->actionButton_->text() == "Quitar también los archivos modificados…");
+  CHECK(!lastRequest().value("RemoveModifiedProgramFiles").toBool());
+  // declined: nothing runs
+  dialogs.clear();
+  answers = {false};
+  const int before = calls().count("--backend");
+  run(*w);
+  CHECK(bodyHas("Archivos del programa modificados", "101"));
+  CHECK(!asked("Desinstalar MO2 Revamped"));
+  CHECK(calls().count("--backend") == before);
+  // accepted: the same uninstall, with them
+  backend(backendResult(true, "Removed"), 80);
+  answers = {true};
+  run(*w);
+  CHECK(waitUntil([&] { return w->hasCompleted_; }));
+  CHECK(lastRequest().value("RemoveModifiedProgramFiles").toBool() && lastRequest().value("Mode").toInt() == 5);
+
+  // something else left (a file in use): "Try again", and that run doesn't remove changed files
+  auto v = make();
+  v->setMode(5);
+  setTarget(*v, target);
+  QJsonObject held = kept;
+  held["modifiedProgramFiles"] = 0;
+  backend(held, 80);
+  answers = {true};
+  run(*v);
+  CHECK(waitUntil([&] { return !v->failureActions_->isHidden(); }));
+  CHECK(v->actionButton_->text() == "Reintentar");
+  // the offer belongs to that folder and task: another task drops it
+  backend(kept, 80);
+  answers = {true};
+  run(*v);
+  CHECK(waitUntil([&] { return v->actionButton_->text() == "Quitar también los archivos modificados…"; }));
+  v->setMode(4);
+  v->setMode(5);
+  CHECK(v->actionButton_->text() == "Desinstalar");
+  backend(backendResult(true, "Removed"), 80);
+  answers = {true};
+  run(*v);
+  CHECK(waitUntil([&] { return v->hasCompleted_; }));
+  CHECK(!lastRequest().value("RemoveModifiedProgramFiles").toBool());
+}
+
 // ---- main(): its arguments, started in a child ----
 
 int runMain(const QStringList& args, int closeAfterMs = 2500)
@@ -1433,6 +1493,7 @@ int main(int argc, char** argv)
   testCopyData();
   testUpdateAndRestoreChecks();
   testUninstall();
+  testUninstallChangedFiles();
   testBrokenEngine();
   testMain();
 
