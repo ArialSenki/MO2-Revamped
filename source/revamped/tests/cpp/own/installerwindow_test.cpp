@@ -454,19 +454,14 @@ void testShell()
     CHECK(w->grab().width() > 100);
     CHECK(!w->actionButton_->text().isEmpty());
   }
-  // the arrows of a blocked task: none are blocked, applyBlockedTiles only loops
-  w->applyBlockedTiles();
-
-  // the brand mark without its image, a task card with a badge, a card with a description, the
+  // the brand mark without its image, a task card, a card with a description, the
   // installations asked for before the search found them
   {
     BrandMark mark;
     mark.image_ = QPixmap();
     CHECK(mark.grab().width() == 46);
   }
-  w->taskTiles_.at(0)->setBadge("Soon");
   CHECK(w->taskTiles_.at(0)->grab().width() > 10);
-  w->taskTiles_.at(0)->setBadge(QString());
   QFrame* described = w->card("Title", "A description");
   CHECK(described->findChildren<QLabel*>().size() == 2);
   delete described;
@@ -780,6 +775,17 @@ void testNewInstallationChecks()
   attempt(programFiles + "\\MO2", {true, false});
   CHECK(bodyHas("Instalación nueva", "Another account runs this."));
   qputenv("ProgramFiles", QByteArray("C:\\Program Files"));
+
+  // a folder OneDrive keeps (personal or work account): asked like Program Files
+  for (const char* variable : {"OneDrive", "OneDriveCommercial"}) {
+    const QString cloud = newFolder(QStringLiteral("onedrive-") + QString::fromLatin1(variable));
+    qputenv(variable, QDir::toNativeSeparators(cloud).toLocal8Bit());
+    attempt(cloud + "\\MO2", {false, false});
+    CHECK(asked("Carpeta sincronizada con OneDrive"));
+    attempt(cloud + "\\MO2", {true, false});
+    CHECK(bodyHas("Instalación nueva", "Another account runs this."));
+    qunsetenv(variable);
+  }
 
   // the confirmation names what will happen
   attempt(freshPath("new-standard"), {false});
@@ -1405,6 +1411,8 @@ int main(int argc, char** argv)
   qputenv("MO2R_FAKE_HOST_DIR", hostDir.toLocal8Bit());
   // Program Files is somewhere else for these tests; the engine never runs for real
   qputenv("ProgramFiles", QByteArray("C:\\Program Files"));
+  // nor OneDrive's folders: the test's own folders are never in them
+  for (const char* variable : {"OneDrive", "OneDriveConsumer", "OneDriveCommercial"}) qunsetenv(variable);
 
   QTimer pilot;
   pilot.setInterval(20);

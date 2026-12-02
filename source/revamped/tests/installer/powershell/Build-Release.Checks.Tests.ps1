@@ -274,6 +274,54 @@ Describe 'the payload archives' {
     }
 }
 
+Describe 'the isolated edition as a list of the complete package' {
+    BeforeAll {
+        $script:fullStage = New-Stage 'shared-full'
+        Write-TestFile (Join-Path $script:fullStage 'ModOrganizer.exe') 'program'
+        Write-TestFile (Join-Path $script:fullStage 'unins000.exe') 'general'
+        Write-TestFile (Join-Path $script:fullStage 'plugins\er.py') 'er'
+        Write-TestFile (Join-Path $script:fullStage 'plugins\skyrim.py') 'skyrim'
+        $script:isoStage = New-Stage 'shared-isolated'
+        Write-TestFile (Join-Path $script:isoStage 'ModOrganizer.exe') 'program'
+        Write-TestFile (Join-Path $script:isoStage 'unins000.exe') 'eldenring'
+        Write-TestFile (Join-Path $script:isoStage 'plugins\er.py') 'er'
+        $script:fullZip = Join-Path $script:root 'shared-full.zip'
+        $script:fullList = Join-Path $script:root 'shared-full.json'
+        $script:isoZip = Join-Path $script:root 'shared-iso.zip'
+        $script:isoList = Join-Path $script:root 'shared-iso.json'
+        New-PayloadArchive -StagePath $script:fullStage -ZipPath $script:fullZip -ManifestPath $script:fullList | Out-Null
+    }
+    It 'lists every isolated file but packs only those the complete package lacks or has otherwise' {
+        (New-PayloadArchive -StagePath $script:isoStage -ZipPath $script:isoZip -ManifestPath $script:isoList -ReferenceManifestPath $script:fullList) | Should -Be 3
+        @((Get-Content -LiteralPath $script:isoList -Raw | ConvertFrom-Json).Files.Path) | Should -Be @('ModOrganizer.exe', 'plugins\er.py', 'unins000.exe')
+        $archive = [IO.Compression.ZipFile]::OpenRead($script:isoZip)
+        try { @($archive.Entries.FullName) | Should -Be @('unins000.exe') } finally { $archive.Dispose() }
+        { Test-PayloadArchive -ZipPath $script:isoZip -ManifestPath $script:isoList -ReferenceZipPath $script:fullZip } | Should -Not -Throw
+    }
+    It 'checks the listed files it takes from the complete package' {
+        # without the complete package the list doesn't add up
+        { Test-PayloadArchive -ZipPath $script:isoZip -ManifestPath $script:isoList } | Should -Throw '*entry count differs*'
+        # a complete package without one of the files
+        $partial = Join-Path $script:root 'shared-partial.zip'
+        $stream = [IO.File]::Create($partial)
+        $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $false)
+        try { $entry = $archive.CreateEntry('plugins/er.py'); $out = $entry.Open(); $bytes = [Text.Encoding]::UTF8.GetBytes('er'); $out.Write($bytes, 0, $bytes.Length); $out.Dispose() } finally { $archive.Dispose(); $stream.Dispose() }
+        { Test-PayloadArchive -ZipPath $script:isoZip -ManifestPath $script:isoList -ReferenceZipPath $partial } | Should -Throw '*missing or has a different size: ModOrganizer.exe*'
+        $original = Get-Content -LiteralPath $script:isoList -Raw
+        $changed = $original | ConvertFrom-Json; $changed.Files[1].Sha256 = ('0' * 64)
+        [IO.File]::WriteAllText($script:isoList, ($changed | ConvertTo-Json -Depth 8))
+        { Test-PayloadArchive -ZipPath $script:isoZip -ManifestPath $script:isoList -ReferenceZipPath $script:fullZip } | Should -Throw '*Payload hash mismatch: plugins\er.py*'
+        [IO.File]::WriteAllText($script:isoList, $original)
+    }
+    It 'refuses a packed file the list does not name' {
+        $fewer = (Get-Content -LiteralPath $script:isoList -Raw) | ConvertFrom-Json
+        $fewer.Files = @($fewer.Files | Where-Object { $_.Path -ne 'unins000.exe' })
+        $short = Join-Path $script:root 'shared-short.json'
+        [IO.File]::WriteAllText($short, ($fewer | ConvertTo-Json -Depth 8))
+        { Test-PayloadArchive -ZipPath $script:isoZip -ManifestPath $short -ReferenceZipPath $script:fullZip } | Should -Throw '*not in its manifest: unins000.exe*'
+    }
+}
+
 Describe 'Test-EmbeddedResources' {
     BeforeAll {
         $folder = New-Stage 'resources'

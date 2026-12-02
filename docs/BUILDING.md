@@ -195,7 +195,10 @@ and this Python overlay. It checks the overlay hashes and versions, then
 creates one general single-file installer and its checksum in a new or empty
 output directory. The installer embeds both the Complete payload used for new
 installations and for maintaining standard and portable ones, and the Elden Ring
-Isolated payload used to update existing isolated installations. It also compiles
+Isolated payload used to update existing isolated installations. The Isolated
+payload is a list of its own whose ZIP holds only the files the Complete one
+lacks or has otherwise (its uninstaller); the setup takes the rest from the
+Complete ZIP and checks each against the Isolated list. It also compiles
 `source/revamped/translations/revamped_*.ts` into the payloads with the Qt
 SDK's `lrelease`, and the Python plugins to the bytecode the bundled
 interpreter loads (`__pycache__\*.cpython-312.opt-2.pyc`, checked-hash, by

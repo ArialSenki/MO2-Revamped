@@ -349,8 +349,6 @@ public:
         connect(this, &QAbstractButton::toggled, this, [this](bool on) { animateTo(checkAnimation_, check_, on ? 1.0 : 0.0); });
     }
     int mode() const { return mode_; }
-    // A second, muted line under the title; used to mark unavailable tasks.
-    void setBadge(const QString &badge) { badge_ = badge; update(); }
     void setTheme(const Theme &theme) { theme_ = theme; update(); }
     QSize sizeHint() const override { return {236, 58}; }
 protected:
@@ -393,19 +391,7 @@ protected:
         if (!isEnabled()) textColor = theme_.muted;
         p.setPen(textColor);
         const QRectF textRect(tile.right() + 12.0, r.top() + 4.0, r.right() - tile.right() - 22.0, r.height() - 8.0);
-        if (badge_.isEmpty()) {
-            p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextWordWrap, text());
-        } else {
-            const qreal half = textRect.height() / 2.0;
-            p.drawText(QRectF(textRect.left(), textRect.top(), textRect.width(), half + 1.0),
-                       Qt::AlignBottom | Qt::AlignLeft, p.fontMetrics().elidedText(text(), Qt::ElideRight, qRound(textRect.width())));
-            QFont badgeFont = font();
-            badgeFont.setPointSizeF(badgeFont.pointSizeF() - 1.0);
-            p.setFont(badgeFont);
-            p.setPen(theme_.muted);
-            p.drawText(QRectF(textRect.left(), textRect.top() + half + 2.0, textRect.width(), half - 2.0),
-                       Qt::AlignTop | Qt::AlignLeft, p.fontMetrics().elidedText(badge_, Qt::ElideRight, qRound(textRect.width())));
-        }
+        p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextWordWrap, text());
 
         if (hasFocus()) {
             p.setPen(QPen(theme_.accent, 1.5));
@@ -429,7 +415,6 @@ private:
     }
     int mode_;
     QString glyph_;
-    QString badge_;
     Theme theme_;
     qreal hover_ = 0.0;
     qreal check_ = 0.0;
@@ -717,22 +702,6 @@ private:
                 {5, QStringLiteral("Desinstalar MO2 Revamped"), QStringLiteral("Quita Revamped y conserva o elimina sus datos."), QStringLiteral("remove")}};
     }
 
-    // The standard multi-instance setup (and "Copiar datos", which installs the
-    // same Complete payload) stays unavailable until its support is extended;
-    // the isolated Elden Ring edition is the only new installation for now.
-    bool modeBlocked(int) const { return false; }
-
-    void applyBlockedTiles() {
-        for (TaskCard *tile : taskTiles_) {
-            if (!modeBlocked(tile->mode())) continue;
-            // cov-exclude-begin: modeBlocked() is false for every task now; this is for a task kept back while its support grows
-            tile->setEnabled(false);
-            tile->setBadge(tr(QStringLiteral("Próximamente")));
-            tile->setToolTip(tr(QStringLiteral("La instalación estándar con varias instancias estará disponible más adelante. Por ahora, instala la versión aislada de Elden Ring y Nightreign.")));
-        }
-        // cov-exclude-end
-    }
-
     ModeInfo currentModeInfo() const {
         for (const ModeInfo &info : modes()) if (info.id == mode_) return info;
         // Fixed modes opened by the uninstaller are always available.
@@ -858,7 +827,6 @@ private:
                 else setMode(id);
             });
         }
-        applyBlockedTiles();
         sideLayout->addStretch();
         workspace->addWidget(sidebar);
 
@@ -948,7 +916,6 @@ private:
                 tile->setAccessibleDescription(tr(info.description));
             }
         }
-        applyBlockedTiles();
     }
 
     QFrame *card(const QString &title, const QString &description = QString()) {
@@ -1118,7 +1085,7 @@ private:
     }
 
     void setMode(int id, bool force = false) {
-        if (busy_ || waiting_ || (hasCompleted_ && !force) || modeBlocked(id)) return;
+        if (busy_ || waiting_ || (hasCompleted_ && !force)) return;
         const bool changed = id != mode_ || !pageBuilt_;
         if (pageBuilt_ && !force) savePageState();
         mode_ = id;
@@ -1280,7 +1247,6 @@ private:
         optionsCard_ = card(tr(QStringLiteral("Opciones")));
         auto *optionsLayout = qobject_cast<QVBoxLayout *>(optionsCard_->layout());
         if (mode_ == 0 || mode_ == 1 || mode_ == 2) {
-            if (mode_ == 1 && !isolated_) optionsLayout->addWidget(noteLabel(tr(QStringLiteral("Esta edición solo incluye Elden Ring y Nightreign, usa una única instancia portable y guarda sus datos junto a la carpeta de instalación. La instalación estándar con varias instancias está desactivada temporalmente mientras se amplía su soporte."))));
             if (mode_ == 2) optionsLayout->addWidget(noteLabel(tr(QStringLiteral("Los archivos reemplazados se guardan en una copia previa. Perfiles, mods, descargas y plugins adicionales se mantienen. Los accesos existentes se conservan; las casillas añaden los que falten."))));
             QGridLayout *grid = newGrid(optionsLayout);
             addAfterInstallChecks(optionsLayout, grid, 0, mode_ == 2);
@@ -1668,6 +1634,16 @@ private:
         return false;
     }
 
+    // a folder OneDrive syncs (personal or work account): it may keep files
+    // online only or lock them while it syncs, which games and usvfs don't take
+    static bool inOneDrive(const QString &target) {
+        for (const char *name : {"OneDrive", "OneDriveConsumer", "OneDriveCommercial"}) {
+            const QString folder = qEnvironmentVariable(name);
+            if (!folder.isEmpty() && isWithin(target, folder)) return true;
+        }
+        return false;
+    }
+
     static QString logFolder() {
         // an elevated engine logs beside the folder this window runs from
         // (Program Files\MO2 Revamped Setup\Installer Logs); without elevation
@@ -1762,6 +1738,11 @@ private:
         if (inProgramFiles(target) &&
             !contentDialog(tr(QStringLiteral("Carpeta protegida por Windows")),
                            tr(QStringLiteral("En Archivos de programa solo pueden escribir los administradores, y MO2 escribe junto a sí mismo: registros, ajustes de plugins y, en una copia portable, también los mods y perfiles. MO2 abierto sin permisos de administrador no podría guardarlos, y algunas herramientas y juegos fallarían. Te recomendamos una carpeta como C:\\MO2 Revamped.\n\n¿Instalar aquí de todos modos?")),
+                           tr(QStringLiteral("Instalar aquí")), tr(QStringLiteral("Elegir otra carpeta")), false))
+            return false;
+        if (inOneDrive(target) &&
+            !contentDialog(tr(QStringLiteral("Carpeta sincronizada con OneDrive")),
+                           tr(QStringLiteral("OneDrive puede dejar los mods y los archivos de MO2 solo en la nube o bloquearlos mientras los sincroniza, y entonces los juegos y herramientas fallan o no ven los mods. Además subiría gigabytes de mods. Te recomendamos una carpeta fuera de OneDrive, como C:\\MO2 Revamped.\n\n¿Instalar aquí de todos modos?")),
                            tr(QStringLiteral("Instalar aquí")), tr(QStringLiteral("Elegir otra carpeta")), false))
             return false;
         return true;
@@ -1993,7 +1974,7 @@ private:
     }
 
     void beginOperation() {
-        if (busy_ || asking_ || waiting_ || hasCompleted_ || !target_ || modeBlocked(mode_)) return;
+        if (busy_ || asking_ || waiting_ || hasCompleted_ || !target_) return;
         // the question boxes and the engine checks let events run: the
         // background search must not swap the folder (or a theme change
         // rebuild the page) under them, or the backend would get another
@@ -2103,7 +2084,7 @@ private:
 
     void setInputsEnabled(bool enabled) {
         const bool active = enabled && !hasCompleted_;
-        for (TaskCard *tile : taskTiles_) tile->setEnabled(active && !modeBlocked(tile->mode()));
+        for (TaskCard *tile : taskTiles_) tile->setEnabled(active);
         if (languageButton_) languageButton_->setEnabled(active);
         if (locationCard_) locationCard_->setEnabled(active);
         if (optionsCard_) optionsCard_->setEnabled(active);

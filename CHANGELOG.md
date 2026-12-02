@@ -4,11 +4,11 @@
 
 ### Fixes
 
-- **Installer, copying an installation's data without its mods:** the new
-  installation pointed at an empty `mods` folder of its own, so its profiles found
-  none of their mods. It now uses the mods from their original folder (the summary
-  names it); nothing there is moved or changed, and uninstalling the new
-  installation never touches that folder.
+- **Installer, copying an installation's data without its mods or downloads:** the
+  new installation pointed at an empty `mods` (or `downloads`) folder of its own, so
+  its profiles found none of their mods. It now uses them from their original
+  folder (the summary names it); nothing there is moved or changed, and
+  uninstalling the new installation never touches that folder.
 - **Delete instance and another installation's folders:** for an instance whose
   mods, downloads, profiles or overwrite folder lies outside it, the list of what
   to delete offered that folder too, even when it belonged to another MO2
@@ -16,6 +16,14 @@
   instance used it: ticking it deleted the other one's mods. A folder that holds,
   or sits right beside, a `ModOrganizer.ini` or `ModOrganizer.exe`, or that another
   known instance uses, is no longer offered.
+- **Installer, a folder inside OneDrive:** OneDrive can keep mods and MO2's files
+  online only, or lock them while it syncs, and games then fail. Installing there
+  now asks first, as Program Files does.
+- **Installer, an installation deleted by hand:** its install record and update
+  backups (which can take hundreds of MB) stayed in
+  `%LOCALAPPDATA%\MO2 Revamped Installer`. They now go with its Windows entry once
+  the folder is gone; not while the folder is there, nor on a drive that isn't
+  connected, nor when a backup holds anything that looks like a save.
 - **Uninstall keeping the data:** a `logs`, `crashes` or `diagnostics` folder, and
   any `.log` or `.dmp` file at the top of the installation, were deleted by name,
   even when they were there before MO2. They now go only when the install record
@@ -697,6 +705,10 @@
 
 ### Notes
 
+- **A smaller installer:** the isolated Elden Ring and Nightreign edition, which
+  only updates copies made by earlier releases, no longer carries a second copy of
+  the program: it is a list of the complete package's files plus its own
+  uninstaller. The setup is about 180 MB smaller; what it installs is the same.
 - **Baldur's Gate 3:** an "Application Error" of `bg3.exe` in `ntdll.dll` in the
   Event Viewer when the game starts with the Script Extender from MO2 is
   harmless: the game goes on, with the Script Extender loaded (see the guide's

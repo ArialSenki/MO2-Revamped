@@ -1047,10 +1047,21 @@ function Test-RevampedLicenses {
     }
 }
 
+# ReferenceManifestPath: the manifest of a package the setup also carries (the
+# complete one). Every file of the stage is listed, but one the reference has
+# with the same path and contents is not packed again: the setup takes it from
+# that package (the isolated Elden Ring edition is the complete package's
+# files plus its own uninstaller).
 function New-PayloadArchive {
-    param([string]$StagePath, [string]$ZipPath, [string]$ManifestPath)
+    param([string]$StagePath, [string]$ZipPath, [string]$ManifestPath, [string]$ReferenceManifestPath)
     $files = @(Get-ChildItem -LiteralPath $StagePath -File -Recurse -Force | Sort-Object FullName)
     if ($files.Count -eq 0) { throw "Refusing to create an empty payload: $StagePath" }
+    $shared = @{}
+    if ($ReferenceManifestPath) {
+        foreach ($record in (Get-Content -LiteralPath $ReferenceManifestPath -Raw | ConvertFrom-Json).Files) {
+            $shared[[string]$record.Path] = [string]$record.Sha256 + ':' + [string]$record.Length
+        }
+    }
     $rootLength = $StagePath.Length
     $fileRecords = [System.Collections.Generic.List[object]]::new()
     $totalBytes = [long]0
@@ -1063,13 +1074,15 @@ function New-PayloadArchive {
             $hashStream = [IO.File]::OpenRead($file.FullName)
             try { $hash = ([BitConverter]::ToString($sha.ComputeHash($hashStream))).Replace('-', '') }
             finally { $hashStream.Dispose() }
-            $entryName = $relative.Replace('\', '/')
-            $entry = $archive.CreateEntry($entryName, [IO.Compression.CompressionLevel]::Optimal)
-            $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
-            $input = [IO.File]::OpenRead($file.FullName)
-            $output = $entry.Open()
-            try { $input.CopyTo($output) }
-            finally { $output.Dispose(); $input.Dispose() }
+            if ($shared[$relative] -ine ($hash + ':' + [long]$file.Length)) {
+                $entryName = $relative.Replace('\', '/')
+                $entry = $archive.CreateEntry($entryName, [IO.Compression.CompressionLevel]::Optimal)
+                $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+                $input = [IO.File]::OpenRead($file.FullName)
+                $output = $entry.Open()
+                try { $input.CopyTo($output) }
+                finally { $output.Dispose(); $input.Dispose() }
+            }
             $fileRecords.Add([ordered]@{ Path = $relative; Length = [long]$file.Length; Sha256 = $hash })
             $totalBytes += [long]$file.Length
         }
@@ -1083,13 +1096,16 @@ function New-PayloadArchive {
     return $files.Count
 }
 
+# ReferenceZipPath: the package the files New-PayloadArchive did not pack
+# again come from (see its ReferenceManifestPath)
 function Test-PayloadArchive {
-    param([string]$ZipPath, [string]$ManifestPath)
+    param([string]$ZipPath, [string]$ManifestPath, [string]$ReferenceZipPath)
     $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
     $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
+    $reference = if ($ReferenceZipPath) { [IO.Compression.ZipFile]::OpenRead($ReferenceZipPath) } else { $null }
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
-        if ($archive.Entries.Count -ne $manifest.Files.Count) {
+        if (-not $reference -and $archive.Entries.Count -ne $manifest.Files.Count) {
             throw "ZIP/manifest entry count differs: $ZipPath"
         }
         $entries = @{}
@@ -1098,8 +1114,13 @@ function Test-PayloadArchive {
             if ($entries.ContainsKey($key)) { throw "Duplicate ZIP entry: $key" }
             $entries[$key] = $entry
         }
+        $referenceEntries = @{}
+        if ($reference) {
+            foreach ($entry in $reference.Entries) { $referenceEntries[$entry.FullName.Replace('/', '\')] = $entry }
+        }
         foreach ($record in $manifest.Files) {
             $entry = $entries[$record.Path]
+            if ($null -eq $entry) { $entry = $referenceEntries[$record.Path] }
             if ($null -eq $entry -or $entry.Length -ne [long]$record.Length) {
                 throw "Payload file is missing or has a different size: $($record.Path)"
             }
@@ -1108,9 +1129,15 @@ function Test-PayloadArchive {
             finally { $content.Dispose() }
             if ($hash -ine [string]$record.Sha256) { throw "Payload hash mismatch: $($record.Path)" }
         }
+        $listed = @{}
+        foreach ($record in $manifest.Files) { $listed[[string]$record.Path] = $true }
+        foreach ($key in $entries.Keys) {
+            if (-not $listed.ContainsKey($key)) { throw "A packed file is not in its manifest: $key" }
+        }
     } finally {
         $sha.Dispose()
         $archive.Dispose()
+        if ($reference) { $reference.Dispose() }
     }
 }
 
@@ -1264,9 +1291,12 @@ $fullManifest = Join-Path $workRoot 'complete-payload-manifest.json'
 $erZip = Join-Path $workRoot 'eldenring-payload.zip'
 $erManifest = Join-Path $workRoot 'eldenring-payload-manifest.json'
 $fullCount = New-PayloadArchive -StagePath $fullStage -ZipPath $fullZip -ManifestPath $fullManifest
-$erCount = New-PayloadArchive -StagePath $isolatedStage -ZipPath $erZip -ManifestPath $erManifest
+# the isolated edition: its own list, and in its ZIP only the files the
+# complete package does not have the same (its uninstaller); the setup takes
+# the rest from the complete package
+$erCount = New-PayloadArchive -StagePath $isolatedStage -ZipPath $erZip -ManifestPath $erManifest -ReferenceManifestPath $fullManifest
 Test-PayloadArchive -ZipPath $fullZip -ManifestPath $fullManifest
-Test-PayloadArchive -ZipPath $erZip -ManifestPath $erManifest
+Test-PayloadArchive -ZipPath $erZip -ManifestPath $erManifest -ReferenceZipPath $fullZip
 
 $generalInstaller = Join-Path $releaseRoot "MO2-Revamped-Setup-$version.exe"
 $generalResources = @(

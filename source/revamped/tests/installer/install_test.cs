@@ -284,6 +284,30 @@ internal static partial class UninstallTest
         object sub = Manifest(1, @"sub\a.dll", 1, Hash64("x"));
         ((IDisposable)Call("ValidatePayload", sub, worker, true)).Dispose();
         Expect(true, "the Elden Ring package, with its folders");
+        // the Elden Ring edition: its own ZIP holds only what the complete package lacks or has
+        // otherwise; the rest of its list comes from the complete package, checked by its own list
+        {
+            object both = Manifest(2, "unins000.exe", 1, Hash64("e"), @"sub\a.dll", 1, Hash64("x"));
+            resources[ErZipName] = ZipOf("unins000.exe", "e");
+            resources[ZipName] = ZipOf("unins000.exe", "g", "sub/a.dll", "x", "other.dll", "o");
+            object bundle = Call("ValidatePayload", both, worker, true);
+            IDictionary entries = (IDictionary)Get(bundle, "Entries");
+            string own;
+            using (StreamReader reader = new StreamReader(((ZipArchiveEntry)entries["unins000.exe"]).Open())) own = reader.ReadToEnd();
+            Expect(own == "e" && entries.Count == 2 && entries.Contains(@"sub\a.dll"), "the edition's own uninstaller, the shared file from the complete package, nothing else");
+            ((IDisposable)bundle).Dispose();
+            resources[ZipName] = ZipOf("sub/a.dll", "y");
+            Expect(Contains(Throws("ValidatePayload", both, worker, true).Message, "integridad"), "a shared file with other contents: refused");
+            resources.Remove(ZipName);
+            Expect(Contains(Throws("ValidatePayload", both, worker, true).Message, "Falta el paquete"), "no complete package to take the shared files from: said");
+            resources[ErZipName] = ZipOf("unins000.exe", "e", "extra.dll", "z");
+            resources[ZipName] = ZipOf("sub/a.dll", "x");
+            Expect(Contains(Throws("ValidatePayload", both, worker, true).Message, "no coinciden"), "a file of the edition's ZIP its list doesn't name: refused");
+            resources[ErZipName] = ZipOf("unins000.exe", "e");
+            resources[ZipName] = ZipOf("other.dll", "o");
+            Expect(Contains(Throws("ValidatePayload", both, worker, true).Message, "Falta un archivo"), "a listed file in neither package: refused");
+            resources.Clear();
+        }
         string[] many = new string[300];
         object[] listed = new object[450];
         for (int i = 0; i < 150; i++)
@@ -456,12 +480,12 @@ internal static partial class UninstallTest
 
         // ModOrganizer.ini's shapes
         string iniPath = Write(P("m", "ini", "end.ini"), "[General]\r\nx=1\r\n[Settings]\r\nbase_directory=D:/old\r\ncache_directory = D:/cache\r\n");
-        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath, null));
+        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath, null, null));
         Expect(text == "[General]\r\nx=1\r\n[Settings]\r\nprofiles_directory=%BASE_DIR%/profiles\r\nmod_directory=%BASE_DIR%/mods\r\n" +
             "download_directory=%BASE_DIR%/downloads\r\noverwrite_directory=%BASE_DIR%/overwrite\r\ncache_directory=%BASE_DIR%/cache\r\n",
             "settings last: the folders at its end: " + text);
         iniPath = Write(P("m", "ini", "none.ini"), "[General]\r\nx=1");
-        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath, null));
+        text = Encoding.UTF8.GetString((byte[])Call("MakePortableIni", iniPath, null, null));
         Expect(text.StartsWith("[General]\r\nx=1\r\n[Settings]\r\nprofiles_directory=", StringComparison.Ordinal), "no settings: added");
         Expect(Call("ReadIniSetting", P("m", "ini", "missing.ini"), "x") == null, "no file: no setting");
         iniPath = Write(P("m", "ini", "read.ini"), "x=outside\r\n[Settings]\r\n\r\n#x=comment\r\n=empty\r\nnoequals\r\nx = \"C:/a b\" \r\n");
@@ -1072,6 +1096,21 @@ internal static partial class UninstallTest
         Write(Path.Combine(halfway, "unins000.exe"), "kept to repeat the uninstall");
         foreach (string location in new[] { deleted, emptied, halfway, alive, unplugged })
             EntryValues("MO2Revamped-" + (string)Call("TargetKey", location), "InstallLocation", location, "DisplayName", "MO2 Revamped");
+        // the setup's record and update backups: they go with the entry of a folder that is gone;
+        // they stay for a folder still there (with the user's data), for a drive not connected, and
+        // when a backup holds what looks like a save
+        string savedGone = P("go", "saved");
+        EntryValues("MO2Revamped-" + (string)Call("TargetKey", savedGone), "InstallLocation", savedGone, "DisplayName", "MO2 Revamped");
+        foreach (string location in new[] { deleted, emptied, unplugged, savedGone })
+        {
+            Write(StateFile(location), "{}");
+            Write(Path.Combine(Backups(location), "20260101-000000-000", "uibase.dll"), "backup");
+        }
+        Write(Path.Combine(Backups(savedGone), "20260101-000000-000", @"Elden Ring Shared Saves\ER0000.sl2"), "save");
+        string legacyState = Path.Combine(Local(), @"MO2 Fork Installer\state", (string)Call("TargetKey", deleted) + ".json");
+        string legacyBackup = Path.Combine(Local(), @"MO2 Fork Installer\backups", (string)Call("TargetKey", deleted), "old", "a.dll");
+        Write(legacyState, "{}");
+        Write(legacyBackup, "legacy");
         EntryValues("MO2ForkOptimizado-" + (string)Call("TargetKey", other), "InstallLocation", other);
         // not this setup's keys, or a key whose name doesn't match its folder
         EntryValues("MO2Revamped-0123", "InstallLocation", deleted);
@@ -1082,8 +1121,16 @@ internal static partial class UninstallTest
             !(bool)Call("IsGoneInstallation", alive) && !(bool)Call("IsGoneInstallation", unplugged) && !(bool)Call("IsGoneInstallation", "a|b") &&
             !(bool)Call("IsGoneInstallation", P("go").Substring(0, 3)), "gone: deleted or emptied of the program; not a drive that isn't there, a drive, a bad path or one that can be uninstalled");
         List<string> removed = (List<string>)Call("RemoveOrphanUninstallEntries");
-        Expect(removed.Count == 3 && removed.Contains(deleted) && removed.Contains(emptied) && removed.Contains(other),
+        Expect(removed.Count == 4 && removed.Contains(deleted) && removed.Contains(emptied) && removed.Contains(other) && removed.Contains(savedGone),
             "the entries of installations that are gone go: " + String.Join(", ", removed));
+        Expect(!File.Exists(StateFile(deleted)) && !Directory.Exists(Backups(deleted)) && !File.Exists(legacyState) && !File.Exists(legacyBackup),
+            "a deleted folder's record and backups go, the earlier name's too");
+        Expect(File.Exists(StateFile(emptied)) && Directory.Exists(Backups(emptied)), "a folder still there keeps its record and backups");
+        Expect(File.Exists(StateFile(unplugged)) && Directory.Exists(Backups(unplugged)), "a drive not connected: kept");
+        Expect(File.Exists(StateFile(savedGone)) && File.Exists(Path.Combine(Backups(savedGone), "20260101-000000-000", @"Elden Ring Shared Saves\ER0000.sl2")),
+            "a backup with a save in it: kept, record too");
+        foreach (string location in new[] { emptied, unplugged, savedGone }) { Call("DeleteState", location); Directory.Delete(Backups(location), true); }
+        Expect(Throws("RemoveGoneInstallationData", "a|b") == null, "a path Windows can't take: logged, nothing thrown");
         Expect(HasEntry("MO2Revamped-" + (string)Call("TargetKey", halfway)) && HasEntry("MO2Revamped-" + (string)Call("TargetKey", alive)) &&
             HasEntry("MO2Revamped-" + (string)Call("TargetKey", unplugged)) && HasEntry("MO2Revamped-0123") && HasEntry("Other program") &&
             HasEntry("MO2Revamped-relative"), "the others stay");
@@ -1101,9 +1148,11 @@ internal static partial class UninstallTest
         // Uninstall on a folder that is gone: its entry and its shortcuts go
         string shortcut = Path.Combine(FolderFor(Environment.SpecialFolder.DesktopDirectory), "Gone MO2.lnk");
         Shortcut(shortcut, Path.Combine(deleted, "ModOrganizer.exe"));
+        Write(Path.Combine(Backups(deleted), "20260101-000000-000", "uibase.dll"), "backup");
         object result = Execute(Request(deleted, "Uninstall", false, false, false));
         Expect((bool)Get(result, "Success") && !HasEntry("MO2Revamped-" + (string)Call("TargetKey", deleted)) && !File.Exists(shortcut) && !Directory.Exists(deleted),
             "uninstalling a folder that is gone: its entry and shortcut go: " + Get(result, "Details"));
+        Expect(!Directory.Exists(Backups(deleted)), "and its backups");
         // no entry of its own: refused as before, nothing changed
         Exception error = ExecuteThrows(Request(P("go", "never"), "Uninstall", false, false, false));
         Expect(error != null && Contains(error.Message, "identificada"), "a folder Windows doesn't list: refused");
@@ -1209,6 +1258,30 @@ internal static partial class UninstallTest
         Write(Path.Combine(isolated, "nexuscatmap.dat"), "kept");
         result = Execute(again);
         Expect((bool)Get(result, "Success") && Text(Path.Combine(isolated, "EldenRingOnly.ini")) == "[General]\r\nLanguage=en\r\n", "an existing choice of language is kept");
+        // a release with one package: the edition's ZIP holds only its uninstaller, the rest of its list
+        // comes from the complete package. A copy made by an earlier release updates the same way and
+        // keeps its saves, and its record names the same files
+        {
+            isolated = P("i", "er-earlier");
+            Package(true, "2.0.0", Release2);
+            Expect((bool)Get(Execute(Fresh(isolated, "Portable").SetMode("EldenRingPortable")), "Success"), "a copy from a release with two packages");
+            Write(Path.Combine(isolated, @"Elden Ring Shared Saves\ER0000.sl2"), "save");
+            Package(false, "2.1.0", Release2);
+            Package(true, "2.1.0", Release2);
+            // the complete package has its own uninstaller, the edition another
+            resources[ZipName] = ZipOf(Release2.SelectMany(f => new[] { f.Replace('\\', '/'), f == "unins000.exe" ? "general" : Content("2.1.0", f) }).ToArray());
+            resources[ErZipName] = ZipOf("unins000.exe", Content("2.1.0", "unins000.exe"));
+            Dictionary<string, string> savesBefore = Snapshot(Path.Combine(isolated, "Elden Ring Shared Saves"));
+            result = Execute(UpdateOf(isolated));
+            Expect((bool)Get(result, "Success") && File.Exists(Path.Combine(isolated, "eldenring-only.portable")), "the copy updates from the one package");
+            Expect(Release2.All(f => Text(Path.Combine(isolated, f)) == Content("2.1.0", f)), "each file as the edition lists it: its own uninstaller, the rest from the complete package");
+            Expect(Differs(savesBefore, Snapshot(Path.Combine(isolated, "Elden Ring Shared Saves"))) == "", "its saves untouched");
+            object record = Call("LoadState", isolated);
+            Expect(Release2.All(f => FileOf(record, f) != null), "the record names the edition's files, as before");
+            object removal = Call("ReverseInstall", Request(isolated, "Uninstall", false, false, false), null);
+            Expect((bool)Get(removal, "Success") && Differs(savesBefore, Snapshot(Path.Combine(isolated, "Elden Ring Shared Saves"))) == "" &&
+                !File.Exists(Path.Combine(isolated, "ModOrganizer.exe")), "uninstalled keeping data: the program goes, the saves stay");
+        }
     }
 
     private static void FreshFailures()
@@ -1365,6 +1438,43 @@ internal static partial class UninstallTest
         Set(noSettings, "SourceInstallDirectory", P("gm", "old MO2"));
         Expect(!Contains((string)Get(Execute(noSettings), "Details"), elsewhere), "settings not copied: the mods folder isn't named");
         Expect(Differs(mods, Snapshot(elsewhere)) == "", "and still untouched");
+
+        // the downloads not copied either: the copy uses them where they are, and says so
+        string downloads = Path.Combine(data, "dl");
+        Dictionary<string, string> archives = Snapshot(downloads);
+        foreach (bool removeAll in new[] { false, true })
+        {
+            string target = P("gm", removeAll ? "dl-all" : "dl-keep");
+            object request = Migration(data, true);
+            Set(request, "CopyDownloads", false);
+            Set(request, "TargetDirectory", target);
+            Set(request, "InstanceKind", Kind("Portable"));
+            Set(request, "SourceInstallDirectory", P("gm", "old MO2"));
+            object result = Execute(request);
+            string details = (string)Get(result, "Details");
+            string ini = Text(Path.Combine(target, "ModOrganizer.ini"));
+            Expect((bool)Get(result, "Success") && !Directory.Exists(Path.Combine(target, "downloads")) && Directory.Exists(Path.Combine(target, "mods")) &&
+                Contains(ini, "download_directory=" + downloads.Replace('\\', '/')) && Contains(ini, "mod_directory=%BASE_DIR%/mods") &&
+                Contains(details, "Las descargas no se copiaron") && Contains(details, downloads) && !Contains(details, "Los mods no se copiaron"),
+                "migrated without the downloads: used from where they are, the mods copied: " + details);
+            result = Call("ReverseInstall", Request(target, "Uninstall", removeAll, false, false), null);
+            Expect((bool)Get(result, "Success") && Differs(archives, Snapshot(downloads)) == "",
+                (removeAll ? "remove everything" : "keep the data") + ": the original downloads are left as they were");
+        }
+        // neither copied: both are named
+        {
+            string target = P("gm", "neither");
+            object request = Migration(data, true);
+            Set(request, "CopyDownloads", false);
+            Set(request, "CopyMods", false);
+            Set(request, "TargetDirectory", target);
+            Set(request, "InstanceKind", Kind("Portable"));
+            Set(request, "SourceInstallDirectory", P("gm", "old MO2"));
+            string details = (string)Get(Execute(request), "Details");
+            string ini = Text(Path.Combine(target, "ModOrganizer.ini"));
+            Expect(Contains(details, "Los mods no se copiaron") && Contains(details, "Las descargas no se copiaron") &&
+                Contains(ini, "mod_directory=" + elsewhere.Replace('\\', '/')) && Contains(ini, "download_directory=" + downloads.Replace('\\', '/')), "both kept where they are: " + details);
+        }
     }
 
     // ---- 9. updates

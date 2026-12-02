@@ -1252,9 +1252,13 @@ namespace Mo2RevampedSetup
                 details.Append(InstallerText.T("Origen conservado: ")).Append(request.SourceDataDirectory).Append(Environment.NewLine);
                 // the copied settings point at them (see EnumerateMigrationFiles)
                 string source = Path.GetFullPath(request.SourceDataDirectory);
-                string modsInPlace = request.CopySettings && File.Exists(Path.Combine(source, "ModOrganizer.ini")) ? MigratedModsInPlace(request, source) : null;
+                bool pointed = request.CopySettings && File.Exists(Path.Combine(source, "ModOrganizer.ini"));
+                string modsInPlace = pointed ? MigratedModsInPlace(request, source) : null;
                 if (modsInPlace != null)
                     details.Append(InstallerText.T("Los mods no se copiaron: la instalación nueva los usa desde su carpeta original (desinstalarla no la borra): ")).Append(modsInPlace).Append(Environment.NewLine);
+                string downloadsInPlace = pointed ? MigratedDownloadsInPlace(request, source) : null;
+                if (downloadsInPlace != null)
+                    details.Append(InstallerText.T("Las descargas no se copiaron: la instalación nueva las usa desde su carpeta original (desinstalarla no la borra): ")).Append(downloadsInPlace).Append(Environment.NewLine);
             }
             if (request.Mode == SetupMode.Update && eldenRingOnly)
                 details.Append(InstallerText.T("Se conservó la edición portable aislada de Elden Ring y Nightreign y sus datos locales."));
@@ -1775,6 +1779,7 @@ namespace Mo2RevampedSetup
             List<string> notes = new List<string>();
             string registryNote = RemoveUninstallEntry(full);
             if (!String.IsNullOrEmpty(registryNote)) notes.Add(registryNote);
+            else RemoveGoneInstallationData(full);
             List<string> linkNotes = RemoveDeadLinks(full);
             string details = InstallerText.T("La instalación ya no estaba en su carpeta: se quitaron su entrada de Windows y sus accesos directos, sin tocar nada de la carpeta.");
             if (notes.Count > 0) details += Environment.NewLine + String.Join(", ", notes.ToArray());
@@ -3210,31 +3215,33 @@ namespace Mo2RevampedSetup
             if (sum != manifest.TotalBytes) throw new InvalidOperationException(InstallerText.T("El tamaño del manifiesto no coincide."));
         }
 
+        // The isolated Elden Ring edition has a list of its own, but its ZIP
+        // holds only the files the complete package lacks or has otherwise (its
+        // uninstaller, see Build-Release.ps1); every other file it lists comes
+        // from the complete package, checked against the edition's own list.
         private static PayloadBundle ValidatePayload(PayloadManifest manifest, BackgroundWorker worker, bool eldenRingOnly)
         {
-            Dictionary<string, ZipArchiveEntry> entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
-            string payloadResource = eldenRingOnly ? EldenRingPayloadZipResource : PayloadZipResource;
-            Stream stream = PayloadResource(payloadResource);
-            if (stream == null) throw new InvalidOperationException(InstallerText.T("Falta el paquete de archivos integrado en el instalador."));
-            ZipArchive archive = null;
+            PayloadBundle bundle = new PayloadBundle();
             try
             {
-                archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
-                foreach (ZipArchiveEntry entry in archive.Entries)
-                {
-                    string path = entry.FullName.Replace('/', '\\');
-                    if (!IsSafeRelativePath(path) || entries.ContainsKey(path))
-                        throw new InvalidOperationException(InstallerText.T("El paquete contiene una ruta duplicada o no válida."));
-                    entries.Add(path, entry);
-                }
-                if (entries.Count != manifest.Files.Count)
+                Dictionary<string, ZipArchiveEntry> own = bundle.Open(eldenRingOnly ? EldenRingPayloadZipResource : PayloadZipResource);
+                Dictionary<string, ZipArchiveEntry> shared = null;
+                HashSet<string> listed = new HashSet<string>(manifest.Files.Select(file => file.Path), StringComparer.OrdinalIgnoreCase);
+                if (eldenRingOnly ? own.Keys.Any(path => !listed.Contains(path)) : own.Count != manifest.Files.Count)
                     throw new InvalidOperationException(InstallerText.T("El manifiesto y el contenido del paquete no coinciden."));
+                Dictionary<string, ZipArchiveEntry> entries = bundle.Entries;
                 int index = 0;
                 foreach (PayloadFile file in manifest.Files)
                 {
                     ZipArchiveEntry entry;
-                    if (!entries.TryGetValue(file.Path, out entry) || entry.Length != file.Length)
+                    if (!own.TryGetValue(file.Path, out entry) && eldenRingOnly)
+                    {
+                        if (shared == null) shared = bundle.Open(PayloadZipResource);
+                        shared.TryGetValue(file.Path, out entry);
+                    }
+                    if (entry == null || entry.Length != file.Length)
                         throw new InvalidOperationException(InstallerText.T("Falta un archivo del paquete: ") + file.Path);
+                    entries[file.Path] = entry;
                     using (Stream item = entry.Open())
                     using (SHA256 sha = SHA256.Create())
                     {
@@ -3247,12 +3254,11 @@ namespace Mo2RevampedSetup
                         Report(worker, 2 + (int)(7.0 * index / manifest.Files.Count),
                             String.Format(InstallerText.T("Verificando paquete ({0} / {1})…"), index, manifest.Files.Count));
                 }
-                return new PayloadBundle(stream, archive, entries);
+                return bundle;
             }
             catch
             {
-                if (archive != null) archive.Dispose();
-                stream.Dispose();
+                bundle.Dispose();
                 throw;
             }
         }
@@ -3418,7 +3424,7 @@ namespace Mo2RevampedSetup
             {
                 string ini = Path.Combine(root, "ModOrganizer.ini");
                 if (File.Exists(ini))
-                    files.Add(new CopyEntry { Data = MakePortableIni(ini, MigratedModsInPlace(request, root)), RelativePath = "ModOrganizer.ini" });
+                    files.Add(new CopyEntry { Data = MakePortableIni(ini, MigratedModsInPlace(request, root), MigratedDownloadsInPlace(request, root)), RelativePath = "ModOrganizer.ini" });
                 // the Elden Ring plugins' instance settings: programs started
                 // outside the VFS and whether Reforged online keeps its own save
                 AddSelectedFile(files, ResolveBaseDirectory(root), "eldenring_mo2_launch_methods.json");
@@ -3512,6 +3518,14 @@ namespace Mo2RevampedSetup
             return Directory.Exists(mods) ? mods : null;
         }
 
+        // the same for the downloads
+        private static string MigratedDownloadsInPlace(SetupRequest request, string root)
+        {
+            if (request.CopyDownloads) return null;
+            string downloads = ResolveConfiguredDirectory(root, "download_directory", "downloads");
+            return Directory.Exists(downloads) ? downloads : null;
+        }
+
         // a path as Qt's QSettings writes it in an INI file: forward slashes,
         // in quotes when a comma or semicolon would split or cut it
         internal static string QtIniPath(string path)
@@ -3522,8 +3536,9 @@ namespace Mo2RevampedSetup
             return value.IndexOfAny(new char[] { ',', ';', '=' }) >= 0 || value.Trim() != value ? "\"" + value + "\"" : value;
         }
 
-        // modsInPlace: the folder the mods stay in (see MigratedModsInPlace), or null for the copy's own
-        private static byte[] MakePortableIni(string iniPath, string modsInPlace)
+        // modsInPlace, downloadsInPlace: the folders the mods and downloads stay
+        // in (see MigratedModsInPlace), or null for the copy's own
+        private static byte[] MakePortableIni(string iniPath, string modsInPlace, string downloadsInPlace)
         {
             List<string> lines = new List<string>(File.ReadAllLines(iniPath, Encoding.UTF8));
             List<string> output = new List<string>();
@@ -3543,7 +3558,7 @@ namespace Mo2RevampedSetup
                 {
                     if (inSettings && !inserted)
                     {
-                        AddPortablePathSettings(output, modsInPlace);
+                        AddPortablePathSettings(output, modsInPlace, downloadsInPlace);
                         inserted = true;
                     }
                     inSettings = String.Equals(trimmed, "[Settings]", StringComparison.OrdinalIgnoreCase);
@@ -3559,21 +3574,21 @@ namespace Mo2RevampedSetup
                 }
                 output.Add(line);
             }
-            if (inSettings && !inserted) AddPortablePathSettings(output, modsInPlace);
+            if (inSettings && !inserted) AddPortablePathSettings(output, modsInPlace, downloadsInPlace);
             if (!settingsFound)
             {
                 output.Add("[Settings]");
-                AddPortablePathSettings(output, modsInPlace);
+                AddPortablePathSettings(output, modsInPlace, downloadsInPlace);
             }
             string text = String.Join(Environment.NewLine, output.ToArray()) + Environment.NewLine;
             return new UTF8Encoding(false).GetBytes(text);
         }
 
-        private static void AddPortablePathSettings(List<string> lines, string modsInPlace)
+        private static void AddPortablePathSettings(List<string> lines, string modsInPlace, string downloadsInPlace)
         {
             lines.Add("profiles_directory=%BASE_DIR%/profiles");
             lines.Add("mod_directory=" + (modsInPlace == null ? "%BASE_DIR%/mods" : QtIniPath(modsInPlace)));
-            lines.Add("download_directory=%BASE_DIR%/downloads");
+            lines.Add("download_directory=" + (downloadsInPlace == null ? "%BASE_DIR%/downloads" : QtIniPath(downloadsInPlace)));
             lines.Add("overwrite_directory=%BASE_DIR%/overwrite");
             lines.Add("cache_directory=%BASE_DIR%/cache");
         }
@@ -4705,6 +4720,59 @@ namespace Mo2RevampedSetup
             catch { return false; }
         }
 
+        // The setup's own record and update backups of an installation whose
+        // folder is gone, in %LOCALAPPDATA%\MO2 Revamped Installer (and the
+        // earlier MO2 Fork Installer): nothing is left to update, restore or
+        // uninstall with them, and a backup can take hundreds of MB. Only once
+        // the folder itself is gone on a drive that is there (a folder still
+        // holding the user's data keeps them, an unplugged drive says nothing),
+        // and never when a backup holds anything that looks like a save: in
+        // the doubt, kept. A failure goes to the log only.
+        internal static void RemoveGoneInstallationData(string location)
+        {
+            try
+            {
+                string full = Path.GetFullPath(location).TrimEnd(Path.DirectorySeparatorChar);
+                string root = Path.GetPathRoot(full);
+                if (String.IsNullOrEmpty(root) || PathsEqual(full, root) || !Directory.Exists(root) ||
+                    Directory.Exists(full) || File.Exists(full)) return;
+                string[] backups = new string[] { BackupRoot(full), LegacyBackupRoot(full) };
+                foreach (string backup in backups)
+                {
+                    if (!Directory.Exists(backup)) continue;
+                    string save = Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories)
+                        .FirstOrDefault(file => LooksLikeSave(file.Substring(backup.Length)));
+                    if (save != null)
+                    {
+                        SetupDiagnostics.Info("Kept the record and backups of the installation in '" + full + "', which is gone: '" + save + "' may be a save.");
+                        return;
+                    }
+                }
+                foreach (string backup in backups)
+                {
+                    if (!Directory.Exists(backup)) continue;
+                    DeleteDirectory(backup, true);
+                    string parent = Path.GetDirectoryName(backup);
+                    if (Directory.Exists(parent) && Directory.GetFileSystemEntries(parent).Length == 0) DeleteDirectory(parent, false);
+                }
+                DeleteState(full);
+                CleanupInstallerDataRoot();
+                SetupDiagnostics.Info("Removed the record and backups of the installation in '" + full + "', which is gone.");
+            }
+            catch (Exception ex) { SetupDiagnostics.Error("Could not remove the record or backups of an installation that is gone: " + location, ex); }
+        }
+
+        private static readonly HashSet<string> SaveExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".sl2", ".co2", ".ess", ".fos", ".lsv", ".sav", ".skse", ".f4se", ".obse", ".nvse", ".fose", ".mwse", ".bak"
+        };
+
+        // a file of a game's save, by its name or folder
+        private static bool LooksLikeSave(string path)
+        {
+            return SaveExtensions.Contains(Path.GetExtension(path)) || path.IndexOf("save", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         // Windows' entries of MO2 Revamped (and of its earlier name, "MO2 Fork")
         // whose installation is gone (see IsGoneInstallation): an entry that
         // can only answer "file not found". Only this setup's own keys, which
@@ -4739,6 +4807,7 @@ namespace Mo2RevampedSetup
                                     DeleteRegistryTree(uninstall, name);
                                     removed.Add(location);
                                     SetupDiagnostics.Info("Removed Windows' uninstall entry '" + name + "': the installation in '" + location + "' is gone.");
+                                    RemoveGoneInstallationData(location);
                                 }
                                 catch (Exception ex) { SetupDiagnostics.Error("Could not check or remove the uninstall entry '" + name + "'.", ex); }
                             }
@@ -5208,23 +5277,35 @@ namespace Mo2RevampedSetup
             public byte[] Data;
         }
 
+        // the package files of a run (Entries, by path) and the ZIPs they are read from
         private sealed class PayloadBundle : IDisposable
         {
-            public readonly Dictionary<string, ZipArchiveEntry> Entries;
-            private readonly Stream Source;
-            private readonly ZipArchive Archive;
+            public readonly Dictionary<string, ZipArchiveEntry> Entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+            private readonly List<IDisposable> open = new List<IDisposable>();
 
-            public PayloadBundle(Stream source, ZipArchive archive, Dictionary<string, ZipArchiveEntry> entries)
+            // the entries of an embedded ZIP, by path
+            public Dictionary<string, ZipArchiveEntry> Open(string resource)
             {
-                Source = source;
-                Archive = archive;
-                Entries = entries;
+                Stream stream = PayloadResource(resource);
+                if (stream == null) throw new InvalidOperationException(InstallerText.T("Falta el paquete de archivos integrado en el instalador."));
+                open.Add(stream);
+                ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
+                open.Insert(0, archive);
+                Dictionary<string, ZipArchiveEntry> entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    string path = entry.FullName.Replace('/', '\\');
+                    if (!IsSafeRelativePath(path) || entries.ContainsKey(path))
+                        throw new InvalidOperationException(InstallerText.T("El paquete contiene una ruta duplicada o no válida."));
+                    entries.Add(path, entry);
+                }
+                return entries;
             }
 
             public void Dispose()
             {
-                Archive.Dispose();
-                Source.Dispose();
+                foreach (IDisposable item in open) item.Dispose();
+                open.Clear();
             }
         }
     }
