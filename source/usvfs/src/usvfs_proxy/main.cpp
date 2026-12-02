@@ -222,4 +222,6 @@ int main(int argc, char** argv)
     }
     // cov-exclude-end
   }
+  // what started this reads the exit code: the process wasn't injected
+  return 1;
 }

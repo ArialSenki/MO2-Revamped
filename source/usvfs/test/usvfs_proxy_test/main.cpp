@@ -278,14 +278,14 @@ TEST_F(ProxyTest, NeedsAnExecutableOrAProcess)
 
 TEST_F(ProxyTest, LogsAnInstanceThatDoesNotExist)
 {
-  // the exit code is 0 here: nothing reads it (injectProcess() only waits for the end)
-  EXPECT_EQ(0u, runProxy(L"--instance usvfs_proxy_test_missing --pid 1"));
+  // a failure ends with 1: injectProcess() logs it as an error
+  EXPECT_EQ(1u, runProxy(L"--instance usvfs_proxy_test_missing --pid 1"));
   EXPECT_TRUE(logged("unhandled exception")) << m_log;
 }
 
 TEST_F(ProxyTest, LogsAnArgumentThatIsNotANumber)
 {
-  EXPECT_EQ(0u, runProxy(L"--instance usvfs_proxy_test_unused --pid here"));
+  EXPECT_EQ(1u, runProxy(L"--instance usvfs_proxy_test_unused --pid here"));
   EXPECT_TRUE(logged("unhandled exception")) << m_log;
 }
 

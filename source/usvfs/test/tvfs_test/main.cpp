@@ -31,11 +31,13 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <iostream>
 #include <map>
 #include <optional>
+#include <sstream>
 
 #include <inject.h>
 #include <stringutils.h>
 #include <windows_sane.h>
 
+#include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/sinks/stdout_sinks.h>
 #include <spdlog/spdlog.h>
 
@@ -2298,7 +2300,24 @@ TEST_F(USVFSTest, InjectingThroughAMissingLibraryOrProxy)
       L"PATH",
       (sfs::path(program).parent_path().wstring() + L";" + path).c_str());
   sfs::copy_file(program, proxy, sfs::copy_options::overwrite_existing);
+  // what the injection logs, from here on
+  std::ostringstream log;
+  auto sink        = std::make_shared<spdlog::sinks::ostream_sink_mt>(log);
+  auto usvfsLog    = spdlog::get("usvfs");
+  const auto level = usvfsLog->level();
+  usvfsLog->sinks().push_back(sink);
+  usvfsLog->set_level(spdlog::level::debug);
   EXPECT_NO_THROW(inject());
+  EXPECT_EQ(std::string::npos, log.str().find("[error]")) << log.str();
+  // a proxy that fails leaves the program without the virtual file system: the start
+  // goes on as before, and the log says so
+  ::SetEnvironmentVariableW(L"USVFS_TEST_PROXY_EXIT_CODE", L"3");
+  EXPECT_NO_THROW(inject());
+  ::SetEnvironmentVariableW(L"USVFS_TEST_PROXY_EXIT_CODE", nullptr);
+  EXPECT_NE(std::string::npos, log.str().find("[error]")) << log.str();
+  EXPECT_NE(std::string::npos, log.str().find("failed with exit code 3")) << log.str();
+  usvfsLog->sinks().pop_back();
+  usvfsLog->set_level(level);
   // one that doesn't end in time is ended, and one that can't be waited for too
   ::SetEnvironmentVariableW(L"USVFS_TEST_PROXY_SLEEPS", L"1");
   EXPECT_THROW(inject(), std::exception);
@@ -2557,6 +2576,11 @@ int main(int argc, char** argv)
   if (argc > 1 && std::strcmp(argv[1], "--instance") == 0) {
     if (::GetEnvironmentVariableW(L"USVFS_TEST_PROXY_SLEEPS", nullptr, 0) != 0) {
       ::Sleep(60000);
+    }
+    // one that fails, as the proxy does when it can't inject
+    wchar_t code[16] = {};
+    if (::GetEnvironmentVariableW(L"USVFS_TEST_PROXY_EXIT_CODE", code, 16) != 0) {
+      return _wtoi(code);
     }
     return 0;
   }

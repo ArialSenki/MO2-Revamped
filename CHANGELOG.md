@@ -681,6 +681,12 @@
   an uninstall removes by name (`logs`, `downloads`, a program folder…)
   couldn't be removed, and the uninstall always ended with something pending.
   The link goes; the folder it points to is never touched.
+- **usvfs, 32-bit programs:** when `usvfs_proxy_x86.exe`, which hooks a 32-bit
+  program started from the 64-bit MO2, failed, the program ran without the
+  virtual file system (no mods) and the log said nothing; the proxy even ended
+  as if it had worked after an error of its own. The usvfs log now has an error
+  with the proxy's exit code and the program it left without mods. The program
+  still starts as before.
 
 ## 1.1.0-beta.19 (pre-release) — November 28, 2026
 

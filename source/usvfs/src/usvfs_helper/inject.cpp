@@ -184,8 +184,19 @@ void usvfs::injectProcess(const std::wstring& applicationPath,
                               << ex_win_errcode(result.errorCode));
       } break;
       default: {
-        spdlog::get("usvfs")->debug("proxy run successful");
-        // nop
+        // the proxy ends with 1 when it couldn't inject: the program then runs without
+        // the virtual file system, which only this line tells (the start goes on)
+        DWORD exitCode = 0;
+        ::GetExitCodeProcess(result.processInfo.hProcess, &exitCode);
+        if (exitCode != 0) {
+          spdlog::get("usvfs")->error(
+              "usvfs proxy {} failed with exit code {}: process {} runs without the "
+              "virtual file system",
+              ush::string_cast<std::string>(exePath.wstring()), exitCode,
+              ::GetProcessId(processHandle));
+        } else {
+          spdlog::get("usvfs")->debug("proxy run successful");
+        }
       } break;
       }
     }
