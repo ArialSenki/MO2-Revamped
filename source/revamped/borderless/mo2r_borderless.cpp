@@ -57,7 +57,7 @@ void log(const char* format, ...)
 {
   wchar_t folder[MAX_PATH]{};
   if (GetTempPathW(MAX_PATH, folder) == 0) {
-    return;
+    return;  // cov-exclude: GetTempPathW fails only when Windows has no folder to give (a broken profile), which no test can make
   }
   wchar_t path[MAX_PATH]{};
   _snwprintf_s(path, _TRUNCATE, L"%sMO2 Revamped borderless.log", folder);

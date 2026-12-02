@@ -235,7 +235,7 @@ QString systemDirectory() {
     const UINT length = GetSystemDirectoryW(path, MAX_PATH);
     if (length > 0 && length < MAX_PATH) return QString::fromWCharArray(path, int(length));
 #endif
-    return QDir::rootPath();
+    return QDir::rootPath();  // cov-exclude: GetSystemDirectoryW always answers on Windows; this is the fallback of a build for another system
 }
 
 QString languageName(const QString &code) {
@@ -572,12 +572,14 @@ private:
         if (!taskbar_) {
             if (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_ITaskbarList3,
                                         reinterpret_cast<void **>(&taskbar_))) || !taskbar_)
-                return;
+                return;  // cov-exclude: Explorer's taskbar is not there on the private desktop of the tests
+            // cov-exclude-begin: the taskbar button belongs to Explorer's taskbar, which the private desktop of the tests has not
             if (FAILED(taskbar_->HrInit())) { taskbar_->Release(); taskbar_ = nullptr; return; }
         }
         const HWND window = reinterpret_cast<HWND>(winId());
         taskbar_->SetProgressState(window, state == 0 ? TBPF_NOPROGRESS : state == 2 ? TBPF_ERROR : TBPF_NORMAL);
         if (state != 0) taskbar_->SetProgressValue(window, ULONGLONG(qBound(0, value, 1000)), 1000);
+        // cov-exclude-end
 #else
         Q_UNUSED(state); Q_UNUSED(value);
 #endif
@@ -723,10 +725,12 @@ private:
     void applyBlockedTiles() {
         for (TaskCard *tile : taskTiles_) {
             if (!modeBlocked(tile->mode())) continue;
+            // cov-exclude-begin: modeBlocked() is false for every task now; this is for a task kept back while its support grows
             tile->setEnabled(false);
             tile->setBadge(tr(QStringLiteral("Próximamente")));
             tile->setToolTip(tr(QStringLiteral("La instalación estándar con varias instancias estará disponible más adelante. Por ahora, instala la versión aislada de Elden Ring y Nightreign.")));
         }
+        // cov-exclude-end
     }
 
     ModeInfo currentModeInfo() const {

@@ -1146,6 +1146,12 @@ if ($suites -contains 'organizer') {
   $org += @{ Name = 'borderlesswindow_test'; Logic = $true; Folder = 'borderlesswindow';
      Flags = @(); Src = @(); Libs = $logicLibs;
      Args = @('--out', (Join-Path $runs 'borderlesswindow_test.log')); Desk = $true }
+  # the DLL a game loads to lose its frame: mo2r_borderless.cpp is part of the test's own source (the clock,
+  # the monitor, the screen's pixels and DWM's cloaking are stand-ins), over windows of its own and of a copy
+  # of the exe; private desktop, TMP is the test's own folder
+  $org += @{ Name = 'borderlessdll_test'; Logic = $true; Folder = 'borderlessdll';
+     Flags = @("/I$source\revamped\borderless"); Src = @(); Libs = $logicLibs + @('dwmapi.lib');
+     Args = @('--out', (Join-Path $runs 'borderlessdll_test.log')); Desk = $true }
   # the main window's Fluent layer: fluentmainwindow.cpp is part of the test's own source, with
   # stand-ins for the window, the core, the instances and the header (fixtures\fluentmainwindow:
   # the form's controls); on the private desktop, with Windows' icon fonts
@@ -1313,6 +1319,25 @@ if ($suites -contains 'own') {
       (@($uibaseLib, $zlibLib) + $qtLib[0..2] + @('version.lib', 'advapi32.lib', 'shell32.lib', 'ole32.lib', 'user32.lib', 'shlwapi.lib', 'gdi32.lib') + $quiet) $exe
     Instrument $exe
     $tests += @{ Name = 'gamefiles_test'; Exe = $exe; Args = @('--out', "$runs\gamefiles_test.log", '-platform', 'offscreen'); Desk = $true }
+  }
+}
+
+# ---- own: the installer's Qt window (revamped\installer\qtui\main.cpp is part of the test's own source;
+# the setup engine is a stand-in, a copy of the exe; everything on temp folders, on the private desktop)
+if ($suites -contains 'own') {
+  if (-not $OnlyTests -or ($OnlyTests -contains 'installerwindow_test')) {
+    $qtui = Join-Path $source 'revamped\installer\qtui'
+    $ownCpp = Join-Path $here 'own'
+    $qrcOut = Join-Path $runs 'qrc_resources.cpp'
+    & "$Qt\bin\rcc.exe" -name resources "$qtui\resources.qrc" -o $qrcOut
+    if ($LASTEXITCODE -ne 0) { throw 'rcc failed: installer resources' }
+    $exeDir = Join-Path $bin 'installerwindow'
+    New-Item -ItemType Directory -Force $exeDir | Out-Null
+    $exe = "$exeDir\installerwindow_test.exe"
+    Build-Binary 'installerwindow_test' @("$ownCpp\installerwindow_test.cpp", $qrcOut) (@('/permissive-', '/DQT_NO_DEBUG', '/D_CRT_SECURE_NO_WARNINGS', "/I$here\organizer", "/I$qtui") + $qtInc) `
+      (@($qtLib[0..2]) + @('user32.lib', 'gdi32.lib', 'shell32.lib', 'ole32.lib', 'dwmapi.lib', 'uuid.lib', 'advapi32.lib') + $quiet) $exe
+    Instrument $exe
+    $tests += @{ Name = 'installerwindow_test'; Exe = $exe; Args = @('--out', "$runs\installerwindow_test.log"); Desk = $true }
   }
 }
 
