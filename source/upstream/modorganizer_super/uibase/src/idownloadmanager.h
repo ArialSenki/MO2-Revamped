@@ -12,7 +12,7 @@ namespace MOBase
 
 class QDLLEXPORT IDownloadManager : public QObject
 {
-  Q_OBJECT
+  Q_OBJECT  // cov-exclude: the Q_OBJECT macro's qt_check_for_QOBJECT_macro() is never called
 
 public:
   IDownloadManager(QObject* parent = nullptr) : QObject(parent) {}
