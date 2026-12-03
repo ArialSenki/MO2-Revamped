@@ -872,7 +872,8 @@ void deletingShared()
   // another instance uses a folder that would go, one way or the other
   const QString shared = g_root + "/shared/Downloads";
   const auto run = [&](const QString& alphaUses, const QString& betaUses,
-                       QMessageBox::StandardButton answer, bool expectWarning) {
+                       QMessageBox::StandardButton answer, bool expectWarning,
+                       bool expectKept) {
     Rig r;
     r.make(Rig::global("Alpha"), "download_directory=" + alphaUses);
     r.make(Rig::global("Beta"), "download_directory=" + betaUses);
@@ -889,17 +890,24 @@ void deletingShared()
     r.button("deleteInstance")->click();
     CHECK(r.driver.saw("Other instances use these folders") == expectWarning);
     CHECK(g_removals.empty() == (expectWarning && answer == QMessageBox::No));
-    CHECK(QFileInfo::exists(alphaUses + "/archive.7z") ==
-          (expectWarning && answer == QMessageBox::No));
+    CHECK(QFileInfo::exists(alphaUses + "/archive.7z") == expectKept);
   };
-  run(shared, shared, QMessageBox::No, true);
-  run(shared, shared, QMessageBox::Yes, true);
-  // the other's folder inside the one that goes
-  run(shared, shared + "/Skyrim", QMessageBox::No, true);
-  // the one that goes inside the other's folder
-  run(shared + "/Skyrim", shared, QMessageBox::No, true);
+  // outside the instance, such a folder isn't even offered: nothing to warn about
+  run(shared, shared, QMessageBox::Yes, false, true);
+  run(shared, shared + "/Skyrim", QMessageBox::Yes, false, true);
+  run(shared + "/Skyrim", shared, QMessageBox::Yes, false, true);
   // a sibling with a longer name is another folder
-  run(shared, shared + " SE", QMessageBox::Yes, false);
+  run(shared, shared + " SE", QMessageBox::Yes, false, false);
+
+  // inside the instance's own folder it goes with the instance: asked first
+  const auto inside = [] {
+    return Rig::global("Alpha") + "/downloads";
+  };
+  run(inside(), inside(), QMessageBox::No, true, true);
+  run(inside(), inside(), QMessageBox::Yes, true, false);
+  // the other's folder inside the one that goes, and the other way round
+  run(inside(), inside() + "/Skyrim", QMessageBox::No, true, true);
+  run(inside() + "/Skyrim", inside(), QMessageBox::No, true, true);
 
   // nothing ticked: nothing to delete
   Rig n;
