@@ -1,25 +1,54 @@
 # Changelog
 
-## 1.1.0-beta.20 (unreleased)
+## 1.1.0-beta.20 (pre-release) — December 3, 2026
 
-### Fixes
+### Questions MO2 asks now
+
+- **Installer, a folder inside OneDrive:** OneDrive can keep mods and MO2's files
+  online only, or lock them while it syncs, and games then fail. Installing there
+  now asks first, as Program Files does.
+- **Reforged UI images after an install:** MO2 now asks before it runs
+  Reforged's `Gideon.exe` at the end of an installation ("Allow" is the
+  default). The answer is kept for that exact file: the same `Gideon.exe` is
+  not asked about again, an updated one is. "Not now" leaves the mod installed
+  without the images, and isn't remembered. Tools > Reforged UI images... and
+  the check before a start still run it from their own button.
+- **Wabbajack lists, install question:** under "copy the files the list leaves
+  for the game's folder" (still ticked), the question now names the programs
+  and DLLs that would go there (the script extender, `dinput8.dll` and the
+  like): the first six, and Show all for the rest.
+- **Wabbajack lists, the question before a start:** a program or DLL of the game's
+  folder that isn't the list's (a script extender you updated, also in instances
+  installed with beta 18) no longer asks before every start once you keep it:
+  tick "Keep these versions of the programs and DLLs", then press Start anyway,
+  or Copy now, which leaves those files as they are and copies only the others.
+  MO2 remembers that exact content, so a different version asks again; a file
+  of the manual steps that is missing still asks. The instance's own "Don't ask
+  again" box still turns the question off for every file.
+- **Collections, a mod whose folder is gone:** when you continue a collection,
+  another installed mod stands in for it only when it comes from the exact same
+  Nexus file (mod and file id), and its row now says so: "Uses your mod "X"".
+  Such a mod counts as yours, as one kept at the start: the collection's file
+  replacements, categories and updates leave it alone. A mod is no longer taken
+  only because its installation file has the same name. A folder the collection
+  installed and you renamed is still followed, also for bundled and external
+  mods.
+- **Collections, continuing after you deleted some of its mods:** a mod the
+  collection had installed and you deleted since was installed again without
+  a word. Continue now asks once, with the list of those mods: "Install them
+  again" or "Leave them out" (Cancel changes nothing). The answer is kept in
+  the collection's progress, so the same mods aren't asked about again.
+  Left-out mods show "Left out: you deleted it" in their row, and Try again in
+  the row's right-click menu installs one later. Mods that failed, were never
+  installed or are still waiting go on as before.
+
+### Installer and uninstall
 
 - **Installer, an update right after an install:** it could stop saying a program
   was using the installation's files when only a Windows service (the scan of
   newly written programs) still held them for a moment. The setup now waits up to
   half a minute when every holder is a service; other programs are named as
   before.
-- **Nolvus checks and repeated runs:** with MO2 open on a Nolvus instance, each
-  further program started from a shortcut or the command line opened another
-  "Nolvus checks" window on top of the one still waiting for an answer. Now
-  there is one window, which comes to the front; those further runs don't start
-  (the log says so) and can be started again once it is answered.
-- **Running programs from shortcuts:** MO2 could crash (heap corruption) when a
-  second program was started from a shortcut or the command line while a first
-  one, started the same way without MO2's main window, was still running: the
-  lock's window took the new "Preparing the mods" window for one to cover and
-  deleted it along with itself. Windows opened over the lock now stay as they
-  are, also when the lock goes.
 - **Uninstall and Python's caches:** a `.pyc` in a `__pycache__` folder of the
   installation that Python had written again (for example after an update removed
   the old one and MO2 started) counted as a file the user changed, so the
@@ -50,9 +79,6 @@
   instance used it: ticking it deleted the other one's mods. A folder that holds,
   or sits right beside, a `ModOrganizer.ini` or `ModOrganizer.exe`, or that another
   known instance uses, is no longer offered.
-- **Installer, a folder inside OneDrive:** OneDrive can keep mods and MO2's files
-  online only, or lock them while it syncs, and games then fail. Installing there
-  now asks first, as Program Files does.
 - **Installer, an installation deleted by hand:** its install record and update
   backups (which can take hundreds of MB) stayed in
   `%LOCALAPPDATA%\MO2 Revamped Installer`. They now go with its Windows entry once
@@ -72,14 +98,88 @@
   removes its entry and shortcuts without touching anything else.
 - **Uninstalling from Installed apps:** the setup window could open behind
   Settings, so the uninstall seemed stuck. It now comes to the front.
-- **Wabbajack lists, the question about missing manual-step files before a game
-  starts:** "Start anyway" and "Copy now" couldn't be reached with an access key, so
-  the question (which also stops a start from the command line) needed the mouse.
-  They have Alt+S and Alt+C now; the focus still starts on Cancel, the safe answer,
-  and Esc cancels. The same for "Start anyway" when the copy fails.
-- **Fallout 4 VR and Morrowind saves:** deleting, copying or moving a save left its
-  script extender co-save (`.f4se`, `.mwse`) behind, as in MO2. It goes with the
-  save now, as in the other games.
+- **Installer, an update with a damaged install record:** a record that couldn't be
+  read (emptied by a power cut) let the next update delete the earlier backups,
+  which could be the only copy of the version before. They are kept now.
+- **Installer, a file that can't be replaced:** when another program (an antivirus
+  reading the new copy) kept Windows from swapping it in, the setup deleted the old
+  file and then failed to move the new one: the file (an install record,
+  `nxmhandler.ini`, a program file) was lost. The old one now stays.
+- **Elden Ring and Nightreign shared saves on uninstall:** "Remove everything"
+  and removing the instances (inside the folder or in AppData) deleted the
+  `Elden Ring` / `Nightreign Shared Saves` folders, their backups and the global
+  save backups, which can be a save's only copy. Every uninstall option now keeps
+  them where they are (a link to them too), and the uninstaller says so.
+- **Isolated copy** (New instance): a folder of MO2's that Windows didn't let it
+  read was left empty in the copy, and the copy was reported as made. It now
+  fails and says which folder.
+- **Uninstall, the link handler's list:** when `nxmhandler.ini` (in
+  `AppData\Local\ModOrganizer`) couldn't be rewritten without the uninstalled
+  MO2's entries (open in another program, read-only), a half-written
+  `nxmhandler.ini.mo2setup.tmp` stayed beside it. The list stays as it was and
+  nothing is left beside it.
+- **Uninstall, read-only links:** a read-only link (junction) in a folder that
+  an uninstall removes by name (`logs`, `downloads`, a program folder…)
+  couldn't be removed, and the uninstall always ended with something pending.
+  The link goes; the folder it points to is never touched.
+
+### Virtual file system
+
+- **Programs that use short (8.3) folder names:** a program started from MO2 that
+  reaches its files through the short name of a folder (`C:\PROGRA~2\...`), as
+  programs made with Nuitka do (Dynamic Interface Patcher), didn't find the files
+  of the mods there and didn't start. They are found now.
+- **Handles left by the virtual file system:** each thread of the game or of a
+  tool that called a file function and ended left an open handle behind, up to
+  about a thousand a second in programs that start many threads. None is left now.
+- **Mods in a network folder:** the program started from MO2 couldn't open the
+  files of a mod kept in a network path (`\\server\share\...`), as when the
+  mods or overwrite folder is on another computer. The virtual file system gave
+  Windows a malformed name for them. They now open.
+- **Blacklisted programs:** `usvfs_proxy`, which hooks programs of the other
+  bitness (32-bit games and tools), crashed when the program it was given was on
+  the executable blacklist, instead of just leaving it alone.
+- A game or tool could take 30 seconds to close when one of its threads was
+  killed at the wrong moment while reading mod files.
+- A program that created a file "inside" another file (data\mod.txt\x) no
+  longer got folders named like the file in Overwrite; it gets the same error
+  as Windows gives.
+- Every program started through the virtual file system no longer leaves a
+  handle open in the program that started it (MO2 or the game), and a failed
+  injection no longer leaves the program frozen.
+- Older programs that ask for the current folder in ANSI get its right length,
+  and asking only for the size no longer reads past the end of a buffer.
+- A path that starts with a backslash (`\folder\file`) now points to the root of
+  the drive, not into the current folder, and older programs keep accented
+  letters in relative paths.
+- On Windows set to Chinese, Japanese or Korean, older programs get the whole
+  path of a DLL loaded from a mod instead of a cut one.
+- Copying a file over an existing one with `CopyFile2` (used by newer
+  programs) now works, and a refused copy reports the real reason.
+- A program started with an unclosed quote in its command line no longer has
+  memory past the command line read and changed (it could get wrong
+  arguments).
+- A program that asks for the name of an open mod file with a small buffer is
+  told the size it really needs, instead of retrying with one that is still too
+  small.
+- Creating a file with its own security settings inside a folder that only a
+  mod has no longer fails.
+- **Virtual file system:** a path given as `\\localhost\C$` alone now means the
+  root of C:, not the drive's current folder, and shares that only start like a
+  drive's (`\\localhost\C$x`, `\\localhost\1$`) are no longer read as a drive.
+- **usvfs log, a thread that waited 30 s for a stuck one:** the line saying it
+  goes in anyway could wait for good for room in the log when Mod Organizer
+  wasn't reading it, so the program hung there. It now waits 200 ms at most,
+  and is written once a minute at most.
+- **usvfs, 32-bit programs:** when `usvfs_proxy_x86.exe`, which hooks a 32-bit
+  program started from the 64-bit MO2, failed, the program ran without the
+  virtual file system (no mods) and the log said nothing; the proxy even ended
+  as if it had worked after an error of its own. The usvfs log now has an error
+  with the proxy's exit code and the program it left without mods. The program
+  still starts as before.
+
+### Mods, plugins and profiles
+
 - **A Creation Club list or an INI that can't be read:** while another program held
   `Skyrim.ccc`, `Fallout4.ccc` or the INI with the `sTestFile` lines, a refresh took
   them as empty and saved the plugin lists without them (the Creation Club plugins
@@ -89,48 +189,11 @@
   wrote the default archives over it. It is left as it is now.
 - **Categories that can't be read:** every change to them opened the same error
   again. It is said once.
-- **A mod's Nexus tab after changing its source game or ID:** a late answer about the
-  game or ID before could fill in its description and endorsement.
-- **Installer, an update with a damaged install record:** a record that couldn't be
-  read (emptied by a power cut) let the next update delete the earlier backups,
-  which could be the only copy of the version before. They are kept now.
-- **Installer, a file that can't be replaced:** when another program (an antivirus
-  reading the new copy) kept Windows from swapping it in, the setup deleted the old
-  file and then failed to move the new one: the file (an install record,
-  `nxmhandler.ini`, a program file) was lost. The old one now stays.
-- **A save that can't be read:** its card said both that the plugin list can't be
-  read and that every plugin it uses is active (Morrowind's only the latter). It
-  now only says it can't be read.
-- **Starfield saves:** "Restore required plugins" left out the missing medium
-  plugins.
-- **Save names:** a character or place name with `%2` or the like was replaced by
-  the save's number or level in the Saves tab.
-- **A damaged save's screenshot:** a save with a wrong picture size could make MO2
-  take gigabytes of memory to show it. Such a picture is left out.
-- **Deleting or copying a save:** a folder named like the save's script extender
-  co-save was taken for it, and went to the Recycle Bin or was copied with the
-  save. Only a file goes with the save now.
-- **Elden Ring and Nightreign shared saves on uninstall:** "Remove everything"
-  and removing the instances (inside the folder or in AppData) deleted the
-  `Elden Ring` / `Nightreign Shared Saves` folders, their backups and the global
-  save backups, which can be a save's only copy. Every uninstall option now keeps
-  them where they are (a link to them too), and the uninstaller says so.
 - **Starfield's official plugins:** `SFBGS00D.esm`, `SFBGS047.esm` and
   `SFBGS050.esm` are now the game's own (they could be turned off or moved), the
   blueprint plugins (`BlueprintShips-*.esm`) are left out of `plugins.txt`, which
   the game doesn't want them in, and the plugin lists of saves with Shattered
   Space are read as the game writes them.
-- **Signing in to Nexus with an SSL error:** on some computers the connection to
-  Nexus failed with an SSL error since Nexus' certificate comes from Let's
-  Encrypt's newer roots. MO2 now uses Windows' own TLS, which knows them, and an
-  update removes the OpenSSL plugin of Qt that took precedence.
-- **Long paths:** `ModOrganizer.exe` now declares that it handles paths longer
-  than 260 characters, which Windows allows when long paths are turned on.
-- **Downloads through a redirection:** a link without a file name that the server
-  redirects to the file itself (as Thunderstore's) was saved as `unknown`. It now
-  takes the name of the file it was redirected to.
-- **Files archived on Nexus:** a mod whose file its author archived on Nexus
-  wasn't marked as having an update, unlike an old or removed one. It is now.
 - **The temporary folder after an install:** an installer that put a file right
   in the temporary folder could make MO2 remove that folder (`%TEMP%`) when it was
   left empty, mostly under Wine, and what was saved there afterwards failed. It is
@@ -146,57 +209,6 @@
   was then disabled moved one row up or down at every refresh, and the plugin
   lists were written again each time. It now stays where it is; its lock holds
   again once it is enabled.
-- **Programs that use short (8.3) folder names:** a program started from MO2 that
-  reaches its files through the short name of a folder (`C:\PROGRA~2\...`), as
-  programs made with Nuitka do (Dynamic Interface Patcher), didn't find the files
-  of the mods there and didn't start. They are found now.
-- **Handles left by the virtual file system:** each thread of the game or of a
-  tool that called a file function and ended left an open handle behind, up to
-  about a thousand a second in programs that start many threads. None is left now.
-- **Bethesda games, a plugin list that can't be read:** when `plugins.txt` or
-  `loadorder.txt` was there but couldn't be read (held by another program, a
-  drive or a cloud folder that stops answering), it was taken as missing, and
-  the next save wrote over the list with every plugin MO2 hadn't read turned
-  off or out of place. The lists now stay as they are and MO2 says so; they are
-  saved again once they can be read. Morrowind's `loadorder.txt` and
-  `Morrowind.ini` too: with the INI held, every plugin showed as turned off and
-  was saved that way.
-- **Bethesda games, a profile's copy of the game's settings:** when an INI (or
-  the plugin list) of the game was there but couldn't be copied into the profile
-  (held by another program, a drive or a cloud folder that stops answering), the
-  profile got an empty file that was never copied again, and the game started
-  with empty settings. No file is left now, and it is copied once it can be.
-- **Morrowind, a read-only `Morrowind.ini`:** after letting MO2 write it, old
-  entries stayed after the new ones: plugins turned off in MO2 kept loading, and
-  archives were listed twice. The lists are now replaced whole.
-- **Morrowind, plugin names the game can't read:** a plugin with characters
-  outside Windows' code page was written to `Morrowind.ini` as `??.esp` with no
-  warning. MO2 now says so and leaves it out of the list, without a gap that
-  would turn off the plugins after it.
-- **Creation Club plugins and `sTestFile` lines:** when `Skyrim.ccc`,
-  `Fallout4.ccc` or the INI with the `sTestFile` lines (Fallout 4, Starfield)
-  was held by another program for a moment, MO2 kept it as empty until the file
-  changed. It is read again as soon as it can be.
-- **Starfield, mods installed by hand into the game:** one whose name starts like
-  a Creation's (`Foo.esp` next to `FooBar.esm`) took that Creation's name and
-  files, and one with `[ ]` in its name was shown without its plugin file.
-- **Starfield with a full drive:** the profile's `Starfield.ccc`, which the game
-  loads its masters from, could be left cut short. It now keeps the whole one.
-- **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
-  or off could list the voice archives twice in the game's INI, once more each
-  time, and an archive taken out of the second list came back. The second list
-  is now emptied when everything fits in the first.
-- **Archive invalidation with a full drive:** a cut `Invalidation.bsa` stayed in
-  the game's Data folder and was taken as the whole one from then on. None of it
-  is left now, and it is written at the next start.
-- **Saves in the profile:** if the game's own save settings couldn't be put
-  aside or written back (a folder or an INI that can't be written, an INI held
-  by another program), the user's `sLocalSavePath` was lost. The game's INI now
-  keeps it, and the copy in the profile stays until it is back.
-- **Mods in a network folder:** the program started from MO2 couldn't open the
-  files of a mod kept in a network path (`\\server\share\...`), as when the
-  mods or overwrite folder is on another computer. The virtual file system gave
-  Windows a malformed name for them. They now open.
 - **A mod list that can't be read:** when `modlist.txt` opened but reading it
   failed (part of it locked by another program, a drive or a cloud folder that
   stops answering), MO2 hung for ever. It now says the list can't be read and
@@ -215,47 +227,115 @@
   plugin list, the locked plugin order, the archive list, the mod list, the
   categories and others) replaced it with an empty or cut file. The save now
   fails, says so and keeps the previous version.
-- **Wabbajack patches:** a patch whose rest couldn't be read (held by another
-  program, a drive that stops answering) was taken as finished, and the cut
-  file was only caught later as having the wrong size. It now says the patch
-  can't be read.
-- **German, French, Italian and Brazilian Portuguese:** about 85 texts that
-  were already in Spanish showed in English, among them the question before
-  Reforged's Gideon runs, the question about mods deleted from a collection,
-  the programs and DLLs a Wabbajack list copies into the game's folder and
-  the conflict lists of Mod information. They are now translated.
-- **Blacklisted programs:** `usvfs_proxy`, which hooks programs of the other
-  bitness (32-bit games and tools), crashed when the program it was given was on
-  the executable blacklist, instead of just leaving it alone.
-- **Message boxes:** a question lost the focus of its default button while it was
-  restyled. Depending on when its window became active, Enter could then answer
-  with the first button (such as "Yes" where "No" was the default). The default
-  button now keeps the focus.
-- **New instance window:** its pages weren't discarded when it closed. A Nexus
-  API key check or sign-in started on its Nexus step went on without the
-  window, and its answer could crash MO2. It now ends with the window.
-- **Isolated copy** (New instance): a folder of MO2's that Windows didn't let it
-  read was left empty in the copy, and the copy was reported as made. It now
-  fails and says which folder.
-- **Icons in menus and buttons** drawn in the theme's colour (plugins' icons,
-  among others) looked the same when disabled. They are now faded.
-- **Page list of Settings, the guide and other windows:** after scrolling it,
-  the mark of the selected page was drawn beside another one. It now stays on
-  its row.
 - **Copying a mod folder** (a backup of a mod, a folder dropped on the mod
   list): a folder inside it that Windows didn't let MO2 read was left empty in
   the copy, and the copy was reported as made. It now fails and says which
   folder.
-- **Conflicts tab, Go to:** a mod with "&" in its name was listed without it,
-  with the next character underlined.
-- **Mod information, Images:** the warning thumbnail of a picture that can't be
-  read showed once at most; after that, its place in the list stayed empty.
 - **Mod information:** a folder inside a mod that another program held, or that
   was deleted while MO2 was reading the mod, hid every file after it from the
   Text files, INI files, Images and Plugins pages.
-- **Steam login in Settings:** in an instance without a Steam user, typing one
-  and leaving the password empty deleted the Steam password saved for all
-  instances. The saved password now stays.
+- **Profiles:** if a profile made in the Profiles window sorted before the one
+  in use and was chosen there, MO2 could switch to it without asking to pause a
+  collection being installed (or while a mod was being installed); answering
+  "Keep installing" could also leave the profile box showing a profile that
+  wasn't the one in use.
+- **Plugin order backups:** a backup that failed half way (one of its files
+  couldn't be copied) deleted the plugin list of the oldest complete backup, which
+  then could no longer be restored. Older backups now go only once a new one is
+  complete, and always with all three of their files. The files a failed backup
+  had already made go with it, so they no longer push a complete one out of the
+  ten kept.
+- **Mod list filters:** when a mod's category had a parent category that no
+  longer exists (a `categories.dat` can still name it), no category was listed
+  among the filters. It now shows as a top category, as in the Categories window.
+- **Categories of instances made before Mod Organizer 2.5** (with
+  `categories.dat` but no `nexuscatmap.dat`) got the default list added on top of
+  them, with the same numbers: wrong names, a broken parent tree, and the next
+  save kept the mix. They now load as they are.
+- **Sorting descending** did nothing in the Data tab and in the mod information
+  window's conflict lists: the header arrow turned, and the rows stayed in
+  ascending order (in the Data tab only the folders and files changed places).
+- **Mod information, Conflicts tab:** right after hiding or un-hiding files, the
+  Advanced list could show a mod of lower priority under "Overwritten by" until
+  the window was opened again.
+- **Sync to mods:** a file's old copy left behind as "name.mo2old" (when it
+  couldn't be removed) no longer stops that file from being synced again; the
+  leftover is kept and the next old copy gets a free name.
+- **Data tab:** "Un-hide" did nothing on a file whose hidden extension is in
+  capitals ("name.MOHIDDEN"); it now un-hides it like any other.
+- **Mod information:** the INI Files tab no longer leaves out INI files whose
+  name ends in "meta.ini" (such as "Skymeta.ini") or a meta.ini inside a
+  subfolder, and no longer offers MO2's own meta.ini for editing when its name
+  has capitals.
+- **Mod information:** a file removed by a program while the Filetree tab's
+  delete question was open stopped the deletion with "couldn't be removed"; the
+  other selected files are now moved to the Recycle Bin without a message.
+- **Mod information, Filetree tab:** deleting, hiding or un-hiding a folder
+  failed once the tree had shown folders inside it ("some files couldn't be
+  removed" or access denied).
+- Deleting from Overwrite: closing the window while the delete runs can no
+  longer crash MO2.
+- While "Preparing the mods for the program" is shown, the window no longer
+  lets you change the mod list, profile or settings.
+- **Sync to mods:** moving a file from Overwrite into a mod that only had it
+  inside its archive (BSA) no longer fails with "failed to move". DLC and other
+  content MO2 doesn't manage is no longer offered (or preselected) as a
+  destination.
+- **Primary category:** choosing it from the mod list's right-click menu now
+  updates the list, its sorting and its filters at once.
+- **Installs:** MO2 no longer freezes when an installer quietly extracts a file
+  from an archive whose files need a password; the password question now
+  appears.
+- **Plugins:** after a failed refresh of the mod files, plugins you switch on
+  or off by hand stay as you left them once a refresh works again.
+- **Merging a mod:** finishing a merge that was interrupted now updates the
+  mod's archive and version, as a merge that ends at once does.
+- **Unfinished merges at start-up:** a merge record naming the mod `.` or `..`
+  (or a name ending in a dot or a space) is no longer offered to finish or undo,
+  so it can't move or remove files in the mods folder itself or the folder above
+  it. Its files stay where they are.
+- **Plugins, moving several at once** (dragging them, or Send to > Top, Bottom
+  or Priority): they could end up in reverse or mixed order among themselves,
+  depending on the order they were selected in or on the column the list was
+  sorted by, and that order was saved. They now keep their order, also when
+  the masters stand between them and the top or some come from above the drop
+  and some from below (a regression of beta 19).
+- **Plugin list that couldn't be saved** (plugins.txt held by another program):
+  switching to another profile, or reloading the profile after the profiles
+  window, didn't try to write it again, so the change was lost unless something
+  else changed. It is now written again first.
+- **Hiding and un-hiding files, "Replace":** when the file couldn't be renamed
+  after all (in use by another program, or gone meanwhile), the file it was
+  going to replace had already been deleted. It is now deleted only once the
+  rename has worked, and stays where it was otherwise.
+- **Categories:** the "None" category and the Nexus categories without a name
+  kept from before Mod Organizer 2.5 ("Unknown") are shown in the interface's
+  language; the files keep them as they were.
+- **Plugins tab:** a column saved too narrow for its title in the current
+  language (such as "Indicadores" in Spanish) is widened when the list opens.
+
+### Downloads, Nexus, Collections, Wabbajack and Nolvus
+
+- **Wabbajack lists, the question about missing manual-step files before a game
+  starts:** "Start anyway" and "Copy now" couldn't be reached with an access key, so
+  the question (which also stops a start from the command line) needed the mouse.
+  They have Alt+S and Alt+C now; the focus still starts on Cancel, the safe answer,
+  and Esc cancels. The same for "Start anyway" when the copy fails.
+- **A mod's Nexus tab after changing its source game or ID:** a late answer about the
+  game or ID before could fill in its description and endorsement.
+- **Signing in to Nexus with an SSL error:** on some computers the connection to
+  Nexus failed with an SSL error since Nexus' certificate comes from Let's
+  Encrypt's newer roots. MO2 now uses Windows' own TLS, which knows them, and an
+  update removes the OpenSSL plugin of Qt that took precedence.
+- **Downloads through a redirection:** a link without a file name that the server
+  redirects to the file itself (as Thunderstore's) was saved as `unknown`. It now
+  takes the name of the file it was redirected to.
+- **Files archived on Nexus:** a mod whose file its author archived on Nexus
+  wasn't marked as having an update, unlike an old or removed one. It is now.
+- **Wabbajack patches:** a patch whose rest couldn't be read (held by another
+  program, a drive that stops answering) was taken as finished, and the cut
+  file was only caught later as having the wrong size. It now says the patch
+  can't be read.
 - **Collections browser in offline mode:** it said it was waiting for the Nexus
   sign-in, which offline mode never checks. It now says that offline mode is on
   and Nexus isn't asked, and sends nothing.
@@ -299,11 +379,6 @@
   endorsed (or chosen not to endorse) for Skyrim Special Edition, Fallout: New
   Vegas, Oblivion, Morrowind, Nehrim and other games whose Nexus address differs
   from the name MO2 gives them.
-- **Profiles:** if a profile made in the Profiles window sorted before the one
-  in use and was chosen there, MO2 could switch to it without asking to pause a
-  collection being installed (or while a mod was being installed); answering
-  "Keep installing" could also leave the profile box showing a profile that
-  wasn't the one in use.
 - **Nexus categories on Skyrim VR, Tale of Two Wastelands and Fallout 4 VR:**
   "Import categories from Nexus" asked Nexus for a page these games don't have
   and imported nothing, as did "Load from Nexus" in the Categories window on
@@ -311,12 +386,147 @@
   from.
 - **Nexus button on Fallout 4 VR:** the command bar's Nexus button (Ctrl+N)
   didn't open Nexus Mods. It now opens the Fallout 4 page.
-- **Plugin order backups:** a backup that failed half way (one of its files
-  couldn't be copied) deleted the plugin list of the oldest complete backup, which
-  then could no longer be restored. Older backups now go only once a new one is
-  complete, and always with all three of their files. The files a failed backup
-  had already made go with it, so they no longer push a complete one out of the
-  ten kept.
+- **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
+  Revamped page, signing in with another account recorded the answer for the
+  previous account, so the button could show or hide for the wrong one.
+- **Mod information, Nexus tab:** while Nexus was being asked about a mod (after
+  moving to another mod or changing the Mod ID), the version kept the color and
+  tooltip of the one shown before, and the Track button and the browser button's
+  tooltip could still show the previous page's.
+- **Mod information, Nexus tab:** changing the source game before Nexus had
+  answered didn't ask about the new game, and the old game's answer then counted
+  for a day.
+- **Mod information, Nexus tab:** clicking Track flipped the button before Nexus
+  had answered, and it stayed that way without a sign-in.
+- **Mod information, Nexus tab:** after ticking "Use Custom URL", the browser
+  button beside it didn't show the address in its tooltip.
+- **Offline mode without a Nexus account:** a download link said "Download
+  started" and asked Nexus about the file anyway; it now says that offline mode
+  is on, as it does with an account.
+- **Wabbajack lists:** the list window's Close button and the Esc key did
+  nothing (only the title bar's X closed it), and a window closed during an
+  install stayed open after the install had stopped.
+- **Downloads:** Delete (and Enter or Space) no longer act on a download you took
+  out of the selection with Ctrl+click.
+- **Downloads:** pressing Delete on an archive of a read-only source (such as
+  Nolvus' archives) no longer asks to delete it and then does nothing.
+- **Wabbajack lists:** with two lists open on the same downloads folder, a file
+  taken from the browser's folder could delete or mix with the other window's
+  copy, and a mixed file was kept as checked.
+- **Collections:** going on with a collection after deleting one of its
+  installed mods installs that mod again; it was counted as done. A mod that
+  was only renamed is found under its new name and not installed twice.
+- **Remap category (from Nexus):** the category it sets now shows in the list
+  and in the category filters at once, not only after MO2 was restarted.
+- **Downloads:** a server that doesn't say a file's size no longer shows a
+  negative or over-100 % progress, and resuming such a download can no longer
+  close MO2.
+- **Nexus links:** the question to handle nxm links now has "No" as the default
+  button, so pressing Enter by accident no longer registers MO2.
+- **Offline mode, Settings > Nexus:** with a saved account the log said
+  "Connected." while the account fields showed N/A; it now says that offline mode
+  is on and the account isn't checked.
+- **Wabbajack lists, zEdit merges:** a merge whose sources add up to more than
+  4 GB (one big file listed thousands of times, say) is refused as a damaged
+  patch before anything is written, instead of filling the install's drive with
+  a temporary file. Real merges join plugins and stay far below.
+- **Wabbajack lists, manual steps:** a junction (a folder that is a link) inside
+  a folder of files for the game is no longer followed, so files from outside
+  the install can't be listed or copied into the game's folder through it.
+- **Download list:** dragging a download out of the list (towards the mod list)
+  from a spot over no group left the keyboard captured by the download list:
+  typing in the search box, shortcuts and other windows got no keys until
+  another drag inside the list ended. The list now lets the keyboard go.
+- **Wabbajack lists, "Copy now" before a start:** with two folders of files for
+  the game, a failure in the second put back only that folder's files; the
+  first folder's stayed in the game's folder although the message said the
+  files already copied were put back. They are now put back too.
+- **Wabbajack lists, "Copy now" before a start:** when two folders of files for
+  the game brought different versions of a file the game already had, the copy
+  always failed and put everything back. It now goes through; the game's own
+  file stays in the backup.
+- **Collection window:** if MO2 asked it to close while one of its own
+  questions or the file picker was open, the window was removed under that
+  question, which could crash MO2. It now closes once the question is answered.
+- **Wabbajack lists gallery:** when a downloaded list file couldn't take the
+  place of the one already there (a virus scanner reading the new one), the old
+  file stayed moved into the "replaced" folder. It is now put back.
+- **Wabbajack lists gallery, Esc during a download:** it closed the window and
+  left the partial file in the downloads folder. It now does the same as
+  "Stop": the download ends, the partial file is removed and the window stays.
+- **Wabbajack list window, quitting during an install:** after "Stop it and
+  quit", cancelling a later question (downloads in progress) left MO2 open with
+  the window stuck on "Stopping the install…" and Install switched off. It now
+  says the install stopped and can start again.
+- **Wabbajack lists gallery:** a refresh that ended after you had chosen a list
+  moved the selection back to the first one, so "Open the list" could open
+  another. The list you chose now stays selected; if it is gone, none is.
+- **Wabbajack lists gallery:** closing MO2 while a list's file was downloading
+  left the half-written file (.mo2r-part) in the downloads folder. It is now
+  removed.
+- **Wabbajack lists gallery:** a complete list file kept as .mo2r-part (because
+  the old one couldn't be replaced) was emptied or deleted by the next try. It
+  now stays: when that name is taken, the next download writes to another one
+  ("name.wabbajack.2.mo2r-part").
+- **Settings > Nexus:** while an API key was being checked, the button still
+  said "Enter API key manually", and clicking it cancelled the check. It now
+  says "Cancel".
+- **Settings > Nexus, clearing the cache:** with a drive's root set as the
+  cache folder, MO2 offered to move everything on it to the Recycle Bin even
+  when the instance's mods were there. It now only clears the data in memory.
+- **A collection's window in offline mode:** it said it was waiting for the
+  Nexus sign-in, which offline mode never checks, and stayed loading. It now
+  says that offline mode is on and Nexus isn't asked, and sends nothing.
+- **Wabbajack lists gallery:** if the end of a list's file couldn't be written
+  to disk, the incomplete file was taken as downloaded and opened. The download
+  now fails and says that the file can't be written.
+- **Wabbajack lists gallery:** unfinished downloads of list files
+  (".mo2r-part", left by a crash or by Windows or MO2 closing hard) piled up in
+  the "Wabbajack lists" folder. Those more than a week old are now removed when
+  a list's download begins; one still being downloaded is never touched. A
+  complete list file kept because the old one couldn't be replaced is now named
+  ".mo2r-kept" and is never removed by this.
+- **Quitting during a Wabbajack install:** after you agreed to stop it, the
+  install stopped even if you then cancelled quitting (the downloads question,
+  a mod being installed, a program still running) and MO2 stayed open. It now
+  goes on until MO2 is really quitting; if it finishes meanwhile, its window
+  says so, and its usual box (the offer to restart in the new instance, or the
+  failure) shows once you cancel quitting.
+
+### Programs, windows and settings
+
+- **Nolvus checks and repeated runs:** with MO2 open on a Nolvus instance, each
+  further program started from a shortcut or the command line opened another
+  "Nolvus checks" window on top of the one still waiting for an answer. Now
+  there is one window, which comes to the front; those further runs don't start
+  (the log says so) and can be started again once it is answered.
+- **Running programs from shortcuts:** MO2 could crash (heap corruption) when a
+  second program was started from a shortcut or the command line while a first
+  one, started the same way without MO2's main window, was still running: the
+  lock's window took the new "Preparing the mods" window for one to cover and
+  deleted it along with itself. Windows opened over the lock now stay as they
+  are, also when the lock goes.
+- **Long paths:** `ModOrganizer.exe` now declares that it handles paths longer
+  than 260 characters, which Windows allows when long paths are turned on.
+- **Message boxes:** a question lost the focus of its default button while it was
+  restyled. Depending on when its window became active, Enter could then answer
+  with the first button (such as "Yes" where "No" was the default). The default
+  button now keeps the focus.
+- **New instance window:** its pages weren't discarded when it closed. A Nexus
+  API key check or sign-in started on its Nexus step went on without the
+  window, and its answer could crash MO2. It now ends with the window.
+- **Icons in menus and buttons** drawn in the theme's colour (plugins' icons,
+  among others) looked the same when disabled. They are now faded.
+- **Page list of Settings, the guide and other windows:** after scrolling it,
+  the mark of the selected page was drawn beside another one. It now stays on
+  its row.
+- **Conflicts tab, Go to:** a mod with "&" in its name was listed without it,
+  with the next character underlined.
+- **Mod information, Images:** the warning thumbnail of a picture that can't be
+  read showed once at most; after that, its place in the list stayed empty.
+- **Steam login in Settings:** in an instance without a Steam user, typing one
+  and leaving the password empty deleted the Steam password saved for all
+  instances. The saved password now stays.
 - **Archives tab, Extract:** MO2 could crash if the list of archives was
   refreshed while its right-click menu was open and Extract was then chosen.
 - **Archives tab, Extract:** an extraction that couldn't write its files (a full
@@ -325,9 +535,6 @@
 - **Main window, right-click menu:** right-clicking an empty part of the window
   didn't open the menu with the status bar, the log panel and the command bar's
   icon size and labels.
-- **Endorse button:** after Nexus failed to answer whether you uploaded the MO2
-  Revamped page, signing in with another account recorded the answer for the
-  previous account, so the button could show or hide for the wrong one.
 - **Running programs:** MO2 could crash if the window under the "locked while a
   program runs" card was closed for good just as the program's name changed or
   another program started.
@@ -345,61 +552,14 @@
   link, with the asterisks in it.
 - **Notices:** a notice went away while you were reading it with the mouse over
   it if the same message was shown again.
-- **Mod information, Nexus tab:** while Nexus was being asked about a mod (after
-  moving to another mod or changing the Mod ID), the version kept the color and
-  tooltip of the one shown before, and the Track button and the browser button's
-  tooltip could still show the previous page's.
-- **Mod information, Nexus tab:** changing the source game before Nexus had
-  answered didn't ask about the new game, and the old game's answer then counted
-  for a day.
-- **Mod information, Nexus tab:** clicking Track flipped the button before Nexus
-  had answered, and it stayed that way without a sign-in.
-- **Mod information, Nexus tab:** after ticking "Use Custom URL", the browser
-  button beside it didn't show the address in its tooltip.
 - **About, Licenses:** clicking a link in the third-party notices blanked them.
   Web links now open in the browser, and the links to the license files open
   them.
-- **Mod list filters:** when a mod's category had a parent category that no
-  longer exists (a `categories.dat` can still name it), no category was listed
-  among the filters. It now shows as a top category, as in the Categories window.
 - **Log panel:** once the log was full (1000 lines), it did not keep your place
   while you read further up: the text moved up a line with every new message.
-- **Categories of instances made before Mod Organizer 2.5** (with
-  `categories.dat` but no `nexuscatmap.dat`) got the default list added on top of
-  them, with the same numbers: wrong names, a broken parent tree, and the next
-  save kept the mix. They now load as they are.
-- **Sorting descending** did nothing in the Data tab and in the mod information
-  window's conflict lists: the header arrow turned, and the rows stayed in
-  ascending order (in the Data tab only the folders and files changed places).
-- **Mod information, Conflicts tab:** right after hiding or un-hiding files, the
-  Advanced list could show a mod of lower priority under "Overwritten by" until
-  the window was opened again.
-- **Translations:** the questions about restarting MO2 as administrator and
-  some error messages showed `<byte value="xd"/>` between their lines in every
-  language but English (an old fault of the 2.5.2 translations).
-- **Offline mode without a Nexus account:** a download link said "Download
-  started" and asked Nexus about the file anyway; it now says that offline mode
-  is on, as it does with an account.
-- **Wabbajack lists:** the list window's Close button and the Esc key did
-  nothing (only the title bar's X closed it), and a window closed during an
-  install stayed open after the install had stopped.
-- **Sync to mods:** a file's old copy left behind as "name.mo2old" (when it
-  couldn't be removed) no longer stops that file from being synced again; the
-  leftover is kept and the next old copy gets a free name.
-- **Data tab:** "Un-hide" did nothing on a file whose hidden extension is in
-  capitals ("name.MOHIDDEN"); it now un-hides it like any other.
-- **Mod information:** the INI Files tab no longer leaves out INI files whose
-  name ends in "meta.ini" (such as "Skymeta.ini") or a meta.ini inside a
-  subfolder, and no longer offers MO2's own meta.ini for editing when its name
-  has capitals.
-- **Saves:** when the saves folder of a newly chosen profile can't be read, the
-  previous profile's saves are no longer left in the list, where they could be
-  deleted as if they were the new profile's.
 - **Programs:** "Restore the game's programs" renames your own entry with the
   same name to "Name (1)"; its mod for new files and forced libraries now go with
   it instead of staying with the restored game program.
-- **Downloads:** Delete (and Enter or Space) no longer act on a download you took
-  out of the selection with Ctrl+click.
 - **Profiles:** duplicating a profile under the name of a folder that was
   already in the profiles folder but not listed (one without a mod list, such as
   an old backup) showed it as the new copy without copying anything; MO2 now
@@ -407,11 +567,6 @@
 - **Overwrite window:** MO2 could close if a program (such as the running game)
   removed a selected file while the right-click menu or the delete question was
   open.
-- **Mod information:** a file removed by a program while the Filetree tab's
-  delete question was open stopped the deletion with "couldn't be removed"; the
-  other selected files are now moved to the Recycle Bin without a message.
-- **Downloads:** pressing Delete on an archive of a read-only source (such as
-  Nolvus' archives) no longer asks to delete it and then does nothing.
 - **Programs started from the command line** (`ModOrganizer.exe run`): when the
   program's file was missing, MO2 showed two error windows in a row for the same
   failure ("Cannot start" and then "Failed to run"); only the first is shown now.
@@ -422,55 +577,110 @@
   folder, with an old `profiles` folder still inside it, gave a copy that used
   and changed the original's profiles. The copy now gets its own (the old folder
   is kept as `profiles-old`).
-- **Mod information, Filetree tab:** deleting, hiding or un-hiding a folder
-  failed once the tree had shown folders inside it ("some files couldn't be
-  removed" or access denied).
-- A game or tool could take 30 seconds to close when one of its threads was
-  killed at the wrong moment while reading mod files.
-- A program that created a file "inside" another file (data\mod.txt\x) no
-  longer got folders named like the file in Overwrite; it gets the same error
-  as Windows gives.
-- Deleting from Overwrite: closing the window while the delete runs can no
-  longer crash MO2.
-- While "Preparing the mods for the program" is shown, the window no longer
-  lets you change the mod list, profile or settings.
-- **Wabbajack lists:** with two lists open on the same downloads folder, a file
-  taken from the browser's folder could delete or mix with the other window's
-  copy, and a mixed file was kept as checked.
-- **Collections:** going on with a collection after deleting one of its
-  installed mods installs that mod again; it was counted as done. A mod that
-  was only renamed is found under its new name and not installed twice.
-- **Sync to mods:** moving a file from Overwrite into a mod that only had it
-  inside its archive (BSA) no longer fails with "failed to move". DLC and other
-  content MO2 doesn't manage is no longer offered (or preselected) as a
-  destination.
-- **Remap category (from Nexus):** the category it sets now shows in the list
-  and in the category filters at once, not only after MO2 was restarted.
-- **Primary category:** choosing it from the mod list's right-click menu now
-  updates the list, its sorting and its filters at once.
-- **Downloads:** a server that doesn't say a file's size no longer shows a
-  negative or over-100 % progress, and resuming such a download can no longer
-  close MO2.
-- Every program started through the virtual file system no longer leaves a
-  handle open in the program that started it (MO2 or the game), and a failed
-  injection no longer leaves the program frozen.
-- Older programs that ask for the current folder in ANSI get its right length,
-  and asking only for the size no longer reads past the end of a buffer.
-- A path that starts with a backslash (`\folder\file`) now points to the root of
-  the drive, not into the current folder, and older programs keep accented
-  letters in relative paths.
-- On Windows set to Chinese, Japanese or Korean, older programs get the whole
-  path of a DLL loaded from a mod instead of a cut one.
-- Copying a file over an existing one with `CopyFile2` (used by newer
-  programs) now works, and a refused copy reports the real reason.
-- A program started with an unclosed quote in its command line no longer has
-  memory past the command line read and changed (it could get wrong
-  arguments).
-- A program that asks for the name of an open mod file with a small buffer is
-  told the size it really needs, instead of retrying with one that is still too
-  small.
-- Creating a file with its own security settings inside a folder that only a
-  mod has no longer fails.
+- **Game plugins loaded on demand:** a game plugin that fails to load no longer
+  sends its error to MO2 at every call (the instance window, detection); it
+  behaves as a plain game and the error is logged once.
+- **Instance selector:** opening MO2 through the instance selector no longer
+  makes the next start load every game plugin's DLL.
+- **Preview:** an animated picture that gives no time between its frames (some
+  animated WebP files) no longer keeps a processor core busy.
+- **Tester mode report:** a secret in a program's arguments written with a space
+  (`-password value`, `--token "two words"`, `--api-key value`) is now removed
+  from the report's copy of `ModOrganizer.ini`, like `password=value` already
+  was.
+- **Text editor** (the Text Files and INI Files tabs): saving a file wrote its
+  no-break spaces back as ordinary spaces, and "Save" stayed on for the next
+  file after changes were thrown away.
+- **Settings, Paths:** with a mods, downloads, cache, profiles or overwrite
+  folder on a drive that wasn't connected (or deleted meanwhile), pressing OK
+  could forget it and go back to the default folder in the instance, without
+  a word.
+- **Data tab, "Save tree as text":** when the file couldn't be written (a
+  read-only file, a folder with no permission), it was only noted in the log.
+  MO2 now says which file couldn't be saved and why.
+- **Settings > Plugins:** turning off a plugin others need and turning it on
+  again before OK still turned those others off. They now stay as they were.
+- **Settings, Steam login:** in an instance without a Steam user, typing only a
+  password and pressing OK deleted the Steam password that every instance
+  shares. It is now left alone, and the password field is off until there is a
+  user name. Clearing a saved user name still removes both.
+- **Settings > General:** when the instance's language had no translation
+  installed, the first OK replaced it with English and asked for a restart. It
+  now changes only when you choose another.
+- **Settings > Paths:** a drive's root such as "D:\" lost its backslash when
+  you left the field, and was then refused as not being a full path.
+- **Paths:** "%base_dir%" in small letters was accepted by Settings and saved
+  as a folder with that name, relative to MO2's working folder. It now means
+  the base folder, like "%BASE_DIR%".
+- **MO2 Revamped guide, First steps:** it told you to press "Connect to Nexus",
+  a button this version doesn't show. It now names "Enter API key manually".
+- **Data tab:** when "Save tree as text" can't write the file, the reason is
+  Windows' own message, in the language of Windows; it was always in English.
+- **Mod information:** the card no longer breaks "Priority 0" or the version
+  across two lines; a line breaks after one of the separating dots.
+- **Import categories window:** the headings of its two groups ("MO2 category
+  list" and "Nexus mappings") were missing.
+
+### Games and saves
+
+- **Fallout 4 VR and Morrowind saves:** deleting, copying or moving a save left its
+  script extender co-save (`.f4se`, `.mwse`) behind, as in MO2. It goes with the
+  save now, as in the other games.
+- **A save that can't be read:** its card said both that the plugin list can't be
+  read and that every plugin it uses is active (Morrowind's only the latter). It
+  now only says it can't be read.
+- **Starfield saves:** "Restore required plugins" left out the missing medium
+  plugins.
+- **Save names:** a character or place name with `%2` or the like was replaced by
+  the save's number or level in the Saves tab.
+- **A damaged save's screenshot:** a save with a wrong picture size could make MO2
+  take gigabytes of memory to show it. Such a picture is left out.
+- **Deleting or copying a save:** a folder named like the save's script extender
+  co-save was taken for it, and went to the Recycle Bin or was copied with the
+  save. Only a file goes with the save now.
+- **Bethesda games, a plugin list that can't be read:** when `plugins.txt` or
+  `loadorder.txt` was there but couldn't be read (held by another program, a
+  drive or a cloud folder that stops answering), it was taken as missing, and
+  the next save wrote over the list with every plugin MO2 hadn't read turned
+  off or out of place. The lists now stay as they are and MO2 says so; they are
+  saved again once they can be read. Morrowind's `loadorder.txt` and
+  `Morrowind.ini` too: with the INI held, every plugin showed as turned off and
+  was saved that way.
+- **Bethesda games, a profile's copy of the game's settings:** when an INI (or
+  the plugin list) of the game was there but couldn't be copied into the profile
+  (held by another program, a drive or a cloud folder that stops answering), the
+  profile got an empty file that was never copied again, and the game started
+  with empty settings. No file is left now, and it is copied once it can be.
+- **Morrowind, a read-only `Morrowind.ini`:** after letting MO2 write it, old
+  entries stayed after the new ones: plugins turned off in MO2 kept loading, and
+  archives were listed twice. The lists are now replaced whole.
+- **Morrowind, plugin names the game can't read:** a plugin with characters
+  outside Windows' code page was written to `Morrowind.ini` as `??.esp` with no
+  warning. MO2 now says so and leaves it out of the list, without a gap that
+  would turn off the plugins after it.
+- **Creation Club plugins and `sTestFile` lines:** when `Skyrim.ccc`,
+  `Fallout4.ccc` or the INI with the `sTestFile` lines (Fallout 4, Starfield)
+  was held by another program for a moment, MO2 kept it as empty until the file
+  changed. It is read again as soon as it can be.
+- **Starfield, mods installed by hand into the game:** one whose name starts like
+  a Creation's (`Foo.esp` next to `FooBar.esm`) took that Creation's name and
+  files, and one with `[ ]` in its name was shown without its plugin file.
+- **Starfield with a full drive:** the profile's `Starfield.ccc`, which the game
+  loads its masters from, could be left cut short. It now keeps the whole one.
+- **Skyrim and Enderal (2011), archive lists:** turning archive invalidation on
+  or off could list the voice archives twice in the game's INI, once more each
+  time, and an archive taken out of the second list came back. The second list
+  is now emptied when everything fits in the first.
+- **Archive invalidation with a full drive:** a cut `Invalidation.bsa` stayed in
+  the game's Data folder and was taken as the whole one from then on. None of it
+  is left now, and it is written at the next start.
+- **Saves in the profile:** if the game's own save settings couldn't be put
+  aside or written back (a folder or an INI that can't be written, an INI held
+  by another program), the user's `sLocalSavePath` was lost. The game's INI now
+  keeps it, and the copy in the profile stays until it is back.
+- **Saves:** when the saves folder of a newly chosen profile can't be read, the
+  previous profile's saves are no longer left in the list, where they could be
+  deleted as if they were the new profile's.
 - **Black & White 2:** one damaged save no longer empties the whole save list.
 - **Black & White 2:** a game folder MO2 can't write in (Program Files) no
   longer leaves the game without any executables.
@@ -487,9 +697,6 @@
 - **The Witcher 3 mod check:** script conflicts and menu warnings are checked
   again after a refresh (F5, files hidden or deleted in a mod); they stayed
   until MO2 was restarted.
-- **Game plugins loaded on demand:** a game plugin that fails to load no longer
-  sends its error to MO2 at every call (the instance window, detection); it
-  behaves as a plain game and the error is logged once.
 - **Origin games:** one unreadable or non-Latin game manifest no longer hides
   every Origin game from detection.
 - **BAIN wizard INI tweaks:** a tweak spelled with different capitals now
@@ -517,23 +724,21 @@
 - **Elden Ring tools launched by swapping files:** arguments ending in a
   backslash inside quotes (`"C:\Games\\"`) are split as Windows does; the rest
   of the line was glued to them.
-- **Installs:** MO2 no longer freezes when an installer quietly extracts a file
-  from an archive whose files need a password; the password question now
-  appears.
-- **Plugins:** after a failed refresh of the mod files, plugins you switch on
-  or off by hand stay as you left them once a refresh works again.
-- **Merging a mod:** finishing a merge that was interrupted now updates the
-  mod's archive and version, as a merge that ends at once does.
-- **Instance selector:** opening MO2 through the instance selector no longer
-  makes the next start load every game plugin's DLL.
+
+### Translations
+
+- **German, French, Italian and Brazilian Portuguese:** about 85 texts that
+  were already in Spanish showed in English, among them the question before
+  Reforged's Gideon runs, the question about mods deleted from a collection,
+  the programs and DLLs a Wabbajack list copies into the game's folder and
+  the conflict lists of Mod information. They are now translated.
+- **Translations:** the questions about restarting MO2 as administrator and
+  some error messages showed `<byte value="xd"/>` between their lines in every
+  language but English (an old fault of the 2.5.2 translations).
 - **Translations:** texts that showed in English are now in Spanish, German,
   French, Italian and Brazilian Portuguese: the Saves tab, several download,
   install and Wabbajack messages, the BSA preview, the Elden Ring and Seamless
   Co-op warnings and some older Italian and French texts.
-- **Preview:** an animated picture that gives no time between its frames (some
-  animated WebP files) no longer keeps a processor core busy.
-- **Nexus links:** the question to handle nxm links now has "No" as the default
-  button, so pressing Enter by accident no longer registers MO2.
 - **Spanish, offline mode:** the notice shown instead of a download says "modo
   sin conexión" and "Ajustes", as the rest of the program does.
 - **Spanish, Plugins tab:** the "Flags" column is now "Indicadores", as in the
@@ -547,195 +752,11 @@
   the same in French, Italian and Portuguese).
 - **Spanish, Overwrite notification:** words stuck to "Sobrescribir"
   ("enSobrescribir") are separated again.
-- **Offline mode, Settings > Nexus:** with a saved account the log said
-  "Connected." while the account fields showed N/A; it now says that offline mode
-  is on and the account isn't checked.
-- **Wabbajack lists, zEdit merges:** a merge whose sources add up to more than
-  4 GB (one big file listed thousands of times, say) is refused as a damaged
-  patch before anything is written, instead of filling the install's drive with
-  a temporary file. Real merges join plugins and stay far below.
-- **Unfinished merges at start-up:** a merge record naming the mod `.` or `..`
-  (or a name ending in a dot or a space) is no longer offered to finish or undo,
-  so it can't move or remove files in the mods folder itself or the folder above
-  it. Its files stay where they are.
-- **Tester mode report:** a secret in a program's arguments written with a space
-  (`-password value`, `--token "two words"`, `--api-key value`) is now removed
-  from the report's copy of `ModOrganizer.ini`, like `password=value` already
-  was.
-- **Wabbajack lists, manual steps:** a junction (a folder that is a link) inside
-  a folder of files for the game is no longer followed, so files from outside
-  the install can't be listed or copied into the game's folder through it.
-- **Virtual file system:** a path given as `\\localhost\C$` alone now means the
-  root of C:, not the drive's current folder, and shares that only start like a
-  drive's (`\\localhost\C$x`, `\\localhost\1$`) are no longer read as a drive.
-- **Plugins, moving several at once** (dragging them, or Send to > Top, Bottom
-  or Priority): they could end up in reverse or mixed order among themselves,
-  depending on the order they were selected in or on the column the list was
-  sorted by, and that order was saved. They now keep their order, also when
-  the masters stand between them and the top or some come from above the drop
-  and some from below (a regression of beta 19).
-- **Plugin list that couldn't be saved** (plugins.txt held by another program):
-  switching to another profile, or reloading the profile after the profiles
-  window, didn't try to write it again, so the change was lost unless something
-  else changed. It is now written again first.
-- **Download list:** dragging a download out of the list (towards the mod list)
-  from a spot over no group left the keyboard captured by the download list:
-  typing in the search box, shortcuts and other windows got no keys until
-  another drag inside the list ended. The list now lets the keyboard go.
-- **Wabbajack lists, "Copy now" before a start:** with two folders of files for
-  the game, a failure in the second put back only that folder's files; the
-  first folder's stayed in the game's folder although the message said the
-  files already copied were put back. They are now put back too.
-- **Wabbajack lists, "Copy now" before a start:** when two folders of files for
-  the game brought different versions of a file the game already had, the copy
-  always failed and put everything back. It now goes through; the game's own
-  file stays in the backup.
-- **Reforged UI images after an install:** MO2 now asks before it runs
-  Reforged's `Gideon.exe` at the end of an installation ("Allow" is the
-  default). The answer is kept for that exact file: the same `Gideon.exe` is
-  not asked about again, an updated one is. "Not now" leaves the mod installed
-  without the images, and isn't remembered. Tools > Reforged UI images... and
-  the check before a start still run it from their own button.
-- **Wabbajack lists, install question:** under "copy the files the list leaves
-  for the game's folder" (still ticked), the question now names the programs
-  and DLLs that would go there (the script extender, `dinput8.dll` and the
-  like): the first six, and Show all for the rest.
-- **Wabbajack lists, the question before a start:** a program or DLL of the game's
-  folder that isn't the list's (a script extender you updated, also in instances
-  installed with beta 18) no longer asks before every start once you keep it:
-  tick "Keep these versions of the programs and DLLs", then press Start anyway,
-  or Copy now, which leaves those files as they are and copies only the others.
-  MO2 remembers that exact content, so a different version asks again; a file
-  of the manual steps that is missing still asks. The instance's own "Don't ask
-  again" box still turns the question off for every file.
-- **Collections, a mod whose folder is gone:** when you continue a collection,
-  another installed mod stands in for it only when it comes from the exact same
-  Nexus file (mod and file id), and its row now says so: "Uses your mod "X"".
-  Such a mod counts as yours, as one kept at the start: the collection's file
-  replacements, categories and updates leave it alone. A mod is no longer taken
-  only because its installation file has the same name. A folder the collection
-  installed and you renamed is still followed, also for bundled and external
-  mods.
-- **Collections, continuing after you deleted some of its mods:** a mod the
-  collection had installed and you deleted since was installed again without
-  a word. Continue now asks once, with the list of those mods: "Install them
-  again" or "Leave them out" (Cancel changes nothing). The answer is kept in
-  the collection's progress, so the same mods aren't asked about again.
-  Left-out mods show "Left out: you deleted it" in their row, and Try again in
-  the row's right-click menu installs one later. Mods that failed, were never
-  installed or are still waiting go on as before.
-- **usvfs log, a thread that waited 30 s for a stuck one:** the line saying it
-  goes in anyway could wait for good for room in the log when Mod Organizer
-  wasn't reading it, so the program hung there. It now waits 200 ms at most,
-  and is written once a minute at most.
-- **Text editor** (the Text Files and INI Files tabs): saving a file wrote its
-  no-break spaces back as ordinary spaces, and "Save" stayed on for the next
-  file after changes were thrown away.
-- **Settings, Paths:** with a mods, downloads, cache, profiles or overwrite
-  folder on a drive that wasn't connected (or deleted meanwhile), pressing OK
-  could forget it and go back to the default folder in the instance, without
-  a word.
-- **Hiding and un-hiding files, "Replace":** when the file couldn't be renamed
-  after all (in use by another program, or gone meanwhile), the file it was
-  going to replace had already been deleted. It is now deleted only once the
-  rename has worked, and stays where it was otherwise.
-- **Data tab, "Save tree as text":** when the file couldn't be written (a
-  read-only file, a folder with no permission), it was only noted in the log.
-  MO2 now says which file couldn't be saved and why.
-- **Collection window:** if MO2 asked it to close while one of its own
-  questions or the file picker was open, the window was removed under that
-  question, which could crash MO2. It now closes once the question is answered.
-- **Wabbajack lists gallery:** when a downloaded list file couldn't take the
-  place of the one already there (a virus scanner reading the new one), the old
-  file stayed moved into the "replaced" folder. It is now put back.
-- **Wabbajack lists gallery, Esc during a download:** it closed the window and
-  left the partial file in the downloads folder. It now does the same as
-  "Stop": the download ends, the partial file is removed and the window stays.
-- **Wabbajack list window, quitting during an install:** after "Stop it and
-  quit", cancelling a later question (downloads in progress) left MO2 open with
-  the window stuck on "Stopping the install…" and Install switched off. It now
-  says the install stopped and can start again.
-- **Wabbajack lists gallery:** a refresh that ended after you had chosen a list
-  moved the selection back to the first one, so "Open the list" could open
-  another. The list you chose now stays selected; if it is gone, none is.
-- **Wabbajack lists gallery:** closing MO2 while a list's file was downloading
-  left the half-written file (.mo2r-part) in the downloads folder. It is now
-  removed.
-- **Wabbajack lists gallery:** a complete list file kept as .mo2r-part (because
-  the old one couldn't be replaced) was emptied or deleted by the next try. It
-  now stays: when that name is taken, the next download writes to another one
-  ("name.wabbajack.2.mo2r-part").
-- **Settings > Plugins:** turning off a plugin others need and turning it on
-  again before OK still turned those others off. They now stay as they were.
-- **Settings > Nexus:** while an API key was being checked, the button still
-  said "Enter API key manually", and clicking it cancelled the check. It now
-  says "Cancel".
-- **Settings > Nexus, clearing the cache:** with a drive's root set as the
-  cache folder, MO2 offered to move everything on it to the Recycle Bin even
-  when the instance's mods were there. It now only clears the data in memory.
-- **Settings, Steam login:** in an instance without a Steam user, typing only a
-  password and pressing OK deleted the Steam password that every instance
-  shares. It is now left alone, and the password field is off until there is a
-  user name. Clearing a saved user name still removes both.
-- **Settings > General:** when the instance's language had no translation
-  installed, the first OK replaced it with English and asked for a restart. It
-  now changes only when you choose another.
-- **Settings > Paths:** a drive's root such as "D:\" lost its backslash when
-  you left the field, and was then refused as not being a full path.
-- **Paths:** "%base_dir%" in small letters was accepted by Settings and saved
-  as a folder with that name, relative to MO2's working folder. It now means
-  the base folder, like "%BASE_DIR%".
-- **MO2 Revamped guide, First steps:** it told you to press "Connect to Nexus",
-  a button this version doesn't show. It now names "Enter API key manually".
-- **Data tab:** when "Save tree as text" can't write the file, the reason is
-  Windows' own message, in the language of Windows; it was always in English.
 - **Spanish:** many old texts corrected: opening question and exclamation marks,
   "Guardar" instead of "Salvar", "Bloquear el orden de carga", "Activar" and
   "Desactivar" everywhere, "archivo" instead of "fichero", informal address,
   sentence case, doubled spaces and a few broken placeholders. Fallout TTW's
   LOOT sorting setting showed a message about "sTestFile" as its description.
-- **Categories:** the "None" category and the Nexus categories without a name
-  kept from before Mod Organizer 2.5 ("Unknown") are shown in the interface's
-  language; the files keep them as they were.
-- **Plugins tab:** a column saved too narrow for its title in the current
-  language (such as "Indicadores" in Spanish) is widened when the list opens.
-- **Mod information:** the card no longer breaks "Priority 0" or the version
-  across two lines; a line breaks after one of the separating dots.
-- **A collection's window in offline mode:** it said it was waiting for the
-  Nexus sign-in, which offline mode never checks, and stayed loading. It now
-  says that offline mode is on and Nexus isn't asked, and sends nothing.
-- **Wabbajack lists gallery:** if the end of a list's file couldn't be written
-  to disk, the incomplete file was taken as downloaded and opened. The download
-  now fails and says that the file can't be written.
-- **Wabbajack lists gallery:** unfinished downloads of list files
-  (".mo2r-part", left by a crash or by Windows or MO2 closing hard) piled up in
-  the "Wabbajack lists" folder. Those more than a week old are now removed when
-  a list's download begins; one still being downloaded is never touched. A
-  complete list file kept because the old one couldn't be replaced is now named
-  ".mo2r-kept" and is never removed by this.
-- **Quitting during a Wabbajack install:** after you agreed to stop it, the
-  install stopped even if you then cancelled quitting (the downloads question,
-  a mod being installed, a program still running) and MO2 stayed open. It now
-  goes on until MO2 is really quitting; if it finishes meanwhile, its window
-  says so, and its usual box (the offer to restart in the new instance, or the
-  failure) shows once you cancel quitting.
-- **Import categories window:** the headings of its two groups ("MO2 category
-  list" and "Nexus mappings") were missing.
-- **Uninstall, the link handler's list:** when `nxmhandler.ini` (in
-  `AppData\Local\ModOrganizer`) couldn't be rewritten without the uninstalled
-  MO2's entries (open in another program, read-only), a half-written
-  `nxmhandler.ini.mo2setup.tmp` stayed beside it. The list stays as it was and
-  nothing is left beside it.
-- **Uninstall, read-only links:** a read-only link (junction) in a folder that
-  an uninstall removes by name (`logs`, `downloads`, a program folder…)
-  couldn't be removed, and the uninstall always ended with something pending.
-  The link goes; the folder it points to is never touched.
-- **usvfs, 32-bit programs:** when `usvfs_proxy_x86.exe`, which hooks a 32-bit
-  program started from the 64-bit MO2, failed, the program ran without the
-  virtual file system (no mods) and the log said nothing; the proxy even ended
-  as if it had worked after an error of its own. The usvfs log now has an error
-  with the proxy's exit code and the program it left without mods. The program
-  still starts as before.
 
 ### Notes
 

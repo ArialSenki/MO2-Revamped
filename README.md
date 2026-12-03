@@ -12,9 +12,19 @@ tools for **Elden Ring** and **Elden Ring Nightreign**. It is maintained by
 
 ## Download
 
-**Latest: [v1.1.0-beta.18](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.18)**
-— `MO2-Revamped-Setup-1.1.0-beta.18.exe` with its `SHA256SUMS.txt`. It is a beta,
+**Latest: [v1.1.0-beta.20](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.20)**
+— `MO2-Revamped-Setup-1.1.0-beta.20.exe` with its `SHA256SUMS.txt`. It is a beta,
 and the newest version.
+
+New in beta 20: a **safer installer and uninstaller**; lists, settings and saves
+that **can't be read** are no longer taken as empty or saved over; the virtual
+file system handles **more programs** (short folder names, mods on network
+folders); signing in to Nexus no longer fails with an SSL error; and a great many
+fixes in Wabbajack lists, Nexus, windows and games.
+
+New in beta 19: **tester mode** (Help > "Help test MO2 Revamped…"), a faster and
+more stable virtual file system, the manual steps of Wabbajack lists and many
+fixes.
 
 New in beta 18: **Merge** into an installed mod no longer leaves it half
 changed, and a merge interrupted by closing or a crash is offered at the next
@@ -71,7 +81,7 @@ and [v1.0.0](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.0).
 
 ### Installing
 
-1. Run the setup (`MO2-Revamped-Setup-1.1.0-beta.18.exe`) and pick your language.
+1. Run the setup (`MO2-Revamped-Setup-1.1.0-beta.20.exe`) and pick your language.
 2. Choose **Install MO2 Revamped** and the installation folder.
 3. When setup finishes, MO2 starts in the language you chose. Create an
    instance for your game; for Elden Ring or Nightreign the New instance

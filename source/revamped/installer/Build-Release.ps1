@@ -33,7 +33,7 @@ param(
 
 # cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $ErrorActionPreference = 'Stop'
-$version = '1.1.0-beta.19'
+$version = '1.1.0-beta.20'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $runtimeRoot = [System.IO.Path]::GetFullPath($RuntimeDirectory).TrimEnd('\')
 $organizerPath = [System.IO.Path]::GetFullPath($OrganizerExecutable)
