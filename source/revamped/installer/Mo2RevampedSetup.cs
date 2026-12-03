@@ -59,6 +59,14 @@ namespace Mo2RevampedSetup
         // 1.1.0-beta.20, or an update with no record of the first installation).
         // A "logs" folder, a crash dump or a .log there is the user's, not MO2's.
         public List<string> EntriesBefore { get; set; }
+        // the serial number of the volume the folder is on (hex; empty when
+        // unknown): a drive letter another disk took since says nothing about
+        // whether the installation is gone
+        public string VolumeSerial { get; set; }
+        // the nxm:// command of another program the installation replaced
+        // (the user chose to): an uninstall gives the links back to it while
+        // its program is there. Kept across updates.
+        public string PreviousNxmCommand { get; set; }
     }
 
     public sealed class InstallFileState
@@ -126,6 +134,7 @@ namespace Mo2RevampedSetup
         [STAThread]
         private static void Main(string[] args)
         {
+            InstallerBackend.EnableLongPaths();
             // DLLs Windows or .NET load by name from here on come from
             // System32 only, never from the folder the setup was started
             // in (Downloads): see DefaultDllImportSearchPaths in AssemblyInfo
@@ -138,6 +147,10 @@ namespace Mo2RevampedSetup
             InstallerBackend.LeaveStartDirectory();
             if (InstallerBackend.TryHandleCommandLine(args)) return;
             SetupDiagnostics.Initialize(args);
+            if (InstallerBackend.RefuseUnsupportedWindows(args, delegate(string reason)
+                {
+                    MessageBox.Show(reason, InstallerText.T("MO2 Revamped - Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                })) return;
             if (InstallerBackend.TryRunSilent(args)) return;
             try
             {
@@ -433,8 +446,27 @@ namespace Mo2RevampedSetup
             Changing("write", destination);
             File.Replace(source, destination, backup, ignoreMetadataErrors);
         }
-        private static void WriteText(string path, string text, Encoding encoding) { Changing("write", path); File.WriteAllText(path, text, encoding); }
-        private static void WriteBytes(string path, byte[] bytes) { Changing("write", path); File.WriteAllBytes(path, bytes); }
+        // the records, markers and small files the setup writes itself: on the
+        // disk before the call returns (Flush(true)), so a power cut right after
+        // never leaves an empty record or marker
+        private static void WriteText(string path, string text, Encoding encoding)
+        {
+            byte[] preamble = encoding.GetPreamble();
+            byte[] body = encoding.GetBytes(text);
+            byte[] bytes = new byte[preamble.Length + body.Length];
+            Buffer.BlockCopy(preamble, 0, bytes, 0, preamble.Length);
+            Buffer.BlockCopy(body, 0, bytes, preamble.Length, body.Length);
+            WriteBytes(path, bytes);
+        }
+        private static void WriteBytes(string path, byte[] bytes)
+        {
+            Changing("write", path);
+            using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                output.Write(bytes, 0, bytes.Length);
+                output.Flush(true);
+            }
+        }
         private static RegistryKey CreateRegistryKey(RegistryKey parent, string name) { Changing("registry", parent.Name + "\\" + name); return parent.CreateSubKey(name); }
         private static void DeleteRegistryTree(RegistryKey parent, string name) { Changing("registry", parent.Name + "\\" + name); parent.DeleteSubKeyTree(name); }
         private static void DeleteRegistryTree(RegistryKey parent, string name, bool throwOnMissing) { Changing("registry", parent.Name + "\\" + name); parent.DeleteSubKeyTree(name, throwOnMissing); }
@@ -529,6 +561,11 @@ namespace Mo2RevampedSetup
         {
             if (request == null || String.IsNullOrWhiteSpace(request.TargetDirectory))
                 throw new InvalidOperationException(InstallerText.T("Indica una carpeta válida."));
+            if (request.Mode == SetupMode.Fresh || request.Mode == SetupMode.EldenRingPortable || request.Mode == SetupMode.Migrate)
+            {
+                string problem = InstallTargetProblem(request.TargetDirectory);
+                if (problem != null) throw new InvalidOperationException(problem);
+            }
             string name = "MO2RevampedSetup-" + TargetKey(Path.GetFullPath(request.TargetDirectory));
             System.Threading.Mutex gate = null;
             try
@@ -571,6 +608,14 @@ namespace Mo2RevampedSetup
             // from, and Windows' entry would point at the whole drive
             if (IsDriveRoot(request.TargetDirectory))
                 throw new InvalidOperationException(InstallerText.T("No se puede instalar en la raíz de una unidad. Elige una carpeta, por ejemplo C:\\MO2 Revamped."));
+            // a new installation only in a folder of its own on a drive of
+            // this computer (an update stays where it already is)
+            // (refused already in Execute, before the path is first read)
+            if (request.Mode != SetupMode.Update)
+            {
+                foreach (string warning in InstallTargetWarnings(request.TargetDirectory))
+                    SetupDiagnostics.Info("Installing to '" + request.TargetDirectory + "' with a warning: " + warning);
+            }
             // refused now when it can't be closed; when it may be, it is
             // closed only once the other checks passed (see InstallInto)
             if (IsMo2Running(request.TargetDirectory))
@@ -630,6 +675,98 @@ namespace Mo2RevampedSetup
                 return String.IsNullOrEmpty(root) || PathsEqual(full, root);
             }
             catch { return true; }
+        }
+
+        // the drive of a path: whether it exists for this (elevated) process,
+        // and whether it is a network drive; seams for the tests
+        internal static Func<string, bool> DriveExists = root => Directory.Exists(root);
+        internal static Func<string, bool> NetworkDrive = WindowsNetworkDrive;
+
+        private static bool WindowsNetworkDrive(string root)
+        {
+            try { return new DriveInfo(root).DriveType == DriveType.Network; }
+            catch { return false; }
+        }
+
+        private static readonly string[] ReservedNames = new string[]
+        {
+            "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+        };
+
+        // a path longer than this gets a warning: mods add deep folders and
+        // long names below it, and many tools stop at 260 characters
+        internal const int LongTargetWarningLength = 120;
+
+        // why a new installation can't go to this folder, or null: names
+        // Windows doesn't allow, network paths, a drive that isn't there,
+        // the drive's root, the Windows folder, and the user's and system's
+        // own folders (the profile, Desktop, Documents, Downloads, AppData…)
+        // or a folder that holds one of them
+        internal static string InstallTargetProblem(string target)
+        {
+            if (String.IsNullOrWhiteSpace(target))
+                return InstallerText.T("Indica una carpeta válida.");
+            string raw = target.Trim().Replace('/', '\\');
+            if (raw.StartsWith("\\\\", StringComparison.Ordinal))
+                return InstallerText.T("No se puede instalar en una ruta de red (\\\\equipo\\carpeta). Elige una carpeta de un disco de este equipo, por ejemplo C:\\MO2 Revamped.");
+            if (raw.Length < 3 || !Char.IsLetter(raw[0]) || raw[1] != ':' || raw[2] != '\\')
+                return InstallerText.T("Indica una carpeta válida.");
+            foreach (string part in raw.Substring(3).Split(new char[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                bool bad = part.EndsWith(".", StringComparison.Ordinal) || part.EndsWith(" ", StringComparison.Ordinal) ||
+                    part.IndexOfAny(new char[] { '<', '>', ':', '"', '|', '?', '*' }) >= 0 || part.Any(c => c < 32);
+                string stem = part.Split('.')[0].TrimEnd(' ');
+                if (bad || ReservedNames.Contains(stem, StringComparer.OrdinalIgnoreCase))
+                    return InstallerText.T("La ruta contiene caracteres o nombres que Windows no admite en una carpeta (< > : \" | ? *, un punto o un espacio al final, o nombres como CON o NUL). Elige otro nombre.");
+            }
+            string full;
+            try { full = NormalizeCleanupDirectory(raw); }
+            catch { return InstallerText.T("Indica una carpeta válida."); }
+            string root = Path.GetPathRoot(full);
+            if (!DriveExists(root))
+                return InstallerText.T("La unidad {0} no existe o no está disponible. Si es una unidad de red asignada, el instalador, que se ejecuta como administrador, no la ve: elige una carpeta de un disco de este equipo.")
+                    .Replace("{0}", root.TrimEnd('\\'));
+            if (IsDriveRoot(full))
+                return InstallerText.T("No se puede instalar en la raíz de una unidad. Elige una carpeta, por ejemplo C:\\MO2 Revamped.");
+            string windows = FolderPath(Environment.SpecialFolder.Windows);
+            if (!String.IsNullOrWhiteSpace(windows) && (PathsEqual(full, windows) || IsPathWithinDirectory(full, windows)))
+                return InstallerText.T("No se puede instalar dentro de la carpeta de Windows. Elige una carpeta como C:\\MO2 Revamped.");
+            HashSet<string> boundaries = GetProtectedCleanupBoundaries();
+            // every account's profile, not only this one's: the folders
+            // directly inside Users
+            string users = null;
+            try { users = KnownFolderPath(new Guid("0762D272-C50A-4BB0-A382-697DCD729B80")); }
+            catch { }
+            bool aProfile = !String.IsNullOrWhiteSpace(users) && PathsEqual(Path.GetDirectoryName(full), users);
+            if (boundaries.Contains(full) || aProfile)
+                return InstallerText.T("No se puede instalar directamente en una carpeta del sistema o del usuario (el perfil, Escritorio, Documentos, Descargas, AppData, Archivos de programa…). Crea una carpeta para MO2, por ejemplo C:\\MO2 Revamped.");
+            foreach (string boundary in boundaries)
+                if (IsPathWithinDirectory(boundary, full))
+                    return InstallerText.T("La carpeta elegida contiene carpetas del sistema o del usuario. Elige una carpeta solo para MO2, por ejemplo C:\\MO2 Revamped.");
+            return null;
+        }
+
+        // what a new installation in this folder should know before it goes
+        // on: a network drive, the temporary folder, a very long path
+        internal static List<string> InstallTargetWarnings(string target)
+        {
+            List<string> warnings = new List<string>();
+            string full;
+            try { full = NormalizeCleanupDirectory(target.Trim()); }
+            catch { return warnings; }
+            string root = Path.GetPathRoot(full);
+            if (!String.IsNullOrEmpty(root) && !root.StartsWith("\\\\", StringComparison.Ordinal) && NetworkDrive(root))
+                warnings.Add(InstallerText.T("Es una unidad de red: los juegos y el sistema de archivos virtual de MO2 funcionan mal o muy lentos sobre la red, y la unidad puede no estar disponible al iniciar Windows. Te recomendamos un disco de este equipo."));
+            string temp = null;
+            try { temp = Path.GetTempPath(); }
+            catch { } // cov-exclude: GetTempPath falls back to the Windows folder
+            if (!String.IsNullOrWhiteSpace(temp) && (PathsEqual(full, temp) || IsPathWithinDirectory(full, temp)))
+                warnings.Add(InstallerText.T("Está dentro de la carpeta temporal de Windows (TEMP), que Windows y los programas de limpieza vacían: MO2, tus mods y tus perfiles podrían borrarse."));
+            if (full.Length > LongTargetWarningLength)
+                warnings.Add(InstallerText.T("La ruta es muy larga ({0} caracteres). Los mods añaden carpetas y nombres largos debajo, y muchas herramientas y juegos no abren archivos de más de 260 caracteres. Te recomendamos una ruta corta, como C:\\MO2 Revamped.")
+                    .Replace("{0}", full.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            return warnings;
         }
 
         // a new installation that stopped: what it wrote was rolled back, so
@@ -880,8 +1017,7 @@ namespace Mo2RevampedSetup
             if (request.Mode == SetupMode.Fresh || request.Mode == SetupMode.EldenRingPortable || request.Mode == SetupMode.Migrate)
             {
                 if (Directory.GetFileSystemEntries(target).Length > 0 &&
-                    !(request.ReinstallOverKeptData && request.Mode != SetupMode.Migrate &&
-                      !File.Exists(Path.Combine(target, "ModOrganizer.exe")) && HasPortableUserData(target)))
+                    !(request.ReinstallOverKeptData && request.Mode != SetupMode.Migrate && HasKeptData(target)))
                     throw new InvalidOperationException(InstallerText.T("La carpeta de destino dejó de estar vacía. No se modificó."));
             }
             // a new installation's folder as it is now: empty, or the data an
@@ -1092,6 +1228,8 @@ namespace Mo2RevampedSetup
                 InstalledAt = DateTime.Now.ToString("o"),
                 Files = states,
                 ShortcutPaths = shortcutPaths,
+                VolumeSerial = VolumeSerial(target),
+                PreviousNxmCommand = earlierState == null ? null : earlierState.PreviousNxmCommand,
                 CreatedShortcutPaths = request.Mode == SetupMode.Update ? shortcutsCreatedByThisOperation : null,
                 PreviousDisplayVersion = request.Mode == SetupMode.Update ? RegisteredDisplayVersion(target) : null,
                 // an update keeps what the first installation found; a record
@@ -1284,7 +1422,17 @@ namespace Mo2RevampedSetup
             }
             else if (request.RegisterNxmHandler)
             {
-                try { RegisterNxmHandler(target); }
+                // the other program's command, for the uninstall to give back
+                string replacedCommand = otherLiveHandler ? RegisteredNxmCommand() : null;
+                try
+                {
+                    RegisterNxmHandler(target);
+                    if (!String.IsNullOrEmpty(replacedCommand))
+                    {
+                        state.PreviousNxmCommand = replacedCommand;
+                        TrySaveState(state);
+                    }
+                }
                 catch (Exception ex)
                 {
                     SetupDiagnostics.Error("Could not register nxmhandler.exe for nxm:// links.", ex);
@@ -1310,10 +1458,20 @@ namespace Mo2RevampedSetup
                 bool pointed = request.CopySettings && File.Exists(Path.Combine(source, "ModOrganizer.ini"));
                 string modsInPlace = pointed ? MigratedModsInPlace(request, source) : null;
                 if (modsInPlace != null)
-                    details.Append(InstallerText.T("Los mods no se copiaron: la instalación nueva los usa desde su carpeta original (desinstalarla no la borra): ")).Append(modsInPlace).Append(Environment.NewLine);
+                    details.Append(InstallerText.T(request.CopyMods
+                        ? "La carpeta de mods es un enlace, así que no se copió: la instalación nueva usa los mods desde ella (desinstalarla no la borra): "
+                        : "Los mods no se copiaron: la instalación nueva los usa desde su carpeta original (desinstalarla no la borra): ")).Append(modsInPlace).Append(Environment.NewLine);
                 string downloadsInPlace = pointed ? MigratedDownloadsInPlace(request, source) : null;
                 if (downloadsInPlace != null)
-                    details.Append(InstallerText.T("Las descargas no se copiaron: la instalación nueva las usa desde su carpeta original (desinstalarla no la borra): ")).Append(downloadsInPlace).Append(Environment.NewLine);
+                    details.Append(InstallerText.T(request.CopyDownloads
+                        ? "La carpeta de descargas es un enlace, así que no se copió: la instalación nueva usa las descargas desde ella (desinstalarla no la borra): "
+                        : "Las descargas no se copiaron: la instalación nueva las usa desde su carpeta original (desinstalarla no la borra): ")).Append(downloadsInPlace).Append(Environment.NewLine);
+                // without the settings nothing can point at a linked folder: said
+                foreach (string[] linked in new string[][] {
+                    new string[] { request.CopyMods ? ResolveConfiguredDirectory(source, "mod_directory", "mods") : null, "La carpeta de mods es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: " },
+                    new string[] { request.CopyDownloads ? ResolveConfiguredDirectory(source, "download_directory", "downloads") : null, "La carpeta de descargas es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: " } })
+                    if (!pointed && linked[0] != null && IsLinkedFolder(linked[0]))
+                        details.Append(InstallerText.T(linked[1])).Append(linked[0]).Append(Environment.NewLine);
             }
             if (request.Mode == SetupMode.Update && eldenRingOnly)
                 details.Append(InstallerText.T("Se conservó la edición portable aislada de Elden Ring y Nightreign y sus datos locales."));
@@ -1776,7 +1934,9 @@ namespace Mo2RevampedSetup
                 ShortcutPaths = shortcuts,
                 CreatedDirectory = update.CreatedDirectory,
                 TargetWasEmpty = update.TargetWasEmpty,
-                EntriesBefore = update.EntriesBefore
+                EntriesBefore = update.EntriesBefore,
+                VolumeSerial = update.VolumeSerial,
+                PreviousNxmCommand = update.PreviousNxmCommand
             };
         }
 
@@ -1879,8 +2039,9 @@ namespace Mo2RevampedSetup
             List<string> notes = new List<string>();
             string registryNote = RemoveUninstallEntry(full);
             if (!String.IsNullOrEmpty(registryNote)) notes.Add(registryNote);
-            else RemoveGoneInstallationData(full);
+            // the links first: the record says where nxm:// went before
             List<string> linkNotes = RemoveDeadLinks(full);
+            if (String.IsNullOrEmpty(registryNote)) RemoveGoneInstallationData(full);
             string details = InstallerText.T("La instalación ya no estaba en su carpeta: se quitaron su entrada de Windows y sus accesos directos, sin tocar nada de la carpeta.");
             if (notes.Count > 0) details += Environment.NewLine + String.Join(", ", notes.ToArray());
             if (linkNotes.Count > 0)
@@ -2171,6 +2332,18 @@ namespace Mo2RevampedSetup
             catch { return ""; }
         }
 
+        // the whole command HKCU\Software\Classes\nxm runs, or ""
+        private static string RegisteredNxmCommand()
+        {
+            try
+            {
+                using (RegistryKey user = RegistryBase(RegistryHive.CurrentUser, RegistryView.Default))
+                using (RegistryKey command = user.OpenSubKey(NxmClassKey + "\\shell\\open\\command", false))
+                    return command == null ? "" : Convert.ToString(command.GetValue("")) ?? "";
+            }
+            catch { return ""; }
+        }
+
         // the same keys nxmhandler.exe writes (HandlerStorage::registerProxy)
         private static void RegisterNxmHandler(string target)
         {
@@ -2203,9 +2376,31 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
+                    // the program the links opened with before this installation
+                    // took them (the user chose that), while it is still there
+                    InstallState state = LoadState(target);
+                    string previous = state == null ? null : state.PreviousNxmCommand;
+                    string previousHandler = CommandExecutable(previous);
+                    bool giveBack = previousHandler.Length > 0 && Path.IsPathRooted(previousHandler) && File.Exists(previousHandler) &&
+                        !IsPathWithinDirectory(previousHandler, target);
                     using (RegistryKey user = RegistryBase(RegistryHive.CurrentUser, RegistryView.Default))
-                        DeleteRegistryTree(user, NxmClassKey, false);
-                    SetupDiagnostics.Info("Removed the nxm:// association to '" + handler + "'.");
+                    {
+                        if (giveBack)
+                        {
+                            using (RegistryKey command = CreateRegistryKey(user, NxmClassKey + "\\shell\\open\\command"))
+                            {
+                                if (command == null) throw new InvalidOperationException(InstallerText.T("Windows no dejó escribir la asociación de enlaces nxm://."));
+                                command.SetValue("", previous, RegistryValueKind.String);
+                            }
+                            SetupDiagnostics.Info("nxm:// links open again with '" + previousHandler + "', as before this installation.");
+                        }
+                        else
+                        {
+                            DeleteRegistryTree(user, NxmClassKey, false);
+                            SetupDiagnostics.Info("Removed the nxm:// association to '" + handler + "'" +
+                                (String.IsNullOrEmpty(previousHandler) ? "." : "; the earlier handler '" + previousHandler + "' is gone too."));
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -2335,6 +2530,29 @@ namespace Mo2RevampedSetup
                 else result.Append(next);
             }
             return result.ToString();
+        }
+
+        // whether every backslash in a value is one QSettings writes: \\, \"
+        // or \x followed by hex digits
+        private static bool QtEscapedValue(string raw)
+        {
+            string value = UnquotedIniValue(raw);
+            for (int i = 0; i < value.Length; i++)
+            {
+                if (value[i] != '\\') continue;
+                if (i + 1 >= value.Length) return false;
+                char next = value[i + 1];
+                if (next == '\\' || next == '"') { i++; continue; }
+                if (next == 'x' && i + 2 < value.Length && Uri.IsHexDigit(value[i + 2])) { i++; continue; }
+                return false;
+            }
+            return true;
+        }
+
+        private static string UnquotedIniValue(string raw)
+        {
+            string value = (raw ?? "").Trim();
+            return value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"' ? value.Substring(1, value.Length - 2) : value;
         }
 
         // the executable a command line starts ("C:\x\y.exe" "%1" or C:\x\y.exe %1)
@@ -3248,8 +3466,11 @@ namespace Mo2RevampedSetup
         {
             try
             {
+                // something of MO2's own: its settings, its data folders as MO2
+                // writes them, its portable marker, or this installer's record
                 return !String.IsNullOrWhiteSpace(target) && Directory.Exists(target) &&
-                    !File.Exists(Path.Combine(target, "ModOrganizer.exe")) && HasPortableUserData(target);
+                    !File.Exists(Path.Combine(target, "ModOrganizer.exe")) &&
+                    (HasPortableUserData(target) || File.Exists(Path.Combine(target, "portable.txt")) || LoadState(target) != null);
             }
             catch { return false; }
         }
@@ -3264,11 +3485,35 @@ namespace Mo2RevampedSetup
             // with the instance folders a standard installation's uninstall
             // keeps (see InstanceDataDirectories): the same folder can be
             // installed to again
+            // Folders with common names (profiles, mods, downloads,
+            // overwrite, cache) count only when they hold what MO2 itself
+            // writes in them: a user's profile has a "Downloads" folder too
             foreach (string name in InstanceDataDirectories)
             {
                 string path = Path.Combine(target, name);
-                if (Directory.Exists(path) && Directory.GetFileSystemEntries(path).Length > 0) return true;
+                if (!Directory.Exists(path) || Directory.GetFileSystemEntries(path).Length == 0) continue;
+                if (!CommonDataNames.Contains(name, StringComparer.OrdinalIgnoreCase) || HoldsMo2Data(name, path)) return true;
             }
+            return false;
+        }
+
+        private static readonly string[] CommonDataNames = new string[] { "profiles", "mods", "downloads", "overwrite", "cache" };
+
+        // what MO2 writes in its folders: a profile's modlist.txt, a mod's
+        // meta.ini, a download's .meta file. Overwrite and cache alone never
+        // count: nothing in them says they are MO2's
+        private static bool HoldsMo2Data(string name, string path)
+        {
+            try
+            {
+                if (String.Equals(name, "profiles", StringComparison.OrdinalIgnoreCase))
+                    return Directory.GetDirectories(path).Any(profile => File.Exists(Path.Combine(profile, "modlist.txt")));
+                if (String.Equals(name, "mods", StringComparison.OrdinalIgnoreCase))
+                    return Directory.GetDirectories(path).Any(mod => File.Exists(Path.Combine(mod, "meta.ini")));
+                if (String.Equals(name, "downloads", StringComparison.OrdinalIgnoreCase))
+                    return Directory.EnumerateFiles(path, "*.meta").Any();
+            }
+            catch { }
             return false;
         }
 
@@ -3562,7 +3807,11 @@ namespace Mo2RevampedSetup
             Changing("write", temp);
             using (Stream source = entry.Open())
             using (FileStream output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
                 source.CopyTo(output);
+                // what makes the folder an installation is on the disk before it takes its place
+                if (IdentityFiles.Contains(Path.GetFileName(destination), StringComparer.OrdinalIgnoreCase)) output.Flush(true);
+            }
             ReplaceFile(temp, destination);
         }
 
@@ -3676,8 +3925,11 @@ namespace Mo2RevampedSetup
                 string root = Path.GetFullPath(request.SourceDataDirectory);
                 if (request.CopyProfiles && TreeHasFile(ResolveConfiguredDirectory(root, "profiles_directory", "profiles"))) return true;
                 if (request.CopyProfiles && InstanceSaveFolders(root).Any(folder => TreeHasFile(folder.Key))) return true;
-                if (request.CopyMods && TreeHasFile(ResolveConfiguredDirectory(root, "mod_directory", "mods"))) return true;
-                if (request.CopyDownloads && TreeHasFile(ResolveConfiguredDirectory(root, "download_directory", "downloads"))) return true;
+                // a folder that is a link is used in place (see MigratedModsInPlace)
+                string mods = ResolveConfiguredDirectory(root, "mod_directory", "mods");
+                if (request.CopyMods && (TreeHasFile(mods) || IsLinkedFolder(mods))) return true;
+                string downloads = ResolveConfiguredDirectory(root, "download_directory", "downloads");
+                if (request.CopyDownloads && (TreeHasFile(downloads) || IsLinkedFolder(downloads))) return true;
                 if (request.CopyOverwrite && TreeHasFile(ResolveConfiguredDirectory(root, "overwrite_directory", "overwrite"))) return true;
                 if (request.CopySettings && File.Exists(Path.Combine(root, "ModOrganizer.ini"))) return true;
                 return request.CopyCategories && (File.Exists(Path.Combine(root, "categories.dat")) ||
@@ -3741,19 +3993,29 @@ namespace Mo2RevampedSetup
         // setup, and no uninstall removes a folder outside the installation
         // (see ProtectedInstancePaths and ExternalDataFolders). Null when the
         // mods are copied or the source has no mods folder.
+        // A folder that is itself a link (a junction to another drive, say) is
+        // never copied (the copy doesn't go through links): it is used in place
+        // too, also when its copy was asked for.
         private static string MigratedModsInPlace(SetupRequest request, string root)
         {
-            if (request.CopyMods) return null;
             string mods = ResolveConfiguredDirectory(root, "mod_directory", "mods");
-            return Directory.Exists(mods) ? mods : null;
+            if (!Directory.Exists(mods)) return null;
+            return !request.CopyMods || IsLinkedFolder(mods) ? mods : null;
         }
 
         // the same for the downloads
         private static string MigratedDownloadsInPlace(SetupRequest request, string root)
         {
-            if (request.CopyDownloads) return null;
             string downloads = ResolveConfiguredDirectory(root, "download_directory", "downloads");
-            return Directory.Exists(downloads) ? downloads : null;
+            if (!Directory.Exists(downloads)) return null;
+            return !request.CopyDownloads || IsLinkedFolder(downloads) ? downloads : null;
+        }
+
+        // a folder that is a link (junction or symbolic link) to another place
+        internal static bool IsLinkedFolder(string path)
+        {
+            try { return Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+            catch { return false; }
         }
 
         // a path as Qt's QSettings writes it in an INI file: forward slashes,
@@ -3840,7 +4102,12 @@ namespace Mo2RevampedSetup
                 int equals = line.IndexOf('=');
                 if (equals <= 0 || !String.Equals(line.Substring(0, equals).Trim(), key, StringComparison.OrdinalIgnoreCase))
                     continue;
-                return line.Substring(equals + 1).Trim().Trim('"');
+                // as QSettings reads it: quotes, \\, \" and \xHHHH (a path with ñ).
+                // A path written by hand with single backslashes (C:\Mods) is
+                // no escape QSettings would write: it stays as it is, and the
+                // folder it names is the one protected
+                string raw = line.Substring(equals + 1);
+                return QtEscapedValue(raw) ? DecodeQtIniValue(raw) : UnquotedIniValue(raw);
             }
             return null;
         }
@@ -4938,16 +5205,55 @@ namespace Mo2RevampedSetup
         // unins000.exe and no uninstall waits to be repeated in it
         internal static bool IsGoneInstallation(string location)
         {
+            return IsGoneInstallation(location, null);
+        }
+
+        // registeredSerial: the volume serial Windows' entry names, when known
+        internal static bool IsGoneInstallation(string location, string registeredSerial)
+        {
             try
             {
                 string full = Path.GetFullPath(location).TrimEnd(Path.DirectorySeparatorChar);
                 string root = Path.GetPathRoot(full);
                 if (String.IsNullOrEmpty(root) || PathsEqual(full, root) || !Directory.Exists(root)) return false;
+                if (OnAnotherVolume(full, LoadState(full), registeredSerial)) return false;
                 if (!Directory.Exists(full)) return true;
                 return !File.Exists(Path.Combine(full, "ModOrganizer.exe")) && !File.Exists(Path.Combine(full, UninstallerFileName)) &&
                     !HasRetryableRecord(full);
             }
             catch { return false; }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool GetVolumeInformationW(string rootPathName, StringBuilder volumeName, int volumeNameSize,
+            out uint volumeSerialNumber, out uint maximumComponentLength, out uint fileSystemFlags, StringBuilder fileSystemName, int fileSystemNameSize);
+
+        // the serial number of the volume a path is on (8 hex digits), or ""
+        // when Windows doesn't answer (the tests put their own here)
+        internal static Func<string, string> VolumeSerial = WindowsVolumeSerial;
+        private static string WindowsVolumeSerial(string path)
+        {
+            try
+            {
+                string root = Path.GetPathRoot(Path.GetFullPath(path));
+                if (String.IsNullOrEmpty(root)) return "";
+                if (!root.EndsWith("\\", StringComparison.Ordinal)) root += "\\";
+                uint serial, maxComponent, flags;
+                if (!GetVolumeInformationW(root, null, 0, out serial, out maxComponent, out flags, null, 0)) return "";
+                return serial.ToString("X8");
+            }
+            catch { return ""; } // cov-exclude: a full path always has a root
+        }
+
+        // the drive letter of the folder now belongs to another volume than the
+        // one the installation was made on (the record's or Windows' entry's
+        // serial): the folder missing there says nothing about it
+        private static bool OnAnotherVolume(string full, InstallState state, string registeredSerial)
+        {
+            string recorded = state != null && !String.IsNullOrEmpty(state.VolumeSerial) ? state.VolumeSerial : registeredSerial;
+            if (String.IsNullOrEmpty(recorded)) return false;
+            string now = VolumeSerial(full);
+            return !String.IsNullOrEmpty(now) && !String.Equals(now, recorded, StringComparison.OrdinalIgnoreCase);
         }
 
         // The setup's own record and update backups of an installation whose
@@ -4970,6 +5276,11 @@ namespace Mo2RevampedSetup
                 if (String.IsNullOrEmpty(root) || PathsEqual(full, root) || !Directory.Exists(root) ||
                     Directory.Exists(full) || File.Exists(full)) return;
                 InstallState state = LoadState(full);
+                if (OnAnotherVolume(full, state, null))
+                {
+                    SetupDiagnostics.Info("Kept the record and backups of the installation in '" + full + "': " + root + " is another volume now than the one it was installed on.");
+                    return;
+                }
                 RemoveRecordedShortcuts(full, state);
                 HashSet<string> programFiles = ProgramFilePaths(state);
                 string[] backups = new string[] { BackupRoot(full), LegacyBackupRoot(full) };
@@ -5143,14 +5454,17 @@ namespace Mo2RevampedSetup
                                 string prefix = name.StartsWith("MO2Revamped-", StringComparison.OrdinalIgnoreCase) ? "MO2Revamped-"
                                     : name.StartsWith("MO2ForkOptimizado-", StringComparison.OrdinalIgnoreCase) ? "MO2ForkOptimizado-" : null;
                                 if (prefix == null) continue;
-                                string location;
+                                string location, serial;
                                 using (RegistryKey entry = uninstall.OpenSubKey(name, false))
+                                {
                                     location = entry == null ? null : Convert.ToString(entry.GetValue("InstallLocation"));
+                                    serial = entry == null ? null : Convert.ToString(entry.GetValue("VolumeSerial"));
+                                }
                                 try
                                 {
                                     if (String.IsNullOrWhiteSpace(location) || !Path.IsPathRooted(location) ||
                                         !String.Equals(name.Substring(prefix.Length), TargetKey(location), StringComparison.OrdinalIgnoreCase) ||
-                                        !IsGoneInstallation(location)) continue;
+                                        !IsGoneInstallation(location, serial)) continue;
                                     DeleteRegistryTree(uninstall, name);
                                     removed.Add(location);
                                     SetupDiagnostics.Info("Removed Windows' uninstall entry '" + name + "': the installation in '" + location + "' is gone.");
@@ -5185,6 +5499,9 @@ namespace Mo2RevampedSetup
                 key.SetValue("DisplayVersion", packageVersion, RegistryValueKind.String);
                 key.SetValue("Publisher", "ArialSenki", RegistryValueKind.String);
                 key.SetValue("InstallLocation", normalizedTarget, RegistryValueKind.String);
+                // the volume it is on (see IsGoneInstallation)
+                string serial = VolumeSerial(normalizedTarget);
+                if (!String.IsNullOrEmpty(serial)) key.SetValue("VolumeSerial", serial, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", executable + ",0", RegistryValueKind.String);
                 key.SetValue("UninstallString", uninstall, RegistryValueKind.String);
                 // the default choice: the program goes, the mods and data stay
@@ -5570,7 +5887,9 @@ namespace Mo2RevampedSetup
             string normalized = path.Replace('/', '\\');
             string[] parts = normalized.Split('\\');
             foreach (string part in parts)
-                if (part.Length == 0 || part == "." || part == ".." || part.IndexOf(':') >= 0) return false;
+                // only dots and spaces (".. "): Windows may take it for the
+                // parent, and with long paths on .NET no longer folds it
+                if (part.Length == 0 || part.Trim(' ', '.').Length == 0 || part.IndexOf(':') >= 0) return false;
             return true;
         }
 

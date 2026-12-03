@@ -66,7 +66,131 @@ internal static partial class UninstallTest
         Run("unreadable record", UnreadableRecord);
         Run("entries before", EntriesBefore);
         Run("gone installations", GoneInstallations);
+        Run("long paths", LongPaths);
+        Run("protected targets", ProtectedTargets);
         BackendGroups();
+    }
+
+    // ---- an installation whose files' paths are longer than 300 characters
+    private static void LongPaths()
+    {
+        Package(false, "2.0.0", Release2.Concat(new[] { @"plugins\basic_games\games\eldenring\__pycache__\saves.cpython-312.opt-2.pyc" }).ToArray());
+        string target = P("lp", new string('l', 110), new string('m', 110));
+        string deepest = Path.Combine(target, @"plugins\basic_games\games\eldenring\__pycache__\saves.cpython-312.opt-2.pyc");
+        Expect(deepest.Length > 300, "a path of " + deepest.Length + " characters");
+        object result = Execute(Fresh(target, "Portable"));
+        Expect((bool)Get(result, "Success") && File.Exists(deepest) && File.Exists(Path.Combine(target, "ModOrganizer.exe")), "installed: " + Get(result, "Details"));
+        Package(false, "2.0.0", Release2);
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && !File.Exists(deepest), "updated: the file the release dropped went: " + Get(result, "Details"));
+        result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && File.Exists(deepest), "restored from the backup: " + Get(result, "Details"));
+        result = Execute(UninstallOf(target, false));
+        Expect((bool)Get(result, "Success") && !File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !File.Exists(deepest), "uninstalled: " + Get(result, "Details"));
+    }
+
+    // ---- the folders a new installation refuses or warns about, what counts
+    // as kept data, and "Remove everything" on a folder that became protected
+    private static void ProtectedTargets()
+    {
+        Package(false, "2.0.0", Release2);
+        Func<string, string> problem = target => (string)Call("InstallTargetProblem", target);
+        Func<string, List<string>> warnings = target => (List<string>)Call("InstallTargetWarnings", target);
+        string windows = P("sys", "Windows"), profile = P("known", "5e6c858f"), users = P("known", "0762d272");
+        foreach (string bad in new[] { @"D:\PruebaMO2R\a|b", @"C:\x\a?b", @"C:\x\a<b", "C:\\x\\a\"b", @"C:\x\a*b", @"C:\x\a:b", "C:\\x\\a\tb", @"C:\x\CON", @"C:\x\nul.txt",
+            @"C:\x\com1\y", @"C:\x\name.", @"C:\x\name \y" })
+            Expect(Contains(problem(bad), "caracteres o nombres"), "a name Windows doesn't allow: " + bad);
+        Expect(problem(@"C:\x\Console") == null || !Contains(problem(@"C:\x\Console"), "caracteres"), "a name that only starts like one is fine");
+        foreach (string network in new[] { @"\\localhost\C$\PruebaRed", "//localhost/C$/x" })
+            Expect(Contains(problem(network), "ruta de red"), "a network path: " + network);
+        Expect(problem("") == "Indica una carpeta válida." && problem("relative\\x") == "Indica una carpeta válida." && problem("C:x") == "Indica una carpeta válida.", "nothing, or not a full path");
+        string missing = null;
+        for (char letter = 'Z'; letter >= 'D' && missing == null; letter--)
+            if (!Directory.Exists(letter + ":\\")) missing = letter + ":";
+        if (missing != null)
+            Expect(Contains(problem(missing + "\\MO2"), "La unidad " + missing + " no existe") && Contains(problem(missing + "\\MO2"), "asignada"), "a drive that isn't there: its own message");
+        Expect(Contains(problem(Path.GetPathRoot(root)), "raíz"), "a drive's root");
+        Expect(Contains(problem(windows), "carpeta de Windows") && Contains(problem(Path.Combine(windows, @"System32\MO2")), "carpeta de Windows"), "the Windows folder and inside it");
+        foreach (string own in new[] { profile, P("known", "374de290"), P("known", "fdd39ad0"), P("known", "b4bfcc3a"), P("sys", "ApplicationData"), P("sys", "LocalApplicationData"),
+            P("sys", "UserProfile"), users, Path.Combine(users, "Other") })
+            Expect(Contains(problem(own), "directamente en una carpeta del sistema o del usuario"), "a user's or the system's own folder: " + own);
+        Expect(Contains(problem(P("known")), "contiene carpetas del sistema"), "a folder holding them");
+        Expect(problem(Path.Combine(profile, "MO2")) == null && problem(P("pt", "ok")) == null, "a folder of its own inside them, or anywhere else: fine");
+
+        List<string> said = warnings(P("pt", "ok"));
+        Expect(said.Count == 1 && Contains(said[0], "temporal de Windows (TEMP)"), "TEMP: a warning");
+        said = warnings(Path.Combine(Path.GetTempPath(), "x"));
+        Expect(said.Count == 1 && Contains(said[0], "TEMP"), "%TEMP%\\x: the same");
+        said = warnings(P("pt", new string('w', 130)));
+        Expect(said.Count == 2 && Contains(said[1], "muy larga") && Contains(said[1], P("pt", new string('w', 130)).Length.ToString()), "a long path: a warning with its length");
+        Expect(warnings(@"C:\MO2 Revamped").Count == 0 && warnings("").Count == 0, "a plain folder, or none: no warning");
+        FieldInfo networkSeam = engine.GetField("NetworkDrive", BindingFlags.NonPublic | BindingFlags.Static);
+        object realNetwork = networkSeam.GetValue(null);
+        try
+        {
+            networkSeam.SetValue(null, new Func<string, bool>(drive => true));
+            Expect(Contains(warnings(@"C:\MO2 Revamped")[0], "unidad de red"), "a network drive: a warning");
+        }
+        finally { networkSeam.SetValue(null, realNetwork); }
+        Expect(!(bool)((Func<string, bool>)realNetwork)(Path.GetPathRoot(root)), "the test's drive is no network drive");
+
+        // refused by Execute itself, before anything is written
+        Exception error = ExecuteThrows(Fresh(@"D:\PruebaMO2R\a|b", "Portable"));
+        Expect(error is InvalidOperationException && Contains(error.Message, "caracteres"), "Execute refuses a bad name with the message: " + error.Message);
+        Write(Path.Combine(profile, @"Downloads\setup.zip"), "the user's");
+        Write(Path.Combine(profile, @"Documents\a.txt"), "the user's");
+        object request = Fresh(profile, "Portable");
+        Set(request, "ReinstallOverKeptData", true);
+        error = ExecuteThrows(request);
+        Expect(Contains(error.Message, "directamente") && !File.Exists(Path.Combine(profile, "ModOrganizer.exe")) && Directory.GetFileSystemEntries(profile).Length == 2,
+            "the user's profile: refused even as a reinstall, nothing written: " + error.Message);
+        error = ExecuteThrows(Fresh(Path.Combine(windows, @"System32\MO2"), "Standard"));
+        Expect(Contains(error.Message, "Windows") && !Directory.Exists(Path.Combine(windows, @"System32\MO2")), "the Windows folder: refused, nothing created");
+        request = Migration(P("pt", "nothing"), false);
+        Set(request, "TargetDirectory", users + "\\Other");
+        error = ExecuteThrows(request);
+        Expect(Contains(error.Message, "directamente"), "a migration too");
+
+        // kept data is something of MO2's own: not any "downloads" folder
+        string kept = P("pt", "kept");
+        Write(Path.Combine(kept, @"Downloads\setup.zip"), "x");
+        Write(Path.Combine(kept, @"mods\m\m.esp"), "x");
+        Write(Path.Combine(kept, @"profiles\notes\a.txt"), "x");
+        Write(Path.Combine(kept, @"overwrite\x.txt"), "x");
+        Write(Path.Combine(kept, @"cache\x.d"), "x");
+        Expect(!(bool)Call("HasKeptData", kept), "folders with common names and nothing of MO2's in them: no kept data");
+        foreach (string own in new[] { @"Downloads\setup.zip.meta", @"mods\m\meta.ini", @"profiles\Default\modlist.txt", "portable.txt", "ModOrganizer.ini", @"Elden Ring Shared Saves\ER0000.sl2" })
+        {
+            string file = Path.Combine(kept, own);
+            Write(file, "x");
+            Expect((bool)Call("HasKeptData", kept), "MO2's own: " + own);
+            File.Delete(file);
+            Expect(!(bool)Call("HasKeptData", kept), "and without it, none again: " + own);
+        }
+        request = Fresh(kept, "Portable");
+        Set(request, "ReinstallOverKeptData", true);
+        error = ExecuteThrows(request);
+        Expect(error != null && Contains(error.Message, "dejó de estar vacía"), "a reinstall over it is refused by the engine too: " + (error == null ? "no error" : error.Message));
+
+        // "Remove everything" in a folder with a record that is now one of the
+        // user's own folders: refused, nothing deleted
+        string old = P("pt", "old");
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(Fresh(old, "Portable")), "Success"), "an installation");
+        Write(Path.Combine(old, @"mine\notes.txt"), "the user's");
+        folderOverride[Environment.SpecialFolder.MyDocuments] = old;
+        request = UninstallOf(old, true);
+        Set(request, "RemoveAllRemainingContents", true);
+        error = ExecuteThrows(request);
+        folderOverride.Remove(Environment.SpecialFolder.MyDocuments);
+        Expect(error != null && Contains(error.Message, "protegida") && File.Exists(Path.Combine(old, @"mine\notes.txt")) && File.Exists(Path.Combine(old, "ModOrganizer.exe")),
+            "\"Remove everything\" on a protected folder: refused, all of it kept: " + (error == null ? "no error" : error.Message));
+        folderOverride[Environment.SpecialFolder.MyDocuments] = Path.Combine(old, "mine");
+        error = ExecuteThrows(request);
+        folderOverride.Remove(Environment.SpecialFolder.MyDocuments);
+        Expect(error != null && Contains(error.Message, "contiene una ubicación protegida") && File.Exists(Path.Combine(old, @"mine\notes.txt")),
+            "nor a folder holding one: " + (error == null ? "no error" : error.Message));
+        Expect((bool)Get(Execute(request), "Success") && !Directory.Exists(old), "once it isn't protected: removed");
     }
 
     private static void SetWine(bool running)
@@ -466,11 +590,16 @@ internal static partial class UninstallTest
         string nothing = P("m", "nothing");
         Directory.CreateDirectory(Path.Combine(nothing, "mods", "empty"));
         Junction(Path.Combine(nothing, "mods", "link"), P("m", "outside"));
-        Junction(Path.Combine(nothing, "downloads"), P("m", "outside"));
         Write(Path.Combine(nothing, "nexuscatmap.dat"), "1|1");
         object none = Migration(nothing, true);
         Set(none, "CopyCategories", false);
         Expect(!(bool)Call("HasSelectedMigrationData", none), "only empty folders and links: nothing to copy");
+        // a downloads folder that is itself a link is used where it is
+        Junction(Path.Combine(nothing, "downloads"), P("m", "outside"));
+        Expect((bool)Call("HasSelectedMigrationData", none), "a linked downloads folder: used in place, so something");
+        Set(none, "CopyDownloads", false);
+        Expect(!(bool)Call("HasSelectedMigrationData", none), "unless downloads aren't chosen");
+        Set(none, "CopyDownloads", true);
         Set(none, "CopyCategories", true);
         Expect((bool)Call("HasSelectedMigrationData", none), "the categories alone: something to copy");
         Write(Path.Combine(nothing, @"mods\empty\deep\x.esp"), "x");
@@ -948,7 +1077,7 @@ internal static partial class UninstallTest
 
         Directory.CreateDirectory(P("w", "safe"));
         error = Throws("SafeCombine", P("w", "safe"), @".. \outside.txt");
-        Expect(error != null && Contains(error.Message, "sale de su carpeta"), "a name Windows would take for the parent: " + error);
+        Expect(error != null && Contains(error.Message, "Ruta de archivo no válida"), "a name Windows would take for the parent: " + error);
         Junction(P("w", "safe", "link"), P("w", "elsewhere"));
         error = Throws("SafeCombine", P("w", "safe"), @"link\1\uibase.dll");
         Expect(error != null && Contains(error.Message, "sale de su carpeta"), "nor through a link: " + error);
@@ -1229,6 +1358,34 @@ internal static partial class UninstallTest
         Expect(File.Exists(StateFile(updated)), "Windows' list unreadable: no record is taken for one without entry");
         Call("DeleteState", updated);
         File.Delete(elsewhere);
+        // the drive letter now belongs to another volume than the one the installation was made on:
+        // not gone (Windows' entry and the record name the volume)
+        FieldInfo serialSeam = engine.GetField("VolumeSerial", BindingFlags.NonPublic | BindingFlags.Static);
+        object windowsSerial = serialSeam.GetValue(null);
+        serialSeam.SetValue(null, new Func<string, string>(path => "11111111"));
+        string swapped = P("go", "swapped");
+        EntryValues("MO2Revamped-" + (string)Call("TargetKey", swapped), "InstallLocation", swapped, "VolumeSerial", "DEADBEEF");
+        Expect(!(bool)Call("IsGoneInstallation", swapped, "DEADBEEF") && (bool)Call("IsGoneInstallation", swapped, "11111111") &&
+            (bool)Call("IsGoneInstallation", swapped, (string)null), "another volume under the letter: not gone; the same one, or none known: gone");
+        removed = (List<string>)Call("RemoveOrphanUninstallEntries");
+        Expect(!removed.Contains(swapped) && HasEntry("MO2Revamped-" + (string)Call("TargetKey", swapped)), "its entry stays");
+        object onOther = New("InstallState");
+        Set(onOther, "TargetDirectory", swapped);
+        Set(onOther, "Files", ListOf("InstallFileState"));
+        Set(onOther, "VolumeSerial", "DEADBEEF");
+        Call("SaveState", onOther);
+        Write(Path.Combine(Backups(swapped), "20261201-000000-000", "uibase.dll"), "backup");
+        Expect(!(bool)Call("IsGoneInstallation", swapped), "the record names the other volume too");
+        Call("RemoveGoneInstallationData", swapped);
+        Expect(File.Exists(StateFile(swapped)) && Directory.Exists(Backups(swapped)), "its record and backups stay");
+        Set(onOther, "VolumeSerial", "11111111");
+        Call("SaveState", onOther);
+        Call("RemoveGoneInstallationData", swapped);
+        Expect(!File.Exists(StateFile(swapped)) && !Directory.Exists(Backups(swapped)), "the same volume: they go");
+        serialSeam.SetValue(null, windowsSerial);
+        using (RegistryKey machine = Machine()) machine.DeleteSubKeyTree(Uninstalls + "MO2Revamped-" + (string)Call("TargetKey", swapped), false);
+        Expect(((string)Call("WindowsVolumeSerial", Path.GetTempPath())).Length == 8 && (string)Call("WindowsVolumeSerial", @"Q:\nothing") == "",
+            "Windows' serial of a drive that is there; none of one that isn't");
         // which backed up files are the program's: the record's or the package's, and Python's caches of their .py
         HashSet<string> program = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"plugins\x\saves.py", "top.py" };
         Expect((bool)Call("IsBackedUpProgramFile", @"plugins\x\saves.py", program) && (bool)Call("IsBackedUpProgramFile", "plugins/x/__pycache__/saves.cpython-312.pyc", program) &&
@@ -1568,6 +1725,49 @@ internal static partial class UninstallTest
             Expect(Contains(details, "Los mods no se copiaron") && Contains(details, "Las descargas no se copiaron") &&
                 Contains(ini, "mod_directory=" + elsewhere.Replace('\\', '/')) && Contains(ini, "download_directory=" + downloads.Replace('\\', '/')), "both kept where they are: " + details);
         }
+
+        // the mods folder itself a link (a junction to another drive): the copy can't go through
+        // it, so it is used in place, said, and never touched by an uninstall
+        string linkedData = P("gj", "data"), realMods = P("gj", "real mods");
+        Write(Path.Combine(linkedData, "ModOrganizer.ini"), "[General]\r\ngameName=Skyrim Special Edition\r\n[Settings]\r\nlanguage=es\r\n");
+        Write(Path.Combine(linkedData, @"profiles\Default\modlist.txt"), "+A");
+        Write(Path.Combine(realMods, @"A\a.esp"), "mod a");
+        Junction(Path.Combine(linkedData, "mods"), realMods);
+        Dictionary<string, string> real = Snapshot(realMods);
+        object onlyMods = Migration(linkedData, true);
+        foreach (string copy in new[] { "CopyProfiles", "CopyDownloads", "CopyOverwrite", "CopySettings", "CopyCategories" }) Set(onlyMods, copy, false);
+        Expect((bool)Call("HasSelectedMigrationData", onlyMods), "only the linked mods asked for: there is something to migrate");
+        foreach (bool removeAll in new[] { false, true })
+        {
+            string target = P("gj", removeAll ? "all" : "keep");
+            object request = Migration(linkedData, true);
+            Set(request, "TargetDirectory", target);
+            Set(request, "InstanceKind", Kind("Portable"));
+            Set(request, "SourceInstallDirectory", P("gj", "old MO2"));
+            object result = Execute(request);
+            string details = (string)Get(result, "Details");
+            Expect((bool)Get(result, "Success") && !Directory.Exists(Path.Combine(target, "mods")) &&
+                Contains(Text(Path.Combine(target, "ModOrganizer.ini")), "mod_directory=" + Path.Combine(linkedData, "mods").Replace('\\', '/')) &&
+                Contains(details, "La carpeta de mods es un enlace, así que no se copió") && Contains(details, Path.Combine(linkedData, "mods")),
+                "a linked mods folder: used in place, and said: " + details);
+            result = Call("ReverseInstall", Request(target, "Uninstall", removeAll, false, false), null);
+            Expect((bool)Get(result, "Success") && Differs(real, Snapshot(realMods)) == "", (removeAll ? "remove everything" : "keep the data") + ": the linked mods are untouched");
+        }
+        object linkedBare = Migration(linkedData, true);
+        Set(linkedBare, "CopySettings", false);
+        Set(linkedBare, "TargetDirectory", P("gj", "bare"));
+        Set(linkedBare, "InstanceKind", Kind("Portable"));
+        Set(linkedBare, "SourceInstallDirectory", P("gj", "old MO2"));
+        string bareDetails = (string)Get(Execute(linkedBare), "Details");
+        Expect(Contains(bareDetails, "como no se copiaron los ajustes") && !Directory.Exists(P("gj", "bare", "mods")), "without the settings: said that the linked mods aren't used: " + bareDetails);
+
+        // the settings read as QSettings wrote them: \xHHHH for what isn't ASCII, quotes, \\ and \"
+        string escaped = Write(P("gj", "escaped.ini"), "[Settings]\r\nmod_directory=C:/Jue\\x00f1os/mods\r\ndownload_directory=\"D:/a, b\\\\c\\\"d\"\r\n");
+        Expect((string)Call("ReadIniSetting", escaped, "mod_directory") == "C:/Jueños/mods" && (string)Call("ReadIniSetting", escaped, "download_directory") == "D:/a, b\\c\"d",
+            "QSettings' escapes are read: " + Call("ReadIniSetting", escaped, "mod_directory") + " | " + Call("ReadIniSetting", escaped, "download_directory"));
+        escaped = Write(P("gj", "byhand.ini"), "[Settings]\r\nmod_directory=C:\\Users\\me\\mods\r\nbase_directory=\"D:\\x\"\r\nend=C:\\\r\n");
+        Expect((string)Call("ReadIniSetting", escaped, "mod_directory") == @"C:\Users\me\mods" && (string)Call("ReadIniSetting", escaped, "base_directory") == @"D:\x" &&
+            (string)Call("ReadIniSetting", escaped, "end") == @"C:\", "a path written by hand with single backslashes: as it is");
     }
 
     // ---- 9. updates
@@ -2114,6 +2314,17 @@ internal static partial class UninstallTest
         Set(request, "NxmHandlerToReplace", other);
         result = Execute(request);
         Expect(NxmCommand() == "\"" + Path.Combine(target, "nxmhandler.exe") + "\" \"%1\"" && !(bool)Get(result, "HasWarnings"), "chosen: replaced");
+        // the uninstall gives the links back to the program they opened with before, while it is there
+        result = Execute(UninstallOf(target, false));
+        Expect((bool)Get(result, "Success") && NxmCommand() == "\"" + other + "\" \"%1\"", "uninstalled: the earlier handler is back: " + NxmCommand());
+        target = P("w", "nxm2b");
+        request = Fresh(target, "Portable");
+        Set(request, "RegisterNxmHandler", true);
+        Set(request, "NxmHandlerToReplace", other);
+        Execute(request);
+        File.Delete(other);
+        result = Execute(UninstallOf(target, false));
+        Expect((bool)Get(result, "Success") && NxmCommand() == null, "the earlier handler is gone too: the association goes: " + NxmCommand());
         SetNxm(P("w", "gone", "nxmhandler.exe"));
         Package(false, "2.0.0", "MO2-Revamped.install", "ModOrganizer.exe");
         target = P("w", "nxm3");

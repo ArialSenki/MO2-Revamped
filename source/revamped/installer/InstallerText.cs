@@ -239,6 +239,12 @@ namespace Mo2RevampedSetup
             add("Preparando la eliminación completa…", "Preparing full removal…", "Préparation de la suppression complète…", "Vollständige Entfernung wird vorbereitet…", "Preparazione della rimozione completa…", "Preparando a remoção completa…");
             add("Restaurando archivos…", "Restoring files…", "Restauration des fichiers…", "Dateien werden wiederhergestellt…", "Ripristino dei file…", "Restaurando arquivos…");
             add("Restauración revisada.", "Restore completed.", "Restauration vérifiée.", "Wiederherstellung geprüft.", "Ripristino verificato.", "Restauração conferida.");
+            add("MO2 Revamped necesita Windows 10 versión 1809 (compilación 17763) o posterior, de 64 bits. Este equipo tiene Windows de {0} bits, compilación {1}. No se instaló ni se cambió nada.",
+                "MO2 Revamped needs 64-bit Windows 10 version 1809 (build 17763) or later. This PC has {0}-bit Windows, build {1}. Nothing was installed or changed.",
+                "MO2 Revamped nécessite Windows 10 version 1809 (build 17763) ou ultérieure, en 64 bits. Ce PC a Windows {0} bits, build {1}. Rien n'a été installé ni modifié.",
+                "MO2 Revamped benötigt 64-Bit-Windows 10 Version 1809 (Build 17763) oder neuer. Dieser PC hat {0}-Bit-Windows, Build {1}. Es wurde nichts installiert oder geändert.",
+                "MO2 Revamped richiede Windows 10 versione 1809 (build 17763) o successiva a 64 bit. Questo PC ha Windows a {0} bit, build {1}. Non è stato installato né modificato nulla.",
+                "O MO2 Revamped precisa do Windows 10 versão 1809 (compilação 17763) ou posterior, de 64 bits. Este PC tem Windows de {0} bits, compilação {1}. Nada foi instalado nem alterado.");
             add("Archivos del programa desinstalados.", "Program files uninstalled.", "Fichiers du programme désinstallés.", "Programmdateien deinstalliert.", "File del programma disinstallati.", "Arquivos do programa desinstalados.");
             add("Verificando paquete", "Verifying package", "Vérification du paquet", "Paket wird überprüft", "Verifica del pacchetto", "Verificando o pacote");
             add("Cerrando MO2 de esta instalación…", "Closing MO2 from this installation…", "Fermeture de MO2 pour cette installation…", "MO2 dieser Installation wird geschlossen…", "Chiusura di MO2 da questa installazione…", "Fechando o MO2 desta instalação…");
@@ -350,6 +356,86 @@ namespace Mo2RevampedSetup
                 "Die Downloads wurden nicht kopiert: Die neue Installation verwendet sie aus ihrem ursprünglichen Ordner (beim Deinstallieren wird dieser Ordner nicht gelöscht): ",
                 "I download non sono stati copiati: la nuova installazione li usa dalla loro cartella originale (disinstallarla non elimina quella cartella): ",
                 "Os downloads não foram copiados: a nova instalação os usa da pasta original (desinstalá-la não apaga essa pasta): ");
+            add("La carpeta de mods es un enlace, así que no se copió: la instalación nueva usa los mods desde ella (desinstalarla no la borra): ",
+                "The mods folder is a link, so it was not copied: the new installation uses the mods from it (uninstalling it does not delete that folder): ",
+                "Le dossier des mods est un lien, il n'a donc pas été copié : la nouvelle installation utilise les mods depuis ce dossier (la désinstaller ne le supprime pas) : ",
+                "Der Mod-Ordner ist eine Verknüpfung und wurde deshalb nicht kopiert: Die neue Installation verwendet die Mods aus ihm (beim Deinstallieren wird er nicht gelöscht): ",
+                "La cartella delle mod è un collegamento, quindi non è stata copiata: la nuova installazione usa le mod da lì (disinstallarla non la elimina): ",
+                "A pasta de mods é um link, então não foi copiada: a nova instalação usa os mods a partir dela (desinstalá-la não a apaga): ");
+            add("La carpeta de descargas es un enlace, así que no se copió: la instalación nueva usa las descargas desde ella (desinstalarla no la borra): ",
+                "The downloads folder is a link, so it was not copied: the new installation uses the downloads from it (uninstalling it does not delete that folder): ",
+                "Le dossier des téléchargements est un lien, il n'a donc pas été copié : la nouvelle installation utilise les téléchargements depuis ce dossier (la désinstaller ne le supprime pas) : ",
+                "Der Download-Ordner ist eine Verknüpfung und wurde deshalb nicht kopiert: Die neue Installation verwendet die Downloads aus ihm (beim Deinstallieren wird er nicht gelöscht): ",
+                "La cartella dei download è un collegamento, quindi non è stata copiata: la nuova installazione usa i download da lì (disinstallarla non la elimina): ",
+                "A pasta de downloads é um link, então não foi copiada: a nova instalação usa os downloads a partir dela (desinstalá-la não a apaga): ");
+            add("La carpeta de mods es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: ",
+                "The mods folder is a link and was not copied; since the settings were not copied, the new installation doesn't use it: ",
+                "Le dossier des mods est un lien et n'a pas été copié ; les paramètres n'ayant pas été copiés, la nouvelle installation ne l'utilise pas : ",
+                "Der Mod-Ordner ist eine Verknüpfung und wurde nicht kopiert; da die Einstellungen nicht kopiert wurden, verwendet die neue Installation ihn nicht: ",
+                "La cartella delle mod è un collegamento e non è stata copiata; poiché le impostazioni non sono state copiate, la nuova installazione non la usa: ",
+                "A pasta de mods é um link e não foi copiada; como as configurações não foram copiadas, a nova instalação não a usa: ");
+            add("La carpeta de descargas es un enlace y no se copió; como no se copiaron los ajustes, la instalación nueva no la usa: ",
+                "The downloads folder is a link and was not copied; since the settings were not copied, the new installation doesn't use it: ",
+                "Le dossier des téléchargements est un lien et n'a pas été copié ; les paramètres n'ayant pas été copiés, la nouvelle installation ne l'utilise pas : ",
+                "Der Download-Ordner ist eine Verknüpfung und wurde nicht kopiert; da die Einstellungen nicht kopiert wurden, verwendet die neue Installation ihn nicht: ",
+                "La cartella dei download è un collegamento e non è stata copiata; poiché le impostazioni non sono state copiate, la nuova installazione non la usa: ",
+                "A pasta de downloads é um link e não foi copiada; como as configurações não foram copiadas, a nova instalação não a usa: ");
+            // the folder a new installation goes to
+            add("No se puede instalar en una ruta de red (\\\\equipo\\carpeta). Elige una carpeta de un disco de este equipo, por ejemplo C:\\MO2 Revamped.",
+                "MO2 Revamped can't be installed to a network path (\\\\computer\\folder). Choose a folder on a drive of this computer, for example C:\\MO2 Revamped.",
+                "Impossible d'installer sur un chemin réseau (\\\\ordinateur\\dossier). Choisissez un dossier sur un disque de cet ordinateur, par exemple C:\\MO2 Revamped.",
+                "Eine Installation in einen Netzwerkpfad (\\\\Computer\\Ordner) ist nicht möglich. Wähle einen Ordner auf einem Laufwerk dieses Computers, zum Beispiel C:\\MO2 Revamped.",
+                "Non è possibile installare in un percorso di rete (\\\\computer\\cartella). Scegli una cartella su un disco di questo computer, per esempio C:\\MO2 Revamped.",
+                "Não é possível instalar em um caminho de rede (\\\\computador\\pasta). Escolha uma pasta em um disco deste computador, por exemplo C:\\MO2 Revamped.");
+            add("La ruta contiene caracteres o nombres que Windows no admite en una carpeta (< > : \" | ? *, un punto o un espacio al final, o nombres como CON o NUL). Elige otro nombre.",
+                "The path contains characters or names Windows doesn't allow in a folder (< > : \" | ? *, a dot or space at the end, or names like CON or NUL). Choose another name.",
+                "Le chemin contient des caractères ou des noms que Windows n'accepte pas dans un dossier (< > : \" | ? *, un point ou une espace à la fin, ou des noms comme CON ou NUL). Choisissez un autre nom.",
+                "Der Pfad enthält Zeichen oder Namen, die Windows in einem Ordner nicht zulässt (< > : \" | ? *, ein Punkt oder Leerzeichen am Ende oder Namen wie CON oder NUL). Wähle einen anderen Namen.",
+                "Il percorso contiene caratteri o nomi che Windows non ammette in una cartella (< > : \" | ? *, un punto o uno spazio alla fine, o nomi come CON o NUL). Scegli un altro nome.",
+                "O caminho contém caracteres ou nomes que o Windows não aceita em uma pasta (< > : \" | ? *, um ponto ou espaço no final, ou nomes como CON ou NUL). Escolha outro nome.");
+            add("La unidad {0} no existe o no está disponible. Si es una unidad de red asignada, el instalador, que se ejecuta como administrador, no la ve: elige una carpeta de un disco de este equipo.",
+                "Drive {0} doesn't exist or isn't available. If it is a mapped network drive, the setup, which runs as an administrator, can't see it: choose a folder on a drive of this computer.",
+                "Le lecteur {0} n'existe pas ou n'est pas disponible. S'il s'agit d'un lecteur réseau connecté, l'installateur, qui s'exécute en administrateur, ne le voit pas : choisissez un dossier sur un disque de cet ordinateur.",
+                "Das Laufwerk {0} existiert nicht oder ist nicht verfügbar. Ist es ein verbundenes Netzlaufwerk, sieht das Setup, das als Administrator läuft, es nicht: Wähle einen Ordner auf einem Laufwerk dieses Computers.",
+                "L'unità {0} non esiste o non è disponibile. Se è un'unità di rete connessa, il programma di installazione, che viene eseguito come amministratore, non la vede: scegli una cartella su un disco di questo computer.",
+                "A unidade {0} não existe ou não está disponível. Se for uma unidade de rede mapeada, o instalador, que é executado como administrador, não a vê: escolha uma pasta em um disco deste computador.");
+            add("No se puede instalar dentro de la carpeta de Windows. Elige una carpeta como C:\\MO2 Revamped.",
+                "MO2 Revamped can't be installed inside the Windows folder. Choose a folder such as C:\\MO2 Revamped.",
+                "Impossible d'installer dans le dossier de Windows. Choisissez un dossier comme C:\\MO2 Revamped.",
+                "Eine Installation im Windows-Ordner ist nicht möglich. Wähle einen Ordner wie C:\\MO2 Revamped.",
+                "Non è possibile installare nella cartella di Windows. Scegli una cartella come C:\\MO2 Revamped.",
+                "Não é possível instalar dentro da pasta do Windows. Escolha uma pasta como C:\\MO2 Revamped.");
+            add("No se puede instalar directamente en una carpeta del sistema o del usuario (el perfil, Escritorio, Documentos, Descargas, AppData, Archivos de programa…). Crea una carpeta para MO2, por ejemplo C:\\MO2 Revamped.",
+                "MO2 Revamped can't be installed directly into a system or user folder (the profile, Desktop, Documents, Downloads, AppData, Program Files…). Create a folder for MO2, for example C:\\MO2 Revamped.",
+                "Impossible d'installer directement dans un dossier du système ou de l'utilisateur (le profil, Bureau, Documents, Téléchargements, AppData, Program Files…). Créez un dossier pour MO2, par exemple C:\\MO2 Revamped.",
+                "Eine Installation direkt in einen System- oder Benutzerordner (Profil, Desktop, Dokumente, Downloads, AppData, Programme…) ist nicht möglich. Lege einen Ordner für MO2 an, zum Beispiel C:\\MO2 Revamped.",
+                "Non è possibile installare direttamente in una cartella di sistema o dell'utente (il profilo, Desktop, Documenti, Download, AppData, Programmi…). Crea una cartella per MO2, per esempio C:\\MO2 Revamped.",
+                "Não é possível instalar diretamente em uma pasta do sistema ou do usuário (o perfil, Área de Trabalho, Documentos, Downloads, AppData, Arquivos de Programas…). Crie uma pasta para o MO2, por exemplo C:\\MO2 Revamped.");
+            add("La carpeta elegida contiene carpetas del sistema o del usuario. Elige una carpeta solo para MO2, por ejemplo C:\\MO2 Revamped.",
+                "The chosen folder contains system or user folders. Choose a folder just for MO2, for example C:\\MO2 Revamped.",
+                "Le dossier choisi contient des dossiers du système ou de l'utilisateur. Choisissez un dossier réservé à MO2, par exemple C:\\MO2 Revamped.",
+                "Der gewählte Ordner enthält System- oder Benutzerordner. Wähle einen Ordner nur für MO2, zum Beispiel C:\\MO2 Revamped.",
+                "La cartella scelta contiene cartelle di sistema o dell'utente. Scegli una cartella solo per MO2, per esempio C:\\MO2 Revamped.",
+                "A pasta escolhida contém pastas do sistema ou do usuário. Escolha uma pasta só para o MO2, por exemplo C:\\MO2 Revamped.");
+            add("Es una unidad de red: los juegos y el sistema de archivos virtual de MO2 funcionan mal o muy lentos sobre la red, y la unidad puede no estar disponible al iniciar Windows. Te recomendamos un disco de este equipo.",
+                "This is a network drive: games and MO2's virtual file system work badly or very slowly over the network, and the drive may not be available when Windows starts. We recommend a drive of this computer.",
+                "C'est un lecteur réseau : les jeux et le système de fichiers virtuel de MO2 fonctionnent mal ou très lentement sur le réseau, et le lecteur peut ne pas être disponible au démarrage de Windows. Nous recommandons un disque de cet ordinateur.",
+                "Das ist ein Netzlaufwerk: Spiele und das virtuelle Dateisystem von MO2 funktionieren über das Netzwerk schlecht oder sehr langsam, und das Laufwerk ist beim Start von Windows eventuell nicht verfügbar. Wir empfehlen ein Laufwerk dieses Computers.",
+                "È un'unità di rete: i giochi e il file system virtuale di MO2 funzionano male o molto lentamente in rete, e l'unità potrebbe non essere disponibile all'avvio di Windows. Ti consigliamo un disco di questo computer.",
+                "É uma unidade de rede: os jogos e o sistema de arquivos virtual do MO2 funcionam mal ou muito devagar pela rede, e a unidade pode não estar disponível ao iniciar o Windows. Recomendamos um disco deste computador.");
+            add("Está dentro de la carpeta temporal de Windows (TEMP), que Windows y los programas de limpieza vacían: MO2, tus mods y tus perfiles podrían borrarse.",
+                "It is inside Windows' temporary folder (TEMP), which Windows and cleanup programs empty: MO2, your mods and your profiles could be deleted.",
+                "Il se trouve dans le dossier temporaire de Windows (TEMP), que Windows et les programmes de nettoyage vident : MO2, vos mods et vos profils pourraient être supprimés.",
+                "Er liegt im temporären Ordner von Windows (TEMP), den Windows und Bereinigungsprogramme leeren: MO2, deine Mods und Profile könnten gelöscht werden.",
+                "Si trova nella cartella temporanea di Windows (TEMP), che Windows e i programmi di pulizia svuotano: MO2, le tue mod e i tuoi profili potrebbero essere eliminati.",
+                "Está dentro da pasta temporária do Windows (TEMP), que o Windows e os programas de limpeza esvaziam: o MO2, seus mods e seus perfis podem ser apagados.");
+            add("La ruta es muy larga ({0} caracteres). Los mods añaden carpetas y nombres largos debajo, y muchas herramientas y juegos no abren archivos de más de 260 caracteres. Te recomendamos una ruta corta, como C:\\MO2 Revamped.",
+                "The path is very long ({0} characters). Mods add folders and long names below it, and many tools and games can't open files longer than 260 characters. We recommend a short path, such as C:\\MO2 Revamped.",
+                "Le chemin est très long ({0} caractères). Les mods ajoutent des dossiers et des noms longs en dessous, et beaucoup d'outils et de jeux n'ouvrent pas les fichiers de plus de 260 caractères. Nous recommandons un chemin court, comme C:\\MO2 Revamped.",
+                "Der Pfad ist sehr lang ({0} Zeichen). Mods fügen darunter Ordner und lange Namen hinzu, und viele Tools und Spiele öffnen keine Dateien mit mehr als 260 Zeichen. Wir empfehlen einen kurzen Pfad wie C:\\MO2 Revamped.",
+                "Il percorso è molto lungo ({0} caratteri). Le mod aggiungono cartelle e nomi lunghi al suo interno, e molti strumenti e giochi non aprono file oltre i 260 caratteri. Ti consigliamo un percorso breve, come C:\\MO2 Revamped.",
+                "O caminho é muito longo ({0} caracteres). Os mods adicionam pastas e nomes longos abaixo dele, e muitas ferramentas e jogos não abrem arquivos com mais de 260 caracteres. Recomendamos um caminho curto, como C:\\MO2 Revamped.");
+            add("\n\nAviso: ", "\n\nWarning: ", "\n\nAttention : ", "\n\nHinweis: ", "\n\nAvviso: ", "\n\nAviso: ");
             add("Se conservó la edición portable aislada de Elden Ring y Nightreign y sus datos locales.", "The isolated portable Elden Ring and Nightreign edition and its local data were kept.", "L'édition portable isolée pour Elden Ring et Nightreign et ses données locales ont été conservées.", "Die isolierte portable Elden-Ring-Edition und ihre lokalen Daten wurden beibehalten.", "L'edizione portatile isolata per Elden Ring e Nightreign e i suoi dati locali sono stati conservati.", "A edição portátil isolada para Elden Ring e Nightreign e seus dados locais foram mantidos.");
             add("Se mantuvo la configuración de instancia y datos que ya tenía MO2.", "MO2's existing instance settings and data were kept.", "Les paramètres d'instance et les données existants de MO2 ont été conservés.", "Die vorhandenen Instanzeinstellungen und Daten von MO2 wurden beibehalten.", "Le impostazioni di istanza e i dati esistenti di MO2 sono stati mantenuti.", "As configurações de instância e os dados existentes do MO2 foram mantidos.");
             add("MO2 se configuró como portable y aislado para Elden Ring y Nightreign; sus datos y preferencias se guardan junto a esta copia, sin consultar las instancias globales de otras instalaciones.", "MO2 was set up as a portable, isolated copy for Elden Ring and Nightreign; its data and preferences stay next to this copy and global instances from other installations are not read.", "MO2 a été configuré en copie portable et isolée pour Elden Ring et Nightreign ; ses données et préférences restent à côté de cette copie, sans consulter les instances globales d'autres installations.", "MO2 wurde als portable, isolierte Kopie für Elden Ring und Nightreign eingerichtet; Daten und Einstellungen bleiben bei dieser Kopie, globale Instanzen anderer Installationen werden nicht gelesen.", "MO2 è stato configurato come copia portatile e isolata per Elden Ring e Nightreign; dati e preferenze restano accanto a questa copia, senza leggere le istanze globali di altre installazioni.", "O MO2 foi configurado como cópia portátil e isolada para Elden Ring e Nightreign; dados e preferências ficam junto desta cópia, sem consultar instâncias globais de outras instalações.");

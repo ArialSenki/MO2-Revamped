@@ -766,6 +766,17 @@ void testNewInstallationChecks()
   kit::write(standardKept + "/something.txt");
   attempt(standardKept, {false});
   CHECK(bodyHas("Reinstalar sobre los datos conservados", "estándar"));
+
+  // the engine's refusal of the folder (the user's profile, a bad name…):
+  // said as it is, nothing asked after it
+  inspectAnswers(QJsonObject{{"targetProblem", "Not into the user's own folder."}, {"keptData", true}});
+  attempt(newFolder("a-profile"));
+  CHECK(asked("Ubicación no válida") && bodyHas("Ubicación no válida", "Not into the user's own folder."));
+  CHECK(!asked("Reinstalar sobre los datos conservados") && !asked("Instalación nueva"));
+  // its warnings (TEMP, a network drive, a long path): in the question
+  inspectAnswers(QJsonObject{{"targetWarnings", QJsonArray{"It is in TEMP.", "The path is long."}}});
+  attempt(newFolder("in-temp") + "\\MO2", {false});
+  CHECK(bodyHas("Instalación nueva", "It is in TEMP.") && bodyHas("Instalación nueva", "The path is long."));
   inspectAnswers(QJsonObject{{"otherAccountWarning", "Another account runs this."}});
 
   // the folder Windows protects: asked, and the answer taken

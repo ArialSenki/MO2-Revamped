@@ -330,6 +330,78 @@ namespace Mo2RevampedSetup
             "isolated", "nodesktop", "nostartmenu", "nonxm", "launch", "forceclose", "from-copy"
         };
 
+        // paths of more than 260 characters (a deep mod in a long installation
+        // path): .NET Framework's own long path support (4.6.2 and later),
+        // which a single downloaded file can't switch on with an app.config
+        // beside it. Called first thing, before .NET reads a path: it keeps
+        // the first value it reads.
+        internal static void EnableLongPaths()
+        {
+            AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
+            AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct OsVersionInfo
+        {
+            public int Size, Major, Minor, Build, Platform;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string ServicePack;
+        }
+
+        [DllImport("ntdll.dll")]
+        private static extern int RtlGetVersion(ref OsVersionInfo version);
+
+        // Windows' real build (RtlGetVersion: no compatibility shim lowers it), 0 when unknown
+        private static int WindowsBuildNumber()
+        {
+            try
+            {
+                OsVersionInfo version = new OsVersionInfo();
+                version.Size = Marshal.SizeOf(typeof(OsVersionInfo));
+                return RtlGetVersion(ref version) == 0 ? version.Build : 0;
+            }
+            catch { return 0; } // cov-exclude: ntdll always has RtlGetVersion
+        }
+
+        // what the check below reads; the tests put their own here
+        internal static Func<bool> Is64BitWindows = delegate { return Environment.Is64BitOperatingSystem; };
+        internal static Func<int> WindowsBuild = WindowsBuildNumber;
+        internal const int MinimumWindowsBuild = 17763;
+
+        // why this Windows can't run MO2 Revamped (it and its Qt 6 window need a
+        // 64-bit Windows 10 1809, build 17763, or later), or null. Wine and
+        // Proton say what Windows they imitate as they are set up: only the
+        // 64-bit part counts there.
+        internal static string UnsupportedWindows()
+        {
+            int build = WindowsBuild();
+            bool oldBuild = !WineHost.IsRunning && build > 0 && build < MinimumWindowsBuild;
+            if (Is64BitWindows() && !oldBuild) return null;
+            return String.Format(InstallerText.T("MO2 Revamped necesita Windows 10 versión 1809 (compilación 17763) o posterior, de 64 bits. Este equipo tiene Windows de {0} bits, compilación {1}. No se instaló ni se cambió nada."),
+                Is64BitWindows() ? 64 : 32, build > 0 ? build.ToString() : "?");
+        }
+
+        // before anything is unpacked or installed: on a Windows MO2 Revamped
+        // can't run on, said (in a window, or only in the log and the exit
+        // code of a silent run) and stopped. A silent uninstall still runs: an
+        // installation that is there can always be removed.
+        internal static bool RefuseUnsupportedWindows(string[] args, Action<string> show)
+        {
+            string reason = UnsupportedWindows();
+            if (reason == null) return false;
+            bool silent = false, uninstall = false;
+            foreach (string argument in args ?? new string[0])
+            {
+                if (IsSwitch(argument, "S") || IsSwitch(argument, "quiet") || IsSwitch(argument, "silent") || IsSwitch(argument, "verysilent")) silent = true;
+                if (String.Equals(argument, "--uninstall", StringComparison.OrdinalIgnoreCase)) uninstall = true;
+            }
+            if (silent && uninstall) return false;
+            SetupDiagnostics.Info("Stopped: " + reason);
+            if (!silent && show != null) show(reason);
+            Environment.ExitCode = 1;
+            return true;
+        }
+
         public static bool TryRunSilent(string[] args)
         {
             if (args == null) return false;
@@ -937,6 +1009,20 @@ namespace Mo2RevampedSetup
             // instances in AppData may be removed at all (another standard
             // installation, or AppData of another account than the user's)
             result["keptData"] = SetupEngine.HasKeptData(full);
+            // why a new installation can't go here, and what it should know
+            // first (the window asks only for a new installation)
+            // (a folder of Windows' that can't be told leaves the answer to
+            // the installation itself, which asks again)
+            string targetProblem = "";
+            string[] targetWarnings = new string[0];
+            try
+            {
+                targetProblem = SetupEngine.InstallTargetProblem(target) ?? "";
+                if (full.Length > 0) targetWarnings = SetupEngine.InstallTargetWarnings(full).ToArray();
+            }
+            catch (Exception error) { SetupDiagnostics.Error("Could not check '" + target + "' as an installation folder.", error); }
+            result["targetProblem"] = targetProblem;
+            result["targetWarnings"] = targetWarnings;
             // "Remove everything" clears the whole folder only when the first
             // installation found it empty; otherwise only MO2's data goes
             result["targetWasEmpty"] = state != null && state.TargetWasEmpty &&

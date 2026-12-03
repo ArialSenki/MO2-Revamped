@@ -591,6 +591,15 @@ internal static partial class UninstallTest
         Directory.CreateDirectory(P("bk", "empty"));
         info = inspect(P("bk", "empty"), "en");
         Expect((bool)info["exists"] && !(bool)info["recognized"] && !(bool)info["compatibleVersion"] && !(bool)info["pendingRestore"], "a folder that isn't MO2 Revamped");
+        // what the window says before a new installation: the engine's refusal and warnings
+        Expect((string)info["targetProblem"] == "", "a folder of its own: no refusal");
+        info = inspect(P("bk", new string('w', 130)), "en");
+        Expect((string)info["targetProblem"] == "" && ((ArrayList)info["targetWarnings"]).Cast<object>().Any(w => Contains((string)w, "The path is very long")),
+            "a long path: allowed, with a warning in the window's language: " + String.Join(" | ", ((ArrayList)info["targetWarnings"]).Cast<object>()));
+        info = inspect(P("known", "5e6c858f"), "en");
+        Expect(Contains((string)info["targetProblem"], "system or user folder"), "the user's profile: refused, in English: " + info["targetProblem"]);
+        info = inspect(@"D:\PruebaMO2R\a|b", "es");
+        Expect(Contains((string)info["targetProblem"], "caracteres"), "a name Windows doesn't allow: refused");
 
         // a standard, a portable and an isolated installation
         SetupType("SetupDiagnostics").GetField("setupVersion", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, "2.0.0");
@@ -665,6 +674,25 @@ internal static partial class UninstallTest
         SetupType("SetupDiagnostics").GetMethod("Info", BindingFlags.Public | BindingFlags.Static).Invoke(null, new object[] { "after the window's question" });
         Expect((string)Prop(SetupType("SetupDiagnostics"), "CurrentPath") == "", "and nothing later starts one either");
         currentLog.SetValue(null, earlierLog);
+
+        // a Windows MO2 Revamped can't run on: said and stopped before anything is unpacked
+        FieldInfo is64 = StaticField(backend, "Is64BitWindows"), windowsBuild = StaticField(backend, "WindowsBuild");
+        object real64 = is64.GetValue(null), realBuild = windowsBuild.GetValue(null);
+        string shown = null;
+        Action<string> show = text => shown = text;
+        Func<string[], bool> refuse = arguments => (bool)CallOn(backend, "RefuseUnsupportedWindows", new object[] { arguments, show });
+        Expect(!refuse(new string[0]) && shown == null && ((Func<int>)realBuild)() >= 17763, "this Windows: it goes on");
+        windowsBuild.SetValue(null, new Func<int>(() => 17134));
+        Expect(refuse(new string[0]) && Contains(shown, "17763") && Contains(shown, "17134") && Environment.ExitCode == 1, "Windows 10 1803: said and stopped: " + shown);
+        shown = null;
+        Expect(refuse(new[] { "/S", "/dir=C:\\x" }) && shown == null, "a silent install: stopped, said only in the log");
+        Expect(!refuse(new[] { "/S", "--uninstall", "C:\\x" }), "a silent uninstall still runs");
+        windowsBuild.SetValue(null, new Func<int>(() => 0));
+        is64.SetValue(null, new Func<bool>(() => false));
+        Expect(refuse(new string[0]) && Contains(shown, "32") && Contains(shown, "?"), "32-bit Windows (build unknown): stopped: " + shown);
+        is64.SetValue(null, real64);
+        windowsBuild.SetValue(null, realBuild);
+        Environment.ExitCode = 0;
 
         // --backend: the elevated window's request, its progress and its answer
         string fresh = P("bk", "backend", "MO2");

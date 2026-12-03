@@ -399,6 +399,9 @@ internal static partial class UninstallTest
 
     private static int Main(string[] args)
     {
+        // as the setup's Main does (InstallerBackend.EnableLongPaths), before any path is read
+        AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
+        AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
         if (args.Length >= 2 && args[0] == "--sleep") { Thread.Sleep(Int32.Parse(args[1])); return args.Length > 2 ? Int32.Parse(args[2]) : 0; }
         // the stand-in for Microsoft's installer (VcRuntime.Run): waits and exits as the test says
         if (args.Length >= 1 && args[0] == "/install")

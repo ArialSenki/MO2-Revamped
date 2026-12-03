@@ -1724,6 +1724,12 @@ private:
 
     // the folder a new installation (or Copy data) goes to
     bool validateNewTarget(const QString &target) {
+        // the engine's refusals: names Windows doesn't allow, a network
+        // path, a drive that isn't there, the Windows folder, the user's
+        // and system's own folders
+        const QString problem = inspection_.value(QStringLiteral("targetProblem")).toString();
+        if (!problem.isEmpty())
+            return showError(tr(QStringLiteral("Ubicación no válida")), problem);
         if (QFileInfo(target).exists() && !QFileInfo(target).isDir())
             return showError(tr(QStringLiteral("Ubicación no válida")), tr(QStringLiteral("La ruta indicada no es válida.")));
         if (QDir(target).exists()) {
@@ -1893,8 +1899,15 @@ private:
     }
 
     QString otherAccountNote() const {
+        QString note;
+        // what a new installation should know about its folder (the engine's
+        // text, already in the setup's language)
+        if (mode_ == 0 || mode_ == 1 || mode_ == 3) {
+            for (const QJsonValue &warning : inspection_.value(QStringLiteral("targetWarnings")).toArray())
+                if (!warning.toString().isEmpty()) note += tr(QStringLiteral("\n\nAviso: ")) + warning.toString();
+        }
         const QString warning = inspection_.value(QStringLiteral("otherAccountWarning")).toString();
-        return warning.isEmpty() ? QString() : QStringLiteral("\n\n") + warning;
+        return warning.isEmpty() ? note : note + QStringLiteral("\n\n") + warning;
     }
 
     bool confirm() {
