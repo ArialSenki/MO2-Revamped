@@ -175,6 +175,17 @@ internal static partial class UninstallTest
         error = Throws("EnsureInstallationFree", mo2Folder, true, null);
         Expect(error is InvalidOperationException && Contains(error.Message, "Estos programas están usando"), "MO2 closed by force, a program of the folder still running: named after waiting");
         Expect(mo2.HasExited, "MO2 of this folder was closed");
+        // a program that isn't a Windows service, with no MO2 just closed: named at once
+        Stopwatch waited = Stopwatch.StartNew();
+        error = Throws("EnsureInstallationFree", mo2Folder, false, null);
+        Expect(error is InvalidOperationException && Contains(error.Message, "Estos programas están usando") && waited.Elapsed.TotalSeconds < 15 &&
+            !(bool)engine.GetField("onlyServicesHold", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null),
+            "a program that isn't a service holds a file: no half minute of waiting");
+        // services alone are waited for up to half a minute (no test can make a service hold a file)
+        Expect((bool)Call("WaitsForHolders", false, true, 0) && (bool)Call("WaitsForHolders", false, true, 59) && !(bool)Call("WaitsForHolders", false, true, 60),
+            "only services hold the files: up to 60 looks");
+        Expect(!(bool)Call("WaitsForHolders", false, false, 0) && (bool)Call("WaitsForHolders", true, false, 5) && !(bool)Call("WaitsForHolders", true, false, 6) &&
+            (bool)Call("WaitsForHolders", true, true, 6), "another program: only after closing MO2, 6 looks");
         helper.Kill();
         notMine.Kill();
     }

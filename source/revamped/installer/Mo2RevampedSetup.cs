@@ -4223,11 +4223,17 @@ namespace Mo2RevampedSetup
         private static extern int RmGetList(uint dwSessionHandle, out uint pnProcInfoNeeded, ref uint pnProcInfo,
             [In, Out] RmProcessInfo[] rgAffectedApps, ref uint lpdwRebootReasons);
 
+        // RM_APP_TYPE's value for a Windows service
+        private const int RmServiceType = 3;
+        // whether every holder the last listing named is a Windows service
+        private static bool onlyServicesHold;
+
         // The programs Windows reports as holding the installation's program
         // files (an Explorer preview, a game started from MO2, another tool),
         // so setup can name them instead of failing half-way.
         private static List<string> ProgramsUsingInstallation(string target)
         {
+            onlyServicesHold = true;
             List<string> names = new List<string>();
             List<string> files = new List<string>();
             try
@@ -4289,7 +4295,9 @@ namespace Mo2RevampedSetup
                             // the uninstaller itself runs from the installation
                             if (processes[i].Process.dwProcessId == self || processes[i].Process.dwProcessId == held) continue;
                             string name = processes[i].strAppName;
-                            if (!String.IsNullOrEmpty(name) && !names.Contains(name)) names.Add(name);
+                            if (String.IsNullOrEmpty(name)) continue;
+                            if (processes[i].ApplicationType != RmServiceType) onlyServicesHold = false;
+                            if (!names.Contains(name)) names.Add(name);
                         }
                 }
             }
@@ -4611,8 +4619,10 @@ namespace Mo2RevampedSetup
             EnsureMo2Closed(target, forceClose, worker);
             List<string> users = ProgramsUsingInstallation(target);
             // a MO2 just closed leaves its children (QtWebEngineProcess, the
-            // usvfs proxies, a crash handler) a moment to exit
-            for (int attempt = 0; wasRunning && users.Count > 0 && attempt < 6; attempt++)
+            // usvfs proxies, a crash handler) a moment to exit. A Windows
+            // service (the inventory scan of newly written programs, right
+            // after an install) lets go by itself: up to half a minute
+            for (int attempt = 0; users.Count > 0 && WaitsForHolders(wasRunning, onlyServicesHold, attempt); attempt++)
             {
                 System.Threading.Thread.Sleep(500);
                 users = ProgramsUsingInstallation(target);
@@ -4620,6 +4630,12 @@ namespace Mo2RevampedSetup
             if (users.Count > 0)
                 throw new InvalidOperationException(InstallerText.T("Estos programas están usando archivos de la instalación: ") +
                     String.Join(", ", users.ToArray()) + InstallerText.T(". Ciérralos y vuelve a intentarlo."));
+        }
+
+        // whether to look again, half a second later, at who holds the files
+        private static bool WaitsForHolders(bool mo2WasClosed, bool onlyServices, int attempt)
+        {
+            return (mo2WasClosed && attempt < 6) || (onlyServices && attempt < 60);
         }
 
         private static List<Process> FindMo2Processes(string expectedExecutable)

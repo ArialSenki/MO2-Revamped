@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **Installer, an update right after an install:** it could stop saying a program
+  was using the installation's files when only a Windows service (the scan of
+  newly written programs) still held them for a moment. The setup now waits up to
+  half a minute when every holder is a service; other programs are named as
+  before.
 - **Nolvus checks and repeated runs:** with MO2 open on a Nolvus instance, each
   further program started from a shortcut or the command line opened another
   "Nolvus checks" window on top of the one still waiting for an answer. Now
