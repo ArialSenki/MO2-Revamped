@@ -148,6 +148,7 @@ internal static partial class UninstallTest
             BkRun("backend", BkBackend);
             BkRun("silent", BkSilent);
             BkRun("qt window", BkQt);
+            BkRun("protected uninstaller", BkProtectedUninstaller);
             BkRun("visual c++", BkVcRuntime);
             BkRun("engine edges", BkEngineEdges);
         }
@@ -968,5 +969,39 @@ internal static partial class UninstallTest
         CallOn(backend, "LeaveStartDirectory");
         Expect((string)CallOn(backend, "FullPathFromStart", "sub\\x") == Path.Combine(startFolder, @"sub\x") && (string)CallOn(backend, "FullPathFromStart", "  ") == "" && (string)CallOn(backend, "FullPathFromStart", "\"" + P("q") + "\"") == P("q"), "relative paths are taken from where the setup was started");
         Environment.CurrentDirectory = P();
+    }
+
+    // ---- the protected copy Windows' entry runs (see SetupEngine.InstallProtectedUninstaller)
+    private static void BkProtectedUninstaller()
+    {
+        Type backend = SetupType("InstallerBackend");
+        Package(false, "2.0.0", Release2);
+        Package(true, "2.0.0", Release2);
+        // its window: from a copy in the work folder, as for an uninstaller inside the installation
+        string target = P("pq", "window");
+        Expect((bool)Get(Execute(Fresh(target, "Portable")), "Success"), "an installation");
+        string copy = (string)Call("ProtectedUninstallerPath", target);
+        File.Copy(Process.GetCurrentProcess().MainModule.FileName, copy, true);
+        hostPathValue = copy;
+        resources["Mo2RevampedSetup.qt-runtime.zip"] = ZipOf("MO2RevampedSetupQt.exe", "x");
+        Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--uninstall", target } }), "the protected uninstaller opens the window");
+        List<string> arguments = WindowsArguments(started[0].Arguments);
+        string host = arguments[arguments.IndexOf("--host") + 1];
+        Expect(host.EndsWith("MO2RevampedUninstall.exe") && !PathsEqual(host, copy) && File.Exists(host) && arguments[arguments.IndexOf("--fixed-mode") + 1] == "uninstall" &&
+            PathsEqual(arguments[arguments.IndexOf("--target") + 1], target), "it runs from a copy in the work folder, so the uninstall can remove it: " + host);
+        started.Clear();
+        hostPathValue = null;
+        // an elevated setup's cleanup of old work folders never takes the uninstallers
+        elevated = true;
+        string uninstallers = Path.GetDirectoryName(Path.GetDirectoryName(copy));
+        Directory.SetLastWriteTimeUtc(uninstallers, DateTime.UtcNow.AddDays(-3));
+        CallOn(backend, "RemoveWorkFolder", (string)CallOn(backend, "CreateWorkFolder"));
+        elevated = false;
+        Expect(File.Exists(copy), "an elevated setup's cleanup of old work folders leaves the uninstallers");
+        // a silent run of Windows' entry: it uninstalls itself, starts no copy, and its folder goes
+        hostPathValue = copy;
+        Expect(Silent("/S", "--uninstall", target) == 0 && started.Count == 0 && !File.Exists(Path.Combine(target, "ModOrganizer.exe")) && !Directory.Exists(Path.GetDirectoryName(copy)),
+            "the silent run from the protected copy: no copy started, uninstalled, its folder removed");
+        hostPathValue = null;
     }
 }

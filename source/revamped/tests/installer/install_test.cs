@@ -68,7 +68,180 @@ internal static partial class UninstallTest
         Run("gone installations", GoneInstallations);
         Run("long paths", LongPaths);
         Run("protected targets", ProtectedTargets);
+        Run("protected uninstaller", ProtectedUninstaller);
         BackendGroups();
+    }
+
+    // ---- the uninstaller Windows' entry runs as administrator: a copy below
+    // Program Files that only administrators can change, gone with the entry
+    private static string Protected(string target) { return (string)Call("ProtectedUninstallerPath", target); }
+
+    private static string EntryValue(string target, string name)
+    {
+        using (RegistryKey machine = Machine())
+        using (RegistryKey entry = machine.OpenSubKey(UninstallKey(target)))
+            return entry == null ? null : (string)entry.GetValue(name);
+    }
+
+    private static void ProtectedUninstaller()
+    {
+        string programFiles = FolderFor(Environment.SpecialFolder.ProgramFiles);
+        string uninstallers = Path.Combine(programFiles, "MO2 Revamped Setup", "Uninstallers");
+        string me = WindowsIdentity.GetCurrent().User.Value;
+        Func<string, string> others = path => (string)Call("ChangeableByOthers", path);
+        Func<string, string> prepare = folder => (string)Call("PrepareProtectedFolder", folder);
+
+        // what is checked: owner and permissions, links, Program Files itself
+        Expect(others(programFiles) == null, "Program Files as Windows has it: only administrators may change it");
+        string open = P("pu", "open");
+        Directory.CreateDirectory(open);
+        Expect(Contains(others(open), me), "a folder of the user's: the user may change it: " + others(open));
+        Expect(Contains(prepare(Path.Combine(open, "x")), "is not in"), "a folder outside Program Files: refused");
+        string made = Path.Combine(uninstallers, "check");
+        Expect(prepare(made) == null && Directory.Exists(made) && others(made) == null && others(uninstallers) == null && others(Path.GetDirectoryName(uninstallers)) == null,
+            "made below Program Files, every folder on the way only for administrators");
+        DirectorySecurity loose = Directory.GetAccessControl(made);
+        loose.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User, FileSystemRights.Modify, AccessControlType.Allow));
+        Directory.SetAccessControl(made, loose);
+        Expect(Contains(others(made), me) && prepare(made) == null && others(made) == null, "one of the setup's folders others could change: limited again");
+        Directory.Delete(made);
+        string linked = Path.Combine(uninstallers, "linked");
+        Directory.CreateDirectory(P("pu", "elsewhere"));
+        Junction(linked, P("pu", "elsewhere"));
+        Expect(Contains(prepare(Path.Combine(linked, "x")), "is a link") && Directory.GetFileSystemEntries(P("pu", "elsewhere")).Length == 0, "a link on the way: refused, nothing made through it");
+        Directory.Delete(linked);
+        Write(Path.Combine(uninstallers, "afile"), "x");
+        Expect(Contains(prepare(Path.Combine(uninstallers, "afile")), "is a file"), "a file where the folder goes: refused");
+        File.Delete(Path.Combine(uninstallers, "afile"));
+        folderOverride[Environment.SpecialFolder.ProgramFiles] = open;
+        Expect(Contains(prepare(Path.Combine(open, @"MO2 Revamped Setup\Uninstallers\x")), me) && !Directory.Exists(Path.Combine(open, "MO2 Revamped Setup")),
+            "a Program Files the user can change: refused, nothing made in it");
+        folderOverride[Environment.SpecialFolder.ProgramFiles] = P("pu", "no such");
+        Expect(Contains(prepare(Path.Combine(P("pu", "no such"), "x")), "is missing"), "a Program Files that isn't there: refused");
+        folderOverride.Remove(Environment.SpecialFolder.ProgramFiles);
+
+        // an installation: Windows' entry runs the copy, for its folder
+        Package(false, "2.0.0", Release2);
+        string target = P("pu", "MO2 Revamped");
+        object result = Execute(Fresh(target, "Portable"));
+        string copy = Protected(target);
+        Expect((bool)Get(result, "Success") && !Contains((string)Get(result, "Message"), "sin entrada") && Text(copy) == Content("2.0.0", "unins000.exe") && others(copy) == null &&
+            !File.Exists(copy + ".mo2setup.tmp"), "installed: the uninstaller's copy below Program Files, only administrators may change it: " + Get(result, "Details"));
+        string command = "\"" + copy + "\" --uninstall \"" + target + "\"";
+        Expect(EntryValue(target, "UninstallString") == command && EntryValue(target, "QuietUninstallString") == command + " /S",
+            "Windows' entry runs that copy for this folder: " + EntryValue(target, "UninstallString"));
+        Package(false, "2.1.0", Release2);
+        result = Execute(UpdateOf(target));
+        Expect((bool)Get(result, "Success") && Text(copy) == Content("2.1.0", "unins000.exe") && EntryValue(target, "UninstallString") == command, "an update puts its own uninstaller there");
+        // the update undone: the entry stays, on the same copy
+        result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
+        Expect((bool)Get(result, "Success") && Text(Path.Combine(target, "unins000.exe")) == Content("2.0.0", "unins000.exe") && File.Exists(copy) &&
+            EntryValue(target, "UninstallString") == command && EntryValue(target, "DisplayVersion") == "2.0.0", "restored: Windows' entry still runs the protected copy: " + Get(result, "Details"));
+
+        // what the user put in the installation is never copied
+        Write(Path.Combine(target, "unins000.exe"), "replaced by the user");
+        Exception error = Throws("InstallProtectedUninstaller", target, Call("ReadManifest", false));
+        Expect(error != null && Contains(error.Message, "copia protegida") && Contains(error.Message, "not the package's") && Text(copy) == Content("2.1.0", "unins000.exe") &&
+            !File.Exists(copy + ".mo2setup.tmp"), "an uninstaller in the folder that isn't the package's: refused, the copy as it was: " + (error == null ? "no error" : error.Message));
+        Write(Path.Combine(target, "unins000.exe"), Content("2.0.0", "unins000.exe"));
+        error = Throws("InstallProtectedUninstaller", target, Manifest(1, "ModOrganizer.exe", 1, Hash64("x")));
+        Expect(error != null && Contains(error.Message, "is not in the package"), "a package without one: refused");
+
+        // an uninstall that can't finish keeps both, to be repeated from Windows
+        using (Lock(Path.Combine(target, "uibase.dll")))
+            result = Execute(UninstallOf(target, false));
+        Expect(!(bool)Get(result, "Success") && File.Exists(copy) && EntryValue(target, "UninstallString") == command && File.Exists(Path.Combine(target, "ModOrganizer.exe")),
+            "an uninstall that couldn't finish: the entry and its protected copy stay: " + Get(result, "Details"));
+        // repeated by the copy itself (a silent run of the entry): its file goes once it ends
+        Call("HoldUninstaller", copy, Process.GetCurrentProcess().Id);
+        result = Execute(UninstallOf(target, false));
+        Call("HoldUninstaller", null, 0);
+        Expect((bool)Get(result, "Success") && EntryValue(target, "UninstallString") == null && scheduled.Contains(copy) && File.Exists(copy) && !File.Exists(Path.Combine(target, "ModOrganizer.exe")),
+            "repeated from the protected copy: done, the entry gone, the copy left to a helper: " + Get(result, "Details"));
+        scheduled.Clear();
+        Call("RemoveOrphanUninstallEntries");
+        Expect(!Directory.Exists(Path.GetDirectoryName(copy)), "with nothing running it, the next setup removes it");
+
+        // a plain uninstall, and an installation deleted by hand
+        Package(false, "2.0.0", Release2);
+        string second = P("pu", "second"), third = P("pu", "third");
+        Expect((bool)Get(Execute(Fresh(second, "Portable")), "Success") && (bool)Get(Execute(Fresh(third, "Portable")), "Success") && File.Exists(Protected(second)) && File.Exists(Protected(third)),
+            "two more installations, each with its copy");
+        result = Execute(UninstallOf(second, false));
+        Expect((bool)Get(result, "Success") && !Directory.Exists(Path.GetDirectoryName(Protected(second))) && !Directory.Exists(second) && File.Exists(Protected(third)),
+            "uninstalled: its copy goes with its entry, the other's stays: " + Get(result, "Details"));
+        RemoveTree(third);
+        List<string> removed = (List<string>)Call("RemoveOrphanUninstallEntries");
+        Expect(removed.Contains(third) && !Directory.Exists(Path.GetDirectoryName(Protected(third))), "deleted by hand: its entry and its copy go");
+
+        // copies no entry names: removed, except one whose installation a setup works on
+        string listedTarget = P("pu", "listed");
+        Write(Path.Combine(listedTarget, "ModOrganizer.exe"), "x");
+        string unlisted = Path.Combine(uninstallers, "00112233445566778899AABBCCDDEEFF"), busy = Path.Combine(uninstallers, "FFEEDDCCBBAA99887766554433221100");
+        string listed = Path.GetDirectoryName(Protected(listedTarget)), odd = Path.Combine(uninstallers, "not a key"), link = Path.Combine(uninstallers, "00000000000000000000000000000001");
+        foreach (string folder in new[] { unlisted, busy, listed, odd }) Write(Path.Combine(folder, "unins000.exe"), "x");
+        File.SetAttributes(Path.Combine(unlisted, "unins000.exe"), FileAttributes.ReadOnly);
+        Write(P("pu", "behind the link", "keep.txt"), "the user's");
+        Junction(link, P("pu", "behind the link"));
+        EntryValues("MO2Revamped-" + Path.GetFileName(listed), "InstallLocation", listedTarget, "DisplayName", "MO2 Revamped");
+        using (ManualResetEvent taken = new ManualResetEvent(false))
+        using (ManualResetEvent release = new ManualResetEvent(false))
+        {
+            Thread holder = new Thread(() =>
+            {
+                using (Mutex gate = new Mutex(false, "Global\\MO2RevampedSetup-" + Path.GetFileName(busy)))
+                {
+                    gate.WaitOne();
+                    taken.Set();
+                    release.WaitOne();
+                    gate.ReleaseMutex();
+                }
+            });
+            holder.Start();
+            taken.WaitOne();
+            Call("RemoveOrphanUninstallEntries");
+            release.Set();
+            holder.Join();
+        }
+        Expect(!Directory.Exists(unlisted) && Directory.Exists(busy) && File.Exists(Path.Combine(listed, "unins000.exe")) && Directory.Exists(odd),
+            "an unlisted copy goes (read-only too); a listed one, one being worked on and a folder that isn't a copy stay");
+        Expect(!Directory.Exists(link) && File.Exists(P("pu", "behind the link", "keep.txt")), "a link among them goes as a link, nothing behind it touched");
+        Call("RemoveOrphanUninstallEntries");
+        Expect(!Directory.Exists(busy), "once nothing works on it, it goes too");
+
+        // a Program Files others can change: installed, no entry (an earlier one goes), said
+        string fourth = P("pu", "fourth");
+        Expect((bool)Get(Execute(Fresh(fourth, "Portable")), "Success"), "a fourth installation");
+        string inside = "\"" + Path.Combine(fourth, "unins000.exe") + "\" --uninstall \"" + fourth + "\"";
+        EntryValues("MO2Revamped-" + (string)Call("TargetKey", fourth), "UninstallString", inside);
+        folderOverride[Environment.SpecialFolder.ProgramFiles] = open;
+        Package(false, "2.0.1", Release2);
+        result = Execute(UpdateOf(fourth));
+        folderOverride.Remove(Environment.SpecialFolder.ProgramFiles);
+        Expect((bool)Get(result, "Success") && (string)Get(result, "Message") == "La instalación terminó, pero sin entrada de desinstalación." &&
+            Contains((string)Get(result, "Details"), "copia protegida") && EntryValue(fourth, "UninstallString") == null && !Directory.Exists(Path.Combine(open, "MO2 Revamped Setup")),
+            "Program Files the user can change: updated, the entry that ran the folder's uninstaller removed, said: " + Get(result, "Details"));
+        Package(false, "2.0.2", Release2);
+        result = Execute(UpdateOf(fourth));
+        Expect((bool)Get(result, "Success") && EntryValue(fourth, "UninstallString") == "\"" + Protected(fourth) + "\" --uninstall \"" + fourth + "\"", "the next update registers it on its protected copy");
+
+        // a record names the shortcuts to remove; only shortcuts where the setup makes them
+        string desktop = FolderFor(Environment.SpecialFolder.DesktopDirectory);
+        Func<string, bool> place = path => (bool)Call("IsShortcutPlace", path);
+        Expect(place(Path.Combine(desktop, "MO2 Revamped.lnk")) && place(Path.Combine(FolderFor(Environment.SpecialFolder.StartMenu), @"Programs\MO2 Revamped\MO2 Revamped.lnk")) &&
+            place(Path.Combine(FolderFor(Environment.SpecialFolder.CommonDesktopDirectory), "MO2 Revamped.lnk")), "the desktops and the Start menus");
+        Expect(!place(Path.Combine(desktop, "MO2 Revamped.dll")) && !place(P("pu", "x.lnk")) && !place("x.lnk") && !place(null) && !place("a|b.lnk"), "not another file, another folder, a relative path or none");
+        Junction(Path.Combine(desktop, "through"), P("pu", "elsewhere"));
+        Expect(!place(Path.Combine(desktop, @"through\x.lnk")), "nor one reached through a link");
+        Directory.Delete(Path.Combine(desktop, "through"));
+        string outsideLink = P("pu", "outside", "MO2 Revamped.lnk");
+        Shortcut(outsideLink, Path.Combine(fourth, "ModOrganizer.exe"));
+        object record = Call("LoadState", fourth);
+        ((List<string>)Get(record, "ShortcutPaths")).Add(outsideLink);
+        Call("SaveState", record);
+        result = Execute(UninstallOf(fourth, false));
+        Expect((bool)Get(result, "Success") && File.Exists(outsideLink) && !Directory.Exists(Path.GetDirectoryName(Protected(fourth))),
+            "a record naming a shortcut elsewhere: uninstalled, that file never deleted: " + Get(result, "Details"));
     }
 
     // ---- an installation whose files' paths are longer than 300 characters
@@ -1147,7 +1320,7 @@ internal static partial class UninstallTest
         // the entry of the setup's earlier name can't be looked at: the new one is written all the same
         EntryValues(old, "InstallLocation", target);
         Refuse(old, RegistryRights.QueryValues, true);
-        Call("RegisterUninstallEntry", target, "2.0.0", 4096L, false);
+        Call("RegisterUninstallEntry", target, "2.0.0", 4096L, false, P("w", "protected", "unins000.exe"));
         Refuse(old, RegistryRights.QueryValues, false);
         Expect(HasEntry(old) && (string)Call("RegisteredDisplayVersion", target) == "2.0.0", "registered; what it couldn't read stays");
 

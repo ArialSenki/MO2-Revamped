@@ -307,6 +307,20 @@ internal static partial class UninstallTest
         }
     }
 
+    // owned by Administrators, only they and SYSTEM change it, users read (the test runs elevated)
+    private static void SecureLikeProgramFiles(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        DirectorySecurity security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        InheritanceFlags inherited = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        foreach (WellKnownSidType account in new[] { WellKnownSidType.BuiltinAdministratorsSid, WellKnownSidType.LocalSystemSid })
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(account, null), FileSystemRights.FullControl, inherited, PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, inherited, PropagationFlags.None, AccessControlType.Allow));
+        Directory.SetAccessControl(directory, security);
+    }
+
     // a folder handle without delete sharing: Windows can't remove the folder while it is open
     private static SafeFileHandle HoldFolder(string directory)
     {
@@ -435,6 +449,8 @@ internal static partial class UninstallTest
                 Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
                 Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolder.CommonStartMenu })
                 Directory.CreateDirectory(FolderFor(folder));
+            // Program Files as Windows has it: the setup puts the uninstallers its entries run there
+            SecureLikeProgramFiles(FolderFor(Environment.SpecialFolder.ProgramFiles));
 
 #if INSTALL_TEST
             InstallGroups();

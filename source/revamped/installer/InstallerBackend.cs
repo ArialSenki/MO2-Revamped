@@ -199,9 +199,11 @@ namespace Mo2RevampedSetup
                     // copy in this work folder: the window and the engine then
                     // hold nothing in it, and the folder can go entirely. The
                     // copy goes with the work folder when the window closes.
+                    // So does the protected copy Windows' entry runs, which the
+                    // uninstall removes with the entry.
                     string host = HostPath();
                     bool hostCopied = false;
-                    if (fixedTarget != null && SetupEngine.IsPathWithinDirectory(host, fixedTarget))
+                    if (fixedTarget != null && (SetupEngine.IsPathWithinDirectory(host, fixedTarget) || SetupEngine.IsProtectedUninstaller(host)))
                     {
                         try
                         {
@@ -512,6 +514,8 @@ namespace Mo2RevampedSetup
                 // a copy outside it (see TryLaunchQtInstaller). It waits for
                 // the copy and returns its exit code; the copy leaves this
                 // file to a helper that deletes it once this process ends.
+                // The protected copy Windows' entry runs is outside the folder:
+                // it does the uninstall itself, and a helper removes it after.
                 if (uninstall && !options.ContainsKey("from-copy") && SetupEngine.IsPathWithinDirectory(HostPath(), target))
                 {
                     string work = CreateWorkFolder();
@@ -651,8 +655,9 @@ namespace Mo2RevampedSetup
                     // what a power cut or a killed setup left behind
                     foreach (string old in Directory.GetDirectories(parent))
                     {
-                        // the logs live beside the work folders
-                        if (String.Equals(Path.GetFileName(old), LogFolderName, StringComparison.OrdinalIgnoreCase)) continue;
+                        // the logs and the uninstallers Windows' entries run live beside the work folders
+                        if (String.Equals(Path.GetFileName(old), LogFolderName, StringComparison.OrdinalIgnoreCase) ||
+                            String.Equals(Path.GetFileName(old), SetupEngine.ProtectedUninstallersFolderName, StringComparison.OrdinalIgnoreCase)) continue;
                         try
                         {
                             if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(old) > TimeSpan.FromDays(1)) { SetupEngine.Changing("delete", old); Directory.Delete(old, true); }

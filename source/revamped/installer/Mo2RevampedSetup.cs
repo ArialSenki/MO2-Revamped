@@ -566,13 +566,10 @@ namespace Mo2RevampedSetup
                 string problem = InstallTargetProblem(request.TargetDirectory);
                 if (problem != null) throw new InvalidOperationException(problem);
             }
-            string name = "MO2RevampedSetup-" + TargetKey(Path.GetFullPath(request.TargetDirectory));
             System.Threading.Mutex gate = null;
             try
             {
-                bool created;
-                try { gate = new System.Threading.Mutex(false, "Global\\" + name, out created); }
-                catch (UnauthorizedAccessException) { gate = new System.Threading.Mutex(false, "Local\\" + name, out created); } // cov-exclude: only an account without the right to create global objects; the tests run as an administrator
+                gate = TargetGate(TargetKey(Path.GetFullPath(request.TargetDirectory)));
                 bool owned;
                 try { owned = gate.WaitOne(0); }
                 catch (System.Threading.AbandonedMutexException) { owned = true; }
@@ -587,6 +584,16 @@ namespace Mo2RevampedSetup
                 }
             }
             finally { if (gate != null) gate.Dispose(); }
+        }
+
+        // the lock of one installation (its TargetKey), shared by every setup
+        // process: Execute holds it for the whole task
+        private static System.Threading.Mutex TargetGate(string key)
+        {
+            string name = "MO2RevampedSetup-" + key.ToUpperInvariant();
+            bool created;
+            try { return new System.Threading.Mutex(false, "Global\\" + name, out created); }
+            catch (UnauthorizedAccessException) { return new System.Threading.Mutex(false, "Local\\" + name, out created); } // cov-exclude: only an account without the right to create global objects; the tests run as an administrator
         }
 
         private static OperationResult ExecuteCore(SetupRequest request, BackgroundWorker worker)
@@ -1393,11 +1400,27 @@ namespace Mo2RevampedSetup
                 throw new InvalidOperationException(installError.Message + Environment.NewLine + InstallerText.T("Los archivos tocados se revirtieron a su estado previo."), installError);
             }
 
-            try { RegisterUninstallEntry(target, manifest.Version, manifest.TotalBytes, eldenRingOnly); }
+            // Windows runs the entry's uninstaller as administrator: a copy in a
+            // folder only administrators can change, never the one in the
+            // installation, which the user can replace (see InstallProtectedUninstaller)
+            string protectedUninstaller = null;
+            try { protectedUninstaller = InstallProtectedUninstaller(target, manifest); }
             catch (Exception ex)
             {
-                SetupDiagnostics.Error("Windows could not register the uninstaller entry for '" + target + "'.", ex);
+                SetupDiagnostics.Error("No protected copy of the uninstaller for '" + target + "': Windows gets no uninstall entry for it.", ex);
                 uninstallWarning = InstallerText.T("Windows no pudo registrar la desinstalación: ") + ex.Message;
+                // an earlier entry would run the uninstaller in the installation
+                string entryNote = RemoveUninstallEntry(target);
+                if (!String.IsNullOrEmpty(entryNote)) SetupDiagnostics.Info("WARNING: the earlier uninstall entry of '" + target + "' stays: " + entryNote);
+            }
+            if (protectedUninstaller != null)
+            {
+                try { RegisterUninstallEntry(target, manifest.Version, manifest.TotalBytes, eldenRingOnly, protectedUninstaller); }
+                catch (Exception ex)
+                {
+                    SetupDiagnostics.Error("Windows could not register the uninstaller entry for '" + target + "'.", ex);
+                    uninstallWarning = InstallerText.T("Windows no pudo registrar la desinstalación: ") + ex.Message;
+                }
             }
 
             // Nexus "Mod manager download" links, as nxmhandler.exe registers
@@ -3371,7 +3394,7 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    if (File.Exists(shortcut) && PathsEqual(GetShortcutTarget(shortcut), Path.Combine(target, "ModOrganizer.exe")))
+                    if (IsShortcutPlace(shortcut) && File.Exists(shortcut) && PathsEqual(GetShortcutTarget(shortcut), Path.Combine(target, "ModOrganizer.exe")))
                         DeleteFile(shortcut);
                 }
                 catch { notes.Add(InstallerText.T("acceso directo: ") + Path.GetFileName(shortcut)); }
@@ -5353,6 +5376,33 @@ namespace Mo2RevampedSetup
             return programFiles.Contains(String.IsNullOrEmpty(folder) ? source : folder + "\\" + source);
         }
 
+        // a shortcut a record names that the setup may delete: a .lnk in the
+        // folders it makes shortcuts in (the desktops and Start menus), reached
+        // without a link. The record is in the user's AppData, which the user's
+        // programs can change: any other path in it is never deleted.
+        internal static bool IsShortcutPlace(string shortcut)
+        {
+            try
+            {
+                if (String.IsNullOrWhiteSpace(shortcut) || !Path.IsPathRooted(shortcut) ||
+                    !String.Equals(Path.GetExtension(shortcut), ".lnk", StringComparison.OrdinalIgnoreCase)) return false;
+                string full = Path.GetFullPath(shortcut);
+                foreach (Environment.SpecialFolder place in new Environment.SpecialFolder[] { Environment.SpecialFolder.DesktopDirectory,
+                    Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonDesktopDirectory, Environment.SpecialFolder.CommonStartMenu })
+                {
+                    string folder = FolderPath(place);
+                    if (String.IsNullOrWhiteSpace(folder)) continue;
+                    string root = NormalizeCleanupDirectory(folder);
+                    if (!IsPathWithinDirectory(full, root)) continue;
+                    for (string directory = Path.GetDirectoryName(full); directory != null && directory.Length > root.Length; directory = Path.GetDirectoryName(directory))
+                        if (Directory.Exists(directory) && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return false;
+                    return true;
+                }
+                return false;
+            }
+            catch { return false; }
+        }
+
         // the shortcuts the record of an installation that is gone names, when
         // they lead into its folder to something that isn't there any more
         private static void RemoveRecordedShortcuts(string full, InstallState state)
@@ -5363,8 +5413,7 @@ namespace Mo2RevampedSetup
             {
                 try
                 {
-                    if (String.IsNullOrWhiteSpace(shortcut) || !String.Equals(Path.GetExtension(shortcut), ".lnk", StringComparison.OrdinalIgnoreCase) ||
-                        !File.Exists(shortcut)) continue;
+                    if (!IsShortcutPlace(shortcut) || !File.Exists(shortcut)) continue;
                     string linkTarget = GetShortcutTarget(shortcut);
                     if (String.IsNullOrEmpty(linkTarget) || !IsPathWithinDirectory(linkTarget, full) || File.Exists(linkTarget) || Directory.Exists(linkTarget))
                     {
@@ -5468,6 +5517,7 @@ namespace Mo2RevampedSetup
                                     DeleteRegistryTree(uninstall, name);
                                     removed.Add(location);
                                     SetupDiagnostics.Info("Removed Windows' uninstall entry '" + name + "': the installation in '" + location + "' is gone.");
+                                    RemoveProtectedUninstallerIfUnlisted(location);
                                     RemoveGoneInstallationData(location);
                                 }
                                 catch (Exception ex) { SetupDiagnostics.Error("Could not check or remove the uninstall entry '" + name + "'.", ex); }
@@ -5478,13 +5528,19 @@ namespace Mo2RevampedSetup
                 listRead = true;
             }
             catch (Exception ex) { SetupDiagnostics.Error("Could not look for uninstall entries of installations that are gone.", ex); }
-            if (listRead) RemoveGoneInstallationRecords();
+            if (listRead)
+            {
+                RemoveGoneInstallationRecords();
+                RemoveUnlistedProtectedUninstallers();
+            }
             return removed;
         }
 
         private const string ProjectPage = "https://github.com/ArialSenki/MO2-Revamped";
 
-        private static void RegisterUninstallEntry(string target, string packageVersion, long installedBytes, bool eldenRingOnly)
+        // uninstaller: the protected copy (see InstallProtectedUninstaller), which
+        // names the installation it removes on its command line
+        private static void RegisterUninstallEntry(string target, string packageVersion, long installedBytes, bool eldenRingOnly, string uninstaller)
         {
             string normalizedTarget = Path.GetFullPath(target).TrimEnd('\\');
             string displayName = ChooseDisplayName(normalizedTarget, eldenRingOnly);
@@ -5493,7 +5549,6 @@ namespace Mo2RevampedSetup
             {
                 if (key == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo registrar la opción de desinstalación."));
                 string executable = Path.Combine(normalizedTarget, "ModOrganizer.exe");
-                string uninstaller = Path.Combine(normalizedTarget, UninstallerFileName);
                 string uninstall = "\"" + uninstaller + "\" --uninstall \"" + normalizedTarget + "\"";
                 key.SetValue("DisplayName", displayName, RegistryValueKind.String);
                 key.SetValue("DisplayVersion", packageVersion, RegistryValueKind.String);
@@ -5718,6 +5773,7 @@ namespace Mo2RevampedSetup
                         catch (ArgumentException) { } // cov-exclude: only when the key goes away between being opened just above and deleted
                     }
                 }
+                RemoveProtectedUninstallerIfUnlisted(target);
                 return null;
             }
             catch (Exception ex)
@@ -5791,7 +5847,261 @@ namespace Mo2RevampedSetup
                     }
                 }
             }
+            RemoveProtectedUninstallerIfUnlisted(normalizedTarget);
             return notes;
+        }
+
+        // ---- the uninstaller Windows' entry runs, as administrator
+        // The installation's own unins000.exe is in a folder its user can
+        // change (see RestrictInstallFolder): with an administrator's password at
+        // the elevation prompt, a file put there would run as that administrator.
+        // Windows' entry runs a copy in Program Files\MO2 Revamped Setup\
+        // Uninstallers\<TargetKey>, which only administrators, SYSTEM and
+        // TrustedInstaller can change; the copy goes when the entry goes.
+        internal const string ProtectedUninstallersFolderName = "Uninstallers";
+
+        // Program Files\MO2 Revamped Setup\Uninstallers, or null when Windows
+        // doesn't say where Program Files is
+        internal static string ProtectedUninstallersRoot()
+        {
+            try
+            {
+                string programFiles = FolderPath(Environment.SpecialFolder.ProgramFiles);
+                if (String.IsNullOrWhiteSpace(programFiles) || !Path.IsPathRooted(programFiles)) return null;
+                return Path.Combine(NormalizeCleanupDirectory(programFiles), "MO2 Revamped Setup", ProtectedUninstallersFolderName);
+            }
+            catch { return null; }
+        }
+
+        internal static string ProtectedUninstallerPath(string target)
+        {
+            string root = ProtectedUninstallersRoot();
+            return root == null ? null : Path.Combine(root, TargetKey(target), UninstallerFileName);
+        }
+
+        // a file of the protected uninstallers' folder (the one running, say)
+        internal static bool IsProtectedUninstaller(string path)
+        {
+            string root = ProtectedUninstallersRoot();
+            return root != null && !String.IsNullOrEmpty(path) && IsPathWithinDirectory(path, root);
+        }
+
+        // The copy is made from the unins000.exe just installed and checked
+        // against the package's list, so a file the user put in the
+        // installation meanwhile is never taken. Returns its path; throws,
+        // saying why, when it can't be made safely (no entry is then written).
+        private static string InstallProtectedUninstaller(string target, PayloadManifest manifest)
+        {
+            try
+            {
+                PayloadFile shipped = manifest == null || manifest.Files == null ? null : manifest.Files.FirstOrDefault(file => file != null &&
+                    String.Equals((file.Path ?? "").Replace('/', '\\'), UninstallerFileName, StringComparison.OrdinalIgnoreCase));
+                if (shipped == null || String.IsNullOrEmpty(shipped.Sha256))
+                    throw new InvalidOperationException(UninstallerFileName + " is not in the package");
+                string executable = ProtectedUninstallerPath(target);
+                if (executable == null) throw new InvalidOperationException("Program Files is unknown");
+                string problem = PrepareProtectedFolder(Path.GetDirectoryName(executable));
+                if (problem != null) throw new InvalidOperationException(problem);
+                string temporary = executable + ".mo2setup.tmp";
+                if (File.Exists(temporary)) DeleteFile(temporary);
+                CopyFile(SafeCombine(target, UninstallerFileName), temporary, false);
+                if (!HashEquals(HashFile(temporary), shipped.Sha256))
+                {
+                    DeleteFile(temporary);
+                    throw new InvalidOperationException(Path.Combine(target, UninstallerFileName) + " is not the package's");
+                }
+                if (File.Exists(executable))
+                {
+                    FileAttributes attributes = File.GetAttributes(executable);
+                    if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(executable, attributes & ~FileAttributes.ReadOnly);
+                    DeleteFile(executable);
+                }
+                MoveFile(temporary, executable);
+                string others = ChangeableByOthers(executable);
+                if (others != null) throw new InvalidOperationException(executable + " (" + others + ")");
+                SetupDiagnostics.Info("Windows' entry runs the protected uninstaller '" + executable + "'.");
+                return executable;
+            }
+            catch (Exception error)
+            {
+                throw new InvalidOperationException(String.Format(InstallerText.T("no se pudo guardar una copia protegida del desinstalador en Archivos de programa ({0})"), error.Message), error);
+            }
+        }
+
+        // the folder for a protected uninstaller, made (with the folders between
+        // Program Files and it), and why it isn't safe, or null: none of them
+        // may be a link, and none (Program Files included) may be owned or
+        // changeable by anyone but administrators, SYSTEM and TrustedInstaller.
+        // One of the setup's own folders that others could change gets the
+        // setup's permissions first; Program Files itself is never changed.
+        internal static string PrepareProtectedFolder(string folder)
+        {
+            string programFiles = NormalizeCleanupDirectory(FolderPath(Environment.SpecialFolder.ProgramFiles));
+            string full = NormalizeCleanupDirectory(folder);
+            if (!IsPathWithinDirectory(full, programFiles)) return full + " is not in " + programFiles;
+            if (!Directory.Exists(programFiles)) return programFiles + " is missing";
+            string others = ChangeableByOthers(programFiles);
+            if (others != null) return programFiles + " (" + others + ")";
+            List<string> chain = new List<string>();
+            for (string current = full; !PathsEqual(current, programFiles); current = Path.GetDirectoryName(current)) chain.Insert(0, current);
+            foreach (string directory in chain)
+            {
+                if (!Directory.Exists(directory))
+                {
+                    if (File.Exists(directory)) return directory + " is a file";
+                    Changing("write", directory);
+                    Directory.CreateDirectory(directory, ProtectedFolderSecurity());
+                }
+                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return directory + " is a link";
+                if (ChangeableByOthers(directory) == null) continue;
+                Changing("permissions", directory);
+                Directory.SetAccessControl(directory, ProtectedFolderSecurity());
+                others = ChangeableByOthers(directory);
+                if (others != null) return directory + " (" + others + ")";
+            }
+            return null;
+        }
+
+        // owned by Administrators; they and SYSTEM may change it, users only read and run
+        private static DirectorySecurity ProtectedFolderSecurity()
+        {
+            DirectorySecurity security = new DirectorySecurity();
+            security.SetAccessRuleProtection(true, false);
+            security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+            InheritanceFlags inherited = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            foreach (WellKnownSidType account in new WellKnownSidType[] { WellKnownSidType.BuiltinAdministratorsSid, WellKnownSidType.LocalSystemSid })
+                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(account, null), FileSystemRights.FullControl, inherited, PropagationFlags.None, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, inherited, PropagationFlags.None, AccessControlType.Allow));
+            return security;
+        }
+
+        private const string TrustedInstallerSid = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+
+        // what lets an account change a file or folder, or what a folder holds:
+        // write and append (add files and folders), extended attributes and
+        // attributes, delete, delete inside, permissions, ownership, and the
+        // generic all and write
+        private const int ChangeRights = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000;
+
+        private static bool TrustedAccount(SecurityIdentifier account, bool asRule)
+        {
+            if (account.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || account.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
+                String.Equals(account.Value, TrustedInstallerSid, StringComparison.OrdinalIgnoreCase)) return true;
+            // CREATOR OWNER and OWNER RIGHTS stand for the owner, checked on its own
+            return asRule && (account.IsWellKnown(WellKnownSidType.CreatorOwnerSid) || String.Equals(account.Value, "S-1-3-4", StringComparison.Ordinal));
+        }
+
+        // the account other than administrators, SYSTEM and TrustedInstaller that
+        // owns this file or folder or may change it, or null
+        internal static string ChangeableByOthers(string path)
+        {
+            FileSystemSecurity security = Directory.Exists(path)
+                ? (FileSystemSecurity)Directory.GetAccessControl(path, AccessControlSections.Owner | AccessControlSections.Access)
+                : File.GetAccessControl(path, AccessControlSections.Owner | AccessControlSections.Access);
+            SecurityIdentifier owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+            if (owner == null) return "no owner";
+            if (!TrustedAccount(owner, false)) return "owner " + owner.Value;
+            foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (rule.AccessControlType != AccessControlType.Allow || (rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                SecurityIdentifier account = rule.IdentityReference as SecurityIdentifier;
+                if (account != null && TrustedAccount(account, true)) continue;
+                if (((int)rule.FileSystemRights & ChangeRights) != 0) return rule.IdentityReference.Value + " may change it";
+            }
+            return null;
+        }
+
+        private static bool HasOwnUninstallEntry(string key)
+        {
+            using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
+            using (RegistryKey entry = root.OpenSubKey(UninstallKeyRoot + "MO2Revamped-" + key, false))
+                return entry != null;
+        }
+
+        // the protected copy of an installation's uninstaller once Windows has
+        // no entry of this setup for it (an entry left behind still runs it);
+        // a failure goes to the log, and the next setup tries again
+        private static void RemoveProtectedUninstallerIfUnlisted(string target)
+        {
+            try
+            {
+                string executable = ProtectedUninstallerPath(target);
+                if (executable == null) return;
+                string folder = Path.GetDirectoryName(executable);
+                if (!Directory.Exists(folder) || HasOwnUninstallEntry(Path.GetFileName(folder))) return;
+                RemoveProtectedUninstallerFolder(folder);
+            }
+            catch (Exception ex) { SetupDiagnostics.Error("Could not remove the protected uninstaller of '" + target + "'.", ex); }
+        }
+
+        // a protected uninstaller's folder; the one this uninstall runs from (a
+        // silent run of Windows' entry) goes once this process ends
+        private static void RemoveProtectedUninstallerFolder(string folder)
+        {
+            string root = ProtectedUninstallersRoot();
+            if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+            {
+                DeleteFolderLink(folder);
+                SetupDiagnostics.Info("Removed the link '" + folder + "' among the protected uninstallers.");
+                return;
+            }
+            string running = RunningUninstaller();
+            if (IsPathWithinDirectory(running, folder) && File.Exists(running))
+            {
+                if (ScheduleRunningUninstaller(running, null, folder, root))
+                    SetupDiagnostics.Info("The protected uninstaller '" + running + "' runs this uninstall; it goes once it ends.");
+                else
+                    SetupDiagnostics.Info("WARNING: the protected uninstaller '" + running + "' runs this uninstall and its removal could not be scheduled; the next setup removes it.");
+                return;
+            }
+            foreach (string entry in Directory.GetFileSystemEntries(folder))
+            {
+                FileAttributes attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    if ((attributes & FileAttributes.ReparsePoint) != 0) DeleteFolderLink(entry);
+                    else DeleteDirectory(entry, true);
+                    continue;
+                }
+                if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(entry, attributes & ~FileAttributes.ReadOnly);
+                DeleteFile(entry);
+            }
+            DeleteDirectory(folder, false);
+            SetupDiagnostics.Info("Removed the protected uninstaller in '" + folder + "'.");
+            try { if (root != null && Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length == 0) DeleteDirectory(root, false); }
+            catch { } // cov-exclude: only when another setup writes there at the same moment
+        }
+
+        // the protected uninstallers Windows no longer lists (an uninstall by an
+        // earlier setup, an entry deleted by hand, a removal that failed), never
+        // one whose installation another setup is working on right now (it
+        // holds that installation's lock while it makes the copy and its entry)
+        private static void RemoveUnlistedProtectedUninstallers()
+        {
+            try
+            {
+                string root = ProtectedUninstallersRoot();
+                if (root == null || !Directory.Exists(root) || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return;
+                foreach (string folder in Directory.GetDirectories(root))
+                {
+                    string key = Path.GetFileName(folder);
+                    if (key.Length != 32 || !key.All(Uri.IsHexDigit)) continue;
+                    try
+                    {
+                        using (System.Threading.Mutex gate = TargetGate(key))
+                        {
+                            bool owned;
+                            try { owned = gate.WaitOne(0); }
+                            catch (System.Threading.AbandonedMutexException) { owned = true; } // cov-exclude: only when a setup was killed while holding it
+                            if (!owned) continue;
+                            try { if (!HasOwnUninstallEntry(key)) RemoveProtectedUninstallerFolder(folder); }
+                            finally { gate.ReleaseMutex(); }
+                        }
+                    }
+                    catch (Exception ex) { SetupDiagnostics.Error("Could not check or remove the protected uninstaller in '" + folder + "'.", ex); }
+                }
+            }
+            catch (Exception ex) { SetupDiagnostics.Error("Could not look for protected uninstallers Windows no longer lists.", ex); }
         }
 
         private static bool UninstallCommandTargetsDirectory(string command, string target)
