@@ -178,6 +178,8 @@ private:
   env::HandlePtr m_handle;
   DWORD m_exitCode;
   bool m_errorShown = false;
+  // MO2 Revamped: started on a real deployment, without usvfs
+  bool m_deployed = false;
 
   bool shouldRunShell() const;
   bool shouldRefresh(Results r) const;
@@ -198,6 +200,9 @@ private:
   // runs the binary; returns empty if it can be waited for
   //
   std::optional<Results> runBinary();
+
+  // MO2 Revamped: runBinary() for a program on a real deployment
+  std::optional<Results> runDeployed(QWidget* parent);
 
   // waits for process completion if required
   //

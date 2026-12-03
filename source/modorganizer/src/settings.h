@@ -62,6 +62,12 @@ public:
   bool forceEnableCoreFiles() const;
   void setForceEnableCoreFiles(bool b);
 
+  // MO2 Revamped: how the profile's files reach the programs the game plugin
+  // marks (deploymentapi.h): put in place for real ("real") or through usvfs
+  // ("vfs", the default)
+  bool realDeployment() const;
+  void setRealDeployment(bool b);
+
   // the directory where the managed game is stored
   //
   std::optional<QString> directory() const;

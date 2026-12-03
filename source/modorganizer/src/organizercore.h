@@ -34,6 +34,7 @@
 #include <QFileInfo>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
@@ -338,6 +339,24 @@ public:
   // takes the started process (or none) and starts the restore timer
   void beginRootRun();
   void endRootRun(HANDLE process);
+
+  // MO2 Revamped: a real deployment (deploymentapi.h). Whether `binary` runs
+  // without usvfs, on the profile's files put in place: the instance's
+  // deployment setting is "real", Root Builder is off, the game plugin
+  // declares targets and marks this program
+  bool deploymentMarks(const QString& profileName, const QFileInfo& binary);
+
+  // beforeRun() without the VFS: the profile saved and the plugins told
+  bool beforeDeployedRun(const QFileInfo& binary, const QDir& cwd,
+                         const QString& arguments);
+
+  // puts the profile's files in place for `binary`; a failure gives
+  // everything back and tells the user why (false)
+  bool deployForRun(QWidget* parent, const QString& profileName, const QFileInfo& binary);
+
+  // the program started on the deployment (or none: it didn't start, and what
+  // was deployed for it goes back when nothing else runs)
+  void deployedProcessStarted(HANDLE process);
 
   ProcessRunner::Results
   waitForAllUSVFSProcesses(UILocker::Reasons reason = UILocker::PreventExit);
@@ -766,7 +785,19 @@ private:
   // deployengine.h); gives back what one left in place, when nothing it
   // started still runs. Whether all were given back
   QString deployBase() const;
+  QString deployStateDir() const;
   bool restoreDeployments();
+  // while deployed: registers the declared programs that run (the launcher's
+  // or Steam's start of the game, and their children) and gives everything
+  // back once none has run for a while
+  void watchDeployment();
+  void registerDeployedPrograms();
+  void finishDeploymentWatch();
+  QTimer* m_DeployTimer = nullptr;
+  QString m_DeployState;
+  QStringList m_DeployExes;
+  QSet<unsigned long> m_DeployPids;
+  QElapsedTimer m_DeployIdle;
   QTimer* m_RootCopyTimer    = nullptr;
   bool m_RootCopyNoticeShown = false;
   // launches between their copies and their start, the processes they

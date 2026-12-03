@@ -91,6 +91,13 @@ Plan plan(const Input& input);
 bool concerns(const QString& binary, const QString& gameDir, const QString& modsDir,
               const QString& overwriteDir);
 
+// MO2 Revamped: a forced load's library as Input::forcedByGame has it: relative
+// to gameDir, with '/', in lower case. A relative library is where the loader
+// finds it, next to the program started (Baldur's Gate 3's "DWrite.dll" for
+// bin\bg3.exe is bin/dwrite.dll); empty when it isn't in the game folder
+QString forcedLoadInGame(const QString& library, const QString& runBinary,
+                         const QString& gameDir);
+
 }  // namespace RootLaunch
 
 #endif  // MODORGANIZER_ROOTLAUNCH_H

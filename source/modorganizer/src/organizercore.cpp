@@ -7,6 +7,7 @@
 #include "categoriesdialog.h"
 #include "delayedfilewriter.h"
 #include "deployengine.h"
+#include "deploymentapi.h"
 #include "directoryrefresher.h"
 #include "eldenringsavesettings.h"
 #include "env.h"
@@ -219,6 +220,13 @@ OrganizerCore::OrganizerCore(Settings& settings)
   connect(m_RootCopyTimer, &QTimer::timeout, this, [this] {
     restoreRootCopies();
   });
+
+  // MO2 Revamped: a real deployment's watch (deploymentapi.h)
+  m_DeployTimer = new QTimer(this);
+  m_DeployTimer->setInterval(2000);
+  connect(m_DeployTimer, &QTimer::timeout, this, [this] {
+    watchDeployment();
+  });
 }
 
 OrganizerCore::~OrganizerCore()
@@ -240,6 +248,10 @@ OrganizerCore::~OrganizerCore()
   if (!restoreRootCopies(true)) {
     log::warn("root copy: files copied into the game folder stay until the next "
               "start, a program still runs or uses them");
+  }
+  // MO2 Revamped: a game Steam is starting for a deployment counts too
+  if (!m_DeployState.isEmpty()) {
+    registerDeployedPrograms();
   }
   restoreDeployments();
   for (HANDLE h : m_RootRunHandles) {
@@ -3538,12 +3550,11 @@ RootLaunch::Plan OrganizerCore::planRootLaunch(
         load.process().compare(binary.fileName(), Qt::CaseInsensitive) != 0) {
       continue;
     }
+    // a relative library is next to the program (BG3's DWrite.dll in bin)
     const QString rel =
-        QDir(gameDir).relativeFilePath(QDir::cleanPath(load.library()));
-    // a DLL on another drive comes back as an absolute path: not in the game folder
-    if (!rel.isEmpty() && !rel.startsWith(QStringLiteral("..")) &&
-        QDir::isRelativePath(rel)) {
-      in.forcedByGame.append(rel.toLower());
+        RootLaunch::forcedLoadInGame(load.library(), binary.absoluteFilePath(), gameDir);
+    if (!rel.isEmpty()) {
+      in.forcedByGame.append(rel);
     }
   }
   in.runArguments = arguments;
@@ -3579,6 +3590,245 @@ bool OrganizerCore::restoreDeployments()
     }
   }
   return done;
+}
+
+QString OrganizerCore::deployStateDir() const
+{
+  QString name = m_GamePlugin ? m_GamePlugin->gameShortName() : QString();
+  if (name.isEmpty() || !MOBase::validFileName(name)) {
+    name = QStringLiteral("game");
+  }
+  return deployBase() + "/" + name;
+}
+
+// MO2 Revamped: what the game plugin declares for a real deployment, when the
+// instance uses one: deployment=real in [Settings], Root Builder off (it
+// keeps the VFS and its own copies)
+static DeploymentApi::Declaration deploymentDeclaration(const IPluginGame* game,
+                                                        const PluginContainer* plugins,
+                                                        const Settings& settings,
+                                                        const QString& profileDir)
+{
+  if (game == nullptr || plugins == nullptr || !settings.game().realDeployment() ||
+      rootBuilderEnabled(*plugins)) {
+    return {};
+  }
+  auto* object = const_cast<QObject*>(static_cast<const QObject*>(game));
+  const auto d = DeploymentApi::parse(DeploymentApi::query(object, profileDir));
+  for (const QString& p : d.problems) {
+    log::warn("deploy: {} declares a deployment MO2 can't use: {}", game->gameName(), p);
+  }
+  return d;
+}
+
+bool OrganizerCore::deploymentMarks(const QString& profileName, const QFileInfo& binary)
+{
+  const IPluginGame* game = managedGame();
+  const auto d =
+      deploymentDeclaration(game, m_PluginContainer, m_Settings,
+                            QDir(m_Settings.paths().profiles()).filePath(profileName));
+  return d.valid() && DeploymentApi::marks(d, binary.absoluteFilePath(),
+                                           game->gameDirectory().absolutePath());
+}
+
+bool OrganizerCore::beforeDeployedRun(const QFileInfo& binary, const QDir& cwd,
+                                      const QString& arguments)
+{
+  if (turnAwayWhilePreparing(binary.fileName())) {
+    return false;
+  }
+  saveCurrentProfile();
+  waitForDirectoryRefresh();
+  if (m_CurrentProfile != nullptr) {
+    m_CurrentProfile->writeModlistNow(true);
+  }
+  if (!m_AboutToRun(binary.absoluteFilePath(), cwd, arguments)) {
+    log::debug("start of \"{}\" cancelled by plugin", binary.absoluteFilePath());
+    return false;
+  }
+  return true;
+}
+
+bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
+                                 const QFileInfo& binary)
+{
+  const IPluginGame* game  = managedGame();
+  const QString profileDir = QDir(m_Settings.paths().profiles()).filePath(profileName);
+  const auto d = deploymentDeclaration(game, m_PluginContainer, m_Settings, profileDir);
+  const QString state = deployStateDir();
+
+  auto fail = [&](const QString& reason) {
+    log::error("deploy: {} isn't started: {}", binary.fileName(), reason);
+    QMessageBox::warning(
+        parent, tr("Can't start %1").arg(binary.fileName()),
+        tr("MO2 couldn't put the profile's files where %1 looks for them, so it isn't "
+           "started. Everything it had placed was given back; none of your files "
+           "changed.\n\n%2")
+            .arg(binary.fileName(), reason));
+    return false;
+  };
+  if (!d.valid()) {
+    return fail(tr("The game plugin's deployment can't be used; the reason is in MO2's log."));
+  }
+
+  // the run's profile's mods, lowest priority first, and Overwrite last
+  std::vector<std::tuple<QString, QString, int>> activeMods;
+  if (m_CurrentProfile != nullptr && m_CurrentProfile->name() == profileName) {
+    activeMods = m_CurrentProfile->getActiveMods();
+  } else {
+    Profile other(QDir(profileDir), game, gameFeatures(), Profile::ReadOnly{});
+    activeMods = other.getActiveMods();
+  }
+  QStringList folders;
+  for (const auto& mod : activeMods) {
+    if (std::get<0>(mod).compare("overwrite", Qt::CaseInsensitive) == 0) {
+      continue;
+    }
+    const unsigned int index = ModInfo::getIndex(std::get<0>(mod));
+    if (index != UINT_MAX && ModInfo::getByIndex(index)->isRegular()) {
+      folders.append(std::get<1>(mod));
+    }
+  }
+  folders.append(m_Settings.paths().overwrite());
+
+  QElapsedTimer timer;
+  timer.start();
+  const auto plan = DeploymentApi::plan(d, folders, m_Settings.paths().mods(),
+                                        m_Settings.paths().overwrite(), profileDir,
+                                        QDir::toNativeSeparators(m_Settings.paths().base()));
+  const auto r = Deploy::deploy(plan, state);
+  for (const QString& f : r.failed) {
+    log::warn("deploy: not placed: {}", f);
+  }
+  if (!r.ok) {
+    if (r.busy) {
+      QString heldBy;
+      const QString owner = Deploy::lockOwner(plan.lockFile, &heldBy);
+      if (!owner.isEmpty() &&
+          QDir::cleanPath(heldBy).compare(QDir::cleanPath(state), Qt::CaseInsensitive) != 0) {
+        return fail(tr("Another MO2 instance (%1) has its files in place for this game. "
+                       "Close what it started, or start it once so it gives them back.")
+                        .arg(owner));
+      }
+    }
+    return fail(r.error.isEmpty() ? tr("The reason is in MO2's log.") : r.error);
+  }
+  log::info("deploy: {} for {}: {} linked, {} copied, {} junctions, {} of the user's set "
+            "aside{} ({} ms)",
+            QDir::toNativeSeparators(state), binary.fileName(), r.linked, r.copied,
+            r.junctions, r.setAside, r.unchanged ? ", already in place" : "",
+            timer.elapsed());
+
+  m_DeployState = state;
+  m_DeployExes  = DeploymentApi::executablePaths(d, game->gameDirectory().absolutePath());
+  m_DeployIdle.invalidate();
+  return true;
+}
+
+void OrganizerCore::deployedProcessStarted(HANDLE process)
+{
+  if (m_DeployState.isEmpty()) {
+    return;
+  }
+  if (process != nullptr && process != INVALID_HANDLE_VALUE) {
+    const DWORD pid = ::GetProcessId(process);
+    if (pid != 0 && !m_DeployPids.contains(pid)) {
+      m_DeployPids.insert(pid);
+      Deploy::addProcess(m_DeployState, pid);
+    }
+  } else if (m_DeployPids.isEmpty()) {
+    // it didn't start, and nothing else runs on the deployment: given back now
+    restoreDeployments();
+    if (!Deploy::hasJournal(m_DeployState)) {
+      m_DeployState.clear();
+      return;
+    }
+  }
+  m_DeployIdle.invalidate();
+  if (m_DeployTimer != nullptr && !m_DeployTimer->isActive()) {
+    m_DeployTimer->start();
+  }
+}
+
+void OrganizerCore::watchDeployment()
+{
+  if (m_DeployState.isEmpty() || !Deploy::hasJournal(m_DeployState)) {
+    m_DeployTimer->stop();
+    m_DeployState.clear();
+    m_DeployPids.clear();
+    return;
+  }
+  registerDeployedPrograms();
+  finishDeploymentWatch();
+}
+
+void OrganizerCore::registerDeployedPrograms()
+{
+  // Steam's helpers aren't the game's: Steam stays for hours
+  static const QStringList ignored = {
+      "steam.exe",          "steamwebhelper.exe",  "steamservice.exe",
+      "gameoverlayui.exe",  "gameoverlayui64.exe", "steamerrorreporter.exe",
+      "steamerrorreporter64.exe"};
+  QStringList names;
+  for (const QString& e : m_DeployExes) {
+    names.append(QFileInfo(e).fileName());
+  }
+
+  // the declared programs that run now (the game Steam or the launcher
+  // started), and the children of those already recorded
+  HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap != INVALID_HANDLE_VALUE) {
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof(e);
+    for (BOOL more = ::Process32FirstW(snap, &e); more; more = ::Process32NextW(snap, &e)) {
+      const QString name = QString::fromWCharArray(e.szExeFile).toLower();
+      if (m_DeployPids.contains(e.th32ProcessID) || ignored.contains(name)) {
+        continue;
+      }
+      bool ours = m_DeployPids.contains(e.th32ParentProcessID);
+      if (!ours && names.contains(name)) {
+        if (HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID)) {
+          wchar_t path[MAX_PATH * 2];
+          DWORD size = DWORD(std::size(path));
+          if (::QueryFullProcessImageNameW(h, 0, path, &size)) {
+            ours = m_DeployExes.contains(
+                QDir::cleanPath(QDir::fromNativeSeparators(QString::fromWCharArray(path, int(size))))
+                    .toLower());
+          }
+          ::CloseHandle(h);
+        }
+      }
+      if (ours) {
+        log::info("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
+        m_DeployPids.insert(e.th32ProcessID);
+        Deploy::addProcess(m_DeployState, e.th32ProcessID);
+      }
+    }
+    ::CloseHandle(snap);
+  }
+}
+
+void OrganizerCore::finishDeploymentWatch()
+{
+  if (Deploy::programsRunning(m_DeployState)) {
+    m_DeployIdle.invalidate();
+    return;
+  }
+  // a launcher that ends before Steam starts the game: a while with nothing
+  // running before it all goes back
+  if (!m_DeployIdle.isValid()) {
+    m_DeployIdle.start();
+    return;
+  }
+  if (m_DeployIdle.elapsed() < 15000) {
+    return;
+  }
+  restoreDeployments();
+  if (!Deploy::hasJournal(m_DeployState)) {
+    m_DeployTimer->stop();
+    m_DeployState.clear();
+    m_DeployPids.clear();
+  }
 }
 
 QString OrganizerCore::rootCopyBase() const

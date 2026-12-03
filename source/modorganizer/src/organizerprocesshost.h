@@ -36,6 +36,12 @@ public:
   void setLogLevel(MOBase::log::Levels level) override;
   bool confirmGameVersion(QWidget* parent, const QFileInfo& binary) override;
   bool prepareBorderless(const QFileInfo& binary) override;
+  bool deploymentMarks(const QString& profileName, const QFileInfo& binary) override;
+  bool beforeDeployedRun(const QFileInfo& binary, const QDir& cwd,
+                         const QString& arguments) override;
+  bool deployForRun(QWidget* parent, const QString& profileName,
+                    const QFileInfo& binary) override;
+  void deployedProcessStarted(HANDLE process) override;
 
 private:
   OrganizerCore& m_core;

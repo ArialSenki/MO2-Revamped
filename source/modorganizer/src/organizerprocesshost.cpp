@@ -94,6 +94,29 @@ bool OrganizerProcessHost::prepareBorderless(const QFileInfo& binary)
   return BorderlessWindow::prepareLaunch(m_core, binary);
 }
 
+bool OrganizerProcessHost::deploymentMarks(const QString& profileName,
+                                           const QFileInfo& binary)
+{
+  return m_core.deploymentMarks(profileName, binary);
+}
+
+bool OrganizerProcessHost::beforeDeployedRun(const QFileInfo& binary, const QDir& cwd,
+                                             const QString& arguments)
+{
+  return m_core.beforeDeployedRun(binary, cwd, arguments);
+}
+
+bool OrganizerProcessHost::deployForRun(QWidget* parent, const QString& profileName,
+                                        const QFileInfo& binary)
+{
+  return m_core.deployForRun(parent, profileName, binary);
+}
+
+void OrganizerProcessHost::deployedProcessStarted(HANDLE process)
+{
+  m_core.deployedProcessStarted(process);
+}
+
 // the runner of the running program: its host forwards to OrganizerCore
 ProcessRunner::ProcessRunner(OrganizerCore& core, IUserInterface* ui)
     : ProcessRunner(std::make_unique<OrganizerProcessHost>(core), ui)

@@ -854,4 +854,25 @@ bool concerns(const QString& binary, const QString& gameDir, const QString& mods
   return inside(gameDir) || inside(modsDir) || inside(overwriteDir);
 }
 
+QString forcedLoadInGame(const QString& library, const QString& runBinary,
+                         const QString& gameDir)
+{
+  const QString lib = QDir::cleanPath(QDir::fromNativeSeparators(library));
+  if (lib.isEmpty()) {
+    return {};
+  }
+  const QString exeDir =
+      QFileInfo(QDir::cleanPath(QDir::fromNativeSeparators(runBinary))).absolutePath();
+  const QString absolute =
+      QDir::isAbsolutePath(lib) ? lib : QDir::cleanPath(QDir(exeDir).absoluteFilePath(lib));
+  const QString rel =
+      QDir(QDir::cleanPath(QDir::fromNativeSeparators(gameDir))).relativeFilePath(absolute);
+  // a DLL on another drive comes back as an absolute path: not in the game folder
+  if (rel.isEmpty() || rel == QStringLiteral(".") || rel.startsWith(QStringLiteral("..")) ||
+      !QDir::isRelativePath(rel)) {
+    return {};
+  }
+  return rel.toLower();
+}
+
 }  // namespace RootLaunch

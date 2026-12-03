@@ -72,4 +72,18 @@ public:
   // the display settings of the Run menu's borderless window; true when the
   // game's window has to lose its border once it shows
   virtual bool prepareBorderless(const QFileInfo& binary) = 0;
+
+  // MO2 Revamped: a real deployment (deploymentapi.h): whether `binary` runs
+  // without usvfs on the profile's files put in place; then the plugins are
+  // told without setting up the VFS, the files are deployed (false: it failed,
+  // was given back and the user told why) and the started process (or none) is
+  // handed over to be waited for before everything goes back. Not virtual-pure:
+  // a host without deployments runs everything through the VFS
+  virtual bool deploymentMarks(const QString&, const QFileInfo&) { return false; }
+  virtual bool beforeDeployedRun(const QFileInfo&, const QDir&, const QString&)
+  {
+    return false;
+  }
+  virtual bool deployForRun(QWidget*, const QString&, const QFileInfo&) { return false; }
+  virtual void deployedProcessStarted(HANDLE) {}
 };

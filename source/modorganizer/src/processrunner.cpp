@@ -978,6 +978,12 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   const auto* game = m_core.managedGame();
   auto& settings   = m_core.settings();
 
+  // MO2 Revamped: a program the game plugin runs on a real deployment
+  // (deploymentapi.h): no usvfs, no Root launch, no forced loads
+  if (m_core.deploymentMarks(m_profileName, m_sp.binary)) {
+    return runDeployed(parent);
+  }
+
   // MO2 Revamped: the files of the mods' Root folders the VFS can't serve
   // (rootlaunch.h): a script extender's loader replaced by the game exe and a
   // forced load, proxy DLLs through the import table, or the copy fallback
@@ -1265,6 +1271,52 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   return {};
 }
 
+// MO2 Revamped: the profile's files put where the game looks for them, then
+// the program started as it is, without usvfs. A failure to deploy stops the
+// start with everything given back (deployForRun() says why); the started
+// process is handed to the host, which gives everything back once the last
+// program on the deployment has ended
+std::optional<ProcessRunner::Results> ProcessRunner::runDeployed(QWidget* parent)
+{
+  const auto* game = m_core.managedGame();
+  auto& settings   = m_core.settings();
+  log::info("deploy: {} starts without the VFS, on the profile's files put in place",
+            QDir::toNativeSeparators(m_sp.binary.absoluteFilePath()));
+
+  if (!m_core.confirmGameVersion(parent, m_sp.binary)) {
+    return Cancelled;
+  }
+  if (!checkSteam(parent, m_sp, game->gameDirectory(), m_sp.steamAppID, settings)) {
+    return Cancelled;
+  }
+
+  QElapsedTimer startTimer;
+  startTimer.start();
+  if (!m_core.beforeDeployedRun(m_sp.binary, m_sp.currentDirectory, m_sp.arguments)) {
+    return Error;
+  }
+  if (!m_core.deployForRun(parent, m_profileName, m_sp.binary)) {
+    m_errorShown = true;
+    return Error;
+  }
+  log::info("start: profile, plugins and deployment took {}ms", startTimer.elapsed());
+
+  m_sp.hooked = false;
+  m_deployed  = true;
+  bool declined = false;
+  m_handle.reset(startBinary(parent, m_sp, &declined));
+  if (m_handle.get() == INVALID_HANDLE_VALUE) {
+    m_core.deployedProcessStarted(nullptr);
+    if (declined) {
+      return Cancelled;
+    }
+    m_errorShown = true;
+    return Error;
+  }
+  m_core.deployedProcessStarted(m_handle.get());
+  return {};
+}
+
 bool ProcessRunner::shouldRefresh(Results r) const
 {
   // afterRun() is only called with the Refresh flag; it refreshes the
@@ -1307,7 +1359,8 @@ ProcessRunner::Results ProcessRunner::postRun()
 {
   const bool mustWait = (m_waitFlags & ForceWait);
 
-  if (!m_sp.hooked && !mustWait) {
+  // MO2 Revamped: a program on a real deployment is waited for as a hooked one
+  if (!m_sp.hooked && !m_deployed && !mustWait) {
     // the process wasn't hooked and there's no force wait, don't lock
     return Running;
   }
