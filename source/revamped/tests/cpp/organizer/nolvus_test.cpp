@@ -753,6 +753,72 @@ void asking()
   CHECK(!confirmLaunch(nullptr, ini, profileDir, "C:/x/SkyrimSELauncher.exe"));
 }
 
+// ---- runs arriving while the question is open (forwarded to an open MO2)
+
+void askingAgain()
+{
+  const QString dir = g_root + "/portable-root/Nolvus Awakening";
+  const QString ini = dir + "/ModOrganizer.ini";
+  const QString profileDir = dir + "/profiles/Default";
+  const auto checksWindows = [] {
+    int n = 0;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+      n += w->isVisible() && w->objectName() == "NolvusChecksDialog" ? 1 : 0;
+    }
+    return n;
+  };
+
+  // asking() left the warnings of SkyrimSE.exe dismissed for good, not these
+  const QString launcher = "C:/x/SkyrimSELauncher.exe";
+
+  for (const char* answer : {"Cancel", "Run anyway"}) {
+    int nested = 0, windows = 0;
+    bool started = false;
+    kit::logHas("", true);
+    QTimer::singleShot(0, [&] {
+      // if a second window opens, close it so the test ends and fails
+      QTimer closer;
+      QObject::connect(&closer, &QTimer::timeout, [&] {
+        if (checksWindows() > 1) {
+          windows = checksWindows();
+          qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject();
+        }
+      });
+      closer.start(50);
+      for (int i = 0; i < 2; ++i) {
+        started |= confirmLaunch(nullptr, ini, profileDir, launcher);
+        ++nested;
+      }
+      // a run that needs no question isn't held back
+      CHECK(confirmLaunch(nullptr, ini, profileDir, "C:/x/SkyrimSE.exe"));
+      closer.stop();
+      windows = std::max(windows, checksWindows());
+      for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (w->isVisible() && w->objectName() == "NolvusChecksDialog") {
+          for (auto* b : w->findChildren<QPushButton*>()) {
+            if (b->text() == answer) {
+              b->click();
+              return;
+            }
+          }
+        }
+      }
+    });
+    const bool first = confirmLaunch(nullptr, ini, profileDir, launcher);
+    CHECK(first == (QString(answer) == "Run anyway"));
+    CHECK(nested == 2);
+    CHECK(!started);
+    CHECK(windows == 1);
+    CHECK(kit::logHas("still wait for an answer"));
+  }
+
+  // answered: the next run asks again
+  kit::ButtonClicker clicker;
+  clicker.answers = {"Run anyway"};
+  CHECK(confirmLaunch(nullptr, ini, profileDir, launcher));
+  CHECK(clicker.titles.size() == 1);
+}
+
 // ---- copying Nolvus' profiles again
 
 void refreshing()
@@ -884,6 +950,7 @@ int main(int argc, char** argv)
   warnings();
   std::printf("-- asking\n");
   asking();
+  askingAgain();
   std::printf("-- refreshing\n");
   refreshing();
   return kit::finish("nolvus_test");

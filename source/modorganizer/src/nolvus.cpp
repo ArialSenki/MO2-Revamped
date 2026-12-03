@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QLocale>
+#include <QPointer>
 #include <QPushButton>
 #include <QSettings>
 #include <QVBoxLayout>
@@ -792,6 +793,20 @@ bool confirmLaunch(QWidget* parent, const QString& iniPath, const QString& profi
     return true;
   }
 
+  // one question at a time: a run forwarded to this MO2 arrives while the
+  // question of an earlier one waits (its event loop). It can't wait for that
+  // answer from inside that loop, so it doesn't start and the question comes
+  // to the front
+  static QPointer<QDialog> asking;
+  if (asking) {
+    log::warn("Nolvus check: '{}' not started, the checks of an earlier run still "
+              "wait for an answer",
+              QDir::toNativeSeparators(binary));
+    asking->raise();
+    asking->activateWindow();
+    return false;
+  }
+
   FluentContentDialog dlg(parent, QStringLiteral("NolvusChecksDialog"),
                           Text::tr("Nolvus checks"),
                           Text::tr("Some things Nolvus needs don't look right. The "
@@ -820,7 +835,10 @@ bool confirmLaunch(QWidget* parent, const QString& iniPath, const QString& profi
   QObject::connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
   dlg.resize(600, dlg.sizeHint().height());
 
-  if (dlg.exec() != QDialog::Accepted) {
+  asking = &dlg;
+  const int answer = dlg.exec();
+  asking.clear();
+  if (answer != QDialog::Accepted) {
     return false;
   }
   if (dontAsk->isChecked()) {

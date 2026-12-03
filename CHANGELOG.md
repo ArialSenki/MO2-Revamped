@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- **Nolvus checks and repeated runs:** with MO2 open on a Nolvus instance, each
+  further program started from a shortcut or the command line opened another
+  "Nolvus checks" window on top of the one still waiting for an answer. Now
+  there is one window, which comes to the front; those further runs don't start
+  (the log says so) and can be started again once it is answered.
 - **Running programs from shortcuts:** MO2 could crash (heap corruption) when a
   second program was started from a shortcut or the command line while a first
   one, started the same way without MO2's main window, was still running: the

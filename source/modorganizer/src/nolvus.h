@@ -102,6 +102,8 @@ QStringList preRunWarnings(const Link& link, const QString& iniPath,
 
 // shows preRunWarnings() before a program runs; true to run it. Nothing is
 // shown for an instance that isn't linked to Nolvus, or when all is well.
+// While the question is open, another call that would ask returns false
+// without a second window.
 bool confirmLaunch(QWidget* parent, const QString& iniPath, const QString& profileDir,
                    const QString& binary);
 
