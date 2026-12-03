@@ -511,6 +511,29 @@ namespace mo2::python {
         {
             PYBIND11_OVERRIDE(QString, IPluginGame, getSupportURL, );
         }
+
+        // MO2 Revamped: a real deployment's declaration (ModOrganizer's
+        // deploymentapi.h), from the plugin's deploymentTargets(profile_path)
+        // when it has one; an invalid QVariant otherwise, or when it raises (the
+        // error goes to the log through sys.unraisablehook)
+        Q_INVOKABLE QVariant deploymentTargets(const QString& profilePath) const
+        {
+            py::gil_scoped_acquire gil;
+            const py::function override = py::get_override(
+                static_cast<const IPluginGame*>(this), "deploymentTargets");
+            if (!override) {
+                return {};
+            }
+            try {
+                return override(profilePath).cast<QVariant>();
+            }
+            catch (py::error_already_set& e) {
+                e.discard_as_unraisable("deploymentTargets");
+            }
+            catch (const py::cast_error&) {
+            }
+            return {};
+        }
     };
 
 }  // namespace mo2::python

@@ -509,6 +509,27 @@ public:
   {
     calls.push_back("borderless");
     return borderless;
+  }  // a real deployment (deploymentapi.h)
+  bool deploys          = false;
+  bool deployedBeforeOk = true;
+  bool deployOk         = true;
+  bool startedValid     = false;
+  bool deploymentMarks(const QString&, const QFileInfo&) override { return deploys; }
+  bool beforeDeployedRun(const QFileInfo&, const QDir&, const QString&) override
+  {
+    calls.push_back("deployed before");
+    return deployedBeforeOk;
+  }
+  bool deployForRun(QWidget*, const QString&, const QFileInfo&) override
+  {
+    calls.push_back("deploy for");
+    return deployOk;
+  }
+  void deployedProcessStarted(HANDLE process) override
+  {
+    const bool valid = process != nullptr && process != INVALID_HANDLE_VALUE;
+    calls.push_back(valid ? "started" : "started none");
+    startedValid = valid;
   }
 
   void reset()
@@ -526,6 +547,10 @@ public:
     onBefore      = nullptr;
     lastEnded     = nullptr;
     levelSet      = -1;
+    deploys          = false;
+    deployedBeforeOk = true;
+    deployOk         = true;
+    startedValid     = false;
   }
   bool called(const QString& what) const
   {
@@ -1141,6 +1166,70 @@ void starting(Fixture& fx)
 
 // ---- the Root launch plan
 
+// MO2 Revamped: a program on a real deployment: no VFS and no Root launch; the
+// files are deployed before it starts and the started process goes to the host
+void deployed(Fixture& fx)
+{
+  Host& h = fx.host;
+  kit::DialogCloser closer;
+  const QString tool = fx.game.m_dir + "/tool.exe";
+  Settings::instance().setExecutablesBlacklist("");
+
+  h.reset();
+  h.deploys      = true;
+  g_hookedStarts = 0;
+  {
+    auto pr = runnerFor(fx, tool, toolArgs(3));
+    CHECK(pr.setWaitForCompletion(ProcessRunner::ForceWait).run() == ProcessRunner::Completed);
+    CHECK(pr.exitCode() == 3);
+    CHECK(g_hookedStarts == 0);
+    CHECK(h.before.empty() && !h.called("plan") && !h.called("begin") &&
+          !h.called("borderless"));
+    CHECK(h.called("version") && h.called("deployed before") && h.called("deploy for") &&
+          h.called("started") && h.startedValid);
+  }
+
+  // the deployment fails: not started, and the user was told (by the host)
+  h.reset();
+  h.deploys  = true;
+  h.deployOk = false;
+  {
+    auto pr = runnerFor(fx, tool, toolArgs(0));
+    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(pr.errorShown());
+    CHECK(!h.called("started") && !h.called("started none"));
+  }
+
+  // a plugin doesn't want it to run: nothing deployed
+  h.reset();
+  h.deploys          = true;
+  h.deployedBeforeOk = false;
+  {
+    auto pr = runnerFor(fx, tool, toolArgs(0));
+    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(!h.called("deploy for"));
+  }
+
+  // the question before the start can stop it as before
+  h.reset();
+  h.deploys   = true;
+  h.versionOk = false;
+  {
+    auto pr = runnerFor(fx, tool, toolArgs(0));
+    CHECK(pr.run() == ProcessRunner::Cancelled);
+    CHECK(!h.called("deployed before") && !h.called("deploy for"));
+  }
+
+  // deployed, but it doesn't start: handed over as none, given back at once
+  h.reset();
+  h.deploys = true;
+  {
+    auto pr = runnerFor(fx, fx.game.m_dir + "/missing.exe");
+    CHECK(pr.run() == ProcessRunner::Error);
+    CHECK(h.called("deploy for") && h.called("started none"));
+  }
+  h.reset();
+}
 void rootPlan(Fixture& fx)
 {
   Host& h = fx.host;
@@ -1953,6 +2042,8 @@ int main(int argc, char** argv)
   starting(fx);
   section("rootPlan");
   rootPlan(fx);
+  section("deployed");
+  deployed(fx);
   section("testerMode");
   testerMode(fx);
   section("waiting");

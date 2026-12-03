@@ -358,9 +358,29 @@ void testPrograms()
           "redirected in a subfolder", __LINE__, QString::number(p.redirects.size()));
     in.forcedByGame = {"bin/x64/d3d11.dll"};
     CHECK(RootLaunch::plan(in).redirects.empty());
+
+    // the game plugin's forced load named relative to the exe (Baldur's Gate 3's
+    // "DWrite.dll" for bin\bg3.exe): the same DLL, so left to it as well
+    in.forcedByGame = {
+        RootLaunch::forcedLoadInGame("D3D11.dll", s.game + "/bin/x64/game.exe", s.game)};
+    CHECK_EQ(in.forcedByGame.front(), "bin/x64/d3d11.dll");
+    CHECK(RootLaunch::plan(in).redirects.empty());
   }
 }
 
+void testForcedLoadInGame()
+{
+  using RootLaunch::forcedLoadInGame;
+  const QString game = "C:/Games/Baldurs Gate 3", exe = game + "/bin/bg3.exe";
+  CHECK_EQ(forcedLoadInGame("DWrite.dll", exe, game), "bin/dwrite.dll");
+  CHECK_EQ(forcedLoadInGame("NativeMods\\x.dll", exe, game), "bin/nativemods/x.dll");
+  CHECK_EQ(forcedLoadInGame("..\\Launcher\\a.dll", exe, game), "launcher/a.dll");
+  CHECK_EQ(forcedLoadInGame(game + "/bin/x64/version.dll", exe, "C:\\Games\\Baldurs Gate 3"),
+           "bin/x64/version.dll");
+  CHECK(forcedLoadInGame("D:/Elsewhere/a.dll", exe, game).isEmpty());
+  CHECK(forcedLoadInGame("..\\..\\a.dll", exe, game).isEmpty());
+  CHECK(forcedLoadInGame("", exe, game).isEmpty());
+}
 void testConcerns()
 {
   using RootLaunch::concerns;
@@ -746,6 +766,7 @@ int main(int argc, char** argv)
   testProxy();
   testPrograms();
   testConcerns();
+  testForcedLoadInGame();
   testDriveRoot();
   testUnder();
   testReadPe();

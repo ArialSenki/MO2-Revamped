@@ -326,6 +326,8 @@ if ($suites -contains 'organizer') {
        Args = @((Join-Path $runs 'work-rootcopy')) },
     @{ Name = 'deployengine_test'; Src = @('deployengine.cpp', 'rootcopy.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib');
        Args = @((Join-Path $runs 'work-deploy')) },
+    @{ Name = 'deploymentapi_test'; Src = @('deploymentapi.cpp', 'deployengine.cpp', 'rootcopy.cpp'); Moc = @("$dir\deploymentapi_plugin.h");
+       Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib'); Args = @((Join-Path $runs 'work-deploymentapi')) },
     @{ Name = 'importpatch_test'; Src = @('importpatch.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'user32.lib');
        Args = @($fixtures, (Join-Path $runs 'work-importpatch')) },
     @{ Name = 'csv_server_test'; Src = @('csvbuilder.cpp', 'serverinfo.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
