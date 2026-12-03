@@ -28,6 +28,8 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPropertyAnimation>
@@ -1995,6 +1997,10 @@ private:
     }
 
     bool confirmChangedFiles() {
+        if (changedFiles_ == 1)
+            return contentDialog(tr(QStringLiteral("Archivos del programa modificados")),
+                                 tr(QStringLiteral("1 archivo del programa de esta instalación cambió después de instalarse (por ejemplo, porque se copió encima otra compilación), así que se conservó. Si continúas, también se quitará; antes se guarda una copia en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlo?")),
+                                 tr(QStringLiteral("Quitarlo")), tr(QStringLiteral("No")), true);
         QString body = tr(QStringLiteral("{0} archivos del programa de esta instalación cambiaron después de instalarse (por ejemplo, porque se copiaron encima otras compilaciones), así que se conservaron. Si continúas, también se quitarán; antes se guarda una copia de cada uno en %LOCALAPPDATA%\\MO2 Revamped Installer\\removed-files.\n\nTus perfiles, mods, descargas, overwrite, ajustes y partidas no se tocan, ni ningún archivo que no instalara el instalador.\n\n¿Quitarlos?"));
         body.replace(QStringLiteral("{0}"), QString::number(changedFiles_));
         return contentDialog(tr(QStringLiteral("Archivos del programa modificados")), body,
@@ -2147,7 +2153,8 @@ private:
             if (message.isEmpty()) continue;
             setStatus(message, QStringLiteral("busy"));
             progressStatus_->setText(message);
-            log_->appendPlainText(message);
+            // a stage reported again (every so many files) is one line in the details
+            if (log_->document()->lastBlock().text() != message) log_->appendPlainText(message);
         }
     }
 

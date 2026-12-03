@@ -399,6 +399,7 @@ void backend(const QJsonObject& result, int sleepMs = 250, int exit = 0,
 
 const QStringList progressEvents = {
     R"({"type":"progress","percent":10,"message":"Copying files"})",
+    R"({"type":"progress","percent":20,"message":"Copying files"})",
     R"({"type":"progress","percent":5,"message":""})",
     R"({"type":"note","percent":99,"message":"ignored"})",
     "not json",
@@ -891,6 +892,8 @@ void testInstallSucceeds()
   CHECK(request.value("LaunchWhenDone").toBool() && !request.value("ForceCloseMo2").toBool());
   CHECK(w->progress_->value() > 0 || w->progressTarget_ == 1000);
   CHECK(w->progressStatus_->text().contains("line two"));
+  // a stage reported twice in a row is one line in the details
+  CHECK(w->log_->toPlainText().count("Copying files") == 1 && w->log_->toPlainText().contains("Almost there"));
   CHECK(!w->whatsNewButton_->isHidden());
   // launched through the engine, then the window closes by itself
   CHECK(waitUntil([&] { return calls().contains("--launch"); }));
@@ -1370,6 +1373,22 @@ void testUninstallChangedFiles()
   run(*v);
   CHECK(waitUntil([&] { return v->hasCompleted_; }));
   CHECK(!lastRequest().value("RemoveModifiedProgramFiles").toBool());
+
+  // one changed file: asked in the singular
+  auto u = make();
+  u->setMode(5);
+  setTarget(*u, target);
+  QJsonObject one = kept;
+  one["modifiedProgramFiles"] = 1;
+  backend(one, 80);
+  answers = {true};
+  run(*u);
+  CHECK(waitUntil([&] { return u->actionButton_->text() == "Quitar también los archivos modificados…"; }));
+  dialogs.clear();
+  answers = {false};
+  run(*u);
+  CHECK(bodyHas("Archivos del programa modificados", "1 archivo del programa de esta instalación cambió"));
+  CHECK(!bodyHas("Archivos del programa modificados", "1 archivos"));
 }
 
 // ---- main(): its arguments, started in a child ----

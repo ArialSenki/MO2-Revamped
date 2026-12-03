@@ -91,8 +91,11 @@ namespace Mo2RevampedSetup
                 {
                     if (args.Length < 2) return true;
                     // the window asks this when it opens: Windows' entries of
-                    // installations deleted by hand go first
-                    SetupEngine.RemoveOrphanUninstallEntries();
+                    // installations deleted by hand go first; what that removes
+                    // or keeps goes to a log of its own, made only then
+                    SetupDiagnostics.InitializeOnFirstWrite(args);
+                    try { SetupEngine.RemoveOrphanUninstallEntries(); }
+                    finally { SetupDiagnostics.InitializeOnFirstWrite(null); }
                     Dictionary<string, object> data = new Dictionary<string, object>();
                     data["paths"] = SetupEngine.RegisteredInstallLocations().ToArray();
                     WriteAtomic(args[1], NewSerializer().Serialize(data));

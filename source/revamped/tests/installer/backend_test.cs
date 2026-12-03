@@ -650,6 +650,21 @@ internal static partial class UninstallTest
         EntryValues(goneKey, "InstallLocation", P("bk", "deleted by hand"));
         Expect(Cmd("TryHandleCommandLine", "--installations", list) && ((ArrayList)Json(list)["paths"]).Count >= 3, "the installations Windows lists");
         Expect(!HasEntry(goneKey), "opening the window removes the entry of an installation deleted by hand");
+        // what that removes or keeps goes to a log, made only when there is something to say
+        FieldInfo currentLog = StaticField(SetupType("SetupDiagnostics"), "CurrentLog");
+        object earlierLog = currentLog.GetValue(null);
+        currentLog.SetValue(null, null);
+        EntryValues(goneKey, "InstallLocation", P("bk", "deleted by hand"));
+        Expect(Cmd("TryHandleCommandLine", "--installations", list), "--installations again");
+        string installationsLog = (string)Prop(SetupType("SetupDiagnostics"), "CurrentPath");
+        Expect(installationsLog != "" && File.Exists(installationsLog) && Contains(File.ReadAllText(installationsLog), "Removed Windows' uninstall entry") &&
+            Contains(File.ReadAllText(installationsLog), "Installer session started"), "the cleanup when the window opens is logged: " + installationsLog);
+        currentLog.SetValue(null, null);
+        Expect(Cmd("TryHandleCommandLine", "--installations", list) && (string)Prop(SetupType("SetupDiagnostics"), "CurrentPath") == "",
+            "nothing to clean up: no log");
+        SetupType("SetupDiagnostics").GetMethod("Info", BindingFlags.Public | BindingFlags.Static).Invoke(null, new object[] { "after the window's question" });
+        Expect((string)Prop(SetupType("SetupDiagnostics"), "CurrentPath") == "", "and nothing later starts one either");
+        currentLog.SetValue(null, earlierLog);
 
         // --backend: the elevated window's request, its progress and its answer
         string fresh = P("bk", "backend", "MO2");
@@ -672,8 +687,12 @@ internal static partial class UninstallTest
         Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, result) && !(bool)Json(result)["success"] && (int)Json(result)["modifiedProgramFiles"] == 1 &&
             File.Exists(Path.Combine(fresh, "uibase.dll")), "an uninstall keeping a changed program file: counted in the answer");
         File.WriteAllText(requestFile, Serialized(Req(fresh, "Uninstall")).Replace("\"RemoveModifiedProgramFiles\":false", "\"RemoveModifiedProgramFiles\":true"));
+        File.Delete(events);
         Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, result) && (bool)Json(result)["success"] && !File.Exists(Path.Combine(fresh, "uibase.dll")),
             "asked for in the request: it goes too");
+        string uninstallEvents = File.ReadAllText(events);
+        Expect(!Contains(uninstallEvents, "Restaurando") && !Contains(uninstallEvents, "Restauraci") && Contains(uninstallEvents, "Archivos del programa desinstalados."),
+            "an uninstall's progress speaks of uninstalling, not restoring: " + uninstallEvents);
         Directory.CreateDirectory(P("bk", "result as folder"));
         File.WriteAllText(requestFile, Serialized(Fresh(P("bk", "backend", "two"), "Portable")));
         Expect(Cmd("TryHandleCommandLine", "--backend", requestFile, events, P("bk", "result as folder")), "a result that can't be written: said in the log, not thrown");

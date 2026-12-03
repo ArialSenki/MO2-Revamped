@@ -975,6 +975,51 @@ internal static partial class UninstallTest
         Expect(kept == "", "an old record of a folder that was empty: everything is MO2's: " + kept);
         kept = leftovers(Recorded(mixed, "logs", "OLD.LOG", "webcache"));
         Expect(kept == "logs,old.log,webcache", "what the folder held before MO2 stays, whatever its name: " + kept);
+
+        // MO2's list of the games each plugin serves and Qt's network cache (a portable copy's
+        // cache folder, kept as its data): they go, anything else in that folder stays
+        string portable = P("r", "portable");
+        Write(Path.Combine(portable, @"plugins\plugin-games.json"), "{}");
+        Write(Path.Combine(portable, @"cache\data9\9\-1sducl9.d"), "an answer of the Nexus");
+        Write(Path.Combine(portable, @"cache\data8\a\x.d"), "an older Qt's");
+        Write(Path.Combine(portable, @"cache\prepared\y.d"), "being written");
+        foreach (char c in "0123456789abcdef") Directory.CreateDirectory(Path.Combine(portable, @"cache\data9\" + c));
+        List<string> protectedCache = new List<string> { Path.Combine(portable, "cache") };
+        notes = (List<string>)Call("RemoveRuntimeLeftovers", portable, protectedCache, Recorded(portable));
+        Expect(notes.Count == 0 && !Directory.Exists(Path.Combine(portable, "plugins")) && !Directory.Exists(Path.Combine(portable, "cache")),
+            "plugin-games.json and the network cache go, with their empty folders: " + String.Join("; ", notes));
+        Write(Path.Combine(portable, @"cache\data9\9\z.d"), "an answer");
+        Write(Path.Combine(portable, @"cache\nexus_cookies.dat"), "the Nexus login");
+        Write(Path.Combine(portable, @"cache\data9\notes.d"), "not where Qt puts its entries");
+        Write(Path.Combine(portable, @"cache\mine\w.d"), "the user's");
+        Write(Path.Combine(portable, @"cache\data9\b\c\deep.d"), "too deep");
+        Write(Path.Combine(portable, @"cache\dataX\b\q.d"), "not a version");
+        Write(Path.Combine(portable, @"cache\data9\c\q.txt"), "not an entry");
+        notes = (List<string>)Call("RemoveRuntimeLeftovers", portable, protectedCache, Recorded(portable));
+        Expect(notes.Count == 0 && !File.Exists(Path.Combine(portable, @"cache\data9\9\z.d")) && !Directory.Exists(Path.Combine(portable, @"cache\data9\9")) &&
+            File.Exists(Path.Combine(portable, @"cache\nexus_cookies.dat")) && File.Exists(Path.Combine(portable, @"cache\data9\notes.d")) &&
+            File.Exists(Path.Combine(portable, @"cache\mine\w.d")) && File.Exists(Path.Combine(portable, @"cache\data9\b\c\deep.d")) &&
+            File.Exists(Path.Combine(portable, @"cache\dataX\b\q.d")) && File.Exists(Path.Combine(portable, @"cache\data9\c\q.txt")),
+            "only the cache's own entries go; the login's cookies and anything else stay");
+        // a cache folder the folder had before MO2, or one MO2 can't be shown to have made: kept whole
+        Write(Path.Combine(portable, @"cache\data9\9\z.d"), "an answer");
+        Call("RemoveRuntimeLeftovers", portable, protectedCache, Recorded(portable, "cache"));
+        Call("RemoveRuntimeLeftovers", portable, protectedCache, null);
+        Expect(File.Exists(Path.Combine(portable, @"cache\data9\9\z.d")), "a cache folder that was there before MO2, or no record: kept");
+        Directory.Delete(Path.Combine(portable, @"cache\data9\9"), true);
+        Write(P("r", "cache-elsewhere", @"data9\9\e.d"), "another folder's");
+        Directory.Delete(Path.Combine(portable, "cache"), true);
+        Junction(Path.Combine(portable, "cache"), P("r", "cache-elsewhere"));
+        Call("RemoveRuntimeLeftovers", portable, protectedCache, Recorded(portable));
+        Expect(File.Exists(P("r", "cache-elsewhere", @"data9\9\e.d")) && Directory.Exists(Path.Combine(portable, "cache")), "a cache folder that is a link: nothing through it");
+        Directory.Delete(Path.Combine(portable, "cache"));
+        Write(Path.Combine(portable, @"cache\data9\9\held.d"), "held");
+        using (Lock(Path.Combine(portable, @"cache\data9\9\held.d")))
+            notes = (List<string>)Call("RemoveRuntimeLeftovers", portable, protectedCache, Recorded(portable));
+        Expect(notes.Count == 1 && Contains(notes[0], "held.d"), "a cache file Windows holds is named: " + String.Join("; ", notes));
+        Expect((bool)Call("IsNetworkCacheFile", @"\data9\0\a.d") && (bool)Call("IsNetworkCacheFile", "prepared/b.D") && !(bool)Call("IsNetworkCacheFile", "") &&
+            !(bool)Call("IsNetworkCacheFile", @"a.d") && !(bool)Call("IsNetworkCacheFile", @"data\0\a.d") && !(bool)Call("IsNetworkCacheFile", @"data9\00\a.d") &&
+            !(bool)Call("IsNetworkCacheFile", @"other\b.d"), "Qt's cache files by their place and name");
     }
 
     // the record of an installation whose folder held these names before

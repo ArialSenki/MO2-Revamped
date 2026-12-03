@@ -1166,6 +1166,78 @@ internal static partial class UninstallTest
         Expect(((List<string>)Call("RemoveOrphanUninstallEntries")).Count == 0, "no registry: nothing");
         registryThrows = false;
 
+        // updated once, then deleted by hand: the update's backup holds the program's own files
+        // with "save" in their names, and Python's caches of them; none is a save. The shortcuts
+        // the record names into the folder go too, also when the backups stay for a real save
+        string updated = P("go", "updated"), updatedSave = P("go", "updated with a save");
+        string[] withSaveNames = { @"plugins\eldenring_mo2_save_isolation.py", @"plugins\g\er\saves.py",
+            @"plugins\g\f\basic_save_game_info.py" };
+        string startMenu = Path.Combine(FolderFor(Environment.SpecialFolder.StartMenu), "Programs", "MO2 Revamped");
+        string elsewhere = Path.Combine(FolderFor(Environment.SpecialFolder.DesktopDirectory), "Elsewhere.lnk");
+        Shortcut(elsewhere, Path.Combine(alive, "ModOrganizer.exe"));
+        Dictionary<string, string> links = new Dictionary<string, string>();
+        foreach (string location in new[] { updated, updatedSave })
+        {
+            object record = New("InstallState");
+            Set(record, "TargetDirectory", location);
+            Set(record, "Status", "Completed");
+            IList files = ListOf("InstallFileState");
+            foreach (string path in withSaveNames)
+            {
+                object file = New("InstallFileState");
+                Set(file, "Path", path);
+                files.Add(file);
+            }
+            Set(record, "Files", files);
+            links[location] = Path.Combine(startMenu, (location == updated ? "MO2 Revamped" : "MO2 Revamped - 2") + ".lnk");
+            Shortcut(links[location], Path.Combine(location, "ModOrganizer.exe"));
+            Set(record, "ShortcutPaths", new List<string> { links[location], elsewhere, Path.Combine(startMenu, "not there.lnk") });
+            Call("SaveState", record);
+            EntryValues("MO2Revamped-" + (string)Call("TargetKey", location), "InstallLocation", location, "DisplayName", "MO2 Revamped");
+            string copy = Path.Combine(Backups(location), "20261201-000000-000");
+            foreach (string path in withSaveNames) Write(Path.Combine(copy, path), "the program's");
+            Write(Path.Combine(copy, @"plugins\__pycache__\eldenring_mo2_save_isolation.cpython-312.pyc"), "Python's cache");
+            Write(Path.Combine(copy, @"plugins\g\er\__pycache__\saves.cpython-312.opt-2.pyc"), "Python's cache");
+        }
+        Write(Path.Combine(Backups(updatedSave), "20261201-000000-000", @"profiles\Default\_saves\partida1.ess"), "a save");
+        removed = (List<string>)Call("RemoveOrphanUninstallEntries");
+        Expect(removed.Contains(updated) && removed.Contains(updatedSave), "both entries go: " + String.Join(", ", removed));
+        Expect(!File.Exists(StateFile(updated)) && !Directory.Exists(Backups(updated)),
+            "the program's own files (and their Python caches) in a backup are no saves: record and backups go");
+        Expect(File.Exists(StateFile(updatedSave)) && File.Exists(Path.Combine(Backups(updatedSave), "20261201-000000-000", @"profiles\Default\_saves\partida1.ess")),
+            "a real save in the backup still keeps them");
+        Expect(!File.Exists(links[updated]) && !File.Exists(links[updatedSave]) && File.Exists(elsewhere),
+            "the recorded shortcuts into the folder that is gone go (backups kept or not); one to a program still there stays: " +
+            File.Exists(links[updated]) + " " + File.Exists(links[updatedSave]) + " " + File.Exists(elsewhere));
+        Expect(!Directory.Exists(startMenu) || Directory.GetFileSystemEntries(startMenu).Length > 0, "the Start menu folder goes when it is left empty");
+        // a record whose entry went before (an earlier run kept it): checked at every run
+        File.Delete(Path.Combine(Backups(updatedSave), "20261201-000000-000", @"profiles\Default\_saves\partida1.ess"));
+        string misnamed = Path.Combine(Local(), @"MO2 Revamped Installer\state", "0123456789abcdef0123456789abcdef.json");
+        File.Copy(StateFile(updatedSave), misnamed);
+        Call("RemoveOrphanUninstallEntries");
+        Expect(!File.Exists(StateFile(updatedSave)) && !Directory.Exists(Backups(updatedSave)), "a record without an entry, of a folder that is gone: removed with its backups");
+        Expect(File.Exists(misnamed), "a record whose name isn't the key of the folder it names: left");
+        File.Delete(misnamed);
+        // a gone folder Windows still lists while its entry can't be read: its record stays
+        object listed = New("InstallState");
+        Set(listed, "TargetDirectory", updated);
+        Set(listed, "Files", ListOf("InstallFileState"));
+        Call("SaveState", listed);
+        registryThrows = true;
+        Call("RemoveOrphanUninstallEntries");
+        registryThrows = false;
+        Expect(File.Exists(StateFile(updated)), "Windows' list unreadable: no record is taken for one without entry");
+        Call("DeleteState", updated);
+        File.Delete(elsewhere);
+        // which backed up files are the program's: the record's or the package's, and Python's caches of their .py
+        HashSet<string> program = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"plugins\x\saves.py", "top.py" };
+        Expect((bool)Call("IsBackedUpProgramFile", @"plugins\x\saves.py", program) && (bool)Call("IsBackedUpProgramFile", "plugins/x/__pycache__/saves.cpython-312.pyc", program) &&
+            (bool)Call("IsBackedUpProgramFile", @"__pycache__\top.cpython-312.opt-1.pyc", program), "the program's files and their caches");
+        Expect(!(bool)Call("IsBackedUpProgramFile", @"plugins\__pycache__\saves.cpython-312.pyc", program) && !(bool)Call("IsBackedUpProgramFile", @"plugins\x\__pycache__\.pyc", program) &&
+            !(bool)Call("IsBackedUpProgramFile", @"Elden Ring Shared Saves\ER0000.sl2", program) && !(bool)Call("IsBackedUpProgramFile", @"plugins\x\saves.py", new HashSet<string>()) &&
+            !(bool)Call("IsBackedUpProgramFile", "", program) && !(bool)Call("IsBackedUpProgramFile", @"plugins\x\saves.pyc", program),
+            "a cache of another .py, a nameless cache, a save, no list, no path, a .pyc outside __pycache__: not the program's");
+
         // Uninstall on a folder that is gone: its entry and its shortcuts go
         string shortcut = Path.Combine(FolderFor(Environment.SpecialFolder.DesktopDirectory), "Gone MO2.lnk");
         Shortcut(shortcut, Path.Combine(deleted, "ModOrganizer.exe"));
@@ -1781,7 +1853,8 @@ internal static partial class UninstallTest
         result = Execute(UninstallOf(target, false));
         details = (string)Get(result, "Details");
         Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 4 && Contains(details, "modificado; se conservó") &&
-            Contains(details, "Quitar también los archivos modificados") && Text(Path.Combine(target, "ModOrganizer.exe")) == "a development build of ModOrganizer.exe",
+            Contains(details, "Quitar también los archivos modificados") && Contains(details, "4 son archivos del programa") &&
+            Text(Path.Combine(target, "ModOrganizer.exe")) == "a development build of ModOrganizer.exe",
             "changed program files are kept and counted, and the way out is named: " + details);
         Dictionary<string, string> kept = Snapshot(target);
         result = Execute(UninstallOf(target, false));
@@ -1799,7 +1872,7 @@ internal static partial class UninstallTest
             File.Exists(Path.Combine(target, "portable.txt")), "settings, mods, profiles, saves, overwrite and files not in the record stay");
         string[] copies = RemovedCopies();
         Expect(copies.Length == 4 && copies.Any(copy => copy.EndsWith(@"\ModOrganizer.exe") && Text(copy) == "a development build of ModOrganizer.exe") &&
-            Contains(details, "removed-files"), "a copy of each, and where it is: " + String.Join(", ", copies));
+            Contains(details, "removed-files") && Contains(details, "Se quitaron también 4 archivos"), "a copy of each, and where it is: " + String.Join(", ", copies));
         Directory.Delete(Path.Combine(Local(), @"MO2 Revamped Installer\removed-files"), true);
 
         // the same installation updated with this setup first, then uninstalled
@@ -1830,6 +1903,15 @@ internal static partial class UninstallTest
         result = Execute(UninstallOf(target, false));
         Expect(!(bool)Get(result, "Success") && (int)Get(result, "ModifiedProgramFiles") == 1 && File.Exists(Path.Combine(target, @"plugins\old.dll")),
             "after the restore the uninstall still keeps it: " + Get(result, "Details"));
+        // one file: said in the singular, kept and removed
+        details = (string)Get(result, "Details");
+        Expect(Contains(details, "1 es un archivo del programa que cambió después de instalarse") && !Contains(details, "son archivos del programa"),
+            "one changed file kept, in the singular: " + details);
+        result = Execute(UninstallOf(target, true));
+        details = (string)Get(result, "Details");
+        Expect((bool)Get(result, "Success") && Contains(details, "Se quitó también 1 archivo del programa que había cambiado") && !Contains(details, "Se quitaron también"),
+            "one changed file removed, in the singular: " + details);
+        Directory.Delete(Path.Combine(Local(), @"MO2 Revamped Installer\removed-files"), true);
 
         // a long list: the window shows the first ones, the log has them all
         target = Earlier("many", "1.1.0-dev.2");

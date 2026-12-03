@@ -257,6 +257,15 @@ namespace Mo2RevampedSetup
             }
         }
 
+        // a run that most times has nothing to say (the window's question
+        // when it opens): its log is started by the first line written to it,
+        // so a run that writes nothing leaves no log. Null ends the wait.
+        private static string[] deferredArgs;
+        public static void InitializeOnFirstWrite(string[] args)
+        {
+            lock (Sync) deferredArgs = args;
+        }
+
         public static void BeginOperation(SetupRequest request)
         {
             lock (Sync) LastProgressStage = "";
@@ -316,7 +325,15 @@ namespace Mo2RevampedSetup
         private static void Write(string level, string message)
         {
             string path = CurrentPath;
-            if (String.IsNullOrEmpty(path)) return;
+            if (String.IsNullOrEmpty(path))
+            {
+                string[] pending;
+                lock (Sync) { pending = deferredArgs; deferredArgs = null; }
+                if (pending == null) return;
+                Initialize(pending);
+                path = CurrentPath;
+                if (String.IsNullOrEmpty(path)) return;
+            }
             try
             {
                 string stamp = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff zzz");
@@ -1656,8 +1673,10 @@ namespace Mo2RevampedSetup
             string details;
             string pendingDetails = InstallerText.T("Se conservaron archivos modificados o que no pudieron procesarse: ") + SummarizedNotes(notes) +
                 Environment.NewLine + InstallerText.T("La copia de seguridad y el estado se mantienen para poder revisar la operación.") +
-                (keptChanged == 0 ? "" : Environment.NewLine + String.Format(InstallerText.T(
-                    "{0} son archivos del programa que cambiaron después de instalarse; repetir la desinstalación no los cambia. «Quitar también los archivos modificados» los quita guardando una copia y conservando tus datos."), keptChanged));
+                (keptChanged == 0 ? "" : Environment.NewLine + (keptChanged == 1
+                    ? InstallerText.T("1 es un archivo del programa que cambió después de instalarse; repetir la desinstalación no lo cambia. «Quitar también los archivos modificados» lo quita guardando una copia y conservando tus datos.")
+                    : String.Format(InstallerText.T(
+                    "{0} son archivos del programa que cambiaron después de instalarse; repetir la desinstalación no los cambia. «Quitar también los archivos modificados» los quita guardando una copia y conservando tus datos."), keptChanged)));
             if (restoreMode)
             {
                 message = notes.Count == 0 ? "MO2 anterior restaurado." : "La restauración terminó con elementos pendientes.";
@@ -1684,7 +1703,10 @@ namespace Mo2RevampedSetup
                             : InstallerText.T("Se retiraron los archivos de MO2 Revamped, se restauró la instalación previa cuando correspondía y se conservaron los datos personales.")
                     : pendingDetails;
                 if (notes.Count == 0) details += KeptEntriesDetails(target, deferredCleanup);
-                if (changed.Removed.Count > 0)
+                if (changed.Removed.Count == 1)
+                    details += Environment.NewLine + String.Format(InstallerText.T("Se quitó también 1 archivo del programa que había cambiado; hay una copia en:\n{0}"),
+                        changed.CopyRoot);
+                else if (changed.Removed.Count > 1)
                     details += Environment.NewLine + String.Format(InstallerText.T("Se quitaron también {0} archivos del programa que habían cambiado; hay una copia en:\n{1}"),
                         changed.Removed.Count, changed.CopyRoot);
             }
@@ -2106,7 +2128,14 @@ namespace Mo2RevampedSetup
                     }
                 }
             }
-            // the setup's Start menu folder, once it holds nothing
+            RemoveEmptyStartMenuFolders();
+            if (removed > 0) SetupDiagnostics.Info("Removed " + removed + " shortcut(s) to programs of '" + target + "'.");
+            return notes;
+        }
+
+        // the setup's Start menu folder, once it holds nothing
+        private static void RemoveEmptyStartMenuFolders()
+        {
             foreach (Environment.SpecialFolder menu in new Environment.SpecialFolder[] { Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu })
             {
                 try
@@ -2120,8 +2149,6 @@ namespace Mo2RevampedSetup
                 }
                 catch (Exception ex) { SetupDiagnostics.Error("Could not remove the empty MO2 Revamped Start menu folder.", ex); }
             }
-            if (removed > 0) SetupDiagnostics.Info("Removed " + removed + " shortcut(s) to programs of '" + target + "'.");
-            return notes;
         }
 
         internal static bool IsElevatedProcess()
@@ -2657,14 +2684,22 @@ namespace Mo2RevampedSetup
         };
         private static readonly string[] RuntimeLeftoverFiles = new string[]
         {
-            "nxmhandler.ini", "nxmhandler.log", "plugins\\plugin_python\\data\\settings.json"
+            "nxmhandler.ini", "nxmhandler.log", "plugins\\plugin_python\\data\\settings.json",
+            // which games each plugin serves: MO2 writes it again after loading them (PluginContainer)
+            "plugins\\plugin-games.json"
         };
+        // the folders of the Nexus answers MO2 caches (Qt's QNetworkDiskCache in
+        // cache_directory: %BASE_DIR%/cache in a portable copy, webcache by
+        // default): only that cache's own files go (see IsNetworkCacheFile),
+        // never the folder's other contents (the Nexus login's cookies, the
+        // browser's cache or anything else)
+        private static readonly string[] NetworkCacheDirectories = new string[] { "cache", "webcache" };
         // of those, the names any program (or the user) could have used too,
         // and the *.log and *.dmp at the top: they are MO2's only when the
         // install record shows the folder didn't have them before MO2
         private static readonly HashSet<string> SharedLeftoverNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "logs", "crashes", "diagnostics"
+            "logs", "crashes", "diagnostics", "cache"
         };
 
         private static bool IsSharedLeftoverName(string name)
@@ -2714,6 +2749,25 @@ namespace Mo2RevampedSetup
                     notes.Add(name + " (" + ex.Message + ")");
                 }
             }
+            foreach (string name in NetworkCacheDirectories)
+            {
+                string directory = Path.Combine(root, name);
+                try
+                {
+                    if (!Directory.Exists(directory)) continue;
+                    if (!IsMo2Leftover(state, name))
+                    {
+                        SetupDiagnostics.Info("Kept '" + directory + "': nothing shows MO2 made it.");
+                        continue;
+                    }
+                    RemoveNetworkCache(directory, notes);
+                }
+                catch (Exception ex)
+                {
+                    SetupDiagnostics.Error("Could not remove the network cache in '" + directory + "'.", ex);
+                    notes.Add(name + " (" + ex.Message + ")");
+                }
+            }
             List<string> files = new List<string>(RuntimeLeftoverFiles);
             // the crash dumps and logs MO2 leaves at the top
             try
@@ -2750,6 +2804,72 @@ namespace Mo2RevampedSetup
                 }
             }
             return notes;
+        }
+
+        // a file of Qt's network cache by its path in the cache folder: an
+        // entry (data<version>\<one character>\<name>.d) or one being written
+        // (prepared\<name>.d). MO2 asks the Nexus again for whatever it held.
+        internal static bool IsNetworkCacheFile(string relative)
+        {
+            if (String.IsNullOrEmpty(relative)) return false;
+            string[] parts = relative.Replace('/', '\\').Trim('\\').Split('\\');
+            if (!String.Equals(Path.GetExtension(parts[parts.Length - 1]), ".d", StringComparison.OrdinalIgnoreCase)) return false;
+            if (parts.Length == 2) return String.Equals(parts[0], "prepared", StringComparison.OrdinalIgnoreCase);
+            return parts.Length == 3 && parts[1].Length == 1 && IsNetworkCacheDataFolder(parts[0]);
+        }
+
+        // data<version>, the folder of the network cache's entries
+        private static bool IsNetworkCacheDataFolder(string name)
+        {
+            return name.Length > 4 && name.StartsWith("data", StringComparison.OrdinalIgnoreCase) && name.Substring(4).All(c => c >= '0' && c <= '9');
+        }
+
+        // the network cache's files in this folder (see IsNetworkCacheFile),
+        // then its folders that are left empty, and the folder itself when
+        // nothing else is in it; anything else in it stays
+        private static void RemoveNetworkCache(string directory, List<string> notes)
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            {
+                SetupDiagnostics.Info("Kept '" + directory + "': it is a link.");
+                return;
+            }
+            int removed = 0, kept = 0;
+            foreach (string file in FilesBelowWithoutLinks(directory))
+            {
+                if (!IsNetworkCacheFile(file.Substring(directory.Length)))
+                {
+                    kept++;
+                    continue;
+                }
+                try
+                {
+                    FileAttributes attributes = File.GetAttributes(file);
+                    if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
+                    DeleteFile(file);
+                    removed++;
+                }
+                catch (Exception ex)
+                {
+                    SetupDiagnostics.Error("Could not remove the cache file '" + file + "'.", ex);
+                    notes.Add(Path.GetFileName(directory) + "\\" + file.Substring(directory.Length).TrimStart('\\') + " (" + ex.Message + ")");
+                }
+            }
+            foreach (string folder in Directory.GetDirectories(directory))
+            {
+                string name = Path.GetFileName(folder);
+                if (!String.Equals(name, "prepared", StringComparison.OrdinalIgnoreCase) && !IsNetworkCacheDataFolder(name)) continue;
+                if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) continue;
+                foreach (string child in Directory.GetDirectories(folder))
+                    if (Path.GetFileName(child).Length == 1 && (File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0 &&
+                        Directory.GetFileSystemEntries(child).Length == 0)
+                        DeleteDirectory(child, false);
+                if (Directory.GetFileSystemEntries(folder).Length == 0) DeleteDirectory(folder, false);
+            }
+            if (Directory.GetFileSystemEntries(directory).Length == 0) DeleteDirectory(directory, false);
+            if (removed > 0 || kept > 0)
+                SetupDiagnostics.Info("Network cache in '" + directory + "': removed " + removed + " file(s)" +
+                    (kept > 0 ? ", kept " + kept + " that are not its own" : "") + ".");
         }
 
         // the installation folder once it is empty, and the empty folders
@@ -3017,7 +3137,7 @@ namespace Mo2RevampedSetup
                     notes.Add(file.Path + " (" + fileError.Message + ")");
                     removalFailed = true;
                 }
-                if (report && index % 40 == 0) Report(worker, Math.Min(96, index * 90 / state.Files.Count), InstallerText.T("Restaurando archivos…"));
+                if (report && index % 40 == 0) Report(worker, Math.Min(96, index * 90 / state.Files.Count), InstallerText.T(uninstallMode ? "Quitando archivos del programa…" : "Restaurando archivos…"));
             }
             if (keptIdentity)
                 notes.Add(InstallerText.T("se conservaron ModOrganizer.exe, unins000.exe y las marcas de la instalación para poder repetir la desinstalación"));
@@ -3038,7 +3158,7 @@ namespace Mo2RevampedSetup
                 }
                 catch { notes.Add(InstallerText.T("acceso directo: ") + Path.GetFileName(shortcut)); }
             }
-                if (report) Report(worker, 100, InstallerText.T("Restauración revisada."));
+            if (report) Report(worker, 100, InstallerText.T(uninstallMode ? "Archivos del programa desinstalados." : "Restauración revisada."));
             return notes;
         }
 
@@ -4837,7 +4957,10 @@ namespace Mo2RevampedSetup
         // the folder itself is gone on a drive that is there (a folder still
         // holding the user's data keeps them, an unplugged drive says nothing),
         // and never when a backup holds anything that looks like a save: in
-        // the doubt, kept. A failure goes to the log only.
+        // the doubt, kept. The program's own files in a backup (see
+        // IsBackedUpProgramFile) are never taken for a save. The shortcuts the
+        // record names into the folder that is gone go in any case. What is
+        // removed or kept, and why, goes to the log; a failure too, never thrown.
         internal static void RemoveGoneInstallationData(string location)
         {
             try
@@ -4846,12 +4969,15 @@ namespace Mo2RevampedSetup
                 string root = Path.GetPathRoot(full);
                 if (String.IsNullOrEmpty(root) || PathsEqual(full, root) || !Directory.Exists(root) ||
                     Directory.Exists(full) || File.Exists(full)) return;
+                InstallState state = LoadState(full);
+                RemoveRecordedShortcuts(full, state);
+                HashSet<string> programFiles = ProgramFilePaths(state);
                 string[] backups = new string[] { BackupRoot(full), LegacyBackupRoot(full) };
                 foreach (string backup in backups)
                 {
                     if (!Directory.Exists(backup)) continue;
                     string save = Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories)
-                        .FirstOrDefault(file => LooksLikeSave(file.Substring(backup.Length)));
+                        .FirstOrDefault(file => LooksLikeSave(PathInBackup(backup, file)) && !IsBackedUpProgramFile(PathInBackup(backup, file), programFiles));
                     if (save != null)
                     {
                         SetupDiagnostics.Info("Kept the record and backups of the installation in '" + full + "', which is gone: '" + save + "' may be a save.");
@@ -4862,6 +4988,7 @@ namespace Mo2RevampedSetup
                 {
                     if (!Directory.Exists(backup)) continue;
                     DeleteDirectory(backup, true);
+                    SetupDiagnostics.Info("Removed the backups in '" + backup + "'.");
                     string parent = Path.GetDirectoryName(backup);
                     if (Directory.Exists(parent) && Directory.GetFileSystemEntries(parent).Length == 0) DeleteDirectory(parent, false);
                 }
@@ -4870,6 +4997,78 @@ namespace Mo2RevampedSetup
                 SetupDiagnostics.Info("Removed the record and backups of the installation in '" + full + "', which is gone.");
             }
             catch (Exception ex) { SetupDiagnostics.Error("Could not remove the record or backups of an installation that is gone: " + location, ex); }
+        }
+
+        // a file's path in an update's backup below the folder of that update
+        // (BackupRoot\<time>\<path in the installation>)
+        private static string PathInBackup(string backupRoot, string file)
+        {
+            string relative = file.Substring(backupRoot.Length).TrimStart('\\', '/');
+            int slash = relative.IndexOfAny(new char[] { '\\', '/' });
+            return slash < 0 ? relative : relative.Substring(slash + 1);
+        }
+
+        // the program's own files by their path in the installation: what the
+        // record names as installed program files (no data, no marker) and
+        // what this setup's packages ship
+        private static HashSet<string> ProgramFilePaths(InstallState state)
+        {
+            HashSet<string> paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (state != null && state.Files != null)
+                foreach (InstallFileState file in state.Files)
+                    if (!String.IsNullOrEmpty(file.Path) && !file.IsUserData && !file.IsPortableMarker && !IsMigrationDataPath(file.Path))
+                        paths.Add(file.Path.Replace('/', '\\'));
+            HashSet<string> payload = KnownPayloadPaths();
+            if (payload != null)
+                foreach (string path in payload)
+                    if (!IsMigrationDataPath(path)) paths.Add(path.Replace('/', '\\'));
+            return paths;
+        }
+
+        // a file of an update's backup (its path in the installation) that is
+        // one of the program's files, or Python's cache of one of its .py
+        // (plugins\x\__pycache__\saves.cpython-312.pyc for plugins\x\saves.py)
+        internal static bool IsBackedUpProgramFile(string relative, HashSet<string> programFiles)
+        {
+            if (String.IsNullOrEmpty(relative) || programFiles == null || programFiles.Count == 0) return false;
+            string path = relative.Replace('/', '\\').TrimStart('\\');
+            if (programFiles.Contains(path)) return true;
+            if (!IsPythonCache(path)) return false;
+            string name = Path.GetFileName(path);
+            int dot = name.IndexOf('.');
+            if (dot <= 0) return false;
+            string folder = Path.GetDirectoryName(Path.GetDirectoryName(path));
+            string source = name.Substring(0, dot) + ".py";
+            return programFiles.Contains(String.IsNullOrEmpty(folder) ? source : folder + "\\" + source);
+        }
+
+        // the shortcuts the record of an installation that is gone names, when
+        // they lead into its folder to something that isn't there any more
+        private static void RemoveRecordedShortcuts(string full, InstallState state)
+        {
+            if (state == null || state.ShortcutPaths == null) return;
+            bool removed = false;
+            foreach (string shortcut in state.ShortcutPaths)
+            {
+                try
+                {
+                    if (String.IsNullOrWhiteSpace(shortcut) || !String.Equals(Path.GetExtension(shortcut), ".lnk", StringComparison.OrdinalIgnoreCase) ||
+                        !File.Exists(shortcut)) continue;
+                    string linkTarget = GetShortcutTarget(shortcut);
+                    if (String.IsNullOrEmpty(linkTarget) || !IsPathWithinDirectory(linkTarget, full) || File.Exists(linkTarget) || Directory.Exists(linkTarget))
+                    {
+                        SetupDiagnostics.Info("Kept the shortcut '" + shortcut + "': it leads to '" + linkTarget + "', not into the folder that is gone.");
+                        continue;
+                    }
+                    FileAttributes attributes = File.GetAttributes(shortcut);
+                    if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(shortcut, attributes & ~FileAttributes.ReadOnly);
+                    DeleteFile(shortcut);
+                    removed = true;
+                    SetupDiagnostics.Info("Removed the shortcut '" + shortcut + "' to '" + linkTarget + "', which is gone.");
+                }
+                catch (Exception ex) { SetupDiagnostics.Error("Could not remove the shortcut '" + shortcut + "' of an installation that is gone.", ex); }
+            }
+            if (removed) RemoveEmptyStartMenuFolders();
         }
 
         private static readonly HashSet<string> SaveExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -4883,6 +5082,41 @@ namespace Mo2RevampedSetup
             return SaveExtensions.Contains(Path.GetExtension(path)) || path.IndexOf("save", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        // the records of installations that are gone whose Windows entry
+        // already went (an earlier run kept them, or an uninstall left them):
+        // the same check and cleanup as RemoveGoneInstallationData
+        private static void RemoveGoneInstallationRecords()
+        {
+            try
+            {
+                List<string> registered = RegisteredInstallLocationsAnyState();
+                List<string> targets = new List<string>();
+                foreach (string folder in new string[] { StateFolder, LegacyStateFolder })
+                {
+                    string records = Path.Combine(FolderPath(Environment.SpecialFolder.LocalApplicationData), folder, "state");
+                    if (!Directory.Exists(records)) continue;
+                    foreach (string record in Directory.GetFiles(records, "*.json"))
+                    {
+                        try
+                        {
+                            InstallState state = Json.Deserialize<InstallState>(File.ReadAllText(record, Encoding.UTF8));
+                            string target = state == null ? null : state.TargetDirectory;
+                            // a record names the folder its file name is the key of
+                            if (String.IsNullOrWhiteSpace(target) || !Path.IsPathRooted(target) ||
+                                !String.Equals(Path.GetFileNameWithoutExtension(record), TargetKey(target), StringComparison.OrdinalIgnoreCase) ||
+                                registered.Exists(location => PathsEqual(location, target)) ||
+                                targets.Exists(known => PathsEqual(known, target))) continue;
+                            targets.Add(target);
+                        }
+                        catch { } // a record that can't be read says nothing: left as it is
+                    }
+                }
+                foreach (string target in targets)
+                    if (IsGoneInstallation(target)) RemoveGoneInstallationData(target);
+            }
+            catch (Exception ex) { SetupDiagnostics.Error("Could not look for the records of installations that are gone.", ex); }
+        }
+
         // Windows' entries of MO2 Revamped (and of its earlier name, "MO2 Fork")
         // whose installation is gone (see IsGoneInstallation): an entry that
         // can only answer "file not found". Only this setup's own keys, which
@@ -4892,6 +5126,9 @@ namespace Mo2RevampedSetup
         internal static List<string> RemoveOrphanUninstallEntries()
         {
             List<string> removed = new List<string>();
+            // the records whose entry went before: only when Windows' list could
+            // be read, so a folder still listed is never taken for one without entry
+            bool listRead = false;
             try
             {
                 using (RegistryKey root = RegistryBase(UninstallHive, RegistryView.Registry64))
@@ -4924,8 +5161,10 @@ namespace Mo2RevampedSetup
                         }
                     }
                 }
+                listRead = true;
             }
             catch (Exception ex) { SetupDiagnostics.Error("Could not look for uninstall entries of installations that are gone.", ex); }
+            if (listRead) RemoveGoneInstallationRecords();
             return removed;
         }
 
