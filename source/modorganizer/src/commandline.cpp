@@ -1,4 +1,5 @@
 #include "commandline.h"
+#include "deployengine.h"
 #include "env.h"
 #include "instancemanager.h"
 #include "loglist.h"
@@ -263,11 +264,59 @@ std::optional<int> CommandLine::runPostApplication(MOApplication& a)
     return 0;
   }
 
+  if (m_vm.count("restore-deploy")) {
+    return restoreDeployments();
+  }
+
   if (m_command) {
     return m_command->runPostApplication(a);
   }
 
   return {};
+}
+
+// MO2 Revamped: what a deployment (deployengine.h) left on disk, given back
+// for the instance -i names (or the current one); the window never opens. A
+// deployment whose MO2 or game still runs is left alone
+int CommandLine::restoreDeployments()
+{
+  env::Console console;
+  auto& m = InstanceManager::singleton();
+  if (auto i = instance()) {
+    m.overrideInstance(*i);
+  }
+  const auto current = m.currentInstance();
+  if (!current || !current->readFromIni()) {
+    std::cerr << "no instance configured\n";
+    return 1;
+  }
+  const QString base   = current->baseDirectory() + QStringLiteral("/deploy");
+  const auto states    = Deploy::pendingStates(base);
+  const std::string id = current->displayName().toStdString();
+  if (states.isEmpty()) {
+    std::cout << "nothing is deployed for " << id << "\n";
+    return 0;
+  }
+  int failures = 0;
+  for (const QString& state : states) {
+    const auto r = Deploy::restore(state);
+    std::cout << QDir::toNativeSeparators(state).toStdString() << ": ";
+    if (r.ok) {
+      std::cout << "given back (" << r.returned << " of the user's restored, " << r.removed
+                << " deployed files removed, " << r.captured << " moved to Overwrite, "
+                << r.conflicts.size() << " conflicts)\n";
+      for (const QString& c : r.conflicts) {
+        std::cout << "  kept both: " << QDir::toNativeSeparators(c).toStdString() << "\n";
+      }
+    } else {
+      ++failures;
+      std::cout << "not given back: "
+                << (r.error.isEmpty() ? std::string("files still in use")
+                                      : r.error.toStdString())
+                << "\n";
+    }
+  }
+  return failures == 0 ? 0 : 1;
 }
 
 std::optional<int> CommandLine::runPostMultiProcess(MOMultiProcess& mp)
@@ -353,6 +402,10 @@ void CommandLine::createOptions()
           ("pick", "show the select instance dialog on startup")
 
               ("logs", "duplicates the logs to stdout")
+
+                  ("restore-deploy",
+                   "gives back the files a deployment left in place (after a "
+                   "crash) and exits, without opening the window")
 
                   ("instance,i", po::value<std::string>()->implicit_value(""),
                    "use the given instance (defaults to last used)")

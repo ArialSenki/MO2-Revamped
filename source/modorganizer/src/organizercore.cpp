@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include "categoriesdialog.h"
 #include "delayedfilewriter.h"
+#include "deployengine.h"
 #include "directoryrefresher.h"
 #include "eldenringsavesettings.h"
 #include "env.h"
@@ -240,6 +241,7 @@ OrganizerCore::~OrganizerCore()
     log::warn("root copy: files copied into the game folder stay until the next "
               "start, a program still runs or uses them");
   }
+  restoreDeployments();
   for (HANDLE h : m_RootRunHandles) {
     ::CloseHandle(h);
   }
@@ -712,6 +714,9 @@ bool OrganizerCore::bootstrap()
               "restoring it");
     restoreRootCopies();
   }
+
+  // MO2 Revamped: and a deployment a crash left in place (deployengine.h)
+  restoreDeployments();
 
   if (!cycleDiagnostics()) {
     return false;  // cov-exclude: cycleDiagnostics() only ever returns true
@@ -3544,6 +3549,38 @@ RootLaunch::Plan OrganizerCore::planRootLaunch(
   in.runArguments = arguments;
   return RootLaunch::plan(in);
 }
+QString OrganizerCore::deployBase() const
+{
+  return m_Settings.paths().base() + QStringLiteral("/deploy");
+}
+
+bool OrganizerCore::restoreDeployments()
+{
+  bool done = true;
+  for (const QString& state : Deploy::pendingStates(deployBase())) {
+    log::info("deploy: files of {} are deployed, giving them back",
+              QDir::toNativeSeparators(state));
+    const auto r = Deploy::restore(state);
+    if (r.ok) {
+      log::info("deploy: given back: {} of the user's restored, {} deployed files "
+                "removed, {} moved to Overwrite, {} collected, {} conflicts",
+                r.returned, r.removed, r.captured, r.collected, r.conflicts.size());
+      for (const QString& c : r.conflicts) {
+        log::warn("deploy: kept both, check it: {}", QDir::toNativeSeparators(c));
+      }
+      for (const QString& m : r.modified) {
+        log::warn("deploy: a mod's file was changed while deployed: {}",
+                  QDir::toNativeSeparators(m));
+      }
+    } else {
+      done = false;
+      log::warn("deploy: {} stays deployed: {}", QDir::toNativeSeparators(state),
+                r.error.isEmpty() ? QStringLiteral("files still in use") : r.error);
+    }
+  }
+  return done;
+}
+
 QString OrganizerCore::rootCopyBase() const
 {
   return m_Settings.paths().base() + QStringLiteral("/rootcopy-backup");

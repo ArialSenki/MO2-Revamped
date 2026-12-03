@@ -364,6 +364,9 @@ private:
   }
 
   std::optional<int> runEarly();
+
+  // --restore-deploy
+  int restoreDeployments();
 };
 
 }  // namespace cl

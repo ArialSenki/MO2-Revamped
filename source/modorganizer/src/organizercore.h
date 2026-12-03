@@ -761,6 +761,12 @@ private:
   // and the timer that restores it once the programs in the VFS end
   QString rootCopyBase() const;
   QString rootCopyStateDir() const;
+
+  // MO2 Revamped: the real deployments' state (<instance>/deploy/<game>,
+  // deployengine.h); gives back what one left in place, when nothing it
+  // started still runs. Whether all were given back
+  QString deployBase() const;
+  bool restoreDeployments();
   QTimer* m_RootCopyTimer    = nullptr;
   bool m_RootCopyNoticeShown = false;
   // launches between their copies and their start, the processes they
