@@ -472,6 +472,7 @@ internal static partial class UninstallTest
             Run("unregistered", Unregistered);
             Run("reverse", Reverse);
             Run("shared saves", SharedSaves);
+            Run("handle checks", HandleChecks);
 #endif
             code = failed == 0 ? 0 : 1;
         }
@@ -775,6 +776,163 @@ internal static partial class UninstallTest
     }
 
     // ---- 5. links that point outside: what they point to keeps everything, attributes too
+    // ---- links swapped in or found below the folders the setup works in (SafeFiles):
+    // only folders of this test's own; every link points at another of them
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateHardLink(string link, string existing, IntPtr security);
+
+    private static Type safeFiles;
+    private static void SafeHook(Action<string> hook) { safeFiles.GetField("BeforeOpen", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, hook); }
+    private static object SafeCall(string name, params object[] args)
+    {
+        try { return safeFiles.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, args); }
+        catch (TargetInvocationException error) { throw error.InnerException; }
+    }
+    private static Exception Fails(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { return error; }
+        return null;
+    }
+    private static bool Refused(Exception error) { return error != null && error.GetType().Name == "LinkRefusedException" && error is IOException; }
+
+    // a folder becomes a junction to another, its own contents moved aside (what another program of the user could do)
+    private static void SwapForJunction(string folder, string target)
+    {
+        Directory.Move(folder, folder + ".moved");
+        Junction(folder, target);
+    }
+
+    private static void HandleChecks()
+    {
+        safeFiles = setup.GetType("Mo2RevampedSetup.SafeFiles", true);
+        Expect((bool)safeFiles.GetProperty("Active", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null, null), "handles: the checks are on here");
+        string inside = P("hc", "inside"), outside = P("hc", "outside");
+        Write(Path.Combine(outside, "victim.txt"), "outside");
+        Write(Path.Combine(outside, "deep", "victim.txt"), "outside");
+        try
+        {
+            // a link already there, below the folder: refused, nothing outside changes
+            Junction(Path.Combine(inside, "link"), outside);
+            Exception error = Throws("DeleteFile", Path.Combine(inside, "link", "victim.txt"));
+            Expect(Refused(error) && File.Exists(Path.Combine(outside, "victim.txt")), "handles: a delete through a junction is refused");
+            Expect(error != null && Contains(error.Message, "vínculo del sistema"), "handles: the refusal says why");
+            error = Throws("WriteBytes", Path.Combine(inside, "link", "new.json"), new byte[] { 1 });
+            Expect(Refused(error) && !File.Exists(Path.Combine(outside, "new.json")), "handles: a write through a junction is refused");
+            error = Throws("CreateFolder", Path.Combine(inside, "link", "made", "deeper"));
+            Expect(Refused(error) && !Directory.Exists(Path.Combine(outside, "made")), "handles: no folder is made through a junction");
+            Write(Path.Combine(inside, "mine.txt"), "mine");
+            error = Throws("CopyFile", Path.Combine(inside, "mine.txt"), Path.Combine(inside, "link", "copied.txt"), true);
+            Expect(Refused(error) && !File.Exists(Path.Combine(outside, "copied.txt")), "handles: a copy into a junction is refused");
+            error = Throws("MoveFile", Path.Combine(inside, "mine.txt"), Path.Combine(inside, "link", "moved.txt"));
+            Expect(Refused(error) && !File.Exists(Path.Combine(outside, "moved.txt")) && File.Exists(Path.Combine(inside, "mine.txt")), "handles: a rename into a junction is refused");
+            error = Throws("SetAttributes", Path.Combine(inside, "link", "victim.txt"), FileAttributes.Hidden);
+            Expect(Refused(error) && (File.GetAttributes(Path.Combine(outside, "victim.txt")) & FileAttributes.Hidden) == 0, "handles: attributes through a junction are refused");
+            // the link itself still goes, as the link only
+            Call("DeleteDirectory", Path.Combine(inside, "link"), false);
+            Expect(!Directory.Exists(Path.Combine(inside, "link")) && File.Exists(Path.Combine(outside, "victim.txt")), "handles: the junction itself is deleted, not what it points to");
+
+            // a folder swapped for a junction between the checks and the change
+            string swap = Path.Combine(inside, "swap");
+            Write(Path.Combine(swap, "victim.txt"), "inside");
+            bool swapped = false;
+            SafeHook(path => { if (!swapped && path.EndsWith("\\swap\\victim.txt", StringComparison.OrdinalIgnoreCase)) { swapped = true; SwapForJunction(swap, outside); } });
+            error = Fails(() => Call("DeleteFile", Path.Combine(swap, "victim.txt")));
+            Expect(swapped && error == null, "handles: the delete went on after the swap");
+            Expect(File.Exists(Path.Combine(outside, "victim.txt")) && !File.Exists(Path.Combine(swap + ".moved", "victim.txt")),
+                "handles: a swap before a delete deletes the file that was checked, never the one behind the junction");
+            Directory.Delete(swap);
+            Directory.Move(swap + ".moved", swap);
+
+            swapped = false;
+            SafeHook(path => { if (!swapped && path.EndsWith("\\swap\\record.json", StringComparison.OrdinalIgnoreCase)) { swapped = true; SwapForJunction(swap, outside); } });
+            error = Fails(() => Call("WriteBytes", Path.Combine(swap, "record.json"), Encoding.UTF8.GetBytes("{}")));
+            Expect(swapped && error == null && !File.Exists(Path.Combine(outside, "record.json")) && File.Exists(Path.Combine(swap + ".moved", "record.json")),
+                "handles: a swap before a write writes in the folder that was checked");
+            Directory.Delete(swap);
+            Directory.Move(swap + ".moved", swap);
+
+            swapped = false;
+            Write(Path.Combine(swap, "temp.tmp"), "new");
+            SafeHook(path => { if (!swapped && path.EndsWith("\\swap\\temp.tmp", StringComparison.OrdinalIgnoreCase)) { swapped = true; SwapForJunction(swap, outside); } });
+            error = Fails(() => Call("ReplaceFile", Path.Combine(swap, "temp.tmp"), Path.Combine(swap, "victim.txt")));
+            Expect(swapped && error == null && File.ReadAllText(Path.Combine(outside, "victim.txt")) == "outside" && File.ReadAllText(Path.Combine(swap + ".moved", "victim.txt")) == "new",
+                "handles: a swap before a replace replaces the file that was checked");
+            Directory.Delete(swap);
+            Directory.Move(swap + ".moved", swap);
+
+            // a whole folder, a folder in it swapped while it is being emptied
+            string tree = Path.Combine(inside, "tree");
+            Write(Path.Combine(tree, "a", "deep", "one.txt"), "1");
+            Write(Path.Combine(tree, "a", "deep", "two.txt"), "2");
+            Junction(Path.Combine(tree, "userlink"), outside);
+            swapped = false;
+            SafeHook(path => { if (!swapped && path.EndsWith("\\deep\\one.txt", StringComparison.OrdinalIgnoreCase)) { swapped = true; SwapForJunction(Path.Combine(tree, "a", "deep"), Path.Combine(outside, "deep")); } });
+            error = Fails(() => Call("DeleteDirectory", tree, true));
+            Expect(swapped && File.Exists(Path.Combine(outside, "deep", "victim.txt")) && File.Exists(Path.Combine(outside, "victim.txt")),
+                "handles: emptying a folder never goes into a junction, also one swapped in meanwhile");
+            Expect(!Directory.Exists(Path.Combine(tree, "a", "deep.moved")), "handles: the folder that was checked was emptied and deleted");
+            SafeHook(null);
+            if (Directory.Exists(tree)) Call("DeleteDirectory", tree, true);
+            Expect(!Directory.Exists(tree) && File.Exists(Path.Combine(outside, "deep", "victim.txt")), "handles: what was left goes, the junction as a link");
+
+            // a second name of a file outside: replaced, the outside file keeps its text
+            Write(Path.Combine(outside, "hard.txt"), "outside");
+            Expect(CreateHardLink(Path.Combine(inside, "hard.txt"), Path.Combine(outside, "hard.txt"), IntPtr.Zero), "handles: a hard link made");
+            Call("WriteBytes", Path.Combine(inside, "hard.txt"), Encoding.UTF8.GetBytes("new"));
+            Expect(File.ReadAllText(Path.Combine(outside, "hard.txt")) == "outside" && File.ReadAllText(Path.Combine(inside, "hard.txt")) == "new",
+                "handles: a hard link's name is replaced, never written through");
+
+            // a file link: deleted as the link
+            if (Symlink(Path.Combine(inside, "filelink.txt"), Path.Combine(outside, "victim.txt")))
+            {
+                Call("DeleteFile", Path.Combine(inside, "filelink.txt"));
+                Expect(!File.Exists(Path.Combine(inside, "filelink.txt")) && File.Exists(Path.Combine(outside, "victim.txt")), "handles: a file link is deleted as the link");
+                Symlink(Path.Combine(inside, "filelink.txt"), Path.Combine(outside, "victim.txt"));
+                Call("WriteBytes", Path.Combine(inside, "filelink.txt"), Encoding.UTF8.GetBytes("new"));
+                Expect(File.ReadAllText(Path.Combine(outside, "victim.txt")) == "outside" && (File.GetAttributes(Path.Combine(inside, "filelink.txt")) & FileAttributes.ReparsePoint) == 0,
+                    "handles: a write to a file link replaces the link");
+            }
+
+            // as .NET's own calls: a missing file is no error, a missing folder is
+            Call("DeleteFile", Path.Combine(inside, "missing.txt"));
+            Expect(Fails(() => Call("DeleteFile", Path.Combine(inside, "nofolder", "x.txt"))) is DirectoryNotFoundException, "handles: a missing folder fails as File.Delete does");
+            Expect(Fails(() => Call("DeleteDirectory", Path.Combine(inside, "nofolder"), false)) is DirectoryNotFoundException, "handles: a missing folder fails as Directory.Delete does");
+            Write(Path.Combine(inside, "full", "x.txt"), "x");
+            Expect(Fails(() => Call("DeleteDirectory", Path.Combine(inside, "full"), false)) is IOException && File.Exists(Path.Combine(inside, "full", "x.txt")), "handles: a folder with files in it stays");
+            Call("CopyFile", Path.Combine(inside, "full", "x.txt"), Path.Combine(inside, "full", "y.txt"), false);
+            Expect(File.ReadAllText(Path.Combine(inside, "full", "y.txt")) == "x" &&
+                File.GetLastWriteTimeUtc(Path.Combine(inside, "full", "y.txt")) == File.GetLastWriteTimeUtc(Path.Combine(inside, "full", "x.txt")), "handles: a copy keeps the text and the time");
+            Expect(Fails(() => Call("CopyFile", Path.Combine(inside, "full", "x.txt"), Path.Combine(inside, "full", "y.txt"), false)) is IOException, "handles: a copy never overwrites unasked");
+
+            // the installation's own path a link the user made: followed; swapped later: refused
+            string real = P("hc", "real"), other = P("hc", "other");
+            Directory.CreateDirectory(real);
+            Directory.CreateDirectory(other);
+            string redirected = P("hc", "redirected");
+            Junction(redirected, real);
+            SafeCall("Trust", redirected);
+            Call("WriteBytes", Path.Combine(redirected, "ModOrganizer.ini"), Encoding.UTF8.GetBytes("[General]"));
+            Expect(File.Exists(Path.Combine(real, "ModOrganizer.ini")), "handles: an installation folder that is a link is followed");
+            Directory.Delete(redirected);
+            Junction(redirected, other);
+            error = Throws("WriteBytes", Path.Combine(redirected, "ModOrganizer.ini"), Encoding.UTF8.GetBytes("x"));
+            Expect(Refused(error) && !File.Exists(Path.Combine(other, "ModOrganizer.ini")), "handles: an installation folder pointed elsewhere meanwhile is refused");
+
+            // without the checks (Wine): paths as before
+            FieldInfo available = safeFiles.GetField("available", BindingFlags.NonPublic | BindingFlags.Static);
+            available.SetValue(null, (bool?)false);
+            try
+            {
+                Call("WriteBytes", Path.Combine(inside, "plain.txt"), Encoding.UTF8.GetBytes("plain"));
+                Call("DeleteFile", Path.Combine(inside, "plain.txt"));
+                Expect(!File.Exists(Path.Combine(inside, "plain.txt")), "handles: without the checks the paths are used");
+            }
+            finally { available.SetValue(null, (bool?)true); }
+        }
+        finally { SafeHook(null); }
+    }
+
     private static void Links()
     {
         string folder = P("l", "inst");

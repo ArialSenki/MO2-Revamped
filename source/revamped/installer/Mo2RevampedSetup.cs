@@ -426,10 +426,11 @@ namespace Mo2RevampedSetup
             if (check != null) check(what, path);
         }
 
-        private static void CreateFolder(string path) { Changing("write", path); Directory.CreateDirectory(path); }
-        private static void DeleteFile(string path) { Changing("delete", path); File.Delete(path); }
-        private static void DeleteDirectory(string path) { Changing("delete", path); Directory.Delete(path); }
-        private static void DeleteDirectory(string path, bool recursive) { Changing("delete", path); Directory.Delete(path, recursive); }
+        // through handles, links below the folders the setup works in refused (see SafeFiles)
+        private static void CreateFolder(string path) { Changing("write", path); if (SafeFiles.Active) SafeFiles.CreateFolder(path); else Directory.CreateDirectory(path); }
+        private static void DeleteFile(string path) { Changing("delete", path); if (SafeFiles.Active) SafeFiles.DeleteFile(path); else File.Delete(path); }
+        private static void DeleteDirectory(string path) { DeleteDirectory(path, false); }
+        private static void DeleteDirectory(string path, bool recursive) { Changing("delete", path); if (SafeFiles.Active) SafeFiles.DeleteDirectory(path, recursive); else Directory.Delete(path, recursive); }
         // a folder link (junction): the link only, read-only too; Windows sets the attribute on the link itself
         private static void DeleteFolderLink(string path)
         {
@@ -437,14 +438,23 @@ namespace Mo2RevampedSetup
             if ((attributes & FileAttributes.ReadOnly) != 0) SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
             DeleteDirectory(path, false);
         }
-        private static void SetAttributes(string path, FileAttributes attributes) { Changing("attributes", path); File.SetAttributes(path, attributes); }
-        private static void CopyFile(string source, string destination, bool overwrite) { Changing("write", destination); File.Copy(source, destination, overwrite); }
-        private static void MoveFile(string source, string destination) { Changing("delete", source); Changing("write", destination); File.Move(source, destination); }
+        private static void SetAttributes(string path, FileAttributes attributes) { Changing("attributes", path); if (SafeFiles.Active) SafeFiles.SetAttributes(path, attributes); else File.SetAttributes(path, attributes); }
+        private static void CopyFile(string source, string destination, bool overwrite) { Changing("write", destination); if (SafeFiles.Active) SafeFiles.CopyFile(source, destination, overwrite); else File.Copy(source, destination, overwrite); }
+        private static void MoveFile(string source, string destination) { Changing("delete", source); Changing("write", destination); if (SafeFiles.Active) SafeFiles.Rename(source, destination, false); else File.Move(source, destination); }
+        // the setup never asks for a backup here: with handles it is a rename over the file
         private static void SwapFile(string source, string destination, string backup, bool ignoreMetadataErrors)
         {
             Changing("delete", source);
             Changing("write", destination);
-            File.Replace(source, destination, backup, ignoreMetadataErrors);
+            if (SafeFiles.Active && backup == null) SafeFiles.Rename(source, destination, true);
+            else File.Replace(source, destination, backup, ignoreMetadataErrors);
+        }
+        // a file to write: through a handle when the checks are on (see SafeFiles)
+        private static FileStream CreateFileStream(string path, bool createNew)
+        {
+            Changing("write", path);
+            if (SafeFiles.Active) return SafeFiles.Create(path, createNew);
+            return new FileStream(path, createNew ? FileMode.CreateNew : FileMode.Create, FileAccess.Write, FileShare.None);
         }
         // the records, markers and small files the setup writes itself: on the
         // disk before the call returns (Flush(true)), so a power cut right after
@@ -460,8 +470,7 @@ namespace Mo2RevampedSetup
         }
         private static void WriteBytes(string path, byte[] bytes)
         {
-            Changing("write", path);
-            using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (FileStream output = CreateFileStream(path, false))
             {
                 output.Write(bytes, 0, bytes.Length);
                 output.Flush(true);
@@ -566,6 +575,8 @@ namespace Mo2RevampedSetup
                 string problem = InstallTargetProblem(request.TargetDirectory);
                 if (problem != null) throw new InvalidOperationException(problem);
             }
+            // the installation's own path may be a link the user made; below it none is followed (see SafeFiles)
+            SafeFiles.Trust(request.TargetDirectory);
             System.Threading.Mutex gate = null;
             try
             {
@@ -3827,9 +3838,8 @@ namespace Mo2RevampedSetup
             CreateFolder(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
             if (File.Exists(temp)) DeleteFile(temp);
-            Changing("write", temp);
             using (Stream source = entry.Open())
-            using (FileStream output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (FileStream output = CreateFileStream(temp, true))
             {
                 source.CopyTo(output);
                 // what makes the folder an installation is on the disk before it takes its place
@@ -3863,6 +3873,7 @@ namespace Mo2RevampedSetup
         {
             Changing("delete", source);
             Changing("write", destination);
+            if (SafeFiles.Active) { SafeFiles.Rename(source, destination, true); return; }
             if (!MoveFileExW(source, destination, 0x1)) // MOVEFILE_REPLACE_EXISTING
                 throw new IOException(new Win32Exception().Message + " (" + destination + ")");
         } // cov-exclude: no case found where Windows refuses the swap and then allows the rename over the file
