@@ -1,0 +1,848 @@
+// MO2 Revamped: tests for the deployment engine (deployengine.cpp, not shipped):
+// junctions, hard links with the copy fallback, copies, files that appear while
+// deployed, the lock, changes to a deployment in place, what a plan may not do,
+// and a crash at every journaled step of a deployment, a change and a restore,
+// each followed by a restore that must leave the folders as they were. Only on
+// folders made below the folder given on the command line.
+#include "deployengine.h"
+#include "rootcopy.h"
+
+#include "../fault_seam.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QString>
+
+#include <cstdio>
+#include <map>
+
+#include <windows.h>
+
+using namespace Deploy;
+
+namespace
+{
+int passed = 0;
+int failed = 0;
+
+void check(bool ok, const char* what, int line)
+{
+  if (ok) {
+    ++passed;
+  } else {
+    ++failed;
+    std::printf("FAIL line %d: %s\n", line, what);
+    std::fflush(stdout);
+  }
+}
+
+#define CHECK(...) check((__VA_ARGS__), #__VA_ARGS__, __LINE__)
+
+QString g_root;
+int g_case = 0;
+
+void put(const QString& path, const QByteArray& bytes)
+{
+  QDir().mkpath(QFileInfo(path).absolutePath());
+  QFile f(path);
+  if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) {
+    std::printf("can't write %s\n", qUtf8Printable(path));
+  }
+}
+
+QByteArray get(const QString& path)
+{
+  QFile f(path);
+  return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+}
+
+bool exists(const QString& path)
+{
+  return ::GetFileAttributesW(QDir::toNativeSeparators(path).toStdWString().c_str()) !=
+         INVALID_FILE_ATTRIBUTES;
+}
+
+quint64 fileIndex(const QString& path)
+{
+  HANDLE h = ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), 0,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  BY_HANDLE_FILE_INFORMATION bh = {};
+  ::GetFileInformationByHandle(h, &bh);
+  ::CloseHandle(h);
+  return (quint64(bh.nFileIndexHigh) << 32) | bh.nFileIndexLow;
+}
+
+// a junction made the way the engine's tests need one (by hand)
+bool junction(const QString& at, const QString& to)
+{
+  QDir().mkpath(QFileInfo(at).absolutePath());
+  const QString cmd = QStringLiteral("cmd.exe /c mklink /J \"%1\" \"%2\" >nul")
+                          .arg(QDir::toNativeSeparators(at), QDir::toNativeSeparators(to));
+  STARTUPINFOW si         = {sizeof(si)};
+  PROCESS_INFORMATION pi  = {};
+  std::wstring line       = cmd.toStdWString();
+  if (!::CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                        nullptr, nullptr, &si, &pi)) {
+    return false;
+  }
+  ::WaitForSingleObject(pi.hProcess, 10000);
+  ::CloseHandle(pi.hThread);
+  ::CloseHandle(pi.hProcess);
+  return isJunction(at);
+}
+
+// a folder as text: every file with its contents, links as links, empty
+// folders too; never through a link
+void tree(const QString& root, const QString& rel, std::map<QString, QByteArray>& out)
+{
+  WIN32_FIND_DATAW fd = {};
+  const QString dir   = rel.isEmpty() ? root : root + "/" + rel;
+  HANDLE h = ::FindFirstFileW((QDir::toNativeSeparators(dir) + "\\*").toStdWString().c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  bool any = false;
+  do {
+    const QString name = QString::fromWCharArray(fd.cFileName);
+    if (name == "." || name == "..") {
+      continue;
+    }
+    any             = true;
+    const QString r = rel.isEmpty() ? name : rel + "/" + name;
+    if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+      QString to;
+      isJunction(root + "/" + r, &to);
+      out[r.toLower()] = "<link " + to.toLower().toUtf8() + ">";
+    } else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+      tree(root, r, out);
+    } else {
+      out[r.toLower()] = get(root + "/" + r);
+    }
+  } while (::FindNextFileW(h, &fd));
+  ::FindClose(h);
+  if (!any && !rel.isEmpty()) {
+    out[rel.toLower() + "/"] = "<empty>";
+  }
+}
+
+std::map<QString, QByteArray> treeOf(const QString& root)
+{
+  std::map<QString, QByteArray> t;
+  tree(root, QString(), t);
+  return t;
+}
+
+void showDiff(const std::map<QString, QByteArray>& a, const std::map<QString, QByteArray>& b)
+{
+  for (const auto& [k, v] : a) {
+    auto f = b.find(k);
+    if (f == b.end()) {
+      std::printf("   only before: %s\n", qUtf8Printable(k));
+    } else if (f->second != v) {
+      std::printf("   differs: %s\n", qUtf8Printable(k));
+    }
+  }
+  for (const auto& [k, v] : b) {
+    if (a.find(k) == a.end()) {
+      std::printf("   only after: %s\n", qUtf8Printable(k));
+    }
+  }
+}
+
+bool sameTree(const std::map<QString, QByteArray>& a, const std::map<QString, QByteArray>& b)
+{
+  if (a == b) {
+    return true;
+  }
+  showDiff(a, b);
+  return false;
+}
+
+struct Env
+{
+  QString base, mods, over, state, user, lock;
+  QString mod(const QString& rel) const { return mods + "/" + rel; }
+  QString u(const QString& rel) const { return user + "/" + rel; }
+};
+
+Env newEnv()
+{
+  const QString base = g_root + "/c" + QString::number(++g_case);
+  Env e{base,
+        base + "/mods",
+        base + "/overwrite",
+        base + "/instance/deploy/game",
+        base + "/user",
+        base + "/user/docs/deploy.lock"};
+  QDir().mkpath(e.mods);
+  QDir().mkpath(e.over);
+  QDir().mkpath(e.user + "/docs");
+  return e;
+}
+
+Plan basePlan(const Env& e)
+{
+  Plan p;
+  p.owner       = "Test instance";
+  p.lockFile    = e.lock;
+  p.sourceRoots = {e.mods, e.over};
+  return p;
+}
+
+Target target(const QString& id, const QString& path, Technique t, const QString& capture)
+{
+  Target x;
+  x.id         = id;
+  x.path       = path;
+  x.technique  = t;
+  x.captureDir = capture;
+  return x;
+}
+
+// ---- the scenario the crash tests run: every kind of target at once
+struct Scenario
+{
+  Env e;
+  Plan plan;
+  std::map<QString, QByteArray> userBefore, modsBefore;
+};
+
+Scenario scenario()
+{
+  Scenario s{newEnv()};
+  Env& e = s.e;
+  // the user's folders: Mods with a file, bin with the game and a DLL the
+  // mod replaces, config without the copied file; "SE" doesn't exist
+  put(e.u("docs/Mods/mine.pak"), "users pak");
+  put(e.u("game/bin/game.exe"), "MZ game");
+  put(e.u("game/bin/DWrite.dll"), "users dwrite");
+  put(e.u("game/bin/gold.2026.log"), "old log");
+  put(e.u("docs/config/keep.json"), "users config");
+  put(e.mod("A/Mods/a.pak"), "pak a");
+  put(e.mod("A/Mods/sub/b.pak"), "pak b");
+  put(e.mod("B/bin/DWrite.dll"), "se dwrite");
+  put(e.mod("B/bin/NativeMods/cam.dll"), "cam");
+  put(e.mod("C/config/mcm.json"), "mcm settings");
+  put(e.over + "/SE/cfg.json", "se config");
+
+  s.plan = basePlan(e);
+  Target mods = target("mods", e.u("docs/Mods"), Technique::Junction, e.over + "/Mods");
+  mods.files  = {{"a.pak", e.mod("A/Mods/a.pak")}, {"sub/b.pak", e.mod("A/Mods/sub/b.pak")}};
+  mods.rules  = {{"LevelCache/*", NewFile::Leave}, {"*.tmp", NewFile::Collect}};
+  Target bin  = target("bin", e.u("game/bin"), Technique::Link, e.over + "/Root/bin");
+  bin.files   = {{"DWrite.dll", e.mod("B/bin/DWrite.dll")},
+                 {"NativeMods/cam.dll", e.mod("B/bin/NativeMods/cam.dll")}};
+  bin.rules   = {{"*.log", NewFile::Leave}, {"db/*", NewFile::Leave}};
+  Target cfg  = target("cfg", e.u("docs/config"), Technique::Copy, e.over + "/config");
+  cfg.files   = {{"mcm.json", e.mod("C/config/mcm.json")}};
+  Target se   = target("se", e.u("docs/new/SE"), Technique::Junction, e.over + "/SE");
+  se.files    = {{"cfg.json", e.over + "/SE/cfg.json"}};
+  s.plan.targets = {mods, bin, cfg, se};
+  s.userBefore   = treeOf(e.user);
+  s.modsBefore   = treeOf(e.mods);
+  return s;
+}
+
+// what a game run writes into the deployed folders
+void play(const Env& e)
+{
+  put(e.u("docs/Mods/LevelCache/cache.bin"), "cache");
+  put(e.u("docs/Mods/manager.pak"), "installed by the game");
+  put(e.u("docs/Mods/x.tmp"), "temp");
+  put(e.u("game/bin/gold.2026-12.log"), "new log");
+  put(e.u("game/bin/NativeModLoader.log"), "nml log");
+  put(e.u("game/bin/db/settings.dat"), "db");
+  put(e.u("game/bin/newcfg.ini"), "written by the SE");
+  put(e.u("docs/config/mcm.json"), "mcm changed by the game");
+  put(e.u("docs/new/SE/log.txt"), "se log");
+}
+
+struct Crash
+{};
+
+int g_steps   = 0;
+int g_crashAt = -1;
+
+void armCrash(int at)
+{
+  g_steps   = 0;
+  g_crashAt = at;
+  setStepHook([](const QString&) {
+    if (++g_steps == g_crashAt) {
+      throw Crash{};
+    }
+  });
+}
+
+void disarm()
+{
+  setStepHook({});
+  g_crashAt = -1;
+}
+
+// ---- cases
+
+void testJunctionRoundTrip()
+{
+  Scenario s = scenario();
+  const Env& e = s.e;
+  Result r = deploy(s.plan, e.state);
+  CHECK(r.ok);
+  CHECK(r.error.isEmpty());
+  CHECK(r.failed.isEmpty());
+  CHECK(r.junctions == 2);
+  CHECK(isJunction(e.u("docs/Mods")));
+  CHECK(get(e.u("docs/Mods/a.pak")) == "pak a");
+  CHECK(get(e.u("docs/Mods/sub/b.pak")) == "pak b");
+  CHECK(!exists(e.u("docs/Mods/mine.pak")));
+  CHECK(get(e.u("docs/Mods.mo2r-original/mine.pak")) == "users pak");
+  // hard links: the same file as the mod's
+  CHECK(fileIndex(e.u("docs/Mods/a.pak")) == fileIndex(e.mod("A/Mods/a.pak")));
+  CHECK(get(e.u("game/bin/DWrite.dll")) == "se dwrite");
+  CHECK(get(e.u("game/bin/DWrite.dll.mo2r-original")) == "users dwrite");
+  CHECK(get(e.u("game/bin/NativeMods/cam.dll")) == "cam");
+  CHECK(get(e.u("docs/config/mcm.json")) == "mcm settings");
+  CHECK(fileIndex(e.u("docs/config/mcm.json")) != fileIndex(e.mod("C/config/mcm.json")));
+  CHECK(get(e.u("docs/new/SE/cfg.json")) == "se config");
+  CHECK(exists(e.lock));
+  CHECK(lockOwner(e.lock) == "Test instance");
+  CHECK(hasJournal(e.state));
+  CHECK(pendingStates(e.base + "/instance/deploy").size() == 1);
+
+  play(e);
+  r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(r.pending == 0);
+  CHECK(r.conflicts.isEmpty());
+  CHECK(!hasJournal(e.state));
+  CHECK(!exists(e.lock));
+  // the user's folders are back, with what the game keeps for itself
+  auto expected = s.userBefore;
+  expected["docs/mods/levelcache/cache.bin"] = "cache";
+  expected["game/bin/gold.2026-12.log"]      = "new log";
+  expected["game/bin/nativemodloader.log"]   = "nml log";
+  expected["game/bin/db/settings.dat"]       = "db";
+  CHECK(sameTree(expected, treeOf(e.user)));
+  CHECK(sameTree(s.modsBefore, treeOf(e.mods)));
+  // new files and the changed copy went to Overwrite, the temp file aside
+  CHECK(get(e.over + "/Mods/manager.pak") == "installed by the game");
+  CHECK(get(e.over + "/Root/bin/newcfg.ini") == "written by the SE");
+  CHECK(get(e.over + "/config/mcm.json") == "mcm changed by the game");
+  CHECK(get(e.over + "/SE/log.txt") == "se log");
+  CHECK(get(e.over + "/SE/cfg.json") == "se config");
+  CHECK(r.captured == 4);
+  CHECK(r.collected == 1);
+  CHECK(r.returned == 2);
+  CHECK(r.modified.isEmpty());
+  CHECK(!exists(e.state + "/prepared"));
+  CHECK(!exists(e.u("docs/new")));
+  // a second restore has nothing to do
+  r = restore(e.state);
+  CHECK(r.ok);
+}
+
+void testModifiedThroughLink()
+{
+  Env e    = newEnv();
+  put(e.mod("A/a.pak"), "pak");
+  Plan p   = basePlan(e);
+  Target t = target("mods", e.u("Mods"), Technique::Junction, e.over);
+  t.files  = {{"a.pak", e.mod("A/a.pak")}};
+  p.targets = {t};
+  CHECK(deploy(p, e.state).ok);
+  put(e.u("Mods/a.pak"), "pak written through the link");
+  Result r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(r.modified.size() == 1);
+  CHECK(!exists(e.u("Mods")));
+  CHECK(get(e.mod("A/a.pak")) == "pak written through the link");
+}
+
+void testCopyFallback()
+{
+  Scenario s = scenario();
+  {
+    faultseam::FailImport<BOOL, LPCWSTR, LPCWSTR, LPSECURITY_ATTRIBUTES> noLinks(
+        "CreateHardLinkW", nullptr, FALSE, ERROR_NOT_SAME_DEVICE);
+    Result r = deploy(s.plan, s.e.state);
+    CHECK(r.ok);
+    CHECK(r.linked == 0);
+    CHECK(r.copied == 6);
+    CHECK(noLinks.failed() == 5);
+  }
+  CHECK(get(s.e.u("docs/Mods/a.pak")) == "pak a");
+  CHECK(fileIndex(s.e.u("docs/Mods/a.pak")) != fileIndex(s.e.mod("A/Mods/a.pak")));
+  CHECK(get(s.e.u("game/bin/DWrite.dll")) == "se dwrite");
+  Result r = restore(s.e.state);
+  CHECK(r.ok);
+  CHECK(r.captured == 0);
+  CHECK(sameTree(s.userBefore, treeOf(s.e.user)));
+}
+
+void testReadOnlySourceCopy()
+{
+  Env e = newEnv();
+  put(e.mod("A/cfg.json"), "cfg");
+  ::SetFileAttributesW(QDir::toNativeSeparators(e.mod("A/cfg.json")).toStdWString().c_str(),
+                       FILE_ATTRIBUTE_READONLY);
+  QDir().mkpath(e.u("cfg"));
+  Plan p   = basePlan(e);
+  Target t = target("cfg", e.u("cfg"), Technique::Copy, e.over);
+  t.files  = {{"cfg.json", e.mod("A/cfg.json")}};
+  p.targets = {t};
+  CHECK(deploy(p, e.state).ok);
+  QFile f(e.u("cfg/cfg.json"));
+  CHECK(f.open(QIODevice::ReadWrite));
+  f.close();
+  CHECK(restore(e.state).ok);
+  CHECK(!exists(e.u("cfg/cfg.json")));
+  ::SetFileAttributesW(QDir::toNativeSeparators(e.mod("A/cfg.json")).toStdWString().c_str(),
+                       FILE_ATTRIBUTE_NORMAL);
+}
+
+void testContainment()
+{
+  Env e = newEnv();
+  put(e.mod("A/ok.dll"), "ok");
+  put(e.base + "/outside/secret.txt", "secret");
+  put(e.base + "/outside2/other.txt", "other");
+  CHECK(junction(e.mod("A/linked"), e.base + "/outside"));
+  QDir().mkpath(e.u("bin"));
+  CHECK(junction(e.u("bin/redirect"), e.base + "/outside2"));
+  const auto outsideBefore  = treeOf(e.base + "/outside");
+  const auto outside2Before = treeOf(e.base + "/outside2");
+
+  Plan p   = basePlan(e);
+  Target t = target("bin", e.u("bin"), Technique::Link, e.over);
+  t.files  = {{"../escape.dll", e.mod("A/ok.dll")},
+              {"a/../../escape2.dll", e.mod("A/ok.dll")},
+              {"C:/Windows/escape3.dll", e.mod("A/ok.dll")},
+              {"x.dll:stream", e.mod("A/ok.dll")},
+              {"con.dll", e.mod("A/ok.dll")},
+              {"NUL", e.mod("A/ok.dll")},
+              {"trail.", e.mod("A/ok.dll")},
+              {"sub\\..\\..\\esc.dll", e.mod("A/ok.dll")},
+              {"/abs.dll", e.mod("A/ok.dll")},
+              {"fake.mo2r-original", e.mod("A/ok.dll")},
+              {"secret.txt", e.mod("A/linked/secret.txt")},
+              {"system.dll", "C:/Windows/System32/kernel32.dll"},
+              {"redirect/into.dll", e.mod("A/ok.dll")},
+              {"ok.dll", e.mod("A/ok.dll")},
+              {"OK.dll", e.mod("A/ok.dll")}};
+  p.targets = {t};
+  Result r  = deploy(p, e.state);
+  CHECK(r.ok);
+  CHECK(r.failed.size() == 14);
+  CHECK(r.linked == 1);
+  CHECK(get(e.u("bin/ok.dll")) == "ok");
+  CHECK(sameTree(outsideBefore, treeOf(e.base + "/outside")));
+  CHECK(sameTree(outside2Before, treeOf(e.base + "/outside2")));
+  CHECK(!exists(e.base + "/escape.dll"));
+  CHECK(!exists(e.u("escape.dll")));
+  CHECK(!exists(e.u("bin/secret.txt")));
+  CHECK(restore(e.state).ok);
+  CHECK(!exists(e.u("bin/ok.dll")));
+  CHECK(isJunction(e.u("bin/redirect")));
+  CHECK(sameTree(outside2Before, treeOf(e.base + "/outside2")));
+
+  // targets that overlap MO2's folders, the mods or each other: nothing done
+  auto refused = [&](const Target& bad) {
+    Plan q    = basePlan(e);
+    q.targets = {bad};
+    Result x  = deploy(q, e.state);
+    return !x.ok && !x.error.isEmpty() && !hasJournal(e.state);
+  };
+  CHECK(refused(target("m", e.mods + "/A", Technique::Junction, e.over)));
+  CHECK(refused(target("m", e.base, Technique::Junction, e.over)));
+  CHECK(refused(target("m", e.state + "/x", Technique::Junction, e.over)));
+  CHECK(refused(target("m", e.u("docs"), Technique::Link, e.over)));   // holds the lock
+  CHECK(refused(target("m", e.over + "/x", Technique::Link, e.over)));
+  CHECK(refused(target("m", "relative/path", Technique::Link, e.over)));
+  CHECK(refused(target("bad id", e.u("x"), Technique::Link, e.over)));
+  CHECK(refused(target("m", "C:/", Technique::Junction, e.over)));
+  Plan q    = basePlan(e);
+  q.targets = {target("a", e.u("x"), Technique::Link, e.over),
+               target("b", e.u("x/y"), Technique::Link, e.over)};
+  CHECK(!deploy(q, e.state).ok);
+  q.targets = {target("a", e.u("x"), Technique::Link, e.over),
+               target("a", e.u("z"), Technique::Link, e.over)};
+  CHECK(!deploy(q, e.state).ok);
+  // without source roots every file is refused
+  Plan noRoots        = p;
+  noRoots.sourceRoots = {};
+  noRoots.targets[0].files = {{"ok.dll", e.mod("A/ok.dll")}};
+  r = deploy(noRoots, e.state);
+  CHECK(r.failed.size() == 1);
+  CHECK(!exists(e.u("bin/ok.dll")));
+  CHECK(restore(e.state).ok);
+}
+
+void testUsersFolderIsJunction()
+{
+  // the user keeps Mods on another drive through a junction of their own
+  Env e = newEnv();
+  put(e.base + "/elsewhere/users.pak", "users");
+  CHECK(junction(e.u("Mods"), e.base + "/elsewhere"));
+  put(e.mod("A/a.pak"), "a");
+  Plan p   = basePlan(e);
+  Target t = target("mods", e.u("Mods"), Technique::Junction, e.over);
+  t.files  = {{"a.pak", e.mod("A/a.pak")}};
+  p.targets = {t};
+  CHECK(deploy(p, e.state).ok);
+  CHECK(get(e.u("Mods/a.pak")) == "a");
+  CHECK(get(e.base + "/elsewhere/users.pak") == "users");
+  CHECK(!exists(e.base + "/elsewhere/a.pak"));
+  CHECK(restore(e.state).ok);
+  QString to;
+  CHECK(isJunction(e.u("Mods"), &to));
+  CHECK(to.compare(e.base + "/elsewhere", Qt::CaseInsensitive) == 0);
+  CHECK(get(e.u("Mods/users.pak")) == "users");
+}
+
+void testLock()
+{
+  Scenario s = scenario();
+  const QString otherState = s.e.base + "/instance2/deploy/game";
+  Plan other               = s.plan;
+  other.owner              = "Other instance";
+  CHECK(deploy(s.plan, s.e.state).ok);
+  const auto deployed = treeOf(s.e.user);
+  Result r            = deploy(other, otherState);
+  CHECK(!r.ok);
+  CHECK(r.busy);
+  CHECK(r.error.contains("Test instance"));
+  CHECK(!hasJournal(otherState));
+  CHECK(sameTree(deployed, treeOf(s.e.user)));
+  QString holder;
+  CHECK(lockOwner(s.e.lock, &holder) == "Test instance");
+  CHECK(restore(s.e.state).ok);
+  CHECK(sameTree(s.userBefore, treeOf(s.e.user)));
+  CHECK(deploy(other, otherState).ok);
+  CHECK(lockOwner(s.e.lock) == "Other instance");
+  CHECK(restore(otherState).ok);
+  // a lock left by an owner with no deployment is taken over
+  put(s.e.lock, QJsonDocument(QJsonObject{{"owner", "Gone"}, {"stateDir", s.e.base + "/gone"}})
+                    .toJson());
+  CHECK(deploy(s.plan, s.e.state).ok);
+  CHECK(lockOwner(s.e.lock) == "Test instance");
+  CHECK(restore(s.e.state).ok);
+  CHECK(sameTree(s.userBefore, treeOf(s.e.user)));
+}
+
+Plan changedPlan(const Scenario& s)
+{
+  // a.pak goes, c.pak comes, b.pak's source changes; bin loses the DLL that
+  // replaced the user's; cfg becomes a link target; se is dropped; a new
+  // target appears
+  Plan p = s.plan;
+  put(s.e.mod("A/Mods/c.pak"), "pak c");
+  p.targets[0].files = {{"sub/b.pak", s.e.mod("A/Mods/sub/b.pak")},
+                        {"c.pak", s.e.mod("A/Mods/c.pak")}};
+  p.targets[1].files = {{"NativeMods/cam.dll", s.e.mod("B/bin/NativeMods/cam.dll")}};
+  p.targets[2].technique = Technique::Link;
+  p.targets.pop_back();
+  Target extra = target("extra", s.e.u("docs/Extra"), Technique::Junction, s.e.over);
+  put(s.e.mod("D/e.txt"), "extra");
+  extra.files = {{"e.txt", s.e.mod("D/e.txt")}};
+  p.targets.push_back(extra);
+  return p;
+}
+
+void testIncremental()
+{
+  Scenario s   = scenario();
+  const Env& e = s.e;
+  CHECK(deploy(s.plan, e.state).ok);
+  Result r = deploy(s.plan, e.state);
+  CHECK(r.ok);
+  CHECK(r.unchanged);
+  CHECK(r.changes == 0);
+
+  Plan p = changedPlan(s);
+  put(e.mod("A/Mods/sub/b.pak"), "pak b, version 2");
+  r = deploy(p, e.state);
+  CHECK(r.ok);
+  CHECK(!r.unchanged);
+  CHECK(r.changes > 0);
+  CHECK(!exists(e.u("docs/Mods/a.pak")));
+  CHECK(get(e.u("docs/Mods/c.pak")) == "pak c");
+  CHECK(get(e.u("docs/Mods/sub/b.pak")) == "pak b, version 2");
+  CHECK(get(e.u("game/bin/DWrite.dll")) == "users dwrite");
+  CHECK(!exists(e.u("game/bin/DWrite.dll.mo2r-original")));
+  CHECK(get(e.u("game/bin/NativeMods/cam.dll")) == "cam");
+  CHECK(fileIndex(e.u("docs/config/mcm.json")) == fileIndex(e.mod("C/config/mcm.json")));
+  CHECK(!exists(e.u("docs/new")));
+  CHECK(get(e.u("docs/Extra/e.txt")) == "extra");
+  CHECK(deploy(p, e.state).unchanged);
+
+  // while a program it started runs, only the same plan is accepted
+  CHECK(addProcess(e.state, ::GetCurrentProcessId()));
+  CHECK(programsRunning(e.state));
+  CHECK(deploy(p, e.state).unchanged);
+  r = deploy(s.plan, e.state);
+  CHECK(!r.ok && r.busy);
+  r = restore(e.state);
+  CHECK(!r.ok && r.busy);
+  CHECK(hasJournal(e.state));
+  r = restore(e.state, true);
+  CHECK(r.ok);
+  CHECK(sameTree(s.userBefore, treeOf(e.user)));
+  CHECK(!programsRunning(e.state));
+}
+
+void testInUse()
+{
+  Scenario s   = scenario();
+  const Env& e = s.e;
+  CHECK(deploy(s.plan, e.state).ok);
+  // the copy is open without delete sharing, as a game holding its config
+  HANDLE h = ::CreateFileW(QDir::toNativeSeparators(e.u("docs/config/mcm.json")).toStdWString().c_str(),
+                           GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  CHECK(h != INVALID_HANDLE_VALUE);
+  Result r = restore(e.state);
+  CHECK(!r.ok);
+  CHECK(r.pending == 1);
+  CHECK(hasJournal(e.state));
+  ::CloseHandle(h);
+  r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(sameTree(s.userBefore, treeOf(e.user)));
+}
+
+void testConflictKeepsBoth()
+{
+  Scenario s   = scenario();
+  const Env& e = s.e;
+  CHECK(deploy(s.plan, e.state).ok);
+  // something removes the junction and makes a Mods of its own
+  CHECK(::RemoveDirectoryW(QDir::toNativeSeparators(e.u("docs/Mods")).toStdWString().c_str()));
+  put(e.u("docs/Mods/other.pak"), "someone else's");
+  Result r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(r.conflicts.size() == 1);
+  CHECK(get(e.u("docs/Mods/other.pak")) == "someone else's");
+  CHECK(get(e.u("docs/Mods.mo2r-original/mine.pak")) == "users pak");
+  CHECK(sameTree(s.modsBefore, treeOf(e.mods)));
+}
+
+void testTornJournal()
+{
+  Scenario s = scenario();
+  CHECK(deploy(s.plan, s.e.state).ok);
+  QFile j(journalPath(s.e.state));
+  CHECK(j.open(QIODevice::Append));
+  j.write("{\"op\":\"aside\",\"id\":\"mods\",\"fr");
+  j.close();
+  Result r = restore(s.e.state);
+  CHECK(r.ok);
+  CHECK(sameTree(s.userBefore, treeOf(s.e.user)));
+}
+
+void testOverwriteNeverWrittenOver()
+{
+  Env e = newEnv();
+  put(e.mod("A/a.pak"), "a");
+  put(e.over + "/new.txt", "already in overwrite");
+  Plan p   = basePlan(e);
+  Target t = target("mods", e.u("Mods"), Technique::Junction, e.over);
+  t.files  = {{"a.pak", e.mod("A/a.pak")}};
+  p.targets = {t};
+  CHECK(deploy(p, e.state).ok);
+  put(e.u("Mods/new.txt"), "written by the game");
+  Result r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(get(e.over + "/new.txt") == "written by the game");
+  bool keptOld = false;
+  for (const QString& d : QDir(e.state + "/replaced").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    keptOld = keptOld || get(e.state + "/replaced/" + d + "/mods/new.txt") == "already in overwrite";
+  }
+  CHECK(keptOld);
+}
+
+// ---- a crash at every step
+
+int countSteps(const std::function<void()>& run)
+{
+  g_steps = 0;
+  setStepHook([](const QString&) {
+    ++g_steps;
+  });
+  run();
+  const int n = g_steps;
+  disarm();
+  return n;
+}
+
+void testCrashDuringDeploy()
+{
+  int total = 0;
+  {
+    Scenario s = scenario();
+    total      = countSteps([&] {
+      CHECK(deploy(s.plan, s.e.state).ok);
+    });
+    CHECK(restore(s.e.state).ok);
+  }
+  CHECK(total > 20);
+  int bad = 0;
+  for (int at = 1; at <= total; ++at) {
+    Scenario s = scenario();
+    armCrash(at);
+    bool crashed = false;
+    try {
+      deploy(s.plan, s.e.state);
+    } catch (const Crash&) {
+      crashed = true;
+    }
+    disarm();
+    // the next start
+    const Result r = restore(s.e.state);
+    const bool ok  = crashed && r.ok && !hasJournal(s.e.state) && !exists(s.e.lock) &&
+                    treeOf(s.e.user) == s.userBefore && treeOf(s.e.mods) == s.modsBefore;
+    if (!ok) {
+      ++bad;
+      std::printf("  deploy crash at step %d: crashed %d, restored %d\n", at, crashed, r.ok);
+      showDiff(s.userBefore, treeOf(s.e.user));
+    }
+  }
+  CHECK(bad == 0);
+  std::printf("deploy: crash at each of %d steps\n", total);
+}
+
+void testCrashDuringRestore()
+{
+  int total = 0;
+  std::map<QString, QByteArray> expectedUser, expectedOver;
+  {
+    Scenario s = scenario();
+    CHECK(deploy(s.plan, s.e.state).ok);
+    play(s.e);
+    total = countSteps([&] {
+      CHECK(restore(s.e.state).ok);
+    });
+    expectedUser = treeOf(s.e.user);
+    expectedOver = treeOf(s.e.over);
+  }
+  CHECK(total > 20);
+  int bad = 0;
+  for (int at = 1; at <= total; ++at) {
+    Scenario s = scenario();
+    CHECK(deploy(s.plan, s.e.state).ok);
+    play(s.e);
+    armCrash(at);
+    bool crashed = false;
+    try {
+      restore(s.e.state);
+    } catch (const Crash&) {
+      crashed = true;
+    }
+    disarm();
+    const Result r = restore(s.e.state);
+    const bool ok  = crashed && r.ok && !hasJournal(s.e.state) && !exists(s.e.lock) &&
+                    treeOf(s.e.user) == expectedUser && treeOf(s.e.over) == expectedOver &&
+                    treeOf(s.e.mods) == s.modsBefore;
+    if (!ok) {
+      ++bad;
+      std::printf("  restore crash at step %d: crashed %d, restored %d\n", at, crashed, r.ok);
+      showDiff(expectedUser, treeOf(s.e.user));
+      showDiff(expectedOver, treeOf(s.e.over));
+    }
+  }
+  CHECK(bad == 0);
+  std::printf("restore: crash at each of %d steps\n", total);
+}
+
+void testCrashDuringChange()
+{
+  int total = 0;
+  {
+    Scenario s = scenario();
+    CHECK(deploy(s.plan, s.e.state).ok);
+    const Plan p = changedPlan(s);
+    total        = countSteps([&] {
+      CHECK(deploy(p, s.e.state).ok);
+    });
+    CHECK(restore(s.e.state).ok);
+  }
+  CHECK(total > 10);
+  int bad = 0;
+  for (int at = 1; at <= total; ++at) {
+    Scenario s = scenario();
+    CHECK(deploy(s.plan, s.e.state).ok);
+    const Plan p = changedPlan(s);
+    armCrash(at);
+    bool crashed = false;
+    try {
+      deploy(p, s.e.state);
+    } catch (const Crash&) {
+      crashed = true;
+    }
+    disarm();
+    const Result r = restore(s.e.state);
+    // changedPlan added mods files: compare the user's side only
+    const bool ok = crashed && r.ok && !hasJournal(s.e.state) && !exists(s.e.lock) &&
+                    treeOf(s.e.user) == s.userBefore;
+    if (!ok) {
+      ++bad;
+      std::printf("  change crash at step %d: crashed %d, restored %d\n", at, crashed, r.ok);
+      showDiff(s.userBefore, treeOf(s.e.user));
+    }
+  }
+  CHECK(bad == 0);
+  std::printf("change: crash at each of %d steps\n", total);
+}
+
+// a crash cut short, then a deploy: it gives back first, then deploys
+void testDeployAfterCrash()
+{
+  Scenario s = scenario();
+  armCrash(12);
+  try {
+    deploy(s.plan, s.e.state);
+  } catch (const Crash&) {
+  }
+  disarm();
+  Result r = deploy(s.plan, s.e.state);
+  CHECK(r.ok);
+  CHECK(get(s.e.u("docs/Mods/a.pak")) == "pak a");
+  CHECK(restore(s.e.state).ok);
+  CHECK(sameTree(s.userBefore, treeOf(s.e.user)));
+}
+
+}  // namespace
+
+int main(int argc, char* argv[])
+{
+  if (argc < 2) {
+    std::printf("usage: deployengine_test <empty work folder>\n");
+    return 2;
+  }
+  g_root = QDir::fromNativeSeparators(QString::fromLocal8Bit(argv[1]));
+  QDir(g_root).removeRecursively();
+  QDir().mkpath(g_root);
+  RootCopy::setLogger([](bool, const QString&) {});
+
+  testJunctionRoundTrip();
+  testModifiedThroughLink();
+  testCopyFallback();
+  testReadOnlySourceCopy();
+  testContainment();
+  testUsersFolderIsJunction();
+  testLock();
+  testIncremental();
+  testInUse();
+  testConflictKeepsBoth();
+  testTornJournal();
+  testOverwriteNeverWrittenOver();
+  testDeployAfterCrash();
+  testCrashDuringDeploy();
+  testCrashDuringRestore();
+  testCrashDuringChange();
+
+  std::printf("deployengine_test: %d passed, %d failed\n", passed, failed);
+  return failed == 0 ? 0 : 1;
+}

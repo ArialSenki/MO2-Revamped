@@ -266,6 +266,7 @@ $runs = @(
   @{ Name = 'collection_files_test'; Args = @() },
   @{ Name = 'collection_manifest_test'; Args = @() },
   @{ Name = 'rootcopy_test'; Args = @((Join-Path $Out 'work-rootcopy')) },
+  @{ Name = 'deployengine_test'; Args = @((Join-Path $Out 'work-deploy')) },
   @{ Name = 'importpatch_test'; Args = @($fixtures, (Join-Path $Out 'work-importpatch')) },
   @{ Name = 'csv_server_test'; Args = @() },
   @{ Name = 'bbcode_test'; Args = @() },
@@ -359,6 +360,7 @@ Build-Test 'testerevents_test' @("$src\testerevents.cpp") @($qtCore)
 Build-Test 'collection_files_test' @("$src\collectionfiles.cpp") @($qtCore)
 Build-Test 'collection_manifest_test' @("$src\collectionmanifest.cpp", "$src\collectionfiles.cpp") @($qtCore)
 Build-Test 'rootcopy_test' @("$src\rootcopy.cpp") @($qtCore, 'advapi32.lib', 'user32.lib')
+Build-Test 'deployengine_test' @("$src\deployengine.cpp", "$src\rootcopy.cpp") @($qtCore, 'advapi32.lib', 'user32.lib')
 Build-Test 'importpatch_test' @("$src\importpatch.cpp") @($qtCore, 'user32.lib')
 Build-Test 'csv_server_test' @("$src\csvbuilder.cpp", "$src\serverinfo.cpp") @($qtCore, $uibase)
 Build-Test 'downloadrules_test' @("$src\downloadrules.cpp") @($qtCore)
