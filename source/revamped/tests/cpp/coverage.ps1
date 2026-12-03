@@ -697,9 +697,10 @@ if ($suites -contains 'organizer') {
   # gamestub.cpp, with the fixtures' game plugin DLL
   $org += @{ Name = 'gamestub_test'; Logic = $true; Moc = @('gamestub.h', "$dir\plugincontainer_plugins.h"); Src = @('gamestub.cpp');
      Libs = $logicLibs; Args = @('--out', (Join-Path $runs 'gamestub_test.log'), $fixtures); Desk = $true }
-  # the update check, built twice: as this version (a beta) and as a development one; GitHub is
-  # defined by the test, nothing goes on the network
-  foreach ($su in @(@('selfupdater_test', @()), @('selfupdaterdev_test', @("/FI$dir\selfupdater_dev.h")))) {
+  # the update check, built as this version, as a development one, as the published beta 18 and
+  # as the release 2.0.0; GitHub is defined by the test, nothing goes on the network
+  foreach ($su in @(@('selfupdater_test', @()), @('selfupdaterdev_test', @("/FI$dir\selfupdater_dev.h")),
+      @('selfupdaterbeta18_test', @("/FI$dir\selfupdater_beta18.h")), @('selfupdaterstable_test', @("/FI$dir\selfupdater_stable.h")))) {
     $org += @{ Name = $su[0]; Logic = $true; Flags = @("/FI$dir\selfupdater_fakes.h") + $su[1]; Res = 'nexus_test.rc';
        Moc = @('selfupdater.h', "$source\upstream\modorganizer_super\githubpp\src\github.h");
        Src = @('selfupdater.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',

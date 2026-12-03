@@ -362,6 +362,10 @@ void testNotes()
   const QStringList none{"This release has no notes on GitHub."};
   CHECK(shown("") == none);
   CHECK(shown("## Downloads\n- the setup\n") == none);
+  // any section whose title starts so is left out, also one about MO2's downloads:
+  // release notes need another title for that
+  CHECK(shown("## Downloads\n- the downloads list is faster\n## Fixes\ntext") ==
+        QStringList({"Fixes", "text"}));
 }
 
 void testInline()

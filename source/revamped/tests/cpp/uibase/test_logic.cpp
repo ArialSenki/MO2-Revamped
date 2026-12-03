@@ -544,6 +544,17 @@ static void versions()
       CHECK(V(order[j]) > V(order[i]));
     }
   }
+  // from the published beta 18 to 2.0.0
+  const char* upgrade[] = {"1.1.0-beta.18", "2.0.0-beta.1", "2.0.0-rc.1", "2.0.0",
+                           "2.0.1-beta.1"};
+  for (size_t i = 0; i + 1 < std::size(upgrade); ++i) {
+    for (size_t j = i + 1; j < std::size(upgrade); ++j) {
+      CHECK(V(upgrade[i]) < V(upgrade[j]));
+      CHECK(V(upgrade[j]) > V(upgrade[i]));
+    }
+  }
+  CHECK(V("v2.0.0") == V("2.0.0"));
+  CHECK(V("2.0.0") == V("2.0"));
   CHECK(V("1.1.0-beta.18") == V("1.1.0-beta.18"));
   CHECK(V("v1.1.0-beta.18") == V("1.1.0-beta.18"));
   // a dev build is not a release type of its own: its text decides among finals

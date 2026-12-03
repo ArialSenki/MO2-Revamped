@@ -227,6 +227,16 @@ void generalValues()
   s.setInstanceValue("Settings/update_channel", 9);   // not a channel: the build's
   CHECK(s.updateChannel() == UpdateChannel::Stable);
 
+  // a release build keeps a chosen Beta channel (what a beta user who picked it gets
+  // after moving to 2.0.0); with nothing chosen it hears of releases only
+  g_buildChannel = UpdateChannel::Stable;
+  s.setInstanceValue("Settings/update_channel", 1);
+  CHECK(s.updateChannel() == UpdateChannel::Beta);
+  {
+    Settings fresh(ini("channel-fresh"), false);
+    CHECK(fresh.updateChannel() == UpdateChannel::Stable);
+  }
+
   CHECK(s.skippedUpdate().isEmpty());
   s.setSkippedUpdate("v1.2.3");
   CHECK(s.skippedUpdate() == "v1.2.3");

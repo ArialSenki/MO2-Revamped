@@ -477,6 +477,7 @@ class SummaryAndReportTest(Base):
         for version, channel in (
             ("1.1.0-beta.18", "beta"), ("1.0.0-rc.1", "beta"), ("1.2.0-alpha.3", "development"),
             ("1.2.0-preview", "development"), ("1.0.0", "stable"), ("", "stable"),
+            ("2.0.0", "stable"), ("2.0.0-rc.1", "beta"),
         ):
             self.assertIn(f"Channel: {channel}", self.summary(version), version)
         text = self.summary("1.0.0", "abc123", True)

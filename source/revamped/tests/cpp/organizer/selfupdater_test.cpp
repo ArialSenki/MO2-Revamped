@@ -3,8 +3,12 @@
 // newer than this build are told about. GitHub's releases() is defined here and only hands
 // out what the test set; the global settings' folder is in the temp folder, and the
 // settings are a stand-in (selfupdater_fakes.h, force-included by coverage.ps1).
-// selfupdaterdev_test is this file built as a development version (selfupdater_dev.h).
-// Build and run: coverage.ps1 -Only organizer -OnlyTests selfupdater_test,selfupdaterdev_test
+// selfupdater_test is built with the product's own version, whatever it is. The same file
+// is built as other versions: a development one (selfupdaterdev_test, selfupdater_dev.h),
+// the published beta 18 (selfupdaterbeta18_test) and the release 2.0.0
+// (selfupdaterstable_test).
+// Build and run: coverage.ps1 -Only organizer -OnlyTests selfupdater_test,
+// selfupdaterdev_test,selfupdaterbeta18_test,selfupdaterstable_test
 #include "selfupdater.h"
 
 #include "revampedversion.h"
@@ -152,7 +156,16 @@ void testBasics()
   rig.updater.setUserInterface(nullptr);
 }
 
-#ifndef SELFUPDATER_DEV
+// asks GitHub, which answers these releases
+void answer(Rig& rig, const QJsonArray& releases)
+{
+  QFile::remove(g_cache);
+  g_answer = releases;
+  rig.check();
+}
+
+#if !defined(SELFUPDATER_DEV) && !defined(SELFUPDATER_BETA18) && \
+    !defined(SELFUPDATER_STABLE)
 void testWhenAsked()
 {
   reset();
@@ -238,7 +251,23 @@ void testWhenAsked()
   CHECK(kit::logHas("Unable to connect to github.com"));
 }
 
-// this build is a beta (revampedversion.h)
+// whatever version revampedversion.h says: itself and what is older are not told of
+void testReleases()
+{
+  reset();
+  const QString own = "v" + SelfUpdater::revampedVersionString();
+  Rig rig;
+  for (const auto channel :
+       {UpdateChannel::Stable, UpdateChannel::Beta, UpdateChannel::Dev}) {
+    Settings::instance().m_channel = channel;
+    answer(rig, {release(own), release("v1.0.0")});
+    CHECK(rig.updater.newerReleases().empty());
+    answer(rig, {release(own), release("v999.0.0")});
+    CHECK(tags(rig.updater) == QStringList{"v999.0.0"});
+  }
+}
+#elif defined(SELFUPDATER_BETA18)
+// the beta 18 that is published
 void testReleases()
 {
   reset();
@@ -288,6 +317,62 @@ void testReleases()
   check({release("v9.0.0-dev.1"), release("v9.0.0-beta.1")});
   CHECK(tags(rig.updater) == QStringList{"v9.0.0-beta.1", "v9.0.0-dev.1"});
 }
+
+// what its users are told when 2.0.0 comes out
+void testUpgrade()
+{
+  using C = UpdateChannel;
+  reset();
+  Rig rig;
+  for (const auto channel : {C::Stable, C::Beta, C::Dev}) {
+    Settings::instance().m_channel = channel;
+    answer(rig, {release("v2.0.0")});
+    CHECK(tags(rig.updater) == QStringList{"v2.0.0"});
+    answer(rig, {release("v2.0.0", "2026-01-01T00:00:00Z", false, true)});
+    CHECK(rig.updater.newerReleases().empty());
+  }
+  // marked as a pre-release on GitHub, the stable channel does not see it
+  Settings::instance().m_channel = C::Stable;
+  answer(rig, {release("v2.0.0", "2026-01-01T00:00:00Z", true)});
+  CHECK(rig.updater.newerReleases().empty());
+  Settings::instance().m_channel = C::Beta;
+  answer(rig, {release("v2.0.0", "2026-01-01T00:00:00Z", true)});
+  CHECK(tags(rig.updater) == QStringList{"v2.0.0"});
+
+  answer(rig, {release("v1.1.0-beta.20"), release("v2.0.0"), release("v2.0.0-rc.1")});
+  CHECK(tags(rig.updater) ==
+        QStringList({"v2.0.0", "v2.0.0-rc.1", "v1.1.0-beta.20"}));
+
+  // an answer of an hour ago is read without asking; a day later GitHub is asked
+  g_answer = {release("v2.0.0")};
+  setCache({release("v1.1.0-beta.18")}, 3600);
+  g_asked.clear();
+  rig.check();
+  CHECK(g_asked.isEmpty());
+  CHECK(rig.updater.newerReleases().empty());
+  setCache({release("v1.1.0-beta.18")}, 25 * 3600);
+  rig.check();
+  CHECK(g_asked.size() == 1);
+  CHECK(tags(rig.updater) == QStringList{"v2.0.0"});
+}
+#elif defined(SELFUPDATER_STABLE)
+void testReleases()
+{
+  using C = UpdateChannel;
+  reset();
+  CHECK(SelfUpdater::buildChannel() == C::Stable);
+  Rig rig;
+  Settings::instance().m_channel = C::Stable;
+  answer(rig, {release("v2.0.0"), release("v1.1.0-beta.99"), release("v2.5.0-beta.1")});
+  CHECK(rig.updater.newerReleases().empty());
+  answer(rig, {release("2.0.0")});
+  CHECK(rig.updater.newerReleases().empty());
+  answer(rig, {release("v2.0.1"), release("v2.1.0"), release("v2.1.0-beta.1")});
+  CHECK(tags(rig.updater) == QStringList({"v2.1.0", "v2.0.1"}));
+  Settings::instance().m_channel = C::Beta;
+  answer(rig, {release("v2.1.0-beta.1")});
+  CHECK(tags(rig.updater) == QStringList{"v2.1.0-beta.1"});
+}
 #else
 // this build is a development version: what came out before it is not newer
 void testReleases()
@@ -316,6 +401,14 @@ void testReleases()
          release("v1.1.0-dev.9", "2026-05-01T00:00:00Z"),
          release("v1.1.0", "2026-06-01T00:00:00Z")});
   CHECK(tags(rig.updater) == QStringList{"v1.1.0-dev.9"});
+
+  // 2.0.0 is newer for this build only when it came out after it
+  check({release("v" + own, "2026-05-10T00:00:00Z"),
+         release("v2.0.0", "2026-05-20T00:00:00Z")});
+  CHECK(tags(rig.updater) == QStringList{"v2.0.0"});
+  check({release("v" + own, "2026-05-10T00:00:00Z"),
+         release("v2.0.0", "2026-05-01T00:00:00Z")});
+  CHECK(rig.updater.newerReleases().empty());
 }
 #endif
 }  // namespace
@@ -332,10 +425,14 @@ int main(int argc, char** argv)
 
   testChannels();
   testBasics();
-#ifndef SELFUPDATER_DEV
+#if !defined(SELFUPDATER_DEV) && !defined(SELFUPDATER_BETA18) && \
+    !defined(SELFUPDATER_STABLE)
   testWhenAsked();
 #endif
   testReleases();
+#ifdef SELFUPDATER_BETA18
+  testUpgrade();
+#endif
 
   QDir(g_root).removeRecursively();
   return kit::finish(SELFUPDATER_TEST_NAME);

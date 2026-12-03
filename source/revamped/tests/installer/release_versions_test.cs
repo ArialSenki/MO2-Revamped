@@ -56,6 +56,13 @@ internal static class ReleaseVersionsTest
         Check("1.1.0-beta.1", "1.1.0-beta.rc", -1);
         Check("1.0.9", "1.1.0-beta.1", -1);
 
+        // from the published beta 18 to 2.0.0
+        Check("2.0.0", "1.1.0-beta.18", 1);
+        Check("2.0.0", "2.0.0-rc.1", 1);
+        Check("v2.0.0", "2.0.0", 0);
+        Check("2.0", "2.0.0", 0);
+        Check("2.0.0-beta.10", "2.0.0-beta.9", 1);
+
         // an update removes Qt's OpenSSL backend, which earlier releases shipped (MO 2403:
         // signing in to Nexus failed with an SSL error; Windows' own TLS works), also
         // where no install manifest lists it
