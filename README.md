@@ -12,11 +12,13 @@ tools for **Elden Ring** and **Elden Ring Nightreign**. It is maintained by
 
 ## Download
 
-**Latest: [v1.1.0-beta.18](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.18)**
-— `MO2-Revamped-Setup-1.1.0-beta.18.exe` with its `SHA256SUMS.txt`. It is a beta,
+**Latest: [v1.1.0-beta.20](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.20)**
+— `MO2-Revamped-Setup-1.1.0-beta.20.exe` with its `SHA256SUMS.txt`. It is a beta,
 and the newest version.
 
-- **Safe Merge** (new in beta 18): merging into an installed mod no longer leaves it half changed, and an interrupted merge is offered at the next start (Finish, Undo or Later).
+- **Baldur's Gate 3 mods work again** (new in beta 20): betas 16 to 18 could start the game with the mods turned off.
+- **Safer installer and uninstaller**, lists and saves that can't be read are no longer saved over, a faster and steadier virtual file system, tester mode and many fixes (new in beta 20, which includes the unpublished beta 19).
+- **Safe Merge** (beta 18): merging into an installed mod no longer leaves it half changed, and an interrupted merge is offered at the next start (Finish, Undo or Later).
 - **ELDEN RING Reforged's UI images** (beta 18): made by its tool Gideon after the install; Tools > Reforged UI images... makes them again.
 - **Wabbajack zEdit merges** of older lists and a **seamless theme change** (beta 18).
 - **Our own game plugins** (new in beta 16): the 14 Bethesda games, Cyberpunk 2077, Baldur's Gate 3, The Witcher 3, Stardew Valley and Valheim.
@@ -31,7 +33,7 @@ and the newest version.
 - **Nexus collections** are included.
 - **Elden Ring and Nightreign:** the tools are included.
 
-Its changes are in the [beta's changelog](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.18/CHANGELOG.md).
+Its changes are in the [beta's changelog](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.20/CHANGELOG.md).
 The betas are developed on the
 [design/fluent-v4](https://github.com/ArialSenki/MO2-Revamped/tree/design/fluent-v4)
 branch, whose README describes them in full.
@@ -44,7 +46,7 @@ and [v1.0.0](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.0).
 
 ### Installing
 
-1. Run the setup (`MO2-Revamped-Setup-1.1.0-beta.18.exe`) and pick your language.
+1. Run the setup (`MO2-Revamped-Setup-1.1.0-beta.20.exe`) and pick your language.
 2. Choose **Install MO2 Revamped** and the installation folder.
 3. When setup finishes, MO2 starts in the language you chose. Create an
    instance for your game; for Elden Ring or Nightreign the New instance
