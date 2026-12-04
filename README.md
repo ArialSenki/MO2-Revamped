@@ -1,106 +1,97 @@
 # MO2 Revamped
 
-**MO2 Revamped** is an independent community edition of
-[Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer), built on
-MO2 v2.5.2. It keeps the MO2 workflow you already know for every game MO2
-supports, and adds a refreshed interface, a guided installer and dedicated
-tools for **Elden Ring** and **Elden Ring Nightreign**. It is maintained by
-**ArialSenki**.
+An unofficial community edition of
+[Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2: the
+workflow you know, with a new Windows 11 style interface, new game plugins and
+new tools. Maintained by **ArialSenki**.
 
-> MO2 Revamped is not an official Mod Organizer 2 release and is not affiliated
-> with Nexus Mods, FromSoftware, or Bandai Namco Entertainment.
+> Not affiliated with the Mod Organizer 2 team, Nexus Mods, Wabbajack, Nolvus
+> or any game's publisher.
 
 ## Download
 
-**Latest: [v1.1.0-beta.20](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.20)**
-— `MO2-Revamped-Setup-1.1.0-beta.20.exe` with its `SHA256SUMS.txt`. It is a beta,
-and the newest version.
+**[v1.1.0-beta.20](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.20)**
+(newest, beta): `MO2-Revamped-Setup-1.1.0-beta.20.exe` and its
+`SHA256SUMS.txt`. Also on
+[Nexus Mods](https://www.nexusmods.com/site/mods/2612). Back up your saves and
+mods folder.
 
-- **Baldur's Gate 3 mods work again** (new in beta 20): betas 16 to 18 could start the game with the mods turned off.
-- **Safer installer and uninstaller**, lists and saves that can't be read are no longer saved over, a faster and steadier virtual file system, tester mode and many fixes (new in beta 20, which includes the unpublished beta 19).
-- **Safe Merge** (beta 18): merging into an installed mod no longer leaves it half changed, and an interrupted merge is offered at the next start (Finish, Undo or Later).
-- **ELDEN RING Reforged's UI images** (beta 18): made by its tool Gideon after the install; Tools > Reforged UI images... makes them again.
-- **Wabbajack zEdit merges** of older lists and a **seamless theme change** (beta 18).
-- **Our own game plugins** (new in beta 16): the 14 Bethesda games, Cyberpunk 2077, Baldur's Gate 3, The Witcher 3, Stardew Valley and Valheim.
-- **Faster with large lists** (beta 16): MO2 loads only the instance's game at start, and mod toggles and problem checks are much faster.
-- **Help pages, first steps and a reorganised Settings** with animation levels; rewritten installer dialogs and previews (beta 16).
-- **Your own themes:** any .qss in the stylesheets folder appears in Settings, and themes made for the original MO2 colour Revamped's own parts too (beta 16).
-- **Several mods at once:** install a selection, or drop archives from Explorer; a Nexus Collections gallery and an OLED Black theme (since beta 15).
-- **Wabbajack lists:** install natively, with Wabbajack's gallery (since beta 14).
-- **Nolvus support.**
-- **Very large lists:** with Nolvus (3,597 mods) it starts twice as fast as the
-  original MO2 2.5.2.
-- **Nexus collections** are included.
-- **Elden Ring and Nightreign:** the tools are included.
+Last stable release:
+[v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2).
 
-Its changes are in the [beta's changelog](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.20/CHANGELOG.md).
-The betas are developed on the
-[design/fluent-v4](https://github.com/ArialSenki/MO2-Revamped/tree/design/fluent-v4)
-branch, whose README describes them in full.
+## What it adds
 
-On Nexus Mods: [MO2 Revamped in Modding Tools](https://www.nexusmods.com/site/mods/2612).
+- **New interface** in Light, Dark and OLED Black, six languages (English,
+  Spanish, German, French, Italian, Brazilian Portuguese), interface size and
+  your own `.qss` themes.
+- **Nexus collections** and **Wabbajack lists**, installed by MO2 itself.
+- **Nolvus:** open your Nolvus install in MO2 Revamped.
+- **Faster with huge lists.**
+- **Root folders without Root Builder**, script extender install and version
+  checks, and a borderless window for Bethesda games.
+- **Elden Ring and Nightreign:** mod installer, DLL load order and separate
+  saves per profile.
+- **A built-in guide** with first steps and a page per game.
 
-The last stable release, [v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2),
-remains available, as do [v1.0.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.1)
-and [v1.0.0](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.0).
+## What you need
 
-### Installing
+- Windows 10 or 11, 64-bit.
+- Your game from Steam or GOG (Epic also works for Skyrim Special Edition,
+  Fallout 3, New Vegas, Cyberpunk 2077 and The Witcher 3), started once from its
+  own launcher. Microsoft Store / Game Pass editions don't work.
+- Microsoft's [Visual C++ 2015-2022 runtime](https://aka.ms/vc14/vc_redist.x64.exe):
+  the setup downloads and installs it if it's missing.
+- For collections, Wabbajack lists and Nexus downloads: a Nexus Mods account.
+  Without Premium you click each download yourself.
 
-1. Run the setup (`MO2-Revamped-Setup-1.1.0-beta.20.exe`) and pick your language.
-2. Choose **Install MO2 Revamped** and the installation folder.
-3. When setup finishes, MO2 starts in the language you chose. Create an
-   instance for your game; for Elden Ring or Nightreign the New instance
-   wizard also offers an **isolated** instance that keeps its profiles, mods,
-   downloads and settings in its own folder.
+Python, Qt, LOOT and 7-Zip are included. Mod Engine 2, me3, Root Builder and
+the Wabbajack app aren't needed.
 
-Run the same setup again to **update**, **restore**, **copy data** or
-**uninstall**. Updates keep your data and back up the previous files first;
-isolated Elden Ring installations from 1.0.1 are updated the same way.
+### What each game needs
 
-## What's new in 1.0.2
+The frameworks are only needed if your mods ask for them.
 
-- **Elden Ring Nightreign.** Save isolation, named save profiles, save
-  backups, the launch save guard, native DLL loading, the Native DLL Profile,
-  startup options and the archive installer, as in Elden Ring.
-- **Safer saves.** While the game runs from an isolated profile, the Steam
-  save folders are set aside and come back unchanged when it closes, with
-  every launcher (Mod Engine 2, Seamless Co-op, me3). Saves are backed up
-  before each launch and can be restored from Save Isolation.
-- **Complete installation.** One MO2 Revamped for every game MO2 supports;
-  isolated copies for one game are made from the New instance wizard.
-- **Fluent dialogs.** Profiles, Executables, Notifications, Manage Overwrite,
-  notices and the Nexus links window follow the instance manager's card
-  layout and Windows 11 menus.
-- **A more careful installer.** Names programs still using the files,
-  reinstalls next to data an uninstall kept, follows the Windows accent colour
-  and light or dark mode, and stays responsive while it checks.
+| Game | Needs |
+| --- | --- |
+| Skyrim Special Edition | [SKSE64](https://www.nexusmods.com/skyrimspecialedition/mods/30379), [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444) |
+| Fallout 4 | [F4SE](https://www.nexusmods.com/fallout4/mods/42147), [Address Library](https://www.nexusmods.com/fallout4/mods/47327) |
+| Fallout: New Vegas | [xNVSE](https://www.nexusmods.com/newvegas/mods/67883) |
+| Fallout 3 | [FOSE](https://fose.silverlock.org); Steam's 1.7.0.4 also needs the [Fallout Anniversary Patcher](https://www.nexusmods.com/fallout3/mods/24913) |
+| Oblivion | [OBSE](https://obse.silverlock.org) |
+| Starfield | [SFSE](https://www.nexusmods.com/starfield/mods/106) |
+| Cyberpunk 2077 | [RED4ext](https://www.nexusmods.com/cyberpunk2077/mods/2380), [Cyber Engine Tweaks](https://www.nexusmods.com/cyberpunk2077/mods/107), [redscript](https://www.nexusmods.com/cyberpunk2077/mods/1511), [ArchiveXL](https://www.nexusmods.com/cyberpunk2077/mods/4198), [TweakXL](https://www.nexusmods.com/cyberpunk2077/mods/4197), [Codeware](https://www.nexusmods.com/cyberpunk2077/mods/7780); REDmods need the free REDmod DLC |
+| Baldur's Gate 3 | [.NET 8 Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) for `.pak` mods (MO2 asks before downloading LSLib). Optional: [Script Extender](https://github.com/Norbyte/bg3se); BG3 Mod Manager needs the .NET 8 Desktop Runtime |
+| The Witcher 3 | [Script Merger](https://www.nexusmods.com/witcher3/mods/484) when mods change the same script |
+| Stardew Valley | [SMAPI](https://smapi.io), installed into the game folder with its own installer |
+| Valheim | [BepInExPack_Valheim](https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/), installed as a mod |
+| Elden Ring, Nightreign | Nothing else. Mods are for offline play |
 
-The full list is in the [changelog](CHANGELOG.md).
+## Install
 
-## Features
+1. Run the setup. It isn't digitally signed, so Windows SmartScreen may warn
+   you.
+2. Choose **Install MO2 Revamped** and a folder you can write to, not Program
+   Files.
+3. Create an instance for your game. For Nexus downloads, add your API key in
+   Settings > Nexus (browser sign-in isn't available yet).
+4. Install mods, turn them on and press **Run**. Always start the game from
+   MO2.
 
-- **Archive installer** (Elden Ring, Nightreign) — keep a mod's original
-  folder layout or use MO2's standard layout.
-- **Native DLL Profile** — per-profile order of native DLL mods, loaded through
-  the Revamped native bridge, also with Seamless Co-op, Mod Engine 2 and me3.
-- **Startup Options** — launch minimized, black background, and skip the
-  intro logos (Elden Ring).
-- **Save Isolation** — separate save routes per profile or instance, named
-  save profiles, automatic backups and restore, so playthroughs never
-  overwrite each other.
-- **Six languages** — English, Spanish, German, French, Italian and Brazilian
-  Portuguese.
-- **Themes** — Light, Dark Blue and Dark Black.
+Run the setup again to update, restore, copy data or uninstall. MO2 Revamped
+keeps its global instances in `%LOCALAPPDATA%\MO2 Revamped` and doesn't touch
+your original Mod Organizer 2; only one of the two can run at a time.
 
-### Where your data lives
+## Help
 
-MO2 Revamped keeps its global instances in `%LOCALAPPDATA%\MO2 Revamped` and
-never reads the original MO2 global instance folder. Isolated instances keep
-everything inside their own folder. The optional Steam save route still uses
-the game's own Windows save directory, and data migration only reads a folder
-you select yourself.
+- [User guide](https://github.com/ArialSenki/MO2-Revamped/blob/design/fluent-v4/docs/user-guide/README.md)
+  ([Spanish](https://github.com/ArialSenki/MO2-Revamped/blob/design/fluent-v4/docs/user-guide/es/README.md))
+- [Changelog](https://github.com/ArialSenki/MO2-Revamped/blob/design/fluent-v4/CHANGELOG.md): what changed in each version, with known issues in
+  each release's notes.
+- Problems: open an [issue](https://github.com/ArialSenki/MO2-Revamped/issues)
+  with the version, the steps and the bug-report ZIP (Ctrl+H). Don't attach
+  saves or account data.
 
-## Repository layout
+## Source
 
 | Path | Contents |
 | --- | --- |
@@ -108,30 +99,15 @@ you select yourself.
 | `source/revamped/` | Revamped plugins, Elden Ring native bridge, installer, themes and translations |
 | `source/mo2-python-plugins/` | Baseline MO2 Python plugins |
 | `source/usvfs/` | USVFS v0.5.7.2 source |
-| `licenses/` | Full license texts and component notices |
+| `licenses/` | License texts and component notices |
 | `docs/` | Build notes, upstream provenance, release audit and history |
 
-The source tree is a consolidated snapshot; [upstream provenance](docs/UPSTREAMS.md)
-records the versions and revisions of each component.
-
-## Building
-
-Start with the [build notes](docs/BUILDING.md). MO2's development environment
-is normally prepared with the upstream `mob` project; USVFS and the Revamped
-components have their own requirements. The release installer is produced by
-`source/revamped/installer/Build-Release.ps1`. Checks and hashes for each
-candidate are recorded in the [release audit](docs/RELEASE-AUDIT.md).
-
-## Reporting problems
-
-Open a [GitHub issue](https://github.com/ArialSenki/MO2-Revamped/issues) with
-the MO2 Revamped version, the affected feature, and the steps to reproduce it.
-Attaching the bug-report ZIP that MO2 Revamped can create helps. Please do not attach game saves,
-account credentials or unrelated personal files.
+See the [build notes](https://github.com/ArialSenki/MO2-Revamped/blob/design/fluent-v4/docs/BUILDING.md), [upstream provenance](https://github.com/ArialSenki/MO2-Revamped/blob/design/fluent-v4/docs/UPSTREAMS.md),
+[release audit](https://github.com/ArialSenki/MO2-Revamped/blob/design/fluent-v4/docs/RELEASE-AUDIT.md) and [releasing](https://github.com/ArialSenki/MO2-Revamped/blob/design/fluent-v4/docs/RELEASING.md). The
+installer is produced by `source/revamped/installer/Build-Release.ps1`.
 
 ## License
 
 Mod Organizer 2 is distributed under GPL-3.0-or-later. USVFS and the bundled
 dependencies keep their own licenses. See [`LICENSE`](LICENSE),
-[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/)
-before redistributing a modified build.
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).
