@@ -1,6 +1,20 @@
 # Changelog
 
-## 1.1.0-beta.20 (pre-release) — December 3, 2026
+## 1.1.0-beta.20 (pre-release) — December 4, 2026
+
+### Baldur's Gate 3: the game turned the mods off when it started
+
+- **The game started with almost every mod disabled** (Mod Configuration Menu
+  listed no mods, and loading a save asked about "Different Mod Settings"). The
+  plugin made an empty `ModCrashSanityCheck` folder in Overwrite at every start
+  and showed it to the game, which takes that folder, even empty, as a crash
+  caused by the mods and turns them all off. The folder is no longer made, and
+  one that is there (in Overwrite or in the game's AppData folder) is removed
+  before the game starts; anything inside it is moved to the plugin's
+  `crash-checks` folder first.
+- A mod whose `meta.lsx` keeps a 64-bit number in the old `Version` attribute no
+  longer gets a version too big for the game's `modsettings.lsx`. Paks are read
+  again once after the update.
 
 ### Questions MO2 asks now
 

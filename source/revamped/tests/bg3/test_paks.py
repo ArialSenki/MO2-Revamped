@@ -80,6 +80,17 @@ class PakReading(Tmp):
         self.assertEqual(module["uuid"], U["G"])
         self.assertEqual([d["uuid"] for d in module["dependencies"]], [U["B"]])
 
+    def test_64_bit_value_in_the_old_version_attribute(self):
+        for text, wanted in (
+            ("36028797018963968", 36028797018963968),
+            ("562960690839552", 562960690839552),
+            ("268435456", 36028797018963968),
+            ("99999999999999999999999", 0),
+            ("-5000000000000000000000", 0),
+        ):
+            self.assertEqual(paks._short_desc({"Version": text})["version64"], wanted, text)
+        self.assertEqual(paks._short_desc({"Version64": str(1 << 63)})["version64"], 0)
+
     def test_old_32_bit_version(self):
         data = meta_lsx("V", U["H"]).replace(b'id="Version64" type="int64" value="36028797018963968"', b'id="Version" type="int32" value="268435456"')
         module = paks.parse_meta_lsx(data)

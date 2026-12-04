@@ -34,8 +34,9 @@ _top_level_data_folders = {f.casefold() for f in TOP_LEVEL_DATA_FOLDERS}
 # a mod's folders that are mapped by their own rules
 _mod_root_folders = {"bin", "root", "script extender", SE_CONFIG_FOLDER.casefold(), "pak_files"}
 
-# what the game writes to its documents folder goes to Overwrite;
-# ModCrashSanityCheck is the game's marker for a start that crashed with mods
+# what the game writes to its documents folder goes to Overwrite. Not
+# ModCrashSanityCheck: the game takes that folder being there at start, even
+# empty, as a crash caused by the mods and turns them all off
 OVERWRITE_FOLDERS = (
     "Script Extender",
     "Stats",
@@ -43,7 +44,6 @@ OVERWRITE_FOLDERS = (
     "LevelCache",
     "Mods",
     "GMCampaigns",
-    "ModCrashSanityCheck",
 )
 
 

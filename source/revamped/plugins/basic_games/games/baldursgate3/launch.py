@@ -305,12 +305,12 @@ class Launch:
             pass
 
     def clear_crash_check(self) -> None:
-        """The game's ModCrashSanityCheck folder: when it holds something at
-        start, the game blames the last crash on the mods and turns them all
-        off (Patch 8). BG3 Mod Manager and the Script Extender clear it too.
-        Here what it holds is moved, not deleted, to the plugin's
-        crash-checks folder (the last CRASH_CHECKS_KEPT), so a crash can
-        still be looked into."""
+        """The game's ModCrashSanityCheck folder: when it is there at start,
+        even empty, the game blames the last crash on the mods and turns them
+        all off (Patch 8). BG3 Mod Manager deletes it too. Here what it holds
+        is moved, not deleted, to the plugin's crash-checks folder (the last
+        CRASH_CHECKS_KEPT), so a crash can still be looked into, and the
+        folder is removed."""
         game = self._game
         if not game.setting("clear_mod_crash_check"):
             return
@@ -324,6 +324,7 @@ class Launch:
             except OSError:
                 children = []
             if not children:
+                _remove_empty(folder)
                 continue
             target = _free_name(kept / f"{time.strftime('%Y%m%d-%H%M%S')}-{where}")
             try:
@@ -333,6 +334,7 @@ class Launch:
                 log_info(f"moved the game's crash check ({folder}) to {target}")
             except OSError as e:
                 log_warning(f"couldn't move {folder} aside: {e}")
+            _remove_empty(folder)
         try:
             old = sorted(p for p in kept.iterdir() if p.is_dir())
         except OSError:
@@ -487,6 +489,16 @@ def _read_paks(
                 # read again only once it changes (or when the game starts)
                 unreadable.add(stamp)
     cache.save()
+
+
+def _remove_empty(folder: Path) -> None:
+    if not folder.is_dir():
+        return
+    try:
+        folder.rmdir()
+        log_info(f"removed the game's crash check folder ({folder})")
+    except OSError as e:
+        log_warning(f"couldn't remove {folder}: {e}")
 
 
 def _free_name(path: Path) -> Path:

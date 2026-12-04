@@ -278,8 +278,8 @@ class PluginTest(PluginBase):
         marker.parent.mkdir(parents=True)
         marker.write_text("crash")
         self.assertTrue(self.run_game())
-        self.assertTrue(marker.parent.is_dir())
-        self.assertFalse(marker.exists())
+        # the folder goes too: even empty, the game turns the mods off
+        self.assertFalse(marker.parent.exists())
 
     def test_other_programs_dont_touch_the_order(self):
         self.install()

@@ -76,6 +76,14 @@ class ProblemListTest(PluginBase):
 
     def test_crash_check_moved_aside_not_deleted(self):
         self.install()
+        for where in (self.docs, self.organizer.overwrite):
+            (where / "ModCrashSanityCheck").mkdir(parents=True, exist_ok=True)
+        self.game.launch().clear_crash_check()
+        # even empty, the folder turns the mods off
+        self.assertFalse((self.docs / "ModCrashSanityCheck").exists())
+        self.assertFalse((self.organizer.overwrite / "ModCrashSanityCheck").exists())
+        self.game.mapper().mappings()
+        self.assertFalse((self.organizer.overwrite / "ModCrashSanityCheck").exists())
         marker = self.docs / "ModCrashSanityCheck" / "x.lsx"
         marker.parent.mkdir(parents=True)
         marker.write_text("crash")
@@ -84,6 +92,7 @@ class ProblemListTest(PluginBase):
         kept = list((self.game.plugin_data_path / "crash-checks").rglob("x.lsx"))
         self.assertEqual([k.read_text() for k in kept], ["crash"])
         self.organizer.setPluginSetting(NAME, "clear_mod_crash_check", False)
+        marker.parent.mkdir(parents=True)
         marker.write_text("again")
         self.game.launch().clear_crash_check()
         self.assertTrue(marker.exists())

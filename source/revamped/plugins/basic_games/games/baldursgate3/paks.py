@@ -23,7 +23,7 @@ from typing import Any, Callable
 from . import lspk
 from .util import log_debug, log_info, log_warning, write_atomically
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 # The modules every game start has; a dependency on them is always met.
 # GustavX/GustavDev are the story's base module (GustavDev before Patch 7).
@@ -100,6 +100,21 @@ def version32_to_64(value: int) -> int:
     return (major << 55) | (minor << 47) | (revision << 31) | build
 
 
+def _module_version(attrs: dict[str, str]) -> int:
+    """The Version64 of a module's attributes. Some meta.lsx hold a 64-bit
+    value in the old "Version" attribute: converting it again gave a number no
+    int64 holds, and the game then turned the mods off."""
+    if "Version64" in attrs:
+        version = _int(attrs.get("Version64"))
+    elif "Version" in attrs:
+        version = _int(attrs.get("Version"))
+        if version <= 0xFFFFFFFF:
+            version = version32_to_64(version)
+    else:
+        version = 0
+    return version if 0 <= version < 1 << 63 else 0
+
+
 def _int(text: str | None, default: int = 0) -> int:
     try:
         return int(str(text).strip())
@@ -119,12 +134,7 @@ def _attrs(node) -> dict[str, str]:
 
 
 def _short_desc(attrs: dict[str, str]) -> dict[str, Any]:
-    if "Version64" in attrs:
-        version = _int(attrs.get("Version64"))
-    elif "Version" in attrs:
-        version = version32_to_64(_int(attrs.get("Version")))
-    else:
-        version = 0
+    version = _module_version(attrs)
     return {
         "uuid": attrs.get("UUID", "").strip(),
         "folder": attrs.get("Folder", ""),
