@@ -16,7 +16,8 @@ tools for **Elden Ring** and **Elden Ring Nightreign**. It is maintained by
 — `MO2-Revamped-Setup-1.1.0-beta.20.exe` with its `SHA256SUMS.txt`. It is a beta,
 and the newest version.
 
-New in beta 20: a **safer installer and uninstaller**; lists, settings and saves
+New in beta 20: **Baldur's Gate 3 mods work again** (betas 16 to 18 could start
+the game with them turned off); a **safer installer and uninstaller**; lists, settings and saves
 that **can't be read** are no longer taken as empty or saved over; the virtual
 file system handles **more programs** (short folder names, mods on network
 folders); signing in to Nexus no longer fails with an SSL error; and a great many
