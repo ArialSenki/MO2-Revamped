@@ -39,6 +39,13 @@ TEST_F(UsvfsGlobalTest, RedFileSystemTest)
   ASSERT_DIRECTORY_EQ(ExpectedFolder(), ActualFolder());
 }
 
+// MinHook's way of installing hooks (suspend, close a handle, resume) never hangs on
+// a usvfs lock; the checks are in CloseWhileFrozenTest in usvfs_global_test.cpp
+TEST_F(UsvfsGlobalTest, CloseWhileFrozenTest)
+{
+  ASSERT_EQ(0, Run());
+}
+
 TEST_F(UsvfsGlobalTest, SkipFilesTest)
 {
   SetUpOverwrite(true);

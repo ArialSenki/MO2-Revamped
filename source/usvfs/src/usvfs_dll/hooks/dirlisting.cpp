@@ -1,4 +1,5 @@
 #include "dirlisting.h"
+#include "closedhandles.h"
 
 #include <algorithm>
 #include <atomic>
@@ -833,7 +834,7 @@ class HandleMap
 public:
   std::shared_ptr<Value> find(HANDLE handle)
   {
-    if (m_count.load(std::memory_order_acquire) == 0) {
+    if (m_count.load(std::memory_order_acquire) == 0 || m_closed.contains(handle)) {
       return nullptr;
     }
     std::shared_lock lock(m_mutex);
@@ -847,9 +848,14 @@ public:
   {
     std::shared_ptr<Value> old;
     std::shared_ptr<Value> result;
+    std::vector<std::shared_ptr<Value>> closed;
     {
       std::unique_lock lock(m_mutex);
+      takeClosed(closed);
       auto [it, inserted] = m_map.try_emplace(handle, value);
+      if (inserted) {
+        m_present.add(handle);
+      }
       if (!inserted && replace) {
         old        = std::move(it->second);
         it->second = value;
@@ -857,7 +863,7 @@ public:
       result = it->second;
       m_count.store(m_map.size(), std::memory_order_release);
     }
-    // `old` is destroyed here, outside the lock
+    // `old` and the values of closed handles are destroyed here, outside the lock
     return result;
   }
 
@@ -867,18 +873,60 @@ public:
     if (m_count.load(std::memory_order_acquire) == 0) {
       return nullptr;
     }
+    std::vector<std::shared_ptr<Value>> closed;
     std::unique_lock lock(m_mutex);
+    // a reopened value stops counting as closed
+    takeClosed(closed);
+    return takeLocked(handle);
+  }
+
+  // for a handle being closed: neither waits for the lock nor frees memory (see
+  // ClosedHandles); the entry goes at the next insert or take()
+  void forgetOnClose(HANDLE handle)
+  {
+    if (m_count.load(std::memory_order_acquire) == 0 || !m_present.mayHold(handle) ||
+        m_closed.contains(handle)) {
+      return;
+    }
+    if (m_closed.note(handle) && !m_closed.nearlyFull()) {
+      return;
+    }
+    // a thousand closes and no listing since: see HandleTracker::erase in ntdll.cpp
+    std::vector<std::shared_ptr<Value>> closed;  // cov-exclude: needs a thousand closes
+    std::unique_lock lock(m_mutex, std::try_to_lock);  // cov-exclude: as above
+    if (lock.owns_lock()) {
+      takeClosed(closed);
+      closed.push_back(takeLocked(handle));
+    }
+  }
+
+private:
+
+  std::shared_ptr<Value> takeLocked(HANDLE handle)
+  {
     auto it = m_map.find(handle);
     if (it == m_map.end()) {
       return nullptr;
     }
     std::shared_ptr<Value> value = std::move(it->second);
     m_map.erase(it);
+    m_present.remove(handle);
     m_count.store(m_map.size(), std::memory_order_release);
     return value;
   }
 
-private:
+  // the values go to `out`, to be destroyed after the lock is released
+  void takeClosed(std::vector<std::shared_ptr<Value>>& out)
+  {
+    m_closed.drain([&](HANDLE handle) {
+      if (std::shared_ptr<Value> value = takeLocked(handle)) {
+        out.push_back(std::move(value));
+      }
+    });
+  }
+
+  HandleCounters m_present;
+  ClosedHandles<1024> m_closed;
   std::shared_mutex m_mutex;
   std::unordered_map<HANDLE, std::shared_ptr<Value>> m_map;
   std::atomic<size_t> m_count{0};
@@ -1046,9 +1094,8 @@ void rememberSearchPath(HANDLE handle, const std::wstring& path)
 void forgetHandle(HANDLE handle) noexcept
 {
   try {
-    // destroyed here, outside the registry locks
-    std::shared_ptr<Listing> listing = listings.take(handle);
-    std::shared_ptr<std::wstring> path = searchPaths.take(handle);
+    listings.forgetOnClose(handle);
+    searchPaths.forgetOnClose(handle);
   } catch (...) {
   }  // cov-exclude: the destructors of the registries do not throw
 }

@@ -18,6 +18,7 @@
 #include "../maptracker.h"
 #include "../stringcast_boost.h"
 
+#include "closedhandles.h"
 #include "dirlisting.h"
 
 namespace ulog = usvfs::log;
@@ -60,7 +61,7 @@ public:
 
   info_type lookup(handle_type handle) const
   {
-    if (valid_handle(handle)) {
+    if (valid_handle(handle) && !m_closed.contains(handle)) {
       std::shared_lock<std::shared_mutex> lock(m_mutex);
       auto find = m_map.find(handle);
       if (find != m_map.end())
@@ -74,33 +75,41 @@ public:
     if (!valid_handle(handle))
       return;  // cov-exclude: only called with the handle of an open that succeeded
     std::unique_lock<std::shared_mutex> lock(m_mutex);
-    m_map[handle] = info;
+    forgetClosed();
+    if (m_map.insert_or_assign(handle, info).second)
+      m_present.add(handle);
   }
 
+  // called for every closed handle: it neither waits for a lock nor frees memory (see
+  // ClosedHandles); the entry goes at the next insert
   void erase(handle_type handle)
   {
-    if (!valid_handle(handle))
+    if (!valid_handle(handle) || !m_present.mayHold(handle) || m_closed.contains(handle))
       return;
-    {
-      // most closed handles are tracked, but threads closing other handles need not
-      // wait for each other
-      std::shared_lock<std::shared_mutex> lock(m_mutex);
-      if (!m_map.contains(handle))
-        return;
+    if (m_closed.note(handle) && !m_closed.nearlyFull())
+      return;
+    // a thousand tracked closes and no open since: forget them now if nobody holds
+    // the lock (this frees memory); otherwise a handle that found no slot keeps its
+    // entry, which only matters if its value comes back from an open that isn't
+    // tracked
+    std::unique_lock<std::shared_mutex> lock(m_mutex, std::try_to_lock);
+    if (lock.owns_lock()) {
+      forgetClosed();  // cov-exclude: needs a thousand closes with no open between
+      if (m_map.erase(handle) != 0)
+        m_present.remove(handle);  // cov-exclude: as above
     }
-    info_type erased;
-    {
-      std::unique_lock<std::shared_mutex> lock(m_mutex);
-      auto it = m_map.find(handle);
-      if (it == m_map.end())
-        return;  // cov-exclude: another thread removed the handle between the two locks
-      erased = std::move(it->second);
-      m_map.erase(it);
-    }
-    // the path is freed here, outside the lock
   }
 
 private:
+  // under the lock, exclusively
+  void forgetClosed()
+  {
+    m_closed.drain([this](handle_type closed) {
+      if (m_map.erase(closed) != 0)
+        m_present.remove(closed);
+    });
+  }
+
   static bool valid_handle(handle_type handle)
   {
     return handle && handle != INVALID_HANDLE_VALUE;
@@ -129,6 +138,8 @@ private:
 
   mutable std::shared_mutex m_mutex;
   std::unordered_map<handle_type, info_type> m_map;
+  usvfs::HandleCounters m_present;
+  usvfs::ClosedHandles<1024> m_closed;
 };
 
 HandleTracker ntdllHandleTracker;

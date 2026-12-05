@@ -4,6 +4,8 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -232,6 +234,99 @@ TEST(ExitWhileLoggingTest, ExitWhileLoggingTest)
 
   ::Sleep(150);
   ::ExitProcess(0);
+}
+
+// Hooking libraries such as MinHook suspend the other threads one by one and close
+// each thread handle while the earlier ones stay suspended. A thread suspended while
+// it held a lock that usvfs's NtClose hook takes then hung the closing thread, and
+// with it the whole program (Elden Ring at start, 2026-12-05). Here a thread keeps
+// opening files and listing a folder, which take those locks, while this one does
+// what MinHook does in a game with a hundred threads: suspend it, close a hundred
+// handles, resume it. A watchdog resumes the
+// thread when a close does not return, so a hang fails the test instead of keeping it.
+TEST(CloseWhileFrozenTest, CloseWhileFrozenTest)
+{
+  const auto file    = parameters.data() / "file.txt";
+  const auto pattern = parameters.data() / "*";
+  ASSERT_TRUE(exists(file));
+
+  std::atomic<bool> stop{false};
+  std::thread opener([&] {
+    while (!stop.load()) {
+      {
+        HandleGuard hdl = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                        nullptr, OPEN_EXISTING, 0, nullptr);
+      }
+      WIN32_FIND_DATAW data;
+      HANDLE find = ::FindFirstFileW(pattern.c_str(), &data);
+      if (find != INVALID_HANDLE_VALUE) {
+        ::FindClose(find);
+      }
+    }
+  });
+  HandleGuard thread = ::OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE,
+                                    ::GetThreadId(opener.native_handle()));
+  ASSERT_NE(nullptr, static_cast<HANDLE>(thread));
+
+  // 1 while the opener is suspended; whoever sets it back to 0 resumes it
+  std::atomic<int> frozen{0};
+  std::atomic<int> closes{0};
+  std::atomic<int> hangs{0};
+  std::atomic<bool> done{false};
+  std::thread watchdog([&] {
+    int seen       = -1;
+    auto lastMoved = std::chrono::steady_clock::now();
+    while (!done.load()) {
+      ::Sleep(50);
+      const int now = closes.load();
+      if (now != seen) {
+        seen      = now;
+        lastMoved = std::chrono::steady_clock::now();
+      } else if (std::chrono::steady_clock::now() - lastMoved > std::chrono::seconds(3) &&
+                 frozen.exchange(0) == 1) {
+        ++hangs;
+        ::ResumeThread(thread);
+      }
+    }
+  });
+
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  int rounds     = 0;
+  while (std::chrono::steady_clock::now() < end && hangs.load() == 0) {
+    frozen.store(1);
+    if (::SuspendThread(thread) == static_cast<DWORD>(-1)) {
+      frozen.store(0);
+      break;
+    }
+    // returns once the thread really is stopped
+    CONTEXT context{};
+    context.ContextFlags = CONTEXT_CONTROL;
+    ::GetThreadContext(thread, &context);
+    for (int i = 0; i < 100; ++i) {
+      ::CloseHandle(::CreateEventW(nullptr, FALSE, FALSE, nullptr));
+      ++closes;
+    }
+    if (frozen.exchange(0) == 1) {
+      ::ResumeThread(thread);
+    }
+    ++rounds;
+  }
+
+  done.store(true);
+  watchdog.join();
+  stop.store(true);
+  opener.join();
+
+  EXPECT_EQ(0, hangs.load()) << "a close waited for a thread that was suspended";
+  EXPECT_GT(rounds, 100);
+  // the handles closed meanwhile left nothing behind: the file still opens and lists
+  HandleGuard hdl = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, 0, nullptr);
+  EXPECT_NE(INVALID_HANDLE_VALUE, static_cast<HANDLE>(hdl));
+  WIN32_FIND_DATAW data;
+  HANDLE find = ::FindFirstFileW(pattern.c_str(), &data);
+  ASSERT_NE(INVALID_HANDLE_VALUE, find);
+  ::FindClose(find);
 }
 
 // ---------------------------------------------------------------------------
