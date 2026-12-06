@@ -195,6 +195,35 @@ void DirectoryEntry::addFromBSA(const std::wstring& originName,
   m_Populated = true;
 }
 
+void DirectoryEntry::addFromArchiveList(const std::wstring& originName,
+                                        const std::wstring& directory, int priority,
+                                        const std::wstring& archiveName, int order,
+                                        const std::vector<std::wstring>& files,
+                                        FILETIME fileTime, DirectoryStats& stats)
+{
+  FilesOrigin& origin = createOrigin(originName, directory, priority, stats);
+
+  for (const auto& file : files) {
+    const auto slash = file.find_last_of(L"/\\");
+    DirectoryEntry* folder = this;
+    if (slash != std::wstring::npos) {
+      folder = getSubDirectoryRecursive(file.substr(0, slash), true, stats,
+                                        origin.getID());
+      if (folder == nullptr) {
+        continue;  // cov-exclude: a folder is made when it isn't there
+      }
+    }
+    const std::wstring_view name =
+        slash == std::wstring::npos ? std::wstring_view(file)
+                                    : std::wstring_view(file).substr(slash + 1);
+    if (!name.empty()) {
+      folder->insert(name, origin, fileTime, archiveName, order, stats);
+    }
+  }
+
+  m_Populated = true;
+}
+
 void DirectoryEntry::propagateOrigin(int origin)
 {
   {

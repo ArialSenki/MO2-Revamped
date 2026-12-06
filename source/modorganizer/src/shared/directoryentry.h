@@ -98,6 +98,14 @@ public:
                   const std::wstring& archivePath, int priority, int order,
                   DirectoryStats& stats);
 
+  // MO2 Revamped: the files of an archive the game plugin read (gamearchives.h),
+  // given as paths inside the data folder ("/" separated), from the archive
+  // archiveName of the origin; order as in addFromBSA
+  void addFromArchiveList(const std::wstring& originName, const std::wstring& directory,
+                          int priority, const std::wstring& archiveName, int order,
+                          const std::vector<std::wstring>& files, FILETIME fileTime,
+                          DirectoryStats& stats);
+
   void propagateOrigin(OriginID origin);
 
   const std::wstring& getName() const { return m_Name; }

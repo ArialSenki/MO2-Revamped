@@ -317,6 +317,40 @@ void stealing()
   CHECK(root->getOriginByName(L"Second").getFiles().size() == 1);
 }
 
+// the files of archives the game plugin lists (gamearchives.h): under their mod's
+// origin, the later order winning, loose files over them
+void gameArchives()
+{
+  readMods();
+  DirectoryRefresher refresher(&g_core, 2);
+  kit::DialogCloser closer;
+  refresher.setMods(modList({"Low", "High"}), Enabled);
+
+  DirectoryEntry root(L"data", nullptr, 0);
+  refresher.addModFilesToStructure(&root, "High", 2, modDir("High"), {});
+  const std::vector<GameArchives::Archive> archives{
+      {"Low", "Low.pak", 0, {"Public/Game/x.lsf", "Public/Game/only-low.lsf", "textures/sky.dds"}},
+      {"High", "Mods/High.pak", 1, {"Public/Game/x.lsf"}},
+      {"Gone", "Gone.pak", 2, {"Public/Game/x.lsf", "gone.txt"}},
+  };
+  refresher.addGameArchivesToStructure(&root, archives);
+  CHECK(winner(&root, L"Public\\Game\\x.lsf") == "High");
+  CHECK(archiveOf(&root, L"Public\\Game\\x.lsf") == "Mods/High.pak");
+  CHECK(root.searchFile(L"Public\\Game\\x.lsf")->getAlternatives().size() == 1);
+  CHECK(root.searchFile(L"Public\\Game\\x.lsf")->getArchive().order() == 1);
+  CHECK(winner(&root, L"Public\\Game\\only-low.lsf") == "Low");
+  CHECK(archiveOf(&root, L"Public\\Game\\only-low.lsf") == "Low.pak");
+  // a loose file wins over the archive's
+  CHECK(winner(&root, L"textures\\sky.dds") == "High");
+  CHECK(archiveOf(&root, L"textures\\sky.dds").isEmpty());
+  // a mod that isn't in the list
+  CHECK(winner(&root, L"gone.txt").isEmpty());
+  CHECK(root.getOriginByName(L"Low").getPriority() == 1);
+  // nothing to add
+  refresher.addGameArchivesToStructure(&root, {});
+  ModInfo::clear();
+}
+
 void refreshing()
 {
   // the mods know their archives when MO2 parses them
@@ -456,6 +490,7 @@ int main(int argc, char** argv)
                                                       {"reloading", reloading},
                                                       {"archives", archives},
                                                       {"stealing", stealing},
+                                                      {"gameArchives", gameArchives},
                                                       {"refreshing", refreshing}};
   for (const auto& [name, test] : tests) {
     std::printf("-- %s\n", name);

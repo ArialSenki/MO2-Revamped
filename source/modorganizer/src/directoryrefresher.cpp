@@ -38,6 +38,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QApplication>
 #include <QDir>
 #include <QMetaObject>
+#include <filesystem>
+#include <map>
 #include <QSet>
 #include <QString>
 #include <QThread>
@@ -83,6 +85,63 @@ void DirectoryRefresher::setMods(
   }
 
   m_EnabledArchives = managedArchives;
+
+  // MO2 Revamped: a game whose plugin reads its own archives (Baldur's Gate
+  // 3's paks); only with archive parsing, like Bethesda's BSAs
+  m_GameArchives.clear();
+  if (Settings::instance().archiveParsing()) {
+    std::vector<std::pair<QString, QString>> active;
+    for (const auto& e : m_Mods) {
+      if (e.stealFiles.isEmpty()) {
+        active.emplace_back(e.modName, e.absolutePath);
+      }
+    }
+    auto* game = qApp->property("managed_game").value<IPluginGame*>();
+    auto* object =
+        game == nullptr ? nullptr : static_cast<QObject*>(game);
+    if (object != nullptr && !active.empty()) {
+      m_GameArchives = GameArchives::parse(GameArchives::query(object, active));
+    }
+  }
+}
+
+void DirectoryRefresher::addGameArchivesToStructure(
+    DirectoryEntry* directoryStructure, const std::vector<GameArchives::Archive>& archives)
+{
+  if (archives.empty()) {
+    return;
+  }
+  std::map<QString, const EntryInfo*> byName;
+  for (const auto& e : m_Mods) {
+    byName.emplace(e.modName, &e);
+  }
+  DirectoryStats dummy;
+  std::size_t count = 0;
+  for (const auto& a : archives) {
+    const auto found = byName.find(a.mod);
+    if (found == byName.end()) {
+      continue;
+    }
+    const EntryInfo& e = *found->second;
+    const QString archivePath = QDir(e.absolutePath).filePath(a.name);
+    FILETIME ft            = {};
+    std::error_code ec;
+    const auto lwt = std::filesystem::last_write_time(archivePath.toStdWString(), ec);
+    if (!ec) {
+      ft = ToFILETIME(lwt);
+    }
+    std::vector<std::wstring> files;
+    files.reserve(static_cast<std::size_t>(a.files.size()));
+    for (const auto& f : a.files) {
+      files.push_back(f.toStdWString());
+    }
+    directoryStructure->addFromArchiveList(
+        e.modName.toStdWString(), QDir::toNativeSeparators(e.absolutePath).toStdWString(),
+        e.priority + 1, a.name.toStdWString(), a.order, files, ft, dummy);
+    count += files.size();
+  }
+  log::debug("refresher: {} files from {} archives the game plugin read", count,
+             archives.size());
 }
 
 bool DirectoryRefresher::isReservedModEntry(const QString& modName,
@@ -486,6 +545,7 @@ void DirectoryRefresher::refresh()
 
     const qint64 tData = stage.restart();
     addMultipleModsFilesToStructure(m_Root.get(), m_Mods, p);
+    addGameArchivesToStructure(m_Root.get(), m_GameArchives);
     const qint64 tMods = stage.restart();
 
     m_Root->getFileRegister()->sortOrigins();

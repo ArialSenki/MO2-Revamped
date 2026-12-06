@@ -534,6 +534,28 @@ namespace mo2::python {
             }
             return {};
         }
+
+        // MO2 Revamped: the files inside the game's own archives (ModOrganizer's
+        // gamearchives.h), from the plugin's archiveContents(mods) when it has
+        // one; an invalid QVariant otherwise, or when it raises
+        Q_INVOKABLE QVariant archiveContents(const QVariant& mods) const
+        {
+            pybind11::gil_scoped_acquire gil;
+            const pybind11::function override = pybind11::get_override(
+                static_cast<const IPluginGame*>(this), "archiveContents");
+            if (!override) {
+                return {};
+            }
+            try {
+                return override(mods).cast<QVariant>();
+            }
+            catch (pybind11::error_already_set& e) {
+                e.discard_as_unraisable("archiveContents");
+            }
+            catch (const pybind11::cast_error&) {
+            }
+            return {};
+        }
     };
 
 }  // namespace mo2::python

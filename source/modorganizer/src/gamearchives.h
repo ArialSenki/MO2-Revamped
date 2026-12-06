@@ -1,0 +1,57 @@
+#ifndef MODORGANIZER_GAMEARCHIVES_H
+#define MODORGANIZER_GAMEARCHIVES_H
+
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <utility>
+#include <vector>
+
+class QObject;
+
+// MO2 Revamped: the files inside a game's own archives (Baldur's Gate 3's
+// .pak) as the game plugin reads them, so they take part in the file
+// structure like the files in Bethesda's BSAs (the mod list's archive
+// conflict flags, the mod info's Conflicts tab, the Data tab). MO2 has no
+// reader for these archives; the plugin has, and knows the order the game
+// loads them in.
+//
+// A plugin declares it with one invokable method; a plugin without it is
+// left as it is:
+//
+//   C++:    Q_INVOKABLE QVariant archiveContents(const QVariant& mods) const;
+//   Python: def archiveContents(self, mods: list[list[str]]) -> list[dict]
+//
+// mods is a list of [name, absolute folder] for the active mods, lowest
+// priority first. The answer is a list of maps, one per archive:
+//
+//   mod      the mod's name, as given
+//   archive  the archive's path in the mod's folder ("Foo.pak", "Mods/Foo.pak")
+//   order    where the game loads it; a higher order wins
+//   files    the paths inside the archive, "/" or "\" separated, relative to
+//            the data folder of the structure
+//
+// It is asked on the interface's thread, only when archive parsing is on
+// (Settings > Workarounds), once per refresh.
+namespace GameArchives
+{
+
+struct Archive
+{
+  QString mod;
+  QString name;
+  int order = -1;
+  QStringList files;
+};
+
+// reads a plugin's answer; entries without a mod, an archive or files are
+// dropped, as is a path (archive or file) with ".." or a drive
+std::vector<Archive> parse(const QVariant& answer);
+
+// asks the game plugin (a QObject) through its invokable archiveContents();
+// an invalid QVariant when it has none
+QVariant query(QObject* gamePlugin, const std::vector<std::pair<QString, QString>>& mods);
+
+}  // namespace GameArchives
+
+#endif  // MODORGANIZER_GAMEARCHIVES_H
