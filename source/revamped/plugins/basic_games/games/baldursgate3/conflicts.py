@@ -42,7 +42,7 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 
 class FileListCache:
-    """pak path -> the paths inside it (folded), while the pak keeps its size
+    """pak path -> the paths inside it, while the pak keeps its size
     and time. A pak this reader doesn't know (it needs LSLib) or can't read
     gives None and is left out of the check."""
 
@@ -81,9 +81,16 @@ class FileListCache:
             names = lspk.Package(path).names
         except (lspk.Unsupported, OSError, ValueError, OverflowError, MemoryError):
             names = None
-        files = None if names is None else sorted(
-            {n.replace("\\", "/").casefold() for n in names if n.rsplit("/", 1)[-1].casefold() not in _ignored_names}
-        )
+        files = None
+        if names is not None:
+            # the names as the pak has them (MO2's Conflicts tab shows them),
+            # one per path whatever its case
+            by_fold: dict[str, str] = {}
+            for name in names:
+                name = name.replace("\\", "/")
+                if name.rsplit("/", 1)[-1].casefold() not in _ignored_names:
+                    by_fold.setdefault(name.casefold(), name)
+            files = sorted(by_fold.values(), key=str.casefold)
         with self._lock:
             self._load()[key] = {"size": stamp[0], "mtime": stamp[1], "files": files}
             self._dirty = True
@@ -153,7 +160,7 @@ def find_conflicts(paks: list[tuple[str, Path]], cache: FileListCache) -> PakCon
             result.unread.append((mod, pak.name))
             continue
         for path in files:
-            result.files.setdefault(path, []).append((mod, pak.name))
+            result.files.setdefault(path.casefold(), []).append((mod, pak.name))
     for path, owners in result.files.items():
         mods = _unique(m for m, _ in owners)
         if len(mods) < 2:
@@ -207,10 +214,41 @@ def conflicts_now(game) -> PakConflicts | None:
         mods = [(m.name(), Path(m.absolutePath())) for m in game.active_mods()]
         entries = loadorder.read_mods(mods, launch.cache, None, cached_only=True)
         plan = launch.plan(entries)
-        cache = FileListCache(game.plugin_data_path / "pak_files_cache.json")
+        cache = game.pak_file_lists()
         result = find_conflicts(load_order_paks(plan, entries), cache)
         cache.save()
     except Exception as e:  # noqa: BLE001 - never break the window
         log_warning(f"Baldur's Gate 3 pak conflicts couldn't be worked out: {e}")
         return None
     return result
+
+
+def archive_contents(game, mods: list) -> list[dict[str, Any]]:
+    """For MO2's file structure (the game plugin's archiveContents, see
+    ModOrganizer's gamearchives.h): each pak of the given mods ([name,
+    folder], lowest priority first) with its files and the order the game
+    loads it in. Only paks the pak cache knows are listed (the others are
+    read in the background and come with the next refresh). Never raises."""
+    from . import loadorder
+
+    try:
+        pairs = [(str(m[0]), Path(str(m[1]))) for m in mods or ()]
+        entries = loadorder.read_mods(pairs, game.launch().cache, None, cached_only=True)
+        plan = loadorder.make_plan(entries, None)
+        cache = game.pak_file_lists()
+        roots = {e.name: e.path for e in entries}
+        out = []
+        for order, (mod, pak) in enumerate(load_order_paks(plan, entries)):
+            files = cache.files(pak)
+            if not files:
+                continue
+            try:
+                archive = pak.relative_to(roots[mod]).as_posix()
+            except (KeyError, ValueError):
+                archive = pak.name
+            out.append({"mod": mod, "archive": archive, "order": order, "files": files})
+        cache.save()
+        return out
+    except Exception as e:  # noqa: BLE001 - MO2's refresh must go on
+        log_warning(f"Baldur's Gate 3 paks couldn't be listed for MO2's file structure: {e}")
+        return []

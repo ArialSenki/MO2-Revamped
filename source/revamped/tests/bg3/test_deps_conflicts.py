@@ -98,18 +98,18 @@ class FileLists(unittest.TestCase):
     def test_read_once_and_again_after_a_change(self):
         pak = self.pak("A.pak", ["Mods/A/meta.lsx", "Public/Game/X.lsf", "Public/Game/Y.lsf"])
         cache = conflicts.FileListCache(self.tmp / "files.json")
-        self.assertEqual(cache.files(pak), ["public/game/x.lsf", "public/game/y.lsf"])
+        self.assertEqual(cache.files(pak), ["Public/Game/X.lsf", "Public/Game/Y.lsf"])
         cache.save()
         again = conflicts.FileListCache(self.tmp / "files.json")
         real = conflicts.lspk.Package
         conflicts.lspk.Package = lambda p: self.fail("read again")
         try:
-            self.assertEqual(again.files(pak), ["public/game/x.lsf", "public/game/y.lsf"])
+            self.assertEqual(again.files(pak), ["Public/Game/X.lsf", "Public/Game/Y.lsf"])
         finally:
             conflicts.lspk.Package = real
         time.sleep(0.01)
         self.pak("A.pak", ["Public/Game/Z.lsf"])
-        self.assertEqual(again.files(pak), ["public/game/z.lsf"])
+        self.assertEqual(again.files(pak), ["Public/Game/Z.lsf"])
 
     def test_unreadable_and_gone(self):
         bad = self.tmp / "Bad.pak"
@@ -126,7 +126,11 @@ class FileLists(unittest.TestCase):
     def test_corrupt_cache_file(self):
         (self.tmp / "files.json").write_text("{nope")
         pak = self.pak("A.pak", ["X"])
-        self.assertEqual(conflicts.FileListCache(self.tmp / "files.json").files(pak), ["x"])
+        self.assertEqual(conflicts.FileListCache(self.tmp / "files.json").files(pak), ["X"])
+
+    def test_one_name_per_path_whatever_its_case(self):
+        pak = self.pak("A.pak", ["Public/a.txt", "PUBLIC/A.TXT", "public\\b.txt"])
+        self.assertEqual(conflicts.FileListCache(self.tmp / "f.json").files(pak), ["Public/a.txt", "public/b.txt"])
 
     def test_conflicts_by_file_and_mod(self):
         a = self.pak("A.pak", ["Public/Game/X.lsf", "Public/Game/Y.lsf", "Mods/A/meta.lsx"])
@@ -237,6 +241,31 @@ class Window(PluginBase):
             self.assertIn("couldn't", dialog._conflicts_tab._summary.text())
         finally:
             order_view.conflicts_now = real
+
+    def test_archive_contents_for_mo2(self):
+        self.install()
+        a = self.pak_mod("ModA", UA)
+        b = self.pak_mod("ModB", UB, deps=[("ModC", UC)])
+        c = self.pak_mod("ModC", UC)
+        write_pak(a / "Mods" / "OverA.pak", {"Public/Game/GUI/x.dds": b"a"})
+        launch = self.game.launch()
+        launch.quick_plan()
+        launch.read_in_background()
+        launch._background.join(10)
+        answer = self.game.archiveContents([["ModA", str(a)], ["ModB", str(b)], ["ModC", str(c)]])
+        # the load order (C before B, which needs it), then the overrides
+        self.assertEqual(
+            [(x["mod"], x["archive"], x["order"]) for x in answer],
+            [("ModA", "ModA.pak", 0), ("ModC", "ModC.pak", 1), ("ModB", "ModB.pak", 2), ("ModA", "Mods/OverA.pak", 3)],
+        )
+        self.assertIn("Public/Game/GUI/x.dds", answer[3]["files"])
+        self.assertNotIn("Mods/ModA/meta.lsx", answer[0]["files"])
+        # a pak the cache doesn't know yet is left for the next refresh
+        d = self.pak_mod("ModD", "10000000-0000-0000-0000-000000000009")
+        self.assertEqual(len(self.game.archiveContents([["ModD", str(d)]])), 0)
+        # bad input never raises
+        self.assertEqual(self.game.archiveContents([[1]]), [])
+        self.assertEqual(self.game.archiveContents(None), [])
 
     def test_conflicts_now_survives_an_error(self):
         self.install()

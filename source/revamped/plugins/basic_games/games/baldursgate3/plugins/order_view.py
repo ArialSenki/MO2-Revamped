@@ -248,7 +248,9 @@ class ConflictsTab(QWidget):
         text = tr(
             "{0} files are in the paks of more than one mod, in {1} mods. The mod that "
             "loads last wins: the load order's modules in their order, then the paks "
-            "without a module (overrides) by file name."
+            "without a module (overrides) by file name. With archive parsing on "
+            "(Settings > Workarounds), the mod list's conflict flags and each mod's "
+            "Conflicts tab show them too."
         )
         text = text.replace("{0}", str(len(self._rows))).replace("{1}", str(len(mods)))
         if self._conflicts.unread:
