@@ -55,10 +55,11 @@ class FixOrder(unittest.TestCase):
         )
         self.assertEqual(plan.late_mods, [("needs", "lib")])
         table = rows(plan)
-        self.assertEqual([r[0] for r in table], ["GustavX", "A", "B"])
-        self.assertIn("loads before B", table[1][3])
-        self.assertIn("needs C, which isn't active", table[1][3])
-        self.assertEqual(table[2][3], "")
+        # the game's order: B before A, which needs it
+        self.assertEqual([r[0] for r in table], ["GustavX", "B", "A"])
+        self.assertIn("B moved before it", table[2][3])
+        self.assertIn("needs C, which isn't active", table[2][3])
+        self.assertEqual(table[1][3], "")
 
 
 class CacheSavedFromTwoThreads(unittest.TestCase):

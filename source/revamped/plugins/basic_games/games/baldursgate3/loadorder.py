@@ -154,7 +154,13 @@ class Plan:
         self.version = modsettings.DEFAULT_VERSION
         self.duplicates: list[tuple[str, str, str]] = []  # (module, dropped mod, kept mod)
         self.missing: list[tuple[str, str]] = []  # (mod, dependency)
-        self.late: list[tuple[str, str, str]] = []  # (mod, dependency, its mod)
+        # (mod, dependency, its mod) still loading late after the sort: only
+        # mods that need each other (a cycle)
+        self.late: list[tuple[str, str, str]] = []
+        # (mod, dependency, its mod) MO2's order had late and the sort moved
+        self.reordered: list[tuple[str, str, str]] = []
+        # (mod, why): made for another game version, by its meta.lsx
+        self.outdated: list[tuple[str, str]] = []
         # the same as MO2 mod names: (mod, the mod with what it needs)
         self.late_mods: list[tuple[str, str]] = []
         self.older: list[tuple[str, str, str, str]] = []  # (mod, dep, needed, found)
@@ -181,6 +187,7 @@ def make_plan(
     external_uuids: set[str] | None = None,
     keep_external: bool = True,
     has_script_extender: bool = True,
+    sort: bool = True,
 ) -> Plan:
     """The load order from the mods in MO2's order (lowest priority first,
     so the highest loads last and wins), keeping:
@@ -188,7 +195,11 @@ def make_plan(
     - the file's version node as the game last wrote it;
     - mods enabled outside MO2 (the in-game mod manager's mod.io mods, paks put
       in the documents' Mods folder by hand) when their pak is there, after
-      MO2's, in their earlier order."""
+      MO2's, in their earlier order.
+
+    With sort, a module that another one needs (meta.lsx Dependencies) is
+    moved up to just before the first module that needs it; nothing else
+    moves (sort_by_dependencies)."""
     plan = Plan()
     plan.version = modsettings.newest_version(
         previous.version if previous else None,
@@ -234,11 +245,32 @@ def make_plan(
                 plan.external.append(dict(module, mod=""))
                 by_uuid[uuid] = plan.external[-1]
 
-    index = {m["uuid"].casefold(): i for i, m in enumerate(plan.modules)}
     names = {m["uuid"].casefold(): m for m in plan.modules + plan.external}
-    for i, module in enumerate(plan.modules):
+    # MO2's order first: what loads late there is what "Move needed mods up"
+    # can put right in the mod list
+    late_in_mo2 = _late(plan.modules)
+    for module, dep, found in late_in_mo2:
+        pair = (module.get("mod") or "", found.get("mod") or "")
+        if all(pair) and pair[0] != pair[1] and pair not in plan.late_mods:
+            plan.late_mods.append(pair)
+    if sort:
+        plan.modules = sort_by_dependencies(plan.modules)
+    late_now = _late(plan.modules)
+    still = {(id(m), id(f)) for m, _d, f in late_now}
+    plan.late = [_late_line(m, d, f) for m, d, f in late_now]
+    plan.reordered = [
+        _late_line(m, d, f) for m, d, f in late_in_mo2 if (id(m), id(f)) not in still
+    ]
+    base_uuid = plan.base[0]["uuid"].casefold() if plan.base else ""
+    for module in plan.modules:
         for dep in module.get("dependencies") or ():
             uuid = dep["uuid"].casefold()
+            if (
+                uuid == GUSTAVDEV_UUID
+                and base_uuid == GUSTAVX_UUID
+                and (_mod_label(module), "GustavDev") not in plan.outdated
+            ):
+                plan.outdated.append((_mod_label(module), "GustavDev"))
             if uuid == module["uuid"].casefold() or is_builtin(dep):
                 continue
             label = dep.get("name") or dep.get("folder") or dep["uuid"]
@@ -246,11 +278,6 @@ def make_plan(
             if found is None:
                 plan.missing.append((_mod_label(module), label))
                 continue
-            if uuid in index and index[uuid] > i:
-                plan.late.append((_mod_label(module), label, found.get("mod") or ""))
-                pair = (module.get("mod") or "", found.get("mod") or "")
-                if all(pair) and pair[0] != pair[1] and pair not in plan.late_mods:
-                    plan.late_mods.append(pair)
             need, have = int(dep.get("version64") or 0), int(found.get("version64") or 0)
             if need and have and have < need:
                 plan.older.append(
@@ -262,6 +289,70 @@ def make_plan(
                     (_mod_label(module), other.get("name") or other["uuid"])
                 )
     return plan
+
+
+GUSTAVX_UUID = "cb555efe-2d9e-131f-8195-a89329d218ea"
+GUSTAVDEV_UUID = "28ac9ce2-2aba-8cda-b3b5-6e922f71b6b8"
+
+
+def _needed(module: dict[str, Any]) -> list[str]:
+    """The UUIDs of the modules this one needs, not counting the game's own."""
+    own = module["uuid"].casefold()
+    return [
+        uuid
+        for dep in module.get("dependencies") or ()
+        if (uuid := dep["uuid"].casefold()) != own and not is_builtin(dep)
+    ]
+
+
+def sort_by_dependencies(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The modules in the given order, except that each module somebody
+    needs comes before the first module that needs it (with what it needs
+    in turn before it). A module nobody needs keeps its place relative to
+    the others. Mods that need each other (a cycle) can't all be met: one
+    of them stays late, and the plan reports it. Stable: an order already
+    right comes back the same."""
+    by_uuid = {m["uuid"].casefold(): m for m in modules}
+    placed: set[str] = set()
+    out: list[dict[str, Any]] = []
+
+    def place(module: dict[str, Any], path: set[str]) -> None:
+        uuid = module["uuid"].casefold()
+        if uuid in placed:
+            return
+        path.add(uuid)
+        for need in _needed(module):
+            dep = by_uuid.get(need)
+            if dep is not None and need not in path:
+                place(dep, path)
+        path.discard(uuid)
+        if uuid not in placed:
+            placed.add(uuid)
+            out.append(module)
+
+    for module in modules:
+        place(module, set())
+    return out
+
+
+def _late(modules: list[dict[str, Any]]) -> list[tuple[dict, dict, dict]]:
+    """(module, dependency, the module that is it) for each dependency that
+    loads after the module needing it."""
+    index = {m["uuid"].casefold(): i for i, m in enumerate(modules)}
+    late = []
+    for i, module in enumerate(modules):
+        for dep in module.get("dependencies") or ():
+            uuid = dep["uuid"].casefold()
+            if uuid == module["uuid"].casefold() or is_builtin(dep):
+                continue
+            if uuid in index and index[uuid] > i:
+                late.append((module, dep, modules[index[uuid]]))
+    return late
+
+
+def _late_line(module: dict, dep: dict, found: dict) -> tuple[str, str, str]:
+    label = dep.get("name") or dep.get("folder") or dep["uuid"]
+    return (_mod_label(module), label, found.get("mod") or "")
 
 
 def fix_order(
