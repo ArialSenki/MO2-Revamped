@@ -2845,14 +2845,14 @@ The sizes are estimates. If the space runs out midway, downloads and installs fa
 <context>
     <name>Deploy</name>
     <message>
-        <location filename="deployengine.cpp" line="1754"/>
-        <location filename="deployengine.cpp" line="1784"/>
+        <location filename="deployengine.cpp" line="1783"/>
+        <location filename="deployengine.cpp" line="1813"/>
         <source>Can&apos;t read the deployment&apos;s journal in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1764"/>
-        <location filename="deployengine.cpp" line="1789"/>
+        <location filename="deployengine.cpp" line="1793"/>
+        <location filename="deployengine.cpp" line="1818"/>
         <source>A program started with the deployment still runs</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2860,177 +2860,177 @@ The sizes are estimates. If the space runs out midway, downloads and installs fa
 <context>
     <name>Deploy::Engine</name>
     <message>
-        <location filename="deployengine.cpp" line="624"/>
+        <location filename="deployengine.cpp" line="637"/>
         <source>The deployment&apos;s state folder isn&apos;t a full path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="627"/>
+        <location filename="deployengine.cpp" line="640"/>
         <source>The deployment has no lock file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="641"/>
+        <location filename="deployengine.cpp" line="654"/>
         <source>Deployment target &quot;%1&quot;: its name is missing, repeated or has other characters</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="647"/>
+        <location filename="deployengine.cpp" line="660"/>
         <source>Deployment target &quot;%1&quot;: not a full folder path: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="655"/>
+        <location filename="deployengine.cpp" line="668"/>
         <source>Deployment target &quot;%1&quot; overlaps MO2&apos;s own folders: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="660"/>
+        <location filename="deployengine.cpp" line="673"/>
         <source>Deployment target &quot;%1&quot; overlaps the mods: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="667"/>
+        <location filename="deployengine.cpp" line="680"/>
         <source>Deployment targets &quot;%1&quot; and &quot;%2&quot; overlap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="676"/>
+        <location filename="deployengine.cpp" line="689"/>
         <source>Deployment target &quot;%1&quot;: a junction to a folder takes no files and a full path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="686"/>
+        <location filename="deployengine.cpp" line="699"/>
         <source>Deployment target &quot;%1&quot;: %2 isn&apos;t a folder of MO2&apos;s</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="701"/>
+        <location filename="deployengine.cpp" line="714"/>
         <source>not a plain path inside the target</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="705"/>
+        <location filename="deployengine.cpp" line="718"/>
         <source>given twice</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="710"/>
+        <location filename="deployengine.cpp" line="723"/>
         <source>the source is missing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="714"/>
+        <location filename="deployengine.cpp" line="727"/>
         <source>the source is a link</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="722"/>
+        <location filename="deployengine.cpp" line="735"/>
         <source>the source is outside the mods (through a link?)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="739"/>
-        <location filename="deployengine.cpp" line="746"/>
-        <location filename="deployengine.cpp" line="841"/>
-        <location filename="deployengine.cpp" line="921"/>
+        <location filename="deployengine.cpp" line="752"/>
+        <location filename="deployengine.cpp" line="759"/>
+        <location filename="deployengine.cpp" line="854"/>
+        <location filename="deployengine.cpp" line="934"/>
         <source>Can&apos;t write the deployment&apos;s journal in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="836"/>
+        <location filename="deployengine.cpp" line="849"/>
         <source>A program started with the deployment still runs; it can&apos;t change until that program closes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="852"/>
         <location filename="deployengine.cpp" line="865"/>
+        <location filename="deployengine.cpp" line="878"/>
         <source>Files of the deployment are in use; it will be given back when they are free</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1004"/>
+        <location filename="deployengine.cpp" line="1027"/>
         <source>%1 has its files deployed for this game (%2). Close what runs from it, or start it with --restore-deploy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1011"/>
+        <location filename="deployengine.cpp" line="1034"/>
         <source>Can&apos;t take the lock %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1029"/>
+        <location filename="deployengine.cpp" line="1052"/>
         <source>Another instance is deploying to this game right now (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1053"/>
-        <location filename="deployengine.cpp" line="1063"/>
+        <location filename="deployengine.cpp" line="1076"/>
+        <location filename="deployengine.cpp" line="1086"/>
         <source>The folder %1 can&apos;t be made</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1142"/>
+        <location filename="deployengine.cpp" line="1167"/>
         <source>%1 is in use by another program; close it and try again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1144"/>
+        <location filename="deployengine.cpp" line="1169"/>
         <source>Can&apos;t rename %1 (error %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1160"/>
+        <location filename="deployengine.cpp" line="1185"/>
         <source>Can&apos;t make a junction at %1 (error %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1166"/>
+        <location filename="deployengine.cpp" line="1191"/>
         <source>Can&apos;t put the junction at %1 (error %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1197"/>
+        <location filename="deployengine.cpp" line="1222"/>
         <source>Can&apos;t clear %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1201"/>
+        <location filename="deployengine.cpp" line="1226"/>
         <source>Can&apos;t make %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1232"/>
+        <location filename="deployengine.cpp" line="1257"/>
         <source>Deployment target %1 isn&apos;t a folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1294"/>
+        <location filename="deployengine.cpp" line="1319"/>
         <source>a link or a file is in the way</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1302"/>
+        <location filename="deployengine.cpp" line="1331"/>
         <source>its folder can&apos;t be made</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1310"/>
+        <location filename="deployengine.cpp" line="1339"/>
         <source>a folder is in the way</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1321"/>
+        <location filename="deployengine.cpp" line="1350"/>
         <source>the file there is in use</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1322"/>
+        <location filename="deployengine.cpp" line="1351"/>
         <source>the file there can&apos;t be renamed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1335"/>
+        <location filename="deployengine.cpp" line="1364"/>
         <source>it can&apos;t be linked or copied</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11511,12 +11511,6 @@ p, li { white-space: pre-wrap; }
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="126"/>
-        <source>Create empty mod inside</source>
-        <oldsource>Install mod below...</oldsource>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="modlistcontextmenu.cpp" line="129"/>
         <source>Create empty mod below</source>
         <translation type="unfinished"></translation>
@@ -13480,7 +13474,7 @@ This function will guess the versioning scheme under the assumption that the ins
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4209"/>
+        <location filename="organizercore.cpp" line="4215"/>
         <source>The mod &quot;%1&quot;, set in Edit programs to receive new files, is disabled in this profile. Turn it on or choose another mod.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13543,27 +13537,27 @@ This function will guess the versioning scheme under the assumption that the ins
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3924"/>
+        <location filename="organizercore.cpp" line="3930"/>
         <source>MO2 can&apos;t write to the game folder (%1), so the files from the mods&apos; Root folders that must be real files there (script extender, ENB, ReShade, DXVK and similar) weren&apos;t copied. The game starts without them. Move the game out of Program Files, or give your account write access to its folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4045"/>
+        <location filename="organizercore.cpp" line="4051"/>
         <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders, and a program that used them still runs. MO2 takes them out as soon as it closes. Nothing of yours was changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4048"/>
+        <location filename="organizercore.cpp" line="4054"/>
         <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders. They were taken out again and your own files are back as they were. Nothing of yours was changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4061"/>
+        <location filename="organizercore.cpp" line="4067"/>
         <source>Some files MO2 copied into the game folder (%1) were changed by something else while they were there, perhaps a game update. MO2 left them as they are and kept its backups of the game&apos;s own files in %2. The files are named in MO2&apos;s log; check them, or let Steam verify the game&apos;s files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4205"/>
+        <location filename="organizercore.cpp" line="4211"/>
         <source>The mod &quot;%1&quot; assigned to this program no longer exists. Choose another one in Edit programs.</source>
         <oldsource>The mod &quot;%1&quot; chosen to receive this program&apos;s new files no longer exists. Choose another one in Edit programs.</oldsource>
         <translation type="unfinished"></translation>
