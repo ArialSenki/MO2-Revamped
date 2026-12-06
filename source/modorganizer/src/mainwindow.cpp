@@ -2278,6 +2278,23 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   connect(&m_PluginContainer, SIGNAL(diagnosisUpdate()), this,
           SLOT(scheduleCheckForProblems()));
 
+  // MO2 Revamped: "Deployed" in the status bar while a real deployment is in
+  // place; a click gives it back now
+  connect(&m_OrganizerCore, &OrganizerCore::deploymentStateChanged, this,
+          [this](bool inPlace) {
+            ui->statusBar->setDeployed(inPlace);
+            scheduleCheckForProblems();
+          });
+  if (QAction* giveBack = ui->statusBar->giveBackAction()) {
+    connect(giveBack, &QAction::triggered, this, [this] {
+      QString why;
+      if (!m_OrganizerCore.giveBackDeploymentNow(&why)) {
+        QMessageBox::information(this, tr("Not given back yet"), why);
+      }
+    });
+  }
+  ui->statusBar->setDeployed(m_OrganizerCore.deploymentInPlace());
+
   connect(&m_OrganizerCore, &OrganizerCore::directoryStructureReady, this,
           &MainWindow::onDirectoryStructureChanged);
   // switching mods on or off updates the files in place without a new

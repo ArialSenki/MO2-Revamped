@@ -1031,6 +1031,16 @@ public:
   }
   bool betaLaunchersRemoved = false;
   bool removedBetaLaunchers() const { return betaLaunchersRemoved; }
+  bool deployedNow = false;
+  bool deploymentInPlace() const { return deployedNow; }
+  bool giveBackDeploymentNow(QString* why)
+  {
+    mw::note("give back now");
+    if (why != nullptr) {
+      *why = QStringLiteral("still running");
+    }
+    return false;
+  }
 
 public slots:
   void downloadRequestedNXM(const QString& url) { mw::note("nxm " + url); }
@@ -1040,6 +1050,7 @@ signals:
   void directoryStructureReady();
   void refreshTriggered();
   void modInstalled(const QString& modName);
+  void deploymentStateChanged(bool inPlace);
 
 private:
   Settings& m_settings;
@@ -1138,6 +1149,9 @@ public:
   void setNotifications(bool b) { notifications = b; }
   void setProgress(int percent) { progress = percent; }
   void setUpdateAvailable(bool b) { updateAvailable = b; }
+  bool deployed = false;
+  void setDeployed(bool b) { deployed = b; }
+  QAction* giveBackAction() const { return nullptr; }
   void updateNormalMessage(OrganizerCore&) { mw::note("statusbar message"); }
   void checkSettings(const Settings&) { mw::note("statusbar settings"); }
 

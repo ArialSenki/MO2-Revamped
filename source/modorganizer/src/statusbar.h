@@ -59,6 +59,10 @@ public:
   void setNotifications(bool hasNotifications);
   void setAPI(const APIStats& stats, const APIUserAccount& user);
   void setUpdateAvailable(bool b);
+  // MO2 Revamped: while a real deployment is in place, "Deployed" with a
+  // click that gives it back now (giveBackAction())
+  void setDeployed(bool deployed);
+  QAction* giveBackAction() const { return m_giveBackAction; }
   void checkSettings(const Settings& settings);
   void updateNormalMessage(OrganizerCore& core);
 
@@ -76,6 +80,8 @@ private:
   QLabel* m_loadingText;
   StatusBarAction* m_notifications;
   StatusBarAction* m_update;
+  QAction* m_giveBackAction;
+  StatusBarAction* m_deployed;
   QLabel* m_api;
 
   void visibilityChanged(bool visible);

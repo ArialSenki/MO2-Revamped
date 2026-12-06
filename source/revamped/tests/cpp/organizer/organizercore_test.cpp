@@ -103,6 +103,8 @@ public:
   static QString& deployState(OrganizerCore& c) { return c.m_DeployState; }
   static QStringList& deployExes(OrganizerCore& c) { return c.m_DeployExes; }
   static QString deployStateDir(OrganizerCore& c) { return c.deployStateDir(); }
+  static std::atomic<int>& deployCopies(OrganizerCore& c) { return c.m_DeployCopiesForLinks; }
+  static QString& deployCopiesVolume(OrganizerCore& c) { return c.m_DeployCopiesVolume; }
 };
 
 // ---- what the core asks of the rest of the program
@@ -2918,10 +2920,10 @@ void problems()
   kit::write(w.data + "/SKSE/Plugins/hook.dll");
   CHECK(core.activeProblems() == std::vector<unsigned int>{1});
   CHECK(core.shortDescription(1).contains("hook.dll"));
-  CHECK(core.shortDescription(3) == "Description missing");
+  CHECK(core.shortDescription(9) == "Description missing");
   CHECK(core.fullDescription(1).contains(
       QDir::toNativeSeparators(w.data + "/SKSE/Plugins/hook.dll")));
-  CHECK(core.fullDescription(3) == "Description missing");
+  CHECK(core.fullDescription(9) == "Description missing");
   CHECK(!core.hasGuidedFix(1));
   core.startGuidedFix(1);
   CHECK(Wabbajack::g_stepsShown == 0);
@@ -2938,6 +2940,16 @@ void problems()
   core.startGuidedFix(2);
   CHECK(Wabbajack::g_stepsShown == 1);
   Wabbajack::g_reminder = 0;
+  // the last real deployment copied files it meant to hard link
+  OrganizerProxy::deployCopies(core) = 12;
+  OrganizerProxy::deployCopiesVolume(core) = "E:/MO2/deploy/bg3";
+  CHECK(core.activeProblems() == (std::vector<unsigned int>{1, 3}));
+  CHECK(core.shortDescription(3).contains("copied, not linked"));
+  CHECK(core.fullDescription(3).contains("copied 12 files"));
+  CHECK(core.fullDescription(3).contains("E:/MO2/deploy/bg3"));
+  CHECK(!core.hasGuidedFix(3));
+  OrganizerProxy::deployCopies(core) = 0;
+  CHECK(core.activeProblems() == std::vector<unsigned int>{1});
   CHECK(core.activeProblems() == std::vector<unsigned int>{1});
 }
 
@@ -3098,6 +3110,29 @@ void running()
     CHECK(QFileInfo::exists(w.root + "/docs/Mods/users.pak"));
     CHECK(OrganizerProxy::deployState(core).isEmpty());
     CHECK(OrganizerProxy::deployExes(core).isEmpty());
+
+    // "give back now" (the status bar): refused while a program started on
+    // it runs, then done, and the window told each time it changes
+    QList<bool> told;
+    auto conn = QObject::connect(&core, &OrganizerCore::deploymentStateChanged,
+                                 [&](bool inPlace) { told.append(inPlace); });
+    CHECK(!core.deploymentInPlace());
+    QString why;
+    CHECK(core.giveBackDeploymentNow(&why));
+    CHECK(Deploy::deploy(plan, state).ok);
+    CHECK(core.deploymentInPlace());
+    CHECK(Deploy::addProcess(state, ::GetCurrentProcessId()));
+    CHECK(!core.giveBackDeploymentNow(&why));
+    CHECK(why.contains("still runs"));
+    CHECK(Deploy::isJunction(w.root + "/docs/Mods"));
+    CHECK(Deploy::restore(state, true).ok);
+    CHECK(Deploy::deploy(plan, state).ok);
+    told.clear();
+    CHECK(core.giveBackDeploymentNow(&why));
+    CHECK(!core.deploymentInPlace());
+    CHECK(!Deploy::isJunction(w.root + "/docs/Mods"));
+    CHECK(told == QList<bool>{false});
+    QObject::disconnect(conn);
     // the run the checks below look at
     clearFakes();
     CHECK(core.beforeRun(exe, cwd, "", "Saves", "", {}));

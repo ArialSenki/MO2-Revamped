@@ -48,7 +48,8 @@ QAccessibleInterface* statusBarActionAccessible(const QString& className, QObjec
 StatusBar::StatusBar(QWidget* parent)
     : QStatusBar(parent), ui(nullptr), m_normal(new FluentPanels::ElidedLabel),
       m_progress(new QProgressBar), m_loading(new QWidget), m_loadingText(new QLabel),
-      m_notifications(nullptr), m_update(nullptr),
+      m_notifications(nullptr), m_update(nullptr), m_giveBackAction(nullptr),
+      m_deployed(nullptr),
       m_api(new QLabel)
 {}
 
@@ -65,6 +66,14 @@ void StatusBar::setup(Ui::MainWindow* mainWindowUI, const Settings& settings)
   Q_UNUSED(accessibleInstalled);
   m_notifications = new StatusBarAction(ui->actionNotifications);
   m_update        = new StatusBarAction(ui->actionUpdate);
+  m_giveBackAction = new QAction(tr("Deployed"), this);
+  m_giveBackAction->setObjectName(QStringLiteral("actionGiveBackDeployment"));
+  m_giveBackAction->setIcon(FluentIcons::glyph(0xE71B));  // Link
+  m_giveBackAction->setToolTip(
+      tr("The profile's files are in the game's folders (real deployment). They go "
+         "back by themselves when the game closes; click to give them back now."));
+  m_deployed = new StatusBarAction(m_giveBackAction);
+  m_deployed->setObjectName(QStringLiteral("statusDeployed"));
 
   // long game, instance and profile names shorten instead of keeping the
   // window from narrowing; the whole text is in the tool tip
@@ -83,6 +92,7 @@ void StatusBar::setup(Ui::MainWindow* mainWindowUI, const Settings& settings)
   loadingLayout->addStretch(1);
   addWidget(m_loading, 1);
 
+  addPermanentWidget(m_deployed);
   addPermanentWidget(m_notifications);
   addPermanentWidget(m_update);
   addPermanentWidget(m_api);
@@ -96,6 +106,7 @@ void StatusBar::setup(Ui::MainWindow* mainWindowUI, const Settings& settings)
   m_progress->setFixedSize(160, 3);
 
   m_update->set(false);
+  m_deployed->set(false);
   m_notifications->set(false);
 
   m_api->setObjectName("apistats");
@@ -182,6 +193,13 @@ void StatusBar::setAPI(const APIStats& stats, const APIUserAccount& user)
 void StatusBar::setUpdateAvailable(bool b)
 {
   m_update->set(b);
+}
+
+void StatusBar::setDeployed(bool deployed)
+{
+  if (m_deployed != nullptr) {
+    m_deployed->set(deployed);
+  }
 }
 
 void StatusBar::checkSettings(const Settings& settings)

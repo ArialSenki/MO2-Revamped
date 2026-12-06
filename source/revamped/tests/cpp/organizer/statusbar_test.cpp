@@ -150,10 +150,16 @@ struct Window
     }
     return nullptr;
   }
-  // the Notifications item, then the Update item
+  // the Notifications item, then the Update item ("Deployed" has a name)
   StatusBarAction* item(int i) const
   {
-    return bar->findChildren<StatusBarAction*>().value(i);
+    QList<StatusBarAction*> items;
+    for (auto* a : bar->findChildren<StatusBarAction*>()) {
+      if (a->objectName() != "statusDeployed") {
+        items.append(a);
+      }
+    }
+    return items.value(i);
   }
 };
 
@@ -318,6 +324,29 @@ void testItems()
   CHECK(notifications->isHidden());
 }
 
+// "Deployed" while a real deployment is in place; a click runs its action
+void testDeployed()
+{
+  Window w;
+  w.bar->setDeployed(true);  // before setup: nothing to show yet
+  w.setup();
+  StatusBarAction* deployed = w.bar->findChild<StatusBarAction*>("statusDeployed");
+  CHECK(deployed != nullptr && deployed != w.item(0) && deployed != w.item(1));
+  CHECK(deployed->isHidden());
+  QAction* giveBack = w.bar->giveBackAction();
+  CHECK(giveBack != nullptr);
+  w.bar->setDeployed(true);
+  CHECK(!deployed->isHidden());
+  CHECK(textOf(deployed) == "Deployed");
+  CHECK(deployed->toolTip().contains("give them back now"));
+  CHECK(!deployed->findChildren<QLabel*>().value(0)->pixmap().isNull());
+  QSignalSpy triggered(giveBack, &QAction::triggered);
+  deployed->trigger();
+  CHECK(triggered.count() == 1);
+  w.bar->setDeployed(false);
+  CHECK(deployed->isHidden());
+}
+
 // whether the key was taken
 bool key(QWidget* w, int code, Qt::KeyboardModifiers modifiers = {}, bool repeat = false)
 {
@@ -422,6 +451,7 @@ int main(int argc, char** argv)
   testMessage();
   testApi();
   testItems();
+  testDeployed();
   testButtons();
   testMargins();
 

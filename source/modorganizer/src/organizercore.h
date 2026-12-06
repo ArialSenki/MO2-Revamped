@@ -1,6 +1,7 @@
 #ifndef ORGANIZERCORE_H
 #define ORGANIZERCORE_H
 
+#include <atomic>
 #include "downloadmanager.h"
 #include "organizerdownloadhost.h"
 #include "organizerpluginlisthost.h"
@@ -365,6 +366,14 @@ public:
   // was deployed for it goes back when nothing else runs)
   void deployedProcessStarted(HANDLE process);
 
+  // whether a real deployment is in place now (a journal in the instance's
+  // deploy folder)
+  bool deploymentInPlace() const;
+
+  // gives a deployment in place back now; false with the reason when a
+  // program started on it still runs or its files are in use
+  bool giveBackDeploymentNow(QString* why = nullptr);
+
   ProcessRunner::Results
   waitForAllUSVFSProcesses(UILocker::Reasons reason = UILocker::PreventExit);
 
@@ -618,6 +627,9 @@ signals:
   // Use queued connections
   void directoryStructureReady();
 
+  // MO2 Revamped: a real deployment was put in place or given back
+  void deploymentStateChanged(bool inPlace);
+
   // Notify of a general UI refresh
   void refreshTriggered();
 
@@ -675,6 +687,9 @@ private:
   static const unsigned int PROBLEM_MO1SCRIPTEXTENDERWORKAROUND = 1;
   // MO2 Revamped: files of a Wabbajack list's manual steps missing in the game folder
   static const unsigned int PROBLEM_WABBAJACKMANUALFILES = 2;
+  // MO2 Revamped: the last real deployment copied files it meant to hard link
+  // (the volume has no hard links, or the mods are on another one)
+  static const unsigned int PROBLEM_DEPLOYCOPIES = 3;
 
 private:
   IUserInterface* m_UserInterface;
@@ -808,6 +823,10 @@ private:
   QStringList m_DeployExes;
   QSet<unsigned long> m_DeployPids;
   QElapsedTimer m_DeployIdle;
+  // copies the last deployment made where it wanted hard links, and where
+  std::atomic<int> m_DeployCopiesForLinks{0};
+  QString m_DeployCopiesVolume;
+  void notifyDeploymentState();
   QTimer* m_RootCopyTimer    = nullptr;
   bool m_RootCopyNoticeShown = false;
   // launches between their copies and their start, the processes they

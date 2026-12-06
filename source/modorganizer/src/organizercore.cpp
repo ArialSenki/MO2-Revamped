@@ -3215,6 +3215,9 @@ std::vector<unsigned int> OrganizerCore::activeProblems() const
       Wabbajack::manualFilesReminder(const_cast<OrganizerCore&>(*this)) > 0) {
     problems.push_back(PROBLEM_WABBAJACKMANUALFILES);
   }
+  if (m_DeployCopiesForLinks > 0) {
+    problems.push_back(PROBLEM_DEPLOYCOPIES);
+  }
   return problems;
 }
 
@@ -3227,6 +3230,9 @@ QString OrganizerCore::shortDescription(unsigned int key) const
   } break;
   case PROBLEM_WABBAJACKMANUALFILES: {
     return tr("Files of the Wabbajack list's manual steps aren't in the game folder");
+  } break;
+  case PROBLEM_DEPLOYCOPIES: {
+    return tr("The game's files are copied, not linked, on each start");
   } break;
   default: {
     return tr("Description missing");
@@ -3250,6 +3256,17 @@ QString OrganizerCore::fullDescription(unsigned int key) const
   }
   case PROBLEM_WABBAJACKMANUALFILES: {
     return Wabbajack::manualFilesDescription(const_cast<OrganizerCore&>(*this));
+  }
+  case PROBLEM_DEPLOYCOPIES: {
+    return tr("When the game starts, MO2 puts the profile's files in the game's folders "
+              "as hard links: no copies, nothing written. The last start copied %1 files "
+              "instead, because the drive of MO2's instance (%2) can't make hard links "
+              "(FAT32, exFAT, a network drive) or the mods are on another drive. It "
+              "works, but each start takes longer and uses more space.<br><br>To fix "
+              "it, keep the instance and its mods on one NTFS drive (Settings &gt; "
+              "Paths).")
+        .arg(m_DeployCopiesForLinks.load())
+        .arg(m_DeployCopiesVolume.toHtmlEscaped());
   }
   default: {
     return tr("Description missing");
@@ -3612,7 +3629,39 @@ bool OrganizerCore::restoreDeployments()
                 r.error.isEmpty() ? QStringLiteral("files still in use") : r.error);
     }
   }
+  notifyDeploymentState();
   return done;
+}
+
+bool OrganizerCore::deploymentInPlace() const
+{
+  return !Deploy::pendingStates(deployBase()).isEmpty();
+}
+
+void OrganizerCore::notifyDeploymentState()
+{
+  emit deploymentStateChanged(deploymentInPlace());
+}
+
+bool OrganizerCore::giveBackDeploymentNow(QString* why)
+{
+  for (const QString& state : Deploy::pendingStates(deployBase())) {
+    if (Deploy::programsRunning(state)) {
+      if (why != nullptr) {
+        *why = tr("A program started on the deployment still runs. Its files go back "
+                  "when it closes.");
+      }
+      return false;
+    }
+  }
+  if (!giveBackDeploymentForVfs()) {
+    if (why != nullptr) {
+      *why = tr("Some of its files are still in use. They go back as soon as they are "
+                "free; the reason is in MO2's log.");
+    }
+    return false;
+  }
+  return true;
 }
 
 QString OrganizerCore::deployStateDir() const
@@ -3768,15 +3817,27 @@ bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
     }
     return fail(r.error.isEmpty() ? tr("The reason is in MO2's log.") : r.error);
   }
-  log::info("deploy: {} for {}: {} linked, {} copied, {} junctions, {} of the user's set "
-            "aside{} ({} ms)",
-            QDir::toNativeSeparators(state), binary.fileName(), r.linked, r.copied,
+  log::info("deploy: {} for {}: {} linked, {} copied, {} kept from the last run, {} "
+            "junctions, {} of the user's set aside{} ({} ms)",
+            QDir::toNativeSeparators(state), binary.fileName(), r.linked, r.copied, r.reused,
             r.junctions, r.setAside, r.unchanged ? ", already in place" : "",
             timer.elapsed());
+  // a start that placed nothing new (all kept from the last run) says nothing
+  // about hard links either way
+  if (r.copiedForLinks > 0) {
+    log::warn("deploy: {} files were copied instead of hard linked: {} has no hard "
+              "links, or the mods are on another drive",
+              r.copiedForLinks, QDir::toNativeSeparators(state));
+    m_DeployCopiesVolume   = QDir::toNativeSeparators(state);
+    m_DeployCopiesForLinks = r.copiedForLinks;
+  } else if (r.linked > 0) {
+    m_DeployCopiesForLinks = 0;
+  }
 
   m_DeployState = state;
   m_DeployExes  = DeploymentApi::executablePaths(d, game->gameDirectory().absolutePath());
   m_DeployIdle.invalidate();
+  notifyDeploymentState();
   return true;
 }
 
