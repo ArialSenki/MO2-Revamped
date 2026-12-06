@@ -3834,7 +3834,13 @@ void OrganizerCore::registerDeployedPrograms()
         }
       }
       if (ours) {
-        log::info("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
+        // the declared programs (the game Steam started, the launcher's) are
+        // worth a line; their children (conhost, crash reporters, updaters) not
+        if (names.contains(name)) {
+          log::info("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
+        } else {
+          log::debug("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
+        }
         m_DeployPids.insert(e.th32ProcessID);
         Deploy::addProcess(m_DeployState, e.th32ProcessID);
       }
