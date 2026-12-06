@@ -278,13 +278,51 @@ def _read_later(cache: FileListCache, paks: list[Path]) -> None:
     thread.start()
 
 
+def data_moves(mod: str, modpath: Path, map_root: bool) -> list[dict[str, str]]:
+    """The mod's loose folders the BG3 mapper (mapper.map_data_folders) puts
+    in <game>/Data, as moves for MO2's file structure: there the files sit
+    where the mod has them, and a top-level Public/ would never meet the
+    paks' files (Data/Public/...) or another mod's Data/Public/. Data/ itself
+    is already in place."""
+    from .loadorder import is_workspace
+    from .mapper import _mod_root_folders, _top_level_data_folders
+    from .util import subfolders
+
+    out: list[dict[str, str]] = []
+
+    def move(folder: str, to: str) -> None:
+        out.append({"mod": mod, "folder": folder, "to": to})
+
+    for entry in subfolders(modpath):
+        name = entry.name.casefold()
+        if name == "data":
+            continue
+        if name == "root":
+            if map_root:
+                for sub in subfolders(entry):
+                    if sub.name.casefold() == "data":
+                        move(f"{entry.name}/{sub.name}", "Data")
+        elif name == "mods":
+            for folder in subfolders(entry):
+                move(f"{entry.name}/{folder.name}", f"Data/Mods/{folder.name}")
+        elif name in _top_level_data_folders:
+            move(entry.name, f"Data/{entry.name}")
+        elif name not in _mod_root_folders and not is_workspace(entry):
+            for sub in subfolders(entry):
+                if sub.name.casefold() in _top_level_data_folders:
+                    move(f"{entry.name}/{sub.name}", f"Data/{sub.name}")
+    return out
+
+
 def archive_contents(game, mods: list) -> list[dict[str, Any]]:
     """For MO2's file structure (the game plugin's archiveContents, see
     ModOrganizer's gamearchives.h): each pak of the given mods ([name,
-    folder], lowest priority first) with its files and the order the game
-    loads it in. Only paks whose metadata and file list are cached are
-    listed: the others are read in a thread of their own and come with the
-    next refresh. Nothing is read or written here. Never raises."""
+    folder], lowest priority first) with its files under Data/ (where the
+    game reads them) and the order the game loads it in, then the moves of
+    the mods' loose folders the mapper puts in Data (data_moves). Only paks
+    whose metadata and file list are cached are listed: the others are read
+    in a thread of their own and come with the next refresh. No pak is read
+    and nothing is written here. Never raises."""
     from . import loadorder
 
     try:
@@ -307,9 +345,14 @@ def archive_contents(game, mods: list) -> list[dict[str, Any]]:
                 archive = pak.relative_to(roots[mod]).as_posix()
             except (KeyError, ValueError):
                 archive = pak.name
-            out.append({"mod": mod, "archive": archive, "order": order, "files": files})
+            out.append(
+                {"mod": mod, "archive": archive, "order": order, "files": ["Data/" + f for f in files]}
+            )
         if unread:
             _read_later(cache, unread)
+        map_root = not game.root_builder_enabled()
+        for mod, path in pairs:
+            out.extend(data_moves(mod, path, map_root))
         return out
     except Exception as e:  # noqa: BLE001 - MO2's refresh must go on
         log_warning(f"Baldur's Gate 3 paks couldn't be listed for MO2's file structure: {e}")

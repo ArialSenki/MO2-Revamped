@@ -31,6 +31,17 @@ class QObject;
 //   files    the paths inside the archive, "/" or "\" separated, relative to
 //            the data folder of the structure
 //
+// The answer can also move a mod's loose files, where the game finds them
+// somewhere else than where the mod has them (Baldur's Gate 3: a mod's
+// "Public" folder is deployed to "Data/Public", where the paks' files are
+// too). Such a map has no "archive":
+//
+//   mod      the mod's name, as given
+//   folder   a folder in the mod ("Public", "Mods/Foo", "Root/Data")
+//   to       where its files go in the structure ("Data/Public", "Data")
+//
+// The moves are applied before the archives' files are added.
+//
 // It is asked on the interface's thread, only when archive parsing is on
 // (Settings > Workarounds), once per refresh. The archives' order is the
 // plugin's, so a mod moved, turned on or off makes a full refresh for such a
@@ -45,6 +56,18 @@ struct Archive
   int order = -1;
   QStringList files;
 };
+
+struct Move
+{
+  QString mod;
+  QString folder;
+  QString to;
+};
+
+// the moves in a plugin's answer; dropped when the mod, the folder or the
+// target is missing or not a clean relative path, or the target is inside the
+// folder
+std::vector<Move> parseMoves(const QVariant& answer);
 
 // reads a plugin's answer; entries without a mod, an archive or files are
 // dropped, as is a path (archive or file) with ".." or a drive

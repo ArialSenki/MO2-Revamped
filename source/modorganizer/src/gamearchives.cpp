@@ -64,6 +64,34 @@ std::vector<Archive> parse(const QVariant& answer)
   return out;
 }
 
+std::vector<Move> parseMoves(const QVariant& answer)
+{
+  std::vector<Move> out;
+  if (!answer.isValid() || answer.isNull()) {
+    return out;
+  }
+  for (const QVariant& v : answer.toList()) {
+    const QVariantMap m = v.toMap();
+    if (m.contains(QStringLiteral("archive"))) {
+      continue;
+    }
+    Move move;
+    move.mod    = m.value(QStringLiteral("mod")).toString();
+    move.folder = cleanInside(m.value(QStringLiteral("folder")).toString());
+    move.to     = cleanInside(m.value(QStringLiteral("to")).toString());
+    if (move.mod.isEmpty() || move.folder.isEmpty() || move.to.isEmpty()) {
+      continue;
+    }
+    const QString lower = move.folder.toLower();
+    const QString to    = move.to.toLower();
+    if (to == lower || to.startsWith(lower + '/')) {
+      continue;
+    }
+    out.push_back(std::move(move));
+  }
+  return out;
+}
+
 bool declares(const QObject* gamePlugin)
 {
   if (gamePlugin == nullptr) {

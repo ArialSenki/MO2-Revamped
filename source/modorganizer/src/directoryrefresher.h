@@ -167,6 +167,11 @@ public:
   void addGameArchivesToStructure(MOShared::DirectoryEntry* directoryStructure,
                                   const std::vector<GameArchives::Archive>& archives);
 
+  // MO2 Revamped: moves mods' loose folders where the game plugin says the game
+  // finds them (gamearchives.h), before the archives' files are added
+  void moveGameFolders(MOShared::DirectoryEntry* directoryStructure,
+                       const std::vector<GameArchives::Move>& moves);
+
   // MO2 Revamped: whether this mod is left out of the file structure because its
   // name is one of the origins MO2 makes for itself (see
   // ModInfo::isReservedModName()); says so once per name. Main thread only
@@ -194,6 +199,7 @@ private:
   // MO2 Revamped: the files of the game's own archives (gamearchives.h), asked
   // in setMods() on the interface's thread
   std::vector<GameArchives::Archive> m_GameArchives;
+  std::vector<GameArchives::Move> m_GameMoves;
   std::unique_ptr<MOShared::DirectoryEntry> m_Root;
   QMutex m_RefreshLock;
   std::size_t m_threadCount;

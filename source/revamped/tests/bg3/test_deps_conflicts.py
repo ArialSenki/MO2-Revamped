@@ -259,20 +259,58 @@ class Window(PluginBase):
         for thread in list(conflicts._reading.values()):
             thread.join(10)
         self.assertTrue((self.game.plugin_data_path / "pak_files_cache.json").is_file())
-        answer = self.game.archiveContents(mods)
+        answer = [x for x in self.game.archiveContents(mods) if "archive" in x]
         # the load order (C before B, which needs it), then the overrides
         self.assertEqual(
             [(x["mod"], x["archive"], x["order"]) for x in answer],
             [("ModA", "ModA.pak", 0), ("ModC", "ModC.pak", 1), ("ModB", "ModB.pak", 2), ("ModA", "Mods/OverA.pak", 3)],
         )
-        self.assertIn("Public/Game/GUI/x.dds", answer[3]["files"])
-        self.assertNotIn("Mods/ModA/meta.lsx", answer[0]["files"])
+        # where the game reads them: Data/
+        self.assertIn("Data/Public/Game/GUI/x.dds", answer[3]["files"])
+        self.assertNotIn("Data/Mods/ModA/meta.lsx", answer[0]["files"])
+        self.assertTrue(all(f.startswith("Data/") for x in answer for f in x["files"]))
         # a pak the cache doesn't know yet is left for the next refresh
         d = self.pak_mod("ModD", "10000000-0000-0000-0000-000000000009")
         self.assertEqual(len(self.game.archiveContents([["ModD", str(d)]])), 0)
         # bad input never raises
         self.assertEqual(self.game.archiveContents([[1]]), [])
         self.assertEqual(self.game.archiveContents(None), [])
+
+    def test_loose_folders_move_where_the_mapper_puts_them(self):
+        self.install()
+        mod = self.tmp / "mods" / "Loose"
+        for folder in (
+            "Data/Public/x",
+            "Public/Game",
+            "localization/English",
+            "Mods/LooseMod/GUI",
+            "Root/Data/Generated",
+            "Root/bin",
+            "bin",
+            "Script Extender",
+            "Smaller Lutes/Generated",
+            "Smaller Lutes/readme",
+            "Workspace/Mods/W",
+        ):
+            (mod / folder).mkdir(parents=True, exist_ok=True)
+        (mod / "Workspace" / "Mods" / "W" / "meta.lsx").write_text("<save/>")
+        moves = conflicts.data_moves("Loose", mod, map_root=True)
+        self.assertEqual(
+            sorted((m["folder"], m["to"]) for m in moves),
+            [
+                ("Mods/LooseMod", "Data/Mods/LooseMod"),
+                ("Public", "Data/Public"),
+                ("Root/Data", "Data"),
+                ("Smaller Lutes/Generated", "Data/Generated"),
+                ("localization", "Data/localization"),
+            ],
+        )
+        self.assertEqual({m["mod"] for m in moves}, {"Loose"})
+        # Root Builder places Root/ itself
+        self.assertNotIn("Root/Data", [m["folder"] for m in conflicts.data_moves("Loose", mod, map_root=False)])
+        # MO2's refresh gets them with the paks
+        answer = self.game.archiveContents([["Loose", str(mod)]])
+        self.assertIn({"mod": "Loose", "folder": "Public", "to": "Data/Public"}, answer)
 
     def test_known_never_reads(self):
         self.install()

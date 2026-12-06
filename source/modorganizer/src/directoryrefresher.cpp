@@ -89,6 +89,7 @@ void DirectoryRefresher::setMods(
   // MO2 Revamped: a game whose plugin reads its own archives (Baldur's Gate
   // 3's paks); only with archive parsing, like Bethesda's BSAs
   m_GameArchives.clear();
+  m_GameMoves.clear();
   if (Settings::instance().archiveParsing()) {
     std::vector<std::pair<QString, QString>> active;
     for (const auto& e : m_Mods) {
@@ -100,7 +101,9 @@ void DirectoryRefresher::setMods(
     auto* object =
         game == nullptr ? nullptr : static_cast<QObject*>(game);
     if (object != nullptr && !active.empty()) {
-      m_GameArchives = GameArchives::parse(GameArchives::query(object, active));
+      const QVariant answer = GameArchives::query(object, active);
+      m_GameArchives        = GameArchives::parse(answer);
+      m_GameMoves           = GameArchives::parseMoves(answer);
     }
   }
 }
@@ -142,6 +145,23 @@ void DirectoryRefresher::addGameArchivesToStructure(
   }
   log::debug("refresher: {} files from {} archives the game plugin read", count,
              archives.size());
+}
+
+void DirectoryRefresher::moveGameFolders(DirectoryEntry* directoryStructure,
+                                         const std::vector<GameArchives::Move>& moves)
+{
+  if (moves.empty()) {
+    return;
+  }
+  DirectoryStats dummy;
+  std::size_t count = 0;
+  for (const auto& m : moves) {
+    count += directoryStructure->moveOriginFiles(
+        m.mod.toStdWString(), QDir::toNativeSeparators(m.folder).toStdWString(),
+        QDir::toNativeSeparators(m.to).toStdWString(), dummy);
+  }
+  log::debug("refresher: {} loose files moved by {} folder moves of the game plugin",
+             count, moves.size());
 }
 
 bool DirectoryRefresher::isReservedModEntry(const QString& modName,
@@ -545,6 +565,7 @@ void DirectoryRefresher::refresh()
 
     const qint64 tData = stage.restart();
     addMultipleModsFilesToStructure(m_Root.get(), m_Mods, p);
+    moveGameFolders(m_Root.get(), m_GameMoves);
     addGameArchivesToStructure(m_Root.get(), m_GameArchives);
     const qint64 tMods = stage.restart();
 

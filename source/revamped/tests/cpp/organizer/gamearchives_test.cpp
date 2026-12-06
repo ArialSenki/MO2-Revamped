@@ -71,6 +71,38 @@ void testParse()
   CHECK((out[2].files == QStringList{"x"}));
 }
 
+void testParseMoves()
+{
+  using GameArchives::parseMoves;
+  CHECK(parseMoves(QVariant()).empty());
+  auto move = [](const QString& mod, const QString& folder, const QString& to) {
+    return QVariantMap{{"mod", mod}, {"folder", folder}, {"to", to}};
+  };
+  const QVariantList answer{
+      move("A", "Public", "Data/Public"),
+      move("A", "Mods\\X", "Data\\Mods\\X"),
+      // an archive is not a move
+      archive("A", "A.pak", 0, {"x"}),
+      move("", "Public", "Data/Public"),
+      move("B", "", "Data"),
+      move("B", "Public", ""),
+      move("B", "../Public", "Data/Public"),
+      move("B", "Public", "C:/Data"),
+      // into itself
+      move("B", "Public", "public/Data"),
+      move("B", "Data", "data"),
+  };
+  const auto out = parseMoves(answer);
+  CHECK(out.size() == 2);
+  if (out.size() != 2) {
+    return;
+  }
+  CHECK(out[0].mod == "A" && out[0].folder == "Public" && out[0].to == "Data/Public");
+  CHECK(out[1].folder == "Mods/X" && out[1].to == "Data/Mods/X");
+  // and the archives' reading leaves the moves out
+  CHECK(GameArchives::parse(answer).size() == 1);
+}
+
 void testQuery()
 {
   const std::vector<std::pair<QString, QString>> mods{{"A", "C:/mods/A"},
@@ -98,6 +130,7 @@ void testQuery()
 int main()
 {
   testParse();
+  testParseMoves();
   testQuery();
   std::printf("gamearchives_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
