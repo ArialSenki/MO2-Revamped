@@ -187,6 +187,18 @@ class AfterGameTest(unittest.TestCase):
         self.assertTrue(
             (self.base / "mods" / "Equal Lingerie Underwear" / "eqlngerie_7b25c953-f727-cab3-3-hobi.pak").is_file()
         )
+        # what the pak says of itself, in the mod's meta.ini, read as MO2 does
+        from PyQt6.QtCore import QSettings
+
+        meta = QSettings(
+            str(self.base / "mods" / "Equal Lingerie Underwear" / "meta.ini"),
+            QSettings.Format.IniFormat,
+        )
+        self.assertEqual(meta.value("version"), "1.0.0.0")
+        self.assertEqual(meta.value("comments"), "mod.io, by Tester")
+        self.assertEqual(meta.value("notes"), "A test mod")
+        self.assertFalse((self.base / "mods" / "NoMeta" / "meta.ini").exists() and
+                         "notes" in (self.base / "mods" / "NoMeta" / "meta.ini").read_text())
 
     def test_downloaded_again_updates_its_mod(self):
         mods = self.game.overwrite_path / "Mods"

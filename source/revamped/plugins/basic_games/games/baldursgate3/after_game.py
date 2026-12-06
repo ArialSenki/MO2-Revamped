@@ -181,17 +181,47 @@ def clean_mod_name(name: str) -> str:
     return name.rstrip(". ")
 
 
-def pak_title(pak: Path) -> str:
-    """The mod's own name (its meta.lsx), or the pak's file name without
-    the suffix when the pak has none or can't be read."""
+def pak_module(pak: Path) -> dict:
+    """The module the pak's meta.lsx describes; empty when it has none or
+    can't be read."""
     try:
         from .paks import read_pak
 
-        module = read_pak(pak, None).get("module") or {}
-        name = clean_mod_name(str(module.get("name", "")))
-    except Exception:  # noqa: BLE001 - the file name then
-        name = ""
-    return name or pak.stem
+        return read_pak(pak, None).get("module") or {}
+    except Exception:  # noqa: BLE001 - nothing known then
+        return {}
+
+
+def pak_title(pak: Path, module: dict | None = None) -> str:
+    """The mod's own name (its meta.lsx), or the pak's file name without
+    the suffix when the pak has none or can't be read."""
+    if module is None:
+        module = pak_module(pak)
+    return clean_mod_name(str(module.get("name", ""))) or pak.stem
+
+
+def write_mod_info(mod_folder: Path, module: dict) -> None:
+    """What the pak says of itself into the new mod's meta.ini, where MO2
+    reads it at the next refresh: the version, the author in the notes
+    column and the description in the mod's notes. Written before MO2
+    changes anything of the mod, so nothing it holds is written over it."""
+    from PyQt6.QtCore import QSettings
+
+    from .paks import version64_text
+
+    meta = QSettings(str(mod_folder / "meta.ini"), QSettings.Format.IniFormat)
+    version = int(module.get("version64") or 0)
+    if version > 0:
+        meta.setValue("version", version64_text(version))
+    author = str(module.get("author") or "").strip()
+    meta.setValue(
+        "comments",
+        tr("mod.io, by {0}").format(author) if author else tr("mod.io"),
+    )
+    description = str(module.get("description") or "").strip()
+    if description:
+        meta.setValue("notes", description)
+    meta.sync()
 
 
 def _mod_with_pak(organizer, pak_name: str) -> str | None:
@@ -227,7 +257,8 @@ def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -
             log_info(f"the game downloaded {pak.name} again; the mod {owner} has it now")
             made.append(owner)
             continue
-        name = _free_mod_name(organizer, pak_title(pak))
+        module = pak_module(pak)
+        name = _free_mod_name(organizer, pak_title(pak, module))
         mod = organizer.createMod(guessed(name))
         if mod is None:
             log_warning(f"couldn't make a mod for {pak.name}; it stays in Overwrite")
@@ -239,6 +270,10 @@ def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -
         except OSError as e:
             log_warning(f"couldn't move {pak.name} into the mod {mod.name()}: {e}")
             continue
+        try:
+            write_mod_info(Path(mod.absolutePath()), module)
+        except Exception as e:  # noqa: BLE001 - the mod is there all the same
+            log_warning(f"couldn't write what {pak.name} says of itself: {e}")
         made.append(mod.name())
     if made:
         # the profile knows a new mod only after the refresh: activated

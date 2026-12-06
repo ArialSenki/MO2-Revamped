@@ -184,6 +184,7 @@ def parse_meta_lsx(data: bytes) -> dict[str, Any] | None:
         if publish is not None:
             module["version64"] = _short_desc(_attrs(publish))["version64"]
     module["author"] = attrs.get("Author", "")
+    module["description"] = attrs.get("Description", "")
     for key, node_id in (("dependencies", "Dependencies"), ("conflicts", "Conflicts")):
         found: list[dict[str, Any]] = []
         list_node = root.find(f".//node[@id='{node_id}']")
@@ -208,6 +209,7 @@ def _parse_meta_loosely(text: str) -> dict[str, Any] | None:
         return None
     module = _short_desc(attrs)
     module["author"] = attrs.get("Author", "")
+    module["description"] = attrs.get("Description", "")
     deps: list[dict[str, Any]] = []
     dstart = text.find('id="Dependencies"')
     if dstart >= 0:

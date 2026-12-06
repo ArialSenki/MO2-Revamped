@@ -22967,6 +22967,14 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <translation>Mods instalados por el juego</translation>
     </message>
     <message>
+      <source>mod.io, by {0}</source>
+      <translation>mod.io, de {0}</translation>
+    </message>
+    <message>
+      <source>mod.io</source>
+      <translation>mod.io</translation>
+    </message>
+    <message>
       <source>Add them to the mod list to keep them in every start, leave them in Overwrite to decide later, or remove them so the game is as it was. A mod you are still subscribed to in the game may be downloaded again.</source>
       <translation>Añádelos a la lista de mods para conservarlos en cada inicio, déjalos en Overwrite para decidir más tarde o quítalos para que el juego quede como estaba. Un mod al que sigas suscrito en el juego puede descargarse otra vez.</translation>
     </message>
