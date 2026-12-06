@@ -618,6 +618,43 @@ void walk(const QString& root, const QString& rel, std::vector<Entry>& out)
   ::FindClose(h);
 }
 
+// the folders below root (not through links), by their path from root
+void walkDirs(const QString& root, const QString& rel, QStringList& out)
+{
+  WIN32_FIND_DATAW fd = {};
+  const QString dir   = rel.isEmpty() ? root : join(root, rel);
+  HANDLE h = ::FindFirstFileExW((w(dir) + L"\\*").c_str(), FindExInfoBasic, &fd,
+                                FindExSearchNameMatch, nullptr, 0);
+  if (h == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  do {
+    const QString name = QString::fromWCharArray(fd.cFileName);
+    if (name != "." && name != ".." && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+      const QString r = rel.isEmpty() ? name : rel + '/' + name;
+      out.append(r);
+      walkDirs(root, r, out);
+    }
+  } while (::FindNextFileW(h, &fd));
+  ::FindClose(h);
+}
+
+// whether two files hold the same bytes
+bool sameBytes(const QString& a, const QString& b)
+{
+  QFile fa(a), fb(b);
+  if (fa.size() != fb.size() || !fa.open(QIODevice::ReadOnly) || !fb.open(QIODevice::ReadOnly)) {
+    return false;
+  }
+  while (!fa.atEnd()) {
+    if (fa.read(1 << 20) != fb.read(1 << 20)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // the empty folders below root, deepest first, and root
 void removeEmptyDirs(const QString& root, bool andRoot)
 {
@@ -1574,6 +1611,15 @@ private:
         names.append(e.rel);
       }
     }
+    // and its folders: one the game makes is taken away with what it holds
+    QStringList beforeDirs;
+    walkDirs(root, QString(), beforeDirs);
+    QJsonArray dirs;
+    for (const QString& d : beforeDirs) {
+      if (!underNested(join(root, d), nested)) {
+        dirs.append(d);
+      }
+    }
     // what is about to be placed, and the folders it will make: their own
     // records reach the disk only with the target's flush, so after a power
     // cut these tell MO2's files from anyone else's
@@ -1601,6 +1647,7 @@ private:
                     {"id", t.id},
                     {"path", root},
                     {"files", names},
+                    {"dirs", dirs},
                     {"planned", planned},
                     {"newDirs", newDirs}}) < 0) {
       return false;
@@ -1892,6 +1939,14 @@ private:
     }
     if (action == NewFile::Capture) {
       dest = join(capture, rel);
+      if (info(dest).exists && sameBytes(path, dest)) {
+        // the same file again (a mod's settings the game wrote back as
+        // they were): nothing to keep aside
+        DWORD e = 0;
+        if (!removeName(dest, &e)) {
+          return inUse(e) ? Outcome::Pending : keepWhereItIs(path, e);
+        }
+      }
       if (info(dest).exists) {
         // what Overwrite had is kept aside, never written over
         const QString old = join(m_state + "/replaced/" + m_stamp + "/" + id, rel);
@@ -2057,6 +2112,22 @@ private:
       }
       if (dispose(target, e.rel, e.path, false) == Outcome::Pending) {
         return Outcome::Pending;
+      }
+    }
+    if (r.contains("dirs")) {
+      // the folders the game made while it ran, emptied by the give back
+      QSet<QString> had;
+      for (const QJsonValue& v : r.value("dirs").toArray()) {
+        had.insert(v.toString().toLower());
+      }
+      QStringList now;
+      if (info(root).dir) {
+        walkDirs(root, QString(), now);
+      }
+      for (const QString& d : now) {
+        if (!had.contains(d.toLower()) && !underNested(join(root, d), nested)) {
+          made.append(join(root, d));
+        }
       }
     }
     std::sort(made.begin(), made.end(), [](const QString& a, const QString& b) {

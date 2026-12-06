@@ -1333,6 +1333,36 @@ void testSameSizeAndTimeSourceReplaced()
   CHECK(restore(e.state).ok);
 }
 
+// a folder the game makes in an in-place target goes with what it holds; one
+// the user had stays, empty or not; a mod's settings written back unchanged
+// leave nothing in replaced
+void testGameMadeFolders()
+{
+  Env e = newEnv();
+  put(e.mod("A/cfg/a.json"), "a");
+  QDir().mkpath(e.u("cfg/empty"));
+  put(e.u("cfg/mine/keep.txt"), "mine");
+  put(e.over + "/cfg/same/s.json", "same settings");
+  Plan p   = basePlan(e);
+  Target t = target("cfg", e.u("cfg"), Technique::Copy, e.over + "/cfg");
+  t.files  = {{"a.json", e.mod("A/cfg/a.json")}};
+  p.targets = {t};
+  CHECK(deploy(p, e.state).ok);
+  put(e.u("cfg/new/deep/n.json"), "made by a mod");
+  put(e.u("cfg/mine/sub/x.json"), "in the user's folder");
+  put(e.u("cfg/same/s.json"), "same settings");
+  CHECK(restore(e.state).ok);
+  CHECK(!exists(e.u("cfg/new")));
+  CHECK(!exists(e.u("cfg/same")));
+  CHECK(!exists(e.u("cfg/mine/sub")));
+  CHECK(QFileInfo(e.u("cfg/empty")).isDir());
+  CHECK(get(e.u("cfg/mine/keep.txt")) == "mine");
+  CHECK(get(e.over + "/cfg/new/deep/n.json") == "made by a mod");
+  CHECK(get(e.over + "/cfg/mine/sub/x.json") == "in the user's folder");
+  CHECK(get(e.over + "/cfg/same/s.json") == "same settings");
+  CHECK(treeOf(e.state + "/replaced").empty());
+}
+
 int main(int argc, char* argv[])
 {
   if (argc < 2) {
@@ -1372,6 +1402,7 @@ int main(int argc, char* argv[])
   testGameUpdatedWhileDeployed();
   testDamagedJournalLine();
   testSameSizeAndTimeSourceReplaced();
+  testGameMadeFolders();
 
   std::printf("deployengine_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
