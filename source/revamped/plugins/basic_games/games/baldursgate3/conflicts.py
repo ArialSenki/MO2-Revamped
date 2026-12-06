@@ -49,6 +49,9 @@ class FileListCache:
     def __init__(self, file: Path):
         self.file = file
         self._lock = threading.Lock()
+        # one save at a time: the load order window's worker and MO2's refresh
+        # (archiveContents) both save, through the same .part file
+        self._save_lock = threading.Lock()
         self._entries: dict[str, dict[str, Any]] | None = None
         self._dirty = False
 
@@ -96,7 +99,23 @@ class FileListCache:
             self._dirty = True
         return files
 
+    def known(self, path: Path) -> tuple[bool, list[str] | None]:
+        """(whether the cache knows the pak as it is now, its files): never
+        reads the pak."""
+        stamp = _stamp(path)
+        if stamp is None:
+            return True, None
+        with self._lock:
+            entry = self._load().get(self.key(path))
+        if entry is not None and (entry.get("size"), entry.get("mtime")) == stamp:
+            return True, entry.get("files")
+        return False, None
+
     def save(self) -> None:
+        with self._save_lock:
+            self._save()
+
+    def _save(self) -> None:
         with self._lock:
             if not self._dirty or self._entries is None:
                 return
@@ -203,19 +222,26 @@ def load_order_paks(plan, entries) -> list[tuple[str, Path]]:
     return out
 
 
-def conflicts_now(game) -> PakConflicts | None:
-    """The pak conflicts of the active mods as they are now, from what the
-    pak cache knows (a pak it doesn't know yet is left out). Reads the file
-    lists it hasn't got: run it in a worker thread for a big list."""
+def paks_now(game) -> list[tuple[str, Path]] | None:
+    """(mod, pak) of the active mods in the order the game loads them, from
+    what the pak cache knows (a pak it doesn't know yet is left out). On the
+    interface's thread: it asks MO2 for the mod list. None on an error."""
     from . import loadorder
 
-    launch = game.launch()
     try:
         mods = [(m.name(), Path(m.absolutePath())) for m in game.active_mods()]
-        entries = loadorder.read_mods(mods, launch.cache, None, cached_only=True)
-        plan = launch.plan(entries)
-        cache = game.pak_file_lists()
-        result = find_conflicts(load_order_paks(plan, entries), cache)
+        entries = loadorder.read_mods(mods, game.launch().cache, None, cached_only=True)
+        return load_order_paks(loadorder.make_plan(entries, None), entries)
+    except Exception as e:  # noqa: BLE001 - never break the window
+        log_warning(f"Baldur's Gate 3 pak conflicts couldn't be worked out: {e}")
+        return None
+
+
+def conflicts_of(paks: list[tuple[str, Path]], cache: FileListCache) -> PakConflicts | None:
+    """find_conflicts, then the cache saved; reads the file lists it hasn't
+    got, so it can run in a worker thread (it touches nothing of MO2's)."""
+    try:
+        result = find_conflicts(paks, cache)
         cache.save()
     except Exception as e:  # noqa: BLE001 - never break the window
         log_warning(f"Baldur's Gate 3 pak conflicts couldn't be worked out: {e}")
@@ -223,12 +249,42 @@ def conflicts_now(game) -> PakConflicts | None:
     return result
 
 
+def conflicts_now(game) -> PakConflicts | None:
+    """paks_now and conflicts_of in one go, on the calling thread."""
+    paks = paks_now(game)
+    return None if paks is None else conflicts_of(paks, game.pak_file_lists())
+
+
+_reading: dict[int, threading.Thread] = {}
+
+
+def _read_later(cache: FileListCache, paks: list[Path]) -> None:
+    """The file lists MO2's refresh didn't have, read in a thread of their
+    own (one at a time per cache) for the next refresh."""
+    running = _reading.get(id(cache))
+    if running is not None and running.is_alive():
+        return
+
+    def read() -> None:
+        for pak in paks:
+            try:
+                cache.files(pak)
+            except Exception:  # noqa: BLE001 - left out again next time
+                pass
+        cache.save()
+
+    thread = threading.Thread(target=read, daemon=True, name="BG3 pak file lists")
+    _reading[id(cache)] = thread
+    thread.start()
+
+
 def archive_contents(game, mods: list) -> list[dict[str, Any]]:
     """For MO2's file structure (the game plugin's archiveContents, see
     ModOrganizer's gamearchives.h): each pak of the given mods ([name,
     folder], lowest priority first) with its files and the order the game
-    loads it in. Only paks the pak cache knows are listed (the others are
-    read in the background and come with the next refresh). Never raises."""
+    loads it in. Only paks whose metadata and file list are cached are
+    listed: the others are read in a thread of their own and come with the
+    next refresh. Nothing is read or written here. Never raises."""
     from . import loadorder
 
     try:
@@ -238,8 +294,13 @@ def archive_contents(game, mods: list) -> list[dict[str, Any]]:
         cache = game.pak_file_lists()
         roots = {e.name: e.path for e in entries}
         out = []
+        unread: list[Path] = []
         for order, (mod, pak) in enumerate(load_order_paks(plan, entries)):
-            files = cache.files(pak)
+            # never read here: MO2's interface waits for this answer
+            known, files = cache.known(pak)
+            if not known:
+                unread.append(pak)
+                continue
             if not files:
                 continue
             try:
@@ -247,7 +308,8 @@ def archive_contents(game, mods: list) -> list[dict[str, Any]]:
             except (KeyError, ValueError):
                 archive = pak.name
             out.append({"mod": mod, "archive": archive, "order": order, "files": files})
-        cache.save()
+        if unread:
+            _read_later(cache, unread)
         return out
     except Exception as e:  # noqa: BLE001 - MO2's refresh must go on
         log_warning(f"Baldur's Gate 3 paks couldn't be listed for MO2's file structure: {e}")

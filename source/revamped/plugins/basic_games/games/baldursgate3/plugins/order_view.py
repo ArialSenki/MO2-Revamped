@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 
 import mobase
+from PyQt6 import sip
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QDialog,
@@ -26,7 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..conflicts import PakConflicts, conflicts_now
+from ..conflicts import PakConflicts, conflicts_of, paks_now
 from ..loadorder import Worker, _mod_label, fix_order
 from ..paks import version64_text
 from ..util import tr
@@ -227,14 +228,21 @@ class ConflictsTab(QWidget):
         self._summary.setText(tr("Reading the paks' file lists..."))
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            worker = Worker(lambda: conflicts_now(self._game))
-            worker.start()
-            while worker.is_alive():
-                worker.join(0.02)
-                QApplication.processEvents()
-            self._conflicts = worker.result
+            # MO2's mod list here, on the interface's thread; only the paks
+            # are read in the worker
+            paks = paks_now(self._game)
+            if paks is not None:
+                cache = self._game.pak_file_lists()
+                worker = Worker(lambda: conflicts_of(paks, cache))
+                worker.start()
+                while worker.is_alive():
+                    worker.join(0.02)
+                    QApplication.processEvents()
+                self._conflicts = worker.result
         finally:
             QApplication.restoreOverrideCursor()
+        if sip.isdeleted(self):
+            return  # the window was closed meanwhile
         if self._conflicts is None:
             self._summary.setText(tr("The pak conflicts couldn't be worked out; see MO2's log."))
             return

@@ -233,14 +233,15 @@ class Window(PluginBase):
         self.install()
         from basic_games.games.baldursgate3.plugins import order_view
 
-        real = order_view.conflicts_now
-        order_view.conflicts_now = lambda game: None
+        real_paks, real_of = order_view.paks_now, order_view.conflicts_of
         try:
-            dialog = LoadOrderDialog(self.game, self.organizer)
-            dialog._tabs.setCurrentIndex(1)
-            self.assertIn("couldn't", dialog._conflicts_tab._summary.text())
+            for paks, of in ((lambda game: None, real_of), (lambda game: [], lambda *a: None)):
+                order_view.paks_now, order_view.conflicts_of = paks, of
+                dialog = LoadOrderDialog(self.game, self.organizer)
+                dialog._tabs.setCurrentIndex(1)
+                self.assertIn("couldn't", dialog._conflicts_tab._summary.text())
         finally:
-            order_view.conflicts_now = real
+            order_view.paks_now, order_view.conflicts_of = real_paks, real_of
 
     def test_archive_contents_for_mo2(self):
         self.install()
@@ -252,7 +253,13 @@ class Window(PluginBase):
         launch.quick_plan()
         launch.read_in_background()
         launch._background.join(10)
-        answer = self.game.archiveContents([["ModA", str(a)], ["ModB", str(b)], ["ModC", str(c)]])
+        mods = [["ModA", str(a)], ["ModB", str(b)], ["ModC", str(c)]]
+        # the file lists aren't read on MO2's thread: they come with the next refresh
+        self.assertEqual(self.game.archiveContents(mods), [])
+        for thread in list(conflicts._reading.values()):
+            thread.join(10)
+        self.assertTrue((self.game.plugin_data_path / "pak_files_cache.json").is_file())
+        answer = self.game.archiveContents(mods)
         # the load order (C before B, which needs it), then the overrides
         self.assertEqual(
             [(x["mod"], x["archive"], x["order"]) for x in answer],
@@ -266,6 +273,25 @@ class Window(PluginBase):
         # bad input never raises
         self.assertEqual(self.game.archiveContents([[1]]), [])
         self.assertEqual(self.game.archiveContents(None), [])
+
+    def test_known_never_reads(self):
+        self.install()
+        a = self.pak_mod("ModA", UA)
+        cache = self.game.pak_file_lists()
+        self.assertIs(cache, self.game.pak_file_lists())
+        self.assertEqual(cache.known(a / "ModA.pak"), (False, None))
+        self.assertEqual(cache.known(a / "Gone.pak"), (True, None))
+        cache.files(a / "ModA.pak")
+        known, files = cache.known(a / "ModA.pak")
+        self.assertTrue(known)
+        self.assertIn("Public/ModA/Stats/Generated/Data/x.txt", files)
+
+    def test_conflicts_of_survives_an_error(self):
+        class Broken:
+            def files(self, pak):
+                raise RuntimeError("no")
+
+        self.assertIsNone(conflicts.conflicts_of([("a", Path("a.pak"))], Broken()))
 
     def test_conflicts_now_survives_an_error(self):
         self.install()
