@@ -3375,6 +3375,26 @@ bool OrganizerCore::beforeRun(
     return false;
   }
 
+  // MO2 Revamped: a start with the VFS while a real deployment of this
+  // instance is still in place (the setting switched back to vfs, or a start
+  // in the seconds after the game): what was placed goes back first, so the
+  // program isn't taken for one running on it and the game's folders hold
+  // only the user's files under the VFS
+  if (!giveBackDeploymentForVfs()) {
+    log::warn("deploy: {} isn't started: the profile's files are still in the game's "
+              "folders for a program that runs on them",
+              binary.fileName());
+    if (m_UserInterface != nullptr) {
+      MessageDialog::showMessage(
+          tr("%1 can't start with the virtual file system while the profile's files are "
+             "still in the game's folders for a program that runs on them. Close that "
+             "program and try again.")
+              .arg(binary.fileName()),
+          m_UserInterface->mainWindow(), true);
+    }
+    return false;
+  }
+
   saveCurrentProfile();
 
   waitForDirectoryRefresh();
@@ -3783,6 +3803,23 @@ void OrganizerCore::deployedProcessStarted(HANDLE process)
   if (m_DeployTimer != nullptr && !m_DeployTimer->isActive()) {
     m_DeployTimer->start();
   }
+}
+
+bool OrganizerCore::giveBackDeploymentForVfs()
+{
+  if (m_DeployState.isEmpty() && Deploy::pendingStates(deployBase()).isEmpty()) {
+    return true;
+  }
+  if (!restoreDeployments()) {
+    return false;
+  }
+  if (m_DeployTimer != nullptr) {
+    m_DeployTimer->stop();
+  }
+  m_DeployState.clear();
+  m_DeployExes.clear();
+  m_DeployPids.clear();
+  return true;
 }
 
 void OrganizerCore::watchDeployment()

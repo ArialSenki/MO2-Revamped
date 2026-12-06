@@ -23,6 +23,7 @@
 #include "profile.h"
 #include "profilehost.h"
 #include "rootcopy.h"
+#include "deployengine.h"
 #include "settings.h"
 #include "settingsutilities.h"
 #include "shared/appconfig.h"
@@ -99,6 +100,9 @@ public:
   static OrganizerModListHost& modListHost(OrganizerCore& c) { return c.m_ModListHost; }
   // the profile the plugins switched by hand were switched in
   static QString& handProfile(OrganizerCore& c) { return c.m_HandProfile; }
+  static QString& deployState(OrganizerCore& c) { return c.m_DeployState; }
+  static QStringList& deployExes(OrganizerCore& c) { return c.m_DeployExes; }
+  static QString deployStateDir(OrganizerCore& c) { return c.deployStateDir(); }
 };
 
 // ---- what the core asks of the rest of the program
@@ -3061,6 +3065,43 @@ void running()
   w.container.mappers = {&w.mapper};
   CHECK(core.beforeRun(exe, cwd, "", "Saves", "", {}));
   CHECK(maps(w.profiles + "/Saves/saves", "C:/documents/saves", true));
+
+  // a real deployment still in place (the setting back to vfs, a start right
+  // after the game): given back before a VFS start, and no longer watched;
+  // while a program runs on it, the VFS start is refused
+  {
+    const QString state = OrganizerProxy::deployStateDir(core);
+    kit::write(w.mods + "/ModB/deployed.pak");
+    kit::write(w.root + "/docs/Mods/users.pak");
+    Deploy::Plan plan;
+    plan.owner       = "test";
+    plan.lockFile    = w.root + "/docs/mo2r-deploy.lock";
+    plan.sourceRoots = {w.mods, w.overwrite};
+    Deploy::Target t;
+    t.id         = "mods";
+    t.path       = w.root + "/docs/Mods";
+    t.files      = {{"deployed.pak", w.mods + "/ModB/deployed.pak"}};
+    plan.targets = {t};
+    CHECK(Deploy::deploy(plan, state).ok);
+    CHECK(Deploy::isJunction(w.root + "/docs/Mods"));
+    OrganizerProxy::deployState(core) = state;
+    OrganizerProxy::deployExes(core)  = {exe.absoluteFilePath().toLower()};
+    CHECK(Deploy::addProcess(state, ::GetCurrentProcessId()));
+    CHECK(!core.beforeRun(exe, cwd, "", "Default", "", {}));
+    CHECK(Deploy::hasJournal(state));
+    CHECK(Deploy::restore(state, true).ok);
+    CHECK(Deploy::deploy(plan, state).ok);
+    clearFakes();
+    CHECK(core.beforeRun(exe, cwd, "", "Default", "", {}));
+    CHECK(!Deploy::hasJournal(state));
+    CHECK(!Deploy::isJunction(w.root + "/docs/Mods"));
+    CHECK(QFileInfo::exists(w.root + "/docs/Mods/users.pak"));
+    CHECK(OrganizerProxy::deployState(core).isEmpty());
+    CHECK(OrganizerProxy::deployExes(core).isEmpty());
+    // the run the checks below look at
+    clearFakes();
+    CHECK(core.beforeRun(exe, cwd, "", "Saves", "", {}));
+  }
   CHECK(maps("C:/plugin/source", "C:/plugin/target", false));
   CHECK(maps(w.mods + "/ModB", data, false));
   CHECK(!maps(w.mods + "/ModA", data, false));

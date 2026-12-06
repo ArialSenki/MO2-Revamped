@@ -794,6 +794,9 @@ private:
   QString deployBase() const;
   QString deployStateDir() const;
   bool restoreDeployments();
+  // before a start with the VFS: a deployment still in place goes back (and
+  // stops being watched); false while a program runs on it
+  bool giveBackDeploymentForVfs();
   // while deployed: registers the declared programs that run (the launcher's
   // or Steam's start of the game, and their children) and gives everything
   // back once none has run for a while
