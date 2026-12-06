@@ -259,6 +259,17 @@ class Writing(Tmp):
         self.assertEqual(loadorder.dropped_by_game([U["A"].casefold(), U["B"].casefold()], now), [U["B"].casefold()])
 
 
+class Scanning(Tmp):
+    def test_loose_folders_arent_searched(self):
+        mod = self.tmp / "Mod"
+        for rel in ("Top.pak", "Mods/Over.pak", "Option A/Wrapped.pak",
+                    "Public/Mod/Assets/Odd.pak", "Generated/Public/x.pak", "Localization/l.pak"):
+            (mod / rel).parent.mkdir(parents=True, exist_ok=True)
+            (mod / rel).write_bytes(b"pak")
+        names = sorted(p.name for p in paks.scan_mod_paks(mod))
+        self.assertEqual(names, ["Over.pak", "Top.pak", "Wrapped.pak"])
+
+
 class SplitPaks(Tmp):
     def test_later_parts_are_not_read_as_mods(self):
         mod = self.tmp / "big"

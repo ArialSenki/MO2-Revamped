@@ -110,6 +110,9 @@ struct Info
   quint32 vol   = 0;
   quint64 index = 0;
   quint32 links = 0;
+  // cache.json only: the file a kept copy was made from (0 when unknown)
+  quint32 srcVol    = 0;
+  quint64 srcIndex  = 0;
 };
 
 // the entry itself, never what a link points to
@@ -392,7 +395,24 @@ public:
         continue;
       }
       const QJsonObject r = QJsonDocument::fromJson(line).object();
-      m_records.push_back(r);
+      if (r.isEmpty() || !r.contains("seq")) {
+        // a damaged line (a write cut short that couldn't be taken back):
+        // its step wasn't taken; the records keep their own numbers
+        continue;
+      }
+      // by the record's number, not its line: the "undone" marks refer to it
+      const int seq = r.value("seq").toInt();
+      if (seq < 0) {
+        continue;
+      }
+      while (int(m_records.size()) < seq) {
+        m_records.push_back(QJsonObject{{"op", "lost"}, {"seq", int(m_records.size())}});
+      }
+      if (seq < int(m_records.size())) {
+        m_records[size_t(seq)] = r;
+      } else {
+        m_records.push_back(r);
+      }
       if (r.value("op").toString() == "undone") {
         m_undone.insert(r.value("ref").toInt());
       }
@@ -416,10 +436,19 @@ public:
     r.insert("seq", seq);
     QByteArray line = QJsonDocument(r).toJson(QJsonDocument::Compact) + '\n';
     DWORD written   = 0;
+    LARGE_INTEGER zero = {}, before = {};
+    const bool where =
+        m_file != INVALID_HANDLE_VALUE &&
+        ::SetFilePointerEx(m_file, zero, &before, FILE_CURRENT) != FALSE;
     if (m_file == INVALID_HANDLE_VALUE ||
         !::WriteFile(m_file, line.constData(), DWORD(line.size()), &written, nullptr) ||
         written != DWORD(line.size()) || (flush && !::FlushFileBuffers(m_file))) {
       RootCopy::warn(QStringLiteral("deploy: can't write %1").arg(native(m_path)));
+      // what got written of it goes: a later record never follows half a line
+      if (where) {
+        ::SetFilePointerEx(m_file, before, nullptr, FILE_BEGIN);
+        ::SetEndOfFile(m_file);
+      }
       return -1;
     }
     if (flush && g_flushHook) {
@@ -827,10 +856,18 @@ public:
     if (!m_j.create()) {
       return fail(tr("Can't write the deployment's journal in %1").arg(native(m_state)));
     }
+    QJsonArray markers;
+    for (const QString& m : plan.updateMarkers) {
+      const Info i = info(m);
+      if (i.exists && !i.dir) {
+        markers.append(QJsonObject{{"path", clean(m)}, {"size", big(i.size)}, {"time", big(i.time)}});
+      }
+    }
     if (m_j.append({{"op", "begin"},
                     {"owner", plan.owner},
                     {"pid", double(::GetCurrentProcessId())},
-                    {"created", big(created(::GetCurrentProcess()))}}) < 0) {
+                    {"created", big(created(::GetCurrentProcess()))},
+                    {"markers", markers}}) < 0) {
       m_j.remove();
       return fail(tr("Can't write the deployment's journal in %1").arg(native(m_state)));
     }
@@ -1006,6 +1043,11 @@ public:
   // ---- giving everything back
   bool restoreAll()
   {
+    m_gameUpdated = gameUpdated();
+    if (m_gameUpdated) {
+      RootCopy::warn(QStringLiteral("deploy: the game's files changed while deployed (an "
+                                    "update): what appeared in its folders stays"));
+    }
     if (m_j.append({{"op", "restoring"}}) < 0) {
       return fail(tr("Can't write the deployment's journal in %1").arg(native(m_state)));
     }
@@ -1026,6 +1068,24 @@ public:
   }
 
 private:
+  // a game executable recorded at the start isn't the same any more
+  bool gameUpdated() const
+  {
+    for (const QJsonObject& r : m_j.records()) {
+      if (r.value("op").toString() != "begin") {
+        continue;
+      }
+      for (const QJsonValue& v : r.value("markers").toArray()) {
+        const QJsonObject m = v.toObject();
+        const Info i        = info(m.value("path").toString());
+        if (!i.exists || i.size != big(m.value("size")) || !sameTime(i.time, big(m.value("time")))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   bool fail(const QString& error)
   {
     result.error = error;
@@ -1046,7 +1106,9 @@ private:
   bool sameSource(const QJsonObject& item, const Checked& c) const
   {
     return same(item.value("src").toString(), c.source) &&
-           big(item.value("size")) == c.src.size && big(item.value("time")) == c.src.time;
+           big(item.value("size")) == c.src.size && big(item.value("time")) == c.src.time &&
+           quint32(item.value("vol").toDouble()) == c.src.vol &&
+           item.value("index").toString().toULongLong() == c.src.index;
   }
 
   QString preparedFor(const QString& id) const { return m_state + "/prepared/" + id; }
@@ -1101,11 +1163,16 @@ private:
   {
     QJsonArray files;
     auto add = [&](const QString& path, const Info& d) {
-      files.append(QJsonObject{{"path", path},
-                               {"size", big(d.size)},
-                               {"time", big(d.time)},
-                               {"vol", double(d.vol)},
-                               {"index", QString::number(d.index)}});
+      QJsonObject o{{"path", path},
+                    {"size", big(d.size)},
+                    {"time", big(d.time)},
+                    {"vol", double(d.vol)},
+                    {"index", QString::number(d.index)}};
+      if (d.srcIndex != 0) {
+        o.insert("srcVol", double(d.srcVol));
+        o.insert("srcIndex", QString::number(d.srcIndex));
+      }
+      files.append(o);
     };
     QFile old(cachePath());
     if (old.open(QIODevice::ReadOnly)) {
@@ -1119,8 +1186,10 @@ private:
           continue;
         }
         const QHash<QString, Info> one{{key, readCacheEntry(v.toObject())}};
-        const Info d = info(path);
+        Info d = info(path);
         if (d.exists && cached(one, key, d)) {
+          d.srcVol   = one.value(key).srcVol;
+          d.srcIndex = one.value(key).srcIndex;
           add(path, d);
         }
       }
@@ -1149,6 +1218,8 @@ private:
     i.time   = big(o.value("time"));
     i.vol    = quint32(o.value("vol").toDouble());
     i.index  = o.value("index").toString().toULongLong();
+    i.srcVol   = quint32(o.value("srcVol").toDouble());
+    i.srcIndex = o.value("srcIndex").toString().toULongLong();
     return i;
   }
 
@@ -1176,7 +1247,11 @@ private:
       if (want != wanted.constEnd() && !e.reparse && d.exists && !d.dir) {
         const Checked& c = files[*want];
         const bool link  = d.vol == c.src.vol && d.index == c.src.index;
-        const bool copy  = ours && d.links <= 1 && d.size == c.src.size && d.time == c.src.time;
+        // a copy of the same file: a mod reinstalled with another file of
+        // the same size and time is copied again
+        const Info was  = cache.value(e.path.toLower());
+        const bool from = was.srcIndex == 0 || (was.srcVol == c.src.vol && was.srcIndex == c.src.index);
+        const bool copy = ours && from && d.links <= 1 && d.size == c.src.size && d.time == c.src.time;
         if ((link || copy) && e.rel == c.rel) {
           have[*want] = true;
           ++result.reused;
@@ -1499,7 +1574,35 @@ private:
         names.append(e.rel);
       }
     }
-    if (m_j.append({{"op", "snapshot"}, {"id", t.id}, {"path", root}, {"files", names}}) < 0) {
+    // what is about to be placed, and the folders it will make: their own
+    // records reach the disk only with the target's flush, so after a power
+    // cut these tell MO2's files from anyone else's
+    QJsonArray planned, newDirs;
+    QSet<QString> seenDirs;
+    for (const Checked& c : files) {
+      planned.append(QJsonObject{{"rel", c.rel},
+                                 {"size", big(c.src.size)},
+                                 {"time", big(c.src.time)},
+                                 {"vol", double(c.src.vol)},
+                                 {"index", QString::number(c.src.index)}});
+      QString d = root;
+      const QStringList parts = c.rel.split('/');
+      for (int i = 0; i + 1 < parts.size(); ++i) {
+        d = join(d, parts[i]);
+        if (!seenDirs.contains(d.toLower())) {
+          seenDirs.insert(d.toLower());
+          if (!info(d).exists) {
+            newDirs.append(d);
+          }
+        }
+      }
+    }
+    if (m_j.append({{"op", "snapshot"},
+                    {"id", t.id},
+                    {"path", root},
+                    {"files", names},
+                    {"planned", planned},
+                    {"newDirs", newDirs}}) < 0) {
       return false;
     }
     step(QStringLiteral("snapshot"));
@@ -1668,6 +1771,22 @@ private:
     if (!info(to).exists) {
       return Outcome::Done;
     }
+    if (info(from).exists && m_updatedDests.contains(clean(from).toLower())) {
+      const QString root = targetRecordOf(r.value("id").toString()).value("path").toString();
+      const QString rel  = root.isEmpty() ? QFileInfo(from).fileName()
+                                          : QDir(root).relativeFilePath(from);
+      const QString dest = freeName(
+          join(m_state + "/collected/" + m_stamp + "/" + r.value("id").toString(), rel), QString());
+      mkpath(parentOf(dest));
+      DWORD e = 0;
+      if (!moveTo(to, dest, true, &e)) {
+        return inUse(e) ? Outcome::Pending : Outcome::Done;
+      }
+      ++result.collected;
+      RootCopy::info(QStringLiteral("deploy: %1 (from before the game's update) moved to %2")
+                         .arg(native(to), native(dest)));
+      return Outcome::Done;
+    }
     if (info(from).exists) {
       // something took the name meanwhile: both stay, the user is told
       result.conflicts.append(native(to));
@@ -1708,7 +1827,10 @@ private:
                            .arg(native(r.value("src").toString())));
       }
       if (m_keepCache && inPrepared(dest) && (sameFile || d.links <= 1)) {
-        keep(dest, d);
+        Info k     = d;
+        k.srcVol   = quint32(r.value("vol").toDouble());
+        k.srcIndex = r.value("index").toString().toULongLong();
+        keep(dest, k);
         return Outcome::Done;
       }
       DWORD e = 0;
@@ -1716,6 +1838,16 @@ private:
         return Outcome::Pending;
       }
       ++result.removed;
+      return Outcome::Done;
+    }
+    if (m_gameUpdated && !inPrepared(dest)) {
+      // the game's update put its own file where a mod's was: it stays, and
+      // the original set aside (the game's file before the update) is
+      // collected instead of put back over it
+      m_updatedDests.insert(clean(dest).toLower());
+      ++result.left;
+      RootCopy::warn(QStringLiteral("deploy: %1 stays: the game's update replaced the mod's "
+                                    "file there").arg(native(dest)));
       return Outcome::Done;
     }
     // a copy the program changed, or another file in its place
@@ -1888,10 +2020,39 @@ private:
     if (info(root).dir) {
       walk(root, QString(), found);
     }
+    QHash<QString, QJsonObject> planned;
+    for (const QJsonValue& v : r.value("planned").toArray()) {
+      planned.insert(v.toObject().value("rel").toString().toLower(), v.toObject());
+    }
+    for (const QJsonValue& v : r.value("newDirs").toArray()) {
+      made.append(v.toString());
+    }
     const QStringList nested = nestedIn(id, root);
     for (const Entry& e : found) {
       if (known.contains(e.rel.toLower()) || e.rel.endsWith(PartSuffix) ||
           underNested(e.path, nested)) {
+        continue;
+      }
+      // a file MO2 placed whose record a power cut lost: still the mod's
+      // file (the same one, or a copy of the same size and time)
+      const auto p = planned.constFind(e.rel.toLower());
+      if (p != planned.constEnd() && !e.reparse) {
+        const Info d = info(e.path);
+        const bool sameFile = d.vol == quint32(p->value("vol").toDouble()) &&
+                              d.index == p->value("index").toString().toULongLong();
+        const bool sameAttrs = d.size == big(p->value("size")) && sameTime(d.time, big(p->value("time")));
+        if (d.exists && !d.dir && (sameFile || (sameAttrs && d.links <= 1))) {
+          if (removeName(e.path)) {
+            ++result.removed;
+            continue;
+          }
+          return Outcome::Pending;
+        }
+      }
+      if (m_gameUpdated) {
+        // the game's update put it there
+        ++result.left;
+        RootCopy::info(QStringLiteral("deploy: %1 stays (the game was updated)").arg(native(e.path)));
         continue;
       }
       if (dispose(target, e.rel, e.path, false) == Outcome::Pending) {
@@ -1963,6 +2124,9 @@ private:
     Info d;
   };
   bool m_keepCache = false;
+  // restoreAll: the game was updated while deployed (Plan::updateMarkers)
+  bool m_gameUpdated = false;
+  QSet<QString> m_updatedDests;
   std::vector<Kept> m_kept;
   QSet<QString> m_keptPaths;
   std::vector<std::pair<QString, QString>> m_planTargets;

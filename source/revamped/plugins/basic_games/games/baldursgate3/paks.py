@@ -394,13 +394,21 @@ class PakCache:
 # ----------------------------------------------------------- a mod's paks
 
 
+# folders never searched for paks (scan_mod_paks)
+_NO_PAKS_IN = {"public", "generated", "localization", "video", "scriptextender", "script extender"}
+
+
 def scan_mod_paks(modpath: Path) -> list[Path]:
     """A mod's paks, wherever they are in it. They all go to the documents'
     Mods folder by name, so of two with one name (two FOMOD options'
     folders) only the last in path order is the mod's, for the file mapper
     and the load order alike."""
     found: list[Path] = []
-    for root, _dirs, files in os.walk(modpath):
+    for root, dirs, files in os.walk(modpath):
+        # the game's loose folders hold no paks it would load, and are the
+        # big ones (texture mods: tens of thousands of files): this walk runs
+        # on every MO2 refresh
+        dirs[:] = [d for d in dirs if d.casefold() not in _NO_PAKS_IN]
         found.extend(Path(root, f) for f in files if f.casefold().endswith(".pak"))
     by_name: dict[str, Path] = {}
     for pak in sorted(found):

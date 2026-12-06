@@ -3639,6 +3639,7 @@ bool OrganizerCore::restoreDeployments()
 {
   bool done        = true;
   m_DeployConflicts = 0;
+  QStringList modified;
   for (const QString& state : Deploy::pendingStates(deployBase())) {
     log::info("deploy: files of {} are deployed, giving them back",
               QDir::toNativeSeparators(state));
@@ -3655,11 +3656,28 @@ bool OrganizerCore::restoreDeployments()
         log::warn("deploy: a mod's file was changed while deployed: {}",
                   QDir::toNativeSeparators(m));
       }
+      modified += r.modified;
     } else {
       done = false;
       log::warn("deploy: {} stays deployed: {}", QDir::toNativeSeparators(state),
                 r.error.isEmpty() ? QStringLiteral("files still in use") : r.error);
     }
+  }
+  if (!modified.isEmpty() && m_UserInterface != nullptr) {
+    // the game's folder held hard links to the mods' own files: something
+    // wrote into one there (a pak replaced in place, a tool's save), and the
+    // mod's file is that one now
+    QStringList shown;
+    for (const QString& m : modified.mid(0, 10)) {
+      shown.append(QDir::toNativeSeparators(m));
+    }
+    MessageDialog::showMessage(
+        tr("%n file(s) of your mods were changed through the game's folder while the "
+           "profile's files were in place (they are the same files there). Reinstall "
+           "those mods if that wasn't meant:\n%1",
+           "", int(modified.size()))
+            .arg(shown.join("\n")),
+        m_UserInterface->mainWindow(), true);
   }
   notifyDeploymentState();
   return done;
@@ -3851,7 +3869,10 @@ bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
   const auto plan = DeploymentApi::plan(d, folders, m_Settings.paths().mods(),
                                         m_Settings.paths().overwrite(), profileDir,
                                         QDir::toNativeSeparators(m_Settings.paths().base()));
-  const auto r = Deploy::deploy(plan, state);
+  auto markedPlan = plan;
+  markedPlan.updateMarkers =
+      DeploymentApi::executablePaths(d, game->gameDirectory().absolutePath());
+  const auto r = Deploy::deploy(markedPlan, state);
   for (const QString& f : r.failed) {
     log::warn("deploy: not placed: {}", f);
   }
@@ -3889,6 +3910,33 @@ bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
   m_DeployExes  = DeploymentApi::executablePaths(d, game->gameDirectory().absolutePath());
   m_DeployIdle.invalidate();
   notifyDeploymentState();
+
+  if (!r.failed.isEmpty()) {
+    QStringList shown = r.failed.mid(0, 10);
+    if (r.failed.size() > shown.size()) {
+      shown.append(tr("and %n more (the list is in MO2's log)", "",
+                      int(r.failed.size() - shown.size())));
+    }
+    const auto answer = QMessageBox::warning(
+        parent, tr("Some files aren't in place"),
+        tr("%n file(s) of the profile couldn't be put where %1 looks for them, so the "
+           "mods they belong to may not work:\n\n%2\n\nStart %1 anyway?",
+           "", int(r.failed.size()))
+            .arg(binary.fileName(), shown.join("\n")),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes) {
+      log::info("deploy: {} isn't started: files not placed", binary.fileName());
+      restoreDeployments();
+      if (!Deploy::hasJournal(state)) {
+        m_DeployState.clear();
+        m_DeployExes.clear();
+      } else if (m_DeployTimer != nullptr) {
+        m_DeployTimer->start();
+      }
+      notifyDeploymentState();
+      return false;
+    }
+  }
   return true;
 }
 

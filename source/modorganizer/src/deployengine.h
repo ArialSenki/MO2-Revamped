@@ -90,6 +90,11 @@ struct Plan
   // the folders the sources must be in (mods, overwrite), after links
   QStringList sourceRoots;
   std::vector<Target> targets;
+  // the game's own files (its executables): when one changed by the give back
+  // (Steam updated the game meanwhile), what appeared in the in-place targets
+  // is the game's and stays, and an original a new game file took the place
+  // of is collected aside instead of put back over it
+  QStringList updateMarkers;
 };
 
 struct Result

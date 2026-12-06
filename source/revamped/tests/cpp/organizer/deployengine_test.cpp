@@ -931,13 +931,11 @@ void testPowerCut()
     disarm();
     cutPower(s.e.state);
     const Result r = restore(s.e.state);
-    // every file of the user's is back, unchanged; extra ones are mods' files
+    // every file of the user's is back, unchanged, and nothing of MO2's is
+    // left: the snapshot lists what was about to be placed
     const auto now = treeOf(s.e.user);
-    bool ok        = r.ok && !hasJournal(s.e.state) && treeOf(s.e.mods) == s.modsBefore;
-    for (const auto& [path, bytes] : s.userBefore) {
-      const auto found = now.find(path);
-      ok               = ok && found != now.end() && found->second == bytes;
-    }
+    const bool ok  = r.ok && !hasJournal(s.e.state) && treeOf(s.e.mods) == s.modsBefore &&
+                    now == s.userBefore;
     if (!ok) {
       ++bad;
       std::printf("  power cut in deploy at step %d: restored %d\n", at, r.ok);
@@ -1241,6 +1239,100 @@ int bench()
   return failed == 0 ? 0 : 1;
 }
 
+// Steam updated the game while it was deployed (a crash left the deployment
+// in place): what appeared in its folders stays, a game file put where a mod's
+// was stays, and the original that place held (the game's file before the
+// update) is collected, never put back over the new one, nor in Overwrite
+void testGameUpdatedWhileDeployed()
+{
+  Scenario s = scenario();
+  Env& e     = s.e;
+  s.plan.updateMarkers = {e.u("game/bin/game.exe")};
+  CHECK(deploy(s.plan, e.state).ok);
+  put(e.u("game/bin/game.exe"), "MZ game, updated");
+  put(e.u("game/bin/newgame.dll"), "new in the update");
+  CHECK(::DeleteFileW(QDir::toNativeSeparators(e.u("game/bin/DWrite.dll")).toStdWString().c_str()));
+  put(e.u("game/bin/DWrite.dll"), "the update's dwrite");
+  Result r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(get(e.u("game/bin/newgame.dll")) == "new in the update");
+  CHECK(get(e.u("game/bin/DWrite.dll")) == "the update's dwrite");
+  CHECK(!exists(e.u("game/bin/DWrite.dll.mo2r-original")));
+  CHECK(!exists(e.u("game/bin/NativeMods/cam.dll")));
+  CHECK(!exists(e.over + "/Root/bin/newgame.dll"));
+  CHECK(!exists(e.over + "/Root/bin/DWrite.dll"));
+  CHECK(get(e.mod("B/bin/DWrite.dll")) == "se dwrite");
+  bool collected = false;
+  std::map<QString, QByteArray> kept = treeOf(e.state + "/collected");
+  for (const auto& [path, bytes] : kept) {
+    collected = collected || bytes == "users dwrite";
+  }
+  CHECK(collected);
+  // without an update the same new file is mod output, as before
+  Scenario t = scenario();
+  t.plan.updateMarkers = {t.e.u("game/bin/game.exe")};
+  CHECK(deploy(t.plan, t.e.state).ok);
+  put(t.e.u("game/bin/newgame.dll"), "written by a mod");
+  CHECK(restore(t.e.state).ok);
+  CHECK(!exists(t.e.u("game/bin/newgame.dll")));
+  CHECK(get(t.e.over + "/Root/bin/newgame.dll") == "written by a mod");
+}
+
+// a damaged line in the middle of the journal (a write that failed and
+// couldn't be taken back): the records keep their own numbers
+void testDamagedJournalLine()
+{
+  Scenario s = scenario();
+  CHECK(deploy(s.plan, s.e.state).ok);
+  QFile j(journalPath(s.e.state));
+  CHECK(j.open(QIODevice::ReadOnly));
+  QList<QByteArray> lines = j.readAll().split('\n');
+  j.close();
+  CHECK(lines.size() > 4);
+  lines.insert(2, "{\"op\":\"aside\",\"id\":\"bi");
+  CHECK(j.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  j.write(lines.join('\n'));
+  j.close();
+  Result r = restore(s.e.state);
+  CHECK(r.ok);
+  CHECK(sameTree(s.userBefore, treeOf(s.e.user)));
+  CHECK(treeOf(s.e.mods) == s.modsBefore);
+}
+
+// a mod's file replaced by another of the same size and time (a reinstall
+// whose archive keeps its times) is placed again
+void testSameSizeAndTimeSourceReplaced()
+{
+  Env e = newEnv();
+  put(e.mod("A/a.pak"), "pak a");
+  put(e.mod("A/bin/x.dll"), "dll a");
+  Plan p   = basePlan(e);
+  Target t = target("mods", e.u("Mods"), Technique::Junction, e.over + "/Mods");
+  t.files  = {{"a.pak", e.mod("A/a.pak")}};
+  Target b = target("bin", e.u("bin"), Technique::Copy, e.over + "/bin");
+  b.files  = {{"x.dll", e.mod("A/bin/x.dll")}};
+  QDir().mkpath(e.u("bin"));
+  p.targets = {t, b};
+  CHECK(deploy(p, e.state).ok);
+  const QDateTime when = QFileInfo(e.mod("A/a.pak")).lastModified();
+  const QDateTime dllWhen = QFileInfo(e.mod("A/bin/x.dll")).lastModified();
+  for (const auto& [path, bytes, at] :
+       {std::tuple{e.mod("A/a.pak"), QByteArray("pak A"), when},
+        std::tuple{e.mod("A/bin/x.dll"), QByteArray("dll A"), dllWhen}}) {
+    CHECK(::DeleteFileW(QDir::toNativeSeparators(path).toStdWString().c_str()));
+    put(path, bytes);
+    QFile f(path);
+    CHECK(f.open(QIODevice::ReadWrite));
+    CHECK(f.setFileTime(at, QFileDevice::FileModificationTime));
+    f.close();
+  }
+  // a change while deployed
+  CHECK(deploy(p, e.state).ok);
+  CHECK(get(e.u("Mods/a.pak")) == "pak A");
+  CHECK(get(e.u("bin/x.dll")) == "dll A");
+  CHECK(restore(e.state).ok);
+}
+
 int main(int argc, char* argv[])
 {
   if (argc < 2) {
@@ -1277,6 +1369,9 @@ int main(int argc, char* argv[])
   testCrashDuringRestore();
   testCrashDuringChange();
   testPowerCut();
+  testGameUpdatedWhileDeployed();
+  testDamagedJournalLine();
+  testSameSizeAndTimeSourceReplaced();
 
   std::printf("deployengine_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;
