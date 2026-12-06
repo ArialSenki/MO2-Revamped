@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QSaveFile>
 #include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -107,6 +109,7 @@ struct Info
   qint64 time   = 0;
   quint32 vol   = 0;
   quint64 index = 0;
+  quint32 links = 0;
 };
 
 // the entry itself, never what a link points to
@@ -138,6 +141,7 @@ Info info(const QString& path)
     i.time  = (qint64(bh.ftLastWriteTime.dwHighDateTime) << 32) | bh.ftLastWriteTime.dwLowDateTime;
     i.vol   = bh.dwVolumeSerialNumber;
     i.index = (quint64(bh.nFileIndexHigh) << 32) | bh.nFileIndexLow;
+    i.links = bh.nNumberOfLinks;
   }
   ::CloseHandle(h);
   return i;
@@ -286,10 +290,47 @@ bool makeJunction(const QString& at, const QString& to)
     ::CloseHandle(dir);
   }
   if (!ok) {
+    const DWORD error = ::GetLastError();
     // the empty folder made just above
     ::RemoveDirectoryW(w(at).c_str());
+    ::SetLastError(error);
   }
   return ok;
+}
+
+// tests: junctions refused as Wine without reparse points refuses them
+bool g_noJunctions = false;
+
+// a folder link: a junction, or where the file system has none (Wine, as
+// Proton runs MO2 on Linux) a directory symbolic link, which Wine makes a
+// Unix one
+bool makeFolderLink(const QString& at, const QString& to)
+{
+  if (!g_noJunctions && makeJunction(at, to)) {
+    return true;
+  }
+  const DWORD error = g_noJunctions ? ERROR_NOT_SUPPORTED : ::GetLastError();
+  if (error != ERROR_NOT_SUPPORTED && error != ERROR_INVALID_FUNCTION &&
+      error != ERROR_INVALID_PARAMETER) {
+    return false;
+  }
+  if (::CreateSymbolicLinkW(w(at).c_str(), w(native(clean(to))).c_str(),
+                            SYMBOLIC_LINK_FLAG_DIRECTORY |
+                                SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+    return true;
+  }
+  ::SetLastError(error);
+  return false;
+}
+
+// whether this runs under Wine (Proton on Linux)
+bool underWine()
+{
+  static const bool wine = [] {
+    HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
+    return ntdll != nullptr && ::GetProcAddress(ntdll, "wine_get_version") != nullptr;
+  }();
+  return wine;
 }
 
 // ---- the journal
@@ -739,6 +780,25 @@ public:
         out.push_back({rel, clean(item.source), s});
       }
     }
+    // an outer target's file can't go into a target inside it
+    for (const Target& t : plan.targets) {
+      const QStringList nested = nestedIn(t.id, clean(t.path));
+      if (nested.isEmpty()) {
+        continue;
+      }
+      std::vector<Checked>& out = files[t.id];
+      for (auto c = out.begin(); c != out.end();) {
+        if (underNested(join(clean(t.path), c->rel), nested)) {
+          result.failed.append(
+              QStringLiteral("%1: %2 (%3)").arg(t.id, c->rel, tr("inside another target")));
+          RootCopy::warn(QStringLiteral("deploy: %1: %2 refused: inside another target")
+                             .arg(t.id, c->rel));
+          c = out.erase(c);
+        } else {
+          ++c;
+        }
+      }
+    }
     return true;
   }
 
@@ -934,9 +994,14 @@ public:
       return fail(tr("Can't write the deployment's journal in %1").arg(native(m_state)));
     }
     std::vector<int> ops = liveOps();
-    if (!undoAll(ops)) {
+    // the prepared folders' files stay for the next run
+    m_keepCache = true;
+    const bool undone = undoAll(ops);
+    m_keepCache = false;
+    if (!undone) {
       return false;
     }
+    writeCache();
     m_j.remove();
     removeEmptyDirs(m_state + "/prepared", true);
     ::RemoveDirectoryW(w(m_state).c_str());
@@ -969,6 +1034,152 @@ private:
   }
 
   QString preparedFor(const QString& id) const { return m_state + "/prepared/" + id; }
+
+  // ---- the prepared folders kept between runs: what a give back leaves
+  // there is listed in cache.json, so the next deploy only adds and removes
+  // what changed
+
+  QString cachePath() const { return m_state + "/cache.json"; }
+
+  bool inPrepared(const QString& path) const
+  {
+    return clean(path).startsWith(m_state + "/prepared/", Qt::CaseInsensitive);
+  }
+
+  void keep(const QString& path, const Info& d)
+  {
+    const QString key = clean(path).toLower();
+    if (!m_keptPaths.contains(key)) {
+      m_keptPaths.insert(key);
+      m_kept.push_back({clean(path), d});
+      ++result.kept;
+    }
+  }
+
+  static bool cached(const QHash<QString, Info>& cache, const QString& key, const Info& d)
+  {
+    const auto c = cache.constFind(key);
+    return c != cache.constEnd() && c->vol == d.vol && c->index == d.index &&
+           c->size == d.size && c->time == d.time;
+  }
+
+  QHash<QString, Info> readCache() const
+  {
+    QHash<QString, Info> cache;
+    QFile f(cachePath());
+    if (!f.open(QIODevice::ReadOnly)) {
+      return cache;
+    }
+    const QJsonArray files =
+        QJsonDocument::fromJson(f.readAll()).object().value("files").toArray();
+    for (const QJsonValue& v : files) {
+      const QJsonObject o = v.toObject();
+      cache.insert(clean(o.value("path").toString()).toLower(), readCacheEntry(o));
+    }
+    return cache;
+  }
+
+  // the files kept now, and those listed before that are still the same
+  // files (a target a crash left out of the journal)
+  void writeCache()
+  {
+    QJsonArray files;
+    auto add = [&](const QString& path, const Info& d) {
+      files.append(QJsonObject{{"path", path},
+                               {"size", big(d.size)},
+                               {"time", big(d.time)},
+                               {"vol", double(d.vol)},
+                               {"index", QString::number(d.index)}});
+    };
+    QFile old(cachePath());
+    if (old.open(QIODevice::ReadOnly)) {
+      const QJsonArray before =
+          QJsonDocument::fromJson(old.readAll()).object().value("files").toArray();
+      old.close();
+      for (const QJsonValue& v : before) {
+        const QString path = clean(v.toObject().value("path").toString());
+        const QString key  = path.toLower();
+        if (m_keptPaths.contains(key)) {
+          continue;
+        }
+        const QHash<QString, Info> one{{key, readCacheEntry(v.toObject())}};
+        const Info d = info(path);
+        if (d.exists && cached(one, key, d)) {
+          add(path, d);
+        }
+      }
+    }
+    for (const Kept& k : m_kept) {
+      if (info(k.path).exists) {
+        add(k.path, k.d);
+      }
+    }
+    if (files.isEmpty()) {
+      QFile::remove(cachePath());
+      return;
+    }
+    QSaveFile f(cachePath());
+    if (f.open(QIODevice::WriteOnly)) {
+      f.write(QJsonDocument(QJsonObject{{"files", files}}).toJson(QJsonDocument::Compact));
+      f.commit();
+    }
+  }
+
+  static Info readCacheEntry(const QJsonObject& o)
+  {
+    Info i;
+    i.exists = true;
+    i.size   = big(o.value("size"));
+    i.time   = big(o.value("time"));
+    i.vol    = quint32(o.value("vol").toDouble());
+    i.index  = o.value("index").toString().toULongLong();
+    return i;
+  }
+
+  // before a junction target's folder is prepared: what is there and still
+  // wanted stays (have), what MO2 kept and isn't wanted goes, anything else
+  // is moved to stale/
+  void syncPrepared(const Target& t, const std::vector<Checked>& files, std::vector<bool>& have)
+  {
+    have.assign(files.size(), false);
+    const QString prepared = preparedFor(t.id);
+    if (!info(prepared).exists) {
+      return;
+    }
+    const QHash<QString, Info> cache = readCache();
+    QHash<QString, size_t> wanted;
+    for (size_t n = 0; n < files.size(); ++n) {
+      wanted.insert(files[n].rel.toLower(), n);
+    }
+    std::vector<Entry> found;
+    walk(prepared, QString(), found);
+    for (const Entry& e : found) {
+      const Info d    = info(e.path);
+      const bool ours = !e.reparse && d.exists && !d.dir && cached(cache, e.path.toLower(), d);
+      const auto want = wanted.constFind(e.rel.toLower());
+      if (want != wanted.constEnd() && !e.reparse && d.exists && !d.dir) {
+        const Checked& c = files[*want];
+        const bool link  = d.vol == c.src.vol && d.index == c.src.index;
+        const bool copy  = ours && d.links <= 1 && d.size == c.src.size && d.time == c.src.time;
+        if ((link || copy) && e.rel == c.rel) {
+          have[*want] = true;
+          ++result.reused;
+          continue;
+        }
+      }
+      if (ours && removeName(e.path)) {
+        continue;
+      }
+      // not known to be MO2's (or can't be removed): kept aside
+      const QString stale = join(m_state + "/stale/" + m_stamp + "-" + t.id, e.rel);
+      DWORD error         = 0;
+      mkpath(parentOf(stale));
+      if (!moveTo(e.path, stale, false, &error)) {
+        RootCopy::warn(QStringLiteral("deploy: %1 can't be cleared").arg(native(e.path)));
+      }
+    }
+    removeEmptyDirs(prepared, false);
+  }
 
   std::vector<int> liveOps() const
   {
@@ -1122,6 +1333,7 @@ private:
   // elsewhere); never over something
   bool place(const QString& source, const QString& dest, bool link)
   {
+    bool instead = false;
     if (link) {
       if (::CreateHardLinkW(w(dest).c_str(), w(source).c_str(), nullptr)) {
         ++result.linked;
@@ -1132,6 +1344,10 @@ private:
           e != ERROR_NOT_SUPPORTED && e != ERROR_TOO_MANY_LINKS && e != ERROR_ACCESS_DENIED) {
         return false;
       }
+      // the volume has no hard links (FAT, exFAT, a network share) or the
+      // source is on another one
+      instead = e == ERROR_NOT_SAME_DEVICE || e == ERROR_INVALID_FUNCTION ||
+                e == ERROR_NOT_SUPPORTED;
     }
     const QString part = partPath(dest);
     removeName(part);
@@ -1147,6 +1363,9 @@ private:
       return false;
     }
     ++result.copied;
+    if (instead) {
+      ++result.copiedForLinks;
+    }
     return true;
   }
 
@@ -1181,7 +1400,7 @@ private:
     }
     step(QStringLiteral("junction"));
     DWORD e = 0;
-    if (!makeJunction(temp, prepared)) {
+    if (!makeFolderLink(temp, prepared)) {
       return fail(tr("Can't make a junction at %1 (error %2)")
                       .arg(native(path))
                       .arg(::GetLastError()));
@@ -1213,15 +1432,10 @@ private:
         return false;
       }
       step(QStringLiteral("prepare"));
-      if (info(prepared).exists) {
-        // left by something that wasn't journaled: ours, kept aside
-        const QString stale = m_state + "/stale/" + m_stamp + "-" + t.id;
-        DWORD e             = 0;
-        mkpath(parentOf(stale));
-        if (!moveTo(prepared, stale, false, &e)) {
-          return fail(tr("Can't clear %1").arg(native(prepared)));
-        }
-      }
+      // what the last run left there and is still wanted stays
+      std::vector<bool> have;
+      syncPrepared(t, files, have);
+      step(QStringLiteral("synced"));
       if (!mkpath(prepared)) {
         return fail(tr("Can't make %1").arg(native(prepared)));
       }
@@ -1234,7 +1448,11 @@ private:
         return false;
       }
       step(QStringLiteral("items"));
-      for (const Checked& c : files) {
+      for (size_t n = 0; n < files.size(); ++n) {
+        const Checked& c = files[n];
+        if (have[n]) {
+          continue;
+        }
         const QString dest = join(prepared, c.rel);
         mkpath(parentOf(dest));
         if (!place(c.source, dest, true)) {
@@ -1415,8 +1633,9 @@ private:
     for (const QString& p : {r.value("path").toString(), r.value("temp").toString()}) {
       QString to;
       if (isJunction(p, &to) && same(to, r.value("to").toString())) {
-        // removes the junction only, never what it points to
-        if (!::RemoveDirectoryW(w(p).c_str())) {
+        // removes the junction only, never what it points to (a symbolic
+        // link Wine made may go as a file)
+        if (!::RemoveDirectoryW(w(p).c_str()) && !::DeleteFileW(w(p).c_str())) {
           RootCopy::warn(QStringLiteral("deploy: can't remove the junction %1 (error %2)")
                              .arg(native(p))
                              .arg(::GetLastError()));
@@ -1471,6 +1690,10 @@ private:
         result.modified.append(native(r.value("src").toString()));
         RootCopy::warn(QStringLiteral("deploy: %1 was changed while deployed")
                            .arg(native(r.value("src").toString())));
+      }
+      if (m_keepCache && inPrepared(dest) && (sameFile || d.links <= 1)) {
+        keep(dest, d);
+        return Outcome::Done;
       }
       DWORD e = 0;
       if (!removeName(dest, &e)) {
@@ -1566,17 +1789,57 @@ private:
     if (!info(root).exists) {
       return Outcome::Done;
     }
-    const QJsonObject target = targetRecordOf(r.value("id").toString());
+    const QString id         = r.value("id").toString();
+    const QJsonObject target = targetRecordOf(id);
+    // the files placed there (a crash may have come before their item was
+    // undone) and those kept from an earlier run are MO2's
+    QHash<QString, QJsonObject> items;
+    for (const QJsonObject& x : m_j.records()) {
+      if (x.value("op").toString() == "item" && x.value("id").toString() == id) {
+        items.insert(x.value("dest").toString().toLower(), x);
+      }
+    }
+    const QHash<QString, Info> cache = readCache();
     std::vector<Entry> found;
     walk(root, QString(), found);
     for (const Entry& e : found) {
+      const QString key = e.path.toLower();
+      if (m_keptPaths.contains(key)) {
+        continue;
+      }
+      const Info d = info(e.path);
+      bool ours    = false;
+      if (!e.reparse && d.exists && !d.dir) {
+        const auto item = items.constFind(key);
+        if (item != items.constEnd()) {
+          const bool sameFile = d.vol == quint32(item->value("vol").toDouble()) &&
+                                d.index == item->value("index").toString().toULongLong();
+          const bool sameAttrs =
+              d.size == big(item->value("size")) && d.time == big(item->value("time"));
+          ours = sameFile || (sameAttrs && d.links <= 1);
+        }
+        ours = ours || cached(cache, key, d);
+      }
+      if (ours) {
+        if (m_keepCache) {
+          keep(e.path, d);
+        } else if (!removeName(e.path)) {
+          return Outcome::Pending;
+        }
+        continue;
+      }
       if (dispose(target, e.rel, e.path, false) == Outcome::Pending) {
         return Outcome::Pending;
       }
     }
     removeEmptyDirs(root, true);
-    if (info(root).exists) {
-      RootCopy::warn(QStringLiteral("deploy: %1 isn't empty; it stays").arg(native(root)));
+    std::vector<Entry> left;
+    walk(root, QString(), left);
+    for (const Entry& e : left) {
+      if (!m_keptPaths.contains(e.path.toLower())) {
+        RootCopy::warn(QStringLiteral("deploy: %1 isn't empty; it stays").arg(native(root)));
+        break;
+      }
     }
     return Outcome::Done;
   }
@@ -1631,14 +1894,15 @@ private:
     return Outcome::Done;
   }
 
-  // an in-place target (Link, Copy) may hold junction targets, each strictly
-  // inside it (a game's profile folder and its saves): the outer target's
-  // snapshot and sweep pass over them, their set-aside originals and temp names
+  // an in-place target (Link, Copy) may hold other targets, each strictly
+  // inside it (a game's profile folder and its saves, a game folder and its
+  // bin and Data): the outer target's snapshot and sweep pass over them, their
+  // set-aside originals and temp names, and its files can't go into them
   static bool nestable(const Target& outer, const Target& inner)
   {
     const QString o = clean(outer.path), i = clean(inner.path);
-    return outer.technique != Technique::Junction && inner.technique == Technique::Junction &&
-           within(i, o) && i.compare(o, Qt::CaseInsensitive) != 0;
+    return outer.technique != Technique::Junction && within(i, o) &&
+           i.compare(o, Qt::CaseInsensitive) != 0;
   }
 
   // the other targets strictly inside root: the plan's being deployed and the
@@ -1677,6 +1941,14 @@ private:
   QString m_state;
   Journal m_j;
   QString m_stamp;
+  struct Kept
+  {
+    QString path;
+    Info d;
+  };
+  bool m_keepCache = false;
+  std::vector<Kept> m_kept;
+  QSet<QString> m_keptPaths;
   std::vector<std::pair<QString, QString>> m_planTargets;
 };
 
@@ -1735,12 +2007,24 @@ bool isJunction(const QString& path, QString* target)
                                     DWORD(buffer.size()), &done, nullptr) != FALSE;
   ::CloseHandle(h);
   const auto* m = reinterpret_cast<const MountPointHeader*>(buffer.data());
-  if (!ok || m->tag != IO_REPARSE_TAG_MOUNT_POINT) {
+  if (!ok) {
+    // Wine may not give a symbolic link's data: a folder link all the same
+    const Info i = info(path);
+    if (!underWine() || !i.dir || !i.reparse) {
+      return false;
+    }
+    if (target) {
+      *target = finalPath(path);
+    }
+    return true;
+  }
+  if (m->tag != IO_REPARSE_TAG_MOUNT_POINT && m->tag != IO_REPARSE_TAG_SYMLINK) {
     return false;
   }
   if (target) {
-    const auto* paths =
-        reinterpret_cast<const wchar_t*>(buffer.data() + sizeof(MountPointHeader));
+    // a symbolic link's paths come after its flags
+    const size_t at = sizeof(MountPointHeader) + (m->tag == IO_REPARSE_TAG_SYMLINK ? 4 : 0);
+    const auto* paths = reinterpret_cast<const wchar_t*>(buffer.data() + at);
     QString t = QString::fromWCharArray(paths + m->substituteOffset / sizeof(wchar_t),
                                         m->substituteLength / sizeof(wchar_t));
     if (t.startsWith(QStringLiteral("\\??\\"))) {
@@ -1825,6 +2109,11 @@ Result restore(const QString& stateDir, bool ignorePrograms)
 void setStepHook(StepHook hook)
 {
   g_hook = std::move(hook);
+}
+
+void setNoJunctions(bool refused)
+{
+  g_noJunctions = refused;
 }
 
 void setFlushHook(std::function<void()> hook)

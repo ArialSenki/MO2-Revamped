@@ -104,6 +104,9 @@ struct Result
   int linked    = 0;
   int copied    = 0;
   int junctions = 0;
+  // of the copies, those made because a hard link couldn't be (the volume
+  // has none, or the mods are on another one)
+  int copiedForLinks = 0;
   // user's files and folders renamed aside, and given back
   int setAside = 0;
   int returned = 0;
@@ -115,6 +118,10 @@ struct Result
   int left      = 0;
   // journal steps an incremental deploy took or undid
   int changes = 0;
+  // files the prepared folders had from the last run and still wanted
+  // (deploy), or keep for the next one (give back)
+  int reused = 0;
+  int kept   = 0;
   // a mod's file changed through its hard link while deployed
   QStringList modified;
   // left as they were because something else was in the way (both kept)
@@ -128,9 +135,11 @@ struct Result
 
 // puts the plan on disk. stateDir (<instance>/deploy/<game>) holds the
 // journal and the prepared folders, and must be on the mods' volume for hard
-// links. With a deployment already there from the same state folder, only the
-// differences are applied; while a program it recorded runs, only an
-// identical plan is accepted. A failure part way gives everything back.
+// links. A give back leaves the prepared folders' files there (listed in
+// cache.json): the next deploy only adds and removes what changed. With a
+// deployment already there from the same state folder, only the differences
+// are applied; while a program it recorded runs, only an identical plan is
+// accepted. A failure part way gives everything back.
 Result deploy(const Plan& plan, const QString& stateDir);
 
 // gives everything back from stateDir's journal; nothing while a recorded
@@ -153,7 +162,8 @@ bool programsRunning(const QString& stateDir);
 // who holds lockFile: its owner and state folder; empty when free
 QString lockOwner(const QString& lockFile, QString* stateDir = nullptr);
 
-// whether path is a junction (or other name surrogate), and where it points
+// whether path is a junction (or a directory symbolic link made in its
+// place), and where it points
 bool isJunction(const QString& path, QString* target = nullptr);
 
 // (messages go through RootCopy's logger, MO2's log)
@@ -165,6 +175,9 @@ void setStepHook(StepHook hook);
 // tests: called after each time the journal reaches the disk (what a power
 // cut keeps)
 void setFlushHook(std::function<void()> hook);
+// tests: junctions refused, as Wine without reparse points does (folder
+// links are then directory symbolic links)
+void setNoJunctions(bool refused);
 
 }  // namespace Deploy
 

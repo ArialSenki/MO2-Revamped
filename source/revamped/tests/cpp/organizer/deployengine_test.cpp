@@ -339,7 +339,11 @@ void testJunctionRoundTrip()
   CHECK(r.collected == 1);
   CHECK(r.returned == 2);
   CHECK(r.modified.isEmpty());
-  CHECK(!exists(e.state + "/prepared"));
+  // the prepared folders keep their files for the next run
+  CHECK(r.kept == 3);
+  CHECK(fileIndex(e.state + "/prepared/mods/a.pak") == fileIndex(e.mod("A/Mods/a.pak")));
+  CHECK(exists(e.state + "/cache.json"));
+  CHECK(!exists(e.state + "/prepared/mods/manager.pak"));
   CHECK(!exists(e.u("docs/new")));
   // a second restore has nothing to do
   r = restore(e.state);
@@ -425,16 +429,60 @@ void testNestedJunction()
   CHECK(!deploy(odd, e.state).ok);
   CHECK(!hasJournal(e.state));
 
-  // two in-place targets, or a junction holding another target, still overlap
+  // two in-place targets on one folder, or a junction holding another target, still overlap
+  // (an in-place target holding another one is testNestedInPlace)
   Plan bad      = basePlan(e);
   Target a      = target("a", e.u("docs/Public"), Technique::Copy, QString());
-  Target b      = target("b", e.u("docs/Public/x"), Technique::Copy, QString());
+  Target b      = target("b", e.u("docs/public"), Technique::Copy, QString());
   bad.targets   = {a, b};
   CHECK(!deploy(bad, e.state).ok);
   Target j      = target("j", e.u("docs/Public"), Technique::Junction, QString());
   Target k      = target("k", e.u("docs/Public/y"), Technique::Junction, QString());
   bad.targets   = {j, k};
   CHECK(!deploy(bad, e.state).ok);
+}
+
+// a game folder target with the game's bin inside it: each takes its own
+// files, the outer one can't put any into the inner one, and what the game
+// writes is dealt with by the target it is in
+void testNestedInPlace()
+{
+  Env e = newEnv();
+  put(e.u("game/bin/game.exe"), "MZ game");
+  put(e.u("game/top.ini"), "users top");
+  put(e.u("game/Data/x.pak"), "data");
+  put(e.mod("R/Root/top.ini"), "mod top");
+  put(e.mod("R/Root/Tools/t.exe"), "tool");
+  put(e.mod("R/Root/bin/d.dll"), "dll");
+  Plan p      = basePlan(e);
+  Target root = target("root", e.u("game"), Technique::Copy, e.over + "/Root");
+  root.files  = {{"top.ini", e.mod("R/Root/top.ini")},
+                 {"Tools/t.exe", e.mod("R/Root/Tools/t.exe")},
+                 {"bin/sneaky.dll", e.mod("R/Root/bin/d.dll")}};
+  root.rules  = {{"*", NewFile::Leave}};
+  Target bin  = target("bin", e.u("game/bin"), Technique::Copy, e.over + "/Root/bin");
+  bin.files   = {{"d.dll", e.mod("R/Root/bin/d.dll")}};
+  p.targets   = {root, bin};
+  const auto before = treeOf(e.user);
+
+  Result r = deploy(p, e.state);
+  CHECK(r.ok);
+  CHECK(r.failed.size() == 1);
+  CHECK(get(e.u("game/top.ini")) == "mod top");
+  CHECK(get(e.u("game/top.ini.mo2r-original")) == "users top");
+  CHECK(get(e.u("game/Tools/t.exe")) == "tool");
+  CHECK(get(e.u("game/bin/d.dll")) == "dll");
+  CHECK(!exists(e.u("game/bin/sneaky.dll")));
+  put(e.u("game/crash.dmp"), "dump");
+  put(e.u("game/bin/new.ini"), "written by a mod");
+  r = restore(e.state);
+  CHECK(r.ok);
+  auto expected               = before;
+  expected["game/crash.dmp"] = "dump";
+  CHECK(sameTree(expected, treeOf(e.user)));
+  CHECK(get(e.over + "/Root/bin/new.ini") == "written by a mod");
+  CHECK(!exists(e.over + "/Root/crash.dmp"));
+  CHECK(!exists(e.over + "/Root/bin/d.dll"));
 }
 
 void testCopyFallback()
@@ -447,6 +495,7 @@ void testCopyFallback()
     CHECK(r.ok);
     CHECK(r.linked == 0);
     CHECK(r.copied == 6);
+    CHECK(r.copiedForLinks == 5);
     CHECK(noLinks.failed() == 5);
   }
   CHECK(get(s.e.u("docs/Mods/a.pak")) == "pak a");
@@ -541,7 +590,7 @@ void testContainment()
   CHECK(refused(target("m", "C:/", Technique::Junction, e.over)));
   Plan q    = basePlan(e);
   q.targets = {target("a", e.u("x"), Technique::Link, e.over),
-               target("b", e.u("x/y"), Technique::Link, e.over)};
+               target("b", e.u("X"), Technique::Link, e.over)};
   CHECK(!deploy(q, e.state).ok);
   q.targets = {target("a", e.u("x"), Technique::Link, e.over),
                target("a", e.u("z"), Technique::Link, e.over)};
@@ -960,6 +1009,165 @@ void testCrashDuringChange()
   std::printf("change: crash at each of %d steps\n", total);
 }
 
+// a second run takes what the prepared folders kept; what changed is
+// placed again, what went is taken out, and a file MO2 didn't put there is
+// moved aside, never deleted
+void testPreparedKept()
+{
+  Scenario s   = scenario();
+  const Env& e = s.e;
+  CHECK(deploy(s.plan, e.state).ok);
+  CHECK(restore(e.state).ok);
+  Result r = deploy(s.plan, e.state);
+  CHECK(r.ok);
+  CHECK(r.reused == 3);
+  // only the in-place targets' files were placed again
+  CHECK(r.linked == 2);
+  CHECK(r.copied == 1);
+  CHECK(get(e.u("docs/Mods/sub/b.pak")) == "pak b");
+  CHECK(restore(e.state).ok);
+  CHECK(sameTree(s.userBefore, treeOf(e.user)));
+
+  // b.pak replaced by a new file, a.pak gone from the plan, c.pak new, and a
+  // stranger in the prepared folder
+  QFile::remove(e.mod("A/Mods/sub/b.pak"));
+  put(e.mod("A/Mods/sub/b.pak"), "pak b, version 2");
+  put(e.mod("A/Mods/c.pak"), "pak c");
+  put(e.state + "/prepared/mods/stranger.pak", "not MO2's");
+  Plan p = s.plan;
+  p.targets[0].files = {{"sub/b.pak", e.mod("A/Mods/sub/b.pak")},
+                        {"c.pak", e.mod("A/Mods/c.pak")}};
+  r = deploy(p, e.state);
+  CHECK(r.ok);
+  CHECK(r.reused == 1);
+  CHECK(get(e.u("docs/Mods/sub/b.pak")) == "pak b, version 2");
+  CHECK(fileIndex(e.u("docs/Mods/sub/b.pak")) == fileIndex(e.mod("A/Mods/sub/b.pak")));
+  CHECK(get(e.u("docs/Mods/c.pak")) == "pak c");
+  CHECK(!exists(e.u("docs/Mods/a.pak")));
+  CHECK(!exists(e.u("docs/Mods/stranger.pak")));
+  CHECK(get(e.mod("A/Mods/a.pak")) == "pak a");
+  QStringList stale = QDir(e.state + "/stale").entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+  CHECK(stale.size() == 1);
+  CHECK(!stale.isEmpty() && get(e.state + "/stale/" + stale[0] + "/stranger.pak") == "not MO2's");
+  CHECK(restore(e.state).ok);
+  CHECK(sameTree(s.userBefore, treeOf(e.user)));
+  CHECK(treeOf(e.over).count("mods/stranger.pak") == 0);
+
+  // copies (no hard links) are kept too, by size and time
+  Scenario c = scenario();
+  {
+    faultseam::FailImport<BOOL, LPCWSTR, LPCWSTR, LPSECURITY_ATTRIBUTES> noLinks(
+        "CreateHardLinkW", nullptr, FALSE, ERROR_NOT_SAME_DEVICE);
+    CHECK(deploy(c.plan, c.e.state).ok);
+    CHECK(restore(c.e.state).ok);
+    r = deploy(c.plan, c.e.state);
+    CHECK(r.ok);
+    CHECK(r.reused == 3);
+    CHECK(r.copied == 3);
+    CHECK(restore(c.e.state).ok);
+    // a copy the game wrote to isn't kept: it went to Overwrite
+    r = deploy(c.plan, c.e.state);
+    put(c.e.u("docs/Mods/a.pak"), "pak a, changed by the game");
+    r = restore(c.e.state);
+    CHECK(r.ok);
+    CHECK(get(c.e.over + "/Mods/a.pak") == "pak a, changed by the game");
+    r = deploy(c.plan, c.e.state);
+    CHECK(r.reused == 2);
+    CHECK(get(c.e.u("docs/Mods/a.pak")) == "pak a");
+    CHECK(restore(c.e.state).ok);
+  }
+  CHECK(sameTree(c.userBefore, treeOf(c.e.user)));
+}
+
+// a crash at every step of a deployment that starts from kept prepared
+// folders and changes them, then a restore and a clean deploy
+void testCrashDuringKeptDeploy()
+{
+  auto changed = [](Scenario& s) {
+    QFile::remove(s.e.mod("A/Mods/sub/b.pak"));
+    put(s.e.mod("A/Mods/sub/b.pak"), "pak b, version 2");
+    put(s.e.mod("A/Mods/c.pak"), "pak c");
+    Plan p             = s.plan;
+    p.targets[0].files = {{"sub/b.pak", s.e.mod("A/Mods/sub/b.pak")},
+                          {"c.pak", s.e.mod("A/Mods/c.pak")}};
+    return p;
+  };
+  int total = 0;
+  {
+    Scenario s = scenario();
+    CHECK(deploy(s.plan, s.e.state).ok);
+    CHECK(restore(s.e.state).ok);
+    const Plan p = changed(s);
+    total        = countSteps([&] {
+      CHECK(deploy(p, s.e.state).ok);
+    });
+    CHECK(restore(s.e.state).ok);
+  }
+  CHECK(total > 10);
+  int bad = 0;
+  for (int at = 1; at <= total; ++at) {
+    Scenario s = scenario();
+    CHECK(deploy(s.plan, s.e.state).ok);
+    CHECK(restore(s.e.state).ok);
+    const Plan p = changed(s);
+    armCrash(at);
+    bool crashed = false;
+    try {
+      deploy(p, s.e.state);
+    } catch (const Crash&) {
+      crashed = true;
+    }
+    disarm();
+    const Result r = restore(s.e.state);
+    bool ok = crashed && r.ok && !hasJournal(s.e.state) && !exists(s.e.lock) &&
+              treeOf(s.e.user) == s.userBefore;
+    // nothing of the mods' went to Overwrite, and the next run is right
+    const auto over = treeOf(s.e.over);
+    ok = ok && over.count("mods/a.pak") == 0 && over.count("mods/c.pak") == 0 &&
+         over.count("mods/sub/b.pak") == 0;
+    const Result again = deploy(p, s.e.state);
+    ok = ok && again.ok && get(s.e.u("docs/Mods/sub/b.pak")) == "pak b, version 2" &&
+         get(s.e.u("docs/Mods/c.pak")) == "pak c" && !exists(s.e.u("docs/Mods/a.pak"));
+    ok = ok && restore(s.e.state).ok && treeOf(s.e.user) == s.userBefore;
+    if (!ok) {
+      ++bad;
+      std::printf("  kept deploy crash at step %d: crashed %d, restored %d\n", at, crashed, r.ok);
+      showDiff(s.userBefore, treeOf(s.e.user));
+    }
+  }
+  CHECK(bad == 0);
+  std::printf("kept deploy: crash at each of %d steps\n", total);
+}
+
+// where junctions can't be made (Wine without reparse points, as Proton runs
+// MO2 on Linux) the folder links are directory symbolic links; Windows makes
+// those only in developer mode or as an administrator, else this is skipped
+void testSymlinkFallback()
+{
+  Scenario s   = scenario();
+  const Env& e = s.e;
+  setNoJunctions(true);
+  Result r = deploy(s.plan, e.state);
+  setNoJunctions(false);
+  if (!r.ok) {
+    CHECK(r.error.contains("junction"));
+    CHECK(sameTree(s.userBefore, treeOf(e.user)));
+    std::printf("symbolic links: not allowed here, skipped\n");
+    return;
+  }
+  QString to;
+  CHECK(isJunction(e.u("docs/Mods"), &to));
+  CHECK(to.compare(e.state + "/prepared/mods", Qt::CaseInsensitive) == 0);
+  CHECK(get(e.u("docs/Mods/a.pak")) == "pak a");
+  play(e);
+  r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(!isJunction(e.u("docs/Mods")));
+  CHECK(get(e.u("docs/Mods/mine.pak")) == "users pak");
+  CHECK(get(e.over + "/Mods/manager.pak") == "installed by the game");
+  std::printf("symbolic links: deployed and given back\n");
+}
+
 // a crash cut short, then a deploy: it gives back first, then deploys
 void testDeployAfterCrash()
 {
@@ -1024,8 +1232,10 @@ int bench()
     t.start();
     const Result back = restore(e.state);
     const qint64 res = t.elapsed();
-    std::printf("bench: deploy %lld ms (%d linked, %d copied, %d aside), give back %lld ms%s\n",
-                dep, r.linked, r.copied, r.setAside, res, r.ok && back.ok ? "" : " FAILED");
+    std::printf("bench: deploy %lld ms (%d linked, %d copied, %d aside, %d kept from the last run), "
+                "give back %lld ms%s\n",
+                dep, r.linked, r.copied, r.setAside, r.reused, res,
+                r.ok && back.ok ? "" : " FAILED");
   }
   CHECK(sameTree(before, treeOf(e.user)));
   return failed == 0 ? 0 : 1;
@@ -1049,6 +1259,7 @@ int main(int argc, char* argv[])
   testModifiedThroughLink();
   testCopyFallback();
   testNestedJunction();
+  testNestedInPlace();
   testReadOnlySourceCopy();
   testContainment();
   testUsersFolderIsJunction();
@@ -1059,6 +1270,9 @@ int main(int argc, char* argv[])
   testTornJournal();
   testOverwriteNeverWrittenOver();
   testDeployAfterCrash();
+  testPreparedKept();
+  testSymlinkFallback();
+  testCrashDuringKeptDeploy();
   testCrashDuringDeploy();
   testCrashDuringRestore();
   testCrashDuringChange();
