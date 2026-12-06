@@ -83,6 +83,12 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         # MO2 put this start's files in place (deploymentTargets() was asked
         # for it): no VFS, the game's own folders
         self.deployed_run = False
+        # the Script Extender's errors of the last start; when the game's new
+        # paks are looked for (a start's time); the paks waiting for a
+        # deployment still in place, from that time
+        self.se_errors: list[str] = []
+        self._run_started: float | None = None
+        self.import_since: float | None = None
 
     # ------------------------------------------------------------- IPlugin
 
@@ -141,6 +147,12 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
                 "Convert YAMLs to JSONs when the game starts, so Script Extender "
                 "mods can be configured with YAML files.",
                 False,
+            ),
+            mobase.PluginSetting(
+                "import_game_installed_mods",
+                "After the game, make the paks its mod manager (mod.io) installed "
+                "into mods of the profile, instead of leaving them in Overwrite.",
+                True,
             ),
             mobase.PluginSetting(
                 "keep_external_mods",
@@ -447,12 +459,33 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
 
         if not check_dotnet_before_run(self, exec_path):
             return False
+        from .baldursgate3 import after_game
+        from .baldursgate3.util import runs_the_game
+
+        if self.import_since is not None and not after_game.deployment_in_place(self):
+            since, self.import_since = self.import_since, None
+            if self.setting("import_game_installed_mods"):
+                paks = after_game.new_paks(self.overwrite_path, since)
+                if paks:
+                    after_game.import_paks(self._organizer, paks, mobase.GuessedString)
         # asked again after this, for the start itself
         self.deployed_run = False
-        return self.launch().before_run(exec_path)
+        if not self.launch().before_run(exec_path):
+            return False
+        self._run_started = after_game.now() if runs_the_game(exec_path) else None
+        return True
 
     def _on_finished_run(self, exec_path: str, exit_code: int) -> None:
         self.launch().after_run(exec_path)
+        since, self._run_started = self._run_started, None
+        if since is not None:
+            from PyQt6.QtCore import QTimer
+
+            from .baldursgate3 import after_game
+
+            after_game.after_game(
+                self, self._organizer, since, QTimer.singleShot, mobase.GuessedString
+            )
 
     def _on_mod_installed(self, mod: mobase.IModInterface) -> None:
         """The new mod's paks are read now (cheap), so the problem list and the
