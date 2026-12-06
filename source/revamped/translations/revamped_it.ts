@@ -1819,6 +1819,14 @@ I programmi non nascosti compaiono nell’elenco Programma della finestra princi
       <source>Title</source>
       <translation>Titolo</translation>
     </message>
+    <message>
+      <source>Keep the virtual file system</source>
+      <translation>Mantieni il file system virtuale</translation>
+    </message>
+    <message>
+      <source>Starts it with the VFS, not on the profile's files put in the game's folders</source>
+      <translation>Lo avvia con il VFS, non sui file del profilo messi nelle cartelle del gioco</translation>
+    </message>
   </context>
   <context>
     <name>EldenRingArchiveInstaller</name>
@@ -9646,6 +9654,10 @@ La maggior parte delle mod non ha esp opzionali, quindi è probabile che l&apos;
       <source>The following files have no conflicts</source>
       <translation>File senza conflitti</translation>
     </message>
+    <message>
+      <source>Not given back yet</source>
+      <translation>Non ancora restituiti</translation>
+    </message>
   </context>
   <context>
     <name>ModList</name>
@@ -11030,6 +11042,109 @@ Sposta in una mod ciò che vuoi conservare prima di continuare.</translation>
     <message>
       <source>Files of the Wabbajack list&apos;s manual steps aren&apos;t in the game folder</source>
       <translation>Nella cartella del gioco mancano file dei passaggi manuali della lista di Wabbajack</translation>
+    </message>
+    <message>
+      <source>The game's files are copied, not linked, on each start</source>
+      <translation>I file del gioco vengono copiati, non collegati, a ogni avvio</translation>
+    </message>
+    <message>
+      <source>When the game starts, MO2 puts the profile's files in the game's folders as hard links: no copies, nothing written. The last start copied %1 files instead, because the drive of MO2's instance (%2) can't make hard links (FAT32, exFAT, a network drive) or the mods are on another drive. It works, but each start takes longer and uses more space.&lt;br&gt;&lt;br&gt;To fix it, keep the instance and its mods on one NTFS drive (Settings &amp;gt; Paths).</source>
+      <translation>All'avvio del gioco, MO2 mette i file del profilo nelle cartelle del gioco come collegamenti fisici: nessuna copia, niente scritto. All'ultimo avvio ha invece copiato %1 file, perché l'unità dell'istanza di MO2 (%2) non supporta i collegamenti fisici (FAT32, exFAT, un'unità di rete) o le mod sono su un'altra unità. Funziona, ma ogni avvio richiede più tempo e più spazio.&lt;br&gt;&lt;br&gt;Per risolvere, tieni l'istanza e le sue mod su una sola unità NTFS (Impostazioni &amp;gt; Percorsi).</translation>
+    </message>
+    <message>
+      <source>%1 can't start with the virtual file system while the profile's files are still in the game's folders for a program that runs on them. Close that program and try again.</source>
+      <translation>%1 non può avviarsi con il file system virtuale finché i file del profilo restano nelle cartelle del gioco per un programma che li usa. Chiudi quel programma e riprova.</translation>
+    </message>
+    <message numerus="yes">
+      <source>%n file(s) of your mods were changed through the game's folder while the profile's files were in place (they are the same files there). Reinstall those mods if that wasn't meant:
+%1</source>
+      <translation>
+        <numerusform>%n file delle tue mod è stato modificato tramite la cartella del gioco mentre i file del profilo erano al loro posto (sono gli stessi file). Reinstalla quelle mod se non era voluto:
+%1</numerusform>
+        <numerusform>%n file delle tue mod sono stati modificati tramite la cartella del gioco mentre i file del profilo erano al loro posto (sono gli stessi file). Reinstalla quelle mod se non era voluto:
+%1</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>A program started on the deployment still runs. Its files go back when it closes.</source>
+      <translation>Un programma avviato sulla distribuzione è ancora in esecuzione. I suoi file verranno restituiti alla chiusura.</translation>
+    </message>
+    <message>
+      <source>Some of its files are still in use. They go back as soon as they are free; the reason is in MO2's log.</source>
+      <translation>Alcuni dei suoi file sono ancora in uso. Verranno restituiti appena liberi; il motivo è nel registro di MO2.</translation>
+    </message>
+    <message>
+      <source>Can't start %1</source>
+      <translation>Impossibile avviare %1</translation>
+    </message>
+    <message>
+      <source>MO2 couldn't put the profile's files where %1 looks for them, so it isn't started. Some of what it placed is still in use; it goes back as soon as it is free ("Deployed" in the status bar until then).</source>
+      <translation>MO2 non è riuscito a mettere i file del profilo dove %1 li cerca, quindi non lo avvia. Parte di ciò che ha messo è ancora in uso; verrà restituita appena libera ("Distribuito" nella barra di stato fino ad allora).</translation>
+    </message>
+    <message>
+      <source>MO2 couldn't put the profile's files where %1 looks for them, so it isn't started. Everything it had placed was given back; none of your files changed.</source>
+      <translation>MO2 non è riuscito a mettere i file del profilo dove %1 li cerca, quindi non lo avvia. Tutto ciò che aveva messo è stato restituito; nessuno dei tuoi file è cambiato.</translation>
+    </message>
+    <message>
+      <source>The game plugin's deployment can't be used; the reason is in MO2's log.</source>
+      <translation>La distribuzione del plugin del gioco non può essere usata; il motivo è nel registro di MO2.</translation>
+    </message>
+    <message>
+      <source>Another MO2 instance (%1) has its files in place for this game. Close what it started, or start it once so it gives them back.</source>
+      <translation>Un'altra istanza di MO2 (%1) ha i suoi file al loro posto per questo gioco. Chiudi ciò che ha avviato o avviala una volta perché li restituisca.</translation>
+    </message>
+    <message>
+      <source>The reason is in MO2's log.</source>
+      <translation>Il motivo è nel registro di MO2.</translation>
+    </message>
+    <message numerus="yes">
+      <source>and %n more (the list is in MO2's log)</source>
+      <translation>
+        <numerusform>e altri %n (l'elenco è nel registro di MO2)</numerusform>
+        <numerusform>e altri %n (l'elenco è nel registro di MO2)</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>Some files aren't in place</source>
+      <translation>Alcuni file non sono al loro posto</translation>
+    </message>
+    <message numerus="yes">
+      <source>%n file(s) of the profile couldn't be put where %1 looks for them, so the mods they belong to may not work:
+
+%2
+
+Start %1 anyway?</source>
+      <translation>
+        <numerusform>%n file del profilo non è stato messo dove %1 lo cerca, quindi le mod a cui appartiene potrebbero non funzionare:
+
+%2
+
+Avviare comunque %1?</numerusform>
+        <numerusform>%n file del profilo non sono stati messi dove %1 li cerca, quindi le mod a cui appartengono potrebbero non funzionare:
+
+%2
+
+Avviare comunque %1?</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>MO2 closed last time while the profile's files were in the game's folders, and a program that used them still runs. MO2 takes them out as soon as it closes. Nothing of yours was changed.</source>
+      <translation>L'ultima volta MO2 si è chiuso con i file del profilo nelle cartelle del gioco, e un programma che li usava è ancora in esecuzione. MO2 li toglierà appena si chiude. Nessuno dei tuoi file è cambiato.</translation>
+    </message>
+    <message>
+      <source>MO2 closed last time while the profile's files were in the game's folders. They were taken out again and your own files are back as they were.</source>
+      <translation>L'ultima volta MO2 si è chiuso con i file del profilo nelle cartelle del gioco. Sono stati tolti e i tuoi file sono tornati com'erano.</translation>
+    </message>
+    <message numerus="yes">
+      <source>%n file(s) couldn't go back to where they were: both are kept, yours with .mo2r-original at the end of its name. The list is in MO2's log.</source>
+      <translation>
+        <numerusform>%n file non è potuto tornare al suo posto: vengono conservati entrambi, il tuo con .mo2r-original alla fine del nome. L'elenco è nel registro di MO2.</numerusform>
+        <numerusform>%n file non sono potuti tornare al loro posto: vengono conservati entrambi, il tuo con .mo2r-original alla fine del nome. L'elenco è nel registro di MO2.</numerusform>
+      </translation>
+    </message>
+    <message>
+      <source>Nothing of yours was changed.</source>
+      <translation>Nessuno dei tuoi file è cambiato.</translation>
     </message>
   </context>
   <context>
@@ -14367,6 +14482,14 @@ Rimanenti in quest'ora: %3</translation>
 downloads, update checks and mod information use them.</source>
       <translation>Nexus consente un numero di richieste al giorno e all&apos;ora;
 download, controllo degli aggiornamenti e informazioni sulle mod le usano.</translation>
+    </message>
+    <message>
+      <source>Deployed</source>
+      <translation>Distribuito</translation>
+    </message>
+    <message>
+      <source>The profile's files are in the game's folders (real deployment). They go back by themselves when the game closes; click to give them back now.</source>
+      <translation>I file del profilo sono nelle cartelle del gioco (distribuzione reale). Vengono restituiti da soli alla chiusura del gioco; fai clic per restituirli ora.</translation>
     </message>
   </context>
   <context>
@@ -23108,6 +23231,46 @@ Scaricare LSLib da GitHub (github.com/Norbyte/lslib)? Senza, questi mod restano 
       <source>• and {0} more</source>
       <translation>• e altri {0}</translation>
     </message>
+    <message>
+      <source>Mods installed by the game</source>
+      <translation>Mod installate dal gioco</translation>
+    </message>
+    <message>
+      <source>Add them to the mod list to keep them in every start, leave them in Overwrite to decide later, or remove them so the game is as it was. A mod you are still subscribed to in the game may be downloaded again.</source>
+      <translation>Aggiungile alla lista delle mod per mantenerle a ogni avvio, lasciale in Overwrite per decidere dopo, o rimuovile perché il gioco torni com'era. Una mod a cui sei ancora iscritto nel gioco può essere scaricata di nuovo.</translation>
+    </message>
+    <message>
+      <source>Add to the mod list</source>
+      <translation>Aggiungi alla lista delle mod</translation>
+    </message>
+    <message>
+      <source>Leave in Overwrite</source>
+      <translation>Lascia in Overwrite</translation>
+    </message>
+    <message>
+      <source>Remove</source>
+      <translation>Rimuovi</translation>
+    </message>
+    <message>
+      <source>Do the same from now on (Settings &gt; Plugins can change it)</source>
+      <translation>Fai lo stesso d'ora in poi (modificabile in Impostazioni &gt; Plugin)</translation>
+    </message>
+    <message>
+      <source>The game's mod manager installed these mods while it ran:</source>
+      <translation>Il gestore di mod del gioco ha installato queste mod durante l'esecuzione:</translation>
+    </message>
+    <message>
+      <source>and {0} more</source>
+      <translation>e altri {0}</translation>
+    </message>
+    <message>
+      <source>After the game, deal with the paks its mod manager (mod.io) installed as game_installed_mods_action says; off leaves them in Overwrite.</source>
+      <translation>Dopo il gioco, gestire i pak installati dal suo gestore di mod (mod.io) come indica game_installed_mods_action; se disattivato restano in Overwrite.</translation>
+    </message>
+    <message>
+      <source>What is done with the mods the game's mod manager (mod.io) installed, once the game closes: ask, add (to the mod list, active), overwrite (left there), remove (to the Recycle Bin).</source>
+      <translation>Cosa fare delle mod installate dal gestore di mod del gioco (mod.io) alla chiusura del gioco: ask (chiedere), add (aggiungere alla lista delle mod, attive), overwrite (lasciarle lì), remove (nel Cestino).</translation>
+    </message>
   </context>
   <context>
     <name>StardewValleyGame</name>
@@ -24623,6 +24786,153 @@ Vuoi riprovare a inizializzare Python (rischiando un altro arresto anomalo)?
     <message>
       <source>File</source>
       <translation>File</translation>
+    </message>
+  </context>
+  <context>
+    <name>Deploy</name>
+    <message>
+      <source>The deployment's state folder isn't a full path: %1</source>
+      <translation>La cartella di stato della distribuzione non è un percorso completo: %1</translation>
+    </message>
+    <message>
+      <source>The deployment has no lock file</source>
+      <translation>La distribuzione non ha un file di blocco</translation>
+    </message>
+    <message>
+      <source>Deployment target "%1": its name is missing, repeated or has other characters</source>
+      <translation>Destinazione di distribuzione "%1": il nome manca, è ripetuto o contiene altri caratteri</translation>
+    </message>
+    <message>
+      <source>Deployment target "%1": not a full folder path: %2</source>
+      <translation>Destinazione di distribuzione "%1": non è un percorso completo di cartella: %2</translation>
+    </message>
+    <message>
+      <source>Deployment target "%1" overlaps MO2's own folders: %2</source>
+      <translation>La destinazione di distribuzione "%1" si sovrappone a cartelle di MO2: %2</translation>
+    </message>
+    <message>
+      <source>Deployment target "%1" overlaps the mods: %2</source>
+      <translation>La destinazione di distribuzione "%1" si sovrappone alle mod: %2</translation>
+    </message>
+    <message>
+      <source>Deployment targets "%1" and "%2" overlap</source>
+      <translation>Le destinazioni di distribuzione "%1" e "%2" si sovrappongono</translation>
+    </message>
+    <message>
+      <source>Deployment target "%1": a junction to a folder takes no files and a full path</source>
+      <translation>Destinazione di distribuzione "%1": una giunzione a una cartella non accetta file e richiede un percorso completo</translation>
+    </message>
+    <message>
+      <source>Deployment target "%1": %2 isn't a folder of MO2's</source>
+      <translation>Destinazione di distribuzione "%1": %2 non è una cartella di MO2</translation>
+    </message>
+    <message>
+      <source>not a plain path inside the target</source>
+      <translation>non è un percorso semplice all'interno della destinazione</translation>
+    </message>
+    <message>
+      <source>given twice</source>
+      <translation>indicato due volte</translation>
+    </message>
+    <message>
+      <source>the source is missing</source>
+      <translation>l'origine manca</translation>
+    </message>
+    <message>
+      <source>the source is a link</source>
+      <translation>l'origine è un collegamento</translation>
+    </message>
+    <message>
+      <source>the source is outside the mods (through a link?)</source>
+      <translation>l'origine è fuori dalle mod (tramite un collegamento?)</translation>
+    </message>
+    <message>
+      <source>inside another target</source>
+      <translation>all'interno di un'altra destinazione</translation>
+    </message>
+    <message>
+      <source>Can't write the deployment's journal in %1</source>
+      <translation>Impossibile scrivere il registro della distribuzione in %1</translation>
+    </message>
+    <message>
+      <source>A program started with the deployment still runs; it can't change until that program closes</source>
+      <translation>Un programma avviato con la distribuzione è ancora in esecuzione; non si può cambiare finché non si chiude</translation>
+    </message>
+    <message>
+      <source>Files of the deployment are in use; it will be given back when they are free</source>
+      <translation>Alcuni file della distribuzione sono in uso; verranno restituiti quando saranno liberi</translation>
+    </message>
+    <message>
+      <source>%1 has its files deployed for this game (%2). Close what runs from it, or start it with --restore-deploy</source>
+      <translation>%1 ha i suoi file distribuiti per questo gioco (%2). Chiudi ciò che ne è in esecuzione o avvia con --restore-deploy</translation>
+    </message>
+    <message>
+      <source>Can't take the lock %1</source>
+      <translation>Impossibile ottenere il blocco %1</translation>
+    </message>
+    <message>
+      <source>Another instance is deploying to this game right now (%1)</source>
+      <translation>Un'altra istanza sta distribuendo su questo gioco in questo momento (%1)</translation>
+    </message>
+    <message>
+      <source>The folder %1 can't be made</source>
+      <translation>Impossibile creare la cartella %1</translation>
+    </message>
+    <message>
+      <source>%1 is in use by another program; close it and try again</source>
+      <translation>%1 è in uso da un altro programma; chiudilo e riprova</translation>
+    </message>
+    <message>
+      <source>Can't rename %1 (error %2)</source>
+      <translation>Impossibile rinominare %1 (errore %2)</translation>
+    </message>
+    <message>
+      <source>Can't make a junction at %1 (error %2)</source>
+      <translation>Impossibile creare una giunzione in %1 (errore %2)</translation>
+    </message>
+    <message>
+      <source>Can't put the junction at %1 (error %2)</source>
+      <translation>Impossibile mettere la giunzione in %1 (errore %2)</translation>
+    </message>
+    <message>
+      <source>Can't make %1</source>
+      <translation>Impossibile creare %1</translation>
+    </message>
+    <message>
+      <source>Deployment target %1 isn't a folder</source>
+      <translation>La destinazione di distribuzione %1 non è una cartella</translation>
+    </message>
+    <message>
+      <source>a link or a file is in the way</source>
+      <translation>un collegamento o un file è d'intralcio</translation>
+    </message>
+    <message>
+      <source>its folder can't be made</source>
+      <translation>non si può creare la sua cartella</translation>
+    </message>
+    <message>
+      <source>a folder is in the way</source>
+      <translation>una cartella è d'intralcio</translation>
+    </message>
+    <message>
+      <source>the file there is in use</source>
+      <translation>il file in quel punto è in uso</translation>
+    </message>
+    <message>
+      <source>the file there can't be renamed</source>
+      <translation>il file in quel punto non si può rinominare</translation>
+    </message>
+    <message>
+      <source>it can't be linked or copied</source>
+      <translation>non si può collegare né copiare</translation>
+    </message>
+    <message>
+      <source>Can't read the deployment's journal in %1</source>
+      <translation>Impossibile leggere il registro della distribuzione in %1</translation>
+    </message>
+    <message>
+      <source>A program started with the deployment still runs</source>
+      <translation>Un programma avviato con la distribuzione è ancora in esecuzione</translation>
     </message>
   </context>
 </TS>
