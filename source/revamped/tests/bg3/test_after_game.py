@@ -255,13 +255,39 @@ class AfterGameTest(unittest.TestCase):
         def down(url):
             raise OSError("no network")
 
-        self.assertEqual(modio.lookup("KEY", [1, 2], down), {})
+        self.assertEqual(modio.lookup("KEY", [(1, "a"), (2, "b")], down), {})
         import urllib.error
 
         def refused(url):
             raise urllib.error.HTTPError(url, 401, "Unauthorized", None, None)
 
-        self.assertEqual(modio.lookup("KEY", [1], refused), {})
+        self.assertEqual(modio.lookup("KEY", [(1, "a")], refused), {})
+
+    def test_modio_found_by_name_when_the_handle_isnt_its_id(self):
+        from basic_games.games.baldursgate3 import modio
+        import urllib.error
+
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            if "/mods/4827901" in url:
+                raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+            if "/mods?" in url:
+                return {"data": [
+                    {"id": 1, "name": "Mantis' Face Preset Collection II"},
+                    {"id": 77, "name": "Mantis' Face Preset Collection I",
+                     "profile_url": "https://mod.io/g/baldursgate3/m/mantis-i", "tags": []},
+                ]}
+            if "/tags" in url:
+                return {"data": []}
+            return {"data": [{"id": 6715}]}
+
+        found = modio.lookup("KEY", [(4827901, "Mantis' Face Preset Collection I"), (0, "")], fetch)
+        self.assertEqual(list(found), [0])
+        self.assertEqual(found[0]["id"], 77)
+        self.assertEqual(found[0]["url"], "https://mod.io/g/baldursgate3/m/mantis-i")
+        self.assertTrue(any("_q=Mantis" in u for u in asked))
 
     def test_asked_and_the_choice_kept(self):
         mods = self.game.overwrite_path / "Mods"

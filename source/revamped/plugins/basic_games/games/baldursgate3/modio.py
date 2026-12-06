@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-from .util import log_debug, log_warning
+from .util import log_debug, log_info, log_warning
 
 API = "https://api.mod.io/v1"
 GAME_NAME_ID = "baldursgate3"
@@ -48,7 +48,7 @@ class ModIo:
             return self._fetch(url)
         except urllib.error.HTTPError as e:
             # the reason only: the address carries the key
-            raise ModIoError(f"mod.io answered {e.code} for {path}") from None
+            raise ModIoError(f"mod.io answered {e.code} for {path}", e.code) from None
         except (urllib.error.URLError, OSError, ValueError) as e:
             raise ModIoError(f"mod.io couldn't be reached for {path}: {type(e).__name__}") from None
 
@@ -73,7 +73,20 @@ class ModIo:
 
     def mod(self, mod_id: int) -> dict:
         """The page, summary, author, version and category of a mod."""
-        data = self._call(f"/games/{self.game_id()}/mods/{int(mod_id)}")
+        return self._describe(self._call(f"/games/{self.game_id()}/mods/{int(mod_id)}"))
+
+    def mod_named(self, name: str) -> dict | None:
+        """The game's mod of exactly this name (case aside), if one."""
+        wanted = name.strip().casefold()
+        if not wanted:
+            return None
+        found = self._call(f"/games/{self.game_id()}/mods", _q=name.strip(), _limit=20)
+        for data in found.get("data") or []:
+            if str(data.get("name") or "").strip().casefold() == wanted:
+                return self._describe(data)
+        return None
+
+    def _describe(self, data: dict) -> dict:
         tags = [str(t.get("name", "")) for t in data.get("tags") or [] if t.get("name")]
         kinds = self.category_tags()
         category = next((t for t in tags if t.casefold() in kinds), "")
@@ -81,6 +94,7 @@ class ModIo:
             # a game without such groups: its first tag
             category = tags[0]
         return {
+            "id": int(data.get("id") or 0),
             "name": str(data.get("name") or ""),
             "url": str(data.get("profile_url") or ""),
             "summary": str(data.get("summary") or ""),
@@ -92,26 +106,47 @@ class ModIo:
 
 
 class ModIoError(Exception):
-    pass
+    def __init__(self, message: str, code: int = 0):
+        super().__init__(message)
+        self.code = code
 
 
-def lookup(key: str, mod_ids: list[int], fetch: Fetch | None = None) -> dict[int, dict]:
-    """mod.io's info for each id it knows; an id it can't answer for is left
-    out (logged), and nothing is asked without a key."""
+def lookup(
+    key: str, mods: list[tuple[int, str]], fetch: Fetch | None = None
+) -> dict[int, dict]:
+    """mod.io's info for each (PublishHandle, name), by its position in
+    `mods`. The handle is tried as the mod.io id first; it isn't always one,
+    so the mod's exact name is searched for next. A mod mod.io can't answer
+    for is left out (logged); nothing is asked without a key."""
     found: dict[int, dict] = {}
     if not key or not key.strip():
         return found
     client = ModIo(key, fetch)
-    for mod_id in mod_ids:
-        if mod_id <= 0:
-            continue
+    for index, (handle, name) in enumerate(mods):
         try:
-            found[mod_id] = client.mod(mod_id)
-            log_debug(f"mod.io: {mod_id} is {found[mod_id]['name']}")
+            info = None
+            if handle > 0:
+                try:
+                    info = client.mod(handle)
+                except ModIoError as e:
+                    if e.code != 404:
+                        raise
+            if info is None and name:
+                info = client.mod_named(name)
+                if info is not None:
+                    log_info(
+                        f"mod.io: {name} found by its name (id {info['id']}; "
+                        f"its PublishHandle is {handle})"
+                    )
+            if info is None:
+                log_warning(f"mod.io doesn't know {name or handle}")
+                continue
+            found[index] = info
+            log_debug(f"mod.io: {name or handle} is {info['name']} ({info['id']})")
         except ModIoError as e:
             log_warning(str(e))
-            if "reached" in str(e) or "know the game" in str(e):
+            if e.code == 0 or e.code in (401, 403) or "know the game" in str(e):
                 break
         except (KeyError, TypeError, ValueError) as e:
-            log_warning(f"mod.io's answer for {mod_id} couldn't be read: {type(e).__name__}")
+            log_warning(f"mod.io's answer for {name or handle} couldn't be read: {type(e).__name__}")
     return found

@@ -256,11 +256,12 @@ def import_paks(
 
     made: list[str] = []
     modules = {pak: pak_module(pak) for pak in paks}
-    remote = lookup(
+    found = lookup(
         modio_key,
-        [int(m.get("publish_handle") or 0) for m in modules.values()],
+        [(int(m.get("publish_handle") or 0), str(m.get("name") or "")) for m in modules.values()],
         fetch,
     )
+    remote = {pak: found.get(i) for i, pak in enumerate(paks)}
     categories: dict[str, str] = {}
     for pak in paks:
         owner = _mod_with_pak(organizer, pak.name)
@@ -275,7 +276,7 @@ def import_paks(
             made.append(owner)
             continue
         module = modules[pak]
-        info = remote.get(int(module.get("publish_handle") or 0))
+        info = remote.get(pak)
         name = _free_mod_name(organizer, pak_title(pak, module))
         mod = organizer.createMod(guessed(name))
         if mod is None:
