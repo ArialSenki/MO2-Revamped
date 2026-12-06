@@ -351,18 +351,19 @@ class Launch:
     def after_run(self, exec_path: str) -> None:
         game = self._game
         mapper = game.mapper()
+        if getattr(game, "deployed_run", False):
+            # on a real deployment the game (or a tool: BG3 Mod Manager) wrote
+            # the copy in its own folder, not the profile's
+            from .deploy import prune_collected, take_back_modsettings
+
+            if take_back_modsettings(game):
+                log_info("the load order changed while the profile's files were in place; it is the profile's now")
+            prune_collected(game)
         if not runs_the_game(exec_path):
             # the empty folders the mappings made in Overwrite, after any
             # program; the real Documents folder only after the game
             mapper.remove_empty_folders(game.overwrite_path, documents=False)
             return
-        if getattr(game, "deployed_run", False):
-            # the game wrote its own folder's copy, not the profile's
-            from .deploy import prune_collected, take_back_modsettings
-
-            if take_back_modsettings(game):
-                log_info("the game changed its load order; it is the profile's now")
-            prune_collected(game)
         now = modsettings.read(game.modsettings_path)
         self.dropped_last_run = loadorder.dropped_by_game(self.written_uuids, now)
         if self.dropped_last_run:

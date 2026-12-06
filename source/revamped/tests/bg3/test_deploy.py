@@ -227,3 +227,34 @@ class DeployTest(PluginBase):
             self.assertEqual(uuids, {UB})
         finally:
             os.rmdir(junction)
+
+    def test_tool_on_the_deployment_takes_back_modsettings(self):
+        self.install()
+        self.pak_mod("A", UA)
+        self.assertTrue(self.run_game())
+        tool = str(self.tmp / "BG3MM" / "BG3ModManager.exe")
+        # a tool started on the deployment: asked for it, no load order made
+        self.game._on_about_to_run(tool)
+        self.declared()
+        real = self.game.real_modsettings_path
+        real.parent.mkdir(parents=True, exist_ok=True)
+        real.write_bytes(b"order from the mod manager")
+        self.game._on_finished_run(tool, 0)
+        self.assertEqual(self.game.modsettings_path.read_bytes(), b"order from the mod manager")
+
+    def test_root_files_outside_bin_and_data_are_named(self):
+        self.install()
+        self.organizer.add_mod(
+            "R", ["Root/bin/DWrite.dll", "Root/Data/Public/x.txt", "Root/top.ini", "Root/Tools/t.exe"]
+        )
+        warned = []
+        original = deploy_module.log_warning
+        deploy_module.log_warning = warned.append
+        try:
+            self.declared()
+        finally:
+            deploy_module.log_warning = original
+        self.assertEqual(len(warned), 1)
+        self.assertIn("R/Root/top.ini", warned[0])
+        self.assertIn("R/Root/Tools/t.exe", warned[0])
+        self.assertNotIn("DWrite", warned[0])

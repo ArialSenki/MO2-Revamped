@@ -123,6 +123,34 @@ def pak_files(mod_folders: list[Path], overwrite: Path, known: dict[str, list[Pa
     return list(chosen.values())
 
 
+def root_left_out(folders: list[Path]) -> list[str]:
+    """The files of the folders' Root/ (Root Builder's layout) a real
+    deployment doesn't place: all but Root/bin and Root/Data, which go to the
+    game's bin and Data. Named as <mod>/Root/<path>."""
+    out: list[str] = []
+    for folder in folders:
+        root = next((e for e in subfolders(folder) if e.name.casefold() == "root"), None)
+        if root is None:
+            continue
+        for entry in root.iterdir():
+            if entry.is_dir() and entry.name.casefold() in ("bin", "data"):
+                continue
+            files = _files(entry) if entry.is_dir() else [entry]
+            out.extend(f"{folder.name}/Root/{f.relative_to(root).as_posix()}" for f in files)
+    return out
+
+
+def warn_root_left_out(folders: list[Path]) -> None:
+    left = root_left_out(folders)
+    if left:
+        shown = ", ".join(left[:10]) + (f" and {len(left) - 10} more" if len(left) > 10 else "")
+        log_warning(
+            "these files of the mods' Root folders aren't put in the game folder on a "
+            "real deployment (only Root/bin and Root/Data are); use the virtual file "
+            f"system or Root Builder for them: {shown}"
+        )
+
+
 def convert_configs(mod_folders: list[Path]) -> None:
     """The Script Extender's YAML configs as JSON, as the mapper does when
     the setting asks for it."""
@@ -203,6 +231,7 @@ def targets(game, profile_path: str) -> dict | None:
             "capture": "Root/bin",
         }
     )
+    warn_root_left_out(mod_folders + [overwrite])
     data = data_files(mod_folders, overwrite)
     if data:
         decl_targets.append(
