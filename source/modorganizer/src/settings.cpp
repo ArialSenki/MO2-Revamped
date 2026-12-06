@@ -646,14 +646,17 @@ void GameSettings::setForceEnableCoreFiles(bool b)
 // MO2 Revamped: [Settings] deployment=real|vfs; anything else is vfs
 bool GameSettings::realDeployment() const
 {
-  return get<QString>(m_Settings, "Settings", "deployment", QStringLiteral("vfs"))
+  // MO2 Revamped: on by default for every game whose plugin declares a
+  // deployment; "classic" (set by hand) keeps the VFS. The "vfs" an earlier
+  // test build's switch wrote no longer counts
+  return get<QString>(m_Settings, "Settings", "deployment", QStringLiteral("real"))
              .trimmed()
-             .compare(QLatin1String("real"), Qt::CaseInsensitive) == 0;
+             .compare(QLatin1String("classic"), Qt::CaseInsensitive) != 0;
 }
 
 void GameSettings::setRealDeployment(bool b)
 {
-  set(m_Settings, "Settings", "deployment", b ? QStringLiteral("real") : QStringLiteral("vfs"));
+  set(m_Settings, "Settings", "deployment", b ? QStringLiteral("real") : QStringLiteral("classic"));
 }
 
 std::optional<QString> GameSettings::directory() const

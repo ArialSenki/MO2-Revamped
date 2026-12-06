@@ -63,8 +63,9 @@ public:
   void setForceEnableCoreFiles(bool b);
 
   // MO2 Revamped: how the profile's files reach the programs the game plugin
-  // marks (deploymentapi.h): put in place for real ("real") or through usvfs
-  // ("vfs", the default)
+  // marks (deploymentapi.h): put in place for real (the default) or through
+  // usvfs ("classic", only by hand in [Settings] deployment; Root Builder
+  // keeps the VFS by itself)
   bool realDeployment() const;
   void setRealDeployment(bool b);
 

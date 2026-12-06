@@ -79,6 +79,7 @@ public:
 
   ExecutablesList* executablesList() { return &executables; }
   Profile* currentProfile() const { return profile; }
+  bool deploymentSupported(const QString&) const { return false; }
   ModList* modList() { return &mods; }
   IPluginGame* managedGame() const { return game; }
   Settings& settings() { return *m_settings; }

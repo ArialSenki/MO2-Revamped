@@ -4,8 +4,6 @@
 #include "settings.h"
 #include "settingsdialog.h"
 
-class QCheckBox;
-
 class WorkaroundsSettingsTab : public SettingsTab
 {
 public:
@@ -40,8 +38,6 @@ private:
   QString m_ExecutableBlacklist;
   QStringList m_SkipFileSuffixes;
   QStringList m_SkipDirectories;
-  // MO2 Revamped: deployment=real for games whose plugin declares one
-  QCheckBox* m_RealDeploymentBox = nullptr;
 
   void on_bsaDateBtn_clicked();
   void on_execBlacklistBtn_clicked();

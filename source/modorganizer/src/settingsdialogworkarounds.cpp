@@ -15,7 +15,6 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QInputDialog>
-#include <QMetaMethod>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSizePolicy>
@@ -26,37 +25,6 @@
 
 namespace
 {
-// whether the instance's game plugin declares a real deployment
-// (deploymentapi.h): its invokable deploymentTargets() answers with targets
-bool gameDeclaresDeployment(Settings& settings)
-{
-  const MOBase::IPluginGame* game = settings.game().plugin();
-  if (game == nullptr) {
-    return false;
-  }
-  auto* object = const_cast<QObject*>(dynamic_cast<const QObject*>(game));
-  if (object == nullptr) {
-    return false;
-  }
-  const QMetaObject* meta = object->metaObject();
-  bool found              = false;
-  for (int i = 0; i < meta->methodCount() && !found; ++i) {
-    found = meta->method(i).name() == "deploymentTargets";
-  }
-  if (!found) {
-    return false;
-  }
-  const QString profile = QDir(settings.paths().profiles())
-                              .filePath(settings.game().selectedProfileName().value_or(
-                                  QStringLiteral("Default")));
-  QVariant answer;
-  if (!QMetaObject::invokeMethod(object, "deploymentTargets", Qt::DirectConnection,
-                                 Q_RETURN_ARG(QVariant, answer), Q_ARG(QString, profile))) {
-    return false;
-  }
-  return !answer.toMap().value(QStringLiteral("targets")).toList().isEmpty();
-}
-
 // QInputDialog::getMultiLineText() without its whole text selected on opening,
 // which painted a band behind every line, and tall enough for several entries
 QString askLines(QWidget* parent, const QString& title, const QString& label,
@@ -188,24 +156,6 @@ WorkaroundsSettingsTab::WorkaroundsSettingsTab(Settings& s, SettingsDialog& d)
 
   // options
   ui->forceEnableBox->setChecked(settings().game().forceEnableCoreFiles());
-
-  // MO2 Revamped: a real deployment (deploymentapi.h), only for a game whose
-  // plugin declares one
-  if (gameDeclaresDeployment(settings())) {
-    m_RealDeploymentBox = new QCheckBox(
-        QObject::tr("Put the profile's files in the game's folders (no virtual file system)"),
-        ui->workaroundsOptionsBox);
-    m_RealDeploymentBox->setObjectName("realDeploymentBox");
-    m_RealDeploymentBox->setToolTip(QObject::tr(
-        "MO2 places the profile's mods where the game looks for them before it starts, "
-        "starts the game and its tools without the virtual file system, and takes "
-        "everything out again when they close. Your own files are set aside and given "
-        "back, never changed. Off: the virtual file system, as before. With Root "
-        "Builder active the virtual file system is always used."));
-    m_RealDeploymentBox->setChecked(settings().game().realDeployment());
-    ui->verticalLayout_23->insertWidget(ui->verticalLayout_23->indexOf(ui->forceEnableBox) + 1,
-                                        m_RealDeploymentBox);
-  }
   ui->lockGUIBox->setChecked(settings().interface().lockGUI());
   ui->enableArchiveParsingBox->setChecked(settings().archiveParsing());
 
@@ -272,10 +222,6 @@ void WorkaroundsSettingsTab::update()
 {
   // options
   settings().game().setForceEnableCoreFiles(ui->forceEnableBox->isChecked());
-  if (m_RealDeploymentBox != nullptr &&
-      m_RealDeploymentBox->isChecked() != settings().game().realDeployment()) {
-    settings().game().setRealDeployment(m_RealDeploymentBox->isChecked());
-  }
   settings().interface().setLockGUI(ui->lockGUIBox->isChecked());
   settings().setArchiveParsing(ui->enableArchiveParsingBox->isChecked());
 

@@ -28,6 +28,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDialog>
+#include <QSettings>
 #include <QDockWidget>
 #include <QGuiApplication>
 #include <QHeaderView>
@@ -444,6 +445,28 @@ void gameSettings()
   CHECK(g.forceEnableCoreFiles());
   g.setForceEnableCoreFiles(false);
   CHECK(!g.forceEnableCoreFiles());
+  // a real deployment unless "classic" is written; an old "vfs" counts as real
+  CHECK(g.realDeployment());
+  g.setRealDeployment(false);
+  CHECK(!g.realDeployment());
+  g.setRealDeployment(true);
+  CHECK(g.realDeployment());
+  g.setRealDeployment(true);
+  {
+    // what an earlier test build's switch wrote, and "classic" by hand
+    {
+      QSettings raw(ini("deployment"), QSettings::IniFormat);
+      raw.setValue("Settings/deployment", "vfs");
+    }
+    Settings old(ini("deployment"), false);
+    CHECK(old.game().realDeployment());
+    {
+      QSettings raw(ini("deployment2"), QSettings::IniFormat);
+      raw.setValue("Settings/deployment", "Classic");
+    }
+    Settings classic(ini("deployment2"), false);
+    CHECK(!classic.game().realDeployment());
+  }
   CHECK(!g.directory());
   g.setDirectory("C:/Games/Skyrim");
   CHECK(g.directory() == "C:\\Games\\Skyrim");   // stored with native separators

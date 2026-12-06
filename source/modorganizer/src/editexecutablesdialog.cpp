@@ -1530,7 +1530,11 @@ QWidget* EditExecutablesDialog::createFluentDetails()
       rows, 0xE8B7, tr("Keep the virtual file system"),
       tr("Starts it with the VFS, not on the profile's files put in the game's folders"),
       m_useVfs);
-  vfsRow->setVisible(m_organizerCore.settings().game().realDeployment());
+  // only for a game that is deployed for real (Baldur's Gate 3)
+  const Profile* shownProfile = m_organizerCore.currentProfile();
+  vfsRow->setVisible(m_organizerCore.settings().game().realDeployment() &&
+                     shownProfile != nullptr &&
+                     m_organizerCore.deploymentSupported(shownProfile->name()));
   connect(m_useVfs, &QCheckBox::toggled, [&] {
     save();
   });
