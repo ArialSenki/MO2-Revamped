@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from .util import log_debug, log_info, log_warning
+from .util import log_debug, log_info, log_warning, tr
 
 # lines of the Script Extender's logs that are errors
 _ERROR_RE = re.compile(
@@ -171,11 +171,34 @@ def _free_mod_name(organizer, name: str) -> str:
         n += 1
 
 
+_BAD_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def clean_mod_name(name: str) -> str:
+    """A name a mod folder can have: no characters Windows refuses, no dots
+    or spaces at the end, not too long."""
+    name = _BAD_NAME_CHARS.sub("", name).strip()[:100]
+    return name.rstrip(". ")
+
+
+def pak_title(pak: Path) -> str:
+    """The mod's own name (its meta.lsx), or the pak's file name without
+    the suffix when the pak has none or can't be read."""
+    try:
+        from .paks import read_pak
+
+        module = read_pak(pak, None).get("module") or {}
+        name = clean_mod_name(str(module.get("name", "")))
+    except Exception:  # noqa: BLE001 - the file name then
+        name = ""
+    return name or pak.stem
+
+
 def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -> list[str]:
-    """Each pak into a new mod of its name, active in the profile."""
+    """Each pak into a new mod named as the mod is, active in the profile."""
     made: list[str] = []
     for pak in paks:
-        name = _free_mod_name(organizer, pak.stem)
+        name = _free_mod_name(organizer, pak_title(pak))
         mod = organizer.createMod(guessed(name))
         if mod is None:
             log_warning(f"couldn't make a mod for {pak.name}; it stays in Overwrite")
@@ -237,7 +260,13 @@ def after_game(game, organizer, since: float, schedule: Callable[[int, Callable[
     finish_given_back(game, organizer, since, guessed)
 
 
-def finish_given_back(game, organizer, since: float, guessed: Callable[[str], object]) -> None:
+def finish_given_back(
+    game,
+    organizer,
+    since: float,
+    guessed: Callable[[str], object],
+    ask: Callable[[object, list[str]], tuple[str, bool]] | None = None,
+) -> None:
     """Once the deployment of a start since `since` is given back: the load
     order the game wrote, then the paks its mod manager installed."""
     game.import_since = None
@@ -248,8 +277,86 @@ def finish_given_back(game, organizer, since: float, guessed: Callable[[str], ob
     if not game.setting("import_game_installed_mods"):
         return
     paks = new_paks(game.overwrite_path, since, workspace_pak_names(organizer, game.overwrite_path))
-    if paks:
+    if not paks:
+        return
+    action = str(game.setting(ACTION_SETTING) or "ask").strip().casefold()
+    if action not in ACTIONS:
+        action = "ask"
+    if action == "ask":
+        action, remember = (ask or ask_about_paks)(game, [pak_title(p) for p in paks])
+        if remember and action in ACTIONS:
+            try:
+                game.set_setting(ACTION_SETTING, action)
+            except Exception as e:  # noqa: BLE001 - asked again next time
+                log_warning(f"couldn't keep the choice: {e}")
+    if action == "add":
         import_paks(organizer, paks, guessed)
+    elif action == "remove":
+        remove_paks(paks)
+    else:
+        log_info(
+            "the game's mod manager installed paks; they stay in Overwrite: "
+            + ", ".join(p.name for p in paks)
+        )
+
+
+# what is done with the paks the game's mod manager installed
+ACTION_SETTING = "game_installed_mods_action"
+ACTIONS = ("ask", "add", "overwrite", "remove")
+
+
+def _to_trash(path: Path) -> bool:
+    from PyQt6.QtCore import QFile
+
+    return bool(QFile.moveToTrash(str(path)))
+
+
+def remove_paks(paks: list[Path]) -> None:
+    """To the Recycle Bin (deleted when there is none): the game is left as
+    it was before it ran."""
+    gone: list[str] = []
+    for pak in paks:
+        try:
+            if not _to_trash(pak):
+                pak.unlink()
+            gone.append(pak.name)
+        except OSError as e:
+            log_warning(f"couldn't remove {pak.name}: {e}")
+    if gone:
+        log_info("the game's mod manager installed paks; removed: " + ", ".join(gone))
+
+
+def ask_about_paks(game, titles: list[str]) -> tuple[str, bool]:
+    """What to do with the mods the game installed: (action, remember)."""
+    from PyQt6.QtWidgets import QCheckBox, QMessageBox
+
+    box = QMessageBox(getattr(game, "main_window", None))
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle(tr("Mods installed by the game"))
+    shown = titles[:15]
+    more = len(titles) - len(shown)
+    text = "\n".join(f"• {t}" for t in shown)
+    if more > 0:
+        text += "\n" + tr("and {0} more").format(more)
+    box.setText(tr("The game's mod manager installed these mods while it ran:") + "\n\n" + text)
+    box.setInformativeText(
+        tr(
+            "Add them to the mod list to keep them in every start, leave them in "
+            "Overwrite to decide later, or remove them so the game is as it was. "
+            "A mod you are still subscribed to in the game may be downloaded again."
+        )
+    )
+    add = box.addButton(tr("Add to the mod list"), QMessageBox.ButtonRole.AcceptRole)
+    keep = box.addButton(tr("Leave in Overwrite"), QMessageBox.ButtonRole.RejectRole)
+    remove = box.addButton(tr("Remove"), QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(add)
+    box.setEscapeButton(keep)
+    remember = QCheckBox(tr("Do the same from now on (Settings > Plugins can change it)"))
+    box.setCheckBox(remember)
+    box.exec()
+    clicked = box.clickedButton()
+    action = "add" if clicked is add else "remove" if clicked is remove else "overwrite"
+    return action, remember.isChecked()
 
 
 def now() -> float:

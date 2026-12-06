@@ -126,6 +126,9 @@ class FakeOrganizer:
     def pluginSetting(self, plugin: str, key: str):
         if (plugin, key) in self.settings:
             return self.settings[(plugin, key)]
+        if key == "game_installed_mods_action":
+            # "ask" opens a dialog: the tests that want it set it
+            return "add"
         for setting in self.game.settings():
             if setting.key == key:
                 return setting.default_value

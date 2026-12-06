@@ -209,9 +209,16 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
             ),
             mobase.PluginSetting(
                 "import_game_installed_mods",
-                "After the game, make the paks its mod manager (mod.io) installed "
-                "into mods of the profile, instead of leaving them in Overwrite.",
+                "After the game, deal with the paks its mod manager (mod.io) installed "
+                "as game_installed_mods_action says; off leaves them in Overwrite.",
                 True,
+            ),
+            mobase.PluginSetting(
+                "game_installed_mods_action",
+                "What is done with the mods the game's mod manager (mod.io) installed, "
+                "once the game closes: ask, add (to the mod list, active), overwrite "
+                "(left there), remove (to the Recycle Bin).",
+                "ask",
             ),
             mobase.PluginSetting(
                 "keep_external_mods",
@@ -240,6 +247,9 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
 
     def setting(self, key: str) -> mobase.MoVariant:
         return self._organizer.pluginSetting(self.name(), key)
+
+    def set_setting(self, key: str, value: mobase.MoVariant) -> None:
+        self._organizer.setPluginSetting(self.name(), key, value)
 
     # ---------------------------------------------------------- IPluginGame
 

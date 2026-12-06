@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from basic_games.games.baldursgate3 import after_game
+from paktools import meta_lsx, write_pak
 
 
 class Dir:
@@ -92,6 +93,8 @@ class Game:
         self.game_dir = base / "game"
         self.overwrite_path = base / "overwrite"
         self.import_on = True
+        self.action = "add"
+        self.saved: dict = {}
         self.se_errors = []
         self.import_since = None
 
@@ -102,7 +105,14 @@ class Game:
         return Dir(self.game_dir)
 
     def setting(self, key):
-        return self.import_on if key == "import_game_installed_mods" else None
+        if key == "import_game_installed_mods":
+            return self.import_on
+        if key == after_game.ACTION_SETTING:
+            return self.saved.get(key, self.action)
+        return None
+
+    def set_setting(self, key, value):
+        self.saved[key] = value
 
 
 def write(path: Path, text: str, age: float = 0.0) -> Path:
@@ -164,6 +174,77 @@ class AfterGameTest(unittest.TestCase):
         self.assertTrue((mods / "Packed_workspace.pak").is_file())
         self.assertFalse((mods / "ModioThing.pak").exists())
         self.assertEqual(self.organizer.refreshed, 1)
+
+    def test_named_as_the_mod_is(self):
+        mods = self.game.overwrite_path / "Mods"
+        write_pak(
+            mods / "eqlngerie_7b25c953-f727-cab3-3-hobi.pak",
+            {"Mods/EqLingerie/meta.lsx": meta_lsx("Equal Lingerie: Underwear?", "7b25c953", "EqLingerie")},
+        )
+        write(mods / "NoMeta.pak", "not a package")
+        after_game.after_game(self.game, self.organizer, self.since, self.fail_schedule, str)
+        self.assertEqual(self.organizer.list.active, ["Equal Lingerie Underwear", "NoMeta"])
+        self.assertTrue(
+            (self.base / "mods" / "Equal Lingerie Underwear" / "eqlngerie_7b25c953-f727-cab3-3-hobi.pak").is_file()
+        )
+
+    def test_asked_and_the_choice_kept(self):
+        mods = self.game.overwrite_path / "Mods"
+        write(mods / "A.pak", "x")
+        self.game.action = "ask"
+        asked = []
+
+        def ask(game, titles):
+            asked.append(titles)
+            return "overwrite", True
+
+        after_game.finish_given_back(self.game, self.organizer, self.since, str, ask)
+        self.assertEqual(asked, [["A"]])
+        self.assertTrue((mods / "A.pak").is_file())
+        self.assertEqual(self.organizer.list.active, [])
+        self.assertEqual(self.game.saved, {after_game.ACTION_SETTING: "overwrite"})
+        # not asked again
+        after_game.finish_given_back(self.game, self.organizer, self.since, str, ask)
+        self.assertEqual(len(asked), 1)
+
+    def test_asked_once_without_keeping(self):
+        mods = self.game.overwrite_path / "Mods"
+        write(mods / "A.pak", "x")
+        self.game.action = "ask"
+        after_game.finish_given_back(
+            self.game, self.organizer, self.since, str, lambda g, t: ("add", False)
+        )
+        self.assertEqual(self.organizer.list.active, ["A"])
+        self.assertEqual(self.game.saved, {})
+
+    def test_removed(self):
+        mods = self.game.overwrite_path / "Mods"
+        write(mods / "A.pak", "x")
+        self.game.action = "remove"
+        trashed = []
+        original = after_game._to_trash
+        after_game._to_trash = lambda path: trashed.append(path.name) and False
+        try:
+            after_game.finish_given_back(self.game, self.organizer, self.since, str)
+        finally:
+            after_game._to_trash = original
+        self.assertEqual(trashed, ["A.pak"])
+        self.assertFalse((mods / "A.pak").exists())
+        self.assertEqual(self.organizer.list.active, [])
+
+    def test_unknown_action_asks(self):
+        write(self.game.overwrite_path / "Mods" / "A.pak", "x")
+        self.game.action = "nonsense"
+        asked = []
+        after_game.finish_given_back(
+            self.game, self.organizer, self.since, str,
+            lambda g, t: (asked.append(t), ("overwrite", False))[1],
+        )
+        self.assertEqual(asked, [["A"]])
+
+    def test_clean_mod_name(self):
+        self.assertEqual(after_game.clean_mod_name('  A<b>:c/d\e|f?g*h"i.. '), "Abcdefghi")
+        self.assertEqual(after_game.clean_mod_name("x" * 150), "x" * 100)
 
     def test_nothing_with_the_setting_off(self):
         write(self.game.overwrite_path / "Mods" / "ModioThing.pak", "x")
