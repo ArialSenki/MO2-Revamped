@@ -76,11 +76,14 @@ void testQuery()
   const std::vector<std::pair<QString, QString>> mods{{"A", "C:/mods/A"},
                                                       {"B", "C:/mods/B"}};
   CHECK(!GameArchives::query(nullptr, mods).isValid());
+  CHECK(!GameArchives::declares(nullptr));
 
   SilentGame silent;
+  CHECK(!GameArchives::declares(&silent));
   CHECK(!GameArchives::query(&silent, mods).isValid());
 
   ListingGame game;
+  CHECK(GameArchives::declares(&game));
   game.answer = QVariantList{archive("A", "A.pak", 1, {"x"})};
   const auto answer = GameArchives::query(&game, mods);
   CHECK(GameArchives::parse(answer).size() == 1);

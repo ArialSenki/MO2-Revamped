@@ -64,22 +64,25 @@ std::vector<Archive> parse(const QVariant& answer)
   return out;
 }
 
-QVariant query(QObject* gamePlugin, const std::vector<std::pair<QString, QString>>& mods)
+bool declares(const QObject* gamePlugin)
 {
   if (gamePlugin == nullptr) {
-    return {};
+    return false;
   }
-  // only when the plugin has it: invokeMethod() would log a warning for
-  // every game without it
   const QMetaObject* meta = gamePlugin->metaObject();
-  bool found              = false;
   for (int i = 0; i < meta->methodCount(); ++i) {
     if (meta->method(i).name() == "archiveContents") {
-      found = true;
-      break;
+      return true;
     }
   }
-  if (!found) {
+  return false;
+}
+
+QVariant query(QObject* gamePlugin, const std::vector<std::pair<QString, QString>>& mods)
+{
+  // only when the plugin has it: invokeMethod() would log a warning for
+  // every game without it
+  if (!declares(gamePlugin)) {
     return {};
   }
   QVariantList list;

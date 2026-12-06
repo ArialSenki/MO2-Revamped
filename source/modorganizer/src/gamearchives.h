@@ -32,7 +32,9 @@ class QObject;
 //            the data folder of the structure
 //
 // It is asked on the interface's thread, only when archive parsing is on
-// (Settings > Workarounds), once per refresh.
+// (Settings > Workarounds), once per refresh. The archives' order is the
+// plugin's, so a mod moved, turned on or off makes a full refresh for such a
+// game (OrganizerCore), not the quicker update of the structure in use.
 namespace GameArchives
 {
 
@@ -47,6 +49,9 @@ struct Archive
 // reads a plugin's answer; entries without a mod, an archive or files are
 // dropped, as is a path (archive or file) with ".." or a drive
 std::vector<Archive> parse(const QVariant& answer);
+
+// whether the game plugin (a QObject) has the invokable archiveContents()
+bool declares(const QObject* gamePlugin);
 
 // asks the game plugin (a QObject) through its invokable archiveContents();
 // an invalid QVariant when it has none

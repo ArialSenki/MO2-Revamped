@@ -638,6 +638,9 @@ private:
   // gives the origins the profile's priorities and sorts the files' origins:
   // all of them if a priority moved (returns true), else only the files of
   // changedMods
+  // MO2 Revamped: a full refresh when the game plugin lists its own archives'
+  // files (gamearchives.h); whether it asked for one
+  bool refreshForGameArchives();
   bool syncOriginPriorities(const std::vector<unsigned int>& changedMods);
 
   // clear the conflict caches of all the given mods, and the mods in conflict

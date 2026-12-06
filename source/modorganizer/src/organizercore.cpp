@@ -8,6 +8,7 @@
 #include "delayedfilewriter.h"
 #include "deployengine.h"
 #include "deploymentapi.h"
+#include "gamearchives.h"
 #include "directoryrefresher.h"
 #include "eldenringsavesettings.h"
 #include "env.h"
@@ -2943,6 +2944,23 @@ void OrganizerCore::modPrioritiesChanged(const QModelIndexList& indices)
   }
 
   clearCaches(vindices);
+  refreshForGameArchives();
+}
+
+// MO2 Revamped: a game whose plugin lists its own archives' files
+// (gamearchives.h) gives them an order of its own, from the mods' priorities
+// and what they need: a mod moved, turned on or off makes a full refresh, which
+// asks the plugin again (the quick update of the structure in use would keep
+// the old order, and leave out the archives of a mod turned on)
+bool OrganizerCore::refreshForGameArchives()
+{
+  const IPluginGame* game = managedGame();
+  if (game == nullptr || !settings().archiveParsing() ||
+      !GameArchives::declares(static_cast<const QObject*>(game))) {
+    return false;
+  }
+  refreshDirectoryStructure();
+  return true;
 }
 
 // MO2 Revamped: the origins take the profile's priorities, and the files'
@@ -3039,6 +3057,7 @@ void OrganizerCore::modStatusChanged(unsigned int index)
     log::debug("mod toggle: structure {} ms, priorities {} ms, lists {} ms, caches and "
                "view {} ms",
                tStructure, tPriorities, tLists, stage.elapsed());
+    refreshForGameArchives();
 
   } catch (const std::exception& e) {
     reportError(tr("failed to update mod list: %1").arg(e.what()));
@@ -3097,6 +3116,7 @@ void OrganizerCore::modStatusChanged(QList<unsigned int> index)
     }
     clearCaches(vindices);
     m_ModList.notifyModStateChanged(index);
+    refreshForGameArchives();
 
   } catch (const std::exception& e) {
     reportError(tr("failed to update mod list: %1").arg(e.what()));
