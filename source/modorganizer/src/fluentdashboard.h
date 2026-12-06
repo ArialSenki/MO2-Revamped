@@ -91,6 +91,12 @@ public:
   // retranslateUi() put back
   void retranslate();
 
+  // "Deployed" next to Run while a real deployment is in place: at the top,
+  // where a taskbar that hides itself doesn't cover it as it does the status
+  // bar; a click gives the deployment back now
+  void setDeployed(bool inPlace);
+  QPushButton* deployedButton() const { return m_deployed; }
+
 protected:
   // the banner and the summary row make room in a narrow window
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -102,6 +108,8 @@ private:
   QLabel* m_logo;
   QLabel* m_title;
   FluentPanels::ElidedLabel* m_lastPlayed;
+  QPushButton* m_deployed = nullptr;
+  void applyDeployedTexts();
   std::function<QDir()> m_savesDirectory;
   FluentStatTile* m_active;
   FluentStatTile* m_conflicts;

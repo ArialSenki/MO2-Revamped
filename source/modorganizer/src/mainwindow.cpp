@@ -2278,11 +2278,19 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   connect(&m_PluginContainer, SIGNAL(diagnosisUpdate()), this,
           SLOT(scheduleCheckForProblems()));
 
-  // MO2 Revamped: "Deployed" in the status bar while a real deployment is in
-  // place; a click gives it back now
+  // MO2 Revamped: "Deployed" while a real deployment is in place, next to
+  // Run (the status bar without the dashboard); a click gives it back now
+  auto showDeployed = [this](bool inPlace) {
+    if (m_fluentDashboard != nullptr) {
+      m_fluentDashboard->setDeployed(inPlace);
+      ui->statusBar->setDeployed(false);
+    } else {
+      ui->statusBar->setDeployed(inPlace);
+    }
+  };
   connect(&m_OrganizerCore, &OrganizerCore::deploymentStateChanged, this,
-          [this](bool inPlace) {
-            ui->statusBar->setDeployed(inPlace);
+          [this, showDeployed](bool inPlace) {
+            showDeployed(inPlace);
             scheduleCheckForProblems();
           });
   if (QAction* giveBack = ui->statusBar->giveBackAction()) {
@@ -2292,8 +2300,12 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
         QMessageBox::information(this, tr("Not given back yet"), why);
       }
     });
+    if (m_fluentDashboard != nullptr && m_fluentDashboard->deployedButton() != nullptr) {
+      connect(m_fluentDashboard->deployedButton(), &QPushButton::clicked, giveBack,
+              &QAction::trigger);
+    }
   }
-  ui->statusBar->setDeployed(m_OrganizerCore.deploymentInPlace());
+  showDeployed(m_OrganizerCore.deploymentInPlace());
 
   connect(&m_OrganizerCore, &OrganizerCore::directoryStructureReady, this,
           &MainWindow::onDirectoryStructureChanged);

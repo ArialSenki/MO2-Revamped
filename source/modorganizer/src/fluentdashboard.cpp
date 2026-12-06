@@ -34,6 +34,7 @@
 #include <QDateTime>
 #include <QLabel>
 #include <QLocale>
+#include <QCoreApplication>
 #include <QPushButton>
 #include <QQuickWidget>
 #include <QStyle>
@@ -251,6 +252,14 @@ void FluentDashboard::setupBanner(QWidget* central)
   m_lastPlayed->setObjectName(QStringLiteral("fluentHeroLabel"));
   row->addWidget(m_lastPlayed);
   row->addStretch(1);
+
+  m_deployed = new QPushButton(m_banner);
+  m_deployed->setObjectName(QStringLiteral("fluentStatAction"));
+  m_deployed->setIcon(FluentIcons::glyph(0xE71B));  // Link
+  m_deployed->setCursor(Qt::PointingHandCursor);
+  m_deployed->hide();
+  applyDeployedTexts();
+  row->addWidget(m_deployed, 0, Qt::AlignVCenter);
 
   // the button carries its own style sheet (see MainWindow), which wins over
   // the theme for its size
@@ -535,8 +544,29 @@ void FluentDashboard::applyTabTexts()
   ui->downloadView->setAccessibleName(tr("Downloads"));
 }
 
+void FluentDashboard::setDeployed(bool inPlace)
+{
+  if (m_deployed != nullptr) {
+    m_deployed->setVisible(inPlace);
+  }
+}
+
+// the status bar's texts, which were there first and are translated
+void FluentDashboard::applyDeployedTexts()
+{
+  if (m_deployed == nullptr) {
+    return;
+  }
+  m_deployed->setText(QCoreApplication::translate("StatusBar", "Deployed"));
+  m_deployed->setToolTip(QCoreApplication::translate(
+      "StatusBar",
+      "The profile's files are in the game's folders (real deployment). They go "
+      "back by themselves when the game closes; click to give them back now."));
+}
+
 void FluentDashboard::retranslate()
 {
+  applyDeployedTexts();
   m_profileLabel->setText(tr("Profile"));
   m_programLabel->setText(tr("Program"));
   m_modsTitle->setText(tr("Mods"));
