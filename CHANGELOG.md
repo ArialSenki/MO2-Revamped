@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A game could hang on its black start screen** (seen in Elden Ring with
+  NativeTweaks: 2 starts in 7 in one test). Mods that install their hooks
+  with MinHook stop the game's other threads for a moment and close handles
+  meanwhile; if they stopped a thread while it was inside the virtual file
+  system, the close waited for it forever. Closing a handle no longer waits for
+  anything in the virtual file system.
+
 ## 1.1.0-beta.20 (pre-release) — December 4, 2026
 
 ### Baldur's Gate 3: the game turned the mods off when it started
