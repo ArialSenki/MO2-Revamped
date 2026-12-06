@@ -10,6 +10,7 @@
 #include "../fault_seam.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -830,6 +831,95 @@ void testCrashDuringRestore()
   std::printf("restore: crash at each of %d steps\n", total);
 }
 
+// a power cut: the journal keeps only what reached the disk (the lines up to
+// its last flush), whatever step it came at. Restoring then gives the user's
+// files back as they were and puts nothing of theirs in Overwrite; a deploy cut
+// may only leave mod files MO2 added where nothing was (unrecorded)
+qint64 g_flushed = 0;
+
+void armPowerCut(int at, const QString& state)
+{
+  armCrash(at);
+  g_flushed = 0;
+  setFlushHook([state] {
+    g_flushed = QFileInfo(journalPath(state)).size();
+  });
+}
+
+void cutPower(const QString& state)
+{
+  setFlushHook({});
+  QFile f(journalPath(state));
+  if (f.exists()) {
+    CHECK(f.resize(g_flushed));
+  }
+}
+
+void testPowerCut()
+{
+  int deploySteps = 0, restoreSteps = 0;
+  std::map<QString, QByteArray> expectedUser, expectedOver;
+  {
+    Scenario s  = scenario();
+    deploySteps = countSteps([&] {
+      CHECK(deploy(s.plan, s.e.state).ok);
+    });
+    play(s.e);
+    restoreSteps = countSteps([&] {
+      CHECK(restore(s.e.state).ok);
+    });
+    expectedUser = treeOf(s.e.user);
+    expectedOver = treeOf(s.e.over);
+  }
+  int bad = 0;
+  for (int at = 1; at <= deploySteps; ++at) {
+    Scenario s = scenario();
+    armPowerCut(at, s.e.state);
+    try {
+      deploy(s.plan, s.e.state);
+    } catch (const Crash&) {
+    }
+    disarm();
+    cutPower(s.e.state);
+    const Result r = restore(s.e.state);
+    // every file of the user's is back, unchanged; extra ones are mods' files
+    const auto now = treeOf(s.e.user);
+    bool ok        = r.ok && !hasJournal(s.e.state) && treeOf(s.e.mods) == s.modsBefore;
+    for (const auto& [path, bytes] : s.userBefore) {
+      const auto found = now.find(path);
+      ok               = ok && found != now.end() && found->second == bytes;
+    }
+    if (!ok) {
+      ++bad;
+      std::printf("  power cut in deploy at step %d: restored %d\n", at, r.ok);
+      showDiff(s.userBefore, now);
+    }
+  }
+  for (int at = 1; at <= restoreSteps; ++at) {
+    Scenario s = scenario();
+    CHECK(deploy(s.plan, s.e.state).ok);
+    play(s.e);
+    armPowerCut(at, s.e.state);
+    try {
+      restore(s.e.state);
+    } catch (const Crash&) {
+    }
+    disarm();
+    cutPower(s.e.state);
+    const Result r = restore(s.e.state);
+    const bool ok  = r.ok && !hasJournal(s.e.state) && treeOf(s.e.user) == expectedUser &&
+                    treeOf(s.e.over) == expectedOver && treeOf(s.e.mods) == s.modsBefore;
+    if (!ok) {
+      ++bad;
+      std::printf("  power cut in restore at step %d: restored %d\n", at, r.ok);
+      showDiff(expectedUser, treeOf(s.e.user));
+      showDiff(expectedOver, treeOf(s.e.over));
+    }
+  }
+  CHECK(bad == 0);
+  std::printf("power cut: at each of %d deploy and %d restore steps\n", deploySteps, restoreSteps);
+}
+
 void testCrashDuringChange()
 {
   int total = 0;
@@ -889,6 +979,58 @@ void testDeployAfterCrash()
 
 }  // namespace
 
+// <folder> --bench: a deployment the size of a large BG3 list (281 hard links
+// in a junction's folder and in place, 80 copies, 68 new folders), deployed
+// and given back five times; prints the times in ms
+int bench()
+{
+  Env e = newEnv();
+  for (int i = 0; i < 220; ++i) {
+    put(e.mod(QString("M%1/Mods/p%2.pak").arg(i % 40).arg(i)), QByteArray(4096, 'p'));
+  }
+  for (int i = 0; i < 61; ++i) {
+    put(e.mod(QString("L/Data/Public/f%1/x%2.lsx").arg(i % 34).arg(i)), "loose");
+  }
+  for (int i = 0; i < 80; ++i) {
+    put(e.mod(QString("B/bin/NativeMods/d%1/n%2.dll").arg(i % 34).arg(i)), QByteArray(2048, 'd'));
+  }
+  put(e.u("game/bin/bg3.exe"), "game");
+  for (int i = 0; i < 4; ++i) {
+    put(e.u(QString("game/bin/NativeMods/d%1/n%1.dll").arg(i)), "users");
+  }
+  QDir().mkpath(e.u("game/Data"));
+  Plan p   = basePlan(e);
+  Target m = target("mods", e.u("docs/Mods"), Technique::Junction, e.over + "/Mods");
+  for (int i = 0; i < 220; ++i) {
+    m.files.push_back({QString("p%1.pak").arg(i), e.mod(QString("M%1/Mods/p%2.pak").arg(i % 40).arg(i))});
+  }
+  Target d = target("data", e.u("game/Data"), Technique::Link, e.over + "/Data");
+  for (int i = 0; i < 61; ++i) {
+    d.files.push_back({QString("Public/f%1/x%2.lsx").arg(i % 34).arg(i),
+                       e.mod(QString("L/Data/Public/f%1/x%2.lsx").arg(i % 34).arg(i))});
+  }
+  Target b = target("bin", e.u("game/bin"), Technique::Copy, e.over + "/Root/bin");
+  for (int i = 0; i < 80; ++i) {
+    b.files.push_back({QString("NativeMods/d%1/n%2.dll").arg(i % 34).arg(i),
+                       e.mod(QString("B/bin/NativeMods/d%1/n%2.dll").arg(i % 34).arg(i))});
+  }
+  p.targets = {m, d, b};
+  const auto before = treeOf(e.user);
+  QElapsedTimer t;
+  for (int round = 0; round < 5; ++round) {
+    t.start();
+    const Result r = deploy(p, e.state);
+    const qint64 dep = t.elapsed();
+    t.start();
+    const Result back = restore(e.state);
+    const qint64 res = t.elapsed();
+    std::printf("bench: deploy %lld ms (%d linked, %d copied, %d aside), give back %lld ms%s\n",
+                dep, r.linked, r.copied, r.setAside, res, r.ok && back.ok ? "" : " FAILED");
+  }
+  CHECK(sameTree(before, treeOf(e.user)));
+  return failed == 0 ? 0 : 1;
+}
+
 int main(int argc, char* argv[])
 {
   if (argc < 2) {
@@ -899,6 +1041,9 @@ int main(int argc, char* argv[])
   QDir(g_root).removeRecursively();
   QDir().mkpath(g_root);
   RootCopy::setLogger([](bool, const QString&) {});
+  if (argc > 2 && QString(argv[2]) == "--bench") {
+    return bench();
+  }
 
   testJunctionRoundTrip();
   testModifiedThroughLink();
@@ -917,6 +1062,7 @@ int main(int argc, char* argv[])
   testCrashDuringDeploy();
   testCrashDuringRestore();
   testCrashDuringChange();
+  testPowerCut();
 
   std::printf("deployengine_test: %d passed, %d failed\n", passed, failed);
   return failed == 0 ? 0 : 1;

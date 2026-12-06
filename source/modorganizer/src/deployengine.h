@@ -162,6 +162,9 @@ bool isJunction(const QString& path, QString* target = nullptr);
 // to stand for a crash at that point
 using StepHook = std::function<void(const QString& step)>;
 void setStepHook(StepHook hook);
+// tests: called after each time the journal reaches the disk (what a power
+// cut keeps)
+void setFlushHook(std::function<void()> hook);
 
 }  // namespace Deploy
 

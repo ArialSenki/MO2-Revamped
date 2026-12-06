@@ -35,6 +35,7 @@ namespace
 {
 
 StepHook g_hook;
+std::function<void()> g_flushHook;
 
 void step(const QString& what)
 {
@@ -364,6 +365,9 @@ public:
       RootCopy::warn(QStringLiteral("deploy: can't write %1").arg(native(m_path)));
       return -1;
     }
+    if (flush && g_flushHook) {
+      g_flushHook();
+    }
     m_records.push_back(r);
     if (r.value("op").toString() == "undone") {
       m_undone.insert(r.value("ref").toInt());
@@ -371,11 +375,20 @@ public:
     return seq;
   }
 
-  bool flush() { return m_file != INVALID_HANDLE_VALUE && ::FlushFileBuffers(m_file); }
-
-  bool markUndone(int seq)
+  bool flush()
   {
-    return append(QJsonObject{{"op", "undone"}, {"ref", seq}}) >= 0;
+    if (m_file == INVALID_HANDLE_VALUE || !::FlushFileBuffers(m_file)) {
+      return false;
+    }
+    if (g_flushHook) {
+      g_flushHook();
+    }
+    return true;
+  }
+
+  bool markUndone(int seq, bool flush = true)
+  {
+    return append(QJsonObject{{"op", "undone"}, {"ref", seq}}, flush) >= 0;
   }
 
   const std::vector<QJsonObject>& records() const { return m_records; }
@@ -973,21 +986,31 @@ private:
   bool undoAll(std::vector<int> ops)
   {
     std::sort(ops.begin(), ops.end(), std::greater<int>());
+    // a file or folder MO2 placed (an item, a folder it made) is undone the
+    // same way twice: its "undone" line needn't reach the disk at once. Every
+    // other step gives back something of the user's, and before it the lines
+    // so far are flushed: a deployed file is never taken for the user's
     for (int seq : ops) {
       if (m_j.undone(seq)) {
         continue;
       }
-      step(QStringLiteral("undo %1").arg(m_j.at(seq).value("op").toString()));
-      if (undo(seq) == Outcome::Pending) {
-        ++result.pending;
+      const QString op = m_j.at(seq).value("op").toString();
+      const bool cheap = op == QLatin1String("item") || op == QLatin1String("mkdir");
+      if (!cheap && !m_j.flush()) {
         return false;
       }
-      if (!m_j.markUndone(seq)) {
+      step(QStringLiteral("undo %1").arg(op));
+      if (undo(seq) == Outcome::Pending) {
+        ++result.pending;
+        m_j.flush();
+        return false;
+      }
+      if (!m_j.markUndone(seq, !cheap)) {
         return false;
       }
       step(QStringLiteral("undone"));
     }
-    return true;
+    return m_j.flush();
   }
 
   // ---- the lock
@@ -1117,7 +1140,9 @@ private:
     }
     const DWORD a = ::GetFileAttributesW(w(part).c_str());
     ::SetFileAttributesW(w(part).c_str(), a & ~FILE_ATTRIBUTE_READONLY);
-    if (!::MoveFileExW(w(part).c_str(), w(dest).c_str(), MOVEFILE_WRITE_THROUGH)) {
+    // no write-through: a copy is MO2's file, recorded in the journal before
+    // it was made (and CopyFile doesn't flush its data either)
+    if (!::MoveFileExW(w(part).c_str(), w(dest).c_str(), 0)) {
       removeName(part);
       return false;
     }
@@ -1249,7 +1274,7 @@ private:
         return false;
       }
     }
-    return true;
+    return m_j.flush();
   }
 
   // one file into a prepared folder that may already be in use (a change)
@@ -1294,7 +1319,11 @@ private:
         return refuse(tr("a link or a file is in the way"));
       }
       if (!f.exists) {
-        if (m_j.append({{"op", "mkdir"}, {"id", t.id}, {"path", d}}) < 0) {
+        // a folder or file MO2 adds where nothing was: its line reaches the
+        // disk with the next flush (a step on the user's files, the target's
+        // end); a process crash keeps it anyway, only a power cut before
+        // that flush could leave it unrecorded
+        if (m_j.append({{"op", "mkdir"}, {"id", t.id}, {"path", d}}, false) < 0) {
           return false;
         }
         step(QStringLiteral("mkdir"));
@@ -1324,7 +1353,7 @@ private:
       ++result.setAside;
       step(QStringLiteral("set aside"));
     }
-    const int seq = m_j.append(itemRecord(t, c, dest, aside));
+    const int seq = m_j.append(itemRecord(t, c, dest, aside), aside >= 0);
     if (seq < 0) {
       return false;
     }
@@ -1796,6 +1825,11 @@ Result restore(const QString& stateDir, bool ignorePrograms)
 void setStepHook(StepHook hook)
 {
   g_hook = std::move(hook);
+}
+
+void setFlushHook(std::function<void()> hook)
+{
+  g_flushHook = std::move(hook);
 }
 
 }  // namespace Deploy
