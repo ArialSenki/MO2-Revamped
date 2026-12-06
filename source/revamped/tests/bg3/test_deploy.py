@@ -242,22 +242,28 @@ class DeployTest(PluginBase):
         self.game._on_finished_run(tool, 0)
         self.assertEqual(self.game.modsettings_path.read_bytes(), b"order from the mod manager")
 
-    def test_root_files_outside_bin_and_data_are_named(self):
-        self.install()
+    def test_root_files_outside_bin_and_data_go_to_the_game_folder(self):
+        game_dir = self.install()
         self.organizer.add_mod(
             "R", ["Root/bin/DWrite.dll", "Root/Data/Public/x.txt", "Root/top.ini", "Root/Tools/t.exe"]
         )
-        warned = []
-        original = deploy_module.log_warning
-        deploy_module.log_warning = warned.append
-        try:
-            self.declared()
-        finally:
-            deploy_module.log_warning = original
-        self.assertEqual(len(warned), 1)
-        self.assertIn("R/Root/top.ini", warned[0])
-        self.assertIn("R/Root/Tools/t.exe", warned[0])
-        self.assertNotIn("DWrite", warned[0])
+        self.organizer.add_mod("S", ["Root/top.ini"])
+        t = self.by_id(self.declared())
+        self.assertEqual([i for i in t if i in ("bin", "root", "data")], ["bin", "root", "data"])
+        root = t["root"]
+        self.assertEqual(Path(root["path"]), game_dir)
+        self.assertEqual(root["technique"], "copy")
+        self.assertEqual(root["capture"], "Root")
+        self.assertEqual(root["rules"], [{"pattern": "*", "action": "leave"}])
+        files = {f["path"]: Path(f["source"]) for f in root["files"]}
+        # bin and Data have their own targets; a later mod's file wins
+        self.assertEqual(set(files), {"top.ini", "Tools/t.exe"})
+        self.assertEqual(files["top.ini"], self.organizer.mods / "S" / "Root" / "top.ini")
+
+    def test_no_root_target_without_root_files(self):
+        self.install()
+        self.organizer.add_mod("R", ["Root/bin/DWrite.dll"])
+        self.assertNotIn("root", self.by_id(self.declared()))
 
     def test_answer_reused_for_the_same_mods(self):
         self.install()

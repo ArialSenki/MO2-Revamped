@@ -17,6 +17,9 @@ links and copies, the journal, the giving back and what goes to Overwrite.
                                   Script Extender, Native Mod Loader, native
                                   mods); the game's logs and db/ stay
   <game>/Data                     hard links to the mods' loose files
+  <game>                          copies of the rest of the mods' Root/ (only
+                                  when there is some); the game's own files
+                                  and what it writes there stay
 
 LevelCache, Stats, Temp and the rest of the documents folder are never
 deployed: they stay in the game's real folder (no more Overwrite clean-up).
@@ -133,32 +136,22 @@ def pak_files(mod_folders: list[Path], overwrite: Path, known: dict[str, list[Pa
     return list(chosen.values())
 
 
-def root_left_out(folders: list[Path]) -> list[str]:
-    """The files of the folders' Root/ (Root Builder's layout) a real
-    deployment doesn't place: all but Root/bin and Root/Data, which go to the
-    game's bin and Data. Named as <mod>/Root/<path>."""
-    out: list[str] = []
+def root_files(folders: list[Path]) -> list[dict]:
+    """The files of the folders' Root/ (Root Builder's layout) for the game
+    folder itself: all but Root/bin and Root/Data, which go with the game's
+    bin and Data targets. A later folder's over an earlier one's."""
+    chosen: dict[str, dict] = {}
     for folder in folders:
         root = next((e for e in subfolders(folder) if e.name.casefold() == "root"), None)
         if root is None:
             continue
         for entry in root.iterdir():
-            if entry.is_dir() and entry.name.casefold() in ("bin", "data"):
-                continue
-            files = _files(entry) if entry.is_dir() else [entry]
-            out.extend(f"{folder.name}/Root/{f.relative_to(root).as_posix()}" for f in files)
-    return out
-
-
-def warn_root_left_out(folders: list[Path]) -> None:
-    left = root_left_out(folders)
-    if left:
-        shown = ", ".join(left[:10]) + (f" and {len(left) - 10} more" if len(left) > 10 else "")
-        log_warning(
-            "these files of the mods' Root folders aren't put in the game folder on a "
-            "real deployment (only Root/bin and Root/Data are); use the virtual file "
-            f"system or Root Builder for them: {shown}"
-        )
+            if entry.is_dir():
+                if entry.name.casefold() not in ("bin", "data"):
+                    _add_folder(chosen, entry, entry.name)
+            elif entry.is_file():
+                chosen[entry.name.casefold()] = {"path": entry.name, "source": str(entry)}
+    return list(chosen.values())
 
 
 def convert_configs(mod_folders: list[Path]) -> None:
@@ -258,7 +251,20 @@ def targets(game, profile_path: str) -> dict | None:
             "capture": "Root/bin",
         }
     )
-    warn_root_left_out(mod_folders + [overwrite])
+    root = root_files(mod_folders + [overwrite])
+    if root:
+        decl_targets.append(
+            {
+                "id": "root",
+                "path": str(game_dir),
+                "technique": "copy",
+                "files": root,
+                # the game folder is the game's: only the mods' copies that
+                # were written to go to Overwrite
+                "rules": [{"pattern": "*", "action": "leave"}],
+                "capture": "Root",
+            }
+        )
     data = data_files(mod_folders, overwrite)
     if data:
         decl_targets.append(
