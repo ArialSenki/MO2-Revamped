@@ -188,6 +188,16 @@ class AfterGameTest(unittest.TestCase):
             (self.base / "mods" / "Equal Lingerie Underwear" / "eqlngerie_7b25c953-f727-cab3-3-hobi.pak").is_file()
         )
 
+    def test_downloaded_again_updates_its_mod(self):
+        mods = self.game.overwrite_path / "Mods"
+        write(mods / "A.pak", "first")
+        after_game.after_game(self.game, self.organizer, self.since, self.fail_schedule, str)
+        write(mods / "A.pak", "again")
+        after_game.after_game(self.game, self.organizer, self.since, self.fail_schedule, str)
+        self.assertEqual(list(self.organizer.mods), ["A"])
+        self.assertEqual((self.base / "mods" / "A" / "A.pak").read_text(), "again")
+        self.assertEqual(self.organizer.list.active, ["A", "A"])
+
     def test_asked_and_the_choice_kept(self):
         mods = self.game.overwrite_path / "Mods"
         write(mods / "A.pak", "x")

@@ -194,10 +194,39 @@ def pak_title(pak: Path) -> str:
     return name or pak.stem
 
 
+def _mod_with_pak(organizer, pak_name: str) -> str | None:
+    """The mod that already holds a pak of this name at its top (one made
+    from the game's mod manager before): the game downloaded it again (an
+    update, or the mod was off and the game wanted it back)."""
+    try:
+        mods = organizer.modList()
+        for name in mods.allModsByProfilePriority():
+            mod = mods.getMod(name)
+            if mod is None or mod.isOverwrite() or mod.isSeparator():
+                continue
+            if (Path(mod.absolutePath()) / pak_name).is_file():
+                return name
+    except Exception as e:  # noqa: BLE001 - a new mod then
+        log_warning(f"couldn't look for the mods' paks: {e}")
+    return None
+
+
 def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -> list[str]:
-    """Each pak into a new mod named as the mod is, active in the profile."""
+    """Each pak into a new mod named as the mod is, active in the profile; a
+    pak a mod already holds (downloaded again) replaces that mod's."""
     made: list[str] = []
     for pak in paks:
+        owner = _mod_with_pak(organizer, pak.name)
+        if owner is not None:
+            dest = Path(organizer.modList().getMod(owner).absolutePath()) / pak.name
+            try:
+                shutil.move(str(pak), str(dest))
+            except OSError as e:
+                log_warning(f"couldn't update the mod {owner} with {pak.name}: {e}")
+                continue
+            log_info(f"the game downloaded {pak.name} again; the mod {owner} has it now")
+            made.append(owner)
+            continue
         name = _free_mod_name(organizer, pak_title(pak))
         mod = organizer.createMod(guessed(name))
         if mod is None:
