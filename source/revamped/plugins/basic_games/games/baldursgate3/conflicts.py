@@ -258,20 +258,50 @@ def conflicts_now(game) -> PakConflicts | None:
 _reading: dict[int, threading.Thread] = {}
 
 
-def _read_later(cache: FileListCache, paks: list[Path]) -> None:
-    """The file lists MO2's refresh didn't have, read in a thread of their
-    own (one at a time per cache) for the next refresh."""
+def _read_later(
+    cache: FileListCache,
+    paks: list[Path],
+    launch: Any = None,
+    unread: list[Path] | None = None,
+    on_done: Any = None,
+) -> None:
+    """What MO2's refresh didn't have, read in a thread of their own (one at
+    a time per cache): the file lists of paks, and first the metadata of the
+    paks the pak cache doesn't know yet (unread, through launch's cache).
+    Then on_done() (from that thread) if anything was read, so MO2 refreshes
+    once more and the conflicts show without waiting for the next refresh.
+    A pak that can't be read is remembered as such, so this never loops."""
     running = _reading.get(id(cache))
     if running is not None and running.is_alive():
         return
+    unread = list(unread or ())
 
     def read() -> None:
+        done = False
+        if unread and launch is not None:
+            from .launch import _read_paks
+
+            todo = [p for p in unread if launch.cache.get(p) is None]
+            if todo:
+                _read_paks(launch.cache, todo, launch._unreadable)
+                done = True
+            for pak in unread:
+                if launch.cache.get(pak) is not None:
+                    paks.append(pak)
         for pak in paks:
+            if cache.known(pak)[0]:
+                continue
             try:
                 cache.files(pak)
+                done = True
             except Exception:  # noqa: BLE001 - left out again next time
                 pass
         cache.save()
+        if done and on_done is not None:
+            try:
+                on_done()
+            except Exception as e:  # noqa: BLE001 - only a refresh is lost
+                log_warning(f"couldn't ask MO2 to show the paks just read: {e}")
 
     thread = threading.Thread(target=read, daemon=True, name="BG3 pak file lists")
     _reading[id(cache)] = thread
@@ -321,7 +351,8 @@ def archive_contents(game, mods: list) -> list[dict[str, Any]]:
     game reads them) and the order the game loads it in, then the moves of
     the mods' loose folders the mapper puts in Data (data_moves). Only paks
     whose metadata and file list are cached are listed: the others are read
-    in a thread of their own and come with the next refresh. No pak is read
+    in a thread of their own, which then asks MO2 for one more refresh
+    (game.pak_lists_read). No pak is read
     and nothing is written here. Never raises."""
     from . import loadorder
 
@@ -348,8 +379,19 @@ def archive_contents(game, mods: list) -> list[dict[str, Any]]:
             out.append(
                 {"mod": mod, "archive": archive, "order": order, "files": ["Data/" + f for f in files]}
             )
-        if unread:
-            _read_later(cache, unread)
+        # the paks whose metadata no one read yet (not in the plan above),
+        # but not the ones that couldn't be read: those wait until they change
+        from .launch import _stamp as pak_stamp
+
+        launch = game.launch()
+        no_meta = [
+            p
+            for e in entries
+            for p in e.unread
+            if pak_stamp(p) not in launch._unreadable
+        ]
+        if unread or no_meta:
+            _read_later(cache, unread, launch, no_meta, getattr(game, "pak_lists_read", None))
         map_root = not game.root_builder_enabled()
         for mod, path in pairs:
             out.extend(data_moves(mod, path, map_root))

@@ -130,7 +130,31 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         organizer.onFinishedRun(self._on_finished_run)
         organizer.onUserInterfaceInitialized(self._on_ui)
         organizer.modList().onModInstalled(self._on_mod_installed)
+        # the pak file lists read in a thread (baldursgate3/conflicts.py) ask
+        # for one more refresh, on MO2's thread: queued, never from that thread
+        from PyQt6.QtCore import QObject, Qt, pyqtSignal
+
+        class PakListsRead(QObject):
+            read = pyqtSignal()
+
+        self._pak_notice = PakListsRead()
+        self._pak_notice.read.connect(self._refresh_for_paks, Qt.ConnectionType.QueuedConnection)
         return True
+
+    def pak_lists_read(self) -> None:
+        """Called from the thread that read paks MO2's refresh didn't have
+        (conflicts.archive_contents): MO2 refreshes once more, so the pak
+        conflicts show at once, not on the next refresh."""
+        notice = getattr(self, "_pak_notice", None)
+        if notice is not None:
+            notice.read.emit()
+
+    def _refresh_for_paks(self) -> None:
+        try:
+            if self._organizer.managedGame() is self:
+                self._organizer.refresh(False)
+        except Exception as e:  # noqa: BLE001 - only the conflicts wait
+            log_warning(f"couldn't refresh for the paks just read: {e}")
 
     def _on_ui(self, window: Any) -> None:
         self.main_window = window

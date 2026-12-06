@@ -254,10 +254,14 @@ class Window(PluginBase):
         launch.read_in_background()
         launch._background.join(10)
         mods = [["ModA", str(a)], ["ModB", str(b)], ["ModC", str(c)]]
-        # the file lists aren't read on MO2's thread: they come with the next refresh
+        asked = []
+        self.game.pak_lists_read = lambda: asked.append(1)
+        # the file lists aren't read on MO2's thread: a thread reads them and
+        # asks MO2 for one more refresh
         self.assertEqual(self.game.archiveContents(mods), [])
         for thread in list(conflicts._reading.values()):
             thread.join(10)
+        self.assertEqual(asked, [1])
         self.assertTrue((self.game.plugin_data_path / "pak_files_cache.json").is_file())
         answer = [x for x in self.game.archiveContents(mods) if "archive" in x]
         # the load order (C before B, which needs it), then the overrides
@@ -269,9 +273,33 @@ class Window(PluginBase):
         self.assertIn("Data/Public/Game/GUI/x.dds", answer[3]["files"])
         self.assertNotIn("Data/Mods/ModA/meta.lsx", answer[0]["files"])
         self.assertTrue(all(f.startswith("Data/") for x in answer for f in x["files"]))
-        # a pak the cache doesn't know yet is left for the next refresh
+        # nothing new read, no refresh asked
+        self.game.archiveContents(mods)
+        for thread in list(conflicts._reading.values()):
+            thread.join(10)
+        self.assertEqual(asked, [1])
+        # a pak no one read yet (not even its metadata): read in the thread,
+        # then it's there on the refresh it asks for
         d = self.pak_mod("ModD", "10000000-0000-0000-0000-000000000009")
         self.assertEqual(len(self.game.archiveContents([["ModD", str(d)]])), 0)
+        for thread in list(conflicts._reading.values()):
+            thread.join(10)
+        self.assertEqual(asked, [1, 1])
+        self.assertEqual(
+            [x["mod"] for x in self.game.archiveContents([["ModD", str(d)]]) if "archive" in x],
+            ["ModD"],
+        )
+        # a pak that can't be read is asked for once, then left alone
+        bad = self.tmp / "mods" / "Bad"
+        bad.mkdir(parents=True)
+        (bad / "Bad.pak").write_bytes(b"not a pak")
+        self.game.archiveContents([["Bad", str(bad)]])
+        for thread in list(conflicts._reading.values()):
+            thread.join(10)
+        self.game.archiveContents([["Bad", str(bad)]])
+        for thread in list(conflicts._reading.values()):
+            thread.join(10)
+        self.assertEqual(asked, [1, 1, 1])
         # bad input never raises
         self.assertEqual(self.game.archiveContents([[1]]), [])
         self.assertEqual(self.game.archiveContents(None), [])
