@@ -806,6 +806,15 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   setStartupDiagnosticPhase("application.setup.settings");
   writeStartupDiagnosticEvent("application.setup.settings.begin");
   m_settings.reset(new Settings(m_instance->iniPath(), true));
+  // the instance's own language, before the organizer names anything: the
+  // "DLC:" and "Creation Club:" rows are named once, when the mod list is
+  // read, and kept the global language's words when the instance had another
+  {
+    const QString instanceLanguage = m_settings->interface().language();
+    if (instanceLanguage != language) {
+      InstallLanguageTranslators(instanceLanguage);
+    }
+  }
   const QString configuredStyle =
       m_settings->interface().styleName().value_or(QString());
   QString selectedStyle;

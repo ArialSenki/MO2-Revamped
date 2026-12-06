@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **"DLC:" and "Creation Club:" rows in the wrong language.** With an
+  instance set to a language other than the one last chosen globally (or
+  Windows' language), those rows kept the other language's words. The
+  instance's language now applies before the mod list is read.
 - **A game could hang on its black start screen** (seen in Elden Ring with
   NativeTweaks: 2 starts in 7 in one test). Mods that install their hooks
   with MinHook stop the game's other threads for a moment and close handles
