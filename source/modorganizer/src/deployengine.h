@@ -15,6 +15,8 @@
 //  - Link: each file goes into the real folder as a hard link (a copy on a
 //    volume without them); a user's file in the way is renamed aside
 //  - Copy: the same with copies, for files the program writes
+// An in-place target may hold junction targets inside it (a profile folder
+// and its saves); its snapshot and sweep pass over them.
 // Every step is written to a journal and flushed to disk before it is taken,
 // so a crash or a power cut is undone on the next start (restore()). The
 // user's files are only ever renamed and given back: never deleted, never
@@ -73,6 +75,10 @@ struct Target
   std::vector<Rule> rules;
   // where captured files go (relative paths kept); empty: collected instead
   QString captureDir;
+  // Junction only: a junction straight to this folder (absolute, inside a
+  // source root, made if missing), instead of a prepared folder of links;
+  // what the program writes goes there. No files then
+  QString linkTo;
 };
 
 struct Plan

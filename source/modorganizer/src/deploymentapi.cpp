@@ -184,6 +184,14 @@ Declaration parse(const QVariant& answer)
       target.rules.push_back(rule);
     }
 
+    target.linkTo = clean(t.value(QStringLiteral("to")).toString());
+    if (!target.linkTo.isEmpty() &&
+        (target.technique != Deploy::Technique::Junction || !QDir::isAbsolutePath(target.linkTo) ||
+         !decl.from.isEmpty() || !target.files.empty())) {
+      d.problems.append(QStringLiteral("target %1: 'to' needs a junction, a full path and no files")
+                            .arg(target.id));
+      bad = true;
+    }
     decl.capture = t.value(QStringLiteral("capture")).toString();
     if (!decl.capture.isEmpty() && decl.capture != QStringLiteral("-") &&
         !insideRelative(decl.capture)) {

@@ -32,6 +32,9 @@ class QObject;
 //     id         plain name, unique ("mods", "bin")
 //     path       the real folder, absolute
 //     technique  "junction" (default), "link" or "copy"
+//     to         junction only: a folder (absolute, in a mod, Overwrite or the
+//                profile folder) the junction points to straight, with no
+//                files: what the program writes goes there (a profile's saves)
 //     from       folders inside every active mod (and Overwrite) whose files
 //                go to the target, relative paths kept ("Mods"); "" or "."
 //                for the mod's whole folder; none: only "files"

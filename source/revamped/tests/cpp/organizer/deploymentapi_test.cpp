@@ -145,6 +145,21 @@ void testParse()
   t              = target("mods", "C:/x");
   t["capture"]   = "../up";
   CHECK(bad(t));
+  // a junction straight to a folder: no files, a full path, a junction
+  t              = target("saves", "C:/x");
+  t["to"]        = "C:/I/profiles/a/saves";
+  CHECK(!bad(t));
+  CHECK(parse(QVariantMap{{"executables", "a.exe"}, {"targets", QVariantList{t}}})
+            .targets[0]
+            .target.linkTo == "C:/I/profiles/a/saves");
+  t["to"]        = "relative";
+  CHECK(bad(t));
+  t["to"]        = "C:/I/profiles/a/saves";
+  t["technique"] = "copy";
+  CHECK(bad(t));
+  t["technique"] = "junction";
+  t["from"]      = "saves";
+  CHECK(bad(t));
   CHECK(!parse(QVariantMap{{"executables", "a.exe"},
                            {"targets", QVariantList{target("m", "C:/x"), target("M", "C:/y")}}})
               .valid());

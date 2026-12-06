@@ -518,8 +518,8 @@ namespace mo2::python {
         // error goes to the log through sys.unraisablehook)
         Q_INVOKABLE QVariant deploymentTargets(const QString& profilePath) const
         {
-            py::gil_scoped_acquire gil;
-            const py::function override = py::get_override(
+            pybind11::gil_scoped_acquire gil;
+            const pybind11::function override = pybind11::get_override(
                 static_cast<const IPluginGame*>(this), "deploymentTargets");
             if (!override) {
                 return {};
@@ -527,10 +527,10 @@ namespace mo2::python {
             try {
                 return override(profilePath).cast<QVariant>();
             }
-            catch (py::error_already_set& e) {
+            catch (pybind11::error_already_set& e) {
                 e.discard_as_unraisable("deploymentTargets");
             }
-            catch (const py::cast_error&) {
+            catch (const pybind11::cast_error&) {
             }
             return {};
         }

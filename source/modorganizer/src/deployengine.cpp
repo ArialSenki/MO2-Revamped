@@ -662,9 +662,29 @@ public:
         }
       }
       for (size_t k = 0; k < i; ++k) {
-        if (overlaps(clean(plan.targets[k].path))) {
+        const Target& o = plan.targets[k];
+        if (overlaps(clean(o.path)) && !nestable(o, t) && !nestable(t, o)) {
           return fail(tr("Deployment targets \"%1\" and \"%2\" overlap")
-                          .arg(plan.targets[k].id, t.id));
+                          .arg(o.id, t.id));
+        }
+      }
+      m_planTargets.push_back({t.id, p});
+      if (!t.linkTo.isEmpty()) {
+        // a junction straight to a folder of MO2's (a profile's saves)
+        const QString to = clean(t.linkTo);
+        if (t.technique != Technique::Junction || !t.files.empty() || !validAbsolute(to)) {
+          return fail(tr("Deployment target \"%1\": a junction to a folder takes no files "
+                         "and a full path")
+                          .arg(t.id));
+        }
+        mkpath(to);
+        const QString real = finalPath(to);
+        const bool inside  = std::any_of(roots.begin(), roots.end(), [&](const QString& r) {
+          return within(real, r);
+        });
+        if (real.isEmpty() || !inside || info(to).reparse) {
+          return fail(tr("Deployment target \"%1\": %2 isn't a folder of MO2's")
+                          .arg(t.id, native(to)));
         }
       }
 
@@ -766,7 +786,8 @@ public:
       if (t == plan.targets.end() || !same(r.value("path").toString(), t->path) ||
           r.value("technique").toString() != techniqueName(t->technique) ||
           r.value("rules").toArray() != rulesJson(t->rules) ||
-          r.value("capture").toString() != clean(t->captureDir)) {
+          r.value("capture").toString() != clean(t->captureDir) ||
+          r.value("linkTo").toString() != clean(t->linkTo)) {
         dropTargets.push_back(id);
         if (t != plan.targets.end()) {
           newTargets.push_back(id);
@@ -1052,7 +1073,8 @@ private:
             {"path", clean(t.path)},
             {"technique", techniqueName(t.technique)},
             {"rules", rulesJson(t.rules)},
-            {"capture", clean(t.captureDir)}};
+            {"capture", clean(t.captureDir)},
+            {"linkTo", clean(t.linkTo)}};
   }
 
   QJsonObject itemRecord(const Target& t, const Checked& c, const QString& dest,
@@ -1103,6 +1125,51 @@ private:
     return true;
   }
 
+  // the user's folder set aside and a junction to `to` in its place
+  bool placeJunction(const Target& t, const QString& path, const QString& to)
+  {
+    const QString prepared = to;
+    if (info(path).exists) {
+      const QString aside = freeName(path, AsideSuffix);
+      if (m_j.append({{"op", "aside"}, {"id", t.id}, {"from", path}, {"to", aside}}) < 0) {
+        return false;
+      }
+      step(QStringLiteral("aside"));
+      DWORD e = 0;
+      if (!moveTo(path, aside, false, &e)) {
+        return fail(
+            inUse(e) || e == ERROR_ACCESS_DENIED
+                ? tr("%1 is in use by another program; close it and try again")
+                      .arg(native(path))
+                : tr("Can't rename %1 (error %2)").arg(native(path)).arg(e));
+      }
+      ++result.setAside;
+      step(QStringLiteral("set aside"));
+    }
+    const QString temp = freeName(path, JunctionTemp);
+    if (m_j.append({{"op", "junction"},
+                    {"id", t.id},
+                    {"path", path},
+                    {"temp", temp},
+                    {"to", prepared}}) < 0) {
+      return false;
+    }
+    step(QStringLiteral("junction"));
+    DWORD e = 0;
+    if (!makeJunction(temp, prepared)) {
+      return fail(tr("Can't make a junction at %1 (error %2)")
+                      .arg(native(path))
+                      .arg(::GetLastError()));
+    }
+    step(QStringLiteral("junction made"));
+    if (!moveTo(temp, path, false, &e)) {
+      return fail(tr("Can't put the junction at %1 (error %2)").arg(native(path)).arg(e));
+    }
+    ++result.junctions;
+    step(QStringLiteral("junction placed"));
+    return true;
+  }
+
   bool deployTarget(const Target& t, const std::vector<Checked>& files)
   {
     if (m_j.append(targetRecord(t)) < 0) {
@@ -1113,7 +1180,10 @@ private:
       if (!ensureDirs(t.id, parentOf(path))) {
         return false;
       }
-      const QString prepared = preparedFor(t.id);
+      const QString prepared = t.linkTo.isEmpty() ? preparedFor(t.id) : clean(t.linkTo);
+      if (!t.linkTo.isEmpty()) {
+        return placeJunction(t, path, prepared);
+      }
       if (m_j.append({{"op", "prepare"}, {"id", t.id}, {"path", prepared}}) < 0) {
         return false;
       }
@@ -1149,45 +1219,7 @@ private:
         step(QStringLiteral("placed"));
       }
 
-      if (info(path).exists) {
-        const QString aside = freeName(path, AsideSuffix);
-        if (m_j.append({{"op", "aside"}, {"id", t.id}, {"from", path}, {"to", aside}}) < 0) {
-          return false;
-        }
-        step(QStringLiteral("aside"));
-        DWORD e = 0;
-        if (!moveTo(path, aside, false, &e)) {
-          return fail(
-              inUse(e) || e == ERROR_ACCESS_DENIED
-                  ? tr("%1 is in use by another program; close it and try again")
-                        .arg(native(path))
-                  : tr("Can't rename %1 (error %2)").arg(native(path)).arg(e));
-        }
-        ++result.setAside;
-        step(QStringLiteral("set aside"));
-      }
-      const QString temp = freeName(path, JunctionTemp);
-      if (m_j.append({{"op", "junction"},
-                      {"id", t.id},
-                      {"path", path},
-                      {"temp", temp},
-                      {"to", prepared}}) < 0) {
-        return false;
-      }
-      step(QStringLiteral("junction"));
-      DWORD e = 0;
-      if (!makeJunction(temp, prepared)) {
-        return fail(tr("Can't make a junction at %1 (error %2)")
-                        .arg(native(path))
-                        .arg(::GetLastError()));
-      }
-      step(QStringLiteral("junction made"));
-      if (!moveTo(temp, path, false, &e)) {
-        return fail(tr("Can't put the junction at %1 (error %2)").arg(native(path)).arg(e));
-      }
-      ++result.junctions;
-      step(QStringLiteral("junction placed"));
-      return true;
+      return placeJunction(t, path, prepared);
     }
 
     // in place: what is there before is listed, so what appears can be told
@@ -1201,9 +1233,12 @@ private:
     }
     std::vector<Entry> before;
     walk(root, QString(), before);
+    const QStringList nested = nestedIn(t.id, root);
     QJsonArray names;
     for (const Entry& e : before) {
-      names.append(e.rel);
+      if (!underNested(e.path, nested)) {
+        names.append(e.rel);
+      }
     }
     if (m_j.append({{"op", "snapshot"}, {"id", t.id}, {"path", root}, {"files", names}}) < 0) {
       return false;
@@ -1545,8 +1580,10 @@ private:
     if (info(root).dir) {
       walk(root, QString(), found);
     }
+    const QStringList nested = nestedIn(id, root);
     for (const Entry& e : found) {
-      if (known.contains(e.rel.toLower()) || e.rel.endsWith(PartSuffix)) {
+      if (known.contains(e.rel.toLower()) || e.rel.endsWith(PartSuffix) ||
+          underNested(e.path, nested)) {
         continue;
       }
       if (dispose(target, e.rel, e.path, false) == Outcome::Pending) {
@@ -1565,9 +1602,53 @@ private:
     return Outcome::Done;
   }
 
+  // an in-place target (Link, Copy) may hold junction targets, each strictly
+  // inside it (a game's profile folder and its saves): the outer target's
+  // snapshot and sweep pass over them, their set-aside originals and temp names
+  static bool nestable(const Target& outer, const Target& inner)
+  {
+    const QString o = clean(outer.path), i = clean(inner.path);
+    return outer.technique != Technique::Junction && inner.technique == Technique::Junction &&
+           within(i, o) && i.compare(o, Qt::CaseInsensitive) != 0;
+  }
+
+  // the other targets strictly inside root: the plan's being deployed and the
+  // journal's
+  QStringList nestedIn(const QString& id, const QString& root)
+  {
+    QStringList out;
+    auto add = [&](const QString& otherId, const QString& path) {
+      if (otherId != id && within(path, root) && path.compare(root, Qt::CaseInsensitive) != 0 &&
+          !out.contains(path, Qt::CaseInsensitive)) {
+        out.append(path);
+      }
+    };
+    for (const auto& [otherId, path] : m_planTargets) {
+      add(otherId, path);
+    }
+    for (const QJsonObject& x : m_j.records()) {
+      if (x.value("op").toString() == "target") {
+        add(x.value("id").toString(), clean(x.value("path").toString()));
+      }
+    }
+    return out;
+  }
+
+  static bool underNested(const QString& path, const QStringList& nested)
+  {
+    for (const QString& n : nested) {
+      if (within(path, n) || clean(path).startsWith(n + QStringLiteral(".mo2r-"),
+                                                    Qt::CaseInsensitive)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   QString m_state;
   Journal m_j;
   QString m_stamp;
+  std::vector<std::pair<QString, QString>> m_planTargets;
 };
 
 }  // namespace

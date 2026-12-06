@@ -362,6 +362,80 @@ void testModifiedThroughLink()
   CHECK(get(e.mod("A/a.pak")) == "pak written through the link");
 }
 
+// a game's profile folder (in place, a copied file) holding its saves
+// (a junction to the profile's): the outer target's sweep passes over them
+void testNestedJunction()
+{
+  Env e = newEnv();
+  put(e.u("docs/Public/profile.lsf"), "game profile");
+  put(e.u("docs/Public/modsettings.lsx"), "users order");
+  put(e.u("docs/Public/Savegames/Story/old/old.lsv"), "users save");
+  put(e.mod("P/modsettings.lsx"), "profile order");
+  put(e.mod("P/saves/p1/p1.lsv"), "profile save");
+  Plan p        = basePlan(e);
+  Target pub    = target("public", e.u("docs/Public"), Technique::Copy, QString());
+  pub.files     = {{"modsettings.lsx", e.mod("P/modsettings.lsx")}};
+  pub.rules     = {{"*", NewFile::Leave}};
+  Target saves  = target("saves", e.u("docs/Public/Savegames/Story"), Technique::Junction,
+                         e.over + "/saves");
+  saves.linkTo  = e.mod("P/saves");
+  p.targets     = {pub, saves};
+  const auto before = treeOf(e.user);
+  Result r      = deploy(p, e.state);
+  CHECK(r.ok);
+  CHECK(r.error.isEmpty());
+  CHECK(get(e.u("docs/Public/modsettings.lsx")) == "profile order");
+  CHECK(isJunction(e.u("docs/Public/Savegames/Story")));
+  CHECK(get(e.u("docs/Public/Savegames/Story/p1/p1.lsv")) == "profile save");
+  CHECK(!exists(e.u("docs/Public/Savegames/Story/old/old.lsv")));
+  // the game writes a new save, its profile and a changed order
+  put(e.u("docs/Public/Savegames/Story/p2/p2.lsv"), "new save");
+  put(e.u("docs/Public/profile.lsf"), "game profile changed");
+  put(e.u("docs/Public/new.lsf"), "new game file");
+  put(e.u("docs/Public/modsettings.lsx"), "order changed by the game");
+  r = restore(e.state);
+  CHECK(r.ok);
+  CHECK(r.conflicts.isEmpty());
+  CHECK(!hasJournal(e.state));
+  CHECK(!isJunction(e.u("docs/Public/Savegames/Story")));
+  CHECK(get(e.u("docs/Public/Savegames/Story/old/old.lsv")) == "users save");
+  CHECK(!exists(e.u("docs/Public/Savegames/Story/p2")));
+  CHECK(get(e.u("docs/Public/modsettings.lsx")) == "users order");
+  CHECK(get(e.u("docs/Public/profile.lsf")) == "game profile changed");
+  CHECK(get(e.u("docs/Public/new.lsf")) == "new game file");
+  // the new save went straight to the profile's folder
+  CHECK(get(e.mod("P/saves/p2/p2.lsv")) == "new save");
+  CHECK(get(e.mod("P/saves/p1/p1.lsv")) == "profile save");
+  // the changed copy is collected aside (no capture folder), not in Overwrite
+  CHECK(r.collected == 1);
+  CHECK(r.left == 1);
+  (void)before;
+
+  // a junction to a folder takes no files, and only a folder of MO2's
+  Plan odd      = basePlan(e);
+  Target f      = target("f", e.u("docs/Other"), Technique::Junction, QString());
+  f.linkTo      = e.mod("P/saves");
+  f.files       = {{"x", e.mod("P/modsettings.lsx")}};
+  odd.targets   = {f};
+  CHECK(!deploy(odd, e.state).ok);
+  f.files.clear();
+  f.linkTo      = e.u("docs/Public");
+  odd.targets   = {f};
+  CHECK(!deploy(odd, e.state).ok);
+  CHECK(!hasJournal(e.state));
+
+  // two in-place targets, or a junction holding another target, still overlap
+  Plan bad      = basePlan(e);
+  Target a      = target("a", e.u("docs/Public"), Technique::Copy, QString());
+  Target b      = target("b", e.u("docs/Public/x"), Technique::Copy, QString());
+  bad.targets   = {a, b};
+  CHECK(!deploy(bad, e.state).ok);
+  Target j      = target("j", e.u("docs/Public"), Technique::Junction, QString());
+  Target k      = target("k", e.u("docs/Public/y"), Technique::Junction, QString());
+  bad.targets   = {j, k};
+  CHECK(!deploy(bad, e.state).ok);
+}
+
 void testCopyFallback()
 {
   Scenario s = scenario();
@@ -829,6 +903,7 @@ int main(int argc, char* argv[])
   testJunctionRoundTrip();
   testModifiedThroughLink();
   testCopyFallback();
+  testNestedJunction();
   testReadOnlySourceCopy();
   testContainment();
   testUsersFolderIsJunction();
