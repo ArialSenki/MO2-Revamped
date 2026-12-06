@@ -189,8 +189,10 @@ class StartTest(LaunchBase):
         self.assertTrue(self.run_game())
         plan = self.game.launch().last_plan
         self.assertEqual(plan.duplicates, [("LateAgain", "Late", "LateAgain")])
-        self.assertEqual(plan.late[0][:2], ("Early", "Late"))
-        self.assertEqual(launch_module.describe(plan)["modules"], [UA, UB])
+        # the load order put Late first by itself: nothing loads late
+        self.assertEqual(plan.late, [])
+        self.assertEqual(plan.reordered[0][:2], ("Early", "Late"))
+        self.assertEqual(launch_module.describe(plan)["modules"], [UB, UA])
 
     def test_a_reading_bug_doesnt_stop_the_game(self):
         self.install()
@@ -368,6 +370,7 @@ class FakePlan(loadorder.Plan):
         self.duplicates = [("Mod", "Old", "New")]
         self.conflicts = [("A", "B")]
         self.older = [("O", "Lib", "2.0.0.0", "1.0.0.0")]
+        self.outdated = [("Old mod", "GustavDev")]
 
 
 class DiagnoseTest(LaunchBase):
@@ -410,9 +413,9 @@ class DiagnoseTest(LaunchBase):
         self.assertEqual(
             check.activeProblems(),
             [diagnose.MISSING, diagnose.LATE, diagnose.SCRIPT_EXTENDER, diagnose.DUPLICATES,
-             diagnose.CONFLICTS, diagnose.OLDER, diagnose.DROPPED],
+             diagnose.CONFLICTS, diagnose.OLDER, diagnose.OUTDATED, diagnose.DROPPED],
         )
-        for key in range(7):
+        for key in range(8):
             self.assertTrue(check.shortDescription(key), key)
             self.assertTrue(check.fullDescription(key), key)
         missing = check.fullDescription(diagnose.MISSING)
@@ -424,6 +427,7 @@ class DiagnoseTest(LaunchBase):
         self.assertIn("L2 needs D2<br>", late + "<br>")
         self.assertIn("Mod: in Old and New; New&#x27;s is used", check.fullDescription(diagnose.DUPLICATES))
         self.assertIn("O needs Lib 2.0.0.0, found 1.0.0.0", check.fullDescription(diagnose.OLDER))
+        self.assertIn("Old mod (needs GustavDev)", check.fullDescription(diagnose.OUTDATED))
         self.assertIn(UA, check.fullDescription(diagnose.DROPPED))
         self.assertEqual(check.fullDescription(42), "")
         # the plan is kept until something changes

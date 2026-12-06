@@ -317,6 +317,125 @@ void stealing()
   CHECK(root->getOriginByName(L"Second").getFiles().size() == 1);
 }
 
+// the files of archives the game plugin lists (gamearchives.h): under their mod's
+// origin, the later order winning, loose files over them
+void gameArchives()
+{
+  readMods();
+  DirectoryRefresher refresher(&g_core, 2);
+  kit::DialogCloser closer;
+  refresher.setMods(modList({"Low", "High"}), Enabled);
+
+  DirectoryEntry root(L"data", nullptr, 0);
+  refresher.addModFilesToStructure(&root, "High", 2, modDir("High"), {});
+  const std::vector<GameArchives::Archive> archives{
+      {"Low", "Low.pak", 0, {"Public/Game/x.lsf", "Public/Game/only-low.lsf", "textures/sky.dds"}},
+      {"High", "Mods/High.pak", 1, {"Public/Game/x.lsf"}},
+      {"Gone", "Gone.pak", 2, {"Public/Game/x.lsf", "gone.txt"}},
+  };
+  refresher.addGameArchivesToStructure(&root, archives);
+  CHECK(winner(&root, L"Public\\Game\\x.lsf") == "High");
+  CHECK(archiveOf(&root, L"Public\\Game\\x.lsf") == "Mods/High.pak");
+  CHECK(root.searchFile(L"Public\\Game\\x.lsf")->getAlternatives().size() == 1);
+  CHECK(root.searchFile(L"Public\\Game\\x.lsf")->getArchive().order() == 1);
+  CHECK(winner(&root, L"Public\\Game\\only-low.lsf") == "Low");
+  CHECK(archiveOf(&root, L"Public\\Game\\only-low.lsf") == "Low.pak");
+  // a loose file wins over the archive's
+  CHECK(winner(&root, L"textures\\sky.dds") == "High");
+  CHECK(archiveOf(&root, L"textures\\sky.dds").isEmpty());
+  // a mod that isn't in the list
+  CHECK(winner(&root, L"gone.txt").isEmpty());
+  CHECK(root.getOriginByName(L"Low").getPriority() == 1);
+  // nothing to add
+  refresher.addGameArchivesToStructure(&root, {});
+  ModInfo::clear();
+}
+
+// a game whose mods put their folders elsewhere (Baldur's Gate 3: Public/ goes
+// to Data/Public, where the paks' files are): a pak's file meets a loose one
+// whether the mod has it under Data/ or at its top
+void gameFolderMoves()
+{
+  const QStringList extra{modDir("Low") + "/Public/Game/top.lsf",
+                          modDir("Low") + "/Public/Game/Sub/deep.lsf",
+                          modDir("High") + "/Data/Public/Game/data.lsf",
+                          modDir("High") + "/Public/Game/stay.lsf"};
+  for (const auto& f : extra) {
+    kit::write(f);
+  }
+  readMods();
+  DirectoryRefresher refresher(&g_core, 2);
+  kit::DialogCloser closer;
+  refresher.setMods(modList({"Low", "High"}), Enabled);
+
+  DirectoryEntry root(L"data", nullptr, 0);
+  refresher.addModFilesToStructure(&root, "Low", 1, modDir("Low"), {});
+  refresher.addModFilesToStructure(&root, "High", 2, modDir("High"), {});
+  CHECK(winner(&root, L"Public\\Game\\top.lsf") == "Low");
+
+  // Low's top-level Public/ first: High's file keeps the folder
+  refresher.moveGameFolders(&root, {{"Low", "Public", "Data/Public"},
+                                    {"Nobody", "Public", "Data/Public"},
+                                    {"Low", "NotThere", "Data/NotThere"}});
+  CHECK(winner(&root, L"Public\\Game\\top.lsf").isEmpty());
+  CHECK(winner(&root, L"Data\\Public\\Game\\top.lsf") == "Low");
+  CHECK(winner(&root, L"Data\\Public\\Game\\Sub\\deep.lsf") == "Low");
+  CHECK(winner(&root, L"Public\\Game\\stay.lsf") == "High");
+  CHECK(root.findSubDirectoryRecursive(L"Public") != nullptr);
+  // the origin knows its files where they are now
+  bool listed = false;
+  for (const auto& f : root.getOriginByName(L"Low").getFiles()) {
+    listed = listed || f->getRelativePath() == L"\\Data\\Public\\Game\\top.lsf";
+    CHECK(f->getRelativePath().find(L"\\Public\\Game\\top.lsf") != 0);
+  }
+  CHECK(listed);
+  // and where they really are on disk
+  const auto moved = root.searchFile(L"Data\\Public\\Game\\Sub\\deep.lsf");
+  CHECK(moved != nullptr &&
+        QDir::fromNativeSeparators(QString::fromStdWString(moved->getFullPath())) ==
+            modDir("Low") + "/Public/Game/Sub/deep.lsf");
+  // moved twice, it still knows
+  refresher.moveGameFolders(&root, {{"Low", "Data/Public/Game/Sub", "Data/Other"}});
+  const auto twice = root.searchFile(L"Data\\Other\\deep.lsf");
+  CHECK(twice != nullptr &&
+        QDir::fromNativeSeparators(QString::fromStdWString(twice->getFullPath())) ==
+            modDir("Low") + "/Public/Game/Sub/deep.lsf");
+  // a file the structure has where it is keeps its own path
+  const auto stay = root.searchFile(L"Public\\Game\\stay.lsf");
+  CHECK(stay != nullptr &&
+        QDir::fromNativeSeparators(QString::fromStdWString(stay->getFullPath())) ==
+            modDir("High") + "/Public/Game/stay.lsf");
+  // then High's: nothing left in Public/, which goes
+  refresher.moveGameFolders(&root, {{"High", "Public", "Data/Public"}});
+  CHECK(winner(&root, L"Data\\Public\\Game\\stay.lsf") == "High");
+  CHECK(root.findSubDirectoryRecursive(L"Public") == nullptr);
+  refresher.moveGameFolders(&root, {});
+
+  // the paks' files under Data/, as the game reads them
+  refresher.addGameArchivesToStructure(
+      &root, {{"Low", "Low.pak", 0, {"Data/Public/Game/data.lsf"}},
+              {"High", "High.pak", 1, {"Data/Public/Game/top.lsf"}}});
+  // as refresh() does: loose files above the archives' whatever the priority
+  root.getFileRegister()->sortOrigins();
+  // a pak against a loose Data/Public/... file: the loose one wins
+  CHECK(winner(&root, L"Data\\Public\\Game\\data.lsf") == "High");
+  CHECK(archiveOf(&root, L"Data\\Public\\Game\\data.lsf").isEmpty());
+  CHECK(root.searchFile(L"Data\\Public\\Game\\data.lsf")->getAlternatives().size() == 1);
+  // a pak against a mod's top-level Public/...: they meet, and the loose one wins
+  CHECK(winner(&root, L"Data\\Public\\Game\\top.lsf") == "Low");
+  const auto top = root.searchFile(L"Data\\Public\\Game\\top.lsf");
+  CHECK(top->getAlternatives().size() == 1);
+  CHECK(!top->getAlternatives().empty() && top->getAlternatives()[0].isFromArchive());
+
+  ModInfo::clear();
+  for (const auto& f : extra) {
+    QFile::remove(f);
+  }
+  QDir(modDir("Low") + "/Public").removeRecursively();
+  QDir(modDir("High") + "/Public").removeRecursively();
+  QDir(modDir("High") + "/Data").removeRecursively();
+}
+
 void refreshing()
 {
   // the mods know their archives when MO2 parses them
@@ -456,6 +575,8 @@ int main(int argc, char** argv)
                                                       {"reloading", reloading},
                                                       {"archives", archives},
                                                       {"stealing", stealing},
+                                                      {"gameArchives", gameArchives},
+                                                      {"gameFolderMoves", gameFolderMoves},
                                                       {"refreshing", refreshing}};
   for (const auto& [name, test] : tests) {
     std::printf("-- %s\n", name);

@@ -217,6 +217,11 @@ std::wstring FileEntry::getFullPath(OriginID originID) const
 
   std::wstring result = o->getPath();
 
+  // MO2 Revamped: a file the game plugin moved in the structure
+  if (const auto source = o->sourcePath(m_Index); !source.empty()) {
+    return result + L"\\" + source;
+  }
+
   // all intermediate directories
   recurseParents(result, m_Parent);
 

@@ -328,6 +328,8 @@ if ($suites -contains 'organizer') {
        Args = @((Join-Path $runs 'work-deploy')) },
     @{ Name = 'deploymentapi_test'; Src = @('deploymentapi.cpp', 'deployengine.cpp', 'rootcopy.cpp'); Moc = @("$dir\deploymentapi_plugin.h");
        Libs = @("$Qt\lib\Qt6Core.lib", 'advapi32.lib', 'user32.lib'); Args = @((Join-Path $runs 'work-deploymentapi')) },
+    @{ Name = 'gamearchives_test'; Src = @('gamearchives.cpp'); Moc = @("$dir\gamearchives_plugin.h");
+       Libs = @("$Qt\lib\Qt6Core.lib"); Args = @() },
     @{ Name = 'importpatch_test'; Src = @('importpatch.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", 'user32.lib');
        Args = @($fixtures, (Join-Path $runs 'work-importpatch')) },
     @{ Name = 'csv_server_test'; Src = @('csvbuilder.cpp', 'serverinfo.cpp'); Libs = @("$Qt\lib\Qt6Core.lib", $uibaseLib); Args = @() },
@@ -609,7 +611,7 @@ if ($suites -contains 'organizer') {
     @{ Name = 'directoryrefresher_test'; Logic = $true; Flags = @("/FI$dir\modinfo_fakes.h");
        Moc = @('settings.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h', 'modinfoseparator.h',
          'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\modinfo_fakes.h");
-       Src = @('directoryrefresher.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
+       Src = @('directoryrefresher.cpp', 'gamearchives.cpp', 'modinfo.cpp', 'modinforegular.cpp', 'modinfobackup.cpp', 'modinfooverwrite.cpp',
          'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp', 'categories.cpp', 'modrules.cpp',
          'qdirfiletree.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp',
          'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp',
@@ -650,7 +652,7 @@ if ($suites -contains 'organizer') {
        Flags = @("/FI$dir\organizercore_fakes.h", '/DDLLEXPORT=', "/I$Deps\libbsarch-0.0.12-release-x64");
        Moc = @('organizercore.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
          'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\organizercore_fakes.h");
-       Src = @('organizercore.cpp', 'deployengine.cpp', 'deploymentapi.cpp', 'profile.cpp', 'directoryrefresher.cpp', 'virtualfiletree.cpp', 'rootcopy.cpp', 'rootlaunch.cpp',
+       Src = @('organizercore.cpp', 'deployengine.cpp', 'deploymentapi.cpp', 'profile.cpp', 'directoryrefresher.cpp', 'gamearchives.cpp', 'virtualfiletree.cpp', 'rootcopy.cpp', 'rootlaunch.cpp',
          'importpatch.cpp', 'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'modinfo.cpp', 'modinforegular.cpp',
          'modinfobackup.cpp', 'modinfooverwrite.cpp', 'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp',
          'categories.cpp', 'modrules.cpp', 'qdirfiletree.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp',

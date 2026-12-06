@@ -80,6 +80,7 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         self._lslib = None
         self._base_dlls: set[str] | None = None
         self._problems = None
+        self._pak_file_lists = None
         # MO2 put this start's files in place (deploymentTargets() was asked
         # for it): no VFS, the game's own folders
         self.deployed_run = False
@@ -368,6 +369,26 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
             return None
         self.deployed_run = answer is not None
         return answer
+
+    def archiveContents(self, mods: list) -> list[dict[str, Any]]:
+        """The files inside the active mods' paks, for MO2's file structure:
+        with archive parsing on (Settings > Workarounds) they take part in
+        the mod list's conflict flags and the mod info's Conflicts tab, like
+        Bethesda's BSAs (ModOrganizer's gamearchives.h)."""
+        if not self.isInstalled():
+            return []
+        from .baldursgate3.conflicts import archive_contents
+
+        return archive_contents(self, mods)
+
+    def pak_file_lists(self):
+        """The file lists of the paks (baldursgate3/conflicts.py), kept for
+        the session: each refresh asks for them."""
+        if self._pak_file_lists is None:
+            from .baldursgate3.conflicts import FileListCache
+
+            self._pak_file_lists = FileListCache(self.plugin_data_path / "pak_files_cache.json")
+        return self._pak_file_lists
 
     def loadOrderMechanism(self) -> mobase.LoadOrderMechanism:
         return mobase.LoadOrderMechanism.PLUGINS_TXT

@@ -195,6 +195,150 @@ void DirectoryEntry::addFromBSA(const std::wstring& originName,
   m_Populated = true;
 }
 
+void DirectoryEntry::addFromArchiveList(const std::wstring& originName,
+                                        const std::wstring& directory, int priority,
+                                        const std::wstring& archiveName, int order,
+                                        const std::vector<std::wstring>& files,
+                                        FILETIME fileTime, DirectoryStats& stats)
+{
+  FilesOrigin& origin = createOrigin(originName, directory, priority, stats);
+
+  for (const auto& file : files) {
+    const auto slash = file.find_last_of(L"/\\");
+    DirectoryEntry* folder = this;
+    if (slash != std::wstring::npos) {
+      folder = getSubDirectoryRecursive(file.substr(0, slash), true, stats,
+                                        origin.getID());
+      if (folder == nullptr) {
+        continue;  // cov-exclude: a folder is made when it isn't there
+      }
+    }
+    const std::wstring_view name =
+        slash == std::wstring::npos ? std::wstring_view(file)
+                                    : std::wstring_view(file).substr(slash + 1);
+    if (!name.empty()) {
+      folder->insert(name, origin, fileTime, archiveName, order, stats);
+    }
+  }
+
+  m_Populated = true;
+}
+
+namespace
+{
+
+bool hasFilesBelow(const DirectoryEntry* dir)
+{
+  if (!dir->isEmpty()) {
+    bool files = false;
+    dir->forEachFileIndex([&](FileIndex) {
+      files = true;
+      return false;
+    });
+    if (files) {
+      return true;
+    }
+  }
+  for (const DirectoryEntry* sub : dir->getSubDirectories()) {
+    if (hasFilesBelow(sub)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// whether the origin's own copy of the file is a loose one
+bool looseIn(const FileEntry& file, OriginID origin)
+{
+  if (file.getOrigin() == origin) {
+    return !file.getArchive().isValid();
+  }
+  for (const auto& alt : file.getAlternatives()) {
+    if (alt.originID() == origin) {
+      return !alt.isFromArchive();
+    }
+  }
+  return false;  // cov-exclude: the origin's files list the origin
+}
+
+}  // namespace
+
+std::size_t DirectoryEntry::moveOriginFiles(const std::wstring& originName,
+                                            const std::wstring& from,
+                                            const std::wstring& to, DirectoryStats& stats)
+{
+  if (from.empty() || !originExists(originName)) {
+    return 0;
+  }
+  FilesOrigin& origin    = getOriginByName(originName);
+  DirectoryEntry* source = findSubDirectoryRecursive(from);
+  if (source == nullptr) {
+    return 0;
+  }
+
+  struct Moved
+  {
+    std::wstring dir;
+    std::wstring name;
+    FILETIME time;
+    // where it is in the mod's folder
+    std::wstring source;
+  };
+  std::vector<Moved> moved;
+  std::set<FileIndex> indices;
+  for (const FileEntryPtr& file : origin.getFiles()) {
+    // the folders between the source and the file
+    std::vector<const std::wstring*> parts;
+    bool under = false;
+    for (const DirectoryEntry* d = file->getParent(); d != nullptr; d = d->getParent()) {
+      if (d == source) {
+        under = true;
+        break;
+      }
+      parts.push_back(&d->getName());
+    }
+    if (!under || !looseIn(*file, origin.getID())) {
+      continue;
+    }
+    std::wstring dir = to;
+    for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+      dir.append(L"\\").append(**it);
+    }
+    std::wstring sourcePath = origin.sourcePath(file->getIndex());
+    if (sourcePath.empty()) {
+      sourcePath = file->getRelativePath();
+      while (!sourcePath.empty() && sourcePath.front() == L'\\') {
+        sourcePath.erase(0, 1);
+      }
+    }
+    moved.push_back(
+        {std::move(dir), file->getName(), file->getFileTime(), std::move(sourcePath)});
+    indices.insert(file->getIndex());
+  }
+  if (moved.empty()) {
+    return 0;
+  }
+
+  for (FileIndex index : indices) {
+    origin.removeFile(index);
+  }
+  m_FileRegister->removeOriginMulti(indices, origin.getID());
+
+  for (const auto& m : moved) {
+    DirectoryEntry* folder = getSubDirectoryRecursive(m.dir, true, stats, origin.getID());
+    if (folder != nullptr) {
+      if (auto file = folder->insert(m.name, origin, m.time, L"", -1, stats)) {
+        origin.setSourcePath(file->getIndex(), m.source);
+      }
+    }
+  }
+
+  if (!hasFilesBelow(source)) {
+    removeDir(from);
+  }
+  return moved.size();
+}
+
 void DirectoryEntry::propagateOrigin(int origin)
 {
   {

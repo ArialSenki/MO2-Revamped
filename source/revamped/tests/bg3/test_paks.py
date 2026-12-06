@@ -184,7 +184,12 @@ class Plan(unittest.TestCase):
             None,
         )
         self.assertEqual(plan.missing, [("needs (A)", "C")])
-        self.assertEqual(plan.late, [("needs (A)", "B", "lib")])
+        # the sort puts B first: nothing loads late any more
+        self.assertEqual(plan.late, [])
+        self.assertEqual(plan.reordered, [("needs (A)", "B", "lib")])
+        self.assertEqual([m["mod"] for m in plan.modules], ["lib", "needs"])
+        # MO2's GustavX base: a GustavDev dependency means an older game version
+        self.assertEqual(plan.outdated, [("needs (A)", "GustavDev")])
         self.assertEqual(plan.older[0][:2], ("needs (A)", "B"))
 
     def test_duplicate_module_higher_priority_wins(self):

@@ -11,7 +11,7 @@ import mobase
 
 from ..util import GAME_NAME, PLUGIN_NAME, tr
 
-MISSING, LATE, SCRIPT_EXTENDER, DUPLICATES, CONFLICTS, DROPPED, OLDER = range(7)
+MISSING, LATE, SCRIPT_EXTENDER, DUPLICATES, CONFLICTS, DROPPED, OLDER, OUTDATED = range(8)
 LISTED = 12
 
 
@@ -53,8 +53,8 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
     def description(self) -> str:
         return tr(
             "Warns when active Baldur's Gate 3 mods need mods that aren't active or "
-            "load after them, need the Script Extender, or were turned off by the "
-            "game on its last start."
+            "need each other, need the Script Extender, were made for an earlier game "
+            "version, or were turned off by the game on its last start."
         )
 
     def version(self) -> mobase.VersionInfo:
@@ -113,6 +113,7 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
                 (DUPLICATES, plan.duplicates),
                 (CONFLICTS, plan.conflicts),
                 (OLDER, plan.older),
+                (OUTDATED, plan.outdated),
             ):
                 if items:
                     keys.append(key)
@@ -123,12 +124,13 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
     def shortDescription(self, key: int) -> str:
         return {
             MISSING: tr("Mods need mods that aren't active"),
-            LATE: tr("Mods load before the mods they need"),
+            LATE: tr("Mods need each other"),
             SCRIPT_EXTENDER: tr("Mods need the Script Extender"),
             DUPLICATES: tr("One mod is installed twice"),
             CONFLICTS: tr("Mods that conflict are both active"),
             DROPPED: tr("The game turned off mods on its last start"),
             OLDER: tr("Mods need a newer version of a mod"),
+            OUTDATED: tr("Mods made for an earlier game version"),
         }.get(key, "")
 
     def fullDescription(self, key: int) -> str:
@@ -160,8 +162,10 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
                 for m, d, dm in plan.late
             ]
             return tr(
-                "These mods load before a mod they need:<br><br>{0}<br><br>Move the mod "
-                "they need above them in the mod list (a lower priority loads first)."
+                "These mods need each other, so one of them loads before a mod it "
+                "needs:<br><br>{0}<br><br>MO2 puts every other mod after the mods it "
+                "needs by itself; a loop like this one can't be put right. Usually one "
+                "of them is outdated: update it or turn it off."
             ).replace("{0}", _list(lines))
         if key == SCRIPT_EXTENDER:
             return tr(
@@ -202,6 +206,14 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
             return tr(
                 "These mods need a newer version of a mod than the one installed:"
                 "<br><br>{0}<br><br>Update the mods they need."
+            ).replace("{0}", _list(lines))
+        if key == OUTDATED:
+            lines = [tr("{0} (needs {1})").replace("{0}", m).replace("{1}", why) for m, why in plan.outdated]
+            return tr(
+                "The meta.lsx of these mods says they were made for an earlier version "
+                "of Baldur's Gate 3: they need GustavDev, the game's base module before "
+                "Patch 7, and the game now uses GustavX:<br><br>{0}<br><br>Many still "
+                "work, but if one of them misbehaves, look for an update."
             ).replace("{0}", _list(lines))
         return ""
 

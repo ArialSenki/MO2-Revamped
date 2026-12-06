@@ -22480,16 +22480,16 @@ Baixar o LSLib do GitHub (github.com/Norbyte/lslib)? Sem ele, esses mods ficam f
       <translation>Verificação da ordem de carregamento de Baldur&apos;s Gate 3</translation>
     </message>
     <message>
-      <source>Warns when active Baldur&apos;s Gate 3 mods need mods that aren&apos;t active or load after them, need the Script Extender, or were turned off by the game on its last start.</source>
-      <translation>Avisa quando mods ativos de Baldur&apos;s Gate 3 precisam de mods que não estão ativos ou que carregam depois deles, precisam do Script Extender, ou foram desativados pelo jogo na última inicialização.</translation>
+      <source>Warns when active Baldur&apos;s Gate 3 mods need mods that aren&apos;t active or need each other, need the Script Extender, were made for an earlier game version, or were turned off by the game on its last start.</source>
+      <translation>Avisa quando mods ativos de Baldur&apos;s Gate 3 precisam de mods que não estão ativos ou precisam uns dos outros, precisam do Script Extender, foram feitos para uma versão anterior do jogo, ou foram desativados pelo jogo na última inicialização.</translation>
     </message>
     <message>
       <source>Mods need mods that aren&apos;t active</source>
       <translation>Mods precisam de mods que não estão ativos</translation>
     </message>
     <message>
-      <source>Mods load before the mods they need</source>
-      <translation>Mods carregam antes dos mods de que precisam</translation>
+      <source>Mods need each other</source>
+      <translation>Há mods que precisam uns dos outros</translation>
     </message>
     <message>
       <source>Mods need the Script Extender</source>
@@ -22520,8 +22520,8 @@ Baixar o LSLib do GitHub (github.com/Norbyte/lslib)? Sem ele, esses mods ficam f
       <translation>Estes mods ativos precisam de mods que não estão instalados ou estão desativados (o meta.lsx deles os lista como dependências):&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Instale ou ative os mods de que precisam. Sem eles, o jogo desativa estes mods ao iniciar.</translation>
     </message>
     <message>
-      <source>These mods load before a mod they need:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Move the mod they need above them in the mod list (a lower priority loads first).</source>
-      <translation>Estes mods carregam antes de um mod de que precisam:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Mova o mod necessário para acima deles na lista de mods (uma prioridade menor carrega primeiro).</translation>
+      <source>These mods need each other, so one of them loads before a mod it needs:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;MO2 puts every other mod after the mods it needs by itself; a loop like this one can&apos;t be put right. Usually one of them is outdated: update it or turn it off.</source>
+      <translation>Estes mods precisam uns dos outros, então um deles carrega antes de um mod de que precisa:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;O MO2 coloca sozinho cada um dos outros mods depois dos mods de que precisa; um ciclo como este não pode ser corrigido. Geralmente um deles está desatualizado: atualize-o ou desative-o.</translation>
     </message>
     <message>
       <source>These active mods need the Baldur&apos;s Gate 3 Script Extender, which isn&apos;t installed or is turned off:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Install it from &lt;a href=&quot;https://www.nexusmods.com/baldursgate3/mods/2172&quot;&gt;nexusmods.com/baldursgate3/mods/2172&lt;/a&gt; as a mod (its DWrite.dll goes to bin/). Without it these mods don&apos;t work.</source>
@@ -22612,8 +22612,8 @@ Baixar o LSLib do GitHub (github.com/Norbyte/lslib)? Sem ele, esses mods ficam f
       <translation>Subir os mods necessários</translation>
     </message>
     <message>
-      <source>Moves each mod that others need just above them in the mod list, so it loads first.</source>
-      <translation>Coloca cada mod necessário logo acima dos que precisam dele, para que carregue antes.</translation>
+      <source>The game already gets each mod after the mods it needs. This also moves each mod that others need just above them in MO2&apos;s mod list, so the list shows the order the game uses.</source>
+      <translation>O jogo já recebe cada mod depois dos mods de que precisa. Isto também move cada mod de que outros precisam logo acima deles na lista de mods do MO2, para que a lista mostre a ordem usada pelo jogo.</translation>
     </message>
     <message>
       <source>the game</source>
@@ -22683,7 +22683,79 @@ Baixar o LSLib do GitHub (github.com/Norbyte/lslib)? Sem ele, esses mods ficam f
       <source>The load order the game will get, with each mod&apos;s problems: missing or late dependencies, the Script Extender, conflicts.</source>
       <translation>A ordem de carregamento que o jogo vai receber, com os problemas de cada mod: dependências ausentes ou que carregam tarde, o Script Extender e conflitos.</translation>
     </message>
-  </context>
+      <message>
+      <source>Mods made for an earlier game version</source>
+      <translation>Mods feitos para uma versão anterior do jogo</translation>
+    </message>
+    <message>
+      <source>{0} (needs {1})</source>
+      <translation>{0} (precisa de {1})</translation>
+    </message>
+    <message>
+      <source>The meta.lsx of these mods says they were made for an earlier version of Baldur&apos;s Gate 3: they need GustavDev, the game&apos;s base module before Patch 7, and the game now uses GustavX:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Many still work, but if one of them misbehaves, look for an update.</source>
+      <translation>O meta.lsx destes mods diz que foram feitos para uma versão anterior de Baldur&apos;s Gate 3: precisam de GustavDev, o módulo base do jogo antes do Patch 7, e o jogo agora usa GustavX:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Muitos ainda funcionam, mas se algum der problema, procure uma atualização.</translation>
+    </message>
+    <message>
+      <source>{0} moved before it (it needs it)</source>
+      <translation>{0} movido para antes (precisa dele)</translation>
+    </message>
+    <message>
+      <source>made for an earlier game version (needs {0})</source>
+      <translation>feito para uma versão anterior do jogo (precisa de {0})</translation>
+    </message>
+    <message>
+      <source>Load order</source>
+      <translation>Ordem de carregamento</translation>
+    </message>
+    <message>
+      <source>Pak conflicts</source>
+      <translation>Conflitos de paks</translation>
+    </message>
+    <message>
+      <source>Open this tab to look for pak conflicts.</source>
+      <translation>Abra esta aba para procurar conflitos de paks.</translation>
+    </message>
+    <message>
+      <source>Wins over</source>
+      <translation>Vence</translation>
+    </message>
+    <message>
+      <source>Loses to</source>
+      <translation>Perde para</translation>
+    </message>
+    <message>
+      <source>File in the pak</source>
+      <translation>Arquivo no pak</translation>
+    </message>
+    <message>
+      <source>Used from</source>
+      <translation>Usado de</translation>
+    </message>
+    <message>
+      <source>Also in</source>
+      <translation>Também em</translation>
+    </message>
+    <message>
+      <source>Filter the files</source>
+      <translation>Filtrar os arquivos</translation>
+    </message>
+    <message>
+      <source>Reading the paks&apos; file lists...</source>
+      <translation>Lendo as listas de arquivos dos paks...</translation>
+    </message>
+    <message>
+      <source>The pak conflicts couldn&apos;t be worked out; see MO2&apos;s log.</source>
+      <translation>Não foi possível calcular os conflitos de paks; veja o log do MO2.</translation>
+    </message>
+    <message>
+      <source>{0} files are in the paks of more than one mod, in {1} mods. The mod that loads last wins: the load order&apos;s modules in their order, then the paks without a module (overrides) by file name. With archive parsing on (Settings &gt; Workarounds), the mod list&apos;s conflict flags and each mod&apos;s Conflicts tab show them too.</source>
+      <translation>{0} arquivos estão nos paks de mais de um mod, em {1} mods. Vence o mod carregado por último: os módulos da ordem de carregamento na sua ordem, depois os paks sem módulo (overrides) por nome de arquivo. Com a análise de arquivos ativada (Settings &gt; Workarounds), os indicadores de conflito da lista de mods e a aba Conflicts de cada mod também os mostram.</translation>
+    </message>
+    <message>
+      <source>{0} paks couldn&apos;t be read and aren&apos;t counted.</source>
+      <translation>{0} paks não puderam ser lidos e não são contados.</translation>
+    </message>
+</context>
   <context>
     <name>Witcher3Game</name>
     <message>
