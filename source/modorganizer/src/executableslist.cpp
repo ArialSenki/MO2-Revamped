@@ -92,6 +92,9 @@ void ExecutablesList::loadFrom(const MOBase::IPluginGame* game,
     if (value("hide").toBool())
       flags |= Executable::Hide;
 
+    if (value("usevfs").toBool())
+      flags |= Executable::UseVfsWhenDeployed;
+
     if (map.contains("custom")) {
       // the "custom" setting only exists in older versions
       needsUpgrade = true;
@@ -132,6 +135,10 @@ std::vector<std::map<QString, QVariant>> ExecutablesList::toSaved() const
     map["toolbar"]          = item.isShownOnToolbar();
     map["ownicon"]          = item.usesOwnIcon();
     map["hide"]             = item.hide();
+    // only when set: the entries of every other instance stay as they were
+    if (item.flags().testFlag(Executable::UseVfsWhenDeployed)) {
+      map["usevfs"] = true;
+    }
     map["binary"]           = item.binaryInfo().filePath();
     map["arguments"]        = item.arguments();
     map["workingDirectory"] = item.workingDirectory();
@@ -527,6 +534,10 @@ void ExecutablesList::dump() const
 
     if (e.flags() & Executable::Hide) {
       flags.push_back("hide");
+    }
+
+    if (e.flags() & Executable::UseVfsWhenDeployed) {
+      flags.push_back("usevfs");
     }
 
     log::debug(" . executable '{}'\n"

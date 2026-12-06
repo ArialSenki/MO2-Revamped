@@ -141,6 +141,8 @@ private:
 /**
  * @brief Dialog to manage the list of executables
  **/
+class QCheckBox;
+
 class EditExecutablesDialog : public MOBase::TutorableDialog
 {
   Q_OBJECT;
@@ -188,6 +190,9 @@ private slots:
 private:
   std::unique_ptr<Ui::EditExecutablesDialog> ui;
   OrganizerCore& m_organizerCore;
+  // MO2 Revamped: Executable::UseVfsWhenDeployed, shown when the instance uses
+  // a real deployment
+  QCheckBox* m_useVfs = nullptr;
 
   // copy of the original executables, used to clear the current settings when
   // committing changes

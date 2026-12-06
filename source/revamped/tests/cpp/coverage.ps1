@@ -650,7 +650,7 @@ if ($suites -contains 'organizer') {
        Flags = @("/FI$dir\organizercore_fakes.h", '/DDLLEXPORT=', "/I$Deps\libbsarch-0.0.12-release-x64");
        Moc = @('organizercore.h', 'settings.h', 'profile.h', 'modinfo.h', 'modinforegular.h', 'modinfobackup.h', 'modinfooverwrite.h',
          'modinfoseparator.h', 'modinfoforeign.h', 'categories.h', 'directoryrefresher.h', "$dir\organizercore_fakes.h");
-       Src = @('organizercore.cpp', 'profile.cpp', 'directoryrefresher.cpp', 'virtualfiletree.cpp', 'rootcopy.cpp', 'rootlaunch.cpp',
+       Src = @('organizercore.cpp', 'deployengine.cpp', 'deploymentapi.cpp', 'profile.cpp', 'directoryrefresher.cpp', 'virtualfiletree.cpp', 'rootcopy.cpp', 'rootlaunch.cpp',
          'importpatch.cpp', 'testerevents.cpp', 'collectionmanifest.cpp', 'collectionfiles.cpp', 'modinfo.cpp', 'modinforegular.cpp',
          'modinfobackup.cpp', 'modinfooverwrite.cpp', 'modinfoseparator.cpp', 'modinfoforeign.cpp', 'modinfowithconflictinfo.cpp',
          'categories.cpp', 'modrules.cpp', 'qdirfiletree.cpp', 'settings.cpp', 'settingsutilities.cpp', 'serverinfo.cpp',

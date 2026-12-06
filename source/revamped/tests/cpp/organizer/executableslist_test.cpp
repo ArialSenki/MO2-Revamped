@@ -200,7 +200,8 @@ void saving(const QString& gameDir)
                          .steamAppID("5")
                          .workingDirectory("C:/")
                          .flags(Executable::ShowInToolbar | Executable::Hide));
-  list.setExecutable(Executable("B").flags(Executable::UseApplicationIcon));
+  list.setExecutable(Executable("B").flags(Executable::UseApplicationIcon |
+                                           Executable::UseVfsWhenDeployed));
   const auto maps = list.toSaved();
   CHECK(maps.size() == 2);
   CHECK(maps[0].at("title") == "A");
@@ -208,6 +209,9 @@ void saving(const QString& gameDir)
   CHECK(!maps[0].at("ownicon").toBool());
   CHECK(maps[0].at("hide").toBool());
   CHECK(maps[1].at("ownicon").toBool());
+  // "usevfs" only where it is set
+  CHECK(maps[0].count("usevfs") == 0);
+  CHECK(maps[1].at("usevfs").toBool());
 
   Game game;
   game.dir = QDir(gameDir);
@@ -217,6 +221,8 @@ void saving(const QString& gameDir)
   CHECK(loaded.get("A").isShownOnToolbar() && loaded.get("A").hide());
   CHECK(loaded.get("A").steamAppID() == "5");
   CHECK(loaded.get("B").usesOwnIcon());
+  CHECK(loaded.get("B").flags().testFlag(Executable::UseVfsWhenDeployed));
+  CHECK(!loaded.get("A").flags().testFlag(Executable::UseVfsWhenDeployed));
   CHECK(loaded.toSaved() == maps);
 
   // a list with keys missing reads them as empty

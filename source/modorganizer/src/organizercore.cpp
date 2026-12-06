@@ -398,6 +398,7 @@ void OrganizerCore::setUserInterface(IUserInterface* ui)
 
   // MO2 Revamped: a restore on start that left files is told once there's a window
   showRootConflictNotice();
+  showDeployNotice();
 
   checkForUpdates();
 }
@@ -728,7 +729,9 @@ bool OrganizerCore::bootstrap()
   }
 
   // MO2 Revamped: and a deployment a crash left in place (deployengine.h)
-  restoreDeployments();
+  if (!Deploy::pendingStates(deployBase()).isEmpty()) {
+    m_DeployNotice = restoreDeployments() ? DeployNotice::GivenBack : DeployNotice::Waiting;
+  }
 
   if (!cycleDiagnostics()) {
     return false;  // cov-exclude: cycleDiagnostics() only ever returns true
@@ -3627,8 +3630,40 @@ bool OrganizerCore::deploymentMarks(const QString& profileName, const QFileInfo&
   const auto d =
       deploymentDeclaration(game, m_PluginContainer, m_Settings,
                             QDir(m_Settings.paths().profiles()).filePath(profileName));
-  return d.valid() && DeploymentApi::marks(d, binary.absoluteFilePath(),
-                                           game->gameDirectory().absolutePath());
+  if (!d.valid()) {
+    return false;
+  }
+  const QString path = QDir::cleanPath(binary.absoluteFilePath());
+  if (DeploymentApi::marks(d, path, game->gameDirectory().absolutePath())) {
+    return true;
+  }
+  // MO2's own programs (Explorer++ shows the virtual folder) keep the VFS
+  const QString own = QDir::cleanPath(QCoreApplication::applicationDirPath()) + "/";
+  if (path.startsWith(own, Qt::CaseInsensitive)) {
+    return false;
+  }
+  for (const Executable& e : m_ExecutablesList) {
+    if (QDir::cleanPath(e.binaryInfo().absoluteFilePath()).compare(path, Qt::CaseInsensitive) ==
+            0 &&
+        e.flags().testFlag(Executable::UseVfsWhenDeployed)) {
+      log::info("deploy: {} keeps the VFS (its executable's setting)",
+                QDir::toNativeSeparators(path));
+      return false;
+    }
+  }
+  return true;
+}
+
+bool OrganizerCore::deploymentSupported(const QString& profileName)
+{
+  const IPluginGame* game = managedGame();
+  if (game == nullptr) {
+    return false;
+  }
+  auto* object = const_cast<QObject*>(static_cast<const QObject*>(game));
+  return DeploymentApi::parse(
+             DeploymentApi::query(object, QDir(m_Settings.paths().profiles()).filePath(profileName)))
+      .valid();
 }
 
 bool OrganizerCore::beforeDeployedRun(const QFileInfo& binary, const QDir& cwd,
@@ -3999,6 +4034,23 @@ bool OrganizerCore::rootProgramsRunning(bool ignoreGrace)
         return vfsProgramsRunning();
       });
 }
+void OrganizerCore::showDeployNotice()
+{
+  if (m_DeployNotice == DeployNotice::None || m_UserInterface == nullptr) {
+    return;
+  }
+  const bool waiting = m_DeployNotice == DeployNotice::Waiting;
+  m_DeployNotice     = DeployNotice::None;
+  MessageDialog::showMessage(
+      waiting ? tr("MO2 closed last time while the profile's files were in the game's "
+                   "folders, and a program that used them still runs. MO2 takes them out "
+                   "as soon as it closes. Nothing of yours was changed.")
+              : tr("MO2 closed last time while the profile's files were in the game's "
+                   "folders. They were taken out again and your own files are back as "
+                   "they were. Nothing of yours was changed."),
+      m_UserInterface->mainWindow(), true);
+}
+
 void OrganizerCore::showRootConflictNotice()
 {
   if (!m_RootConflictNoticePending || m_UserInterface == nullptr) {

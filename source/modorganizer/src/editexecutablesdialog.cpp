@@ -721,6 +721,10 @@ void EditExecutablesDialog::clearEdits()
   ui->useApplicationIcon->setChecked(false);
   ui->hide->setEnabled(false);
   ui->hide->setChecked(false);
+  if (m_useVfs != nullptr) {
+    m_useVfs->setEnabled(false);
+    m_useVfs->setChecked(false);
+  }
 
   m_lastGoodTitle = "";
 }
@@ -739,6 +743,9 @@ void EditExecutablesDialog::setEdits(const Executable& e)
   ui->steamAppID->setText(e.steamAppID());
   ui->useApplicationIcon->setChecked(e.usesOwnIcon());
   ui->hide->setChecked(e.hide());
+  if (m_useVfs != nullptr) {
+    m_useVfs->setChecked(e.flags().testFlag(Executable::UseVfsWhenDeployed));
+  }
 
   m_lastGoodTitle = e.title();
 
@@ -789,6 +796,9 @@ void EditExecutablesDialog::setEdits(const Executable& e)
   ui->createFilesInMod->setEnabled(true);
   ui->forceLoadLibraries->setEnabled(true);
   ui->hide->setEnabled(true);
+  if (m_useVfs != nullptr) {
+    m_useVfs->setEnabled(true);
+  }
 }
 
 void EditExecutablesDialog::save()
@@ -853,6 +863,14 @@ void EditExecutablesDialog::save()
     e->flags(e->flags() | Executable::Hide);
   } else {
     e->flags(e->flags() & (~Executable::Hide));
+  }
+
+  if (m_useVfs != nullptr) {
+    if (m_useVfs->isChecked()) {
+      e->flags(e->flags() | Executable::UseVfsWhenDeployed);
+    } else {
+      e->flags(e->flags() & (~Executable::UseVfsWhenDeployed));
+    }
   }
 
   setDirty(true);
@@ -1505,6 +1523,17 @@ QWidget* EditExecutablesDialog::createFluentDetails()
   addSwitchRow(rows, 0xED1A, tr("Hide from the Program list"),
                tr("Keeps the program here without listing it in the main window"),
                ui->hide);
+  m_useVfs = new QCheckBox(card);
+  m_useVfs->setObjectName(QStringLiteral("useVfsWhenDeployed"));
+  m_useVfs->setEnabled(false);
+  QFrame* vfsRow = addSwitchRow(
+      rows, 0xE8B7, tr("Keep the virtual file system"),
+      tr("Starts it with the VFS, not on the profile's files put in the game's folders"),
+      m_useVfs);
+  vfsRow->setVisible(m_organizerCore.settings().game().realDeployment());
+  connect(m_useVfs, &QCheckBox::toggled, [&] {
+    save();
+  });
   rowsLayout->addStretch(1);
 
   // duplicate and move on the left, remove on the right

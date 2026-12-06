@@ -49,7 +49,10 @@ public:
   {
     ShowInToolbar      = 0x02,
     UseApplicationIcon = 0x04,
-    Hide               = 0x08
+    Hide               = 0x08,
+    // MO2 Revamped: on a real deployment (deploymentapi.h), start it with the
+    // VFS anyway instead of on the files put in place
+    UseVfsWhenDeployed = 0x10
   };
 
   Q_DECLARE_FLAGS(Flags, Flag);

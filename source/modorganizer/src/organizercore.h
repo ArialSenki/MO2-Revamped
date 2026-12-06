@@ -343,8 +343,15 @@ public:
   // MO2 Revamped: a real deployment (deploymentapi.h). Whether `binary` runs
   // without usvfs, on the profile's files put in place: the instance's
   // deployment setting is "real", Root Builder is off, the game plugin
-  // declares targets and marks this program
+  // declares targets. The programs it marks (the game, its launcher) run on
+  // it, and so does every other program of the instance (tools such as a mod
+  // manager see the real files), except MO2's own and the executables set to
+  // keep the VFS (Executable::UseVfsWhenDeployed)
   bool deploymentMarks(const QString& profileName, const QFileInfo& binary);
+
+  // whether the game plugin declares a real deployment for the profile (the
+  // setting's checkbox is shown only then)
+  bool deploymentSupported(const QString& profileName);
 
   // beforeRun() without the VFS: the profile saved and the plugins told
   bool beforeDeployedRun(const QFileInfo& binary, const QDir& cwd,
@@ -812,6 +819,16 @@ private:
   QStringList m_RootConflictFiles;
   bool rootProgramsRunning(bool ignoreGrace = false);
   void showRootConflictNotice();
+  // a deployment a crash left in place, found at start: told once there's a
+  // window (given back, or still waiting for a program)
+  enum class DeployNotice
+  {
+    None,
+    GivenBack,
+    Waiting
+  };
+  DeployNotice m_DeployNotice = DeployNotice::None;
+  void showDeployNotice();
 
   bool m_ArchivesInit;
   // MO2 Revamped: the last enabledArchives() couldn't read the list
