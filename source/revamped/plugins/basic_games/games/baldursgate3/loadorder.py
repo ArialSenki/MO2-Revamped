@@ -166,6 +166,8 @@ class Plan:
         self.older: list[tuple[str, str, str, str]] = []  # (mod, dep, needed, found)
         self.conflicts: list[tuple[str, str]] = []
         self.left_out: list[tuple[str, str]] = []  # (mod, why)
+        # (mod, pak, winner): another mod's pak of that name is the game's
+        self.shadowed: list[tuple[str, str, str]] = []
         self.stale: list[str] = []
         self.needs_lslib: list[tuple[str, str]] = []
         self.needs_se: list[str] = []
@@ -208,11 +210,27 @@ def make_plan(
     plan.base = (previous.base if previous else []) or [dict(modsettings.GUSTAVX)]
     plan.base = plan.base[:1]
 
+    # two mods' paks of the same file name: the game's Mods folder holds one
+    # (the higher priority mod's, under the VFS and on a deployment alike),
+    # so the other's module isn't there and must not be listed (an entry the
+    # game can't find can make it reset the whole list)
+    # (A newer copy of the same module is the duplicate case below.)
+    pak_owner: dict[str, tuple[str, str]] = {}
+    for entry in entries:
+        for module in entry.modules:
+            if module.get("pak"):
+                pak_owner[str(module["pak"]).casefold()] = (entry.name, module["uuid"].casefold())
     by_uuid: dict[str, dict[str, Any]] = {}
     for entry in entries:
         for module in entry.modules:
             uuid = module["uuid"].casefold()
             if uuid in BASE_MODULE_UUIDS:
+                continue
+            owner, owner_uuid = pak_owner.get(
+                str(module.get("pak") or "").casefold(), (entry.name, uuid)
+            )
+            if owner != entry.name and owner_uuid != uuid:
+                plan.shadowed.append((entry.name, str(module["pak"]), owner))
                 continue
             earlier = by_uuid.get(uuid)
             if earlier is not None:

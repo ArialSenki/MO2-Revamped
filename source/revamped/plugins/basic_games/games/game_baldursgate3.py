@@ -172,11 +172,7 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
             return
         if after_game.deployment_in_place(self):
             return
-        self.import_since = None
-        if self.setting("import_game_installed_mods"):
-            paks = after_game.new_paks(self.overwrite_path, since)
-            if paks:
-                after_game.import_paks(self._organizer, paks, mobase.GuessedString)
+        after_game.finish_given_back(self, self._organizer, since, mobase.GuessedString)
 
     def settings(self) -> list[mobase.PluginSetting]:
         # the keys and defaults of basic_games' plugin, so instances keep theirs

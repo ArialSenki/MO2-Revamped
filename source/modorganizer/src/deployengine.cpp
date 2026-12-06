@@ -147,6 +147,14 @@ Info info(const QString& path)
   return i;
 }
 
+// a copy keeps its source's time as the drive can hold it: FAT32 keeps 2 s,
+// exFAT 10 ms, NTFS 100 ns. Within 2 s it is the same time (FILETIME ticks)
+bool sameTime(qint64 a, qint64 b)
+{
+  const qint64 diff = a > b ? a - b : b - a;
+  return diff <= 20000000;
+}
+
 // where path really is, through every link; empty when it can't be opened
 QString finalPath(const QString& path)
 {
@@ -217,6 +225,14 @@ bool moveTo(const QString& from, const QString& to, bool otherVolume, DWORD* err
   const DWORD flags = MOVEFILE_WRITE_THROUGH | (otherVolume ? MOVEFILE_COPY_ALLOWED : 0);
   const bool ok     = ::MoveFileExW(w(from).c_str(), w(to).c_str(), flags) != FALSE;
   *error            = lastError(ok);
+  if (ok && otherVolume && ::GetFileAttributesW(w(from).c_str()) != INVALID_FILE_ATTRIBUTES) {
+    // to another drive Windows copies, and when the original can't be
+    // deleted (still open) it still says it moved: the copy goes and the
+    // file waits like any other in use, instead of being in both places
+    ::DeleteFileW(w(to).c_str());
+    *error = ERROR_SHARING_VIOLATION;
+    return false;
+  }
   return ok;
 }
 
@@ -1683,7 +1699,7 @@ private:
     }
     const bool sameFile  = d.vol == quint32(r.value("vol").toDouble()) &&
                           d.index == r.value("index").toString().toULongLong();
-    const bool sameAttrs = d.size == big(r.value("size")) && d.time == big(r.value("time"));
+    const bool sameAttrs = d.size == big(r.value("size")) && sameTime(d.time, big(r.value("time")));
     if (sameFile || sameAttrs) {
       if (sameFile && !sameAttrs) {
         // written through the hard link: the mod's own file changed
@@ -1815,7 +1831,7 @@ private:
           const bool sameFile = d.vol == quint32(item->value("vol").toDouble()) &&
                                 d.index == item->value("index").toString().toULongLong();
           const bool sameAttrs =
-              d.size == big(item->value("size")) && d.time == big(item->value("time"));
+              d.size == big(item->value("size")) && sameTime(d.time, big(item->value("time")));
           ours = sameFile || (sameAttrs && d.links <= 1);
         }
         ours = ours || cached(cache, key, d);
@@ -2048,9 +2064,15 @@ bool addProcess(const QString& stateDir, unsigned long pid)
     return false;
   }
   HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-  const qint64 at = h ? created(h) : 0;
-  if (h) {
-    ::CloseHandle(h);
+  if (h == nullptr) {
+    // gone already (a short-lived child): a record without its start time
+    // would take any later process with that number for it
+    return true;
+  }
+  const qint64 at = created(h);
+  ::CloseHandle(h);
+  if (at == 0) {
+    return true;
   }
   return j.append({{"op", "process"}, {"pid", double(pid)}, {"created", big(at)}}) >= 0;
 }

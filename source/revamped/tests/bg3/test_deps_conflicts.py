@@ -50,6 +50,30 @@ class Sort(unittest.TestCase):
         self.assertEqual(sorted(uuids(plan)), ["A", "B"])
         self.assertEqual(len(plan.late), 1)
 
+    def test_same_pak_name_two_mods_only_the_winner_listed(self):
+        # the game's Mods folder holds one Patch.pak: the higher priority
+        # mod's; the other's module isn't there and isn't written
+        plan = loadorder.make_plan(
+            [
+                entry("Low", dict(module("Low", U["A"]), pak="Patch.pak")),
+                entry("High", dict(module("High", U["B"]), pak="patch.PAK")),
+            ],
+            None,
+        )
+        self.assertEqual(uuids(plan), ["High"])
+        self.assertEqual(plan.shadowed, [("Low", "Patch.pak", "High")])
+        self.assertEqual(plan.left_out, [])
+        # the same module in both: the duplicate case, no shadowing
+        plan = loadorder.make_plan(
+            [
+                entry("Old", dict(module("Mod", U["A"]), pak="Mod.pak")),
+                entry("New", dict(module("Mod", U["A"]), pak="Mod.pak")),
+            ],
+            None,
+        )
+        self.assertEqual(plan.shadowed, [])
+        self.assertEqual(len(plan.duplicates), 1)
+
     def test_the_uninstaller_case_fixes_itself(self):
         # "Mod Uninstaller needs Mod Configuration Menu, which loads after it"
         plan = loadorder.make_plan(

@@ -28,6 +28,7 @@ ERRORS_SHOWN = 15
 # how long the plugin waits for a real deployment to be given back
 GIVE_BACK_WAIT_SECONDS = 120
 _POLL_MS = 5000
+_SLOW_POLL_MS = 30000
 
 
 def se_log_folders(docs: Path, game_dir: Path) -> list[Path]:
@@ -87,14 +88,75 @@ def report_se_errors(game, since: float) -> list[str]:
     return errors
 
 
-def new_paks(overwrite: Path, since: float) -> list[Path]:
+def workspace_pak_names(organizer, overwrite: Path) -> set[str]:
+    """The names of the paks MO2 packs from the mods' workspaces into
+    Overwrite/Mods before a start (launch._pack): MO2's own, never a pak
+    the game's mod manager installed."""
+    from .loadorder import packable_folders, workspace_pak
+
+    names: set[str] = set()
+    try:
+        mods = organizer.modList()
+        for name in mods.allModsByProfilePriority():
+            mod = mods.getMod(name)
+            if mod is None or mod.isOverwrite() or mod.isSeparator():
+                continue
+            path = Path(mod.absolutePath())
+            for folder in packable_folders(path):
+                names.add(workspace_pak(overwrite, name, folder).name.casefold())
+    except Exception as e:  # noqa: BLE001 - then only the time decides
+        log_warning(f"couldn't list the mods' workspaces: {e}")
+    return names
+
+
+def new_paks(overwrite: Path, since: float, exclude: set[str] | None = None) -> list[Path]:
     folder = overwrite / "Mods"
+    exclude = exclude or set()
     try:
         return sorted(
-            p for p in folder.glob("*.pak") if p.is_file() and p.stat().st_mtime >= since
+            p
+            for p in folder.glob("*.pak")
+            if p.is_file() and p.stat().st_mtime >= since and p.name.casefold() not in exclude
         )
     except OSError:
         return []
+
+
+def take_back_collected(game, since: float) -> bool:
+    """The modsettings.lsx the game left in its folder, which the core
+    collected aside when it gave the deployment back, becomes the profile's
+    if it is newer than the start and differs. after_run takes it back from
+    the game's folder already when MO2 waited for the game; this is for when
+    it didn't (the interface unlocked, or never locked): then after_run came
+    before the game wrote anything."""
+    from .deploy import state_dir
+    from .loadorder import write
+
+    collected = state_dir(game) / "collected"
+    try:
+        copies = sorted(
+            (s / "profile" / "modsettings.lsx" for s in collected.iterdir() if s.is_dir()),
+            key=lambda f: f.parent.parent.name,
+        )
+    except OSError:
+        return False
+    copies = [c for c in copies if c.is_file()]
+    if not copies:
+        return False
+    last = copies[-1]
+    try:
+        if last.stat().st_mtime < since:
+            return False
+        data = last.read_bytes()
+        mine = game.modsettings_path
+        if mine.is_file() and mine.read_bytes() == data:
+            return False
+        write(mine, data.decode("utf-8", "replace"), game.modsettings_backups)
+    except OSError as e:
+        log_warning(f"couldn't take back the game's modsettings.lsx: {e}")
+        return False
+    log_info("the load order the game changed is the profile's now")
+    return True
 
 
 def _free_mod_name(organizer, name: str) -> str:
@@ -151,22 +213,37 @@ def after_game(game, organizer, since: float, schedule: Callable[[int, Callable[
     real deployment given back), checked again every few seconds until then."""
     if waited == 0.0:
         report_se_errors(game, since)
+        # an earlier start's import still pending (MO2 didn't see its
+        # deployment given back): that one's paks come too
+        pending = game.import_since
+        if pending is not None and pending < since:
+            since = pending
     if deployment_in_place(game):
         # kept for the next start too, in case MO2 closes first (it gives
         # the deployment back as it closes)
         game.import_since = since
-        if waited >= GIVE_BACK_WAIT_SECONDS:
-            log_debug("the deployment is still in place; the game's paks are imported later")
-            return
+        # the game may run long after MO2 stopped waiting for it (the
+        # interface unlocked): checked less often then, never given up
+        delay = _POLL_MS if waited < GIVE_BACK_WAIT_SECONDS else _SLOW_POLL_MS
         schedule(
-            _POLL_MS,
-            lambda: after_game(game, organizer, since, schedule, guessed, waited + _POLL_MS / 1000),
+            delay,
+            lambda: after_game(game, organizer, since, schedule, guessed, waited + delay / 1000),
         )
         return
+    finish_given_back(game, organizer, since, guessed)
+
+
+def finish_given_back(game, organizer, since: float, guessed: Callable[[str], object]) -> None:
+    """Once the deployment of a start since `since` is given back: the load
+    order the game wrote, then the paks its mod manager installed."""
     game.import_since = None
+    try:
+        take_back_collected(game, since)
+    except Exception as e:  # noqa: BLE001 - the paks still come
+        log_warning(f"after the deployment: {e}")
     if not game.setting("import_game_installed_mods"):
         return
-    paks = new_paks(game.overwrite_path, since)
+    paks = new_paks(game.overwrite_path, since, workspace_pak_names(organizer, game.overwrite_path))
     if paks:
         import_paks(organizer, paks, guessed)
 

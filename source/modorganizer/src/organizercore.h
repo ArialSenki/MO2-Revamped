@@ -853,6 +853,8 @@ private:
     Waiting
   };
   DeployNotice m_DeployNotice = DeployNotice::None;
+  // the files the last give back kept both of (restoreDeployments)
+  int m_DeployConflicts = 0;
   void showDeployNotice();
 
   bool m_ArchivesInit;

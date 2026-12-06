@@ -33,6 +33,12 @@ class Mod:
     def absolutePath(self) -> str:
         return str(self._path)
 
+    def isOverwrite(self) -> bool:
+        return False
+
+    def isSeparator(self) -> bool:
+        return False
+
 
 class ModList:
     def __init__(self, organizer):
@@ -41,6 +47,9 @@ class ModList:
 
     def getMod(self, name):
         return self.organizer.mods.get(name)
+
+    def allModsByProfilePriority(self):
+        return list(self.organizer.mods)
 
     def setActive(self, name, active):
         if active:
@@ -175,13 +184,35 @@ class AfterGameTest(unittest.TestCase):
             self.assertEqual(self.organizer.list.active, ["ModioThing"])
             # still in place after the wait: left for the next start
             write(journal, "{}")
+            delays = []
             after_game.after_game(
-                self.game, self.organizer, self.since, lambda ms, f: None, str,
+                self.game, self.organizer, self.since, lambda ms, f: delays.append(ms), str,
                 waited=after_game.GIVE_BACK_WAIT_SECONDS,
             )
             self.assertEqual(self.game.import_since, self.since)
+            # the game may run long after MO2 stopped waiting: never given up
+            self.assertEqual(delays, [after_game._SLOW_POLL_MS])
         finally:
             after_game.deployment_in_place = original
+
+    def test_workspace_paks_packed_at_the_start_stay(self):
+        mod = self.organizer.createMod("My Mod")
+        write(Path(mod.absolutePath()) / "Work" / "Mods" / "Work" / "meta.lsx", "<save/>")
+        mods = self.game.overwrite_path / "Mods"
+        # packed by MO2 after the start time was taken
+        write(mods / "My_Mod_Work.pak", "packed")
+        write(mods / "ModioThing.pak", "from mod.io")
+        after_game.after_game(self.game, self.organizer, self.since, self.fail_schedule, str)
+        self.assertEqual(self.organizer.list.active, ["ModioThing"])
+        self.assertTrue((mods / "My_Mod_Work.pak").is_file())
+
+    def test_an_earlier_pending_import_comes_too(self):
+        mods = self.game.overwrite_path / "Mods"
+        write(mods / "FirstRun.pak", "x", age=600)
+        self.game.import_since = time.time() - 900
+        after_game.after_game(self.game, self.organizer, self.since, self.fail_schedule, str)
+        self.assertEqual(self.organizer.list.active, ["FirstRun"])
+        self.assertIsNone(self.game.import_since)
 
     @staticmethod
     def fail_schedule(ms, f):

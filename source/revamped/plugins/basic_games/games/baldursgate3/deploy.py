@@ -38,12 +38,13 @@ from .util import (
     SE_CONFIG_FOLDER,
     TOP_LEVEL_DATA_FOLDERS,
     log_debug,
+    log_info,
     log_warning,
     subfolders,
 )
 
 # how long an answer is used again for the same mods and paks
-CACHE_SECONDS = 30.0
+CACHE_SECONDS = 10.0
 
 EXECUTABLES = ["bin/bg3.exe", "bin/bg3_dx11.exe", "Launcher/LariLauncher.exe"]
 
@@ -121,10 +122,49 @@ def data_files(mod_folders: list[Path], overwrite: Path) -> list[dict]:
     return list(chosen.values())
 
 
-def pak_files(mod_folders: list[Path], overwrite: Path, known: dict[str, list[Path]]) -> list[dict]:
+def user_paks(mods_folder: Path, state: Path | None = None) -> list[Path]:
+    """The paks the user has in the real documents' Mods folder (put there by
+    hand or by the game's mod manager). The deployment sets that folder aside
+    for its junction, so they go in with the mods' paks: under the VFS the
+    game saw them too, and the load order keeps their modules
+    (keep_external_mods). While a deployment is still in place the user's
+    folder is the one set aside (deployengine's suffix); a junction that is
+    MO2's own (into its state folder) is never read as the user's."""
+    folder = mods_folder.with_name(mods_folder.name + ".mo2r-original")
+    if not folder.is_dir():
+        folder = mods_folder
+        if folder.is_junction() and state is not None:
+            try:
+                target = Path(os.path.realpath(folder))
+                if os.path.normcase(str(target)).startswith(os.path.normcase(str(state))):
+                    return []
+            except OSError:
+                return []
+    if not folder.is_dir():
+        return []
+    try:
+        return sorted(
+            (e for e in folder.iterdir() if e.is_file() and e.suffix.casefold() == ".pak"),
+            key=lambda e: e.name.casefold(),
+        )
+    except OSError as e:
+        log_warning(f"couldn't list the paks in {folder}: {e}")
+        return []
+
+
+def pak_files(
+    mod_folders: list[Path],
+    overwrite: Path,
+    known: dict[str, list[Path]],
+    user: list[Path] | None = None,
+) -> list[dict]:
     """Every active mod's paks by name into the documents' Mods folder, a
-    later mod's over an earlier one's; Overwrite's Mods/*.pak last."""
+    later mod's over an earlier one's; Overwrite's Mods/*.pak last. The
+    user's own paks (user_paks) come first: a mod's pak of the same name
+    wins over them, as under the VFS."""
     chosen: dict[str, dict] = {}
+    for pak in user or ():
+        chosen[pak.name.casefold()] = {"path": pak.name, "source": str(pak)}
     for modpath in mod_folders:
         paks = known.get(str(modpath))
         for pak in paks if paks is not None else scan_mod_paks(modpath):
@@ -169,10 +209,42 @@ def convert_configs(mod_folders: list[Path]) -> None:
                     convert_yaml(file)
 
 
+def needs_forced_loads(game) -> bool:
+    """Native mods (bin/NativeMods) without Native Mod Loader in the mods:
+    under the VFS MO2 loads them itself (force_load_dlls), which a start on
+    the deployment can't do, and in the game's folder nothing else would
+    load them. Such a start goes on the VFS, as before."""
+    try:
+        if not game.setting("force_load_dlls"):
+            return False
+        native = [d for d in game.forced_dlls() if d.replace("\\", "/").casefold().startswith("nativemods/")]
+        if not native:
+            return False
+        # Native Mod Loader's proxy in a mod (the game ships a bink2w64.dll of
+        # its own, so MO2's merged tree always has one)
+        folders = [Path(m.absolutePath()) for m in game.active_mods()] + [game.overwrite_path]
+        for folder in folders:
+            for sub in ("bin", "Root/bin"):
+                if (folder / sub / "bink2w64.dll").is_file():
+                    return False
+    except Exception as e:  # noqa: BLE001 - the deployment as declared then
+        log_warning(f"couldn't check the native mods: {e}")
+        return False
+    if not getattr(game, "_told_forced_loads", False):
+        game._told_forced_loads = True
+        log_info(
+            "native mods without Native Mod Loader: the game starts on the virtual file "
+            "system, where MO2 loads them itself (" + ", ".join(native[:5]) + ")"
+        )
+    return True
+
+
 def targets(game, profile_path: str) -> dict | None:
     """The declaration for deploymentTargets(); None when the game isn't
     there or Root Builder handles the mods (the VFS then, as before)."""
     if not game.isInstalled() or game.root_builder_enabled():
+        return None
+    if needs_forced_loads(game):
         return None
     profile = Path(profile_path)
     docs = Path(game.documentsDirectory().absolutePath())
@@ -180,7 +252,7 @@ def targets(game, profile_path: str) -> dict | None:
     overwrite = game.overwrite_path
     mod_folders = [Path(m.absolutePath()) for m in game.active_mods()]
     known = game.mapper().known_paks
-    paks = pak_files(mod_folders, overwrite, known)
+    paks = pak_files(mod_folders, overwrite, known, user_paks(docs / "Mods", state_dir(game)))
 
     # MO2 asks twice for a start (which programs, then what to place) and the
     # load order is made in between: the same mods and paks a moment later

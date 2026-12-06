@@ -116,15 +116,26 @@ class FileListCache:
             self._save()
 
     def _save(self) -> None:
+        # only the copy under the lock: the checks of every pak and the
+        # encoding (big, with texture paks) would keep MO2's refresh
+        # (archiveContents, known()) waiting
         with self._lock:
             if not self._dirty or self._entries is None:
                 return
-            entries = {k: v for k, v in self._entries.items() if os.path.exists(k)}
-            self._entries = entries
-            data = json.dumps(
-                {"version": CACHE_VERSION, "paks": entries}, ensure_ascii=False, separators=(",", ":")
-            ).encode("utf-8")
+            snapshot = dict(self._entries)
             self._dirty = False
+        gone = [k for k in snapshot if not os.path.exists(k)]
+        for k in gone:
+            del snapshot[k]
+        data = json.dumps(
+            {"version": CACHE_VERSION, "paks": snapshot}, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+        if gone:
+            with self._lock:
+                for k in gone:
+                    # unless it was read again meanwhile
+                    if k in self._entries and not os.path.exists(k):
+                        del self._entries[k]
         try:
             write_atomically(self.file, data)
         except OSError as e:

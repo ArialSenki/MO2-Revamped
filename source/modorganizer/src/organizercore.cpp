@@ -732,6 +732,16 @@ bool OrganizerCore::bootstrap()
   // MO2 Revamped: and a deployment a crash left in place (deployengine.h)
   if (!Deploy::pendingStates(deployBase()).isEmpty()) {
     m_DeployNotice = restoreDeployments() ? DeployNotice::GivenBack : DeployNotice::Waiting;
+    // a program from before the restart still runs on it: watched like one
+    // this session started, so it goes back once that program closes, not
+    // only when MO2 does
+    const QStringList waiting = Deploy::pendingStates(deployBase());
+    if (m_DeployNotice == DeployNotice::Waiting && !waiting.isEmpty() &&
+        m_DeployTimer != nullptr) {
+      m_DeployState = waiting.first();
+      m_DeployIdle.invalidate();
+      m_DeployTimer->start();
+    }
   }
 
   if (!cycleDiagnostics()) {
@@ -3627,7 +3637,8 @@ QString OrganizerCore::deployBase() const
 
 bool OrganizerCore::restoreDeployments()
 {
-  bool done = true;
+  bool done        = true;
+  m_DeployConflicts = 0;
   for (const QString& state : Deploy::pendingStates(deployBase())) {
     log::info("deploy: files of {} are deployed, giving them back",
               QDir::toNativeSeparators(state));
@@ -3636,6 +3647,7 @@ bool OrganizerCore::restoreDeployments()
       log::info("deploy: given back: {} of the user's restored, {} deployed files "
                 "removed, {} moved to Overwrite, {} collected, {} conflicts",
                 r.returned, r.removed, r.captured, r.collected, r.conflicts.size());
+      m_DeployConflicts += int(r.conflicts.size());
       for (const QString& c : r.conflicts) {
         log::warn("deploy: kept both, check it: {}", QDir::toNativeSeparators(c));
       }
@@ -3665,6 +3677,10 @@ void OrganizerCore::notifyDeploymentState()
 
 bool OrganizerCore::giveBackDeploymentNow(QString* why)
 {
+  // a game Steam started in the last moments isn't recorded yet
+  if (!m_DeployState.isEmpty() && Deploy::hasJournal(m_DeployState)) {
+    registerDeployedPrograms();
+  }
   for (const QString& state : Deploy::pendingStates(deployBase())) {
     if (Deploy::programsRunning(state)) {
       if (why != nullptr) {
@@ -3783,12 +3799,27 @@ bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
 
   auto fail = [&](const QString& reason) {
     log::error("deploy: {} isn't started: {}", binary.fileName(), reason);
+    // some of what it placed may be in use still (an antivirus scanning a
+    // new file): then it stays, watched, and goes back once it is free
+    const bool left = Deploy::hasJournal(state);
+    if (left) {
+      m_DeployState = state;
+      m_DeployIdle.invalidate();
+      if (m_DeployTimer != nullptr) {
+        m_DeployTimer->start();
+      }
+      notifyDeploymentState();
+    }
     QMessageBox::warning(
         parent, tr("Can't start %1").arg(binary.fileName()),
-        tr("MO2 couldn't put the profile's files where %1 looks for them, so it isn't "
-           "started. Everything it had placed was given back; none of your files "
-           "changed.\n\n%2")
-            .arg(binary.fileName(), reason));
+        (left ? tr("MO2 couldn't put the profile's files where %1 looks for them, so it "
+                   "isn't started. Some of what it placed is still in use; it goes back "
+                   "as soon as it is free (\"Deployed\" in the status bar until then).")
+              : tr("MO2 couldn't put the profile's files where %1 looks for them, so it "
+                   "isn't started. Everything it had placed was given back; none of your "
+                   "files changed."))
+                .arg(binary.fileName()) +
+            QStringLiteral("\n\n") + reason);
     return false;
   };
   if (!d.valid()) {
@@ -3931,14 +3962,26 @@ void OrganizerCore::registerDeployedPrograms()
   // started), and the children of those already recorded
   HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snap != INVALID_HANDLE_VALUE) {
+    // the recorded programs still in this snapshot: a number a closed one
+    // had can be reused, and its new owner's children aren't the game's
+    QSet<DWORD> live;
+    {
+      PROCESSENTRY32W p{};
+      p.dwSize = sizeof(p);
+      for (BOOL more = ::Process32FirstW(snap, &p); more; more = ::Process32NextW(snap, &p)) {
+        if (m_DeployPids.contains(p.th32ProcessID)) {
+          live.insert(p.th32ProcessID);
+        }
+      }
+    }
     PROCESSENTRY32W e{};
     e.dwSize = sizeof(e);
     for (BOOL more = ::Process32FirstW(snap, &e); more; more = ::Process32NextW(snap, &e)) {
       const QString name = QString::fromWCharArray(e.szExeFile).toLower();
-      if (m_DeployPids.contains(e.th32ProcessID) || ignored.contains(name)) {
+      if (live.contains(e.th32ProcessID) || ignored.contains(name)) {
         continue;
       }
-      bool ours = m_DeployPids.contains(e.th32ParentProcessID);
+      bool ours = live.contains(e.th32ParentProcessID);
       if (!ours && names.contains(name)) {
         if (HANDLE h = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID)) {
           wchar_t path[MAX_PATH * 2];
@@ -4165,14 +4208,22 @@ void OrganizerCore::showDeployNotice()
   }
   const bool waiting = m_DeployNotice == DeployNotice::Waiting;
   m_DeployNotice     = DeployNotice::None;
-  MessageDialog::showMessage(
+  QString text =
       waiting ? tr("MO2 closed last time while the profile's files were in the game's "
                    "folders, and a program that used them still runs. MO2 takes them out "
                    "as soon as it closes. Nothing of yours was changed.")
               : tr("MO2 closed last time while the profile's files were in the game's "
                    "folders. They were taken out again and your own files are back as "
-                   "they were. Nothing of yours was changed."),
-      m_UserInterface->mainWindow(), true);
+                   "they were.");
+  if (!waiting && m_DeployConflicts > 0) {
+    text += QStringLiteral(" ") +
+            tr("%n file(s) couldn't go back to where they were: both are kept, yours "
+               "with .mo2r-original at the end of its name. The list is in MO2's log.",
+               "", m_DeployConflicts);
+  } else if (!waiting) {
+    text += QStringLiteral(" ") + tr("Nothing of yours was changed.");
+  }
+  MessageDialog::showMessage(text, m_UserInterface->mainWindow(), true);
 }
 
 void OrganizerCore::showRootConflictNotice()

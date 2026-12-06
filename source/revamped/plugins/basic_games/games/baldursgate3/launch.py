@@ -169,6 +169,11 @@ class Launch:
         finally:
             self.cache.save()
         self.last_plan = plan
+        for mod, pak, winner in plan.shadowed:
+            log_warning(
+                f"{mod}: {pak} isn't loaded, {winner} has a pak of the same name "
+                "(the one the game gets); its module is left out of the load order"
+            )
         if plan.left_out or plan.needs_lslib:
             self._warn_left_out(plan)
         if plan.missing and game.setting("warn_missing_dependencies"):
@@ -353,7 +358,15 @@ class Launch:
         mapper = game.mapper()
         # the paks found for this start: never used for a later one
         mapper.known_paks = {}
-        if getattr(game, "deployed_run", False):
+        # the next start declares its deployment afresh (loose files, Root
+        # and SE configs aren't in the answer's key)
+        game._deploy_cache = None
+        # deployed_run says the core was told of a deployment, which any
+        # query does (Edit Executables too); only one really in place counts:
+        # a start on the VFS gives any deployment back first
+        from .after_game import deployment_in_place
+
+        if getattr(game, "deployed_run", False) and deployment_in_place(game):
             # on a real deployment the game (or a tool: BG3 Mod Manager) wrote
             # the copy in its own folder, not the profile's
             from .deploy import prune_collected, take_back_modsettings

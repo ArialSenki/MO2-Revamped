@@ -22,6 +22,12 @@ class DeployTest(PluginBase):
         self.assertIsNotNone(answer)
         return answer
 
+    def in_place(self) -> None:
+        """What the core leaves while a deployment is in place."""
+        journal = deploy_module.state_dir(self.game) / "journal.jsonl"
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        journal.write_text("{}")
+
     @staticmethod
     def by_id(answer: dict) -> dict[str, dict]:
         return {t["id"]: t for t in answer["targets"]}
@@ -47,6 +53,8 @@ class DeployTest(PluginBase):
                 "Data/Generated/y.dds",
                 "Mods/Loose/meta.lsx",
                 "bin/NativeMods/cam.dll",
+                # Native Mod Loader: in the game's folder it loads cam.dll
+                "bin/bink2w64.dll",
                 "Root/bin/DWrite.dll",
                 "Script Extender/cfg.json",
                 "SE_CONFIG/MCM/settings.json",
@@ -104,6 +112,72 @@ class DeployTest(PluginBase):
             sorted(f["path"] for f in data["files"]),
             ["Generated/y.dds", "Mods/Loose/meta.lsx", "Public/Loose/Stats/x.txt", "Public/o.txt"],
         )
+
+    def test_native_mods_without_loader_start_on_the_vfs(self):
+        self.install()
+        self.organizer.setPluginSetting(NAME, "force_load_dlls", True)
+        self.organizer.add_mod("Native", ["bin/NativeMods/cam.dll"])
+        # MO2 loads cam.dll itself under the VFS; nothing would in the game's folder
+        self.assertIsNone(self.game.deploymentTargets(str(self.organizer.profile)))
+        self.organizer.add_mod("NML", ["bin/bink2w64.dll"])
+        self.assertIsNotNone(self.game.deploymentTargets(str(self.organizer.profile)))
+
+    def test_users_own_paks_go_in_under_the_mods(self):
+        self.install()
+        self.pak_mod("A", UA)
+        own = self.docs / "Mods"
+        own.mkdir(parents=True, exist_ok=True)
+        (own / "Modio.pak").write_bytes(b"pak")
+        (own / "A.pak").write_bytes(b"older A")
+        (own / "notes.txt").write_text("x")
+        paks = {f["path"]: Path(f["source"]) for f in self.by_id(self.declared())["mods"]["files"]}
+        self.assertEqual(paks["Modio.pak"], own / "Modio.pak")
+        # a mod's pak of the same name wins
+        self.assertEqual(paks["A.pak"], self.organizer.mods / "A" / "A.pak")
+        self.assertNotIn("notes.txt", paks)
+        # while a deployment is in place, the folder set aside is the user's
+        aside = self.docs / "Mods.mo2r-original"
+        own.rename(aside)
+        self.game._deploy_cache = None
+        paks = {f["path"]: Path(f["source"]) for f in self.by_id(self.declared())["mods"]["files"]}
+        self.assertEqual(paks["Modio.pak"], aside / "Modio.pak")
+
+    def test_a_query_alone_doesnt_take_back_modsettings(self):
+        # Edit Executables asks for the declaration while a VFS start runs
+        self.install()
+        self.pak_mod("A", UA)
+        self.assertTrue(self.run_game())
+        self.declared()
+        written = self.game.modsettings_path.read_bytes()
+        real = self.game.real_modsettings_path
+        real.parent.mkdir(parents=True, exist_ok=True)
+        real.write_bytes(b"the user's own order")
+        self.game._on_finished_run(self.exe(), 0)
+        self.assertEqual(self.game.modsettings_path.read_bytes(), written)
+
+    def test_modsettings_the_core_collected_taken_back_when_mo2_didnt_wait(self):
+        # the interface unlocked: after_run came before the game wrote; the
+        # copy the core collected at the give back becomes the profile's
+        from basic_games.games.baldursgate3 import after_game
+
+        self.install()
+        self.pak_mod("A", UA)
+        self.assertTrue(self.run_game())
+        since = after_game.now()
+        written = self.game.modsettings_path.read_bytes()
+        collected = deploy_module.state_dir(self.game) / "collected"
+        old = collected / "20260101-000000-000" / "profile" / "modsettings.lsx"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"older")
+        os.utime(old, (since - 100, since - 100))
+        self.assertFalse(after_game.take_back_collected(self.game, since))
+        new = collected / "20261206-000000-000" / "profile" / "modsettings.lsx"
+        new.parent.mkdir(parents=True)
+        changed = written.replace(b"</save>", b"<!-- game --></save>")
+        new.write_bytes(changed)
+        self.assertTrue(after_game.take_back_collected(self.game, since))
+        self.assertEqual(self.game.modsettings_path.read_bytes(), changed)
+        self.assertFalse(after_game.take_back_collected(self.game, since))
 
     def test_local_saves_by_junction_to_the_profile(self):
         self.install()
@@ -171,6 +245,7 @@ class DeployTest(PluginBase):
         changed = written.replace(b"</save>", b"<!-- game --></save>")
         self.assertNotEqual(changed, written)
         real.write_bytes(changed)
+        self.in_place()
         self.game._on_finished_run(self.exe(), 0)
         self.assertEqual(self.game.modsettings_path.read_bytes(), changed)
         # the same: nothing to do
@@ -239,6 +314,7 @@ class DeployTest(PluginBase):
         real = self.game.real_modsettings_path
         real.parent.mkdir(parents=True, exist_ok=True)
         real.write_bytes(b"order from the mod manager")
+        self.in_place()
         self.game._on_finished_run(tool, 0)
         self.assertEqual(self.game.modsettings_path.read_bytes(), b"order from the mod manager")
 
