@@ -381,7 +381,7 @@ class PendingImportTest(PluginBase):
         self.assertEqual(self.game.import_since, 1.0)
         imported = []
         original = after_game.import_paks
-        after_game.import_paks = lambda organizer, paks, guessed: imported.extend(paks)
+        after_game.import_paks = lambda organizer, paks, guessed, *rest: imported.extend(paks)
         try:
             self.game._on_ui(None)
             self.assertEqual([p.name for p in imported], ["Modio.pak"])

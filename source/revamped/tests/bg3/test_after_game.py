@@ -40,6 +40,9 @@ class Mod:
     def isSeparator(self) -> bool:
         return False
 
+    def addCategory(self, name: str) -> None:
+        self.categories = getattr(self, "categories", []) + [name]
+
 
 class ModList:
     def __init__(self, organizer):
@@ -209,6 +212,56 @@ class AfterGameTest(unittest.TestCase):
         self.assertEqual(list(self.organizer.mods), ["A"])
         self.assertEqual((self.base / "mods" / "A" / "A.pak").read_text(), "again")
         self.assertEqual(self.organizer.list.active, ["A", "A"])
+
+    def test_modio_page_summary_and_category(self):
+        mods = self.game.overwrite_path / "Mods"
+        meta = meta_lsx("Better Camp", "c1", "BetterCamp", raw_description="")
+        meta = meta.replace(b'<attribute id="UUID"', b'<attribute id="PublishHandle" type="uint64" value="4242"/><attribute id="UUID"')
+        write_pak(mods / "BetterCamp.pak", {"Mods/BetterCamp/meta.lsx": meta})
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            if "/tags" in url:
+                return {"data": [{"name": "Category", "tags": ["Gameplay", "Visual"]},
+                                 {"name": "Platform", "tags": ["Windows"]}]}
+            if "/mods/4242" in url:
+                return {"name": "Better Camp", "profile_url": "https://mod.io/g/baldursgate3/m/better-camp",
+                        "summary": "Camp, but better", "submitted_by": {"username": "camper"},
+                        "modfile": {"version": "2.0"},
+                        "tags": [{"name": "Windows"}, {"name": "Gameplay"}]}
+            return {"data": [{"id": 6715}]}
+
+        made = after_game.import_paks(self.organizer, [mods / "BetterCamp.pak"], str, "KEY", fetch)
+        self.assertEqual(made, ["Better Camp"])
+        self.assertTrue(all("api_key=KEY" in u for u in asked))
+        self.assertTrue(any("/games/6715/mods/4242" in u for u in asked))
+        self.assertEqual(self.organizer.mods["Better Camp"].categories, ["Gameplay"])
+        from PyQt6.QtCore import QSettings
+
+        ini = QSettings(str(self.base / "mods" / "Better Camp" / "meta.ini"), QSettings.Format.IniFormat)
+        self.assertEqual(ini.value("url"), "https://mod.io/g/baldursgate3/m/better-camp")
+        self.assertEqual(ini.value("notes"), "Camp, but better")
+        self.assertEqual(ini.value("comments"), "mod.io, by Tester")
+
+    def test_modio_unreachable_or_without_key(self):
+        mods = self.game.overwrite_path / "Mods"
+        write(mods / "A.pak", "x")
+        calls = []
+        self.assertEqual(after_game.import_paks(self.organizer, [mods / "A.pak"], str, "", calls.append), ["A"])
+        self.assertEqual(calls, [])
+        from basic_games.games.baldursgate3 import modio
+
+        def down(url):
+            raise OSError("no network")
+
+        self.assertEqual(modio.lookup("KEY", [1, 2], down), {})
+        import urllib.error
+
+        def refused(url):
+            raise urllib.error.HTTPError(url, 401, "Unauthorized", None, None)
+
+        self.assertEqual(modio.lookup("KEY", [1], refused), {})
 
     def test_asked_and_the_choice_kept(self):
         mods = self.game.overwrite_path / "Mods"

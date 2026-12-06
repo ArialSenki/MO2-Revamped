@@ -221,6 +221,13 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
                 "ask",
             ),
             mobase.PluginSetting(
+                "modio_api_key",
+                "Your read-only mod.io API key (mod.io > your account > API access). "
+                "With it, a mod the game's mod manager installed gets its category, "
+                "page and summary from mod.io when it is added to the mod list.",
+                "",
+            ),
+            mobase.PluginSetting(
                 "keep_external_mods",
                 "Keep in the load order the mods enabled outside MO2 (the in-game "
                 "mod manager, paks put in the documents' Mods folder) while their "

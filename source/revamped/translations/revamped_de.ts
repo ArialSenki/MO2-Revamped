@@ -22946,6 +22946,10 @@ LSLib von GitHub herunterladen (github.com/Norbyte/lslib)? Ohne es bleiben diese
       <translation>Vom Spiel installierte Mods</translation>
     </message>
     <message>
+      <source>Your read-only mod.io API key (mod.io &gt; your account &gt; API access). With it, a mod the game&apos;s mod manager installed gets its category, page and summary from mod.io when it is added to the mod list.</source>
+      <translation>Dein schreibgeschützter mod.io-API-Schlüssel (mod.io &gt; dein Konto &gt; API-Zugang). Damit erhält eine Mod, die der Mod-Manager des Spiels installiert hat, beim Hinzufügen zur Modliste Kategorie, Seite und Zusammenfassung von mod.io.</translation>
+    </message>
+    <message>
       <source>mod.io, by {0}</source>
       <translation>mod.io, von {0}</translation>
     </message>

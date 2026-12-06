@@ -200,7 +200,7 @@ def pak_title(pak: Path, module: dict | None = None) -> str:
     return clean_mod_name(str(module.get("name", ""))) or pak.stem
 
 
-def write_mod_info(mod_folder: Path, module: dict) -> None:
+def write_mod_info(mod_folder: Path, module: dict, remote: dict | None = None) -> None:
     """What the pak says of itself into the new mod's meta.ini, where MO2
     reads it at the next refresh: the version, the author in the notes
     column and the description in the mod's notes. Written before MO2
@@ -213,12 +213,16 @@ def write_mod_info(mod_folder: Path, module: dict) -> None:
     version = int(module.get("version64") or 0)
     if version > 0:
         meta.setValue("version", version64_text(version))
-    author = str(module.get("author") or "").strip()
+    remote = remote or {}
+    author = str(module.get("author") or remote.get("author") or "").strip()
+    if remote.get("url"):
+        meta.setValue("url", remote["url"])
+        meta.setValue("hasCustomURL", True)
     meta.setValue(
         "comments",
         tr("mod.io, by {0}").format(author) if author else tr("mod.io"),
     )
-    description = str(module.get("description") or "").strip()
+    description = str(module.get("description") or remote.get("summary") or "").strip()
     if description:
         meta.setValue("notes", description)
     meta.sync()
@@ -241,10 +245,23 @@ def _mod_with_pak(organizer, pak_name: str) -> str | None:
     return None
 
 
-def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -> list[str]:
+def import_paks(
+    organizer, paks: list[Path], guessed: Callable[[str], object], modio_key: str = "",
+    fetch=None,
+) -> list[str]:
     """Each pak into a new mod named as the mod is, active in the profile; a
-    pak a mod already holds (downloaded again) replaces that mod's."""
+    pak a mod already holds (downloaded again) replaces that mod's. With the
+    user's mod.io key, the mod's page, summary and category come from mod.io."""
+    from .modio import lookup
+
     made: list[str] = []
+    modules = {pak: pak_module(pak) for pak in paks}
+    remote = lookup(
+        modio_key,
+        [int(m.get("publish_handle") or 0) for m in modules.values()],
+        fetch,
+    )
+    categories: dict[str, str] = {}
     for pak in paks:
         owner = _mod_with_pak(organizer, pak.name)
         if owner is not None:
@@ -257,7 +274,8 @@ def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -
             log_info(f"the game downloaded {pak.name} again; the mod {owner} has it now")
             made.append(owner)
             continue
-        module = pak_module(pak)
+        module = modules[pak]
+        info = remote.get(int(module.get("publish_handle") or 0))
         name = _free_mod_name(organizer, pak_title(pak, module))
         mod = organizer.createMod(guessed(name))
         if mod is None:
@@ -271,10 +289,12 @@ def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -
             log_warning(f"couldn't move {pak.name} into the mod {mod.name()}: {e}")
             continue
         try:
-            write_mod_info(Path(mod.absolutePath()), module)
+            write_mod_info(Path(mod.absolutePath()), module, info)
         except Exception as e:  # noqa: BLE001 - the mod is there all the same
             log_warning(f"couldn't write what {pak.name} says of itself: {e}")
         made.append(mod.name())
+        if info and info.get("category"):
+            categories[mod.name()] = info["category"]
     if made:
         # the profile knows a new mod only after the refresh: activated
         # before it, the mod stayed inactive
@@ -282,6 +302,14 @@ def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -
         for name in made:
             if not organizer.modList().setActive(name, True):
                 log_warning(f"couldn't activate the mod {name}; activate it in the mod list")
+        # a category only on the mod MO2 read after the refresh: it saves it
+        for name, category in categories.items():
+            mod = organizer.modList().getMod(name)
+            if mod is not None:
+                try:
+                    mod.addCategory(category)
+                except Exception as e:  # noqa: BLE001 - the mod is there all the same
+                    log_warning(f"couldn't give {name} the category {category}: {e}")
         log_info(
             "the game's mod manager installed paks; they are mods of the profile now: "
             + ", ".join(made)
@@ -354,7 +382,7 @@ def finish_given_back(
             except Exception as e:  # noqa: BLE001 - asked again next time
                 log_warning(f"couldn't keep the choice: {e}")
     if action == "add":
-        import_paks(organizer, paks, guessed)
+        import_paks(organizer, paks, guessed, str(game.setting(MODIO_KEY_SETTING) or ""))
     elif action == "remove":
         remove_paks(paks)
     else:
@@ -367,6 +395,8 @@ def finish_given_back(
 # what is done with the paks the game's mod manager installed
 ACTION_SETTING = "game_installed_mods_action"
 ACTIONS = ("ask", "add", "overwrite", "remove")
+# the user's own read-only mod.io API key
+MODIO_KEY_SETTING = "modio_api_key"
 
 
 def _to_trash(path: Path) -> bool:
