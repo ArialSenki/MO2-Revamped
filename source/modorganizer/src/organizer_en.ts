@@ -13474,7 +13474,12 @@ This function will guess the versioning scheme under the assumption that the ins
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4215"/>
+        <location filename="organizercore.cpp" line="3389"/>
+        <source>%1 can&apos;t start with the virtual file system while the profile&apos;s files are still in the game&apos;s folders for a program that runs on them. Close that program and try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="4252"/>
         <source>The mod &quot;%1&quot;, set in Edit programs to receive new files, is disabled in this profile. Turn it on or choose another mod.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13505,59 +13510,59 @@ This function will guess the versioning scheme under the assumption that the ins
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3403"/>
+        <location filename="organizercore.cpp" line="3423"/>
         <source>Error</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3698"/>
+        <location filename="organizercore.cpp" line="3718"/>
         <source>Can&apos;t start %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3699"/>
+        <location filename="organizercore.cpp" line="3719"/>
         <source>MO2 couldn&apos;t put the profile&apos;s files where %1 looks for them, so it isn&apos;t started. Everything it had placed was given back; none of your files changed.
 
 %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3706"/>
+        <location filename="organizercore.cpp" line="3726"/>
         <source>The game plugin&apos;s deployment can&apos;t be used; the reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3744"/>
+        <location filename="organizercore.cpp" line="3764"/>
         <source>Another MO2 instance (%1) has its files in place for this game. Close what it started, or start it once so it gives them back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3749"/>
+        <location filename="organizercore.cpp" line="3769"/>
         <source>The reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3930"/>
+        <location filename="organizercore.cpp" line="3967"/>
         <source>MO2 can&apos;t write to the game folder (%1), so the files from the mods&apos; Root folders that must be real files there (script extender, ENB, ReShade, DXVK and similar) weren&apos;t copied. The game starts without them. Move the game out of Program Files, or give your account write access to its folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4051"/>
+        <location filename="organizercore.cpp" line="4088"/>
         <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders, and a program that used them still runs. MO2 takes them out as soon as it closes. Nothing of yours was changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4054"/>
+        <location filename="organizercore.cpp" line="4091"/>
         <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders. They were taken out again and your own files are back as they were. Nothing of yours was changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4067"/>
+        <location filename="organizercore.cpp" line="4104"/>
         <source>Some files MO2 copied into the game folder (%1) were changed by something else while they were there, perhaps a game update. MO2 left them as they are and kept its backups of the game&apos;s own files in %2. The files are named in MO2&apos;s log; check them, or let Steam verify the game&apos;s files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4211"/>
+        <location filename="organizercore.cpp" line="4248"/>
         <source>The mod &quot;%1&quot; assigned to this program no longer exists. Choose another one in Edit programs.</source>
         <oldsource>The mod &quot;%1&quot; chosen to receive this program&apos;s new files no longer exists. Choose another one in Edit programs.</oldsource>
         <translation type="unfinished"></translation>
