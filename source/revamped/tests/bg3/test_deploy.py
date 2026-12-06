@@ -131,7 +131,11 @@ class DeployTest(PluginBase):
         (own / "A.pak").write_bytes(b"older A")
         (own / "notes.txt").write_text("x")
         paks = {f["path"]: Path(f["source"]) for f in self.by_id(self.declared())["mods"]["files"]}
-        self.assertEqual(paks["Modio.pak"], own / "Modio.pak")
+        # placed from a copy in the profile: MO2 only takes files from the
+        # mods, Overwrite and the profile
+        staged = Path(self.organizer.profile) / "deploy-user-paks"
+        self.assertEqual(paks["Modio.pak"], staged / "Modio.pak")
+        self.assertEqual((staged / "Modio.pak").read_bytes(), b"pak")
         # a mod's pak of the same name wins
         self.assertEqual(paks["A.pak"], self.organizer.mods / "A" / "A.pak")
         self.assertNotIn("notes.txt", paks)
@@ -139,8 +143,12 @@ class DeployTest(PluginBase):
         aside = self.docs / "Mods.mo2r-original"
         own.rename(aside)
         self.game._deploy_cache = None
+        (aside / "Modio.pak").write_bytes(b"pak, newer")
+        (aside / "A.pak").unlink()
         paks = {f["path"]: Path(f["source"]) for f in self.by_id(self.declared())["mods"]["files"]}
-        self.assertEqual(paks["Modio.pak"], aside / "Modio.pak")
+        self.assertEqual(paks["Modio.pak"], staged / "Modio.pak")
+        self.assertEqual((staged / "Modio.pak").read_bytes(), b"pak, newer")
+        self.assertFalse((staged / "A.pak").exists())
 
     def test_a_query_alone_doesnt_take_back_modsettings(self):
         # Edit Executables asks for the declaration while a VFS start runs

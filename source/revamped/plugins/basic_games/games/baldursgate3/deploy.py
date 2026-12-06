@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import configparser
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -152,6 +153,41 @@ def user_paks(mods_folder: Path, state: Path | None = None) -> list[Path]:
         return []
 
 
+USER_PAKS = "deploy-user-paks"
+
+
+def stage_user_paks(paks: list[Path], profile: Path) -> list[Path]:
+    """The user's own paks copied into the profile (USER_PAKS), where MO2
+    takes files from: the deployment only places files from the mods,
+    Overwrite and the profile, and the user's folder itself is set aside
+    while the profile's files are in place. A copy is made again only when
+    the user's file changed; a pak no longer there goes."""
+    folder = profile / USER_PAKS
+    wanted = {p.name.casefold(): p for p in paks}
+    staged: list[Path] = []
+    try:
+        if folder.is_dir():
+            for e in folder.iterdir():
+                if e.is_file() and e.name.casefold() not in wanted:
+                    e.unlink()
+        elif paks:
+            folder.mkdir(parents=True)
+    except OSError as e:
+        log_warning(f"couldn't prepare {folder}: {e}")
+        return []
+    for src in paks:
+        dest = folder / src.name
+        try:
+            s = src.stat()
+            d = dest.stat() if dest.is_file() else None
+            if d is None or d.st_size != s.st_size or int(d.st_mtime) != int(s.st_mtime):
+                shutil.copy2(src, dest)
+            staged.append(dest)
+        except OSError as e:
+            log_warning(f"couldn't copy your pak {src} for the start: {e}")
+    return staged
+
+
 def pak_files(
     mod_folders: list[Path],
     overwrite: Path,
@@ -252,7 +288,8 @@ def targets(game, profile_path: str) -> dict | None:
     overwrite = game.overwrite_path
     mod_folders = [Path(m.absolutePath()) for m in game.active_mods()]
     known = game.mapper().known_paks
-    paks = pak_files(mod_folders, overwrite, known, user_paks(docs / "Mods", state_dir(game)))
+    own = stage_user_paks(user_paks(docs / "Mods", state_dir(game)), profile)
+    paks = pak_files(mod_folders, overwrite, known, own)
 
     # MO2 asks twice for a start (which programs, then what to place) and the
     # load order is made in between: the same mods and paks a moment later
