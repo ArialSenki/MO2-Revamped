@@ -152,15 +152,18 @@ def after_game(game, organizer, since: float, schedule: Callable[[int, Callable[
     if waited == 0.0:
         report_se_errors(game, since)
     if deployment_in_place(game):
+        # kept for the next start too, in case MO2 closes first (it gives
+        # the deployment back as it closes)
+        game.import_since = since
         if waited >= GIVE_BACK_WAIT_SECONDS:
             log_debug("the deployment is still in place; the game's paks are imported later")
-            game.import_since = since
             return
         schedule(
             _POLL_MS,
             lambda: after_game(game, organizer, since, schedule, guessed, waited + _POLL_MS / 1000),
         )
         return
+    game.import_since = None
     if not game.setting("import_game_installed_mods"):
         return
     paks = new_paks(game.overwrite_path, since)

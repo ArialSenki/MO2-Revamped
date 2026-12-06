@@ -88,7 +88,26 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         # deployment still in place, from that time
         self.se_errors: list[str] = []
         self._run_started: float | None = None
-        self.import_since: float | None = None
+
+    @property
+    def import_since(self) -> float | None:
+        """When the run began whose new paks still wait in a deployment (kept
+        across MO2's restarts)."""
+        try:
+            value = self._organizer.persistent(self.name(), "import_since", None)
+            return float(value) if value not in (None, "") else None
+        except (AttributeError, TypeError, ValueError):
+            return None
+
+    @import_since.setter
+    def import_since(self, value: float | None) -> None:
+        try:
+            # as text: MO2's settings take no float
+            self._organizer.setPersistent(
+                self.name(), "import_since", repr(value) if value else "", True
+            )
+        except (AttributeError, TypeError) as e:
+            log_info(f"couldn't keep when the game's paks are looked for: {e}")
 
     # ------------------------------------------------------------- IPlugin
 
@@ -114,6 +133,25 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
 
     def _on_ui(self, window: Any) -> None:
         self.main_window = window
+        self._import_pending()
+
+    def _import_pending(self) -> None:
+        """The game's paks a deployment held when MO2 last closed: in
+        Overwrite now (MO2 gave the deployment back), made mods. Only as MO2
+        opens: at a start the mod list wouldn't know the new mods yet, and
+        the paks are deployed from Overwrite all the same."""
+        from .baldursgate3 import after_game
+
+        since = self.import_since
+        if since is None or self._organizer.managedGame() is not self:
+            return
+        if after_game.deployment_in_place(self):
+            return
+        self.import_since = None
+        if self.setting("import_game_installed_mods"):
+            paks = after_game.new_paks(self.overwrite_path, since)
+            if paks:
+                after_game.import_paks(self._organizer, paks, mobase.GuessedString)
 
     def settings(self) -> list[mobase.PluginSetting]:
         # the keys and defaults of basic_games' plugin, so instances keep theirs
@@ -462,12 +500,6 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         from .baldursgate3 import after_game
         from .baldursgate3.util import runs_the_game
 
-        if self.import_since is not None and not after_game.deployment_in_place(self):
-            since, self.import_since = self.import_since, None
-            if self.setting("import_game_installed_mods"):
-                paks = after_game.new_paks(self.overwrite_path, since)
-                if paks:
-                    after_game.import_paks(self._organizer, paks, mobase.GuessedString)
         # asked again after this, for the start itself
         self.deployed_run = False
         if not self.launch().before_run(exec_path):
@@ -483,9 +515,12 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
 
             from .baldursgate3 import after_game
 
-            after_game.after_game(
-                self, self._organizer, since, QTimer.singleShot, mobase.GuessedString
-            )
+            try:
+                after_game.after_game(
+                    self, self._organizer, since, QTimer.singleShot, mobase.GuessedString
+                )
+            except Exception as e:  # noqa: BLE001 - never in the way of the run's end
+                log_warning(f"after the game: {e}")
 
     def _on_mod_installed(self, mod: mobase.IModInterface) -> None:
         """The new mod's paks are read now (cheap), so the problem list and the

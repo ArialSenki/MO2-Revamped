@@ -281,3 +281,29 @@ class DeployTest(PluginBase):
             self.assertIsNot(self.declared(), second)
         finally:
             deploy_module.CACHE_SECONDS = original
+
+
+class PendingImportTest(PluginBase):
+    def test_paks_a_deployment_held_are_imported_as_mo2_opens(self):
+        from basic_games.games.baldursgate3 import after_game
+
+        self.install()
+        mods = self.organizer.overwrite / "Mods"
+        mods.mkdir(parents=True, exist_ok=True)
+        (mods / "Modio.pak").write_bytes(b"pak")
+        self.game.import_since = 1.0
+        # kept as text: MO2's settings take no float
+        self.assertIsInstance(self.organizer.persist[(self.game.name(), "import_since")], str)
+        self.assertEqual(self.game.import_since, 1.0)
+        imported = []
+        original = after_game.import_paks
+        after_game.import_paks = lambda organizer, paks, guessed: imported.extend(paks)
+        try:
+            self.game._on_ui(None)
+            self.assertEqual([p.name for p in imported], ["Modio.pak"])
+            self.assertIsNone(self.game.import_since)
+            imported.clear()
+            self.game._on_ui(None)
+            self.assertEqual(imported, [])
+        finally:
+            after_game.import_paks = original
