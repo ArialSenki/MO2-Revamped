@@ -52,8 +52,12 @@ class ModList:
         return list(self.organizer.mods)
 
     def setActive(self, name, active):
+        # as MO2: the profile knows a new mod only after a refresh
+        if name not in self.organizer.known:
+            return False
         if active:
             self.active.append(name)
+        return True
 
 
 class Organizer:
@@ -62,6 +66,7 @@ class Organizer:
         self.mods: dict[str, Mod] = {}
         self.list = ModList(self)
         self.refreshed = 0
+        self.known: set[str] = set()
 
     def modsPath(self) -> str:
         return str(self.base / "mods")
@@ -78,6 +83,7 @@ class Organizer:
 
     def refresh(self):
         self.refreshed += 1
+        self.known = set(self.mods)
 
 
 class Game:

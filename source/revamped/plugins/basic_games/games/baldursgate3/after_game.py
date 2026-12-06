@@ -187,14 +187,18 @@ def import_paks(organizer, paks: list[Path], guessed: Callable[[str], object]) -
         except OSError as e:
             log_warning(f"couldn't move {pak.name} into the mod {mod.name()}: {e}")
             continue
-        organizer.modList().setActive(mod.name(), True)
         made.append(mod.name())
     if made:
+        # the profile knows a new mod only after the refresh: activated
+        # before it, the mod stayed inactive
+        organizer.refresh()
+        for name in made:
+            if not organizer.modList().setActive(name, True):
+                log_warning(f"couldn't activate the mod {name}; activate it in the mod list")
         log_info(
             "the game's mod manager installed paks; they are mods of the profile now: "
             + ", ".join(made)
         )
-        organizer.refresh()
     return made
 
 
