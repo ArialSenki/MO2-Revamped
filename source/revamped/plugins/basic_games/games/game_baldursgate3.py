@@ -35,6 +35,7 @@ from .baldursgate3.util import (
     PLUGIN_NAME,
     log_debug,
     log_info,
+    log_warning,
     root_builder_enabled,
     tr,
 )
@@ -79,6 +80,9 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         self._lslib = None
         self._base_dlls: set[str] | None = None
         self._problems = None
+        # MO2 put this start's files in place (deploymentTargets() was asked
+        # for it): no VFS, the game's own folders
+        self.deployed_run = False
 
     # ------------------------------------------------------------- IPlugin
 
@@ -296,6 +300,25 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         # data tree lists
         return any((root / "bin" / "DWrite.dll").is_file() for root in self._root_folders())
 
+    # ------------------------------------------------- the real deployment
+
+    def deploymentTargets(self, profile_path: str):
+        """What MO2 Revamped puts in place for the game when the instance
+        uses a real deployment (deployment=real; see baldursgate3/deploy.py).
+        The core asks only then, and never with Root Builder on: the VFS, the
+        file mapper and the forced DLL loads stay for every other start."""
+        from .baldursgate3.deploy import targets
+
+        try:
+            answer = targets(self, profile_path)
+        except Exception as e:  # noqa: BLE001 - the core then refuses the start
+            import traceback
+
+            log_warning(f"the deployment couldn't be declared: {e}\n{traceback.format_exc()}")
+            return None
+        self.deployed_run = answer is not None
+        return answer
+
     def loadOrderMechanism(self) -> mobase.LoadOrderMechanism:
         return mobase.LoadOrderMechanism.PLUGINS_TXT
 
@@ -424,6 +447,8 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
 
         if not check_dotnet_before_run(self, exec_path):
             return False
+        # asked again after this, for the start itself
+        self.deployed_run = False
         return self.launch().before_run(exec_path)
 
     def _on_finished_run(self, exec_path: str, exit_code: int) -> None:

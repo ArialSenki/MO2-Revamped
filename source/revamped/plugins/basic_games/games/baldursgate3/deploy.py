@@ -1,0 +1,275 @@
+"""The real deployment's declaration (MO2 Revamped's deploymentapi.h): what
+goes where when the instance puts the profile's files in place for the game
+instead of the VFS (deployment=real in the instance's settings, Root Builder
+off). MO2's core asks for it with deploymentTargets() and does the rest: the
+links and copies, the journal, the giving back and what goes to Overwrite.
+
+  documents/Mods                  junction, hard links to the active mods' paks
+  documents/Script Extender       copies of the mods' SE and MCM configs; what
+                                  the SE or MCM writes goes to Overwrite, its
+                                  logs stay
+  documents/PlayerProfiles/Public a copy of the profile's modsettings.lsx; the
+                                  rest of the folder (the game's profile, its
+                                  settings) is the game's and stays
+  .../Public/Savegames/Story      junction straight to the profile's saves,
+                                  only with the profile's local saves on
+  <game>/bin                      copies of the mods' bin/ and Root/bin/ (the
+                                  Script Extender, Native Mod Loader, native
+                                  mods); the game's logs and db/ stay
+  <game>/Data                     hard links to the mods' loose files
+
+LevelCache, Stats, Temp and the rest of the documents folder are never
+deployed: they stay in the game's real folder (no more Overwrite clean-up).
+"""
+
+from __future__ import annotations
+
+import configparser
+import os
+from pathlib import Path
+
+from .loadorder import is_workspace
+from .paks import scan_mod_paks
+from .util import (
+    SE_CONFIG_FOLDER,
+    TOP_LEVEL_DATA_FOLDERS,
+    log_debug,
+    log_warning,
+    subfolders,
+)
+
+EXECUTABLES = ["bin/bg3.exe", "bin/bg3_dx11.exe", "Launcher/LariLauncher.exe"]
+
+# what the game, the Script Extender and Native Mod Loader write to bin/:
+# theirs, kept in the game folder
+BIN_LEFT = ["*.log", "gold.*", "network.*", "db/*", "*.dmp"]
+# the Script Extender's logs in its documents folder
+SE_LEFT = ["*.log", "LogFiles/*", "Logs/*"]
+
+# the changed modsettings.lsx is taken back to the profile by the plugin
+# after the game (launch.after_run); the copy left is collected aside
+MODSETTINGS_KEPT = 3
+
+_top_level_data_folders = {f.casefold() for f in TOP_LEVEL_DATA_FOLDERS}
+_mod_root_folders = {"bin", "root", "script extender", SE_CONFIG_FOLDER.casefold(), "pak_files"}
+
+
+def local_saves(profile_path: Path) -> bool:
+    """Whether the profile keeps its own saves (its settings.ini, as MO2
+    writes it)."""
+    config = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        config.read_string(
+            (profile_path / "settings.ini").read_bytes().decode("utf-8-sig", "replace")
+        )
+    except (OSError, configparser.Error):
+        return False
+    return config.get("General", "LocalSaves", fallback="false").strip().casefold() == "true"
+
+
+def _files(folder: Path) -> list[Path]:
+    out: list[Path] = []
+    for root, _dirs, files in os.walk(folder):
+        out.extend(Path(root, f) for f in files)
+    return out
+
+
+def _add_folder(chosen: dict[str, dict], folder: Path, rel_base: str) -> None:
+    for file in _files(folder):
+        rel = (Path(rel_base) / file.relative_to(folder)).as_posix() if rel_base else file.relative_to(folder).as_posix()
+        chosen[rel.casefold()] = {"path": rel, "source": str(file)}
+
+
+def data_files(mod_folders: list[Path], overwrite: Path) -> list[dict]:
+    """The loose files the game reads from <game>/Data, as the VFS mapper
+    lays them out (mapper.map_data_folders), a later folder's over an earlier
+    one's."""
+    chosen: dict[str, dict] = {}
+    for modpath in mod_folders:
+        for entry in subfolders(modpath):
+            name = entry.name.casefold()
+            if name == "data":
+                _add_folder(chosen, entry, "")
+            elif name == "root":
+                for sub in subfolders(entry):
+                    if sub.name.casefold() == "data":
+                        _add_folder(chosen, sub, "")
+            elif name == "mods":
+                for folder in subfolders(entry):
+                    _add_folder(chosen, folder, f"Mods/{folder.name}")
+            elif name in _top_level_data_folders:
+                _add_folder(chosen, entry, entry.name)
+            elif name not in _mod_root_folders and not is_workspace(entry):
+                for sub in subfolders(entry):
+                    if sub.name.casefold() in _top_level_data_folders:
+                        _add_folder(chosen, sub, sub.name)
+    if (overwrite / "Data").is_dir():
+        _add_folder(chosen, overwrite / "Data", "")
+    return list(chosen.values())
+
+
+def pak_files(mod_folders: list[Path], overwrite: Path, known: dict[str, list[Path]]) -> list[dict]:
+    """Every active mod's paks by name into the documents' Mods folder, a
+    later mod's over an earlier one's; Overwrite's Mods/*.pak last."""
+    chosen: dict[str, dict] = {}
+    for modpath in mod_folders:
+        paks = known.get(str(modpath))
+        for pak in paks if paks is not None else scan_mod_paks(modpath):
+            chosen[pak.name.casefold()] = {"path": pak.name, "source": str(pak)}
+    over_mods = overwrite / "Mods"
+    if over_mods.is_dir():
+        for pak in sorted(over_mods.glob("*.pak")):
+            chosen[pak.name.casefold()] = {"path": pak.name, "source": str(pak)}
+    return list(chosen.values())
+
+
+def convert_configs(mod_folders: list[Path]) -> None:
+    """The Script Extender's YAML configs as JSON, as the mapper does when
+    the setting asks for it."""
+    from .mapper import convert_yaml
+
+    for modpath in mod_folders:
+        for sub in ("Script Extender", SE_CONFIG_FOLDER, "bin", "Root/bin"):
+            folder = modpath / sub
+            if not folder.is_dir():
+                continue
+            for file in _files(folder):
+                if file.name.casefold().endswith((".yaml", ".yml")):
+                    convert_yaml(file)
+
+
+def targets(game, profile_path: str) -> dict | None:
+    """The declaration for deploymentTargets(); None when the game isn't
+    there or Root Builder handles the mods (the VFS then, as before)."""
+    if not game.isInstalled() or game.root_builder_enabled():
+        return None
+    profile = Path(profile_path)
+    docs = Path(game.documentsDirectory().absolutePath())
+    game_dir = Path(game.gameDirectory().absolutePath())
+    overwrite = game.overwrite_path
+    mod_folders = [Path(m.absolutePath()) for m in game.active_mods()]
+    known = game.mapper().known_paks
+
+    if game.setting("convert_yamls_to_json"):
+        convert_configs(mod_folders + [overwrite])
+
+    decl_targets: list[dict] = [
+        {
+            "id": "mods",
+            "path": str(docs / "Mods"),
+            "technique": "junction",
+            "files": pak_files(mod_folders, overwrite, known),
+            "capture": "Mods",
+        },
+        {
+            "id": "se",
+            "path": str(docs / "Script Extender"),
+            "technique": "copy",
+            "from": ["Script Extender", SE_CONFIG_FOLDER],
+            "rules": [{"pattern": p, "action": "leave"} for p in SE_LEFT],
+            "capture": "Script Extender",
+        },
+    ]
+    modsettings_file = profile / "modsettings.lsx"
+    if modsettings_file.is_file():
+        decl_targets.append(
+            {
+                "id": "profile",
+                "path": str(docs / "PlayerProfiles" / "Public"),
+                "technique": "copy",
+                "files": [{"path": "modsettings.lsx", "source": str(modsettings_file)}],
+                # the game's own files there (its profile, settings, saves
+                # without local saves) are the game's
+                "rules": [{"pattern": "*", "action": "leave"}],
+                "capture": "-",
+            }
+        )
+    if local_saves(profile):
+        decl_targets.append(
+            {
+                "id": "saves",
+                "path": str(docs / "PlayerProfiles" / "Public" / "Savegames" / "Story"),
+                "technique": "junction",
+                "to": str(profile / "saves"),
+            }
+        )
+    decl_targets.append(
+        {
+            "id": "bin",
+            "path": str(game_dir / "bin"),
+            "technique": "copy",
+            "from": ["bin", "Root/bin"],
+            "rules": [{"pattern": p, "action": "leave"} for p in BIN_LEFT],
+            "capture": "Root/bin",
+        }
+    )
+    data = data_files(mod_folders, overwrite)
+    if data:
+        decl_targets.append(
+            {
+                "id": "data",
+                "path": str(game_dir / "Data"),
+                "technique": "link",
+                "files": data,
+                "capture": "Data",
+            }
+        )
+    log_debug(
+        "deployment declared: "
+        + ", ".join(f"{t['id']} ({len(t.get('files', []))} files)" for t in decl_targets)
+    )
+    return {
+        "executables": list(EXECUTABLES),
+        "lock": str(docs / "mo2r-deploy.lock"),
+        "targets": decl_targets,
+    }
+
+
+def state_dir(game) -> Path:
+    """MO2's state folder of this game's deployment (OrganizerCore's
+    deployStateDir())."""
+    return Path(game._organizer.basePath()) / "deploy" / game.gameShortName()
+
+
+def take_back_modsettings(game) -> bool:
+    """After the game, on a real deployment: the modsettings.lsx it changed
+    in its folder becomes the profile's (as under the VFS, where it wrote the
+    profile's file). Returns whether it changed."""
+    real = game.real_modsettings_path
+    mine = game.modsettings_path
+    try:
+        data = real.read_bytes()
+    except OSError:
+        return False
+    try:
+        if mine.read_bytes() == data:
+            return False
+    except OSError:
+        pass
+    from .loadorder import write
+
+    try:
+        write(mine, data.decode("utf-8", "replace"), game.modsettings_backups)
+    except OSError as e:
+        log_warning(f"couldn't take back the game's modsettings.lsx: {e}")
+        return False
+    return True
+
+
+def prune_collected(game, kept: int = MODSETTINGS_KEPT) -> None:
+    """The game's modsettings.lsx copies the core collected aside when it
+    gave the deployment back (taken back to the profile already): the last
+    few stay."""
+    collected = state_dir(game) / "collected"
+    try:
+        stamps = sorted(p for p in collected.iterdir() if p.is_dir())
+    except OSError:
+        return
+    olds = [s for s in stamps if (s / "profile" / "modsettings.lsx").is_file()][:-kept]
+    for stamp in olds:
+        try:
+            (stamp / "profile" / "modsettings.lsx").unlink()
+            for folder in (stamp / "profile", stamp):
+                folder.rmdir()
+        except OSError:
+            pass

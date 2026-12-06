@@ -121,6 +121,10 @@ class Launch:
         MO2 (by hand, or the in-game mod manager)."""
         folder = Path(self._game.documentsDirectory().absolutePath()) / "Mods"
         uuids: set[str] = set()
+        if folder.is_junction():
+            # MO2's deployment is still in place: the user's own folder is
+            # the one set aside (deployengine's suffix)
+            folder = folder.with_name(folder.name + ".mo2r-original")
         if not folder.is_dir():
             return uuids
         for pak in scan_mod_paks(folder):
@@ -352,6 +356,13 @@ class Launch:
             # program; the real Documents folder only after the game
             mapper.remove_empty_folders(game.overwrite_path, documents=False)
             return
+        if getattr(game, "deployed_run", False):
+            # the game wrote its own folder's copy, not the profile's
+            from .deploy import prune_collected, take_back_modsettings
+
+            if take_back_modsettings(game):
+                log_info("the game changed its load order; it is the profile's now")
+            prune_collected(game)
         now = modsettings.read(game.modsettings_path)
         self.dropped_last_run = loadorder.dropped_by_game(self.written_uuids, now)
         if self.dropped_last_run:

@@ -1,0 +1,229 @@
+"""The real deployment's declaration (baldursgate3/deploy.py) and what the
+plugin does around a deployed start: the targets the core gets, the
+modsettings.lsx taken back from the game's folder, the copies collected aside
+pruned."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+from basic_games.games.baldursgate3 import deploy as deploy_module
+from test_plugin import NAME, PluginBase
+
+UA = "aaaaaaaa-0000-0000-0000-000000000001"
+UB = "bbbbbbbb-0000-0000-0000-000000000002"
+
+
+class DeployTest(PluginBase):
+    def declared(self) -> dict:
+        answer = self.game.deploymentTargets(str(self.organizer.profile))
+        self.assertIsNotNone(answer)
+        return answer
+
+    @staticmethod
+    def by_id(answer: dict) -> dict[str, dict]:
+        return {t["id"]: t for t in answer["targets"]}
+
+    def test_nothing_without_the_game_or_with_root_builder(self):
+        self.assertIsNone(self.game.deploymentTargets(str(self.organizer.profile)))
+        self.assertFalse(self.game.deployed_run)
+        self.install()
+        self.organizer.enabled_plugins.add("RootBuilder")
+        self.assertIsNone(self.game.deploymentTargets(str(self.organizer.profile)))
+
+    def test_targets(self):
+        game_dir = self.install()
+        self.pak_mod("A", UA)
+        b = self.pak_mod("B", UB)
+        # a pak of A's name in B wins; Overwrite's Mods/*.pak last
+        (b / "sub").mkdir()
+        (b / "sub" / "A.pak").write_bytes((self.organizer.mods / "A" / "A.pak").read_bytes())
+        self.organizer.add_mod(
+            "Loose",
+            [
+                "Public/Loose/Stats/x.txt",
+                "Data/Generated/y.dds",
+                "Mods/Loose/meta.lsx",
+                "bin/NativeMods/cam.dll",
+                "Root/bin/DWrite.dll",
+                "Script Extender/cfg.json",
+                "SE_CONFIG/MCM/settings.json",
+            ],
+        )
+        (self.organizer.overwrite / "Mods").mkdir()
+        (self.organizer.overwrite / "Mods" / "Mine.pak").write_bytes(b"pak")
+        (self.organizer.overwrite / "Data" / "Public").mkdir(parents=True)
+        (self.organizer.overwrite / "Data" / "Public" / "o.txt").write_text("o")
+        self.assertTrue(self.run_game())
+        self.assertFalse(self.game.deployed_run)
+
+        answer = self.declared()
+        self.assertTrue(self.game.deployed_run)
+        self.assertEqual(
+            answer["executables"], ["bin/bg3.exe", "bin/bg3_dx11.exe", "Launcher/LariLauncher.exe"]
+        )
+        self.assertEqual(Path(answer["lock"]), self.docs / "mo2r-deploy.lock")
+        t = self.by_id(answer)
+        self.assertEqual(list(t), ["mods", "se", "profile", "bin", "data"])
+
+        mods = t["mods"]
+        self.assertEqual(Path(mods["path"]), self.docs / "Mods")
+        self.assertEqual(mods["technique"], "junction")
+        paks = {f["path"].casefold(): Path(f["source"]) for f in mods["files"]}
+        self.assertEqual(set(paks), {"a.pak", "b.pak", "mine.pak"})
+        self.assertEqual(paks["a.pak"], b / "sub" / "A.pak")
+        self.assertEqual(mods["capture"], "Mods")
+
+        se = t["se"]
+        self.assertEqual(se["technique"], "copy")
+        self.assertEqual(se["from"], ["Script Extender", "SE_CONFIG"])
+        self.assertIn({"pattern": "*.log", "action": "leave"}, se["rules"])
+
+        profile = t["profile"]
+        self.assertEqual(Path(profile["path"]), self.docs / "PlayerProfiles" / "Public")
+        self.assertEqual(profile["technique"], "copy")
+        self.assertEqual(
+            profile["files"],
+            [{"path": "modsettings.lsx", "source": str(self.game.modsettings_path)}],
+        )
+        self.assertEqual(profile["rules"], [{"pattern": "*", "action": "leave"}])
+        self.assertEqual(profile["capture"], "-")
+
+        binary = t["bin"]
+        self.assertEqual(Path(binary["path"]), game_dir / "bin")
+        self.assertEqual(binary["technique"], "copy")
+        self.assertEqual(binary["from"], ["bin", "Root/bin"])
+        self.assertIn({"pattern": "db/*", "action": "leave"}, binary["rules"])
+
+        data = t["data"]
+        self.assertEqual(Path(data["path"]), game_dir / "Data")
+        self.assertEqual(data["technique"], "link")
+        self.assertEqual(
+            sorted(f["path"] for f in data["files"]),
+            ["Generated/y.dds", "Mods/Loose/meta.lsx", "Public/Loose/Stats/x.txt", "Public/o.txt"],
+        )
+
+    def test_local_saves_by_junction_to_the_profile(self):
+        self.install()
+        self.pak_mod("A", UA)
+        (self.organizer.profile / "settings.ini").write_text(
+            "[General]\nLocalSaves=true\n", encoding="utf-8"
+        )
+        saves = self.by_id(self.declared())["saves"]
+        self.assertEqual(
+            Path(saves["path"]), self.docs / "PlayerProfiles/Public/Savegames/Story"
+        )
+        self.assertEqual(saves["technique"], "junction")
+        self.assertEqual(Path(saves["to"]), self.organizer.profile / "saves")
+        self.assertNotIn("files", saves)
+        (self.organizer.profile / "settings.ini").write_text(
+            "[General]\nLocalSaves=false\n", encoding="utf-8"
+        )
+        self.assertNotIn("saves", self.by_id(self.declared()))
+
+    def test_no_profile_target_without_its_modsettings(self):
+        self.install()
+        self.game.modsettings_path.unlink(missing_ok=True)
+        t = self.by_id(self.declared())
+        self.assertNotIn("profile", t)
+        # no loose files: Data isn't touched
+        self.assertNotIn("data", t)
+
+    def test_yaml_configs_converted_when_asked(self):
+        self.install()
+        mod = self.organizer.add_mod("Y", [])
+        (mod / "Script Extender").mkdir(parents=True)
+        (mod / "Script Extender" / "c.yaml").write_text("a: 1\n", encoding="utf-8")
+        self.declared()
+        self.assertFalse((mod / "Script Extender" / "c.json").exists())
+        self.organizer.setPluginSetting(NAME, "convert_yamls_to_json", True)
+        self.declared()
+        self.assertTrue((mod / "Script Extender" / "c.json").exists())
+
+    def test_declaration_error_is_logged_and_refused(self):
+        self.install()
+
+        def broken(*_):
+            raise RuntimeError("boom")
+
+        original = deploy_module.targets
+        deploy_module.targets = broken
+        try:
+            self.assertIsNone(self.game.deploymentTargets(str(self.organizer.profile)))
+        finally:
+            deploy_module.targets = original
+        self.assertFalse(self.game.deployed_run)
+
+    def exe(self) -> str:
+        return str(Path(self.game.gameDirectory().absolutePath(), "bin/bg3.exe"))
+
+    def test_modsettings_taken_back_after_a_deployed_run(self):
+        self.install()
+        self.pak_mod("A", UA)
+        self.assertTrue(self.run_game())
+        self.declared()
+        written = self.game.modsettings_path.read_bytes()
+        real = self.game.real_modsettings_path
+        real.parent.mkdir(parents=True, exist_ok=True)
+        # the game rewrote its copy
+        changed = written.replace(b"</save>", b"<!-- game --></save>")
+        self.assertNotEqual(changed, written)
+        real.write_bytes(changed)
+        self.game._on_finished_run(self.exe(), 0)
+        self.assertEqual(self.game.modsettings_path.read_bytes(), changed)
+        # the same: nothing to do
+        self.assertFalse(deploy_module.take_back_modsettings(self.game))
+
+    def test_vfs_run_leaves_the_real_modsettings_alone(self):
+        self.install()
+        self.pak_mod("A", UA)
+        self.assertTrue(self.run_game())
+        written = self.game.modsettings_path.read_bytes()
+        real = self.game.real_modsettings_path
+        real.parent.mkdir(parents=True, exist_ok=True)
+        real.write_bytes(b"the user's own order")
+        self.game._on_finished_run(self.exe(), 0)
+        self.assertEqual(self.game.modsettings_path.read_bytes(), written)
+
+    def test_collected_copies_pruned(self):
+        collected = deploy_module.state_dir(self.game) / "collected"
+        for i in range(5):
+            f = collected / f"2026120{i}-000000-000" / "profile" / "modsettings.lsx"
+            f.parent.mkdir(parents=True)
+            f.write_text(str(i))
+        other = collected / "20261201-000000-000" / "mods" / "x.pak"
+        other.parent.mkdir(parents=True)
+        other.write_text("x")
+        deploy_module.prune_collected(self.game)
+        left = sorted(p.parent.parent.name for p in collected.glob("*/profile/modsettings.lsx"))
+        self.assertEqual(
+            left, ["20261202-000000-000", "20261203-000000-000", "20261204-000000-000"]
+        )
+        # what isn't a modsettings copy stays
+        self.assertTrue(other.exists())
+        self.assertTrue((collected / "20261201-000000-000").is_dir())
+
+    def test_external_mods_read_from_the_set_aside_folder(self):
+        self.install()
+        real_mods = self.tmp / "elsewhere"
+        real_mods.mkdir()
+        aside = self.docs / "Mods.mo2r-original"
+        aside.mkdir(parents=True)
+        junction = self.docs / "Mods"
+        made = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(junction), str(real_mods)],
+            capture_output=True,
+        )
+        if made.returncode != 0:
+            self.skipTest("no junctions here")
+        try:
+            from paktools import mod_pak
+
+            mod_pak(real_mods / "Deployed.pak", "Deployed", UA)
+            mod_pak(aside / "Users.pak", "Users", UB)
+            uuids = self.game.launch().external_uuids()
+            self.assertEqual(uuids, {UB})
+        finally:
+            os.rmdir(junction)
