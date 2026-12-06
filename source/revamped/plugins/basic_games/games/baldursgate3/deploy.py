@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import configparser
 import os
+import time
 from pathlib import Path
 
 from .loadorder import is_workspace
@@ -37,6 +38,9 @@ from .util import (
     log_warning,
     subfolders,
 )
+
+# how long an answer is used again for the same mods and paks
+CACHE_SECONDS = 30.0
 
 EXECUTABLES = ["bin/bg3.exe", "bin/bg3_dx11.exe", "Launcher/LariLauncher.exe"]
 
@@ -75,9 +79,15 @@ def _files(folder: Path) -> list[Path]:
 
 
 def _add_folder(chosen: dict[str, dict], folder: Path, rel_base: str) -> None:
-    for file in _files(folder):
-        rel = (Path(rel_base) / file.relative_to(folder)).as_posix() if rel_base else file.relative_to(folder).as_posix()
-        chosen[rel.casefold()] = {"path": rel, "source": str(file)}
+    # strings, not Paths: a large list has thousands of loose files
+    top = str(folder)
+    prefix = rel_base + "/" if rel_base else ""
+    for root, _dirs, files in os.walk(top):
+        sub = root[len(top) + 1 :].replace("\\", "/")
+        base = prefix + sub + "/" if sub else prefix
+        for name in files:
+            rel = base + name
+            chosen[rel.casefold()] = {"path": rel, "source": os.path.join(root, name)}
 
 
 def data_files(mod_folders: list[Path], overwrite: Path) -> list[dict]:
@@ -177,8 +187,26 @@ def targets(game, profile_path: str) -> dict | None:
     overwrite = game.overwrite_path
     mod_folders = [Path(m.absolutePath()) for m in game.active_mods()]
     known = game.mapper().known_paks
+    paks = pak_files(mod_folders, overwrite, known)
 
-    if game.setting("convert_yamls_to_json"):
+    # MO2 asks twice for a start (which programs, then what to place) and the
+    # load order is made in between: the same mods and paks a moment later
+    # give the same answer, without walking every mod again
+    convert = bool(game.setting("convert_yamls_to_json"))
+    modsettings_file = profile / "modsettings.lsx"
+    key = (
+        str(profile),
+        tuple(str(f) for f in mod_folders),
+        tuple((p["path"], p["source"]) for p in paks),
+        convert,
+        modsettings_file.is_file(),
+        local_saves(profile),
+    )
+    cached = getattr(game, "_deploy_cache", None)
+    if cached is not None and cached[0] == key and time.monotonic() - cached[1] < CACHE_SECONDS:
+        return cached[2]
+
+    if convert:
         convert_configs(mod_folders + [overwrite])
 
     decl_targets: list[dict] = [
@@ -186,7 +214,7 @@ def targets(game, profile_path: str) -> dict | None:
             "id": "mods",
             "path": str(docs / "Mods"),
             "technique": "junction",
-            "files": pak_files(mod_folders, overwrite, known),
+            "files": paks,
             "capture": "Mods",
         },
         {
@@ -198,7 +226,6 @@ def targets(game, profile_path: str) -> dict | None:
             "capture": "Script Extender",
         },
     ]
-    modsettings_file = profile / "modsettings.lsx"
     if modsettings_file.is_file():
         decl_targets.append(
             {
@@ -212,7 +239,7 @@ def targets(game, profile_path: str) -> dict | None:
                 "capture": "-",
             }
         )
-    if local_saves(profile):
+    if key[5]:
         decl_targets.append(
             {
                 "id": "saves",
@@ -247,11 +274,13 @@ def targets(game, profile_path: str) -> dict | None:
         "deployment declared: "
         + ", ".join(f"{t['id']} ({len(t.get('files', []))} files)" for t in decl_targets)
     )
-    return {
+    answer = {
         "executables": list(EXECUTABLES),
         "lock": str(docs / "mo2r-deploy.lock"),
         "targets": decl_targets,
     }
+    game._deploy_cache = (key, time.monotonic(), answer)
+    return answer
 
 
 def state_dir(game) -> Path:

@@ -258,3 +258,20 @@ class DeployTest(PluginBase):
         self.assertIn("R/Root/top.ini", warned[0])
         self.assertIn("R/Root/Tools/t.exe", warned[0])
         self.assertNotIn("DWrite", warned[0])
+
+    def test_answer_reused_for_the_same_mods(self):
+        self.install()
+        self.pak_mod("A", UA)
+        first = self.declared()
+        self.assertIs(self.declared(), first)
+        # another mod, or the answer too old: walked again
+        self.pak_mod("B", UB)
+        second = self.declared()
+        self.assertIsNot(second, first)
+        self.assertEqual(len(self.by_id(second)["mods"]["files"]), 2)
+        original = deploy_module.CACHE_SECONDS
+        deploy_module.CACHE_SECONDS = 0.0
+        try:
+            self.assertIsNot(self.declared(), second)
+        finally:
+            deploy_module.CACHE_SECONDS = original

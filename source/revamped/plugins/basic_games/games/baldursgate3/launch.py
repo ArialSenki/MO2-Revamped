@@ -351,6 +351,8 @@ class Launch:
     def after_run(self, exec_path: str) -> None:
         game = self._game
         mapper = game.mapper()
+        # the paks found for this start: never used for a later one
+        mapper.known_paks = {}
         if getattr(game, "deployed_run", False):
             # on a real deployment the game (or a tool: BG3 Mod Manager) wrote
             # the copy in its own folder, not the profile's
