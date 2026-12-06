@@ -826,6 +826,10 @@ private:
   QStringList m_DeployExes;
   QSet<unsigned long> m_DeployPids;
   QElapsedTimer m_DeployIdle;
+  // since the game itself (a declared program that isn't a launcher) was
+  // first seen running on the deployment
+  QElapsedTimer m_DeployGameSeen;
+  void noteDeployedProgram(const QString& fileName);
   // copies the last deployment made where it wanted hard links, and where
   std::atomic<int> m_DeployCopiesForLinks{0};
   QString m_DeployCopiesVolume;

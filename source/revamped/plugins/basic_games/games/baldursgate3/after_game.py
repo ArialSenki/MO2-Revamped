@@ -27,7 +27,7 @@ _ERROR_RE = re.compile(
 ERRORS_SHOWN = 15
 # how long the plugin waits for a real deployment to be given back
 GIVE_BACK_WAIT_SECONDS = 120
-_POLL_MS = 5000
+_POLL_MS = 2000
 _SLOW_POLL_MS = 30000
 
 

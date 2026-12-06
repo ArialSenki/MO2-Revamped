@@ -3909,6 +3909,7 @@ bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
   m_DeployState = state;
   m_DeployExes  = DeploymentApi::executablePaths(d, game->gameDirectory().absolutePath());
   m_DeployIdle.invalidate();
+  m_DeployGameSeen.invalidate();
   notifyDeploymentState();
 
   if (!r.failed.isEmpty()) {
@@ -3948,6 +3949,11 @@ void OrganizerCore::deployedProcessStarted(HANDLE process)
   if (process != nullptr && process != INVALID_HANDLE_VALUE) {
     const DWORD pid = ::GetProcessId(process);
     if (pid != 0 && !m_DeployPids.contains(pid)) {
+      wchar_t path[MAX_PATH * 2];
+      DWORD size = DWORD(std::size(path));
+      if (::QueryFullProcessImageNameW(process, 0, path, &size)) {
+        noteDeployedProgram(QFileInfo(QString::fromWCharArray(path, int(size))).fileName());
+      }
       m_DeployPids.insert(pid);
       Deploy::addProcess(m_DeployState, pid);
     }
@@ -4046,6 +4052,7 @@ void OrganizerCore::registerDeployedPrograms()
         // the declared programs (the game Steam started, the launcher's) are
         // worth a line; their children (conhost, crash reporters, updaters) not
         if (names.contains(name)) {
+          noteDeployedProgram(name);
           log::info("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
         } else {
           log::debug("deploy: {} ({}) runs on the deployment", name, e.th32ProcessID);
@@ -4058,6 +4065,20 @@ void OrganizerCore::registerDeployedPrograms()
   }
 }
 
+void OrganizerCore::noteDeployedProgram(const QString& fileName)
+{
+  const QString name = fileName.toLower();
+  if (m_DeployGameSeen.isValid() || name.contains(QStringLiteral("launcher"))) {
+    return;
+  }
+  for (const QString& e : m_DeployExes) {
+    if (QFileInfo(e).fileName().toLower() == name) {
+      m_DeployGameSeen.start();
+      return;
+    }
+  }
+}
+
 void OrganizerCore::finishDeploymentWatch()
 {
   if (Deploy::programsRunning(m_DeployState)) {
@@ -4065,12 +4086,15 @@ void OrganizerCore::finishDeploymentWatch()
     return;
   }
   // a launcher that ends before Steam starts the game: a while with nothing
-  // running before it all goes back
+  // running before it all goes back. The game itself, closed after a real
+  // run, needs no such wait (a game that starts again through Steam does it
+  // within its first seconds)
   if (!m_DeployIdle.isValid()) {
     m_DeployIdle.start();
     return;
   }
-  if (m_DeployIdle.elapsed() < 15000) {
+  const bool gameRan = m_DeployGameSeen.isValid() && m_DeployGameSeen.elapsed() > 30000;
+  if (m_DeployIdle.elapsed() < (gameRan ? 1500 : 15000)) {
     return;
   }
   restoreDeployments();
