@@ -727,6 +727,11 @@ bool ModInfo::categorySet(int categoryID) const
   return false;
 }
 
+bool ModInfo::updatePageOutsideNexus() const
+{
+  return nexusId() <= 0 && parseCustomURL().isValid();
+}
+
 QUrl ModInfo::parseCustomURL() const
 {
   if (!hasCustomURL() || url().isEmpty()) {

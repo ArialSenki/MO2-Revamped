@@ -9208,6 +9208,14 @@ A maioria dos mods não tem esps opcionais, então é provável que a lista este
       <translation>Nova versão no Nexus: %1</translation>
     </message>
     <message>
+      <source>New version on %2: %1. Double-click to open its page.</source>
+      <translation>Nova versão em %2: %1. Clique duas vezes para abrir a página.</translation>
+    </message>
+    <message>
+      <source>Newest version on %2: %1</source>
+      <translation>Versão mais recente em %2: %1</translation>
+    </message>
+    <message>
       <source>The newest version on Nexus, %1, is older than yours.</source>
       <translation>A versão mais recente no Nexus, %1, é mais antiga que a sua.</translation>
     </message>
@@ -9329,6 +9337,10 @@ A maioria dos mods não tem esps opcionais, então é provável que a lista este
     <message>
       <source>All mods</source>
       <translation>Todos os mods</translation>
+    </message>
+    <message>
+      <source>Open the new version&apos;s page</source>
+      <translation>Abrir a página da nova versão</translation>
     </message>
     <message>
       <source>Move every file and folder in Overwrite to the Recycle Bin.</source>
@@ -22809,6 +22821,14 @@ Baixar o LSLib do GitHub (github.com/Norbyte/lslib)? Sem ele, esses mods ficam f
       <message>
       <source>Mods made for an earlier game version</source>
       <translation>Mods feitos para uma versão anterior do jogo</translation>
+    </message>
+    <message>
+      <source>Mods&apos; scripts had errors on the last start</source>
+      <translation>Os scripts de mods deram erros na última inicialização</translation>
+    </message>
+    <message>
+      <source>The Script Extender logged these errors of the mods&apos; scripts on the game&apos;s last start:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;They come from the mods themselves (a mod&apos;s mistake, or two mods changing the same thing), not from MO2. Most don&apos;t stop the game; if a mod misbehaves, look for an update or tell its author. The whole log is Extender.log in %LOCALAPPDATA%\BG3ScriptExtender.</source>
+      <translation>O Script Extender registrou estes erros nos scripts dos mods na última inicialização do jogo:&lt;br&gt;&lt;br&gt;{0}&lt;br&gt;&lt;br&gt;Eles vêm dos próprios mods (um erro do mod, ou dois mods mudando a mesma coisa), não do MO2. A maioria não para o jogo; se um mod se comportar mal, procure uma atualização ou avise o autor. O log completo é o Extender.log, em %LOCALAPPDATA%\BG3ScriptExtender.</translation>
     </message>
     <message>
       <source>{0} (needs {1})</source>

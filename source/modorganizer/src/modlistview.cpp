@@ -1630,6 +1630,11 @@ void ModListView::onDoubleClicked(const QModelIndex& index)
     } catch (const std::exception& e) {
       reportError(e.what());
     }
+  } else if ((index.column() == ModList::COL_CONFLICTFLAGS ||
+              index.column() == ModList::COL_VERSION) &&
+             modInfo->updateAvailable() && modInfo->updatePageOutsideNexus()) {
+    // the new version of a mod from another site (mod.io) is on its page
+    shell::Open(modInfo->parseCustomURL());
   } else if (hasCollapsibleSeparators() && modInfo->isSeparator()) {
     // only the first column knows whether the row is expanded
     const QModelIndex first = index.siblingAtColumn(0);

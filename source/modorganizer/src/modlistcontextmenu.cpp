@@ -1009,6 +1009,13 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
                 m_actions.checkModsForUpdates(m_selected);
               });
   }
+  if (mod->updateAvailable() && mod->updatePageOutsideNexus() && m_selected.size() == 1) {
+    // a mod from another site (mod.io): the new version is on its page
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/update-check.svg"),
+              tr("Open the new version's page"), [=]() {
+                shell::Open(mod->parseCustomURL());
+              });
+  }
   if (mod->updateIgnored()) {
     addAction(tr("Un-ignore update"), [=]() {
       m_actions.setIgnoreUpdate(m_selected, false);

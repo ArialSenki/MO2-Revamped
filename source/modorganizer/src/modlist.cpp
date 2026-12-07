@@ -396,6 +396,11 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       // what the Status column shows besides conflicts
       if (modInfo->getNexusFileStatus() == NexusInterface::FileStatus::REMOVED) {
         result = tr("Its author removed this file from Nexus. There may be no update.");
+      } else if (modInfo->updateAvailable() && modInfo->updatePageOutsideNexus()) {
+        // a mod from another site (mod.io): its page has the new version
+        result = tr("New version on %2: %1. Double-click to open its page.")
+                     .arg(modInfo->newestVersion().displayString(3))
+                     .arg(modInfo->parseCustomURL().host());
       } else if (modInfo->updateAvailable()) {
         result = tr("New version on Nexus: %1").arg(modInfo->newestVersion().displayString(3));
       } else if (modInfo->downgradeAvailable()) {
@@ -422,7 +427,11 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       QString text = modInfo->version().scheme() == VersionInfo::SCHEME_DATE
                          ? tr("Version not known: this is the date of the file.")
                          : tr("Installed version: %1").arg(modInfo->version().displayString(3));
-      if (modInfo->newestVersion().isValid()) {
+      if (modInfo->newestVersion().isValid() && modInfo->updatePageOutsideNexus()) {
+        text += "<br>" + tr("Newest version on %2: %1")
+                             .arg(modInfo->newestVersion().displayString(3))
+                             .arg(modInfo->parseCustomURL().host());
+      } else if (modInfo->newestVersion().isValid()) {
         text += "<br>" + tr("Newest version on Nexus: %1")
                              .arg(modInfo->newestVersion().displayString(3));
       }

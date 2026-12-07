@@ -865,6 +865,13 @@ public:  // Methods after this do not come from IModInterface:
    */
   QUrl parseCustomURL() const;
 
+  /**
+   * @brief MO2 Revamped: the mod's updates come from its own web page, not
+   * Nexus (a mod from mod.io, whose newest version a game plugin sets): no
+   * Nexus ID and a valid custom URL.
+   */
+  bool updatePageOutsideNexus() const;
+
 public:  // Nexus stuff
   /**
    * @brief Changes the nexus description text.
