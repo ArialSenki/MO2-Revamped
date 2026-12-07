@@ -13241,137 +13241,137 @@ This function will guess the versioning scheme under the assumption that the ins
 <context>
     <name>OrganizerCore</name>
     <message>
-        <location filename="organizercore.cpp" line="315"/>
+        <location filename="organizercore.cpp" line="316"/>
         <source>File is write protected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="318"/>
+        <location filename="organizercore.cpp" line="319"/>
         <source>Invalid file format (probably a bug)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="320"/>
+        <location filename="organizercore.cpp" line="321"/>
         <source>Unknown error %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="325"/>
+        <location filename="organizercore.cpp" line="326"/>
         <source>Failed to write settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="326"/>
+        <location filename="organizercore.cpp" line="327"/>
         <source>An error occurred trying to write back MO2 settings to %1: %2</source>
         <oldsource>An error occurred trying to write back MO settings to %1: %2</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="935"/>
+        <location filename="organizercore.cpp" line="936"/>
         <source>The selected profile &apos;%1&apos; does not exist. The profile &apos;%2&apos; will be used instead</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="organizercore.cpp" line="1226"/>
-        <location filename="organizercore.cpp" line="1508"/>
-        <location filename="organizercore.cpp" line="1646"/>
-        <source>Installation cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="organizercore.cpp" line="1227"/>
         <location filename="organizercore.cpp" line="1509"/>
+        <location filename="organizercore.cpp" line="1647"/>
+        <source>Installation cancelled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="1228"/>
+        <location filename="organizercore.cpp" line="1510"/>
         <source>Another installation is currently in progress.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1248"/>
+        <location filename="organizercore.cpp" line="1249"/>
         <source>Installation successful</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1290"/>
+        <location filename="organizercore.cpp" line="1291"/>
         <source>Configure mod</source>
         <oldsource>Configure Mod</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1291"/>
+        <location filename="organizercore.cpp" line="1292"/>
         <source>This mod contains ini tweaks. Do you want to configure them now?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1305"/>
+        <location filename="organizercore.cpp" line="1306"/>
         <source>mod not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1340"/>
+        <location filename="organizercore.cpp" line="1341"/>
         <source>Extraction cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1324"/>
+        <location filename="organizercore.cpp" line="1325"/>
         <source>The installation was cancelled while extracting files. The installed mod is back as it was.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="550"/>
+        <location filename="organizercore.cpp" line="551"/>
         <source>Offline mode is on, so nothing was downloaded. Turn it off in Settings and click the download on Nexus again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="808"/>
+        <location filename="organizercore.cpp" line="809"/>
         <source>MO2 is still preparing the mods for the program that is starting, so %1 wasn&apos;t started. Wait until that program has started, then try again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1327"/>
+        <location filename="organizercore.cpp" line="1328"/>
         <source>The installation was cancelled while extracting files. None of them were added to the installed mod, which is as it was.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1330"/>
+        <location filename="organizercore.cpp" line="1331"/>
         <source>The installation was cancelled while extracting files. Nothing was installed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1331"/>
+        <location filename="organizercore.cpp" line="1332"/>
         <source>The installation was cancelled while extracting files. If this was prior to a FOMOD setup, this warning may be ignored. However, if this was during installation, the mod will likely be missing files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1363"/>
+        <location filename="organizercore.cpp" line="1364"/>
         <source>Choose another name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1364"/>
+        <location filename="organizercore.cpp" line="1365"/>
         <source>The mod was installed as &quot;%1&quot;, a name Mod Organizer uses for the game&apos;s own files or for Overwrite, so its files wouldn&apos;t be used. Enter another name for it:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1379"/>
+        <location filename="organizercore.cpp" line="1380"/>
         <source>Windows doesn&apos;t allow &quot;%1&quot; as a folder name. Choose another name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1388"/>
+        <location filename="organizercore.cpp" line="1389"/>
         <source>Names ending in &quot;_backup&quot; or &quot;_separator&quot; are for backups and separators. Choose another name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1393"/>
+        <location filename="organizercore.cpp" line="1394"/>
         <source>A mod with this name already exists</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1397"/>
+        <location filename="organizercore.cpp" line="1398"/>
         <source>&quot;%1&quot; couldn&apos;t be renamed. Close programs using its files and try again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="1596"/>
+        <location filename="organizercore.cpp" line="1597"/>
         <source>Installing %n mods, one after another. Each one&apos;s installer opens in turn.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -13379,7 +13379,7 @@ This function will guess the versioning scheme under the assumption that the ins
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="1644"/>
+        <location filename="organizercore.cpp" line="1645"/>
         <source>Mods still waiting to be installed: %n.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -13387,129 +13387,124 @@ This function will guess the versioning scheme under the assumption that the ins
         </translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1647"/>
+        <location filename="organizercore.cpp" line="1648"/>
         <source>&quot;%1&quot; wasn&apos;t installed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1650"/>
+        <location filename="organizercore.cpp" line="1651"/>
         <source>Install the next one</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1651"/>
+        <location filename="organizercore.cpp" line="1652"/>
         <source>Cancel remaining</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1676"/>
+        <location filename="organizercore.cpp" line="1677"/>
         <source>Installation of %1 mods finished: %2 installed, %3 skipped, %4 failed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1825"/>
+        <location filename="organizercore.cpp" line="1826"/>
         <source>file not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1841"/>
-        <location filename="organizercore.cpp" line="1857"/>
+        <location filename="organizercore.cpp" line="1842"/>
+        <location filename="organizercore.cpp" line="1858"/>
         <source>failed to generate preview for %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1908"/>
+        <location filename="organizercore.cpp" line="1909"/>
         <source>Sorry</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1909"/>
+        <location filename="organizercore.cpp" line="1910"/>
         <source>Sorry, can&apos;t preview anything. This function currently does not support extracting from bsas.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1920"/>
+        <location filename="organizercore.cpp" line="1921"/>
         <source>File &apos;%1&apos; not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1928"/>
+        <location filename="organizercore.cpp" line="1929"/>
         <source>Failed to generate preview for %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="2071"/>
+        <location filename="organizercore.cpp" line="2072"/>
         <source>Failed to refresh list of esps: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="2314"/>
+        <location filename="organizercore.cpp" line="2315"/>
         <source>Multiple esps/esls activated, please check that they don&apos;t conflict.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="2613"/>
+        <location filename="organizercore.cpp" line="2614"/>
         <source>You need to be logged in with Nexus</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3073"/>
-        <location filename="organizercore.cpp" line="3132"/>
+        <location filename="organizercore.cpp" line="3074"/>
+        <location filename="organizercore.cpp" line="3133"/>
         <source>failed to update mod list: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3164"/>
+        <location filename="organizercore.cpp" line="3165"/>
         <source>Nexus sign-in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3174"/>
+        <location filename="organizercore.cpp" line="3175"/>
         <source>Login failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3175"/>
+        <location filename="organizercore.cpp" line="3176"/>
         <source>Login failed, try again?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3183"/>
+        <location filename="organizercore.cpp" line="3184"/>
         <source>login failed: %1. Download will not be associated with an account</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3191"/>
+        <location filename="organizercore.cpp" line="3192"/>
         <source>login failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3262"/>
+        <location filename="organizercore.cpp" line="3265"/>
         <source>Files of the Wabbajack list&apos;s manual steps aren&apos;t in the game folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3265"/>
+        <location filename="organizercore.cpp" line="3268"/>
         <source>The game&apos;s files are copied, not linked, on each start</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3277"/>
+        <location filename="organizercore.cpp" line="3280"/>
         <source>&lt;a href=&quot;%1&quot;&gt;hook.dll&lt;/a&gt; has been found in your game folder (right click to copy the full path). This is most likely a leftover of setting the ModOrganizer 1 load mechanism to &quot;Script Extender&quot;, in which case you must remove this file either by changing the load mechanism in ModOrganizer 1 or by manually removing the file. Otherwise, the game may fail to start or crash.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3291"/>
-        <source>When the game starts, MO2 puts the profile&apos;s files in the game&apos;s folders as hard links: no copies, nothing written. The last start copied %1 files instead, because the drive of MO2&apos;s instance (%2) can&apos;t make hard links (FAT32, exFAT, a network drive) or the mods are on another drive. It works, but each start takes longer and uses more space.&lt;br&gt;&lt;br&gt;To fix it, keep the instance and its mods on one NTFS drive (Settings &amp;gt; Paths).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="organizercore.cpp" line="3436"/>
+        <location filename="organizercore.cpp" line="3438"/>
         <source>%1 can&apos;t start with the virtual file system while the profile&apos;s files are still in the game&apos;s folders for a program that runs on them. Close that program and try again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="3675"/>
+        <location filename="organizercore.cpp" line="3677"/>
         <source>%n file(s) of your mods were changed through the game&apos;s folder while the profile&apos;s files were in place (they are the same files there). Reinstall those mods if that wasn&apos;t meant:
 %1</source>
         <translation type="unfinished">
@@ -13518,27 +13513,27 @@ This function will guess the versioning scheme under the assumption that the ins
         </translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3705"/>
+        <location filename="organizercore.cpp" line="3707"/>
         <source>A program started on the deployment still runs. Its files go back when it closes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3713"/>
+        <location filename="organizercore.cpp" line="3715"/>
         <source>Some of its files are still in use. They go back as soon as they are free; the reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3833"/>
+        <location filename="organizercore.cpp" line="3835"/>
         <source>MO2 couldn&apos;t put the profile&apos;s files where %1 looks for them, so it isn&apos;t started. Some of what it placed is still in use; it goes back as soon as it is free (&quot;Deployed&quot; in the status bar until then).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3836"/>
+        <location filename="organizercore.cpp" line="3838"/>
         <source>MO2 couldn&apos;t put the profile&apos;s files where %1 looks for them, so it isn&apos;t started. Everything it had placed was given back; none of your files changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="3918"/>
+        <location filename="organizercore.cpp" line="3935"/>
         <source>and %n more (the list is in MO2&apos;s log)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -13546,12 +13541,12 @@ This function will guess the versioning scheme under the assumption that the ins
         </translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3922"/>
+        <location filename="organizercore.cpp" line="3939"/>
         <source>Some files aren&apos;t in place</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="3923"/>
+        <location filename="organizercore.cpp" line="3940"/>
         <source>%n file(s) of the profile couldn&apos;t be put where %1 looks for them, so the mods they belong to may not work:
 
 %2
@@ -13563,12 +13558,12 @@ Start %1 anyway?</source>
         </translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4287"/>
+        <location filename="organizercore.cpp" line="4304"/>
         <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders. They were taken out again and your own files are back as they were.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="4292"/>
+        <location filename="organizercore.cpp" line="4309"/>
         <source>%n file(s) couldn&apos;t go back to where they were: both are kept, yours with .mo2r-original at the end of its name. The list is in MO2&apos;s log.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -13576,83 +13571,88 @@ Start %1 anyway?</source>
         </translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4296"/>
+        <location filename="organizercore.cpp" line="4313"/>
         <source>Nothing of yours was changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4456"/>
+        <location filename="organizercore.cpp" line="4473"/>
         <source>The mod &quot;%1&quot;, set in Edit programs to receive new files, is disabled in this profile. Turn it on or choose another mod.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3258"/>
+        <location filename="organizercore.cpp" line="3261"/>
         <source>MO1 &quot;Script Extender&quot; load mechanism has left hook.dll in your game folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3143"/>
+        <location filename="organizercore.cpp" line="3144"/>
         <source>Signed in to Nexus Mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3268"/>
-        <location filename="organizercore.cpp" line="3302"/>
+        <location filename="organizercore.cpp" line="3271"/>
+        <location filename="organizercore.cpp" line="3304"/>
         <source>Description missing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3341"/>
+        <location filename="organizercore.cpp" line="3294"/>
+        <source>When the game starts, MO2 puts the profile&apos;s files in the game&apos;s folders as hard links: no copies, nothing written. The last start copied %1 files instead, because the drive of MO2&apos;s instance (%2) can&apos;t make hard links (FAT32, exFAT, a network drive). It works, but each start takes longer and uses more space.&lt;br&gt;&lt;br&gt;To fix it, keep the instance and its mods on an NTFS drive (Settings &amp;gt; Paths).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="3343"/>
         <source>failed to save load order: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3382"/>
+        <location filename="organizercore.cpp" line="3384"/>
         <source>These plugins are open in another program, so their load order couldn&apos;t be set: %1. Close the program (the game, xEdit) and refresh.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3470"/>
+        <location filename="organizercore.cpp" line="3472"/>
         <source>Error</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3832"/>
+        <location filename="organizercore.cpp" line="3834"/>
         <source>Can&apos;t start %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3844"/>
+        <location filename="organizercore.cpp" line="3846"/>
         <source>The game plugin&apos;s deployment can&apos;t be used; the reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3885"/>
+        <location filename="organizercore.cpp" line="3887"/>
         <source>Another MO2 instance (%1) has its files in place for this game. Close what it started, or start it once so it gives them back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3890"/>
+        <location filename="organizercore.cpp" line="3892"/>
         <source>The reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4163"/>
+        <location filename="organizercore.cpp" line="4180"/>
         <source>MO2 can&apos;t write to the game folder (%1), so the files from the mods&apos; Root folders that must be real files there (script extender, ENB, ReShade, DXVK and similar) weren&apos;t copied. The game starts without them. Move the game out of Program Files, or give your account write access to its folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4284"/>
+        <location filename="organizercore.cpp" line="4301"/>
         <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders, and a program that used them still runs. MO2 takes them out as soon as it closes. Nothing of yours was changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4308"/>
+        <location filename="organizercore.cpp" line="4325"/>
         <source>Some files MO2 copied into the game folder (%1) were changed by something else while they were there, perhaps a game update. MO2 left them as they are and kept its backups of the game&apos;s own files in %2. The files are named in MO2&apos;s log; check them, or let Steam verify the game&apos;s files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4452"/>
+        <location filename="organizercore.cpp" line="4469"/>
         <source>The mod &quot;%1&quot; assigned to this program no longer exists. Choose another one in Edit programs.</source>
         <oldsource>The mod &quot;%1&quot; chosen to receive this program&apos;s new files no longer exists. Choose another one in Edit programs.</oldsource>
         <translation type="unfinished"></translation>
@@ -16124,7 +16124,7 @@ Destination:<byte value="xd"/>
     <message>
         <location filename="loglist.cpp" line="453"/>
         <location filename="loot.cpp" line="405"/>
-        <location filename="organizercore.cpp" line="620"/>
+        <location filename="organizercore.cpp" line="621"/>
         <location filename="settingsdialogdiagnostics.cpp" line="121"/>
         <location filename="settingsdialogdiagnostics.cpp" line="147"/>
         <location filename="settingsdialogpaths.cpp" line="258"/>
@@ -16139,7 +16139,7 @@ Destination:<byte value="xd"/>
     </message>
     <message>
         <location filename="loglist.cpp" line="454"/>
-        <location filename="organizercore.cpp" line="621"/>
+        <location filename="organizercore.cpp" line="622"/>
         <source>Failed to create &quot;%1&quot;. Your user account probably lacks permission.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -16495,34 +16495,34 @@ Destination:<byte value="xd"/>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="655"/>
+        <location filename="organizercore.cpp" line="656"/>
         <source>Downloads folder unavailable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="656"/>
+        <location filename="organizercore.cpp" line="657"/>
         <source>The downloads folder &quot;%1&quot; is on a drive that isn&apos;t there right now (unplugged, or a letter no longer mapped).
 
 Mod Organizer starts without it: your downloads aren&apos;t listed and new ones can&apos;t be saved until the drive is back or you choose another folder. The folder set in Settings &gt; Paths stays as it is.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="664"/>
+        <location filename="organizercore.cpp" line="665"/>
         <source>Choose another folder…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="665"/>
+        <location filename="organizercore.cpp" line="666"/>
         <source>Start without it</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="673"/>
+        <location filename="organizercore.cpp" line="674"/>
         <source>Choose the downloads folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="692"/>
+        <location filename="organizercore.cpp" line="693"/>
         <source>One of the configured MO2 directories (profiles, mods, or overwrite) is on a path containing a symbolic (or other) link. This is likely to be incompatible with MO2&apos;s virtual filesystem.</source>
         <translation type="unfinished"></translation>
     </message>
