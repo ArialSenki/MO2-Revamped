@@ -3780,7 +3780,9 @@ namespace Mo2RevampedSetup
         // this installation they are backed up, restored, updated and
         // uninstalled like the others. A DLL of that name the user put there
         // is left alone. On Windows the folder stays inert and MO2 uses the
-        // installed runtime, which may be newer
+        // installed runtime, which may be newer. The folder also holds our own
+        // icuuc.dll (source\revamped\wine): Qt 6.12 needs Windows' ICU, which
+        // Wine lacks, and that copy goes beside MO2 the same way
         private const string WineRuntimeFolder = "vcruntime-wine\\";
 
         // the root and dlls\ paths the vcruntime-wine\ files go to under Wine
