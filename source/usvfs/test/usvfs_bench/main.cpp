@@ -15,6 +15,7 @@
 //   USVFS_BENCH_EXPECTED=<n>                    entries the scan must find, instead of
 //                                               walking every mod first to count them
 // USVFS_BENCH_PHASES=a,b,... runs only those phases of the child.
+// USVFS_BENCH_POOL=<n> makes "gen" spread the mods' files over n folders (300).
 //
 // "gen" writes <root>\game\Data with some real files and <root>\mods\mNNNN, each mod
 // with files spread over directories that many mods share, and a part of the names
@@ -91,7 +92,10 @@ void writeFile(const sfs::path& p, const std::string& content)
 int gen(const sfs::path& root, int mods, int filesPerMod, int dirsPerMod, int realFiles)
 {
   sfs::remove_all(root);
-  const int poolSize = 300;
+  // USVFS_BENCH_POOL=<n> spreads the files over n folders (1: every mod's files in one
+  // folder, as Baldur's Gate 3's .pak mods)
+  const std::wstring pool = envW(L"USVFS_BENCH_POOL");
+  const int poolSize      = pool.empty() ? 300 : std::max(1, _wtoi(pool.c_str()));
   for (int i = 0; i < realFiles; ++i) {
     writeFile(root / L"game" / L"Data" / poolDir(i % poolSize) /
                   (L"vanilla" + std::to_wstring(i) + L".dat"),
