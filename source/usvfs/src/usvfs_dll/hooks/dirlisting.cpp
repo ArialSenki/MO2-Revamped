@@ -23,6 +23,7 @@
 
 #include "../hookcallcontext.h"
 #include "../hookcontext.h"
+#include "../maptracker.h"
 
 namespace ush = usvfs::shared;
 
@@ -942,8 +943,26 @@ std::shared_ptr<Listing> makeListing(const Query& query, const std::wstring* sea
   const UnicodeString virtualPath =
       searchPath ? UnicodeString(searchPath->c_str()) : lookupHandlePath(query.handle);
   std::vector<TreeChild> children;
+  bool inTree = false;
   if (virtualPath.size() > 0) {
-    readTreeFolder(virtualPath, children);
+    inTree = readTreeFolder(virtualPath, children);
+    if (!inTree) {
+      // a path with the 8.3 short name of a folder (C:\PROGRA~2\...) misses the
+      // tree, which has the long names; the open hooks look it up the same way
+      LPCWSTR path = static_cast<LPCWSTR>(virtualPath);
+      if (wcsncmp(path, LR"(\\?\)", 4) == 0 || wcsncmp(path, LR"(\??\)", 4) == 0) {
+        path += 4;
+      }
+      const std::wstring longPath = withLongNames(path);
+      if (!longPath.empty()) {
+        inTree = readTreeFolder(UnicodeString(longPath.c_str()), children);
+      }
+    }
+  }
+  if (!inTree) {
+    // nothing of the mods is in this folder, and its open was not rerouted: the
+    // system lists it (folders outside the game's, the game's own folders above Data)
+    return nullptr;
   }
 
   // the disk entries are read through the handle the caller asked for, or, for a
@@ -1234,6 +1253,10 @@ NTSTATUS query(const Query& query)
       return queryNative(query);
     }
     auto created = makeListing(query, searchPath.get(), std::move(pattern));
+    if (created == nullptr) {
+      listings.insert(query.handle, passThrough, true);
+      return queryNative(query);
+    }
     if (created->regularHandle == INVALID_HANDLE_VALUE && searchPath != nullptr &&
         !isSynchronous(query.handle)) {
       // cov-exclude-begin: the listing's own handle fails to open only when the folder went away, and handles opened for a search are synchronous
