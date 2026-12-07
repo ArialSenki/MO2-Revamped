@@ -7,6 +7,16 @@
 // USVFS_BENCH_BATCH=1 links the whole list with one usvfsVirtualLinkDirectoriesStatic()
 // call instead of one usvfsVirtualLinkDirectoryStatic() per mod.
 //
+// A real instance, read only, instead of a generated one ("run" then only puts an
+// empty overwrite folder in <root>):
+//   USVFS_BENCH_MODLIST=<profile>\modlist.txt   the enabled mods (+), in its order
+//   USVFS_BENCH_MODS=<instance>\mods            where they are
+//   USVFS_BENCH_DATA=<game>\Data                the real Data folder
+//   USVFS_BENCH_EXPECTED=<n>                    entries the scan must find, instead of
+//                                               walking every mod first to count them
+// USVFS_BENCH_PHASES=a,b,... runs only those phases of the child.
+// USVFS_BENCH_POOL=<n> makes "gen" spread the mods' files over n folders (300).
+//
 // "gen" writes <root>\game\Data with some real files and <root>\mods\mNNNN, each mod
 // with files spread over directories that many mods share, and a part of the names
 // overriding those of lower mods, as a real list does. "run" links the mods into
@@ -57,6 +67,13 @@ std::wstring upper(std::wstring s)
   return s;
 }
 
+std::wstring envW(const wchar_t* name)
+{
+  wchar_t buffer[1024]{};
+  const DWORD n = GetEnvironmentVariableW(name, buffer, 1024);
+  return n > 0 && n < 1024 ? std::wstring(buffer, n) : std::wstring();
+}
+
 // directories of the shared pool, as in a game's Data folder
 std::wstring poolDir(int i)
 {
@@ -75,7 +92,10 @@ void writeFile(const sfs::path& p, const std::string& content)
 int gen(const sfs::path& root, int mods, int filesPerMod, int dirsPerMod, int realFiles)
 {
   sfs::remove_all(root);
-  const int poolSize = 300;
+  // USVFS_BENCH_POOL=<n> spreads the files over n folders (1: every mod's files in one
+  // folder, as Baldur's Gate 3's .pak mods)
+  const std::wstring pool = envW(L"USVFS_BENCH_POOL");
+  const int poolSize      = pool.empty() ? 300 : std::max(1, _wtoi(pool.c_str()));
   for (int i = 0; i < realFiles; ++i) {
     writeFile(root / L"game" / L"Data" / poolDir(i % poolSize) /
                   (L"vanilla" + std::to_wstring(i) + L".dat"),
@@ -119,7 +139,8 @@ void addTree(const sfs::path& base, Expected& expected)
     return;
   }
   expected[L""];
-  for (auto it = sfs::recursive_directory_iterator(base);
+  for (auto it = sfs::recursive_directory_iterator(
+           base, sfs::directory_options::skip_permission_denied);
        it != sfs::recursive_directory_iterator(); ++it) {
     const sfs::path rel    = sfs::relative(it->path(), base);
     const std::wstring up = upper(rel.parent_path().wstring());
@@ -301,23 +322,54 @@ struct Sampler
 int run(const sfs::path& root, int repeat, const std::string& level,
         const sfs::path& out)
 {
-  const sfs::path data = root / L"game" / L"Data";
+  sfs::path data = root / L"game" / L"Data";
   std::vector<sfs::path> mods;
-  for (const auto& e : sfs::directory_iterator(root / L"mods")) {
-    mods.push_back(e.path());
+  if (const std::wstring real = envW(L"USVFS_BENCH_MODLIST"); !real.empty()) {
+    // a real instance, read only: its Data, its mods folder and the enabled mods of a
+    // profile, linked from the lowest priority up as Mod Organizer does
+    data                  = envW(L"USVFS_BENCH_DATA");
+    const sfs::path modsDir = envW(L"USVFS_BENCH_MODS");
+    std::ifstream in{sfs::path(real)};
+    std::string line;
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      if (line.size() > 1 && line[0] == '+') {
+        const sfs::path mod = modsDir / sfs::u8path(line.substr(1));
+        if (sfs::is_directory(mod)) {
+          mods.push_back(mod);
+        }
+      }
+    }
+    std::reverse(mods.begin(), mods.end());
+    sfs::create_directories(root / L"overwrite");
+    std::printf("real instance: %zu mods\n", mods.size());
+  } else {
+    for (const auto& e : sfs::directory_iterator(root / L"mods")) {
+      mods.push_back(e.path());
+    }
+    std::sort(mods.begin(), mods.end());
   }
-  std::sort(mods.begin(), mods.end());
 
   // expected listing: real Data, then every mod, then Overwrite
+  // USVFS_BENCH_EXPECTED=<n> gives the count a large real instance was found to list
+  // before, rather than walking every mod again
+  const bool known = !envW(L"USVFS_BENCH_EXPECTED").empty();
   Expected expected;
-  addTree(data, expected);
+  if (!known) {
+    addTree(data, expected);
   for (const auto& m : mods) {
     addTree(m, expected);
   }
   addTree(root / L"overwrite", expected);
+  }
   size_t expectedEntries = 0;
   for (const auto& [dir, names] : expected) {
     expectedEntries += names.size();
+  }
+  if (const std::wstring known = envW(L"USVFS_BENCH_EXPECTED"); !known.empty()) {
+    expectedEntries = static_cast<size_t>(_wtoi64(known.c_str()));
   }
 
   usvfsParameters* params = usvfsCreateParameters();
@@ -473,13 +525,20 @@ struct Phase
 int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expected)
 {
   const double start = nowMs();
-  const std::wstring data =
-      (root / L"game" / L"Data").wstring();
+  std::wstring data = (root / L"game" / L"Data").wstring();
+  if (const std::wstring real = envW(L"USVFS_BENCH_DATA"); !real.empty()) {
+    data = real;
+  }
   std::vector<Phase> phases;
   bool ok = true;
 
   Listing first;
+  const double firstScanStart = nowMs();
   scanFind(data, true, true, first);
+  const double firstScanMs = nowMs() - firstScanStart;
+  std::printf("child: first scan %zu entries, %zu files, %zu dirs, %.1f ms\n",
+              first.entries, first.files.size(), first.dirs.size(), firstScanMs);
+  std::fflush(stdout);
   if (first.entries != expected) {
     std::printf("child: listed %zu entries, expected %zu\n", first.entries, expected);
     ok = false;
@@ -487,7 +546,15 @@ int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expect
 
   char profiled[64]{};
   GetEnvironmentVariableA("USVFS_BENCH_PROFILE", profiled, sizeof(profiled));
+  // USVFS_BENCH_PHASES=a,b,... runs only those phases
+  char only[256]{};
+  GetEnvironmentVariableA("USVFS_BENCH_PHASES", only, sizeof(only));
   auto timed = [&](const char* name, auto&& body) {
+    if (only[0] != 0 &&
+        (std::string(",") + only + ",").find(std::string(",") + name + ",") ==
+            std::string::npos) {
+      return;
+    }
     Phase p{name};
 #if defined(_M_X64)
     std::unique_ptr<Sampler> sampler;
@@ -506,6 +573,8 @@ int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expect
       sampler->finish(out.wstring() + L".profile.txt");
     }
 #endif
+    std::printf("child: %s done, %zu, first %.1f ms\n", name, p.count, p.ms.front());
+    std::fflush(stdout);
     phases.push_back(p);
   };
 
@@ -534,6 +603,24 @@ int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expect
     }
     return n;
   });
+  // what a Bethesda game asks of Data at start: plugins, archives, ini files and the
+  // script extender's plugins, each by pattern
+  timed("rootPatterns", [&] {
+    size_t n = 0;
+    for (const wchar_t* pattern : {L"\\*.esp", L"\\*.esm", L"\\*.esl", L"\\*.bsa",
+                                   L"\\*.ini", L"\\SKSE\\Plugins\\*.dll"}) {
+      WIN32_FIND_DATAW fd;
+      HANDLE h = FindFirstFileExW((data + pattern).c_str(), FindExInfoBasic, &fd,
+                                  FindExSearchNameMatch, nullptr, 0);
+      if (h != INVALID_HANDLE_VALUE) {
+        do {
+          ++n;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+      }
+    }
+    return n;
+  });
   timed("getAttributes", [&] {
     size_t n = 0;
     for (const auto& f : first.files) {
@@ -545,6 +632,21 @@ int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expect
     size_t n = 0;
     for (const auto& f : first.files) {
       n += GetFileAttributesW((f + L".missing").c_str()) == INVALID_FILE_ATTRIBUTES;
+    }
+    return n;
+  });
+  // one file in 16, for lists too large to open every file of
+  timed("openReadSample", [&] {
+    size_t n = 0;
+    char b[16];
+    for (size_t i = 0; i < first.files.size(); i += 16) {
+      HANDLE h = CreateFileW(first.files[i].c_str(), GENERIC_READ, FILE_SHARE_READ,
+                             nullptr, OPEN_EXISTING, 0, nullptr);
+      if (h != INVALID_HANDLE_VALUE) {
+        DWORD read = 0;
+        n += ReadFile(h, b, sizeof(b), &read, nullptr) && read > 0;
+        CloseHandle(h);
+      }
     }
     return n;
   });
@@ -571,7 +673,10 @@ int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expect
                     first.files.size());
         ok = false;
       }
-    } else if (p.name != "patternPerDir" && p.count != expected) {
+    } else if (p.name == "openReadSample") {
+      // empty files read nothing: only the count of a whole list is checked
+    } else if (p.name != "patternPerDir" && p.name != "rootPatterns" &&
+               p.count != expected) {
       std::printf("child: %s listed %zu, expected %zu\n", p.name.c_str(), p.count,
                   expected);
       ok = false;
@@ -582,8 +687,8 @@ int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expect
   char buf[256];
   std::snprintf(buf, sizeof(buf),
                 "{\"startMs\":%.3f,\"entries\":%zu,\"files\":%zu,\"dirs\":%zu,"
-                "\"ok\":%s,\"phases\":{",
-                start, first.entries, first.files.size(), first.dirs.size(),
+                "\"firstScanMs\":%.1f,\"ok\":%s,\"phases\":{",
+                start, first.entries, first.files.size(), first.dirs.size(), firstScanMs,
                 ok ? "true" : "false");
   o << buf;
   bool firstPhase = true;
