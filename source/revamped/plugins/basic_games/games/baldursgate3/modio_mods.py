@@ -81,12 +81,40 @@ def candidates(rows: list[dict[str, Any]], installed) -> list[dict[str, Any]]:
     return out
 
 
-def ask_modio(key: str, wanted: list[dict[str, Any]], fetch=None) -> list[tuple[dict[str, Any], dict | None]]:
-    """mod.io's info for each candidate, by name (runs in a worker thread)."""
-    from .modio import lookup
+def ask_modio(
+    key: str,
+    wanted: list[dict[str, Any]],
+    fetch=None,
+    progress: Callable[[int, str], None] = lambda index, name: None,
+    canceled: Callable[[], bool] = lambda: False,
+) -> list[tuple[dict[str, Any], dict | None]]:
+    """mod.io's info for each candidate, asked by name one at a time (runs
+    in a worker thread): progress(index, name) before each, and canceled()
+    stops after the mod it is on. Only the mods asked are returned; a
+    mod.io that can't be reached stops the rest."""
+    from .modio import ModIo, ModIoError
 
-    found = lookup(key, [(0, w["ask"]) for w in wanted], fetch)
-    return [(w, found.get(i)) for i, w in enumerate(wanted)]
+    client = ModIo(key, fetch)
+    answers: list[tuple[dict[str, Any], dict | None]] = []
+    for index, row in enumerate(wanted):
+        if canceled():
+            break
+        progress(index, row["ask"])
+        info = None
+        try:
+            info = client.mod_named(row["ask"])
+            if info is None:
+                log_warning(f"mod.io doesn't know {row['ask']}")
+        except ModIoError as e:
+            log_warning(str(e))
+            if "reached" in str(e) or "know the game" in str(e):
+                answers.append((row, None))
+                break
+        except (KeyError, TypeError, ValueError) as e:
+            log_warning(f"mod.io's answer for {row['ask']} couldn't be read: {type(e).__name__}")
+        answers.append((row, info))
+    progress(len(answers), "")
+    return answers
 
 
 def write_notes(folder: Path, notes: str) -> bool:

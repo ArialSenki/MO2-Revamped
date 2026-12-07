@@ -23155,6 +23155,14 @@ Download LSLib from GitHub (github.com/Norbyte/lslib)? Without it, these mods st
       <source>When a mod from the game&apos;s mod manager (mod.io) is removed in MO2, remind to cancel its subscription, or the game downloads it again.</source>
       <translation>Al quitar en MO2 un mod del gestor de mods del juego (mod.io), recordar que hay que cancelar la suscripción; si no, el juego lo vuelve a descargar.</translation>
     </message>
+    <message>
+      <source>Mod {0} of {1}: {2}</source>
+      <translation>Mod {0} de {1}: {2}</translation>
+    </message>
+    <message>
+      <source>{0} weren&apos;t asked for (canceled, or mod.io couldn&apos;t be reached): run this again for them.</source>
+      <translation>{0} no se consultaron (cancelado, o no se pudo contactar con mod.io): vuelve a ejecutar esto para ellos.</translation>
+    </message>
 </context>
   <context>
     <name>Witcher3Game</name>

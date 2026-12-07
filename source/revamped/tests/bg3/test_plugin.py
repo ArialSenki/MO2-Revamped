@@ -46,6 +46,12 @@ class FakeProgress:
     def show(self):
         pass
 
+    def setMaximum(self, value):
+        pass
+
+    def setLabelText(self, text):
+        pass
+
 
 class PluginBase(unittest.TestCase):
     def setUp(self) -> None:

@@ -65,7 +65,7 @@ class CompleteTest(Instance):
         fetch = modio({"Game Mod": remote("Game Mod", 11), "Handle Mod": remote("Handle Mod", 12, "Visuals")})
         ui = FakeUI()
         result = self.flow(ui, fetch).complete_modio()
-        self.assertEqual(result, {"done": ["Game Mod", "Handle Mod"], "missing": ["Unknown"]})
+        self.assertEqual(result, {"done": ["Game Mod", "Handle Mod"], "missing": ["Unknown"], "not_asked": 0})
         # by name only: no PublishHandle asked as an id
         self.assertFalse([p for p, _ in fetch.asked if p.startswith("/games/629/mods/")])
         self.assertEqual(sorted(q for p, q in fetch.asked if p == "/games/629/mods"), ["Game Mod", "Handle Mod", "Unknown"])
@@ -83,7 +83,7 @@ class CompleteTest(Instance):
         self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
         self.make("Nexus Mod", UD)
         ui = FakeUI()
-        self.assertEqual(self.flow(ui, lambda url: self.fail("asked")).complete_modio(), {"done": [], "missing": []})
+        self.assertEqual(self.flow(ui, lambda url: self.fail("asked")).complete_modio(), {"done": [], "missing": [], "not_asked": 0})
         self.assertEqual(len(ui.messages), 1)
 
     def test_module_name_is_asked(self):
@@ -159,3 +159,102 @@ class RemovalTest(Instance):
         box.checkBox().setChecked(True)
         box.done(0)
         self.assertIs(self.organizer.settings[(self.game.name(), modio_mods.WARN_SETTING)], False)
+
+
+class Window:
+    """A progress window that records what it was told."""
+
+    def __init__(self, cancel_when=lambda: False):
+        self.cancel_when = cancel_when
+        self.values, self.labels, self.maximums = [], [], []
+        self.auto, self.closed = [], 0
+
+    def setAutoClose(self, value):
+        self.auto.append(("close", value))
+
+    def setAutoReset(self, value):
+        self.auto.append(("reset", value))
+
+    def setValue(self, value):
+        self.values.append(value)
+
+    def setMaximum(self, value):
+        self.maximums.append(value)
+
+    def setLabelText(self, text):
+        self.labels.append(text)
+
+    def wasCanceled(self):
+        return self.cancel_when()
+
+    def close(self):
+        self.closed += 1
+
+
+class ProgressTest(Instance):
+    flow = CompleteTest.flow
+
+    def setUp(self):
+        super().setUp()
+        self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
+        for name, uuid in (("One", UA), ("Two", UB), ("Three", UC)):
+            self.make(name, uuid, meta="[General]\ncomments=mod.io\n")
+        self.windows = []
+
+    def window(self, cancel_when=lambda: False):
+        def make(title, maximum, cancelable=True):
+            self.windows.append(Window(cancel_when))
+            return self.windows[-1]
+
+        self.game.progress_window = make
+
+    def test_one_window_for_the_whole_run(self):
+        self.window()
+        fetch = modio({n: remote(n, i) for i, n in enumerate(("One", "Two", "Three"), 1)})
+        result = self.flow(FakeUI(), fetch).complete_modio()
+        self.assertEqual(result["done"], ["One", "Two", "Three"])
+        self.assertEqual(len(self.windows), 1)
+        window = self.windows[0]
+        self.assertEqual(window.closed, 1)
+        # never closes or resets itself at 100 % (that made it flicker)
+        self.assertEqual(window.auto, [("close", False), ("reset", False)])
+        self.assertLessEqual(max(window.values), 3)
+
+    def test_each_mod_named_in_the_window(self):
+        seen = []
+        rows = [{"ask": n, "name": n} for n in ("One", "Two")]
+        modio_mods.ask_modio("key", rows, modio({}), lambda i, name: seen.append((i, name)))
+        self.assertEqual(seen, [(0, "One"), (1, "Two"), (2, "")])
+
+    def test_cancel_stops_after_the_current_mod_and_still_sums_up(self):
+        import time
+
+        asked = []
+        inner = modio({n: remote(n, i) for i, n in enumerate(("One", "Two", "Three"), 1)})
+
+        def slow(url):
+            if "/games/629/mods" in url:
+                asked.append(url)
+                time.sleep(0.2)
+            return inner(url)
+
+        self.window(cancel_when=lambda: bool(asked))
+        ui = FakeUI()
+        result = self.flow(ui, slow).complete_modio()
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(result["done"], ["One"])
+        self.assertEqual(result["not_asked"], 2)
+        self.assertIn("2", ui.messages[0])
+        self.assertEqual(self.windows[0].closed, 1)
+
+    def test_cancel_while_reading_changes_nothing(self):
+        self.window(cancel_when=lambda: True)
+        flow = self.flow(FakeUI(), lambda url: self.fail("asked mod.io"))
+        original = flow._in_worker
+
+        def canceled_first(title, maximum, work, partial=False):
+            return original(title, maximum, lambda progress, canceled: work(progress, lambda: True), partial)
+
+        flow._in_worker = canceled_first
+        self.assertIsNone(flow.complete_modio())
+        self.assertEqual(self.organizer.given("url", "One"), None)

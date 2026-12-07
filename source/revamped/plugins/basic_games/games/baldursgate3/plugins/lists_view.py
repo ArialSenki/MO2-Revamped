@@ -50,27 +50,60 @@ class ListsFlow:
 
     # ------------------------------------------------------------ helpers
 
-    def _in_worker(self, title: str, maximum: int, work: Callable[[Callable[[int], None], Callable[[], bool]], Any]):
-        """work(progress, canceled) in a thread under a progress window;
-        None if the user canceled."""
+    def _in_worker(
+        self,
+        title: str,
+        maximum: int,
+        work: Callable[[Callable[..., None], Callable[[], bool]], Any],
+        partial: bool = False,
+    ):
+        """work(progress, canceled) in a thread under one progress window,
+        opened once and closed when the work ends. progress(done, label=,
+        maximum=) moves the bar, changes its text or its length (a second
+        step in the same window). On Cancel: None, or with partial the
+        work's own result (it stops after the item it is on).
+
+        Qt's progress window closes and resets itself when it reaches its
+        maximum, and a window shown again at once opened and closed over and
+        over (it flickered until the work ended): it never closes by itself
+        here, and is only told what changed."""
         progress = self.game.progress_window(title, max(maximum, 1))
-        state = {"done": 0, "cancel": False}
-        worker = Worker(lambda: work(lambda d: state.__setitem__("done", d), lambda: state["cancel"]))
+        for setter in ("setAutoClose", "setAutoReset"):
+            if hasattr(progress, setter):
+                getattr(progress, setter)(False)
+        state: dict[str, Any] = {"done": 0, "max": max(maximum, 1), "label": "", "cancel": False}
+
+        def report(done: int, label: str | None = None, maximum: int | None = None) -> None:
+            if maximum is not None:
+                state["max"] = max(int(maximum), 1)
+            if label is not None:
+                state["label"] = label
+            state["done"] = int(done)
+
+        worker = Worker(lambda: work(report, lambda: state["cancel"]))
         worker.start()
+        shown: tuple = (state["max"], None, "")
         try:
             while worker.is_alive():
                 worker.join(0.02)
-                progress.setValue(state["done"])
+                now = (state["max"], min(state["done"], state["max"]), state["label"])
+                if now != shown:
+                    if now[0] != shown[0]:
+                        progress.setMaximum(now[0])
+                    if now[2] != shown[2] and now[2]:
+                        progress.setLabelText(now[2])
+                    progress.setValue(now[1])
+                    shown = now
                 self.game.process_events()
-                if progress.wasCanceled():
+                if not state["cancel"] and progress.wasCanceled():
                     state["cancel"] = True
         finally:
             progress.close()
         worker.join()
-        if state["cancel"]:
-            return None
-        if worker.error is not None:
+        if worker.error is not None and not (state["cancel"] and type(worker.error).__name__ == "Canceled"):
             raise worker.error
+        if state["cancel"] and not partial:
+            return None
         return worker.result
 
     def installed(self) -> list[lists.InstalledMod] | None:
@@ -235,11 +268,15 @@ class ListsFlow:
         # mod.io: downloaded and installed now
         if counts["modio"]:
             downloads = Path(self.organizer.downloadsPath())
+            step = tr("Mod {0} of {1}: {2}")
+            total = counts["modio"]
+
             def download(progress, canceled):
                 done = []
 
                 def one_more(name: str) -> None:
-                    progress(len(done))
+                    label = step.replace("{0}", str(len(done) + 1)).replace("{1}", str(total)).replace("{2}", name)
+                    progress(len(done), label=label)
                     done.append(name)
 
                 return shared_profile.download_modio(
@@ -247,7 +284,9 @@ class ListsFlow:
                     progress=one_more, canceled=canceled,
                 )
 
-            got = self._in_worker("Downloading from mod.io", counts["modio"], download)
+            # one window for every download; Cancel stops after the one it is
+            # on, and what was downloaded is installed all the same
+            got = self._in_worker("Downloading from mod.io", counts["modio"], download, partial=True)
             for item, archive in got or []:
                 mod = self._install(archive, item.name)
                 if mod:
@@ -270,7 +309,7 @@ class ListsFlow:
 
     # ------------------------------------------------ mod.io's info
 
-    def complete_modio(self) -> dict[str, list[str]] | None:
+    def complete_modio(self) -> dict[str, Any] | None:
         """The mods from the game's mod manager without a page get mod.io's
         page, summary (as notes, where they have none) and category."""
         title = tr("Complete mods with mod.io info")
@@ -289,25 +328,48 @@ class ListsFlow:
         launch = self.game.launch()
         divine = launch._divine()
         fetch = self.modio_fetch
+        step = tr("Mod {0} of {1}: {2}")
+        reading = tr("Reading the mods' paks")
+        asking_label = tr("Asking mod.io")
+        asked_for = {"count": 0, "listed": False}
 
         def find(progress, canceled):
+            progress(0, label=reading)
             installed = lists.read_installed(mods, downloads, launch.cache, divine, canceled, progress)
-            wanted = modio_mods.candidates(rows, installed)
             if canceled():
                 return []
-            return modio_mods.ask_modio(key, wanted, fetch)
+            wanted = modio_mods.candidates(rows, installed)
+            asked_for["count"], asked_for["listed"] = len(wanted), True
+            progress(0, label=asking_label, maximum=len(wanted))
 
-        answers = self._in_worker("Asking mod.io", len(mods), find)
-        if answers is None:
+            def asking(index: int, name: str) -> None:
+                label = None
+                if name:
+                    label = step.replace("{0}", str(index + 1)).replace("{1}", str(len(wanted))).replace("{2}", name)
+                progress(index, label=label)
+
+            return modio_mods.ask_modio(key, wanted, fetch, asking, canceled)
+
+        # one window for the whole run: the paks are read, then each mod is
+        # asked for; Cancel stops after the mod it is on
+        answers = self._in_worker("Asking mod.io", len(mods), find, partial=True) or []
+        if not asked_for["listed"]:
+            # canceled while the paks were read: nothing was asked or changed
             return None
-        if not answers:
+        if not answers and not asked_for["count"]:
             self.ui.message(title, tr("Every mod from the game's mod manager has its page already."))
-            return {"done": [], "missing": []}
+            return {"done": [], "missing": [], "not_asked": 0}
         result = modio_mods.apply_info(self.organizer, answers)
+        result["not_asked"] = asked_for["count"] - len(answers)
         text = _fmt(
             tr("{0} mods completed with mod.io's page, summary and category; {1} weren't found on mod.io."),
             len(result["done"]), len(result["missing"]),
         )
+        if result["not_asked"] > 0:
+            text += " " + _fmt(
+                tr("{0} weren't asked for (canceled, or mod.io couldn't be reached): run this again for them."),
+                result["not_asked"],
+            )
         if result["missing"]:
             shown = result["missing"][:15]
             text += "\n\n" + "\n".join(f"• {m}" for m in shown)
