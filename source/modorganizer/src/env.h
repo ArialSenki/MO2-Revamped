@@ -223,6 +223,12 @@ bool runningUnderWine();
 //
 QString wineVersion();
 
+// under Wine, stands in for system functions that Wine only has as stubs ending
+// the process and that Qt calls (mscms' WcsCreateIccProfile, see
+// revamped/wine/winegaps.h); nothing on Windows. Must run before the QApplication
+//
+void fillWineGaps();
+
 }  // namespace env
 
 #endif  // ENV_ENV_H

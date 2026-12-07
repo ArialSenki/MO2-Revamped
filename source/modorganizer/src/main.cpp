@@ -692,6 +692,7 @@ int run(int argc, char* argv[])
     if (!qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX")) {
       qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
     }
+    env::fillWineGaps();
   }
 
   // from MO2 8016e77 (#2283): obsolete Qt::AA_EnableHighDpiScaling removed
