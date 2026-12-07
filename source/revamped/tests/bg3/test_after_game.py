@@ -43,6 +43,9 @@ class Mod:
     def addCategory(self, name: str) -> None:
         self.categories = getattr(self, "categories", []) + [name]
 
+    def setVersion(self, version) -> None:
+        self.version = version.canonicalString()
+
 
 class ModList:
     def __init__(self, organizer):
@@ -212,6 +215,16 @@ class AfterGameTest(unittest.TestCase):
         self.assertEqual(list(self.organizer.mods), ["A"])
         self.assertEqual((self.base / "mods" / "A" / "A.pak").read_text(), "again")
         self.assertEqual(self.organizer.list.active, ["A", "A"])
+
+    def test_an_update_gives_its_mod_the_new_version(self):
+        mods = self.game.overwrite_path / "Mods"
+        old = meta_lsx("Camp", "c2", "Camp", version64=36028797018963968 + 5)
+        write_pak(mods / "Camp.pak", {"Mods/Camp/meta.lsx": old})
+        after_game.after_game(self.game, self.organizer, self.since, self.fail_schedule, str)
+        new = meta_lsx("Camp", "c2", "Camp", version64=36028797018963968 + 6)
+        write_pak(mods / "Camp.pak", {"Mods/Camp/meta.lsx": new})
+        after_game.after_game(self.game, self.organizer, self.since, self.fail_schedule, str)
+        self.assertEqual(self.organizer.modList().getMod("Camp").version, "1.0.0.6")
 
     def test_modio_page_summary_and_category(self):
         mods = self.game.overwrite_path / "Mods"

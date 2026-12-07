@@ -91,6 +91,23 @@ class ModIo:
                 return self._describe(data)
         return None
 
+    def mods_by_slug(self, slugs: list[str]) -> dict[str, dict]:
+        """The game's mods with these page names (the last part of each
+        mod.io page address), by page name: 100 to a request."""
+        found: dict[str, dict] = {}
+        wanted = sorted({s.strip().casefold() for s in slugs if s and s.strip()})
+        for start in range(0, len(wanted), 100):
+            part = wanted[start : start + 100]
+            answer = self._call(
+                f"/games/{self.game_id()}/mods",
+                **{"name_id-in": ",".join(part), "_limit": 100},
+            )
+            for data in answer.get("data") or []:
+                info = self._describe(data)
+                if info["slug"]:
+                    found[info["slug"].casefold()] = info
+        return found
+
     def _describe(self, data: dict) -> dict:
         tags = [str(t.get("name", "")) for t in data.get("tags") or [] if t.get("name")]
         kinds = self.category_tags()
@@ -101,6 +118,7 @@ class ModIo:
         return {
             "id": int(data.get("id") or 0),
             "name": str(data.get("name") or ""),
+            "slug": str(data.get("name_id") or ""),
             "url": str(data.get("profile_url") or ""),
             "summary": str(data.get("summary") or ""),
             "author": str((data.get("submitted_by") or {}).get("username") or ""),

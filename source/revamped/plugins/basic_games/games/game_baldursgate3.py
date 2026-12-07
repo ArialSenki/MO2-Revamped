@@ -165,6 +165,23 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         if self._organizer.managedGame() is self:
             self.removal_watch().remember()
         self._import_pending()
+        self._check_modio_updates()
+
+    def _check_modio_updates(self) -> None:
+        """mod.io's newer versions get MO2's update arrow as MO2 opens (with
+        the user's key; one request in a thread)."""
+        if self._organizer.managedGame() is not self:
+            return
+        try:
+            from .baldursgate3 import modio_mods
+            from .baldursgate3.after_game import MODIO_KEY_SETTING
+
+            key = str(self.setting(MODIO_KEY_SETTING) or "")
+            modio_mods.check_updates_in_background(self, self._organizer, key)
+        except Exception as e:  # noqa: BLE001 - MO2 opens all the same
+            from .baldursgate3.util import log_warning
+
+            log_warning(f"mod.io updates couldn't be checked: {e}")
 
     def _import_pending(self) -> None:
         """The game's paks a deployment held when MO2 last closed: in

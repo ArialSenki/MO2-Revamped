@@ -53,6 +53,16 @@ class FakeMod:
     def setUrl(self, url: str) -> None:
         _ORGANIZERS.setdefault(self._path.parent, {})[("url", self._name)] = url
 
+    def version(self):
+        given = _ORGANIZERS.get(self._path.parent, {}).get(("version", self._name))
+        return mobase.VersionInfo(given or self._meta("version") or "")
+
+    def setVersion(self, version) -> None:
+        _ORGANIZERS.setdefault(self._path.parent, {})[("version", self._name)] = version.canonicalString()
+
+    def setNewestVersion(self, version) -> None:
+        _ORGANIZERS.setdefault(self._path.parent, {})[("newest", self._name)] = version.canonicalString()
+
     def addCategory(self, name: str) -> None:
         _ORGANIZERS.setdefault(self._path.parent, {}).setdefault(("categories", self._name), []).append(name)
 

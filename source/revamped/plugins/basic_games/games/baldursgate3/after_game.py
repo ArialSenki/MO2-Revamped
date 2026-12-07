@@ -245,6 +245,23 @@ def _mod_with_pak(organizer, pak_name: str) -> str | None:
     return None
 
 
+def _set_version(organizer, name: str, module: dict) -> None:
+    """The mod's version from its new pak (an update from the game's mod
+    manager), which also takes mod.io's update arrow away."""
+    version = int(module.get("version64") or 0)
+    mod = organizer.modList().getMod(name)
+    if version <= 0 or mod is None:
+        return
+    try:
+        import mobase
+
+        from .paks import version64_text
+
+        mod.setVersion(mobase.VersionInfo(version64_text(version)))
+    except Exception as e:  # noqa: BLE001 - the pak is there all the same
+        log_warning(f"couldn't give {name} its new version: {e}")
+
+
 def import_paks(
     organizer, paks: list[Path], guessed: Callable[[str], object], modio_key: str = "",
     fetch=None,
@@ -273,6 +290,7 @@ def import_paks(
                 log_warning(f"couldn't update the mod {owner} with {pak.name}: {e}")
                 continue
             log_info(f"the game downloaded {pak.name} again; the mod {owner} has it now")
+            _set_version(organizer, owner, modules[pak])
             made.append(owner)
             continue
         module = modules[pak]

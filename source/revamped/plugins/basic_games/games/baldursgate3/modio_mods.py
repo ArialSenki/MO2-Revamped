@@ -15,6 +15,7 @@ written to meta.ini, and MO2 reads them at the refresh that follows.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -184,6 +185,133 @@ def apply_info(organizer, answers: list[tuple[dict[str, Any], dict | None]]) -> 
             missing.append(row["name"])
     log_info(f"mod.io info: {len(done)} mods completed, not found: {', '.join(missing) or 'none'}")
     return {"done": done, "missing": missing}
+
+
+# ------------------------------------------------------------- updates
+
+_PAGE = re.compile(r"mod\.io/g/baldursgate3/m/([^/?#\s]+)", re.IGNORECASE)
+
+
+def page_slug(url: str) -> str:
+    """The mod's page name in its mod.io address, or "" for another page."""
+    found = _PAGE.search(str(url or ""))
+    return found.group(1).casefold() if found else ""
+
+
+def _version_text(mod) -> str:
+    try:
+        return str(mod.version().canonicalString() or "")
+    except Exception:  # noqa: BLE001 - no version known
+        return ""
+
+
+def update_rows(organizer) -> list[dict[str, Any]]:
+    """The mods with a mod.io page: name, page name and version, read on
+    MO2's thread."""
+    rows = []
+    for name, mod in _live_mods(organizer):
+        slug = page_slug(_text(mod, "url"))
+        if slug:
+            rows.append({"name": name, "slug": slug, "version": _version_text(mod)})
+    return rows
+
+
+def _numbers(text: str) -> tuple[int, ...] | None:
+    parts = str(text or "").strip().lstrip("vV").split(".")
+    try:
+        return tuple(int(p) for p in parts) if parts and parts[0] else None
+    except ValueError:
+        return None
+
+
+def is_newer(remote: str, local: str) -> bool:
+    """mod.io's version is newer than the mod's. The game's mod manager
+    gives both as the pak's numbers (1.0.0.43); other text counts as newer
+    only when it differs."""
+    remote, local = str(remote or "").strip(), str(local or "").strip()
+    if not remote:
+        return False
+    a, b = _numbers(remote), _numbers(local)
+    if a is not None and b is not None:
+        width = max(len(a), len(b))
+        return a + (0,) * (width - len(a)) > b + (0,) * (width - len(b))
+    return remote.casefold() != local.casefold()
+
+
+def ask_updates(key: str, rows: list[dict[str, Any]], fetch=None) -> list[tuple[dict[str, Any], dict]]:
+    """Each mod mod.io has a newer version of, with mod.io's info (runs in a
+    worker thread; 100 mods to a request). A mod.io that can't be reached
+    or refuses raises ModIoError."""
+    from .modio import ModIo
+
+    if not rows:
+        return []
+    found = ModIo(key, fetch).mods_by_slug([row["slug"] for row in rows])
+    return [
+        (row, found[row["slug"]])
+        for row in rows
+        if row["slug"] in found and is_newer(found[row["slug"]].get("version", ""), row["version"])
+    ]
+
+
+def mark_updates(organizer, newer: list[tuple[dict[str, Any], dict]]) -> list[str]:
+    """MO2's update arrow on each mod with a newer version on mod.io."""
+    import mobase
+
+    marked = []
+    modlist = organizer.modList()
+    for row, info in newer:
+        mod = modlist.getMod(row["name"])
+        if mod is None:
+            continue
+        try:
+            mod.setNewestVersion(mobase.VersionInfo(str(info["version"])))
+            marked.append(row["name"])
+        except Exception as e:  # noqa: BLE001 - listed all the same
+            log_warning(f"couldn't mark {row['name']} as having an update: {e}")
+            marked.append(row["name"])
+    return marked
+
+
+def check_updates_in_background(game, organizer, key: str, fetch=None) -> None:
+    """As MO2 opens: mod.io is asked in a thread and the arrows put on MO2's
+    thread; nothing is shown but the arrows and the log."""
+    import threading
+
+    from PyQt6.QtCore import QTimer
+
+    from .modio import ModIoError
+
+    rows = update_rows(organizer)
+    if not key.strip() or not rows:
+        return
+    state: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            state["newer"] = ask_updates(key, rows, fetch)
+        except ModIoError as e:
+            state["error"] = str(e)
+        except Exception as e:  # noqa: BLE001 - logged, nothing else
+            state["error"] = f"{type(e).__name__}: {e}"
+
+    thread = threading.Thread(target=work, name="mod.io updates", daemon=True)
+    thread.start()
+
+    def finish() -> None:
+        if thread.is_alive():
+            QTimer.singleShot(500, finish)
+            return
+        if "error" in state:
+            log_warning(f"mod.io updates: {state['error']}")
+            return
+        marked = mark_updates(organizer, state.get("newer") or [])
+        log_info(
+            f"mod.io updates: {len(rows)} mods checked, newer on mod.io: "
+            + (", ".join(marked) or "none")
+        )
+
+    QTimer.singleShot(500, finish)
 
 
 # -------------------------------------------- the reminder to unsubscribe

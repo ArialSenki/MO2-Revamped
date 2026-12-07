@@ -283,3 +283,103 @@ class ProgressTest(Instance):
         flow._in_worker = canceled_first
         self.assertIsNone(flow.complete_modio())
         self.assertEqual(self.organizer.given("url", "One"), None)
+
+
+class UpdatesTest(Instance):
+    """BG3 Tools > Check mod.io for Updates: one request for every mod with a
+    mod.io page, and MO2's update arrow on the newer ones."""
+
+    def flow(self, ui=None, fetch=None):
+        flow = lists_view.ListsFlow(self.game, self.organizer, ui or FakeUI())
+        flow.modio_fetch = fetch
+        return flow
+
+    @staticmethod
+    def modio_pages(versions: dict[str, str]):
+        asked = []
+
+        def fetch(url: str):
+            path, _, query = url.split("/v1", 1)[1].partition("?")
+            params = dict(urllib.parse.parse_qsl(query))
+            asked.append((path, params))
+            if path == "/games/6715/tags":
+                return {"data": []}
+            wanted = params.get("name_id-in", "").split(",")
+            return {"data": [
+                {"id": i, "name": slug.title(), "name_id": slug, "modfile": {"version": versions[slug]}}
+                for i, slug in enumerate(wanted, 1) if slug in versions
+            ]}
+
+        fetch.asked = asked
+        return fetch
+
+    def test_page_slug(self):
+        self.assertEqual(modio_mods.page_slug("https://mod.io/g/baldursgate3/m/Elven-Head-Pack"), "elven-head-pack")
+        self.assertEqual(modio_mods.page_slug("https://mod.io/g/baldursgate3/m/x?y=1"), "x")
+        self.assertEqual(modio_mods.page_slug("https://www.nexusmods.com/baldursgate3/mods/1"), "")
+        self.assertEqual(modio_mods.page_slug(""), "")
+
+    def test_is_newer(self):
+        self.assertTrue(modio_mods.is_newer("1.0.0.44", "1.0.0.43"))
+        self.assertTrue(modio_mods.is_newer("1.1", "1.0.0.9"))
+        self.assertFalse(modio_mods.is_newer("1.0.0.43", "1.0.0.43"))
+        self.assertFalse(modio_mods.is_newer("1.0", "1.0.0.0"))
+        self.assertFalse(modio_mods.is_newer("1.0.0.1", "1.0.0.2"))
+        self.assertFalse(modio_mods.is_newer("", "1.0"))
+        self.assertTrue(modio_mods.is_newer("beta 2", "beta 1"))
+        self.assertFalse(modio_mods.is_newer("Beta", "beta"))
+        self.assertTrue(modio_mods.is_newer("v2", "1.0"))
+
+    def test_marks_the_newer_mods_with_one_request(self):
+        self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
+        page = "https://mod.io/g/baldursgate3/m/"
+        self.make("Old", UA, meta=f"[General]\nversion=1.0.0.43\nurl={page}queens-garments\n")
+        self.make("Current", UB, meta=f"[General]\nversion=1.0.0.5\nurl={page}elven-head-pack\n")
+        self.make("Gone", UC, meta=f"[General]\nversion=1.0\nurl={page}removed-mod\n")
+        self.make("Nexus", UD, meta="[General]\nmodid=5\nurl=https://www.nexusmods.com/baldursgate3/mods/5\n")
+        fetch = self.modio_pages({"queens-garments": "1.0.0.44", "elven-head-pack": "1.0.0.5"})
+        ui = FakeUI()
+        self.assertEqual(self.flow(ui, fetch).check_modio_updates(), ["Old"])
+        mods_asked = [p for p, _ in fetch.asked if p == "/games/6715/mods"]
+        self.assertEqual(len(mods_asked), 1)
+        self.assertEqual(
+            sorted(dict(fetch.asked)["/games/6715/mods"]["name_id-in"].split(",")),
+            ["elven-head-pack", "queens-garments", "removed-mod"],
+        )
+        self.assertEqual(self.organizer.given("newest", "Old"), "1.0.0.44")
+        self.assertIsNone(self.organizer.given("newest", "Current"))
+        self.assertIn("1.0.0.43", ui.messages[0])
+        self.assertIn("1.0.0.44", ui.messages[0])
+
+    def test_up_to_date_and_without_pages(self):
+        self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
+        ui = FakeUI()
+        self.assertEqual(self.flow(ui, lambda url: self.fail("asked")).check_modio_updates(), [])
+        self.assertIn("Complete Mods With mod.io Info", ui.messages[0])
+        self.make("Current", UB, meta="[General]\nversion=1.0.0.5\nurl=https://mod.io/g/baldursgate3/m/elven-head-pack\n")
+        ui = FakeUI()
+        self.assertEqual(self.flow(ui, self.modio_pages({"elven-head-pack": "1.0.0.5"})).check_modio_updates(), [])
+        self.assertIn("1", ui.messages[0])
+
+    def test_without_key_and_refused(self):
+        ui = FakeUI()
+        self.assertIsNone(self.flow(ui, lambda url: self.fail("asked")).check_modio_updates())
+        self.assertIn("modio_api_key", ui.errors[0])
+        self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
+        self.make("Old", UA, meta="[General]\nversion=1.0\nurl=https://mod.io/g/baldursgate3/m/a\n")
+
+        def refuses(url):
+            raise urllib.error.HTTPError(url, 403, "no", None, None)
+
+        ui = FakeUI()
+        self.assertIsNone(self.flow(ui, refuses).check_modio_updates())
+        self.assertEqual(len(ui.errors), 1)
+        self.assertIsNone(self.organizer.given("newest", "Old"))
+
+    def test_many_mods_go_100_to_a_request(self):
+        from basic_games.games.baldursgate3.modio import ModIo
+
+        fetch = self.modio_pages({f"m{i}": "2.0" for i in range(250)})
+        found = ModIo("key", fetch).mods_by_slug([f"m{i}" for i in range(250)])
+        self.assertEqual(len(found), 250)
+        self.assertEqual(len([p for p, _ in fetch.asked if p == "/games/6715/mods"]), 3)

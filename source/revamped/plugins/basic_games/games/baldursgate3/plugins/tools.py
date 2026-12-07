@@ -198,6 +198,16 @@ class BG3ToolCompleteModio(_ListsTool):
     step = "complete_modio"
 
 
+class BG3ToolCheckModioUpdates(_ListsTool):
+    icon_name = "refresh"
+    sub_name = "Check mod.io for Updates"
+    desc = (
+        "Ask mod.io which mods with a mod.io page have a newer version, and mark them "
+        "with MO2's update arrow. Needs your read-only mod.io API key."
+    )
+    step = "check_modio_updates"
+
+
 def convert_jsons_in_dir_to_yaml(path: Path):
     # written by the plugin's own YAML writer: MO2's Python has no PyYAML.
     # A file that can't be read is skipped and named in the log.

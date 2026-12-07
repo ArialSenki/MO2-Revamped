@@ -23119,6 +23119,38 @@ LSLib von GitHub herunterladen (github.com/Norbyte/lslib)? Ohne es bleiben diese
       <translation>Gibt den Mods aus dem Mod-Manager des Spiels, die noch keine Seite haben, Seite, Zusammenfassung und Kategorie von mod.io. Braucht deinen schreibgeschützten mod.io-API-Schlüssel.</translation>
     </message>
     <message>
+      <source>Check mod.io for updates</source>
+      <translation>Auf mod.io nach Updates suchen</translation>
+    </message>
+    <message>
+      <source>Check mod.io for Updates</source>
+      <translation>Auf mod.io nach Updates suchen</translation>
+    </message>
+    <message>
+      <source>Ask mod.io which mods with a mod.io page have a newer version, and mark them with MO2&apos;s update arrow. Needs your read-only mod.io API key.</source>
+      <translation>Fragt mod.io, welche Mods mit einer mod.io-Seite eine neuere Version haben, und markiert sie mit MO2s Update-Pfeil. Benötigt deinen schreibgeschützten mod.io-API-Schlüssel.</translation>
+    </message>
+    <message>
+      <source>No mod has a mod.io page yet: Complete Mods With mod.io Info gives them one.</source>
+      <translation>Noch kein Mod hat eine mod.io-Seite: „Mods mit Infos von mod.io ergänzen“ gibt sie ihnen.</translation>
+    </message>
+    <message>
+      <source>mod.io couldn&apos;t be asked; MO2&apos;s log has mod.io&apos;s own message.</source>
+      <translation>mod.io konnte nicht gefragt werden; MO2s Log enthält die Meldung von mod.io.</translation>
+    </message>
+    <message>
+      <source>All {0} mods from mod.io are up to date.</source>
+      <translation>Alle {0} Mods von mod.io sind aktuell.</translation>
+    </message>
+    <message>
+      <source>{0} mods have a newer version on mod.io:</source>
+      <translation>{0} Mods haben eine neuere Version auf mod.io:</translation>
+    </message>
+    <message>
+      <source>Update them in the game&apos;s own mod manager (Mods in the main menu); when the game closes, MO2 takes the new paks into these same mods.</source>
+      <translation>Aktualisiere sie im Mod-Manager des Spiels (Mods im Hauptmenü); wenn das Spiel geschlossen wird, übernimmt MO2 die neuen Paks in dieselben Mods.</translation>
+    </message>
+    <message>
       <source>Mods from the game&apos;s mod manager</source>
       <translation>Mods aus dem Mod-Manager des Spiels</translation>
     </message>

@@ -384,6 +384,62 @@ class ListsFlow:
         self.ui.message(title, text)
         return result
 
+    def check_modio_updates(self) -> list[str] | None:
+        """The mods with a mod.io page that mod.io has a newer version of get
+        MO2's update arrow, and are listed."""
+        from ..modio import ModIoError
+
+        title = tr("Check mod.io for updates")
+        key = str(self.game.setting(MODIO_KEY_SETTING) or "").strip()
+        if not key:
+            self.ui.error(
+                title,
+                tr(
+                    "This needs your read-only mod.io API key (mod.io > your account > API "
+                    "access): add it in Settings > Plugins > Baldur's Gate 3 Plugin > modio_api_key."
+                ),
+            )
+            return None
+        rows = modio_mods.update_rows(self.organizer)
+        if not rows:
+            self.ui.message(title, tr("No mod has a mod.io page yet: Complete Mods With mod.io Info gives them one."))
+            return []
+        fetch = self.modio_fetch
+        failed: list[str] = []
+
+        def ask(progress, canceled):
+            progress(0, label=tr("Asking mod.io"))
+            try:
+                return modio_mods.ask_updates(key, rows, fetch)
+            except ModIoError as e:
+                log_warning(str(e))
+                failed.append(str(e))
+                return []
+
+        newer = self._in_worker("Asking mod.io", 1, ask)
+        if newer is None:
+            return None
+        if failed:
+            self.ui.error(title, tr("mod.io couldn't be asked; MO2's log has mod.io's own message."))
+            return None
+        marked = modio_mods.mark_updates(self.organizer, newer)
+        if not marked:
+            self.ui.message(title, _fmt(tr("All {0} mods from mod.io are up to date."), len(rows)))
+            return []
+        lines = "\n".join(
+            f"• {row['name']}: {row['version'] or '?'} → {info['version']}" for row, info in newer
+        )
+        self.ui.message(
+            title,
+            _fmt(tr("{0} mods have a newer version on mod.io:"), len(marked))
+            + "\n\n" + lines + "\n\n"
+            + tr(
+                "Update them in the game's own mod manager (Mods in the main menu); when "
+                "the game closes, MO2 takes the new paks into these same mods."
+            ),
+        )
+        return marked
+
     def _install(self, archive: Path, name: str) -> str | None:
         try:
             mod = self.organizer.installMod(str(archive), name)

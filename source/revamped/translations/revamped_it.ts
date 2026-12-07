@@ -23409,6 +23409,38 @@ Scaricare LSLib da GitHub (github.com/Norbyte/lslib)? Senza, questi mod restano 
       <translation>Dà alle mod del gestore di mod del gioco che non hanno ancora una pagina la pagina, il riassunto e la categoria di mod.io. Serve la tua chiave API di mod.io in sola lettura.</translation>
     </message>
     <message>
+      <source>Check mod.io for updates</source>
+      <translation>Cerca aggiornamenti su mod.io</translation>
+    </message>
+    <message>
+      <source>Check mod.io for Updates</source>
+      <translation>Cerca aggiornamenti su mod.io</translation>
+    </message>
+    <message>
+      <source>Ask mod.io which mods with a mod.io page have a newer version, and mark them with MO2&apos;s update arrow. Needs your read-only mod.io API key.</source>
+      <translation>Chiede a mod.io quali mod con una pagina mod.io hanno una versione più recente e li segna con la freccia di aggiornamento di MO2. Serve la tua chiave API di mod.io in sola lettura.</translation>
+    </message>
+    <message>
+      <source>No mod has a mod.io page yet: Complete Mods With mod.io Info gives them one.</source>
+      <translation>Nessuna mod ha ancora una pagina mod.io: «Completa le mod con le info di mod.io» gliela dà.</translation>
+    </message>
+    <message>
+      <source>mod.io couldn&apos;t be asked; MO2&apos;s log has mod.io&apos;s own message.</source>
+      <translation>Impossibile interrogare mod.io; il log di MO2 contiene il messaggio di mod.io.</translation>
+    </message>
+    <message>
+      <source>All {0} mods from mod.io are up to date.</source>
+      <translation>Tutte le {0} mod di mod.io sono aggiornate.</translation>
+    </message>
+    <message>
+      <source>{0} mods have a newer version on mod.io:</source>
+      <translation>{0} mod hanno una versione più recente su mod.io:</translation>
+    </message>
+    <message>
+      <source>Update them in the game&apos;s own mod manager (Mods in the main menu); when the game closes, MO2 takes the new paks into these same mods.</source>
+      <translation>Aggiornale nel gestore di mod del gioco (Mod, nel menu principale); alla chiusura del gioco, MO2 porta i nuovi pak in queste stesse mod.</translation>
+    </message>
+    <message>
       <source>Mods from the game&apos;s mod manager</source>
       <translation>Mod del gestore di mod del gioco</translation>
     </message>
