@@ -3,6 +3,7 @@
 #include <mutex>
 #include <queue>
 #include <set>
+#include <unordered_set>
 
 #include <boost/filesystem.hpp>
 
@@ -78,6 +79,26 @@ public:
     forgetClosed();
     if (m_map.insert_or_assign(handle, info).second)
       m_present.add(handle);
+    m_checkedRoots.erase(handle);
+  }
+
+  // Whether opens relative to this handle found its folder there before (see
+  // ntdll_mess_NtOpenFile). Forgotten when the handle closes or its value is reused.
+  bool checkedRoot(handle_type handle) const
+  {
+    if (!valid_handle(handle) || m_closed.contains(handle))
+      return false;
+    std::shared_lock<std::shared_mutex> lock(m_mutex);
+    return m_checkedRoots.contains(handle);
+  }
+
+  void setCheckedRoot(handle_type handle)
+  {
+    if (!valid_handle(handle) || m_closed.contains(handle))
+      return;  // cov-exclude: the handle was just used by a relative open that succeeded
+    std::unique_lock<std::shared_mutex> lock(m_mutex);
+    if (m_map.contains(handle))
+      m_checkedRoots.insert(handle);
   }
 
   // called for every closed handle: it neither waits for a lock nor frees memory (see
@@ -95,6 +116,7 @@ public:
     std::unique_lock<std::shared_mutex> lock(m_mutex, std::try_to_lock);
     if (lock.owns_lock()) {
       forgetClosed();  // cov-exclude: needs a thousand closes with no open between
+      m_checkedRoots.erase(handle);  // cov-exclude: as above
       if (m_map.erase(handle) != 0)
         m_present.remove(handle);  // cov-exclude: as above
     }
@@ -105,6 +127,7 @@ private:
   void forgetClosed()
   {
     m_closed.drain([this](handle_type closed) {
+      m_checkedRoots.erase(closed);
       if (m_map.erase(closed) != 0)
         m_present.remove(closed);
     });
@@ -138,6 +161,7 @@ private:
 
   mutable std::shared_mutex m_mutex;
   std::unordered_map<handle_type, info_type> m_map;
+  std::unordered_set<handle_type> m_checkedRoots;
   usvfs::HandleCounters m_present;
   usvfs::ClosedHandles<1024> m_closed;
 };
@@ -646,21 +670,27 @@ NTSTATUS ntdll_mess_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
                         ShareAccess, OpenOptions);
   }
 
-  UnicodeString Path = ntdllHandleTracker.lookup(ObjectAttributes->RootDirectory);
+  if (fullName.size() == 0) {
+    return ::NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
+                        ShareAccess, OpenOptions);
+  }
 
-  std::wstring checkpath =
-      ush::string_cast<std::wstring>(static_cast<LPCWSTR>(Path), ush::CodePage::UTF8);
-
-  if ((fullName.size() == 0) ||
-      (GetFileSize(ObjectAttributes->RootDirectory, nullptr) != INVALID_FILE_SIZE)) {
-    //	//relative paths that we don't have permission over will fail here due that we
-    // can't get the filesize of the root directory
-    //	//We should try again to see if it is a directory using another method
-    if ((fullName.size() == 0) ||
-        (GetFileAttributesW((LPCWSTR)checkpath.c_str()) == INVALID_FILE_ATTRIBUTES)) {
+  // An open relative to a folder handle (RootDirectory) is left to ntdll when that
+  // folder is not found under the path the handle was opened with. MO2 Revamped: this
+  // is checked once per handle, not on every open: a program whose current folder is
+  // the game's opens every file of Data relative to that folder's handle, and each open
+  // paid a GetFileSize and a hooked GetFileAttributesW of the game's folder. Without a
+  // RootDirectory GetFileSize always failed, so nothing was checked.
+  const HANDLE root = ObjectAttributes->RootDirectory;
+  if (root != nullptr && !ntdllHandleTracker.checkedRoot(root) &&
+      GetFileSize(root, nullptr) != INVALID_FILE_SIZE) {
+    const UnicodeString rootPath = ntdllHandleTracker.lookup(root);
+    if ((rootPath.size() == 0) ||
+        (GetFileAttributesW(static_cast<LPCWSTR>(rootPath)) == INVALID_FILE_ATTRIBUTES)) {
       return ::NtOpenFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
                           ShareAccess, OpenOptions);
     }
+    ntdllHandleTracker.setCheckedRoot(root);
   }
 
   try {

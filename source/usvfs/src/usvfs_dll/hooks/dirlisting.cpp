@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -337,8 +338,9 @@ private:
 
 // Opens a folder for listing, past the usvfs open hooks: these folders are real ones
 // (the mod folders the tree points to) and need neither a reroute nor tracking. Falls
-// back to a hooked open for a folder that only exists virtually.
-HANDLE openFolder(const std::wstring& path)
+// back to a hooked open for a folder that only exists virtually, unless
+// `hookedFallback` is false.
+HANDLE openFolder(const std::wstring& path, bool hookedFallback = true)
 {
   HANDLE handle = INVALID_HANDLE_VALUE;
   {
@@ -365,7 +367,7 @@ HANDLE openFolder(const std::wstring& path)
       }
     }
   }
-  if (handle == INVALID_HANDLE_VALUE) {
+  if (handle == INVALID_HANDLE_VALUE && hookedFallback) {
     handle = ::CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -386,22 +388,23 @@ public:
   // returns the slot of a file name in this folder
   size_t want(const std::wstring& fileName)
   {
-    auto [it, inserted] = m_slots.try_emplace(folded(fileName), m_wanted.size());
-    if (inserted) {
-      m_wanted.push_back(fileName);
+    foldName(fileName, m_key);
+    if (auto it = m_slots.find(m_key); it != m_slots.end()) {
+      return it->second;
     }
-    return it->second;
+    m_slots.emplace(m_key, m_wanted.size());
+    m_wanted.push_back(fileName);
+    return m_wanted.size() - 1;
   }
 
   // the record of a slot (fixed part, name as on disk), or null if missing
-  const std::vector<BYTE>* record(size_t slot, const Layout& layout,
-                                  std::vector<BYTE>& scratch)
+  const BYTE* record(size_t slot, const Layout& layout, std::vector<BYTE>& scratch)
   {
     if (m_readClass != layout.informationClass) {
       read(layout, scratch);
     }
-    const auto& r = m_records[slot];
-    return r.empty() ? nullptr : &r;
+    const Span& span = m_spans[slot];
+    return span.size == 0 ? nullptr : m_records.data() + span.offset;
   }
 
   void release(size_t)
@@ -409,17 +412,34 @@ public:
     if (--m_pendingUses == 0) {
       m_records.clear();
       m_records.shrink_to_fit();
+      m_spans.clear();
+      m_spans.shrink_to_fit();
       m_readClass.reset();
     }
   }
 
   void addUse() { ++m_pendingUses; }
 
+  // whether a query of this layout still has to read the folder
+  bool needsRead(const Layout& layout) const
+  {
+    return m_pendingUses > 0 && m_readClass != layout.informationClass;
+  }
+
+  // reads the folder now, for a query of this layout (see prefetchFolders)
+  void prepare(const Layout& layout, std::vector<BYTE>& scratch)
+  {
+    if (m_readClass != layout.informationClass) {
+      read(layout, scratch);
+    }
+  }
+
 private:
   void read(const Layout& layout, std::vector<BYTE>& scratch)
   {
     m_readClass = layout.informationClass;
-    m_records.assign(m_wanted.size(), {});
+    m_records.clear();
+    m_spans.assign(m_wanted.size(), {});
     size_t missing = m_wanted.size();
 
     HANDLE folder = openFolder(m_path);
@@ -463,8 +483,13 @@ private:
       while (missing > 0 && walker.next(record)) {
         foldName(record.name, key);
         auto it = m_slots.find(key);
-        if (it != m_slots.end() && m_records[it->second].empty()) {
-          m_records[it->second].assign(record.data, record.data + record.size);
+        if (it != m_slots.end() && m_spans[it->second].size == 0) {
+          // the records of a folder share one block, each at an 8-byte offset as the
+          // output wants them read
+          const size_t offset = (m_records.size() + 7) & ~size_t{7};
+          m_records.resize(offset + record.size);
+          std::memcpy(m_records.data() + offset, record.data, record.size);
+          m_spans[it->second] = {offset, record.size};
           --missing;
         }
       }
@@ -472,13 +497,150 @@ private:
     ::CloseHandle(folder);
   }
 
+  struct Span
+  {
+    size_t offset = 0;
+    size_t size   = 0;
+  };
+
   std::wstring m_path;
   std::unordered_map<std::wstring, size_t> m_slots;
   std::vector<std::wstring> m_wanted;
   std::optional<FILE_INFORMATION_CLASS> m_readClass;
-  std::vector<std::vector<BYTE>> m_records;
+  // the records kept, one after the other, and where each slot's lies
+  std::vector<BYTE> m_records;
+  std::vector<Span> m_spans;
   size_t m_pendingUses = 0;
+  std::wstring m_key;
 };
+
+// ---------------------------------------------------------------------------------
+// reading many folders at once
+
+// A listing whose mapped entries live in this many mod folders or more reads them on
+// several threads: with a long mod list one game folder (meshes, textures, an
+// animation folder) gathers files from hundreds of mods, and the time goes into
+// opening, reading and closing each of their folders, system calls that run side by
+// side on other cores. Fewer folders are read on the calling thread alone.
+constexpr size_t PARALLEL_FOLDERS = 8;
+// helper threads at most, besides the calling thread, which reads too
+constexpr unsigned MAX_HELPERS = 3;
+
+// The folders of one prefetch. Helpers and the calling thread take folders by index
+// until none is left; the calling thread then waits for the helpers that are still
+// reading. A helper counts itself as reading before it takes an index, so one that
+// took a folder is always waited for; one that only starts after the last folder was
+// taken finds nothing and never touches the folders, which the listing may have
+// dropped by then.
+struct PrefetchJob
+{
+  std::vector<SourceFolder*> folders;
+  const Layout* layout = nullptr;
+  std::atomic<size_t> next{0};
+  std::mutex mutex;
+  std::condition_variable done;
+  size_t reading = 0;  // helpers between taking an index and being done with it
+
+  // reads folders until none is left
+  void work(bool helper)
+  {
+    std::vector<BYTE> scratch;
+    // the reads of a folder pass straight to ntdll, as on the calling thread, which is
+    // in the listing hook
+    FunctionGroupLock findFiles(MutExHookGroup::FIND_FILES);
+    for (;;) {
+      if (helper) {
+        std::lock_guard lock(mutex);
+        ++reading;
+      }
+      const size_t i = next.fetch_add(1);
+      if (i < folders.size()) {
+        if (!helper) {
+          folders[i]->prepare(*layout, scratch);
+        } else {
+          try {
+            folders[i]->prepare(*layout, scratch);
+          } catch (...) {  // cov-exclude: needs an allocation to fail on a helper
+            // out of memory on a helper, where nothing may escape: the folder keeps
+            // the records read so far
+          }
+        }
+      }
+      if (helper) {
+        std::lock_guard lock(mutex);
+        if (--reading == 0) {
+          done.notify_all();
+        }
+      }
+      if (i >= folders.size()) {
+        return;
+      }
+    }
+  }
+};
+
+struct HelperStart
+{
+  std::shared_ptr<PrefetchJob> job;
+  // a reference on the usvfs module, which stays loaded until the helper returns
+  HMODULE module;
+};
+
+VOID CALLBACK prefetchHelper(PTP_CALLBACK_INSTANCE instance, PVOID context)
+{
+  std::unique_ptr<HelperStart> start(static_cast<HelperStart*>(context));
+  ::FreeLibraryWhenCallbackReturns(instance, start->module);
+  start->job->work(true);
+}
+
+unsigned helperCount(size_t folders)
+{
+  static const unsigned cores = [] {
+    SYSTEM_INFO info{};
+    ::GetSystemInfo(&info);
+    return static_cast<unsigned>(info.dwNumberOfProcessors);
+  }();
+  if (folders < PARALLEL_FOLDERS || cores < 2) {
+    return 0;
+  }
+  return static_cast<unsigned>(
+      std::min<size_t>({MAX_HELPERS, cores - 1, folders / (PARALLEL_FOLDERS / 2)}));
+}
+
+// Reads the folders of a listing that a query of this layout needs, on helper threads
+// of the process' thread pool as well as the calling thread, before the entries are
+// given out. The records come out the same as when each folder is read on first need.
+void prefetchFolders(std::vector<SourceFolder>& folders, const Layout& layout)
+{
+  auto job    = std::make_shared<PrefetchJob>();
+  job->layout = &layout;
+  for (SourceFolder& folder : folders) {
+    if (folder.needsRead(layout)) {
+      job->folders.push_back(&folder);
+    }
+  }
+  const unsigned helpers = helperCount(job->folders.size());
+  for (unsigned i = 0; i < helpers; ++i) {
+    HMODULE module = nullptr;
+    if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                              reinterpret_cast<LPCWSTR>(&prefetchHelper), &module)) {
+      break;  // cov-exclude: the module of this code is always found
+    }
+    auto* start = new HelperStart{job, module};
+    if (!::TrySubmitThreadpoolCallback(prefetchHelper, start, nullptr)) {
+      // cov-exclude-begin: the process' thread pool refuses work only when out of memory
+      delete start;
+      ::FreeLibrary(module);
+      break;
+      // cov-exclude-end
+    }
+  }
+  job->work(false);
+  std::unique_lock lock(job->mutex);
+  job->done.wait(lock, [&] {
+    return job->reading == 0;
+  });
+}
 
 // ---------------------------------------------------------------------------------
 // listings
@@ -539,6 +701,8 @@ private:
   size_t m_regularSkip = 0;
   std::vector<BYTE> m_scratch;
   std::wstring m_key;
+  // the class the folders were last read ahead for
+  std::optional<FILE_INFORMATION_CLASS> m_prefetchedClass;
 };
 
 // Gives out the disk records of a read that no mapped entry shadows; keeps what does
@@ -654,12 +818,18 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
 
 void Listing::fillMapped(const Layout& layout, Output& out)
 {
+  if (m_prefetchedClass != layout.informationClass && m_nextEntry < entries.size()) {
+    m_prefetchedClass = layout.informationClass;
+    if (folders.size() >= PARALLEL_FOLDERS) {
+      prefetchFolders(folders, layout);
+    }
+  }
   while (m_nextEntry < entries.size() && !out.done()) {
     const MappedEntry& entry = entries[m_nextEntry];
     SourceFolder& folder     = folders[entry.folder];
-    const std::vector<BYTE>* record = folder.record(entry.slot, layout, m_scratch);
+    const BYTE* record = folder.record(entry.slot, layout, m_scratch);
     if (record != nullptr) {
-      const Output::Result res = out.put(record->data(), entry.name, entry.renamed);
+      const Output::Result res = out.put(record, entry.name, entry.renamed);
       if (res == Output::Result::Full || res == Output::Result::Partial) {
         // listed again by the next query
         return;
@@ -777,13 +947,15 @@ std::shared_ptr<Listing> makeListing(const Query& query, const std::wstring* sea
   }
 
   // the disk entries are read through the handle the caller asked for, or, for a
-  // handle opened for a search, through one of our own opened as the caller's path is
-  // opened, which the open hooks may have rerouted differently
+  // handle opened for a search, through the folder on disk at the caller's path if
+  // there is one: the open hooks rerouted the caller's handle to the folder of a mod,
+  // where a create (CreateFileW) of the same path stays on disk. MO2 Revamped: that
+  // folder is opened here past the hooks; a hooked CreateFileW of a folder asked for
+  // its attributes twice and looked it up in the tree twice, on every listing. Without
+  // a folder on disk the create was rerouted where the caller's handle points, the same
+  // tree target, so the caller's handle is read as before.
   if (searchPath) {
-    listing->regularHandle = ::CreateFileW(
-        searchPath->c_str(), GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    listing->regularHandle = openFolder(*searchPath, false);
   }
 
   if (children.empty()) {
@@ -793,6 +965,8 @@ std::shared_ptr<Listing> makeListing(const Query& query, const std::wstring* sea
   const NameMatcher matcher(listing->pattern);
   std::unordered_map<std::wstring, size_t> folderIndex;
   std::wstring wideName;
+  std::wstring folderKey;
+  listing->entries.reserve(children.size());
   for (const TreeChild& child : children) {
     wideName = ush::string_cast<std::wstring>(child.name, ush::CodePage::UTF8);
     if (!matcher.matches(wideName)) {
@@ -805,9 +979,10 @@ std::shared_ptr<Listing> makeListing(const Query& query, const std::wstring* sea
     if (folderPath.empty() || fileName.empty()) {
       continue;
     }
-    auto [it, inserted] = folderIndex.try_emplace(folded(folderPath),
-                                                  listing->folders.size());
-    if (inserted) {
+    foldName(folderPath, folderKey);
+    auto it = folderIndex.find(folderKey);
+    if (it == folderIndex.end()) {
+      it = folderIndex.emplace(folderKey, listing->folders.size()).first;
       listing->folders.emplace_back(folderPath);
     }
     SourceFolder& folder = listing->folders[it->second];
@@ -819,7 +994,8 @@ std::shared_ptr<Listing> makeListing(const Query& query, const std::wstring* sea
       folder.release(slot);
       continue;
     }
-    const bool renamed = folded(fileName) != key || fileName != wideName;
+    // listed under another name than the real file's, if only in case
+    const bool renamed = fileName != wideName;
     listing->entries.push_back({it->second, slot, wideName, renamed});
   }
   return listing;

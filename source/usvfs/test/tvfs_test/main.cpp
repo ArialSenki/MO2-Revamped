@@ -31,6 +31,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <iostream>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 
 #include <inject.h>
@@ -1333,6 +1334,126 @@ TEST_F(DirListingTest, ManySourceFolders)
 }
 
 // one query in the given class; appends the names it returned and gives its status
+static NTSTATUS queryNames(HANDLE h, std::vector<BYTE>& buffer,
+                           FILE_INFORMATION_CLASS informationClass, bool single,
+                           std::vector<std::wstring>& out);
+
+TEST_F(DirListingTest, ManySourceFoldersChangeClassMidway)
+{
+  // enough mod folders for the listing to read them on several threads; the class of
+  // the queries changes while their entries are given out, which reads them again
+  auto& tree = m_context->redirectionTable();
+  std::set<std::wstring> want;
+  for (const auto& e : m_expected) {
+    want.insert(e.name);
+  }
+  for (int m = 0; m < 40; ++m) {
+    const sfs::path mod = m_root / (L"class" + std::to_wstring(m));
+    for (int f = 0; f < 6; ++f) {
+      const std::wstring name =
+          L"c" + std::to_wstring(m) + L"_" + std::to_wstring(f) + L".dat";
+      writeSized(mod / name, f);
+      tree.addFile((m_disk / name).wstring(),
+                   usvfs::RedirectionDataLocal(ush::string_cast<std::string>(
+                       (mod / name).wstring(), ush::CodePage::UTF8)));
+      want.insert(name);
+    }
+  }
+  const FILE_INFORMATION_CLASS classes[] = {
+      FileFullDirectoryInformation, FileNamesInformation, FileBothDirectoryInformation};
+  for (size_t bufferSize : {size_t{1024}, size_t{65536}}) {
+    HANDLE h = openDisk();
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    std::vector<BYTE> buffer(bufferSize);
+    std::vector<std::wstring> got;
+    for (int i = 0; i < 10000; ++i) {
+      const NTSTATUS res = queryNames(h, buffer, classes[i % 3], false, got);
+      if (res != STATUS_SUCCESS) {
+        EXPECT_EQ(STATUS_NO_MORE_FILES, res) << std::hex << res;
+        break;
+      }
+    }
+    EXPECT_EQ(want.size(), got.size()) << bufferSize;
+    EXPECT_EQ(want, std::set<std::wstring>(got.begin(), got.end())) << bufferSize;
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, FolderOnlyInAModOpenedForSearch)
+{
+  // vdir is not on disk: the caller's handle goes to modA's folder, and its entries are
+  // listed from there, as FindFirstFileEx lists them
+  const sfs::path vdir = m_disk / L"vdir";
+  for (int round = 0; round < 2; ++round) {
+    HANDLE h = hooked_NtOpenFile(vdir.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                     FILE_OPEN_FOR_BACKUP_INTENT);
+    ASSERT_NE(INVALID_HANDLE_VALUE, h);
+    const std::vector<ListedEntry> want = {{L".", 0}, {L"..", 0}, {L"inner.txt", 3}};
+    EXPECT_TRUE(sameListing(want, listAll(h, 4096, round == 1)));
+    usvfs::hook_NtClose(h);
+  }
+}
+
+TEST_F(DirListingTest, OpensRelativeToAFolderHandle)
+{
+  auto openRelative = [](HANDLE root, LPCWSTR name, HANDLE& opened) {
+    usvfs::UnicodeString unicodeName(name);
+    OBJECT_ATTRIBUTES attributes{};
+    attributes.Length        = sizeof(attributes);
+    attributes.RootDirectory = root;
+    attributes.ObjectName    = static_cast<PUNICODE_STRING>(unicodeName);
+    attributes.Attributes    = 0x40;  // OBJ_CASE_INSENSITIVE
+    IO_STATUS_BLOCK status{};
+    opened = INVALID_HANDLE_VALUE;
+    return usvfs::hook_NtOpenFile(&opened, FILE_READ_DATA | SYNCHRONIZE, &attributes,
+                                  &status, FILE_SHARE_READ,
+                                  FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+  };
+  auto sizeOf = [](HANDLE h) {
+    LARGE_INTEGER size{};
+    ::GetFileSizeEx(h, &size);
+    return size.QuadPart;
+  };
+
+  // a folder handle usvfs opened: relative names are rerouted on every open, also
+  // after the first one found the folder (which is not checked again)
+  HANDLE root = openDisk();
+  ASSERT_NE(INVALID_HANDLE_VALUE, root);
+  for (int round = 0; round < 3; ++round) {
+    HANDLE opened;
+    ASSERT_EQ(STATUS_SUCCESS, openRelative(root, L"m5.txt", opened)) << round;
+    EXPECT_EQ(105, sizeOf(opened));
+    usvfs::hook_NtClose(opened);
+    ASSERT_EQ(STATUS_SUCCESS, openRelative(root, L"shadow.txt", opened)) << round;
+    EXPECT_EQ(20, sizeOf(opened)) << "the mod's file, not the one on disk";
+    usvfs::hook_NtClose(opened);
+    ASSERT_EQ(STATUS_SUCCESS, openRelative(root, L"a.txt", opened)) << round;
+    EXPECT_EQ(1, sizeOf(opened));
+    usvfs::hook_NtClose(opened);
+  }
+  usvfs::hook_NtClose(root);
+
+  // a handle usvfs does not know the path of: relative opens go to the system as they
+  // came, every time
+  HANDLE unknown = ::CreateFileW(m_disk.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
+                                 nullptr);
+  ASSERT_NE(INVALID_HANDLE_VALUE, unknown);
+  for (int round = 0; round < 2; ++round) {
+    HANDLE opened;
+    EXPECT_EQ(static_cast<NTSTATUS>(0xC0000034L),  // STATUS_OBJECT_NAME_NOT_FOUND
+              openRelative(unknown, L"m5.txt", opened))
+        << round;
+    ASSERT_EQ(STATUS_SUCCESS, openRelative(unknown, L"shadow.txt", opened)) << round;
+    EXPECT_EQ(1, sizeOf(opened)) << "the file on disk";
+    usvfs::hook_NtClose(opened);
+  }
+  ::CloseHandle(unknown);
+}
+
 static NTSTATUS queryNames(HANDLE h, std::vector<BYTE>& buffer,
                            FILE_INFORMATION_CLASS informationClass, bool single,
                            std::vector<std::wstring>& out)
