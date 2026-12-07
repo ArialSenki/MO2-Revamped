@@ -261,12 +261,28 @@ class NeedsOAuth(Exception):
 
 def modio_file(client, mod_id: int, name: str = "") -> dict[str, Any]:
     """The mod's current file on mod.io: {"id", "name", "url", "size",
-    "mod_id", "page"}. The PublishHandle isn't always the mod.io id: then
-    the mod is found by its name. Raises ModIoError or NeedsOAuth."""
+    "mod_id", "page"}, the mod found by its name, else by mod_id. Raises
+    ModIoError or NeedsOAuth."""
     from .modio import ModIoError
 
     data = None
-    if mod_id > 0:
+    # by its name first: a pak's PublishHandle isn't its mod.io id (mod.io
+    # answers 404 for it), only the id an earlier lookup gave is
+    if name.strip():
+        try:
+            found = client._call(f"/games/{client.game_id()}/mods", _q=name.strip(), _limit=20)
+        except ModIoError as e:
+            if e.code in (401, 403):
+                raise NeedsOAuth(str(e)) from None
+            if e.code != 404:
+                raise
+            found = {}
+        wanted = name.strip().casefold()
+        data = next(
+            (d for d in found.get("data") or [] if str(d.get("name") or "").strip().casefold() == wanted),
+            None,
+        )
+    if data is None and mod_id > 0:
         try:
             data = client._call(f"/games/{client.game_id()}/mods/{int(mod_id)}")
         except ModIoError as e:
@@ -274,13 +290,6 @@ def modio_file(client, mod_id: int, name: str = "") -> dict[str, Any]:
                 raise NeedsOAuth(str(e)) from None
             if e.code != 404:
                 raise
-    if data is None and name.strip():
-        found = client._call(f"/games/{client.game_id()}/mods", _q=name.strip(), _limit=20)
-        wanted = name.strip().casefold()
-        data = next(
-            (d for d in found.get("data") or [] if str(d.get("name") or "").strip().casefold() == wanted),
-            None,
-        )
     if not data:
         raise ModIoError(f"mod.io doesn't know {name or mod_id}", 404)
     modfile = data.get("modfile") or {}
@@ -372,7 +381,8 @@ def download_modio(
             continue
         progress(item.name)
         try:
-            info = modio_file(client, item.modio_id, item.name)
+            names = [str(m.get("name") or "") for m in item.modules if str(m.get("name") or "").strip()]
+            info = modio_file(client, item.modio_id, names[0] if names else item.name)
             if info["page"] and not item.source.get("url"):
                 item.source["url"] = info["page"]
             archive = downloads / _safe_file_name(info["name"])

@@ -10,7 +10,7 @@ import html
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import lists, shared_profile
+from .. import lists, modio_mods, shared_profile
 from ..loadorder import Worker, make_plan, read_mods
 from ..util import log_info, log_warning, tr
 
@@ -267,6 +267,54 @@ class ListsFlow:
             self.game.pending_shared_import = (pending, self.ui)
         self.ui.result(title, self.result_text(items, started), self.profile_rows(items, done=True))
         return {"items": items, "started": started, **result}
+
+    # ------------------------------------------------ mod.io's info
+
+    def complete_modio(self) -> dict[str, list[str]] | None:
+        """The mods from the game's mod manager without a page get mod.io's
+        page, summary (as notes, where they have none) and category."""
+        title = tr("Complete mods with mod.io info")
+        key = str(self.game.setting(MODIO_KEY_SETTING) or "").strip()
+        if not key:
+            self.ui.error(
+                title,
+                tr(
+                    "This needs your read-only mod.io API key (mod.io > your account > API "
+                    "access): add it in Settings > Plugins > Baldur's Gate 3 Plugin > modio_api_key."
+                ),
+            )
+            return None
+        rows = modio_mods.mod_rows(self.organizer)
+        mods, downloads = lists.instance_mods(self.organizer)
+        launch = self.game.launch()
+        divine = launch._divine()
+        fetch = self.modio_fetch
+
+        def find(progress, canceled):
+            installed = lists.read_installed(mods, downloads, launch.cache, divine, canceled, progress)
+            wanted = modio_mods.candidates(rows, installed)
+            if canceled():
+                return []
+            return modio_mods.ask_modio(key, wanted, fetch)
+
+        answers = self._in_worker("Asking mod.io", len(mods), find)
+        if answers is None:
+            return None
+        if not answers:
+            self.ui.message(title, tr("Every mod from the game's mod manager has its page already."))
+            return {"done": [], "missing": []}
+        result = modio_mods.apply_info(self.organizer, answers)
+        text = _fmt(
+            tr("{0} mods completed with mod.io's page, summary and category; {1} weren't found on mod.io."),
+            len(result["done"]), len(result["missing"]),
+        )
+        if result["missing"]:
+            shown = result["missing"][:15]
+            text += "\n\n" + "\n".join(f"• {m}" for m in shown)
+            if len(result["missing"]) > len(shown):
+                text += "\n" + _fmt(tr("and {0} more"), len(result["missing"]) - len(shown))
+        self.ui.message(title, text)
+        return result
 
     def _install(self, archive: Path, name: str) -> str | None:
         try:

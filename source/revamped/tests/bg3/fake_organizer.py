@@ -32,6 +32,34 @@ class FakeMod:
     def fileTree(self):
         return make_tree(_relative_files(self._path))
 
+    # meta.ini as MO2 holds it: read from the file, changed through setters
+    def _meta(self, key: str) -> str:
+        from PyQt6.QtCore import QSettings
+
+        meta = self._path / "meta.ini"
+        if not meta.is_file():
+            return ""
+        return str(QSettings(str(meta), QSettings.Format.IniFormat).value(key) or "")
+
+    def comments(self) -> str:
+        return self._meta("comments")
+
+    def notes(self) -> str:
+        return self._meta("notes")
+
+    def url(self) -> str:
+        return _ORGANIZERS.get(self._path.parent, {}).get(("url", self._name)) or self._meta("url")
+
+    def setUrl(self, url: str) -> None:
+        _ORGANIZERS.setdefault(self._path.parent, {})[("url", self._name)] = url
+
+    def addCategory(self, name: str) -> None:
+        _ORGANIZERS.setdefault(self._path.parent, {}).setdefault(("categories", self._name), []).append(name)
+
+
+# what the fake mods were given, by mods folder (a FakeMod is made anew each time)
+_ORGANIZERS: dict = {}
+
 
 def _relative_files(root: Path) -> list[str]:
     return [file.relative_to(root).as_posix() for file in root.rglob("*") if file.is_file()]
@@ -215,6 +243,13 @@ class FakeOrganizer:
 
     def downloadsPath(self) -> str:
         return str(self.base / "downloads")
+
+    def refresh(self, save_changes: bool = True) -> None:
+        self.refreshed = getattr(self, "refreshed", 0) + 1
+
+    def given(self, kind: str, name: str):
+        """What a mod was given through setUrl / addCategory."""
+        return _ORGANIZERS.get(self.mods, {}).get((kind, name))
 
     def downloadManager(self):
         if getattr(self, "_downloads", None) is None:

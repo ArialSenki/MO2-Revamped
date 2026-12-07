@@ -188,6 +188,16 @@ class BG3ToolImportSharedProfile(_ListsTool):
     step = "import_profile"
 
 
+class BG3ToolCompleteModio(_ListsTool):
+    icon_name = "refresh"
+    sub_name = "Complete Mods With mod.io Info"
+    desc = (
+        "Give the mods from the game's mod manager that have no page yet their mod.io "
+        "page, summary and category. Needs your read-only mod.io API key."
+    )
+    step = "complete_modio"
+
+
 def convert_jsons_in_dir_to_yaml(path: Path):
     # written by the plugin's own YAML writer: MO2's Python has no PyYAML.
     # A file that can't be read is skipped and named in the log.

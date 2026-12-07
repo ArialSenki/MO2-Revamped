@@ -391,7 +391,7 @@ class DiagnoseTest(LaunchBase):
         self.assertFalse(check.hasGuidedFix(diagnose.MISSING))
         check.startGuidedFix(diagnose.MISSING)
         self.assertEqual(check.shortDescription(99), "")
-        self.assertEqual(len(createPlugins()), 8)
+        self.assertEqual(len(createPlugins()), 9)
 
     def test_not_installed_or_other_game(self):
         check = self.check()

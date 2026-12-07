@@ -69,8 +69,9 @@ UTF-8 JSON object.
       download's `.meta` found through `installationFile`).
     - `{"type": "modio", "mod_id", "url"}`: a mod from the game's mod manager.
       `mod_id` is its pak's `PublishHandle` (0 when it has none); `url` its
-      mod.io page, when known. The PublishHandle isn't always the mod.io id,
-      so the import also looks the mod up by its name.
+      mod.io page, when known. A PublishHandle is usually not the mod.io id
+      (mod.io answers 404 for it), so the import looks the mod up by its
+      module's name first and tries `mod_id` only when the name isn't found.
     - `{"type": "manual", "url"}`: anything else; `url` is the page in the
       mod's `meta.ini`, when it has one.
 - `load_order`: the modules in the order the game will load them, as MO2

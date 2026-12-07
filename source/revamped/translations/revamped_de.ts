@@ -23090,6 +23090,50 @@ LSLib von GitHub herunterladen (github.com/Norbyte/lslib)? Ohne es bleiben diese
       <source>Downloading from mod.io</source>
       <translation>Wird von mod.io heruntergeladen</translation>
     </message>
+    <message>
+      <source>Complete mods with mod.io info</source>
+      <translation>Mods mit Infos von mod.io ergänzen</translation>
+    </message>
+    <message>
+      <source>Complete Mods With mod.io Info</source>
+      <translation>Mods mit Infos von mod.io ergänzen</translation>
+    </message>
+    <message>
+      <source>This needs your read-only mod.io API key (mod.io &gt; your account &gt; API access): add it in Settings &gt; Plugins &gt; Baldur&apos;s Gate 3 Plugin &gt; modio_api_key.</source>
+      <translation>Dafür brauchst du deinen schreibgeschützten mod.io-API-Schlüssel (mod.io &gt; dein Konto &gt; API access): trage ihn unter Einstellungen &gt; Plugins &gt; Baldur&apos;s Gate 3 Plugin &gt; modio_api_key ein.</translation>
+    </message>
+    <message>
+      <source>Asking mod.io</source>
+      <translation>mod.io wird gefragt</translation>
+    </message>
+    <message>
+      <source>Every mod from the game&apos;s mod manager has its page already.</source>
+      <translation>Alle Mods aus dem Mod-Manager des Spiels haben schon ihre Seite.</translation>
+    </message>
+    <message>
+      <source>{0} mods completed with mod.io&apos;s page, summary and category; {1} weren&apos;t found on mod.io.</source>
+      <translation>{0} Mods mit Seite, Zusammenfassung und Kategorie von mod.io ergänzt; {1} wurden auf mod.io nicht gefunden.</translation>
+    </message>
+    <message>
+      <source>Give the mods from the game&apos;s mod manager that have no page yet their mod.io page, summary and category. Needs your read-only mod.io API key.</source>
+      <translation>Gibt den Mods aus dem Mod-Manager des Spiels, die noch keine Seite haben, Seite, Zusammenfassung und Kategorie von mod.io. Braucht deinen schreibgeschützten mod.io-API-Schlüssel.</translation>
+    </message>
+    <message>
+      <source>Mods from the game&apos;s mod manager</source>
+      <translation>Mods aus dem Mod-Manager des Spiels</translation>
+    </message>
+    <message>
+      <source>Don&apos;t show this again</source>
+      <translation>Nicht mehr anzeigen</translation>
+    </message>
+    <message>
+      <source>Cancel your subscription to {0} in the game&apos;s mod manager (or on mod.io); otherwise the game will download it again.</source>
+      <translation>Kündige dein Abonnement von {0} im Mod-Manager des Spiels (oder auf mod.io); sonst lädt das Spiel es wieder herunter.</translation>
+    </message>
+    <message>
+      <source>When a mod from the game&apos;s mod manager (mod.io) is removed in MO2, remind to cancel its subscription, or the game downloads it again.</source>
+      <translation>Wenn ein Mod aus dem Mod-Manager des Spiels (mod.io) in MO2 entfernt wird, daran erinnern, das Abonnement zu kündigen, sonst lädt das Spiel ihn wieder herunter.</translation>
+    </message>
 </context>
   <context>
     <name>Witcher3Game</name>

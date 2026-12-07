@@ -130,6 +130,10 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         organizer.onFinishedRun(self._on_finished_run)
         organizer.onUserInterfaceInitialized(self._on_ui)
         organizer.modList().onModInstalled(self._on_mod_installed)
+        # the reminder to unsubscribe from a mod.io mod removed in MO2
+        organizer.modList().onModRemoved(self._on_mod_removed)
+        organizer.modList().onModStateChanged(self._on_mod_states)
+        self._removal_watch = None
         # the pak file lists read in a thread (baldursgate3/conflicts.py) ask
         # for one more refresh, on MO2's thread: queued, never from that thread
         from PyQt6.QtCore import QObject, Qt, pyqtSignal
@@ -158,6 +162,8 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
 
     def _on_ui(self, window: Any) -> None:
         self.main_window = window
+        if self._organizer.managedGame() is self:
+            self.removal_watch().remember()
         self._import_pending()
 
     def _import_pending(self) -> None:
@@ -226,6 +232,12 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
                 "With it, a mod the game's mod manager installed gets its category, "
                 "page and summary from mod.io when it is added to the mod list.",
                 "",
+            ),
+            mobase.PluginSetting(
+                "warn_unsubscribe_modio",
+                "When a mod from the game's mod manager (mod.io) is removed in MO2, "
+                "remind to cancel its subscription, or the game downloads it again.",
+                True,
             ),
             mobase.PluginSetting(
                 "keep_external_mods",
@@ -580,7 +592,33 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
             except Exception as e:  # noqa: BLE001 - never in the way of the run's end
                 log_warning(f"after the game: {e}")
 
+    def removal_watch(self):
+        if self._removal_watch is None:
+            from .baldursgate3.modio_mods import RemovalWatch
+
+            self._removal_watch = RemovalWatch(self, self._organizer)
+        return self._removal_watch
+
+    def _on_mod_removed(self, name: str) -> None:
+        if self._organizer.managedGame() is not self:
+            return
+        try:
+            self.removal_watch().removed(name)
+        except Exception as e:  # noqa: BLE001 - only a reminder
+            log_info(f"after {name} was removed: {e}")
+
+    def _on_mod_states(self, *_args) -> None:
+        """A mod made from a mod.io pak is activated right after it is made:
+        the mod.io mods are listed again then (cheap: MO2's own data)."""
+        if self._removal_watch is not None and self._organizer.managedGame() is self:
+            self._removal_watch.remember()
+
     def _on_mod_installed(self, mod: mobase.IModInterface) -> None:
+        if self._removal_watch is not None:
+            try:
+                self._removal_watch.installed(mod)
+            except Exception:  # noqa: BLE001
+                pass
         """The new mod's paks are read now (cheap), so the problem list and the
         next start know them; a pak that can't be read doesn't make the
         installation look failed."""
