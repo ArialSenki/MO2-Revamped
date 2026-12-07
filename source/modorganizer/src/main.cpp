@@ -24,6 +24,8 @@
 #include <QPushButton>
 #include <psapi.h>
 
+#include "../../revamped/wine/winefonts.h"
+
 using namespace MOBase;
 
 thread_local LPTOP_LEVEL_EXCEPTION_FILTER g_prevExceptionFilter = nullptr;
@@ -699,6 +701,12 @@ int run(int argc, char* argv[])
   setStartupDiagnosticPhase("startup.qapplication.construct");
   MOApplication app(argc, argv);
   writeStartupDiagnosticEvent("startup.qapplication.ready");
+
+  // MO2 Revamped: under Wine, a sans-serif face in place of Segoe UI (Proton's
+  // prefix draws "Segoe UI" as Times New Roman); see revamped/wine/winefonts.h
+  if (const QString font = mo2r::wine::sansFamily(); !font.isEmpty()) {
+    log::debug("under Wine: '{}' in place of Segoe UI", font);
+  }
 
   // MO2 Revamped: what Qt Quick draws with, before any window (quickui.h)
   QuickUi::initialize();

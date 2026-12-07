@@ -1,5 +1,6 @@
 #include "quickui.h"
 
+#include "../../revamped/wine/winefonts.h"
 #include "fluenticons.h"
 #include "fluentmotion.h"
 #include "settings.h"
@@ -441,8 +442,11 @@ void Fluent::refresh()
   m_subtlePressed  = faint(m_text, 10);
 
   // as the Fluent v4 layer: QWidget { font-family: "Segoe UI Variable Text", "Segoe UI" }
+  // (under Wine, the sans-serif face that stands in for Segoe UI: winefonts.h)
   static const QString family =
-      QFontDatabase::hasFamily(QStringLiteral("Segoe UI Variable Text"))
+      !mo2r::wine::sansFamily().isEmpty()
+          ? mo2r::wine::sansFamily()
+      : QFontDatabase::hasFamily(QStringLiteral("Segoe UI Variable Text"))
           ? QStringLiteral("Segoe UI Variable Text")
           : QStringLiteral("Segoe UI");
   m_fontFamily = family;
