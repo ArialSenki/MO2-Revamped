@@ -105,6 +105,10 @@ public:
   static QString deployStateDir(OrganizerCore& c) { return c.deployStateDir(); }
   static std::atomic<int>& deployCopies(OrganizerCore& c) { return c.m_DeployCopiesForLinks; }
   static QString& deployCopiesVolume(OrganizerCore& c) { return c.m_DeployCopiesVolume; }
+  static std::atomic<bool>& deployCopiesAcrossDrives(OrganizerCore& c)
+  {
+    return c.m_DeployCopiesAcrossDrives;
+  }
 };
 
 // ---- what the core asks of the rest of the program
@@ -2948,6 +2952,10 @@ void problems()
   CHECK(core.fullDescription(3).contains("copied 12 files"));
   CHECK(core.fullDescription(3).contains("E:/MO2/deploy/bg3"));
   CHECK(!core.hasGuidedFix(3));
+  // the game on another drive than the instance: copies by design, no problem
+  OrganizerProxy::deployCopiesAcrossDrives(core) = true;
+  CHECK(core.activeProblems() == std::vector<unsigned int>{1});
+  OrganizerProxy::deployCopiesAcrossDrives(core) = false;
   OrganizerProxy::deployCopies(core) = 0;
   CHECK(core.activeProblems() == std::vector<unsigned int>{1});
   CHECK(core.activeProblems() == std::vector<unsigned int>{1});

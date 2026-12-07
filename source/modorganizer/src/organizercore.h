@@ -833,6 +833,8 @@ private:
   // copies the last deployment made where it wanted hard links, and where
   std::atomic<int> m_DeployCopiesForLinks{0};
   QString m_DeployCopiesVolume;
+  // the last copies were because the game is on another drive than the instance
+  std::atomic<bool> m_DeployCopiesAcrossDrives{false};
   void notifyDeploymentState();
   QTimer* m_RootCopyTimer    = nullptr;
   bool m_RootCopyNoticeShown = false;

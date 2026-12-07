@@ -4,6 +4,7 @@
 #include "collectionmanifest.h"
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QStorageInfo>
 #include "categoriesdialog.h"
 #include "delayedfilewriter.h"
 #include "deployengine.h"
@@ -3245,7 +3246,9 @@ std::vector<unsigned int> OrganizerCore::activeProblems() const
       Wabbajack::manualFilesReminder(const_cast<OrganizerCore&>(*this)) > 0) {
     problems.push_back(PROBLEM_WABBAJACKMANUALFILES);
   }
-  if (m_DeployCopiesForLinks > 0) {
+  // only a drive that can't make hard links; a game on another drive than the
+  // instance is copied to by design
+  if (m_DeployCopiesForLinks > 0 && !m_DeployCopiesAcrossDrives) {
     problems.push_back(PROBLEM_DEPLOYCOPIES);
   }
   return problems;
@@ -3291,10 +3294,9 @@ QString OrganizerCore::fullDescription(unsigned int key) const
     return tr("When the game starts, MO2 puts the profile's files in the game's folders "
               "as hard links: no copies, nothing written. The last start copied %1 files "
               "instead, because the drive of MO2's instance (%2) can't make hard links "
-              "(FAT32, exFAT, a network drive) or the mods are on another drive. It "
-              "works, but each start takes longer and uses more space.<br><br>To fix "
-              "it, keep the instance and its mods on one NTFS drive (Settings &gt; "
-              "Paths).")
+              "(FAT32, exFAT, a network drive). It works, but each start takes longer "
+              "and uses more space.<br><br>To fix it, keep the instance and its mods on "
+              "an NTFS drive (Settings &gt; Paths).")
         .arg(m_DeployCopiesForLinks.load())
         .arg(m_DeployCopiesVolume.toHtmlEscaped());
   }
@@ -3897,9 +3899,24 @@ bool OrganizerCore::deployForRun(QWidget* parent, const QString& profileName,
   // a start that placed nothing new (all kept from the last run) says nothing
   // about hard links either way
   if (r.copiedForLinks > 0) {
-    log::warn("deploy: {} files were copied instead of hard linked: {} has no hard "
-              "links, or the mods are on another drive",
-              r.copiedForLinks, QDir::toNativeSeparators(state));
+    // Windows links a file only within one drive: with the game on another
+    // drive than the instance, copies are how it works, not a problem
+    const QString instanceDrive = QStorageInfo(state).rootPath();
+    const QString gameDrive = QStorageInfo(game->gameDirectory().absolutePath()).rootPath();
+    m_DeployCopiesAcrossDrives =
+        !instanceDrive.isEmpty() && !gameDrive.isEmpty() &&
+        instanceDrive.compare(gameDrive, Qt::CaseInsensitive) != 0;
+    if (m_DeployCopiesAcrossDrives) {
+      log::info("deploy: {} files were copied, not linked, because the game is on {} "
+                "and the instance on {}: Windows links files only within one drive. "
+                "This works; only the start takes a little longer.",
+                r.copiedForLinks, QDir::toNativeSeparators(gameDrive),
+                QDir::toNativeSeparators(instanceDrive));
+    } else {
+      log::warn("deploy: {} files were copied instead of hard linked: the drive of {} "
+                "can't make hard links (FAT32, exFAT, a network drive)",
+                r.copiedForLinks, QDir::toNativeSeparators(state));
+    }
     m_DeployCopiesVolume   = QDir::toNativeSeparators(state);
     m_DeployCopiesForLinks = r.copiedForLinks;
   } else if (r.linked > 0) {
