@@ -6,13 +6,27 @@ its last start."""
 from __future__ import annotations
 
 import html
+import re
 
 import mobase
 
 from ..util import GAME_NAME, PLUGIN_NAME, tr
 
-MISSING, LATE, SCRIPT_EXTENDER, DUPLICATES, CONFLICTS, DROPPED, OLDER, OUTDATED = range(8)
+MISSING, LATE, SCRIPT_EXTENDER, DUPLICATES, CONFLICTS, DROPPED, OLDER, OUTDATED, SCRIPT_ERRORS = range(9)
 LISTED = 12
+# "Extender.log: [+  17.42s] ERROR " before the error itself
+_SE_PREFIX = re.compile(r"^[^:]*\.(?:log|txt):\s*(?:\[[^\]]*\]\s*)*(?:(?:ERROR|Error|E)\b)?\s*:?\s*")
+
+
+def script_error_lines(errors: list[str]) -> list[str]:
+    """The Script Extender's error lines without the log's name, the time
+    and the word ERROR, once each."""
+    out: list[str] = []
+    for line in errors:
+        text = _SE_PREFIX.sub("", line).strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def _list(lines: list[str]) -> str:
@@ -119,6 +133,8 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
                     keys.append(key)
         if game is not None and game._launch is not None and game._launch.dropped_last_run:
             keys.append(DROPPED)
+        if game is not None and getattr(game, "se_errors", None):
+            keys.append(SCRIPT_ERRORS)
         return keys
 
     def shortDescription(self, key: int) -> str:
@@ -131,6 +147,7 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
             DROPPED: tr("The game turned off mods on its last start"),
             OLDER: tr("Mods need a newer version of a mod"),
             OUTDATED: tr("Mods made for an earlier game version"),
+            SCRIPT_ERRORS: tr("Mods' scripts had errors on the last start"),
         }.get(key, "")
 
     def fullDescription(self, key: int) -> str:
@@ -144,6 +161,17 @@ class BG3LoadOrderCheck(mobase.IPluginDiagnose):
                 "needs a mod that isn't there, when its version doesn't match, or after "
                 "a crash it blames on mods. MO2 writes them again on the next start."
             ).replace("{0}", _list(names))
+        if key == SCRIPT_ERRORS:
+            game = self._game()
+            lines = script_error_lines(list(getattr(game, "se_errors", None) or []))
+            return tr(
+                "The Script Extender logged these errors of the mods' scripts on the "
+                "game's last start:<br><br>{0}<br><br>They come from the mods themselves "
+                "(a mod's mistake, or two mods changing the same thing), not from MO2. "
+                "Most don't stop the game; if a mod misbehaves, look for an update or "
+                "tell its author. The whole log is Extender.log in "
+                "%LOCALAPPDATA%\\BG3ScriptExtender."
+            ).replace("{0}", _list(lines))
         if plan is None:
             return ""
         if key == MISSING:

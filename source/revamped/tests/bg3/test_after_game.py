@@ -149,6 +149,32 @@ class AfterGameTest(unittest.TestCase):
         write(self.game.game_dir / "bin" / "ScriptExtenderSettings.json", "not json")
         self.assertEqual(len(after_game.se_log_folders(self.game.docs, self.game.game_dir)), 2)
 
+    def test_errors_in_local_app_data(self):
+        local = self.base / "local"
+        folders = after_game.se_log_folders(self.game.docs, self.game.game_dir, local)
+        self.assertEqual(folders[-1], local / "BG3ScriptExtender")
+        write(local / "BG3ScriptExtender" / "Extender.log", "[+  17.42s] ERROR ConditionFixer: rogue\nok\n")
+        write(local / "BG3ScriptExtender" / "Extender.prev.log", "[+  1.00s] ERROR older start", age=3600)
+        # the DLL cache under it isn't read
+        write(local / "BG3ScriptExtender" / "ScriptExtender" / "cache.log", "ERROR not a log of this start")
+        self.assertEqual(
+            after_game.se_errors([local / "BG3ScriptExtender"], self.since),
+            ["Extender.log: [+  17.42s] ERROR ConditionFixer: rogue"],
+        )
+        invalidated = []
+        self.game.invalidate_problems = lambda: invalidated.append(1)
+        old = os.environ.get("LOCALAPPDATA")
+        os.environ["LOCALAPPDATA"] = str(local)
+        try:
+            errors = after_game.report_se_errors(self.game, self.since)
+        finally:
+            if old is None:
+                del os.environ["LOCALAPPDATA"]
+            else:
+                os.environ["LOCALAPPDATA"] = old
+        self.assertEqual(errors, ["Extender.log: [+  17.42s] ERROR ConditionFixer: rogue"])
+        self.assertEqual(invalidated, [1])
+
     def test_errors_of_this_run_only(self):
         logs = self.game.docs / "Script Extender" / "LogFiles"
         write(logs / "old.log", "[E] an error of an earlier run", age=3600)

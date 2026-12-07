@@ -410,12 +410,26 @@ class DiagnoseTest(LaunchBase):
         launch.read_in_background = lambda: False
         launch.dropped_last_run = [UA]
         launch.last_plan = None
+        self.game.se_errors = [
+            "Extender.log: [+  17.42s] ERROR ConditionFixer: Unfixable rogue semicolon",
+            "Extender.log: [+  18.00s] ERROR ConditionFixer: Unfixable rogue semicolon",
+            "Extender Runtime.log: [E] Script error in Mods/X/Bootstrap.lua",
+        ]
         self.assertEqual(
             check.activeProblems(),
             [diagnose.MISSING, diagnose.LATE, diagnose.SCRIPT_EXTENDER, diagnose.DUPLICATES,
-             diagnose.CONFLICTS, diagnose.OLDER, diagnose.OUTDATED, diagnose.DROPPED],
+             diagnose.CONFLICTS, diagnose.OLDER, diagnose.OUTDATED, diagnose.DROPPED,
+             diagnose.SCRIPT_ERRORS],
         )
-        for key in range(8):
+        scripts = check.fullDescription(diagnose.SCRIPT_ERRORS)
+        # once each, without the log, the time and the word ERROR
+        self.assertEqual(scripts.count("ConditionFixer: Unfixable rogue semicolon"), 1)
+        self.assertIn("• Script error in Mods/X/Bootstrap.lua", scripts)
+        self.assertNotIn("17.42s", scripts)
+        self.game.se_errors = []
+        self.assertNotIn(diagnose.SCRIPT_ERRORS, check.activeProblems())
+        self.game.se_errors = ["x.log: [E] a"]
+        for key in range(9):
             self.assertTrue(check.shortDescription(key), key)
             self.assertTrue(check.fullDescription(key), key)
         missing = check.fullDescription(diagnose.MISSING)

@@ -11,6 +11,7 @@ before the start (a mod workspace) or one the user put there stays.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import time
@@ -25,17 +26,22 @@ _ERROR_RE = re.compile(
     r"\berror loading\b|\bstack traceback\b"
 )
 ERRORS_SHOWN = 15
+SE_LOCAL_FOLDER = "BG3ScriptExtender"
 # how long the plugin waits for a real deployment to be given back
 GIVE_BACK_WAIT_SECONDS = 120
 _POLL_MS = 2000
 _SLOW_POLL_MS = 30000
 
 
-def se_log_folders(docs: Path, game_dir: Path) -> list[Path]:
+def se_log_folders(docs: Path, game_dir: Path, local: Path | None = None) -> list[Path]:
     """Where the Script Extender writes its logs: its documents folder's
-    LogFiles and Logs, and the LogDirectory its ScriptExtenderSettings.json
-    (in bin) names."""
+    LogFiles and Logs, the LogDirectory its ScriptExtenderSettings.json (in
+    bin) names, and, with `local` (%LOCALAPPDATA%), the BG3ScriptExtender
+    folder where MO2 Revamped's Script Extender writes Extender.log and
+    Updater.log."""
     folders = [docs / "Script Extender" / "LogFiles", docs / "Script Extender" / "Logs"]
+    if local is not None:
+        folders.append(local / SE_LOCAL_FOLDER)
     settings = game_dir / "bin" / "ScriptExtenderSettings.json"
     try:
         configured = json.loads(settings.read_text(encoding="utf-8-sig")).get("LogDirectory")
@@ -51,9 +57,11 @@ def se_errors(folders: list[Path], since: float) -> list[str]:
     """The error lines of the logs written since `since`, as "<log>: <line>"."""
     out: list[str] = []
     for folder in folders:
+        # BG3ScriptExtender also holds the DLL cache: its own logs only
+        files = folder.glob("*") if folder.name == SE_LOCAL_FOLDER else folder.rglob("*")
         try:
             logs = sorted(
-                (p for p in folder.rglob("*") if p.is_file() and p.suffix.casefold() in (".log", ".txt")),
+                (p for p in files if p.is_file() and p.suffix.casefold() in (".log", ".txt")),
                 key=lambda p: p.stat().st_mtime,
             )
         except OSError:
@@ -74,8 +82,16 @@ def se_errors(folders: list[Path], since: float) -> list[str]:
 def report_se_errors(game, since: float) -> list[str]:
     docs = Path(game.documentsDirectory().absolutePath())
     game_dir = Path(game.gameDirectory().absolutePath())
-    errors = se_errors(se_log_folders(docs, game_dir), since)
+    local = os.environ.get("LOCALAPPDATA")
+    errors = se_errors(se_log_folders(docs, game_dir, Path(local) if local else None), since)
     game.se_errors = errors
+    # the problem list shows them
+    invalidate = getattr(game, "invalidate_problems", None)
+    if callable(invalidate):
+        try:
+            invalidate()
+        except Exception:  # noqa: BLE001 - shown at the next refresh then
+            pass
     if errors:
         shown = errors[:ERRORS_SHOWN]
         more = len(errors) - len(shown)
