@@ -17,6 +17,8 @@
 #include <QVBoxLayout>
 #include <QtWebEngineWidgets/QWebEngineView>
 
+#include "../../revamped/wine/winefonts.h"
+
 using namespace MOBase;
 
 bool isValidModID(int id)
@@ -383,7 +385,10 @@ static QString fluentDescriptionStyle(QString html)
   const QString control = c(dark ? "#323232" : "#F6F6F6");
 
   html.replace("font-family: sans-serif;",
-               "font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;");
+               "font-family: " +
+                   mo2r::wine::cssFamilies(QStringLiteral(
+                       "'Segoe UI Variable Text', 'Segoe UI', sans-serif")) +
+                   ";");
   html.replace("font-size: 14px;", "font-size: 13px;");
   html.replace("background: #404040;", "background: " + card + ";");
   html.replace("color: #f1f1f1;", "color: " + text + ";");
