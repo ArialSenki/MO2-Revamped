@@ -269,10 +269,11 @@ def zip_with_pak(tmp: Path, name: str, uuid: str) -> bytes:
 
 class SharedProfileTest(Instance):
     def profile_instance(self):
-        self.make("Nexus A", UA, meta="[General]\nmodid=12\ngameName=baldursgate3\n[installedFiles]\n1\\modid=12\n1\\fileid=345\nsize=1\n")
+        self.make("Nexus A", UA, publish_handle=321, meta="[General]\nmodid=12\ngameName=baldursgate3\n[installedFiles]\n1\\modid=12\n1\\fileid=345\nsize=1\n")
         self.make("ModIo B", UB, publish_handle=777, meta="[General]\nurl=https://mod.io/g/baldursgate3/m/b\n")
         self.make("SE", meta="[General]\nurl=https://github.com/Norbyte/bg3se\n")
-        self.make("C needs A", UC, deps=[("Nexus A", UA)])
+        # a PublishHandle alone doesn't make a mod.io mod (nearly every pak has one)
+        self.make("C needs A", UC, deps=[("Nexus A", UA)], publish_handle=5)
         self.make("Off", UD, active=False)
         # C needs A: the load order puts A first whatever MO2's order
         self.organizer.mod_order = ["C needs A", "Nexus A", "ModIo B", "SE", "Off"]
@@ -342,10 +343,10 @@ class SharedProfileTest(Instance):
         self.organizer.settings[(self.game.name(), "modio_api_key")] = "secret-key"
         payload = zip_with_pak(self.tmp, "M", UB)
         fetch = modio_fetch({
-            "/games": {"data": [{"id": 629}]},
-            "/games/629/mods/77": {"id": 77, "name": "M", "profile_url": "https://mod.io/g/baldursgate3/m/m",
+            "/games": {"data": [{"id": 6715}]},
+            "/games/6715/mods/77": {"id": 77, "name": "M", "profile_url": "https://mod.io/g/baldursgate3/m/m",
                                    "modfile": {"id": 5, "filename": "m.zip", "download": {"binary_url": "https://cdn/m.zip"}}},
-            "/games/629/mods/88": 403,
+            "/games/6715/mods/88": 403,
         })
         opened = []
 

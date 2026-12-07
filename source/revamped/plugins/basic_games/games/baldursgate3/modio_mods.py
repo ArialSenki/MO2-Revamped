@@ -49,6 +49,13 @@ def _text(mod, getter: str) -> str:
 # ------------------------------------------------------ completing the mods
 
 
+def _nexus_id(mod) -> int:
+    try:
+        return max(int(mod.nexusId() or 0), 0)
+    except Exception:  # noqa: BLE001 - not known: meta.ini's modid decides
+        return 0
+
+
 def mod_rows(organizer) -> list[dict[str, Any]]:
     """Each mod's name, folder, comments, page and notes, read on MO2's thread."""
     return [
@@ -58,23 +65,25 @@ def mod_rows(organizer) -> list[dict[str, Any]]:
             "comments": _text(mod, "comments"),
             "url": _text(mod, "url"),
             "notes": _text(mod, "notes"),
+            "nexus": _nexus_id(mod),
         }
         for name, mod in _live_mods(organizer)
     ]
 
 
 def candidates(rows: list[dict[str, Any]], installed) -> list[dict[str, Any]]:
-    """The mods from mod.io without a page yet, each with the name to ask
-    mod.io for (its module's, as the game's mod manager names it, else the
-    mod's)."""
+    """The mods from the game's mod manager without a page yet: their
+    comments start with "mod.io" and they aren't Nexus mods. Not by the
+    paks' PublishHandle: nearly every pak has one, Nexus mods included. Each
+    comes with the name to ask mod.io for (its module's, as the game's mod
+    manager names it, else the mod's)."""
     modules = {m.name: m for m in installed}
     out = []
     for row in rows:
-        if row["url"].strip():
+        if row["url"].strip() or not is_modio_comment(row["comments"]):
             continue
         item = modules.get(row["name"])
-        handles = item.modio_ids if item is not None else set()
-        if not is_modio_comment(row["comments"]) and not handles:
+        if row.get("nexus", 0) > 0 or (item is not None and item.nexus_id > 0):
             continue
         names = [m.get("name") or "" for m in (item.modules if item is not None else [])]
         out.append(dict(row, ask=next((n for n in names if n.strip()), row["name"])))
@@ -87,11 +96,13 @@ def ask_modio(
     fetch=None,
     progress: Callable[[int, str], None] = lambda index, name: None,
     canceled: Callable[[], bool] = lambda: False,
+    refused: list[str] | None = None,
 ) -> list[tuple[dict[str, Any], dict | None]]:
     """mod.io's info for each candidate, asked by name one at a time (runs
     in a worker thread): progress(index, name) before each, and canceled()
     stops after the mod it is on. Only the mods asked are returned; a
-    mod.io that can't be reached stops the rest."""
+    mod.io that can't be reached or refuses the search stops the rest (its
+    HTTP code goes into refused)."""
     from .modio import ModIo, ModIoError
 
     client = ModIo(key, fetch)
@@ -107,7 +118,12 @@ def ask_modio(
                 log_warning(f"mod.io doesn't know {row['ask']}")
         except ModIoError as e:
             log_warning(str(e))
-            if "reached" in str(e) or "know the game" in str(e):
+            # the search itself refused (a name not found is an empty list,
+            # never an error): the game doesn't take this key, or mod.io is
+            # down; asking for the rest would only repeat it
+            if e.code in (401, 403, 404) or "reached" in str(e) or "know the game" in str(e):
+                if refused is not None:
+                    refused.append(str(e.code) if e.code else "-")
                 answers.append((row, None))
                 break
         except (KeyError, TypeError, ValueError) as e:

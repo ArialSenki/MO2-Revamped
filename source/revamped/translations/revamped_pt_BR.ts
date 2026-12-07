@@ -23118,6 +23118,10 @@ Baixar o LSLib do GitHub (github.com/Norbyte/lslib)? Sem ele, esses mods ficam f
       <source>{0} weren&apos;t asked for (canceled, or mod.io couldn&apos;t be reached): run this again for them.</source>
       <translation>{0} não foram consultados (cancelado, ou o mod.io não respondeu): execute isto de novo para eles.</translation>
     </message>
+    <message>
+      <source>mod.io refused the search (HTTP {0}): this game may not accept API keys from other programs. Nothing more was asked; MO2&apos;s log has mod.io&apos;s own message.</source>
+      <translation>O mod.io recusou a busca (HTTP {0}): este jogo pode não aceitar chaves de API de outros programas. Nada mais foi consultado; o log do MO2 tem a mensagem do mod.io.</translation>
+    </message>
 </context>
   <context>
     <name>Witcher3Game</name>

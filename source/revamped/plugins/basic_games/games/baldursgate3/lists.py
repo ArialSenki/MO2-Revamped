@@ -214,6 +214,7 @@ class InstalledMod:
     installation_file: str = ""
     url: str = ""
     version: str = ""
+    comments: str = ""
 
     @property
     def uuids(self) -> set[str]:
@@ -224,7 +225,13 @@ class InstalledMod:
         return {int(m.get("publish_handle") or 0) for m in self.modules} - {0}
 
     def is_modio(self) -> bool:
-        return "mod.io/" in self.url.casefold() or bool(self.modio_ids and not self.nexus_id)
+        """From the game's mod manager: its comments say mod.io (as
+        after_game writes them, in any language) or its page is on mod.io,
+        and it isn't a Nexus mod. Not by the paks' PublishHandle: nearly
+        every pak has one, Nexus mods included."""
+        if self.nexus_id > 0:
+            return False
+        return "mod.io/" in self.url.casefold() or self.comments.strip().casefold().startswith("mod.io")
 
 
 def read_meta_ini(mod_folder: Path, downloads: Path | None = None) -> dict[str, Any]:
@@ -233,7 +240,7 @@ def read_meta_ini(mod_folder: Path, downloads: Path | None = None) -> dict[str, 
     .meta), the archive it came from, its page and its version."""
     from PyQt6.QtCore import QSettings
 
-    found: dict[str, Any] = {"modid": 0, "fileid": 0, "game": "", "file": "", "url": "", "version": ""}
+    found: dict[str, Any] = {"modid": 0, "fileid": 0, "game": "", "file": "", "url": "", "version": "", "comments": ""}
     path = mod_folder / "meta.ini"
     if not path.is_file():
         return found
@@ -250,6 +257,9 @@ def read_meta_ini(mod_folder: Path, downloads: Path | None = None) -> dict[str, 
     found["file"] = str(meta.value("installationFile") or "")
     found["url"] = str(meta.value("url") or "")
     found["version"] = str(meta.value("version") or "")
+    comments = meta.value("comments") or ""
+    # an unquoted comma makes QSettings read a list
+    found["comments"] = ", ".join(map(str, comments)) if isinstance(comments, list) else str(comments)
     size = meta.beginReadArray("installedFiles")
     for i in range(size):
         meta.setArrayIndex(i)
@@ -332,7 +342,7 @@ def read_installed(
         meta = read_meta_ini(folder, downloads)
         item.nexus_id, item.file_id = meta["modid"], meta["fileid"]
         item.nexus_game, item.installation_file = meta["game"], meta["file"]
-        item.url, item.version = meta["url"], meta["version"]
+        item.url, item.version, item.comments = meta["url"], meta["version"], meta["comments"]
         found.append(item)
         progress(index + 1)
     try:

@@ -16,8 +16,10 @@ from typing import Any, Callable
 
 from .util import log_debug, log_info, log_warning
 
-API = "https://api.mod.io/v1"
-GAME_NAME_ID = "baldursgate3"
+# mod.io answers a game's requests only on that game's own domain
+# (api.mod.io is deprecated: error 14000). Baldur's Gate 3 is game 6715.
+GAME_ID = 6715
+API = f"https://g-{GAME_ID}.modapi.io/v1"
 TIMEOUT = 6
 # tag groups whose tags are the kind of mod (MO2's categories), not the
 # platform, the language or a content rating
@@ -48,17 +50,14 @@ class ModIo:
             return self._fetch(url)
         except urllib.error.HTTPError as e:
             # the reason only: the address carries the key
-            raise ModIoError(f"mod.io answered {e.code} for {path}", e.code) from None
+            raise ModIoError(
+                f"mod.io answered {e.code} for {path}{_reason(e)}", e.code
+            ) from None
         except (urllib.error.URLError, OSError, ValueError) as e:
             raise ModIoError(f"mod.io couldn't be reached for {path}: {type(e).__name__}") from None
 
     def game_id(self) -> int:
-        if self._game_id is None:
-            data = self._call("/games", name_id=GAME_NAME_ID).get("data") or []
-            if not data:
-                raise ModIoError("mod.io doesn't know the game")
-            self._game_id = int(data[0]["id"])
-        return self._game_id
+        return GAME_ID
 
     def category_tags(self) -> set[str]:
         """The game's tags that say what kind of mod it is, lower case."""
@@ -103,6 +102,17 @@ class ModIo:
             "category": category,
             "tags": tags,
         }
+
+
+def _reason(error: urllib.error.HTTPError) -> str:
+    """mod.io's own explanation of an error (its error_ref and message)."""
+    try:
+        body = json.loads(error.read().decode("utf-8", "replace"))
+        info = body.get("error") or {}
+        ref, message = info.get("error_ref"), str(info.get("message") or "")[:200]
+        return f" (error {ref}: {message})" if ref or message else ""
+    except Exception:  # noqa: BLE001 - the code alone then
+        return ""
 
 
 class ModIoError(Exception):

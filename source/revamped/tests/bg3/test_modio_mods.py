@@ -11,7 +11,7 @@ from basic_games.games.baldursgate3 import modio_mods
 from basic_games.games.baldursgate3.plugins import lists_view
 from test_lists import FakeUI, Instance
 
-UA, UB, UC, UD, UE = (f"30000000-0000-0000-0000-00000000000{i}" for i in (1, 2, 3, 4, 5))
+UA, UB, UC, UD, UE, UF, UG, UH = (f"30000000-0000-0000-0000-00000000000{i}" for i in range(1, 9))
 
 
 def modio(mods: dict[str, dict]):
@@ -24,10 +24,10 @@ def modio(mods: dict[str, dict]):
         params = dict(urllib.parse.parse_qsl(query))
         asked.append((path, params.get("_q", "")))
         if path == "/games":
-            return {"data": [{"id": 629}]}
-        if path == "/games/629/tags":
+            return {"data": [{"id": 6715}]}
+        if path == "/games/6715/tags":
             return {"data": [{"name": "Categories", "tags": ["Gameplay", "Visuals"]}, {"name": "Platform", "tags": ["PC"]}]}
-        if path == "/games/629/mods":
+        if path == "/games/6715/mods":
             hit = mods.get(params.get("_q", ""))
             return {"data": [hit] if hit else []}
         raise urllib.error.HTTPError(url, 404, "no", None, None)
@@ -58,7 +58,11 @@ class CompleteTest(Instance):
     def test_completes_the_mods_from_modio(self):
         self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
         self.make("Game Mod", UA, meta='[General]\ncomments="mod.io, by Someone"\n', folder="Real")
-        self.make("Handle Mod", UB, publish_handle=999, meta="[General]\nnotes=mine\n")
+        self.make("Handle Mod", UB, publish_handle=999, meta="[General]\ncomments=mod.io\nnotes=mine\n")
+        # nearly every pak has a PublishHandle, Nexus mods too: never picked for it
+        self.make("Nexus With Handle", UF, publish_handle=555, meta="[General]\nmodid=9\n")
+        self.make("Nexus Said mod.io", UG, meta="[General]\nmodid=8\ncomments=mod.io\n")
+        self.make("Manual With Handle", UH, publish_handle=444)
         self.make("Has Page", UC, meta="[General]\ncomments=mod.io\nurl=https://x\n")
         self.make("Nexus Mod", UD, meta="[General]\nmodid=5\n")
         self.make("Unknown", UE, meta='[General]\ncomments="mod.io, de X"\n')
@@ -67,8 +71,8 @@ class CompleteTest(Instance):
         result = self.flow(ui, fetch).complete_modio()
         self.assertEqual(result, {"done": ["Game Mod", "Handle Mod"], "missing": ["Unknown"], "not_asked": 0})
         # by name only: no PublishHandle asked as an id
-        self.assertFalse([p for p, _ in fetch.asked if p.startswith("/games/629/mods/")])
-        self.assertEqual(sorted(q for p, q in fetch.asked if p == "/games/629/mods"), ["Game Mod", "Handle Mod", "Unknown"])
+        self.assertFalse([p for p, _ in fetch.asked if p.startswith("/games/6715/mods/")])
+        self.assertEqual(sorted(q for p, q in fetch.asked if p == "/games/6715/mods"), ["Game Mod", "Handle Mod", "Unknown"])
         self.assertEqual(self.organizer.given("url", "Game Mod"), "https://mod.io/g/baldursgate3/m/11")
         self.assertEqual(self.organizer.given("categories", "Handle Mod"), ["Visuals"])
         self.assertIsNone(self.organizer.given("url", "Has Page"))
@@ -78,6 +82,26 @@ class CompleteTest(Instance):
         self.assertEqual(mods.getMod("Handle Mod").notes(), "mine")
         self.assertEqual(self.organizer.refreshed, 1)
         self.assertIn("Unknown", ui.messages[0])
+
+    def test_refused_search_stops_and_says_so(self):
+        self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
+        for name, uuid in (("One", UA), ("Two", UB), ("Three", UC)):
+            self.make(name, uuid, meta="[General]\ncomments=mod.io\n")
+        asked = []
+
+        def refuses(url):
+            path = url.split("/v1", 1)[1].split("?", 1)[0]
+            if path == "/games":
+                return {"data": [{"id": 6715}]}
+            asked.append(path)
+            raise urllib.error.HTTPError(url, 404, "no", None, None)
+
+        ui = FakeUI()
+        result = self.flow(ui, refuses).complete_modio()
+        self.assertEqual(asked, ["/games/6715/mods"])
+        self.assertEqual((result["done"], result["not_asked"]), ([], 2))
+        self.assertIn("404", ui.messages[0])
+        self.assertIsNone(self.organizer.given("url", "One"))
 
     def test_nothing_to_complete(self):
         self.organizer.settings[(self.game.name(), "modio_api_key")] = "key"
@@ -91,6 +115,7 @@ class CompleteTest(Instance):
 
         class Item:
             name = "Folder Name"
+            nexus_id = 0
             modio_ids = set()
             modules = [{"name": "Module Name"}]
 
@@ -233,7 +258,7 @@ class ProgressTest(Instance):
         inner = modio({n: remote(n, i) for i, n in enumerate(("One", "Two", "Three"), 1)})
 
         def slow(url):
-            if "/games/629/mods" in url:
+            if "/games/6715/mods" in url:
                 asked.append(url)
                 time.sleep(0.2)
             return inner(url)

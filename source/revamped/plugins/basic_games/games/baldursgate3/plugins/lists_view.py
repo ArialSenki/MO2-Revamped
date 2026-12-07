@@ -332,6 +332,7 @@ class ListsFlow:
         reading = tr("Reading the mods' paks")
         asking_label = tr("Asking mod.io")
         asked_for = {"count": 0, "listed": False}
+        refused: list[str] = []
 
         def find(progress, canceled):
             progress(0, label=reading)
@@ -348,7 +349,7 @@ class ListsFlow:
                     label = step.replace("{0}", str(index + 1)).replace("{1}", str(len(wanted))).replace("{2}", name)
                 progress(index, label=label)
 
-            return modio_mods.ask_modio(key, wanted, fetch, asking, canceled)
+            return modio_mods.ask_modio(key, wanted, fetch, asking, canceled, refused)
 
         # one window for the whole run: the paks are read, then each mod is
         # asked for; Cancel stops after the mod it is on
@@ -365,7 +366,12 @@ class ListsFlow:
             tr("{0} mods completed with mod.io's page, summary and category; {1} weren't found on mod.io."),
             len(result["done"]), len(result["missing"]),
         )
-        if result["not_asked"] > 0:
+        if refused:
+            text += "\n\n" + _fmt(
+                tr("mod.io refused the search (HTTP {0}): this game may not accept API keys from other programs. Nothing more was asked; MO2's log has mod.io's own message."),
+                refused[0],
+            )
+        elif result["not_asked"] > 0:
             text += " " + _fmt(
                 tr("{0} weren't asked for (canceled, or mod.io couldn't be reached): run this again for them."),
                 result["not_asked"],
