@@ -622,21 +622,39 @@ TEST_F(UsvfsGlobalTest, ExitWhileLoggingTest)
     }
   }).detach();
 
+  // each run on a thread of its own, waited for through its handle: Wine's msvcp140
+  // hangs a std::promise that is set while its future is in wait_for
+  struct RunCall
+  {
+    const UsvfsGlobalTest* test;
+    int result = -1;
+    std::exception_ptr error;
+  };
   for (int i = 0; i < 20; ++i) {
-    auto result = std::make_shared<std::promise<int>>();
-    auto done   = result->get_future();
-    std::thread([this, result] {
-      try {
-        result->set_value(Run());
-      } catch (...) {
-        result->set_exception(std::current_exception());
-      }
-    }).detach();
-
-    // a hang leaves the thread behind; the test process ends anyway
-    ASSERT_EQ(std::future_status::ready, done.wait_for(std::chrono::seconds(30)))
+    auto* call     = new RunCall{this};
+    HANDLE thread  = ::CreateThread(
+        nullptr, 0,
+        [](LPVOID p) -> DWORD {
+          auto* c = static_cast<RunCall*>(p);
+          try {
+            c->result = c->test->Run();
+          } catch (...) {
+            c->error = std::current_exception();
+          }
+          return 0;
+        },
+        call, 0, nullptr);
+    ASSERT_NE(nullptr, thread);
+    const DWORD waited = ::WaitForSingleObject(thread, 30000);
+    ::CloseHandle(thread);
+    // a hang leaves the thread and its call behind; the test process ends anyway
+    ASSERT_EQ(WAIT_OBJECT_0, waited)
         << "run " << i << " did not end, a usvfs lock was left taken";
-    ASSERT_EQ(0, done.get()) << "run " << i;
+    std::unique_ptr<RunCall> finished(call);
+    if (finished->error) {
+      std::rethrow_exception(finished->error);
+    }
+    ASSERT_EQ(0, finished->result) << "run " << i;
   }
 }
 

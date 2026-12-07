@@ -630,7 +630,9 @@ TEST(ApiSurfaceTest, CurrentDirectoryAndPaths)
   ASSERT_TRUE(SetCurrentDirectoryW(deep.c_str())) << GetLastError();
   std::string longer(1024, '\0');
   const DWORD ln = GetCurrentDirectoryA(1024, longer.data());
-  EXPECT_GT(ln, static_cast<DWORD>(MAX_PATH));
+  // past MAX_PATH where the test folder's own path is long enough (under Wine, whose
+  // temp folder is short, it may not be)
+  EXPECT_EQ(static_cast<DWORD>(narrow(deep).size()), ln);
   EXPECT_EQ(narrow(deep), longer.substr(0, ln));
   EXPECT_EQ(ln + 1, GetCurrentDirectoryA(0, nullptr));
   ASSERT_TRUE(SetCurrentDirectoryW(docs.c_str()));
@@ -821,8 +823,13 @@ TEST(ApiSurfaceTest, NativeCalls)
   IOSB io{};
   // FileNameInformation (9) and FileNormalizedNameInformation (48): big enough, then
   // too small
+  // Wine 10 does not implement FileNormalizedNameInformation
+  const bool normalizedNames =
+      GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") == nullptr;
   EXPECT_EQ(0, queryInfo(h, &io, buf, sizeof(buf), 9));
-  EXPECT_EQ(0, queryInfo(h, &io, buf, sizeof(buf), 48));
+  if (normalizedNames) {
+    EXPECT_EQ(0, queryInfo(h, &io, buf, sizeof(buf), 48));
+  }
   EXPECT_NE(0, queryInfo(h, &io, buf, 8, 9));
   EXPECT_NE(0, queryInfo(h, &io, buf, 8, 48));
   // when it doesn't fit, the length given back is the one of the virtual name, which
@@ -835,9 +842,11 @@ TEST(ApiSurfaceTest, NativeCalls)
     EXPECT_EQ(static_cast<LONG>(0x80000005L) /*STATUS_BUFFER_OVERFLOW*/,
               queryInfo(h, &io, buf, 8, 9));
     EXPECT_EQ(virtualBytes, *nameLength);
-    *nameLength = 0;
-    queryInfo(h, &io, buf, 8, 48);
-    EXPECT_EQ(virtualBytes, *nameLength);
+    if (normalizedNames) {
+      *nameLength = 0;
+      queryInfo(h, &io, buf, 8, 48);
+      EXPECT_EQ(virtualBytes, *nameLength);
+    }
   }
   // FileAllInformation (18)
   queryInfo(h, &io, buf, sizeof(buf), 18);
@@ -918,6 +927,10 @@ TEST(ApiSurfaceTest, OpenDispositions)
                            nullptr, disposition, flags, nullptr);
     if (h != INVALID_HANDLE_VALUE)
       CloseHandle(h);
+    else
+      std::cout << "open " << narrow(p) << " access " << std::hex << access
+                << " disposition " << std::dec << disposition << ": error "
+                << GetLastError() << std::endl;
     return h != INVALID_HANDLE_VALUE;
   };
 
