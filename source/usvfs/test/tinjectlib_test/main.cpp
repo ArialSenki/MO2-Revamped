@@ -108,6 +108,37 @@ TEST(InjectingTest, InjectionComplexInit)
   CloseHandle(thread);
 }
 
+TEST(InjectingTest, StackAlignedForTheCalls)
+{
+  // The stub runs on the stack the thread had when it was stopped, and that may be
+  // aligned to 16 bytes or 8 past it. Both ways the DLL's init function has to be
+  // called with the stack aligned (Windows on ARM runs x64 games under emulation,
+  // which does not let a misaligned stack pass). The thread of a process created
+  // suspended has not run yet, so moving its stack pointer by 8 is harmless.
+  for (int shift : {0, 8}) {
+    HANDLE process, thread;
+    spawn(process, thread);
+#if BOOST_ARCH_X86_64
+    CONTEXT context{};
+    context.ContextFlags = CONTEXT_CONTROL;
+    ASSERT_TRUE(GetThreadContext(thread, &context));
+    context.Rsp -= shift;
+    ASSERT_TRUE(SetThreadContext(thread, &context));
+#endif
+    EXPECT_NO_THROW(InjectLib::InjectDLL(process, thread, INJECT_LIB, "InitStackAligned"));
+    ResumeThread(thread);
+
+    WaitForSingleObject(process, 20000);
+    DWORD exitCode = 0;
+    GetExitCodeProcess(process, &exitCode);
+    EXPECT_EQ(10003u, exitCode) << "stack moved by " << shift;
+
+    TerminateProcess(process, 0);
+    CloseHandle(process);
+    CloseHandle(thread);
+  }
+}
+
 TEST(InjectingTest, InjectionNoQuitInit)
 {
   // Verify lib can inject with a init function with null parameters
