@@ -24823,4 +24823,11 @@ Beispiel:
       <translation>Ein mit der Bereitstellung gestartetes Programm läuft noch</translation>
     </message>
   </context>
+  <context>
+    <name>GamebryoModDataContent</name>
+    <message>
+      <source>Script Extender Data</source>
+      <translation>Script-Extender-Daten</translation>
+    </message>
+  </context>
 </TS>

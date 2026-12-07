@@ -24803,4 +24803,11 @@ Exemplo:
       <translation>Um programa iniciado com a implantação ainda está em execução</translation>
     </message>
   </context>
+  <context>
+    <name>GamebryoModDataContent</name>
+    <message>
+      <source>Script Extender Data</source>
+      <translation>Dados do Script Extender</translation>
+    </message>
+  </context>
 </TS>

@@ -24799,4 +24799,11 @@ Mod Organizer arranca sin ella: tus descargas no aparecen y las nuevas no se pue
       <translation>Un programa iniciado con el despliegue sigue en marcha</translation>
     </message>
   </context>
+  <context>
+    <name>GamebryoModDataContent</name>
+    <message>
+      <source>Script Extender Data</source>
+      <translation>Datos de Script Extender</translation>
+    </message>
+  </context>
 </TS>

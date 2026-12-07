@@ -269,6 +269,7 @@ const QHash<QString, Glyph>& glyphTable()
                                  {"sound", 0xE8D6, Tone::Ink},
                                  {"interface", 0xE7F4, Tone::Ink},
                                  {"skse", 0xE943, Tone::Ink},
+                                 {"extenderdata", 0xE8A5, Tone::Ink},
                                  {"script", 0xE943, Tone::Ink},
                                  {"mesh", 0xF158, Tone::Ink},
                                  {"bsa", 0xF012, Tone::Ink},

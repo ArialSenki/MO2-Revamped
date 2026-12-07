@@ -13,6 +13,8 @@
 #include <QCoreApplication>
 #include <QtGlobal>
 
+#include <algorithm>
+
 namespace mo2r::bethesda
 {
 
@@ -112,6 +114,8 @@ std::vector<BethesdaDataContent::Content> BethesdaDataContent::getAllContents() 
       {id(bethesda::Content::ExtenderPlugin), QT_TR_NOOP("Script Extender Plugin"),
        ":/MO/gui/content/skse"},
       {id(bethesda::Content::ExtenderFiles), QT_TR_NOOP("Script Extender Files"), "", true},
+      {id(bethesda::Content::ExtenderData), QT_TR_NOOP("Script Extender Data"),
+       ":/MO/gui/content/extenderdata"},
       {id(bethesda::Content::SkyProc), QT_TR_NOOP("SkyProc Patcher"), ":/MO/gui/content/skyproc"},
       {id(bethesda::Content::Sound), QT_TR_NOOP("Sound or Music"), ":/MO/gui/content/sound"},
       {id(bethesda::Content::Texture), QT_TR_NOOP("Textures"), ":/MO/gui/content/texture"},
@@ -190,13 +194,16 @@ std::vector<int> BethesdaDataContent::getContentsFor(
       if (on(C::ExtenderFiles)) {
         contents.push_back(id(C::ExtenderFiles));
       }
-      if (on(C::ExtenderPlugin)) {
-        for (const auto& f : *folder) {
-          if (f->hasSuffix("dll")) {
-            contents.push_back(id(C::ExtenderPlugin));
-            break;
-          }
-        }
+      const bool plugin = std::any_of(folder->begin(), folder->end(), [](const auto& f) {
+        return f->isFile() && f->hasSuffix("dll");
+      });
+      if (plugin && on(C::ExtenderPlugin)) {
+        contents.push_back(id(C::ExtenderPlugin));
+      }
+      // only data for other plugins (Dynamic String Distributor's JSON, a
+      // plugin's settings): its own icon, which a plugin's icon already covers
+      if (!plugin && folder->size() > 0 && on(C::ExtenderData)) {
+        contents.push_back(id(C::ExtenderData));
       }
     }
   }

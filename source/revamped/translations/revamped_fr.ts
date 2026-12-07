@@ -25026,4 +25026,11 @@ Voulez-vous réessayer d&apos;initialiser Python (au risque d&apos;un nouveau pl
       <translation>Un programme lancé avec le déploiement tourne encore</translation>
     </message>
   </context>
+  <context>
+    <name>GamebryoModDataContent</name>
+    <message>
+      <source>Script Extender Data</source>
+      <translation>Données du Script Extender</translation>
+    </message>
+  </context>
 </TS>

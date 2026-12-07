@@ -145,6 +145,8 @@ enum class Content : int
   FaceGen,
   ModGroup,
   Material,  // Fallout 4's (its old plugin's CONTENT_NEXT_VALUE)
+  // 16 and 17 are Starfield's Geometries and Video (starfieldfeatures.cpp)
+  ExtenderData = Material + 3,  // the extender's plugin folder without a plugin
   Count
 };
 

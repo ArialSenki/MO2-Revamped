@@ -25008,6 +25008,10 @@ Vuoi riprovare a inizializzare Python (rischiando un altro arresto anomalo)?
   <context>
     <name>GamebryoModDataContent</name>
     <message>
+      <source>Script Extender Data</source>
+      <translation>Dati dello Script Extender</translation>
+    </message>
+    <message>
       <source>FaceGen Data</source>
       <translation>Dati FaceGen</translation>
     </message>

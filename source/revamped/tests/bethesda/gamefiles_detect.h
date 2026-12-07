@@ -77,7 +77,10 @@ void testContentColumn(const QString& root)
     all.insert(c.id());
   }
   // the folders and files of every kind, each counted once as the kind it is (the INI
-  // named meta.ini is MO2's own, no content); Skyrim has no materials
+  // named meta.ini is MO2's own, no content); Skyrim has no materials. The extender's
+  // data is only shown without a plugin, and this one has a DLL
+  const int extenderData = static_cast<int>(mo2r::bethesda::Content::ExtenderData);
+  CHECK(all.erase(extenderData) == 1);
   const auto full = content->getContentsFor(build(true));
   CHECK(std::set<int>(full.begin(), full.end()) == all);
   const int optional = static_cast<int>(mo2r::bethesda::Content::Optional);
@@ -88,10 +91,23 @@ void testContentColumn(const QString& root)
   plain->addFile("meta.ini");
   plain->addFile("notes.txt");
   CHECK(content->getContentsFor(plain).empty());
-  // the script extender's folder without a DLL: its files, no plugin
+  // the script extender's folder without a DLL: its files and its data, no plugin
+  // (Dynamic String Distributor's JSON in a folder of its own)
+  const auto ids = [](std::vector<int> v) {
+    return std::set<int>(v.begin(), v.end());
+  };
+  const int extenderFiles = static_cast<int>(mo2r::bethesda::Content::ExtenderFiles);
   auto folderOnly = std::make_shared<Tree>(nullptr, "");
-  folderOnly->addDirectory("skse/plugins")->addFile("x.ini");
-  CHECK(content->getContentsFor(folderOnly).size() == 1);
+  folderOnly->addDirectory("skse/plugins/DynamicStringDistributor/Skyrim.esm")
+      ->addFile("strings.json");
+  CHECK((ids(content->getContentsFor(folderOnly)) == std::set<int>{extenderFiles, extenderData}));
+  // an empty folder is no data; a DLL in a subfolder is no plugin
+  auto emptyFolder = std::make_shared<Tree>(nullptr, "");
+  emptyFolder->addDirectory("skse/plugins");
+  CHECK((ids(content->getContentsFor(emptyFolder)) == std::set<int>{extenderFiles}));
+  auto nested = std::make_shared<Tree>(nullptr, "");
+  nested->addDirectory("skse/plugins/sub")->addFile("y.dll");
+  CHECK((ids(content->getContentsFor(nested)) == std::set<int>{extenderFiles, extenderData}));
   // Skyrim has SkyProc patchers; Skyrim SE doesn't
   Setup<SkyrimGame> lE(root + "/skyrim le");
   const auto skyprocs = lE.feature<ModDataContent>()->getContentsFor(build(true));
