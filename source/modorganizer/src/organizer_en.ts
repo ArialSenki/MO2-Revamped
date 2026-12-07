@@ -2845,14 +2845,14 @@ The sizes are estimates. If the space runs out midway, downloads and installs fa
 <context>
     <name>Deploy</name>
     <message>
-        <location filename="deployengine.cpp" line="2067"/>
-        <location filename="deployengine.cpp" line="2097"/>
+        <location filename="deployengine.cpp" line="2324"/>
+        <location filename="deployengine.cpp" line="2354"/>
         <source>Can&apos;t read the deployment&apos;s journal in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="2077"/>
-        <location filename="deployengine.cpp" line="2102"/>
+        <location filename="deployengine.cpp" line="2334"/>
+        <location filename="deployengine.cpp" line="2359"/>
         <source>A program started with the deployment still runs</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2860,177 +2860,177 @@ The sizes are estimates. If the space runs out midway, downloads and installs fa
 <context>
     <name>Deploy::Engine</name>
     <message>
-        <location filename="deployengine.cpp" line="678"/>
+        <location filename="deployengine.cpp" line="760"/>
         <source>The deployment&apos;s state folder isn&apos;t a full path: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="681"/>
+        <location filename="deployengine.cpp" line="763"/>
         <source>The deployment has no lock file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="695"/>
+        <location filename="deployengine.cpp" line="777"/>
         <source>Deployment target &quot;%1&quot;: its name is missing, repeated or has other characters</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="701"/>
+        <location filename="deployengine.cpp" line="783"/>
         <source>Deployment target &quot;%1&quot;: not a full folder path: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="709"/>
+        <location filename="deployengine.cpp" line="791"/>
         <source>Deployment target &quot;%1&quot; overlaps MO2&apos;s own folders: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="714"/>
+        <location filename="deployengine.cpp" line="796"/>
         <source>Deployment target &quot;%1&quot; overlaps the mods: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="721"/>
+        <location filename="deployengine.cpp" line="803"/>
         <source>Deployment targets &quot;%1&quot; and &quot;%2&quot; overlap</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="730"/>
+        <location filename="deployengine.cpp" line="812"/>
         <source>Deployment target &quot;%1&quot;: a junction to a folder takes no files and a full path</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="740"/>
+        <location filename="deployengine.cpp" line="822"/>
         <source>Deployment target &quot;%1&quot;: %2 isn&apos;t a folder of MO2&apos;s</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="755"/>
+        <location filename="deployengine.cpp" line="837"/>
         <source>not a plain path inside the target</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="759"/>
+        <location filename="deployengine.cpp" line="841"/>
         <source>given twice</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="764"/>
+        <location filename="deployengine.cpp" line="846"/>
         <source>the source is missing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="768"/>
+        <location filename="deployengine.cpp" line="850"/>
         <source>the source is a link</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="776"/>
+        <location filename="deployengine.cpp" line="858"/>
         <source>the source is outside the mods (through a link?)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="793"/>
+        <location filename="deployengine.cpp" line="875"/>
         <source>inside another target</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="812"/>
-        <location filename="deployengine.cpp" line="819"/>
-        <location filename="deployengine.cpp" line="914"/>
-        <location filename="deployengine.cpp" line="994"/>
+        <location filename="deployengine.cpp" line="894"/>
+        <location filename="deployengine.cpp" line="909"/>
+        <location filename="deployengine.cpp" line="1004"/>
+        <location filename="deployengine.cpp" line="1089"/>
         <source>Can&apos;t write the deployment&apos;s journal in %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="909"/>
+        <location filename="deployengine.cpp" line="999"/>
         <source>A program started with the deployment still runs; it can&apos;t change until that program closes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="925"/>
-        <location filename="deployengine.cpp" line="938"/>
+        <location filename="deployengine.cpp" line="1015"/>
+        <location filename="deployengine.cpp" line="1028"/>
         <source>Files of the deployment are in use; it will be given back when they are free</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1238"/>
+        <location filename="deployengine.cpp" line="1366"/>
         <source>%1 has its files deployed for this game (%2). Close what runs from it, or start it with --restore-deploy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1245"/>
+        <location filename="deployengine.cpp" line="1373"/>
         <source>Can&apos;t take the lock %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1263"/>
+        <location filename="deployengine.cpp" line="1391"/>
         <source>Another instance is deploying to this game right now (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1287"/>
-        <location filename="deployengine.cpp" line="1297"/>
+        <location filename="deployengine.cpp" line="1415"/>
+        <location filename="deployengine.cpp" line="1425"/>
         <source>The folder %1 can&apos;t be made</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1386"/>
+        <location filename="deployengine.cpp" line="1514"/>
         <source>%1 is in use by another program; close it and try again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1388"/>
+        <location filename="deployengine.cpp" line="1516"/>
         <source>Can&apos;t rename %1 (error %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1404"/>
+        <location filename="deployengine.cpp" line="1532"/>
         <source>Can&apos;t make a junction at %1 (error %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1410"/>
+        <location filename="deployengine.cpp" line="1538"/>
         <source>Can&apos;t put the junction at %1 (error %2)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1440"/>
+        <location filename="deployengine.cpp" line="1568"/>
         <source>Can&apos;t make %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1475"/>
+        <location filename="deployengine.cpp" line="1603"/>
         <source>Deployment target %1 isn&apos;t a folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1537"/>
+        <location filename="deployengine.cpp" line="1703"/>
         <source>a link or a file is in the way</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1549"/>
+        <location filename="deployengine.cpp" line="1715"/>
         <source>its folder can&apos;t be made</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1557"/>
+        <location filename="deployengine.cpp" line="1723"/>
         <source>a folder is in the way</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1568"/>
+        <location filename="deployengine.cpp" line="1734"/>
         <source>the file there is in use</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1569"/>
+        <location filename="deployengine.cpp" line="1735"/>
         <source>the file there can&apos;t be renamed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="deployengine.cpp" line="1582"/>
+        <location filename="deployengine.cpp" line="1748"/>
         <source>it can&apos;t be linked or copied</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3038,17 +3038,17 @@ The sizes are estimates. If the space runs out midway, downloads and installs fa
 <context>
     <name>DirectoryRefresher</name>
     <message>
-        <location filename="directoryrefresher.cpp" line="112"/>
+        <location filename="directoryrefresher.cpp" line="191"/>
         <source>The mod &quot;%1&quot; has a name Mod Organizer uses for the game&apos;s own files or for Overwrite, so its files are not used. Rename the mod to use them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="directoryrefresher.cpp" line="444"/>
+        <location filename="directoryrefresher.cpp" line="523"/>
         <source>failed to read mod (%1): %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="directoryrefresher.cpp" line="508"/>
+        <location filename="directoryrefresher.cpp" line="589"/>
         <source>The list of files could not be read: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5190,205 +5190,205 @@ Start it anyway?</source>
 <context>
     <name>FluentDashboard</name>
     <message>
-        <location filename="fluentdashboard.cpp" line="217"/>
+        <location filename="fluentdashboard.cpp" line="218"/>
         <source>The game this instance manages, the active profile, the program to start and when the game last saved. Run starts the program with the profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="233"/>
-        <location filename="fluentdashboard.cpp" line="540"/>
+        <location filename="fluentdashboard.cpp" line="234"/>
+        <location filename="fluentdashboard.cpp" line="570"/>
         <source>Profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="240"/>
-        <location filename="fluentdashboard.cpp" line="541"/>
+        <location filename="fluentdashboard.cpp" line="241"/>
+        <location filename="fluentdashboard.cpp" line="571"/>
         <source>Program</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="356"/>
-        <location filename="fluentdashboard.cpp" line="543"/>
+        <location filename="fluentdashboard.cpp" line="365"/>
+        <location filename="fluentdashboard.cpp" line="573"/>
         <source>Active mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="357"/>
-        <location filename="fluentdashboard.cpp" line="544"/>
+        <location filename="fluentdashboard.cpp" line="366"/>
+        <location filename="fluentdashboard.cpp" line="574"/>
         <source>With conflicts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="358"/>
-        <location filename="fluentdashboard.cpp" line="545"/>
+        <location filename="fluentdashboard.cpp" line="367"/>
+        <location filename="fluentdashboard.cpp" line="575"/>
         <source>Overwrite</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="359"/>
-        <location filename="fluentdashboard.cpp" line="546"/>
+        <location filename="fluentdashboard.cpp" line="368"/>
+        <location filename="fluentdashboard.cpp" line="576"/>
         <source>Updates</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="364"/>
+        <location filename="fluentdashboard.cpp" line="373"/>
         <source>How many mods of the profile are on, of all it has.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="366"/>
+        <location filename="fluentdashboard.cpp" line="375"/>
         <source>Mods that share files with others. The mod lower in the list wins; Show filters the list to them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="369"/>
+        <location filename="fluentdashboard.cpp" line="378"/>
         <source>Files programs created while running through MO2. Manage opens them, to move them into a mod or delete them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="372"/>
+        <location filename="fluentdashboard.cpp" line="381"/>
         <source>Mods with a newer version on Nexus. Show filters the list to them.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="374"/>
-        <location filename="fluentdashboard.cpp" line="389"/>
-        <location filename="fluentdashboard.cpp" line="547"/>
-        <location filename="fluentdashboard.cpp" line="550"/>
+        <location filename="fluentdashboard.cpp" line="383"/>
+        <location filename="fluentdashboard.cpp" line="398"/>
+        <location filename="fluentdashboard.cpp" line="577"/>
+        <location filename="fluentdashboard.cpp" line="580"/>
         <source>Show</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="376"/>
-        <location filename="fluentdashboard.cpp" line="548"/>
+        <location filename="fluentdashboard.cpp" line="385"/>
+        <location filename="fluentdashboard.cpp" line="578"/>
         <source>Show mods with conflicts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="381"/>
-        <location filename="fluentdashboard.cpp" line="549"/>
+        <location filename="fluentdashboard.cpp" line="390"/>
+        <location filename="fluentdashboard.cpp" line="579"/>
         <source>Manage</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="390"/>
-        <location filename="fluentdashboard.cpp" line="551"/>
+        <location filename="fluentdashboard.cpp" line="399"/>
+        <location filename="fluentdashboard.cpp" line="581"/>
         <source>Show mods with updates</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="423"/>
-        <location filename="fluentdashboard.cpp" line="531"/>
-        <location filename="fluentdashboard.cpp" line="542"/>
+        <location filename="fluentdashboard.cpp" line="432"/>
+        <location filename="fluentdashboard.cpp" line="540"/>
+        <location filename="fluentdashboard.cpp" line="572"/>
         <source>Mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="430"/>
-        <location filename="fluentdashboard.cpp" line="556"/>
+        <location filename="fluentdashboard.cpp" line="439"/>
+        <location filename="fluentdashboard.cpp" line="586"/>
         <source>All</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="431"/>
-        <location filename="fluentdashboard.cpp" line="554"/>
+        <location filename="fluentdashboard.cpp" line="440"/>
+        <location filename="fluentdashboard.cpp" line="584"/>
         <source>Active</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="432"/>
-        <location filename="fluentdashboard.cpp" line="555"/>
+        <location filename="fluentdashboard.cpp" line="441"/>
+        <location filename="fluentdashboard.cpp" line="585"/>
         <source>Conflicts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="442"/>
+        <location filename="fluentdashboard.cpp" line="451"/>
         <source>Shows all mods, only the active ones, or only those with conflicts.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="519"/>
-        <location filename="fluentdashboard.cpp" line="520"/>
+        <location filename="fluentdashboard.cpp" line="528"/>
+        <location filename="fluentdashboard.cpp" line="529"/>
         <source>Search plugins</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="524"/>
+        <location filename="fluentdashboard.cpp" line="533"/>
         <source>Search mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="525"/>
+        <location filename="fluentdashboard.cpp" line="534"/>
         <source>Group mods by</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="528"/>
+        <location filename="fluentdashboard.cpp" line="537"/>
         <source>Filter options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="530"/>
+        <location filename="fluentdashboard.cpp" line="539"/>
         <source>Opens the filters by category and state, combined with And or Or.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="532"/>
+        <location filename="fluentdashboard.cpp" line="541"/>
         <source>Plugins</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="533"/>
+        <location filename="fluentdashboard.cpp" line="542"/>
         <source>Files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="534"/>
+        <location filename="fluentdashboard.cpp" line="543"/>
         <source>Saves</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="535"/>
+        <location filename="fluentdashboard.cpp" line="544"/>
         <source>Downloads</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="datatab.cpp" line="43"/>
-        <location filename="fluentdashboard.cpp" line="511"/>
-        <location filename="fluentdashboard.cpp" line="512"/>
+        <location filename="fluentdashboard.cpp" line="520"/>
+        <location filename="fluentdashboard.cpp" line="521"/>
         <source>Search files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="514"/>
-        <location filename="fluentdashboard.cpp" line="518"/>
+        <location filename="fluentdashboard.cpp" line="523"/>
+        <location filename="fluentdashboard.cpp" line="527"/>
         <source>Refresh</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="downloadstab.cpp" line="31"/>
-        <location filename="fluentdashboard.cpp" line="515"/>
-        <location filename="fluentdashboard.cpp" line="516"/>
+        <location filename="fluentdashboard.cpp" line="524"/>
+        <location filename="fluentdashboard.cpp" line="525"/>
         <source>Search downloads</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="636"/>
+        <location filename="fluentdashboard.cpp" line="666"/>
         <source>%1 of %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="637"/>
+        <location filename="fluentdashboard.cpp" line="667"/>
         <source>None</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="643"/>
+        <location filename="fluentdashboard.cpp" line="673"/>
         <source>None found</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="fluentdashboard.cpp" line="643"/>
+        <location filename="fluentdashboard.cpp" line="673"/>
         <source>%n available</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -5396,47 +5396,47 @@ Start it anyway?</source>
         </translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="667"/>
+        <location filename="fluentdashboard.cpp" line="697"/>
         <source>Empty folders</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="667"/>
+        <location filename="fluentdashboard.cpp" line="697"/>
         <source>Empty</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="669"/>
+        <location filename="fluentdashboard.cpp" line="699"/>
         <source>%1+ files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="672"/>
+        <location filename="fluentdashboard.cpp" line="702"/>
         <source>1 file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="672"/>
+        <location filename="fluentdashboard.cpp" line="702"/>
         <source>%1 files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="781"/>
+        <location filename="fluentdashboard.cpp" line="811"/>
         <source>today at %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="783"/>
+        <location filename="fluentdashboard.cpp" line="813"/>
         <source>yesterday</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="785"/>
+        <location filename="fluentdashboard.cpp" line="815"/>
         <source>%1 days ago</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="789"/>
+        <location filename="fluentdashboard.cpp" line="819"/>
         <source>Last saved %1</source>
         <oldsource>Last played %1</oldsource>
         <translation type="unfinished"></translation>
@@ -7449,7 +7449,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5717"/>
+        <location filename="mainwindow.cpp" line="5729"/>
         <source>Profile</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7552,20 +7552,20 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     <message>
         <location filename="mainwindow.ui" line="707"/>
         <location filename="fluentmainwindow.cpp" line="232"/>
-        <location filename="mainwindow.cpp" line="5239"/>
+        <location filename="mainwindow.cpp" line="5251"/>
         <source>Run</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.ui" line="763"/>
-        <location filename="mainwindow.cpp" line="5725"/>
+        <location filename="mainwindow.cpp" line="5737"/>
         <source>Plugins</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.ui" line="786"/>
         <location filename="mainwindow.ui" line="789"/>
-        <location filename="mainwindow.cpp" line="6885"/>
+        <location filename="mainwindow.cpp" line="6897"/>
         <source>Sort the plugins using LOOT.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7618,7 +7618,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
         <location filename="mainwindow.ui" line="1020"/>
-        <location filename="mainwindow.cpp" line="5232"/>
+        <location filename="mainwindow.cpp" line="5244"/>
         <source>Data</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7657,7 +7657,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
         <location filename="mainwindow.ui" line="1151"/>
-        <location filename="mainwindow.cpp" line="5696"/>
+        <location filename="mainwindow.cpp" line="5708"/>
         <source>Saves</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7674,8 +7674,8 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
         <location filename="mainwindow.ui" line="1243"/>
-        <location filename="mainwindow.cpp" line="5236"/>
-        <location filename="mainwindow.cpp" line="5719"/>
+        <location filename="mainwindow.cpp" line="5248"/>
+        <location filename="mainwindow.cpp" line="5731"/>
         <source>Downloads</source>
         <translation type="unfinished"></translation>
     </message>
@@ -7687,7 +7687,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
         <location filename="mainwindow.ui" line="1333"/>
-        <location filename="mainwindow.cpp" line="5002"/>
+        <location filename="mainwindow.cpp" line="5014"/>
         <source>Downloaded archives for this instance appear here. Double-click an archive to install it. To choose its priority, drag it from this list onto the mod list while sorting by Priority.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8006,7 +8006,7 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     </message>
     <message>
         <location filename="mainwindow.ui" line="1630"/>
-        <location filename="mainwindow.cpp" line="5184"/>
+        <location filename="mainwindow.cpp" line="5196"/>
         <source>Profiles</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8088,8 +8088,8 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
     <message>
         <location filename="mainwindow.ui" line="1819"/>
         <location filename="mainwindow.ui" line="1822"/>
-        <location filename="mainwindow.cpp" line="3197"/>
-        <location filename="mainwindow.cpp" line="6783"/>
+        <location filename="mainwindow.cpp" line="3209"/>
+        <location filename="mainwindow.cpp" line="6795"/>
         <source>Endorse MO2 Revamped</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8171,12 +8171,12 @@ Deleting them also removes those instances&apos; files. Delete anyway?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2612"/>
+        <location filename="mainwindow.cpp" line="2624"/>
         <source>Crash on exit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2613"/>
+        <location filename="mainwindow.cpp" line="2625"/>
         <source>MO2 crashed while exiting.  Some settings may not be saved.
 
 Error: %1</source>
@@ -8186,59 +8186,59 @@ Error: %1</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3051"/>
+        <location filename="mainwindow.cpp" line="3063"/>
         <source>There are notifications to read</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.ui" line="1816"/>
         <location filename="fluentmainwindow.cpp" line="323"/>
-        <location filename="mainwindow.cpp" line="6785"/>
+        <location filename="mainwindow.cpp" line="6797"/>
         <source>Endorse</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3207"/>
-        <location filename="mainwindow.cpp" line="6815"/>
-        <location filename="mainwindow.cpp" line="6871"/>
+        <location filename="mainwindow.cpp" line="3219"/>
+        <location filename="mainwindow.cpp" line="6827"/>
+        <location filename="mainwindow.cpp" line="6883"/>
         <source>Won&apos;t Endorse</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3344"/>
+        <location filename="mainwindow.cpp" line="3356"/>
         <source>Game support wiki</source>
         <oldsource>Game Support Wiki</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3410"/>
+        <location filename="mainwindow.cpp" line="3422"/>
         <source>About</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7849"/>
-        <location filename="mainwindow.cpp" line="7899"/>
+        <location filename="mainwindow.cpp" line="7861"/>
+        <location filename="mainwindow.cpp" line="7911"/>
         <source>&amp;Close</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7896"/>
+        <location filename="mainwindow.cpp" line="7908"/>
         <source>&amp;Don&apos;t show this again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3707"/>
+        <location filename="mainwindow.cpp" line="3719"/>
         <source>Downloads in progress</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3708"/>
+        <location filename="mainwindow.cpp" line="3720"/>
         <source>There are still downloads in progress, do you really want to quit?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3160"/>
-        <location filename="mainwindow.cpp" line="3822"/>
+        <location filename="mainwindow.cpp" line="3172"/>
+        <location filename="mainwindow.cpp" line="3834"/>
         <source>Plugin &quot;%1&quot; failed: %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8246,786 +8246,786 @@ Error: %1</oldsource>
         <location filename="mainwindow.cpp" line="1912"/>
         <location filename="mainwindow.cpp" line="1943"/>
         <location filename="mainwindow.cpp" line="2103"/>
-        <location filename="mainwindow.cpp" line="6562"/>
-        <location filename="mainwindow.cpp" line="6563"/>
-        <location filename="mainwindow.cpp" line="6591"/>
+        <location filename="mainwindow.cpp" line="6574"/>
+        <location filename="mainwindow.cpp" line="6575"/>
+        <location filename="mainwindow.cpp" line="6603"/>
         <source>Filter options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.cpp" line="1988"/>
-        <location filename="mainwindow.cpp" line="6568"/>
+        <location filename="mainwindow.cpp" line="6580"/>
         <source>Available criteria</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.cpp" line="2008"/>
-        <location filename="mainwindow.cpp" line="6572"/>
+        <location filename="mainwindow.cpp" line="6584"/>
         <source>Filter actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.cpp" line="2035"/>
-        <location filename="mainwindow.cpp" line="6576"/>
+        <location filename="mainwindow.cpp" line="6588"/>
         <source>Filter behavior</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.cpp" line="2058"/>
-        <location filename="mainwindow.cpp" line="6580"/>
+        <location filename="mainwindow.cpp" line="6592"/>
         <source>Match</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="mainwindow.cpp" line="2072"/>
-        <location filename="mainwindow.cpp" line="6584"/>
+        <location filename="mainwindow.cpp" line="6596"/>
         <source>Separators</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3164"/>
-        <location filename="mainwindow.cpp" line="3824"/>
+        <location filename="mainwindow.cpp" line="3176"/>
+        <location filename="mainwindow.cpp" line="3836"/>
         <source>Plugin &quot;%1&quot; failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4615"/>
+        <location filename="mainwindow.cpp" line="4627"/>
         <source>This bsa is enabled in the ini file so it may be required!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5488"/>
+        <location filename="mainwindow.cpp" line="5500"/>
         <source>failed to change origin name: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5520"/>
+        <location filename="mainwindow.cpp" line="5532"/>
         <source>failed to move &quot;%1&quot; from mod &quot;%2&quot; to &quot;%3&quot;: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5919"/>
-        <location filename="mainwindow.cpp" line="5920"/>
+        <location filename="mainwindow.cpp" line="5931"/>
+        <location filename="mainwindow.cpp" line="5932"/>
         <source>Restart Mod Organizer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5922"/>
+        <location filename="mainwindow.cpp" line="5934"/>
         <source>Mod Organizer must restart to finish configuration changes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5924"/>
+        <location filename="mainwindow.cpp" line="5936"/>
         <source>Restart</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5925"/>
-        <location filename="mainwindow.cpp" line="6097"/>
+        <location filename="mainwindow.cpp" line="5937"/>
+        <location filename="mainwindow.cpp" line="6109"/>
         <source>Continue</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5939"/>
+        <location filename="mainwindow.cpp" line="5951"/>
         <source>Can&apos;t change download directory while downloads are in progress!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6783"/>
+        <location filename="mainwindow.cpp" line="6795"/>
         <source>Support MO2 Revamped</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6784"/>
+        <location filename="mainwindow.cpp" line="6796"/>
         <source>This will submit your endorsement to the MO2 Revamped listing on Nexus Mods.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6812"/>
+        <location filename="mainwindow.cpp" line="6824"/>
         <source>Endorsement preference</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6812"/>
+        <location filename="mainwindow.cpp" line="6824"/>
         <source>Don&apos;t endorse MO2 Revamped</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6813"/>
+        <location filename="mainwindow.cpp" line="6825"/>
         <source>This will record your choice not to endorse the listing on Nexus Mods.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6785"/>
-        <location filename="mainwindow.cpp" line="6810"/>
-        <location filename="mainwindow.cpp" line="6815"/>
-        <location filename="mainwindow.cpp" line="8324"/>
-        <location filename="mainwindow.cpp" line="8481"/>
-        <location filename="mainwindow.cpp" line="8570"/>
-        <location filename="mainwindow.cpp" line="8658"/>
-        <location filename="mainwindow.cpp" line="8937"/>
+        <location filename="mainwindow.cpp" line="6797"/>
+        <location filename="mainwindow.cpp" line="6822"/>
+        <location filename="mainwindow.cpp" line="6827"/>
+        <location filename="mainwindow.cpp" line="8336"/>
+        <location filename="mainwindow.cpp" line="8493"/>
+        <location filename="mainwindow.cpp" line="8582"/>
+        <location filename="mainwindow.cpp" line="8670"/>
+        <location filename="mainwindow.cpp" line="8949"/>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2874"/>
+        <location filename="mainwindow.cpp" line="2886"/>
         <source>Icon size</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2879"/>
+        <location filename="mainwindow.cpp" line="2891"/>
         <source>Labels</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3200"/>
+        <location filename="mainwindow.cpp" line="3212"/>
         <source>Record your endorsement for MO2 Revamped on Nexus Mods.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3210"/>
-        <location filename="mainwindow.cpp" line="6873"/>
+        <location filename="mainwindow.cpp" line="3222"/>
+        <location filename="mainwindow.cpp" line="6885"/>
         <source>Record that you do not endorse this listing.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3294"/>
+        <location filename="mainwindow.cpp" line="3306"/>
         <source>Learn about profiles, archive layouts, native DLLs, and save profiles.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3300"/>
+        <location filename="mainwindow.cpp" line="3312"/>
         <source>Resources</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3303"/>
+        <location filename="mainwindow.cpp" line="3315"/>
         <source>Mod Organizer 2 documentation</source>
         <oldsource>Mod Organizer 2 Documentation</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3307"/>
+        <location filename="mainwindow.cpp" line="3319"/>
         <source>Open the Mod Organizer 2 documentation and guides.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3323"/>
+        <location filename="mainwindow.cpp" line="3335"/>
         <source>Help on the interface</source>
         <oldsource>Help on the Interface</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3328"/>
+        <location filename="mainwindow.cpp" line="3340"/>
         <source>Click this, then any part of the window to read what it does.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3349"/>
+        <location filename="mainwindow.cpp" line="3361"/>
         <source>Open the game-specific modding reference provided by its MO2 plugin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3354"/>
+        <location filename="mainwindow.cpp" line="3366"/>
         <source>Support</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3356"/>
+        <location filename="mainwindow.cpp" line="3368"/>
         <source>Report a problem</source>
         <oldsource>Report a Problem</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3361"/>
+        <location filename="mainwindow.cpp" line="3373"/>
         <source>Open the MO2 Revamped issue tracker on GitHub.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3266"/>
-        <location filename="mainwindow.cpp" line="3366"/>
-        <location filename="mainwindow.cpp" line="6177"/>
+        <location filename="mainwindow.cpp" line="3278"/>
+        <location filename="mainwindow.cpp" line="3378"/>
+        <location filename="mainwindow.cpp" line="6189"/>
         <source>Create bug report</source>
         <oldsource>Create Bug Report</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3412"/>
+        <location filename="mainwindow.cpp" line="3424"/>
         <source>About MO2 Revamped</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3417"/>
+        <location filename="mainwindow.cpp" line="3429"/>
         <source>Show MO2 Revamped information, components, and credits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3419"/>
+        <location filename="mainwindow.cpp" line="3431"/>
         <source>About Qt</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3425"/>
+        <location filename="mainwindow.cpp" line="3437"/>
         <source>Show the version and license of the Qt framework.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7829"/>
+        <location filename="mainwindow.cpp" line="7841"/>
         <source>If you&apos;ve already connected to Nexus, you can automatically import Nexus categories for this game (if applicable). Otherwise, use the old Mod Organizer default category structure, or leave the categories blank (for manual setup).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7836"/>
-        <location filename="mainwindow.cpp" line="7883"/>
+        <location filename="mainwindow.cpp" line="7848"/>
+        <location filename="mainwindow.cpp" line="7895"/>
         <source>Map this game&apos;s Nexus categories to yours automatically.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7842"/>
+        <location filename="mainwindow.cpp" line="7854"/>
         <source>Start with the categories Mod Organizer has always come with.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7847"/>
+        <location filename="mainwindow.cpp" line="7859"/>
         <source>Start without categories and set them up yourself.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7876"/>
+        <location filename="mainwindow.cpp" line="7888"/>
         <source>Set up category mappings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7877"/>
+        <location filename="mainwindow.cpp" line="7889"/>
         <source>Since version 2.5, Mod Organizer gives mods their category by mapping the Nexus categories to yours. This instance was made with an older version and has no mappings yet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7889"/>
+        <location filename="mainwindow.cpp" line="7901"/>
         <source>Set up the mappings yourself in the category editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7893"/>
+        <location filename="mainwindow.cpp" line="7905"/>
         <source>Keep categories as they are. You can turn mappings back on in Settings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3587"/>
+        <location filename="mainwindow.cpp" line="3599"/>
         <source>Restart not started</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3588"/>
+        <location filename="mainwindow.cpp" line="3600"/>
         <source>The save route remains saved, but Mod Organizer could not restart right now. Restart Mod Organizer manually before launching the game.</source>
         <oldsource>The save route remains saved, but Mod Organizer could not restart right now. Restart Mod Organizer manually before launching Elden Ring.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5011"/>
+        <location filename="mainwindow.cpp" line="5023"/>
         <source>Installed Elden Ring mods appear here. Checked mods are active in this profile and can provide virtual game files or native DLLs. Keep only one version of a mutually exclusive mod active.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5015"/>
+        <location filename="mainwindow.cpp" line="5027"/>
         <source>Shows how many active mods are visible in the mod list. Filtering the list changes this count; hover over the counter to see the total and visible counts by mod type.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4984"/>
+        <location filename="mainwindow.cpp" line="4996"/>
         <source>Choose a profile to switch its enabled mods. Each profile keeps its own list, for different mod setups or playthroughs.</source>
         <oldsource>Choose Elden Ring or another configured executable to launch through MO2&apos;s virtual file system.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3313"/>
+        <location filename="mainwindow.cpp" line="3325"/>
         <source>Mod Organizer 2 on GitHub</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3317"/>
+        <location filename="mainwindow.cpp" line="3329"/>
         <source>Open the original Mod Organizer 2 project on GitHub.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3335"/>
+        <location filename="mainwindow.cpp" line="3347"/>
         <source>Log panel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7828"/>
+        <location filename="mainwindow.cpp" line="7840"/>
         <source>Category setup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7835"/>
-        <location filename="mainwindow.cpp" line="7882"/>
+        <location filename="mainwindow.cpp" line="7847"/>
+        <location filename="mainwindow.cpp" line="7894"/>
         <source>&amp;Import Nexus categories</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7841"/>
+        <location filename="mainwindow.cpp" line="7853"/>
         <source>Use &amp;old category defaults</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7846"/>
+        <location filename="mainwindow.cpp" line="7858"/>
         <source>Do &amp;nothing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7888"/>
+        <location filename="mainwindow.cpp" line="7900"/>
         <source>&amp;Open categories dialog</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7892"/>
+        <location filename="mainwindow.cpp" line="7904"/>
         <source>&amp;Disable Nexus mappings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4415"/>
+        <location filename="mainwindow.cpp" line="4427"/>
         <source>No programs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2292"/>
+        <location filename="mainwindow.cpp" line="2300"/>
         <source>Not given back yet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4684"/>
+        <location filename="mainwindow.cpp" line="4696"/>
         <source>Activating network proxy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4685"/>
+        <location filename="mainwindow.cpp" line="4697"/>
         <source>Network proxy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4822"/>
+        <location filename="mainwindow.cpp" line="4834"/>
         <source>Notice: Your current MO2 version (%1) is lower than the previously used one (%2). The GUI may not downgrade gracefully, so you may experience oddities. However, there should be no serious issues.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4987"/>
+        <location filename="mainwindow.cpp" line="4999"/>
         <source>Choose the game or another configured program to start through MO2&apos;s virtual file system.</source>
         <oldsource>Launch the selected program with the active Elden Ring profile. Use the small arrow on the right for shortcut options.</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4990"/>
+        <location filename="mainwindow.cpp" line="5002"/>
         <source>Start the selected program with the active profile. The small arrow on the right has the shortcut options.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4994"/>
+        <location filename="mainwindow.cpp" line="5006"/>
         <source>Shows the game&apos;s folder as the game sees it, with the active mods applied. The Origin column says which mod supplies each file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5019"/>
+        <location filename="mainwindow.cpp" line="5031"/>
         <source>Open the instance manager to switch between this Elden Ring setup and other independent MO2 instances.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5022"/>
+        <location filename="mainwindow.cpp" line="5034"/>
         <source>Open the Nexus Mods page for the currently managed game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5024"/>
+        <location filename="mainwindow.cpp" line="5036"/>
         <source>Open MO2 settings. These settings belong to this MO2 installation and may be separate from settings in other instances.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5027"/>
+        <location filename="mainwindow.cpp" line="5039"/>
         <source>Open tools available in this MO2 instance. Elden Ring tools include Save Isolation for save routes and named saves, Startup Options for launch and cleanup settings, and Native DLL Profile for native DLL load order and optional initializers.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5032"/>
+        <location filename="mainwindow.cpp" line="5044"/>
         <source>Install a mod archive. For Elden Ring, keep the original archive paths when the mod relies on its packaged folders; use standard MO2 layout when the archive follows common MO2 or game-data paths.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5042"/>
+        <location filename="mainwindow.cpp" line="5054"/>
         <source>Nightreign guide</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5043"/>
+        <location filename="mainwindow.cpp" line="5055"/>
         <source>Elden Ring guide</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5082"/>
+        <location filename="mainwindow.cpp" line="5094"/>
         <source>Not detected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5086"/>
+        <location filename="mainwindow.cpp" line="5098"/>
         <source>Not selected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5098"/>
+        <location filename="mainwindow.cpp" line="5110"/>
         <source>Profiles, archives, native DLLs, saves, and launching the game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5103"/>
+        <location filename="mainwindow.cpp" line="5115"/>
         <source>Current game: %1  ·  Active profile: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5181"/>
+        <location filename="mainwindow.cpp" line="5193"/>
         <source>Profiles and archives</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5181"/>
+        <location filename="mainwindow.cpp" line="5193"/>
         <source>Profiles and installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5182"/>
+        <location filename="mainwindow.cpp" line="5194"/>
         <source>Choose the active profile and understand how MO2 resolves files and archive layouts.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5185"/>
+        <location filename="mainwindow.cpp" line="5197"/>
         <source>&lt;p&gt;Enable mods with their switches. Each profile keeps its own enabled mod list. Configure save routes in &lt;b&gt;Tools &amp;gt; Save isolation&lt;/b&gt;.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5188"/>
+        <location filename="mainwindow.cpp" line="5200"/>
         <source>Mod priority</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5189"/>
+        <location filename="mainwindow.cpp" line="5201"/>
         <source>&lt;p&gt;The left list controls file priority when mods provide the same file. The &lt;b&gt;Data&lt;/b&gt; tab shows which mod wins. Avoid enabling two versions of the same mod at once.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5192"/>
+        <location filename="mainwindow.cpp" line="5204"/>
         <source>Keep original archive structure</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5193"/>
+        <location filename="mainwindow.cpp" line="5205"/>
         <source>&lt;p&gt;Choose this when a mod expects its packaged paths to remain intact. Revamped removes only redundant outer wrappers and keeps the files inside their original folders, including DLL locations and documentation.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5197"/>
+        <location filename="mainwindow.cpp" line="5209"/>
         <source>Standard MO2 layout</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5198"/>
+        <location filename="mainwindow.cpp" line="5210"/>
         <source>&lt;p&gt;Choose this when an archive follows common MO2 or game-data paths. Recognized native-mod DLLs and related files are routed to this instance&apos;s game DLLs folder.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5203"/>
+        <location filename="mainwindow.cpp" line="5215"/>
         <source>Native DLLs and saves</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5203"/>
+        <location filename="mainwindow.cpp" line="5215"/>
         <source>Native DLLs and save profiles</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5204"/>
+        <location filename="mainwindow.cpp" line="5216"/>
         <source>These tools keep their choices with the active MO2 profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5205"/>
+        <location filename="mainwindow.cpp" line="5217"/>
         <source>DLL detection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5206"/>
+        <location filename="mainwindow.cpp" line="5218"/>
         <source>&lt;p&gt;Native DLL Profile lists DLL routes from enabled mods. MO2&apos;s route index is used when available; older mods are scanned in their native DLL folders. Detected paths are checked against MO2&apos;s virtual file system.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5210"/>
+        <location filename="mainwindow.cpp" line="5222"/>
         <source>Load order and initializers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5211"/>
+        <location filename="mainwindow.cpp" line="5223"/>
         <source>&lt;p&gt;Associate detected DLLs with their MO2 mods and set their load order for each profile. Enter the initializer export documented by a mod only when it requires one. This profile does not enable or disable the MO2 mod.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5215"/>
+        <location filename="mainwindow.cpp" line="5227"/>
         <source>Save routes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5220"/>
+        <location filename="mainwindow.cpp" line="5232"/>
         <source>Restart and online safety</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5229"/>
+        <location filename="mainwindow.cpp" line="5241"/>
         <source>Data and launch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5229"/>
+        <location filename="mainwindow.cpp" line="5241"/>
         <source>Data, downloads, and launch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5230"/>
+        <location filename="mainwindow.cpp" line="5242"/>
         <source>MO2 presents a virtual game directory and launches programs through the active profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5233"/>
+        <location filename="mainwindow.cpp" line="5245"/>
         <source>&lt;p&gt;&lt;b&gt;Data&lt;/b&gt; shows the virtual game directory and the mod that provides each file. It does not copy files into the physical game folder.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5240"/>
+        <location filename="mainwindow.cpp" line="5252"/>
         <source>&lt;p&gt;The &lt;b&gt;Run&lt;/b&gt; button starts the selected program with the active profile. Its arrow opens shortcut options.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5242"/>
+        <location filename="mainwindow.cpp" line="5254"/>
         <source>More help</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5576"/>
+        <location filename="mainwindow.cpp" line="5588"/>
         <source>Failed to save the archive list: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5692"/>
+        <location filename="mainwindow.cpp" line="5704"/>
         <source>Game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5703"/>
+        <location filename="mainwindow.cpp" line="5715"/>
         <source>My Games</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5703"/>
+        <location filename="mainwindow.cpp" line="5715"/>
         <source>Documents</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5708"/>
+        <location filename="mainwindow.cpp" line="5720"/>
         <source>INI files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5712"/>
+        <location filename="mainwindow.cpp" line="5724"/>
         <source>MO2 instance</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5713"/>
+        <location filename="mainwindow.cpp" line="5725"/>
         <source>Instance</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5715"/>
+        <location filename="mainwindow.cpp" line="5727"/>
         <source>Mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5722"/>
+        <location filename="mainwindow.cpp" line="5734"/>
         <source>MO2 installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5723"/>
+        <location filename="mainwindow.cpp" line="5735"/>
         <source>Program folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5727"/>
+        <location filename="mainwindow.cpp" line="5739"/>
         <source>Stylesheets</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5729"/>
+        <location filename="mainwindow.cpp" line="5741"/>
         <source>Logs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5749"/>
+        <location filename="mainwindow.cpp" line="5761"/>
         <source>Open the active game&apos;s installation folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5755"/>
+        <location filename="mainwindow.cpp" line="5767"/>
         <source>Open the game&apos;s documents folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5761"/>
+        <location filename="mainwindow.cpp" line="5773"/>
         <source>Open the INI folder used by the active profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5764"/>
+        <location filename="mainwindow.cpp" line="5776"/>
         <source>Open this MO2 instance&apos;s data folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5767"/>
+        <location filename="mainwindow.cpp" line="5779"/>
         <source>Open this instance&apos;s managed mods folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5770"/>
+        <location filename="mainwindow.cpp" line="5782"/>
         <source>Open the selected profile&apos;s folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5773"/>
+        <location filename="mainwindow.cpp" line="5785"/>
         <source>Open this instance&apos;s downloaded archives folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5776"/>
+        <location filename="mainwindow.cpp" line="5788"/>
         <source>Open the MO2 program folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5779"/>
+        <location filename="mainwindow.cpp" line="5791"/>
         <source>Open the MO2 plugins folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5782"/>
+        <location filename="mainwindow.cpp" line="5794"/>
         <source>Open the installed stylesheets folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5785"/>
+        <location filename="mainwindow.cpp" line="5797"/>
         <source>Open this MO2 instance&apos;s logs folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5790"/>
+        <location filename="mainwindow.cpp" line="5802"/>
         <source>%1
 %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5847"/>
+        <location filename="mainwindow.cpp" line="5859"/>
         <source>Remove this program from the command bar</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5848"/>
+        <location filename="mainwindow.cpp" line="5860"/>
         <source>Add this program to the command bar</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5850"/>
+        <location filename="mainwindow.cpp" line="5862"/>
         <source>Remove the desktop shortcut</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5851"/>
+        <location filename="mainwindow.cpp" line="5863"/>
         <source>Create a desktop shortcut</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5853"/>
+        <location filename="mainwindow.cpp" line="5865"/>
         <source>Remove the Start menu shortcut</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5854"/>
+        <location filename="mainwindow.cpp" line="5866"/>
         <source>Create a Start menu shortcut</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5897"/>
+        <location filename="mainwindow.cpp" line="5909"/>
         <source>Language changed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5897"/>
+        <location filename="mainwindow.cpp" line="5909"/>
         <source>Restart to apply the language everywhere</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5898"/>
+        <location filename="mainwindow.cpp" line="5910"/>
         <source>MO2 Revamped restarts so every window, menu and plugin uses the new language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5901"/>
+        <location filename="mainwindow.cpp" line="5913"/>
         <source>Some text stays in the previous language until MO2 Revamped restarts.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5903"/>
+        <location filename="mainwindow.cpp" line="5915"/>
         <source>Restart now</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5904"/>
-        <location filename="mainwindow.cpp" line="7954"/>
-        <location filename="mainwindow.cpp" line="8039"/>
+        <location filename="mainwindow.cpp" line="5916"/>
+        <location filename="mainwindow.cpp" line="7966"/>
+        <location filename="mainwindow.cpp" line="8051"/>
         <source>Later</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5926"/>
+        <location filename="mainwindow.cpp" line="5938"/>
         <source>Some changes won&apos;t apply until you restart.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6088"/>
+        <location filename="mainwindow.cpp" line="6100"/>
         <source>The collection &quot;%1&quot; wasn&apos;t finished the last time (%2 of %3 mods done). Continue installing it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6092"/>
+        <location filename="mainwindow.cpp" line="6104"/>
         <source>The collection &quot;%1&quot; wasn&apos;t finished the last time. Continue installing it?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6096"/>
+        <location filename="mainwindow.cpp" line="6108"/>
         <source>Unfinished collection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6098"/>
-        <location filename="mainwindow.cpp" line="6243"/>
-        <location filename="mainwindow.cpp" line="7796"/>
+        <location filename="mainwindow.cpp" line="6110"/>
+        <location filename="mainwindow.cpp" line="6255"/>
+        <location filename="mainwindow.cpp" line="7808"/>
         <source>Not now</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6099"/>
+        <location filename="mainwindow.cpp" line="6111"/>
         <source>Don&apos;t ask again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6166"/>
+        <location filename="mainwindow.cpp" line="6178"/>
         <source>Mod Organizer crashed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6167"/>
+        <location filename="mainwindow.cpp" line="6179"/>
         <source>Mod Organizer closed unexpectedly on %1 and saved a crash report:
 %2
 
@@ -9033,198 +9033,198 @@ If it happens again, create a bug report and attach it, together with this file,
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6183"/>
+        <location filename="mainwindow.cpp" line="6195"/>
         <source>Open the folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6184"/>
-        <location filename="mainwindow.cpp" line="6595"/>
+        <location filename="mainwindow.cpp" line="6196"/>
+        <location filename="mainwindow.cpp" line="6607"/>
         <source>Close</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6238"/>
+        <location filename="mainwindow.cpp" line="6250"/>
         <source>New to MO2 Revamped?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6239"/>
+        <location filename="mainwindow.cpp" line="6251"/>
         <source>This instance has no mods yet. The first steps show how to connect your Nexus account, install mods or a whole collection, and start the game.
 
 The guide is always in the … menu.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6242"/>
+        <location filename="mainwindow.cpp" line="6254"/>
         <source>Show the first steps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6283"/>
+        <location filename="mainwindow.cpp" line="6295"/>
         <source>This game has no collections on Nexus Mods.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6351"/>
+        <location filename="mainwindow.cpp" line="6363"/>
         <source>Another list is downloading or checking its files. Pause it and close its window first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6411"/>
-        <location filename="mainwindow.cpp" line="6426"/>
+        <location filename="mainwindow.cpp" line="6423"/>
+        <location filename="mainwindow.cpp" line="6438"/>
         <source>Nexus collection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6412"/>
+        <location filename="mainwindow.cpp" line="6424"/>
         <source>This isn&apos;t the address of a Nexus collection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6427"/>
+        <location filename="mainwindow.cpp" line="6439"/>
         <source>Another collection is being installed. Pause it and close its window first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6664"/>
+        <location filename="mainwindow.cpp" line="6676"/>
         <source>MO2 Revamped %1 is out</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6762"/>
-        <location filename="mainwindow.cpp" line="7238"/>
-        <location filename="mainwindow.cpp" line="7412"/>
+        <location filename="mainwindow.cpp" line="6774"/>
+        <location filename="mainwindow.cpp" line="7250"/>
+        <location filename="mainwindow.cpp" line="7424"/>
         <source>You&apos;ve already endorsed MO2 Revamped. Thank you!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6798"/>
-        <location filename="mainwindow.cpp" line="7415"/>
+        <location filename="mainwindow.cpp" line="6810"/>
+        <location filename="mainwindow.cpp" line="7427"/>
         <source>You already chose not to endorse MO2 Revamped. You can still endorse it from this menu.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6807"/>
-        <location filename="mainwindow.cpp" line="6871"/>
+        <location filename="mainwindow.cpp" line="6819"/>
+        <location filename="mainwindow.cpp" line="6883"/>
         <source>Withdraw endorsement</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6807"/>
+        <location filename="mainwindow.cpp" line="6819"/>
         <source>Withdraw your endorsement</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6808"/>
+        <location filename="mainwindow.cpp" line="6820"/>
         <source>This will take back your endorsement of MO2 Revamped on Nexus Mods.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6810"/>
+        <location filename="mainwindow.cpp" line="6822"/>
         <source>Withdraw</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6845"/>
+        <location filename="mainwindow.cpp" line="6857"/>
         <source>Thank you for endorsing MO2 Revamped! :)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6850"/>
+        <location filename="mainwindow.cpp" line="6862"/>
         <source>You chose not to endorse MO2 Revamped on Nexus Mods.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6872"/>
+        <location filename="mainwindow.cpp" line="6884"/>
         <source>Take back your endorsement of MO2 Revamped.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6888"/>
+        <location filename="mainwindow.cpp" line="6900"/>
         <source>There is no supported sort mechanism for this game. You will probably have to use a third-party tool.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6986"/>
+        <location filename="mainwindow.cpp" line="6998"/>
         <source>None of your %1 mods appear to have had recent file updates.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6999"/>
+        <location filename="mainwindow.cpp" line="7011"/>
         <source>All of your mods have been checked recently. We restrict update checks to help preserve your available API requests.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7241"/>
+        <location filename="mainwindow.cpp" line="7253"/>
         <source>Thank you!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7242"/>
+        <location filename="mainwindow.cpp" line="7254"/>
         <source>Thank you for your endorsement!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7249"/>
+        <location filename="mainwindow.cpp" line="7261"/>
         <source>Your endorsement of MO2 Revamped was withdrawn.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7372"/>
+        <location filename="mainwindow.cpp" line="7384"/>
         <source>Nexus returned no valid categories. The current list and mappings were kept.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7424"/>
+        <location filename="mainwindow.cpp" line="7436"/>
         <source>Nexus didn&apos;t accept the endorsement: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7444"/>
+        <location filename="mainwindow.cpp" line="7456"/>
         <source>Mod ID %1 no longer seems to be available on Nexus.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7458"/>
-        <location filename="mainwindow.cpp" line="7463"/>
+        <location filename="mainwindow.cpp" line="7470"/>
+        <location filename="mainwindow.cpp" line="7475"/>
         <source>Error %1: Request to Nexus failed: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7527"/>
-        <location filename="mainwindow.cpp" line="7532"/>
+        <location filename="mainwindow.cpp" line="7539"/>
+        <location filename="mainwindow.cpp" line="7544"/>
         <source>failed to read %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7550"/>
+        <location filename="mainwindow.cpp" line="7562"/>
         <source>Some files of %1 couldn&apos;t be extracted to %2. Check that the folder can be written to and that the disk has room.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7790"/>
+        <location filename="mainwindow.cpp" line="7802"/>
         <source>Start the game with %1?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7791"/>
+        <location filename="mainwindow.cpp" line="7803"/>
         <source>%1 is installed. Mods that need it work only when the game starts through it: the Run button can start &quot;%2&quot; instead of &quot;%3&quot;. You can change it later in the list next to Run.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7795"/>
+        <location filename="mainwindow.cpp" line="7807"/>
         <source>Use %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7945"/>
-        <location filename="mainwindow.cpp" line="7977"/>
+        <location filename="mainwindow.cpp" line="7957"/>
+        <location filename="mainwindow.cpp" line="7989"/>
         <source>Finish merging mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7946"/>
+        <location filename="mainwindow.cpp" line="7958"/>
         <source>Mod Organizer stopped while it was adding an archive&apos;s files to these installed mods, so each has only part of them:
 
 %1
@@ -9233,24 +9233,24 @@ Finish adds the rest of the files. Undo takes out the ones already added and put
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7952"/>
+        <location filename="mainwindow.cpp" line="7964"/>
         <source>Finish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7953"/>
+        <location filename="mainwindow.cpp" line="7965"/>
         <source>Undo</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7978"/>
+        <location filename="mainwindow.cpp" line="7990"/>
         <source>These could not be completed; close any program using the mods&apos; files. Their files stay in these folders, and Mod Organizer asks again at the next start:
 
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8018"/>
+        <location filename="mainwindow.cpp" line="8030"/>
         <source>These mods still have a previous version from a Replace that did not finish: Mod Organizer stopped partway, or the previous version could not go to the Recycle Bin.
 
 %1
@@ -9259,562 +9259,562 @@ Restore puts each previous version back and sends the version in its place, if t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8031"/>
+        <location filename="mainwindow.cpp" line="8043"/>
         <source>Older copies of these mods stay where they are, and Mod Organizer offers them at a later start:
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8036"/>
-        <location filename="mainwindow.cpp" line="8062"/>
+        <location filename="mainwindow.cpp" line="8048"/>
+        <location filename="mainwindow.cpp" line="8074"/>
         <source>Finish replacing mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8037"/>
+        <location filename="mainwindow.cpp" line="8049"/>
         <source>Restore</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8038"/>
+        <location filename="mainwindow.cpp" line="8050"/>
         <source>Discard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8063"/>
+        <location filename="mainwindow.cpp" line="8075"/>
         <source>These stay where they are, and Mod Organizer asks again at the next start:
 
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8272"/>
-        <location filename="mainwindow.cpp" line="8545"/>
-        <location filename="mainwindow.cpp" line="8629"/>
+        <location filename="mainwindow.cpp" line="8284"/>
+        <location filename="mainwindow.cpp" line="8557"/>
+        <location filename="mainwindow.cpp" line="8641"/>
         <source>No backups</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8278"/>
+        <location filename="mainwindow.cpp" line="8290"/>
         <source>This profile has no saved plugin order backups.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8684"/>
+        <location filename="mainwindow.cpp" line="8696"/>
         <source>The plugin-order backup went to the Recycle Bin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8929"/>
+        <location filename="mainwindow.cpp" line="8941"/>
         <source>Add to downloads</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8930"/>
+        <location filename="mainwindow.cpp" line="8942"/>
         <source>Copy or move the dropped files into the downloads folder?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8931"/>
+        <location filename="mainwindow.cpp" line="8943"/>
         <source>They aren&apos;t installed: install them from the downloads when you want. To install them now, drop them on the mod list instead.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8935"/>
+        <location filename="mainwindow.cpp" line="8947"/>
         <source>Copy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8936"/>
+        <location filename="mainwindow.cpp" line="8948"/>
         <source>Move</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7511"/>
-        <location filename="mainwindow.cpp" line="7537"/>
+        <location filename="mainwindow.cpp" line="7523"/>
+        <location filename="mainwindow.cpp" line="7549"/>
         <source>Extract BSA</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2384"/>
+        <location filename="mainwindow.cpp" line="2396"/>
         <source>Nexus request limit reached: downloads continue by themselves at %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2818"/>
+        <location filename="mainwindow.cpp" line="2830"/>
         <source>&amp;Borderless window</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="2822"/>
+        <location filename="mainwindow.cpp" line="2834"/>
         <source>The game starts in a window without a border that covers the screen, at its resolution. Turned off, the game gets back its display settings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3054"/>
+        <location filename="mainwindow.cpp" line="3066"/>
         <source>There are no notifications. Open it to see what is checked.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3232"/>
+        <location filename="mainwindow.cpp" line="3244"/>
         <source>MO2 Revamped guide</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3236"/>
+        <location filename="mainwindow.cpp" line="3248"/>
         <source>First steps, and short help on every part of MO2 Revamped and on this game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3267"/>
+        <location filename="mainwindow.cpp" line="3279"/>
         <source>The bug report comes from the MO2 Revamped Information plugin, which is turned off. Turn it on in Settings &gt; Plugins and restart MO2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3278"/>
+        <location filename="mainwindow.cpp" line="3290"/>
         <source>Help for %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3282"/>
+        <location filename="mainwindow.cpp" line="3294"/>
         <source>What MO2 Revamped does for this game, and its usual problems.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3370"/>
+        <location filename="mainwindow.cpp" line="3382"/>
         <source>Preview a report with the logs and versions, without your private data, then save or copy it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3387"/>
+        <location filename="mainwindow.cpp" line="3399"/>
         <source>Help test MO2 Revamped…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3391"/>
+        <location filename="mainwindow.cpp" line="3403"/>
         <source>Record a test session, see what to try in each game and create a test report.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3685"/>
-        <location filename="mainwindow.cpp" line="6350"/>
+        <location filename="mainwindow.cpp" line="3697"/>
+        <location filename="mainwindow.cpp" line="6362"/>
         <source>Wabbajack list</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3686"/>
+        <location filename="mainwindow.cpp" line="3698"/>
         <source>A Wabbajack list is being installed. Stop it and quit? Installing it again into the same folder starts over.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3699"/>
+        <location filename="mainwindow.cpp" line="3711"/>
         <source>Installation in progress</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3700"/>
+        <location filename="mainwindow.cpp" line="3712"/>
         <source>A mod is being installed. Close Mod Organizer once it has finished.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3914"/>
+        <location filename="mainwindow.cpp" line="3926"/>
         <source>No tools for this game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3920"/>
-        <location filename="mainwindow.cpp" line="6282"/>
+        <location filename="mainwindow.cpp" line="3932"/>
+        <location filename="mainwindow.cpp" line="6294"/>
         <source>Nexus collections</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3922"/>
-        <location filename="mainwindow.cpp" line="4071"/>
+        <location filename="mainwindow.cpp" line="3934"/>
+        <location filename="mainwindow.cpp" line="4083"/>
         <source>Download a Nexus collection…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3926"/>
-        <location filename="mainwindow.cpp" line="4076"/>
+        <location filename="mainwindow.cpp" line="3938"/>
+        <location filename="mainwindow.cpp" line="4088"/>
         <source>Browse collections…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3932"/>
+        <location filename="mainwindow.cpp" line="3944"/>
         <source>Wabbajack lists</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3934"/>
+        <location filename="mainwindow.cpp" line="3946"/>
         <source>Open a Wabbajack list…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3935"/>
+        <location filename="mainwindow.cpp" line="3947"/>
         <source>Shows what a .wabbajack file needs and which of its archives are already downloaded.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3939"/>
+        <location filename="mainwindow.cpp" line="3951"/>
         <source>Browse Wabbajack lists…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3941"/>
+        <location filename="mainwindow.cpp" line="3953"/>
         <source>Wabbajack&apos;s gallery of lists: choose one and it downloads and opens, without the .wabbajack file at hand.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3950"/>
+        <location filename="mainwindow.cpp" line="3962"/>
         <source>Manual steps of this list…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3952"/>
+        <location filename="mainwindow.cpp" line="3964"/>
         <source>Copies the files the list leaves for the game&apos;s folder, backing up what they replace, and runs its patchers when you ask.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4124"/>
-        <location filename="mainwindow.cpp" line="4905"/>
+        <location filename="mainwindow.cpp" line="4136"/>
+        <location filename="mainwindow.cpp" line="4917"/>
         <source>Running a program</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4163"/>
+        <location filename="mainwindow.cpp" line="4175"/>
         <source>Switching profiles</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4174"/>
+        <location filename="mainwindow.cpp" line="4186"/>
         <source>A mod is being installed. Switch profiles once it has finished.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4404"/>
+        <location filename="mainwindow.cpp" line="4416"/>
         <source>Edit programs…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4997"/>
+        <location filename="mainwindow.cpp" line="5009"/>
         <source>Browse the save files available to this profile. Configure its route in Tools &gt; Save isolation to keep saves separate per MO2 profile, share a named save profile in this instance, or use the global Steam save folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7558"/>
+        <location filename="mainwindow.cpp" line="7570"/>
         <source>This archive contains invalid hashes. Some files may be broken.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7581"/>
+        <location filename="mainwindow.cpp" line="7593"/>
         <source>Extract...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="7661"/>
+        <location filename="mainwindow.cpp" line="7673"/>
         <source>Remove &apos;%1&apos; from the toolbar</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8091"/>
-        <location filename="mainwindow.cpp" line="8178"/>
+        <location filename="mainwindow.cpp" line="8103"/>
+        <location filename="mainwindow.cpp" line="8190"/>
         <source>Plugin order unavailable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8092"/>
-        <location filename="mainwindow.cpp" line="8179"/>
+        <location filename="mainwindow.cpp" line="8104"/>
+        <location filename="mainwindow.cpp" line="8191"/>
         <source>There is no plugin order to back up.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8093"/>
-        <location filename="mainwindow.cpp" line="8180"/>
+        <location filename="mainwindow.cpp" line="8105"/>
+        <location filename="mainwindow.cpp" line="8192"/>
         <source>This profile has no ESP, ESM, or ESL plugins. Mod priorities are included in the mod list backup.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8095"/>
-        <location filename="mainwindow.cpp" line="8151"/>
-        <location filename="mainwindow.cpp" line="8160"/>
-        <location filename="mainwindow.cpp" line="8164"/>
-        <location filename="mainwindow.cpp" line="8168"/>
-        <location filename="mainwindow.cpp" line="8182"/>
-        <location filename="mainwindow.cpp" line="8279"/>
-        <location filename="mainwindow.cpp" line="8313"/>
-        <location filename="mainwindow.cpp" line="8336"/>
-        <location filename="mainwindow.cpp" line="8357"/>
-        <location filename="mainwindow.cpp" line="8399"/>
-        <location filename="mainwindow.cpp" line="8443"/>
-        <location filename="mainwindow.cpp" line="8473"/>
-        <location filename="mainwindow.cpp" line="8488"/>
-        <location filename="mainwindow.cpp" line="8495"/>
-        <location filename="mainwindow.cpp" line="8548"/>
-        <location filename="mainwindow.cpp" line="8577"/>
-        <location filename="mainwindow.cpp" line="8581"/>
-        <location filename="mainwindow.cpp" line="8631"/>
-        <location filename="mainwindow.cpp" line="8680"/>
-        <location filename="mainwindow.cpp" line="8684"/>
+        <location filename="mainwindow.cpp" line="8107"/>
+        <location filename="mainwindow.cpp" line="8163"/>
+        <location filename="mainwindow.cpp" line="8172"/>
+        <location filename="mainwindow.cpp" line="8176"/>
+        <location filename="mainwindow.cpp" line="8180"/>
+        <location filename="mainwindow.cpp" line="8194"/>
+        <location filename="mainwindow.cpp" line="8291"/>
+        <location filename="mainwindow.cpp" line="8325"/>
+        <location filename="mainwindow.cpp" line="8348"/>
+        <location filename="mainwindow.cpp" line="8369"/>
+        <location filename="mainwindow.cpp" line="8411"/>
+        <location filename="mainwindow.cpp" line="8455"/>
+        <location filename="mainwindow.cpp" line="8485"/>
+        <location filename="mainwindow.cpp" line="8500"/>
+        <location filename="mainwindow.cpp" line="8507"/>
+        <location filename="mainwindow.cpp" line="8560"/>
+        <location filename="mainwindow.cpp" line="8589"/>
+        <location filename="mainwindow.cpp" line="8593"/>
+        <location filename="mainwindow.cpp" line="8643"/>
+        <location filename="mainwindow.cpp" line="8692"/>
+        <location filename="mainwindow.cpp" line="8696"/>
         <source>OK</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8108"/>
+        <location filename="mainwindow.cpp" line="8120"/>
         <source>mod list</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8137"/>
-        <location filename="mainwindow.cpp" line="8146"/>
+        <location filename="mainwindow.cpp" line="8149"/>
+        <location filename="mainwindow.cpp" line="8158"/>
         <source>plugin order</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8143"/>
+        <location filename="mainwindow.cpp" line="8155"/>
         <source>MO2 could not create these backup parts: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8144"/>
+        <location filename="mainwindow.cpp" line="8156"/>
         <source>, </source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8145"/>
+        <location filename="mainwindow.cpp" line="8157"/>
         <source>
 
 Any parts that succeeded are still available to restore.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8147"/>
+        <location filename="mainwindow.cpp" line="8159"/>
         <source> An incomplete plugin-order backup cannot be restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8149"/>
+        <location filename="mainwindow.cpp" line="8161"/>
         <source>Backup incomplete</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8150"/>
+        <location filename="mainwindow.cpp" line="8162"/>
         <source>The backup is incomplete.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8157"/>
+        <location filename="mainwindow.cpp" line="8169"/>
         <source>Profile backup created</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8157"/>
-        <location filename="mainwindow.cpp" line="8163"/>
-        <location filename="mainwindow.cpp" line="8167"/>
+        <location filename="mainwindow.cpp" line="8169"/>
+        <location filename="mainwindow.cpp" line="8175"/>
+        <location filename="mainwindow.cpp" line="8179"/>
         <source>Backup created</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8158"/>
+        <location filename="mainwindow.cpp" line="8170"/>
         <source>The selected parts of this profile were saved and are ready to restore.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8164"/>
+        <location filename="mainwindow.cpp" line="8176"/>
         <source>The mod list backup is ready to restore.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8167"/>
+        <location filename="mainwindow.cpp" line="8179"/>
         <source>Backup of load order created</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8222"/>
+        <location filename="mainwindow.cpp" line="8234"/>
         <source>Choose a saved mod list for this profile. Restoring it replaces the current mod list; MO2 backs up the current one first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8224"/>
+        <location filename="mainwindow.cpp" line="8236"/>
         <source>Choose a saved plugin load order for this profile. Restoring it replaces the current plugin load order; MO2 backs up the current one first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8267"/>
+        <location filename="mainwindow.cpp" line="8279"/>
         <source>There are no backups to restore</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8309"/>
-        <location filename="mainwindow.cpp" line="8335"/>
-        <location filename="mainwindow.cpp" line="8353"/>
-        <location filename="mainwindow.cpp" line="8397"/>
-        <location filename="mainwindow.cpp" line="8441"/>
-        <location filename="mainwindow.cpp" line="8471"/>
-        <location filename="mainwindow.cpp" line="8486"/>
-        <location filename="mainwindow.cpp" line="8494"/>
+        <location filename="mainwindow.cpp" line="8321"/>
+        <location filename="mainwindow.cpp" line="8347"/>
+        <location filename="mainwindow.cpp" line="8365"/>
+        <location filename="mainwindow.cpp" line="8409"/>
+        <location filename="mainwindow.cpp" line="8453"/>
+        <location filename="mainwindow.cpp" line="8483"/>
+        <location filename="mainwindow.cpp" line="8498"/>
+        <location filename="mainwindow.cpp" line="8506"/>
         <source>Restore failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8163"/>
+        <location filename="mainwindow.cpp" line="8175"/>
         <source>Backup of mod list created</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5216"/>
+        <location filename="mainwindow.cpp" line="5228"/>
         <source>&lt;p&gt;Save Isolation can keep saves per MO2 profile, share them among profiles in this instance, or use the global Steam save folder. The first two modes also support named save profiles while the game still finds its usual save file.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5221"/>
+        <location filename="mainwindow.cpp" line="5233"/>
         <source>&lt;p&gt;Changes between profile-isolated and instance-shared saves take effect on the next game launch. Switching to or from the global Steam save applies when the Save Isolation window closes; MO2 never needs a restart for it. Routing only changes save files; it does not change Easy Anti-Cheat or network mode, and does not make modded saves safe for online play.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5237"/>
+        <location filename="mainwindow.cpp" line="5249"/>
         <source>&lt;p&gt;&lt;b&gt;Downloads&lt;/b&gt; lists archives ready to install. Choose an archive there or use &lt;b&gt;Install&lt;/b&gt; to browse for one.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5243"/>
+        <location filename="mainwindow.cpp" line="5255"/>
         <source>&lt;p&gt;The &lt;b&gt;…&lt;/b&gt; menu offers this guide, the Mod Organizer 2 documentation, a game support wiki when its MO2 plugin provides one, &lt;i&gt;Report a problem&lt;/i&gt;, &lt;i&gt;Create bug report&lt;/i&gt;, and &lt;i&gt;About MO2 Revamped&lt;/i&gt;.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="5754"/>
+        <location filename="mainwindow.cpp" line="5766"/>
         <source>Open the saves folder this profile uses.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="6666"/>
+        <location filename="mainwindow.cpp" line="6678"/>
         <source>MO2 Revamped %1 is out. Click to see what it changes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8168"/>
+        <location filename="mainwindow.cpp" line="8180"/>
         <source>The plugin-order backup is ready to restore.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8218"/>
+        <location filename="mainwindow.cpp" line="8230"/>
         <source>Restore mod list backup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8219"/>
+        <location filename="mainwindow.cpp" line="8231"/>
         <source>Restore load order backup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8228"/>
+        <location filename="mainwindow.cpp" line="8240"/>
         <source>Restore this saved mod list.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8229"/>
+        <location filename="mainwindow.cpp" line="8241"/>
         <source>Restore this saved plugin load order.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8256"/>
-        <location filename="mainwindow.cpp" line="8534"/>
-        <location filename="mainwindow.cpp" line="8617"/>
+        <location filename="mainwindow.cpp" line="8268"/>
+        <location filename="mainwindow.cpp" line="8546"/>
+        <location filename="mainwindow.cpp" line="8629"/>
         <source>Backup from %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8265"/>
+        <location filename="mainwindow.cpp" line="8277"/>
         <source>No complete plugin order backup is available. The saved plugin list, load order, and locked order must all be present.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8274"/>
+        <location filename="mainwindow.cpp" line="8286"/>
         <source>No complete plugin-order backup is available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8275"/>
+        <location filename="mainwindow.cpp" line="8287"/>
         <source>There are no backups to restore.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8310"/>
+        <location filename="mainwindow.cpp" line="8322"/>
         <source>The plugin-order backup is incomplete or unavailable.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8311"/>
+        <location filename="mainwindow.cpp" line="8323"/>
         <source>The selected backup is no longer available. No files were restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8320"/>
-        <location filename="mainwindow.cpp" line="8477"/>
+        <location filename="mainwindow.cpp" line="8332"/>
+        <location filename="mainwindow.cpp" line="8489"/>
         <source>Confirm restore</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8320"/>
+        <location filename="mainwindow.cpp" line="8332"/>
         <source>Restore this plugin order?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8324"/>
-        <location filename="mainwindow.cpp" line="8481"/>
+        <location filename="mainwindow.cpp" line="8336"/>
+        <location filename="mainwindow.cpp" line="8493"/>
         <source>Restore backup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8335"/>
+        <location filename="mainwindow.cpp" line="8347"/>
         <source>The current plugin order could not be backed up.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8336"/>
-        <location filename="mainwindow.cpp" line="8488"/>
+        <location filename="mainwindow.cpp" line="8348"/>
+        <location filename="mainwindow.cpp" line="8500"/>
         <source>No files were restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8354"/>
-        <location filename="mainwindow.cpp" line="8398"/>
+        <location filename="mainwindow.cpp" line="8366"/>
+        <location filename="mainwindow.cpp" line="8410"/>
         <source>MO2 could not prepare the restore.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8355"/>
+        <location filename="mainwindow.cpp" line="8367"/>
         <source>Temporary recovery files could not be prepared. No files were restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8373"/>
+        <location filename="mainwindow.cpp" line="8385"/>
         <source>MO2 could not prepare the selected backup. No files were restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8381"/>
+        <location filename="mainwindow.cpp" line="8393"/>
         <source>A destination for the plugin order is not a file. No files were restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8388"/>
+        <location filename="mainwindow.cpp" line="8400"/>
         <source>MO2 could not preserve the current plugin order before restoring. No files were restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8426"/>
+        <location filename="mainwindow.cpp" line="8438"/>
         <source>Failed to restore the plugin order backup. Errorcode: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8430"/>
+        <location filename="mainwindow.cpp" line="8442"/>
         <source>
 
 MO2 restored the original files that were in place before this operation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8435"/>
+        <location filename="mainwindow.cpp" line="8447"/>
         <source>
 
 MO2 could not fully recover these files: %1
@@ -9822,61 +9822,61 @@ Recovery snapshots were kept at: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8442"/>
+        <location filename="mainwindow.cpp" line="8454"/>
         <source>The plugin-order backup could not be restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8472"/>
+        <location filename="mainwindow.cpp" line="8484"/>
         <source>The selected backup is no longer available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8477"/>
+        <location filename="mainwindow.cpp" line="8489"/>
         <source>Restore this mod list?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8494"/>
+        <location filename="mainwindow.cpp" line="8506"/>
         <source>The backup could not be restored.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8495"/>
+        <location filename="mainwindow.cpp" line="8507"/>
         <source>Error code: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8511"/>
+        <location filename="mainwindow.cpp" line="8523"/>
         <source>Choose a saved mod list backup to delete. The current mod list will not be changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8514"/>
-        <location filename="mainwindow.cpp" line="8567"/>
+        <location filename="mainwindow.cpp" line="8526"/>
+        <location filename="mainwindow.cpp" line="8579"/>
         <source>Delete mod list backup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8568"/>
+        <location filename="mainwindow.cpp" line="8580"/>
         <source>Send this saved mod list backup to the Recycle Bin?
 
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8581"/>
+        <location filename="mainwindow.cpp" line="8593"/>
         <source>The mod list backup went to the Recycle Bin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8618"/>
-        <location filename="mainwindow.cpp" line="8622"/>
+        <location filename="mainwindow.cpp" line="8630"/>
+        <location filename="mainwindow.cpp" line="8634"/>
         <source>Send this saved plugin load order to the Recycle Bin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8656"/>
+        <location filename="mainwindow.cpp" line="8668"/>
         <source>Send this saved plugin-order backup to the Recycle Bin?
 
 %1</source>
@@ -9884,151 +9884,151 @@ Recovery snapshots were kept at: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8546"/>
+        <location filename="mainwindow.cpp" line="8558"/>
         <source>There are no mod list backups to delete.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8321"/>
+        <location filename="mainwindow.cpp" line="8333"/>
         <source>This replaces the current plugin list and load order. MO2 backs up the current ones first.
 
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8478"/>
+        <location filename="mainwindow.cpp" line="8490"/>
         <source>This replaces the current mod list. MO2 backs up the current one first.
 
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8487"/>
+        <location filename="mainwindow.cpp" line="8499"/>
         <source>The current mod list could not be backed up.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8535"/>
-        <location filename="mainwindow.cpp" line="8539"/>
+        <location filename="mainwindow.cpp" line="8547"/>
+        <location filename="mainwindow.cpp" line="8551"/>
         <source>Send this saved mod list backup to the Recycle Bin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8277"/>
-        <location filename="mainwindow.cpp" line="8547"/>
+        <location filename="mainwindow.cpp" line="8289"/>
+        <location filename="mainwindow.cpp" line="8559"/>
         <source>This profile has no saved mod list backups.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8567"/>
-        <location filename="mainwindow.cpp" line="8655"/>
+        <location filename="mainwindow.cpp" line="8579"/>
+        <location filename="mainwindow.cpp" line="8667"/>
         <source>Delete this backup?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8570"/>
-        <location filename="mainwindow.cpp" line="8658"/>
+        <location filename="mainwindow.cpp" line="8582"/>
+        <location filename="mainwindow.cpp" line="8670"/>
         <source>Delete backup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8576"/>
-        <location filename="mainwindow.cpp" line="8676"/>
+        <location filename="mainwindow.cpp" line="8588"/>
+        <location filename="mainwindow.cpp" line="8688"/>
         <source>Delete failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8576"/>
+        <location filename="mainwindow.cpp" line="8588"/>
         <source>The backup could not be deleted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8577"/>
+        <location filename="mainwindow.cpp" line="8589"/>
         <source>Could not delete the selected mod list backup.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8580"/>
+        <location filename="mainwindow.cpp" line="8592"/>
         <source>Mod list backup deleted</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8580"/>
-        <location filename="mainwindow.cpp" line="8683"/>
+        <location filename="mainwindow.cpp" line="8592"/>
+        <location filename="mainwindow.cpp" line="8695"/>
         <source>Backup deleted</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8594"/>
+        <location filename="mainwindow.cpp" line="8606"/>
         <source>Choose a saved plugin load order to delete. The current load order will not be changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8597"/>
-        <location filename="mainwindow.cpp" line="8655"/>
+        <location filename="mainwindow.cpp" line="8609"/>
+        <location filename="mainwindow.cpp" line="8667"/>
         <source>Delete plugin order backup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8630"/>
+        <location filename="mainwindow.cpp" line="8642"/>
         <source>There are no plugin-order backups to delete.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8631"/>
+        <location filename="mainwindow.cpp" line="8643"/>
         <source>This profile has no saved plugin-order backups.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8677"/>
+        <location filename="mainwindow.cpp" line="8689"/>
         <source>Some files could not be deleted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8678"/>
+        <location filename="mainwindow.cpp" line="8690"/>
         <source>The plugin-order backup is incomplete. These files remain:
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8683"/>
+        <location filename="mainwindow.cpp" line="8695"/>
         <source>Plugin order backup deleted</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8766"/>
+        <location filename="mainwindow.cpp" line="8778"/>
         <source>Drop to add to Downloads</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8785"/>
+        <location filename="mainwindow.cpp" line="8797"/>
         <source>A file with the same name has already been downloaded. What would you like to do?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8787"/>
+        <location filename="mainwindow.cpp" line="8799"/>
         <source>Overwrite</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8788"/>
+        <location filename="mainwindow.cpp" line="8800"/>
         <source>Rename new file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="8789"/>
+        <location filename="mainwindow.cpp" line="8801"/>
         <source>Ignore file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="fluentmainwindow.cpp" line="166"/>
-        <location filename="mainwindow.cpp" line="6545"/>
+        <location filename="mainwindow.cpp" line="6557"/>
         <source>Mod list actions, backups, and folders</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="fluentmainwindow.cpp" line="167"/>
-        <location filename="mainwindow.cpp" line="6546"/>
+        <location filename="mainwindow.cpp" line="6558"/>
         <source>More actions</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10054,13 +10054,13 @@ Recovery snapshots were kept at: %2</source>
     </message>
     <message>
         <location filename="fluentmainwindow.cpp" line="312"/>
-        <location filename="mainwindow.cpp" line="6532"/>
+        <location filename="mainwindow.cpp" line="6544"/>
         <source>More</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="fluentmainwindow.cpp" line="314"/>
-        <location filename="mainwindow.cpp" line="6534"/>
+        <location filename="mainwindow.cpp" line="6546"/>
         <source>Links, updates and help</source>
         <translation type="unfinished"></translation>
     </message>
@@ -10917,206 +10917,216 @@ p, li { white-space: pre-wrap; }
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="400"/>
+        <location filename="modlist.cpp" line="405"/>
         <source>New version on Nexus: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="402"/>
+        <location filename="modlist.cpp" line="407"/>
         <source>The newest version on Nexus, %1, is older than yours.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="423"/>
+        <location filename="modlist.cpp" line="428"/>
         <source>Version not known: this is the date of the file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="424"/>
+        <location filename="modlist.cpp" line="429"/>
         <source>Installed version: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="426"/>
+        <location filename="modlist.cpp" line="435"/>
         <source>Newest version on Nexus: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="431"/>
+        <location filename="modlist.cpp" line="440"/>
         <source>The newest version on Nexus seems to be older than the one you have installed. This could either mean the version you have has been withdrawn (i.e. due to a bug) or the author uses a non-standard versioning scheme and that newest version is actually newer. Either way you may want to &quot;upgrade&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="439"/>
+        <location filename="modlist.cpp" line="448"/>
         <source>This file has been marked as &quot;Old&quot;. There is most likely an updated version of this file available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="447"/>
+        <location filename="modlist.cpp" line="456"/>
         <source>Its author removed or archived this file on Nexus. Look for a newer file, or clear the Nexus ID.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="547"/>
+        <location filename="modlist.cpp" line="556"/>
         <source>Names ending in &quot;_backup&quot; are for backups. Choose another name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="551"/>
+        <location filename="modlist.cpp" line="560"/>
         <source>Names ending in &quot;_separator&quot; are for separators. Choose another name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="576"/>
+        <location filename="modlist.cpp" line="585"/>
         <source>&quot;%1&quot; couldn&apos;t be renamed. Close programs using its files and try again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1486"/>
+        <location filename="modlist.cpp" line="1495"/>
         <source>These mods couldn&apos;t be removed. Close programs using their files and try again.
 
 %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1663"/>
+        <location filename="modlist.cpp" line="1672"/>
         <source>Mod name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1667"/>
+        <location filename="modlist.cpp" line="1676"/>
         <source>Mods lower in the list win file conflicts.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="457"/>
+        <location filename="modlist.cpp" line="466"/>
         <source>%1 minute(s) and %2 second(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="459"/>
+        <location filename="modlist.cpp" line="401"/>
+        <source>New version on %2: %1. Double-click to open its page.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="modlist.cpp" line="431"/>
+        <source>Newest version on %2: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="modlist.cpp" line="468"/>
         <source>This mod will be available to check in %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="469"/>
+        <location filename="modlist.cpp" line="478"/>
         <source>Categories: &lt;br&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="526"/>
         <location filename="modlist.cpp" line="535"/>
+        <location filename="modlist.cpp" line="544"/>
         <source>Windows doesn&apos;t allow &quot;%1&quot; as a folder name. Choose another name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="530"/>
+        <location filename="modlist.cpp" line="539"/>
         <source>Invalid name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="543"/>
+        <location filename="modlist.cpp" line="552"/>
         <source>Name is already in use by another mod</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1633"/>
+        <location filename="modlist.cpp" line="1642"/>
         <source>Status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1635"/>
+        <location filename="modlist.cpp" line="1644"/>
         <source>Flags</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1637"/>
+        <location filename="modlist.cpp" line="1646"/>
         <source>Content</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1639"/>
+        <location filename="modlist.cpp" line="1648"/>
         <source>Name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1641"/>
+        <location filename="modlist.cpp" line="1650"/>
         <source>Version</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1645"/>
+        <location filename="modlist.cpp" line="1654"/>
         <source>Category</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1647"/>
+        <location filename="modlist.cpp" line="1656"/>
         <source>Source Game</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1649"/>
+        <location filename="modlist.cpp" line="1658"/>
         <source>Nexus ID</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1651"/>
+        <location filename="modlist.cpp" line="1660"/>
         <source>Installation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1653"/>
+        <location filename="modlist.cpp" line="1662"/>
         <source>Notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1655"/>
-        <location filename="modlist.cpp" line="1698"/>
+        <location filename="modlist.cpp" line="1664"/>
+        <location filename="modlist.cpp" line="1707"/>
         <source>unknown</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1665"/>
+        <location filename="modlist.cpp" line="1674"/>
         <source>Version of the mod (if available)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1669"/>
+        <location filename="modlist.cpp" line="1678"/>
         <source>Primary category of the mod.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1671"/>
+        <location filename="modlist.cpp" line="1680"/>
         <source>The source game which was the origin of this mod.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1673"/>
+        <location filename="modlist.cpp" line="1682"/>
         <source>Id of the mod as used on Nexus.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1675"/>
+        <location filename="modlist.cpp" line="1684"/>
         <source>New versions and file conflicts with other mods.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1677"/>
+        <location filename="modlist.cpp" line="1686"/>
         <source>Emblems to highlight things that might require attention.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1684"/>
+        <location filename="modlist.cpp" line="1693"/>
         <source>Depicts the content of the mod:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1694"/>
+        <location filename="modlist.cpp" line="1703"/>
         <source>Time this mod was installed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlist.cpp" line="1696"/>
+        <location filename="modlist.cpp" line="1705"/>
         <source>User notes about the mod</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11239,13 +11249,13 @@ p, li { white-space: pre-wrap; }
     </message>
     <message>
         <location filename="modlistcontextmenu.cpp" line="930"/>
-        <location filename="modlistcontextmenu.cpp" line="1032"/>
+        <location filename="modlistcontextmenu.cpp" line="1039"/>
         <source>Ignore missing data</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="modlistcontextmenu.cpp" line="936"/>
-        <location filename="modlistcontextmenu.cpp" line="1039"/>
+        <location filename="modlistcontextmenu.cpp" line="1046"/>
         <source>Mark as converted/working</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11396,32 +11406,37 @@ p, li { white-space: pre-wrap; }
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1022"/>
+        <location filename="modlistcontextmenu.cpp" line="1015"/>
+        <source>Open the new version&apos;s page</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="modlistcontextmenu.cpp" line="1029"/>
         <source>Change versioning scheme</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1061"/>
+        <location filename="modlistcontextmenu.cpp" line="1068"/>
         <source>Nexus</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1068"/>
+        <location filename="modlistcontextmenu.cpp" line="1075"/>
         <source>Un-endorse</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1116"/>
+        <location filename="modlistcontextmenu.cpp" line="1123"/>
         <source>Use the Nexus category</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1013"/>
+        <location filename="modlistcontextmenu.cpp" line="1020"/>
         <source>Un-ignore update</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1017"/>
+        <location filename="modlistcontextmenu.cpp" line="1024"/>
         <source>Ignore update</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11456,43 +11471,43 @@ p, li { white-space: pre-wrap; }
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1049"/>
+        <location filename="modlistcontextmenu.cpp" line="1056"/>
         <source>Remove mods…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1049"/>
+        <location filename="modlistcontextmenu.cpp" line="1056"/>
         <source>Remove…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1074"/>
-        <location filename="modlistcontextmenu.cpp" line="1084"/>
+        <location filename="modlistcontextmenu.cpp" line="1081"/>
+        <location filename="modlistcontextmenu.cpp" line="1091"/>
         <source>Endorse</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1078"/>
+        <location filename="modlistcontextmenu.cpp" line="1085"/>
         <source>Won&apos;t endorse</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1089"/>
+        <location filename="modlistcontextmenu.cpp" line="1096"/>
         <source>Endorsement state unknown</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1098"/>
+        <location filename="modlistcontextmenu.cpp" line="1105"/>
         <source>Start tracking</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1104"/>
+        <location filename="modlistcontextmenu.cpp" line="1111"/>
         <source>Stop tracking</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistcontextmenu.cpp" line="1109"/>
+        <location filename="modlistcontextmenu.cpp" line="1116"/>
         <source>Tracked state unknown</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11757,12 +11772,12 @@ Please enter the name:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistview.cpp" line="2015"/>
+        <location filename="modlistview.cpp" line="2020"/>
         <source>Not %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="modlistview.cpp" line="2041"/>
+        <location filename="modlistview.cpp" line="2046"/>
         <source>Drop to install</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13226,137 +13241,137 @@ This function will guess the versioning scheme under the assumption that the ins
 <context>
     <name>OrganizerCore</name>
     <message>
-        <location filename="organizercore.cpp" line="314"/>
+        <location filename="organizercore.cpp" line="315"/>
         <source>File is write protected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="317"/>
+        <location filename="organizercore.cpp" line="318"/>
         <source>Invalid file format (probably a bug)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="319"/>
+        <location filename="organizercore.cpp" line="320"/>
         <source>Unknown error %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="324"/>
+        <location filename="organizercore.cpp" line="325"/>
         <source>Failed to write settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="325"/>
+        <location filename="organizercore.cpp" line="326"/>
         <source>An error occurred trying to write back MO2 settings to %1: %2</source>
         <oldsource>An error occurred trying to write back MO settings to %1: %2</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="924"/>
+        <location filename="organizercore.cpp" line="935"/>
         <source>The selected profile &apos;%1&apos; does not exist. The profile &apos;%2&apos; will be used instead</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1215"/>
-        <location filename="organizercore.cpp" line="1497"/>
-        <location filename="organizercore.cpp" line="1635"/>
+        <location filename="organizercore.cpp" line="1226"/>
+        <location filename="organizercore.cpp" line="1508"/>
+        <location filename="organizercore.cpp" line="1646"/>
         <source>Installation cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1216"/>
-        <location filename="organizercore.cpp" line="1498"/>
+        <location filename="organizercore.cpp" line="1227"/>
+        <location filename="organizercore.cpp" line="1509"/>
         <source>Another installation is currently in progress.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1237"/>
+        <location filename="organizercore.cpp" line="1248"/>
         <source>Installation successful</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1279"/>
+        <location filename="organizercore.cpp" line="1290"/>
         <source>Configure mod</source>
         <oldsource>Configure Mod</oldsource>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1280"/>
+        <location filename="organizercore.cpp" line="1291"/>
         <source>This mod contains ini tweaks. Do you want to configure them now?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1294"/>
+        <location filename="organizercore.cpp" line="1305"/>
         <source>mod not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1329"/>
+        <location filename="organizercore.cpp" line="1340"/>
         <source>Extraction cancelled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1313"/>
+        <location filename="organizercore.cpp" line="1324"/>
         <source>The installation was cancelled while extracting files. The installed mod is back as it was.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="549"/>
+        <location filename="organizercore.cpp" line="550"/>
         <source>Offline mode is on, so nothing was downloaded. Turn it off in Settings and click the download on Nexus again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="797"/>
+        <location filename="organizercore.cpp" line="808"/>
         <source>MO2 is still preparing the mods for the program that is starting, so %1 wasn&apos;t started. Wait until that program has started, then try again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1316"/>
+        <location filename="organizercore.cpp" line="1327"/>
         <source>The installation was cancelled while extracting files. None of them were added to the installed mod, which is as it was.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1319"/>
+        <location filename="organizercore.cpp" line="1330"/>
         <source>The installation was cancelled while extracting files. Nothing was installed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1320"/>
+        <location filename="organizercore.cpp" line="1331"/>
         <source>The installation was cancelled while extracting files. If this was prior to a FOMOD setup, this warning may be ignored. However, if this was during installation, the mod will likely be missing files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1352"/>
+        <location filename="organizercore.cpp" line="1363"/>
         <source>Choose another name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1353"/>
+        <location filename="organizercore.cpp" line="1364"/>
         <source>The mod was installed as &quot;%1&quot;, a name Mod Organizer uses for the game&apos;s own files or for Overwrite, so its files wouldn&apos;t be used. Enter another name for it:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1368"/>
+        <location filename="organizercore.cpp" line="1379"/>
         <source>Windows doesn&apos;t allow &quot;%1&quot; as a folder name. Choose another name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1377"/>
+        <location filename="organizercore.cpp" line="1388"/>
         <source>Names ending in &quot;_backup&quot; or &quot;_separator&quot; are for backups and separators. Choose another name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1382"/>
+        <location filename="organizercore.cpp" line="1393"/>
         <source>A mod with this name already exists</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1386"/>
+        <location filename="organizercore.cpp" line="1397"/>
         <source>&quot;%1&quot; couldn&apos;t be renamed. Close programs using its files and try again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="1585"/>
+        <location filename="organizercore.cpp" line="1596"/>
         <source>Installing %n mods, one after another. Each one&apos;s installer opens in turn.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -13364,7 +13379,7 @@ This function will guess the versioning scheme under the assumption that the ins
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="organizercore.cpp" line="1633"/>
+        <location filename="organizercore.cpp" line="1644"/>
         <source>Mods still waiting to be installed: %n.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -13372,222 +13387,272 @@ This function will guess the versioning scheme under the assumption that the ins
         </translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1636"/>
+        <location filename="organizercore.cpp" line="1647"/>
         <source>&quot;%1&quot; wasn&apos;t installed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1639"/>
+        <location filename="organizercore.cpp" line="1650"/>
         <source>Install the next one</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1640"/>
+        <location filename="organizercore.cpp" line="1651"/>
         <source>Cancel remaining</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1665"/>
+        <location filename="organizercore.cpp" line="1676"/>
         <source>Installation of %1 mods finished: %2 installed, %3 skipped, %4 failed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1814"/>
+        <location filename="organizercore.cpp" line="1825"/>
         <source>file not found: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1830"/>
-        <location filename="organizercore.cpp" line="1846"/>
+        <location filename="organizercore.cpp" line="1841"/>
+        <location filename="organizercore.cpp" line="1857"/>
         <source>failed to generate preview for %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1897"/>
+        <location filename="organizercore.cpp" line="1908"/>
         <source>Sorry</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1898"/>
+        <location filename="organizercore.cpp" line="1909"/>
         <source>Sorry, can&apos;t preview anything. This function currently does not support extracting from bsas.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1909"/>
+        <location filename="organizercore.cpp" line="1920"/>
         <source>File &apos;%1&apos; not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="1917"/>
+        <location filename="organizercore.cpp" line="1928"/>
         <source>Failed to generate preview for %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="2060"/>
+        <location filename="organizercore.cpp" line="2071"/>
         <source>Failed to refresh list of esps: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="2303"/>
+        <location filename="organizercore.cpp" line="2314"/>
         <source>Multiple esps/esls activated, please check that they don&apos;t conflict.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="2602"/>
+        <location filename="organizercore.cpp" line="2613"/>
         <source>You need to be logged in with Nexus</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3044"/>
-        <location filename="organizercore.cpp" line="3102"/>
+        <location filename="organizercore.cpp" line="3073"/>
+        <location filename="organizercore.cpp" line="3132"/>
         <source>failed to update mod list: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3134"/>
+        <location filename="organizercore.cpp" line="3164"/>
         <source>Nexus sign-in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3144"/>
+        <location filename="organizercore.cpp" line="3174"/>
         <source>Login failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3145"/>
+        <location filename="organizercore.cpp" line="3175"/>
         <source>Login failed, try again?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3153"/>
+        <location filename="organizercore.cpp" line="3183"/>
         <source>login failed: %1. Download will not be associated with an account</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3161"/>
+        <location filename="organizercore.cpp" line="3191"/>
         <source>login failed: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3232"/>
+        <location filename="organizercore.cpp" line="3262"/>
         <source>Files of the Wabbajack list&apos;s manual steps aren&apos;t in the game folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3235"/>
+        <location filename="organizercore.cpp" line="3265"/>
         <source>The game&apos;s files are copied, not linked, on each start</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3247"/>
+        <location filename="organizercore.cpp" line="3277"/>
         <source>&lt;a href=&quot;%1&quot;&gt;hook.dll&lt;/a&gt; has been found in your game folder (right click to copy the full path). This is most likely a leftover of setting the ModOrganizer 1 load mechanism to &quot;Script Extender&quot;, in which case you must remove this file either by changing the load mechanism in ModOrganizer 1 or by manually removing the file. Otherwise, the game may fail to start or crash.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3261"/>
+        <location filename="organizercore.cpp" line="3291"/>
         <source>When the game starts, MO2 puts the profile&apos;s files in the game&apos;s folders as hard links: no copies, nothing written. The last start copied %1 files instead, because the drive of MO2&apos;s instance (%2) can&apos;t make hard links (FAT32, exFAT, a network drive) or the mods are on another drive. It works, but each start takes longer and uses more space.&lt;br&gt;&lt;br&gt;To fix it, keep the instance and its mods on one NTFS drive (Settings &amp;gt; Paths).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3406"/>
+        <location filename="organizercore.cpp" line="3436"/>
         <source>%1 can&apos;t start with the virtual file system while the profile&apos;s files are still in the game&apos;s folders for a program that runs on them. Close that program and try again.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message numerus="yes">
+        <location filename="organizercore.cpp" line="3675"/>
+        <source>%n file(s) of your mods were changed through the game&apos;s folder while the profile&apos;s files were in place (they are the same files there). Reinstall those mods if that wasn&apos;t meant:
+%1</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
     <message>
-        <location filename="organizercore.cpp" line="3651"/>
+        <location filename="organizercore.cpp" line="3705"/>
         <source>A program started on the deployment still runs. Its files go back when it closes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3659"/>
+        <location filename="organizercore.cpp" line="3713"/>
         <source>Some of its files are still in use. They go back as soon as they are free; the reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4313"/>
+        <location filename="organizercore.cpp" line="3833"/>
+        <source>MO2 couldn&apos;t put the profile&apos;s files where %1 looks for them, so it isn&apos;t started. Some of what it placed is still in use; it goes back as soon as it is free (&quot;Deployed&quot; in the status bar until then).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="3836"/>
+        <source>MO2 couldn&apos;t put the profile&apos;s files where %1 looks for them, so it isn&apos;t started. Everything it had placed was given back; none of your files changed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location filename="organizercore.cpp" line="3918"/>
+        <source>and %n more (the list is in MO2&apos;s log)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="3922"/>
+        <source>Some files aren&apos;t in place</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location filename="organizercore.cpp" line="3923"/>
+        <source>%n file(s) of the profile couldn&apos;t be put where %1 looks for them, so the mods they belong to may not work:
+
+%2
+
+Start %1 anyway?</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="4287"/>
+        <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders. They were taken out again and your own files are back as they were.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location filename="organizercore.cpp" line="4292"/>
+        <source>%n file(s) couldn&apos;t go back to where they were: both are kept, yours with .mo2r-original at the end of its name. The list is in MO2&apos;s log.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="4296"/>
+        <source>Nothing of yours was changed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="organizercore.cpp" line="4456"/>
         <source>The mod &quot;%1&quot;, set in Edit programs to receive new files, is disabled in this profile. Turn it on or choose another mod.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3228"/>
+        <location filename="organizercore.cpp" line="3258"/>
         <source>MO1 &quot;Script Extender&quot; load mechanism has left hook.dll in your game folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3113"/>
+        <location filename="organizercore.cpp" line="3143"/>
         <source>Signed in to Nexus Mods</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3238"/>
-        <location filename="organizercore.cpp" line="3272"/>
+        <location filename="organizercore.cpp" line="3268"/>
+        <location filename="organizercore.cpp" line="3302"/>
         <source>Description missing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3311"/>
+        <location filename="organizercore.cpp" line="3341"/>
         <source>failed to save load order: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3352"/>
+        <location filename="organizercore.cpp" line="3382"/>
         <source>These plugins are open in another program, so their load order couldn&apos;t be set: %1. Close the program (the game, xEdit) and refresh.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3440"/>
+        <location filename="organizercore.cpp" line="3470"/>
         <source>Error</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3767"/>
+        <location filename="organizercore.cpp" line="3832"/>
         <source>Can&apos;t start %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3768"/>
-        <source>MO2 couldn&apos;t put the profile&apos;s files where %1 looks for them, so it isn&apos;t started. Everything it had placed was given back; none of your files changed.
-
-%2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="organizercore.cpp" line="3775"/>
+        <location filename="organizercore.cpp" line="3844"/>
         <source>The game plugin&apos;s deployment can&apos;t be used; the reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3813"/>
+        <location filename="organizercore.cpp" line="3885"/>
         <source>Another MO2 instance (%1) has its files in place for this game. Close what it started, or start it once so it gives them back.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="3818"/>
+        <location filename="organizercore.cpp" line="3890"/>
         <source>The reason is in MO2&apos;s log.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4028"/>
+        <location filename="organizercore.cpp" line="4163"/>
         <source>MO2 can&apos;t write to the game folder (%1), so the files from the mods&apos; Root folders that must be real files there (script extender, ENB, ReShade, DXVK and similar) weren&apos;t copied. The game starts without them. Move the game out of Program Files, or give your account write access to its folder.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4149"/>
+        <location filename="organizercore.cpp" line="4284"/>
         <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders, and a program that used them still runs. MO2 takes them out as soon as it closes. Nothing of yours was changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4152"/>
-        <source>MO2 closed last time while the profile&apos;s files were in the game&apos;s folders. They were taken out again and your own files are back as they were. Nothing of yours was changed.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="organizercore.cpp" line="4165"/>
+        <location filename="organizercore.cpp" line="4308"/>
         <source>Some files MO2 copied into the game folder (%1) were changed by something else while they were there, perhaps a game update. MO2 left them as they are and kept its backups of the game&apos;s own files in %2. The files are named in MO2&apos;s log; check them, or let Steam verify the game&apos;s files.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="4309"/>
+        <location filename="organizercore.cpp" line="4452"/>
         <source>The mod &quot;%1&quot; assigned to this program no longer exists. Choose another one in Edit programs.</source>
         <oldsource>The mod &quot;%1&quot; chosen to receive this program&apos;s new files no longer exists. Choose another one in Edit programs.</oldsource>
         <translation type="unfinished"></translation>
@@ -16059,7 +16124,7 @@ Destination:<byte value="xd"/>
     <message>
         <location filename="loglist.cpp" line="453"/>
         <location filename="loot.cpp" line="405"/>
-        <location filename="organizercore.cpp" line="619"/>
+        <location filename="organizercore.cpp" line="620"/>
         <location filename="settingsdialogdiagnostics.cpp" line="121"/>
         <location filename="settingsdialogdiagnostics.cpp" line="147"/>
         <location filename="settingsdialogpaths.cpp" line="258"/>
@@ -16074,7 +16139,7 @@ Destination:<byte value="xd"/>
     </message>
     <message>
         <location filename="loglist.cpp" line="454"/>
-        <location filename="organizercore.cpp" line="620"/>
+        <location filename="organizercore.cpp" line="621"/>
         <source>Failed to create &quot;%1&quot;. Your user account probably lacks permission.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -16262,18 +16327,18 @@ Destination:<byte value="xd"/>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="3999"/>
+        <location filename="mainwindow.cpp" line="4011"/>
         <source>Visit %1 on Nexus</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4278"/>
-        <location filename="mainwindow.cpp" line="6601"/>
+        <location filename="mainwindow.cpp" line="4290"/>
+        <location filename="mainwindow.cpp" line="6613"/>
         <source>Manage profiles…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="mainwindow.cpp" line="4297"/>
+        <location filename="mainwindow.cpp" line="4309"/>
         <source>failed to parse profile %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -16430,34 +16495,34 @@ Destination:<byte value="xd"/>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="654"/>
+        <location filename="organizercore.cpp" line="655"/>
         <source>Downloads folder unavailable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="655"/>
+        <location filename="organizercore.cpp" line="656"/>
         <source>The downloads folder &quot;%1&quot; is on a drive that isn&apos;t there right now (unplugged, or a letter no longer mapped).
 
 Mod Organizer starts without it: your downloads aren&apos;t listed and new ones can&apos;t be saved until the drive is back or you choose another folder. The folder set in Settings &gt; Paths stays as it is.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="663"/>
+        <location filename="organizercore.cpp" line="664"/>
         <source>Choose another folder…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="664"/>
+        <location filename="organizercore.cpp" line="665"/>
         <source>Start without it</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="672"/>
+        <location filename="organizercore.cpp" line="673"/>
         <source>Choose the downloads folder</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="organizercore.cpp" line="691"/>
+        <location filename="organizercore.cpp" line="692"/>
         <source>One of the configured MO2 directories (profiles, mods, or overwrite) is on a path containing a symbolic (or other) link. This is likely to be incompatible with MO2&apos;s virtual filesystem.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17069,7 +17134,7 @@ Example:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="shared/directoryentry.cpp" line="368"/>
+        <location filename="shared/directoryentry.cpp" line="512"/>
         <source>unexpected end of path</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17577,12 +17642,12 @@ You can restart Mod Organizer as administrator and try launching the program aga
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="82"/>
+        <location filename="fluentdashboard.cpp" line="83"/>
         <source>1 mod</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="fluentdashboard.cpp" line="82"/>
+        <location filename="fluentdashboard.cpp" line="83"/>
         <source>%1 mods</source>
         <translation type="unfinished"></translation>
     </message>
@@ -20805,11 +20870,13 @@ Choose how much detail MO2 writes to ModOrganizer.log. Info is recommended for e
 <context>
     <name>StatusBar</name>
     <message>
+        <location filename="fluentdashboard.cpp" line="560"/>
         <location filename="statusbar.cpp" line="69"/>
         <source>Deployed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="fluentdashboard.cpp" line="561"/>
         <location filename="statusbar.cpp" line="73"/>
         <source>The profile&apos;s files are in the game&apos;s folders (real deployment). They go back by themselves when the game closes; click to give them back now.</source>
         <translation type="unfinished"></translation>
