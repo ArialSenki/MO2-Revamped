@@ -6676,6 +6676,10 @@ Elas continuarão procurando na pasta antiga e não encontrarão nada até que o
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Not given back yet</source>
+      <translation>Ainda não devolvidos</translation>
+    </message>
+    <message>
       <source>Help test MO2 Revamped…</source>
       <translation>Ajude a testar o MO2 Revamped…</translation>
     </message>
@@ -9175,10 +9179,6 @@ A maioria dos mods não tem esps opcionais, então é provável que a lista este
     <message>
       <source>The following files have no conflicts</source>
       <translation>Arquivos sem conflitos</translation>
-    </message>
-    <message>
-      <source>Not given back yet</source>
-      <translation>Ainda não devolvidos</translation>
     </message>
   </context>
   <context>

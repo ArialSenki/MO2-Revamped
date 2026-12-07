@@ -6676,6 +6676,10 @@ Seguirán buscando en la carpeta antigua y no encontrarán nada hasta que cambie
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Not given back yet</source>
+      <translation>Aún no devueltos</translation>
+    </message>
+    <message>
       <source>Help test MO2 Revamped…</source>
       <translation>Ayuda a probar MO2 Revamped…</translation>
     </message>
@@ -9326,10 +9330,6 @@ La mayoría de los mods no tienen esps opcionales, así que es probable que veas
       <translation>No se pudieron quitar estos mods. Cierra los programas que usan sus archivos y vuelve a intentarlo.
 
 %1</translation>
-    </message>
-    <message>
-      <source>Not given back yet</source>
-      <translation>Aún no devueltos</translation>
     </message>
   </context>
   <context>

@@ -6869,6 +6869,10 @@ Elles continueront à chercher dans l'ancien dossier sans rien trouver tant que 
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Not given back yet</source>
+      <translation>Pas encore rendus</translation>
+    </message>
+    <message>
       <source>Help test MO2 Revamped…</source>
       <translation>Aider à tester MO2 Revamped…</translation>
     </message>
@@ -9433,10 +9437,6 @@ La plupart des mods n&apos;ont pas d&apos;esps optionnels, cette liste est donc 
     <message>
       <source>The following files have no conflicts</source>
       <translation>Fichiers sans conflit</translation>
-    </message>
-    <message>
-      <source>Not given back yet</source>
-      <translation>Pas encore rendus</translation>
     </message>
   </context>
   <context>

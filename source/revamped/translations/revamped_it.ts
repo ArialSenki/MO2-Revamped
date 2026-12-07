@@ -7081,6 +7081,10 @@ Continueranno a cercare nella vecchia cartella senza trovare nulla finché non n
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Not given back yet</source>
+      <translation>Non ancora restituiti</translation>
+    </message>
+    <message>
       <source>Help test MO2 Revamped…</source>
       <translation>Aiuta a testare MO2 Revamped…</translation>
     </message>
@@ -9653,10 +9657,6 @@ La maggior parte delle mod non ha esp opzionali, quindi è probabile che l&apos;
     <message>
       <source>The following files have no conflicts</source>
       <translation>File senza conflitti</translation>
-    </message>
-    <message>
-      <source>Not given back yet</source>
-      <translation>Non ancora restituiti</translation>
     </message>
   </context>
   <context>

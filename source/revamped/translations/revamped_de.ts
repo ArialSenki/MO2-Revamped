@@ -6684,6 +6684,10 @@ Sie suchen weiter im alten Ordner und finden nichts, bis ihre Pfade geändert we
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Not given back yet</source>
+      <translation>Noch nicht zurückgegeben</translation>
+    </message>
+    <message>
       <source>Help test MO2 Revamped…</source>
       <translation>Hilf beim Testen von MO2 Revamped…</translation>
     </message>
@@ -9183,10 +9187,6 @@ Die meisten Mods haben keine optionalen esps, daher ist die Liste wahrscheinlich
     <message>
       <source>The following files have no conflicts</source>
       <translation>Dateien ohne Konflikte</translation>
-    </message>
-    <message>
-      <source>Not given back yet</source>
-      <translation>Noch nicht zurückgegeben</translation>
     </message>
   </context>
   <context>

@@ -6711,6 +6711,10 @@ They will keep looking in the old folder and find nothing until their paths are 
   <context>
     <name>MainWindow</name>
     <message>
+      <source>Not given back yet</source>
+      <translation>Ещё не возвращено</translation>
+    </message>
+    <message>
       <source>Help test MO2 Revamped…</source>
       <translation>Помочь тестировать MO2 Revamped…</translation>
     </message>
@@ -9291,10 +9295,6 @@ Most mods do not have optional esps, so chances are good you are looking at an e
       <translation>Полные заметки</translation>
     </message>
     <message>
-      <source>Not given back yet</source>
-      <translation>Ещё не возвращено</translation>
-    </message>
-    <message>
       <source>Notes</source>
       <translation>Примечания</translation>
     </message>
@@ -9472,10 +9472,6 @@ Most mods do not have optional esps, so chances are good you are looking at an e
       <translation>Не удалось удалить эти моды. Закройте программы, использующие их файлы, и повторите попытку.
 
 %1</translation>
-    </message>
-    <message>
-      <source>Not given back yet</source>
-      <translation>Ещё не возвращено</translation>
     </message>
     <message>
       <source>Flags</source>
