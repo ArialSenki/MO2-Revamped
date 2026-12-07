@@ -96,8 +96,8 @@ def report_se_errors(game, since: float) -> list[str]:
         shown = errors[:ERRORS_SHOWN]
         more = len(errors) - len(shown)
         log_warning(
-            f"the Script Extender logged {len(errors)} errors on this start (its log "
-            "folder is in the game's documents folder, Script Extender):\n  "
+            f"the Script Extender logged {len(errors)} errors on this start (MO2's "
+            "problem list has them too):\n  "
             + "\n  ".join(shown)
             + (f"\n  and {more} more" if more > 0 else "")
         )
