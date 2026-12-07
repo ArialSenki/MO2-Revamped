@@ -1805,6 +1805,112 @@ static std::string utf8(const std::wstring& s)
   return ush::string_cast<std::string>(s, ush::CodePage::UTF8);
 }
 
+// a long-path program finds a mapped file whose own name takes the full path past
+// MAX_PATH while its folder stays under it, and a file whose name ends in a dot or a
+// space (which only a \\?\ path can name)
+TEST_F(DirListingTest, LongAndTrailingNamesAreFound)
+{
+  auto& tree             = m_context->redirectionTable();
+  const std::wstring disk = m_disk.wstring();
+  ASSERT_LT(disk.size(), size_t{MAX_PATH - 20});
+  const std::wstring longName = std::wstring(MAX_PATH - disk.size() + 10, L'q') + L".txt";
+  writeSized(m_root / L"src" / L"long.txt", 11);
+  writeSized(m_root / L"src" / L"dot.txt", 12);
+  writeSized(m_root / L"src" / L"space.txt", 13);
+  const std::pair<std::wstring, std::pair<const wchar_t*, DWORD>> files[] = {
+      {longName, {L"long.txt", 11}},
+      {L"ends with a dot.", {L"dot.txt", 12}},
+      {L"ends with a space ", {L"space.txt", 13}},
+  };
+  for (const auto& [name, source] : files) {
+    tree.addFile(disk + L"\\" + name,
+                 usvfs::RedirectionDataLocal(utf8((m_root / L"src" / source.first).wstring())));
+  }
+  for (const auto& [name, source] : files) {
+    const std::wstring path = LR"(\\?\)" + disk + L"\\" + name;
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    EXPECT_TRUE(usvfs::hook_GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+        << utf8(name);
+    EXPECT_EQ(source.second, data.nFileSizeLow) << utf8(name);
+
+    // the NT form of the same path, as CreateFileW hands it to NtOpenFile
+    HANDLE h = hooked_NtOpenFile((disk + L"\\" + name).c_str(), FILE_GENERIC_READ,
+                                 FILE_SHARE_READ, FILE_NON_DIRECTORY_FILE);
+    EXPECT_NE(INVALID_HANDLE_VALUE, h) << utf8(name);
+    if (h != INVALID_HANDLE_VALUE) {
+      EXPECT_EQ(source.second, ::GetFileSize(h, nullptr)) << utf8(name);
+      usvfs::hook_NtClose(h);
+    }
+  }
+}
+
+// a folder that nothing of the mods is in is listed by the system itself: whole, by
+// pattern, one entry at a time and again after a restart
+TEST_F(DirListingTest, AFolderOutsideTheTreeIsListedAsOnDisk)
+{
+  const sfs::path plain = m_root / L"plain folder";
+  writeSized(plain / L"one.txt", 1);
+  writeSized(plain / L"two.nif", 2);
+  writeSized(plain / L"inner" / L"three.txt", 3);
+  std::vector<ListedEntry> want = {
+      {L".", 0}, {L"..", 0}, {L"inner", 0}, {L"one.txt", 1}, {L"two.nif", 2}};
+  const auto open = [&] {
+    return hooked_NtOpenFile(plain.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+  };
+  HANDLE h = open();
+  ASSERT_NE(INVALID_HANDLE_VALUE, h);
+  EXPECT_TRUE(sameListing(want, listAll(h, 4096, false)));
+  usvfs::hook_NtClose(h);
+
+  h = open();
+  EXPECT_TRUE(sameListing(want, listAll(h, 4096, true, nullptr, true)));
+  // a restart lists it all again
+  std::vector<BYTE> buffer(4096);
+  std::vector<ListedEntry> again;
+  EXPECT_EQ(STATUS_SUCCESS, queryOnce(h, buffer, false, true, nullptr, false, again));
+  EXPECT_FALSE(again.empty());
+  usvfs::hook_NtClose(h);
+
+  h = open();
+  EXPECT_TRUE(sameListing({{L"two.nif", 2}}, listAll(h, 4096, false, L"*.nif")));
+  usvfs::hook_NtClose(h);
+}
+
+// a folder that only a mod has, moved to a place written as a \\?\ path and then as
+// a path relative to the working folder, is found at its new place
+TEST_F(DirListingTest, AMovedFolderIsFoundWhereverTheMoveSaidItGoes)
+{
+  const std::wstring disk = m_disk.wstring();
+  const auto sizeOf = [](const std::wstring& path) -> DWORD {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!usvfs::hook_GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+      return 0;
+    }
+    return data.nFileSizeLow;
+  };
+  // its file has a node of its own, as MO2's recursive links give every file
+  m_context->redirectionTable().addFile(
+      disk + LR"(\vdir\inner.txt)",
+      usvfs::RedirectionDataLocal(utf8((m_root / L"modA" / L"vdir" / L"inner.txt").wstring())));
+  ASSERT_EQ(3u, sizeOf(disk + LR"(\vdir\inner.txt)"));
+
+  ASSERT_TRUE(usvfs::hook_MoveFileExW((disk + LR"(\vdir)").c_str(),
+                                      (LR"(\\?\)" + disk + LR"(\moved)").c_str(), 0));
+  EXPECT_EQ(3u, sizeOf(disk + LR"(\moved\inner.txt)"));
+  EXPECT_EQ(0u, sizeOf(disk + LR"(\vdir\inner.txt)"));
+
+  wchar_t previous[MAX_PATH];
+  ASSERT_NE(0u, ::GetCurrentDirectoryW(MAX_PATH, previous));
+  ASSERT_TRUE(::SetCurrentDirectoryW(disk.c_str()));
+  const BOOL moved = usvfs::hook_MoveFileExW(L"moved", L"again", 0);
+  ::SetCurrentDirectoryW(previous);
+  ASSERT_TRUE(moved);
+  EXPECT_EQ(3u, sizeOf(disk + LR"(\again\inner.txt)"));
+  EXPECT_EQ(0u, sizeOf(disk + LR"(\moved\inner.txt)"));
+}
+
 TEST_F(DirListingTest, MappedEntriesWithOddSources)
 {
   auto& tree = m_context->redirectionTable();
@@ -2351,6 +2457,32 @@ TEST_F(USVFSTest, AShortNameInThePathFindsTheMappedFile)
   // kernel32's
   EXPECT_NE(INVALID_FILE_ATTRIBUTES, usvfs::hook_GetFileAttributesW(virtualFile.c_str()));
 
+  // a listing of the folder by its short name has the mapped file next to its own
+  {
+    HANDLE dir = hooked_NtOpenFile(shortData.c_str(), FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    ASSERT_NE(INVALID_HANDLE_VALUE, dir);
+    std::set<std::wstring> names;
+    alignas(8) char buffer[16384];
+    IO_STATUS_BLOCK listed{};
+    while (usvfs::hook_NtQueryDirectoryFile(dir, nullptr, nullptr, nullptr, &listed, buffer,
+                                            sizeof(buffer), FileDirectoryInformation, FALSE,
+                                            nullptr, FALSE) == STATUS_SUCCESS) {
+      for (auto* info = reinterpret_cast<FILE_DIRECTORY_INFORMATION*>(buffer);;
+           info = reinterpret_cast<FILE_DIRECTORY_INFORMATION*>(
+               reinterpret_cast<char*>(info) + info->NextEntryOffset)) {
+        names.insert(std::wstring(info->FileName, info->FileNameLength / sizeof(wchar_t)));
+        if (info->NextEntryOffset == 0) {
+          break;
+        }
+      }
+    }
+    usvfs::hook_NtClose(dir);
+    EXPECT_EQ(1u, names.count(L"own.txt"));
+    EXPECT_EQ(1u, names.count(L"virtual.txt"));
+  }
+
   // what isn't mapped is the real file, by either name
   h = hooked_NtOpenFile((shortData + L"\\own.txt").c_str(), GENERIC_READ | SYNCHRONIZE,
                         FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT);
@@ -2509,6 +2641,58 @@ TEST_F(USVFSTest, ATreeWhoseNameAnotherObjectHasCannotBeMade)
       usvfs::RedirectionTreeContainer("usvfs_taken_tree", 64 * 1024));
 }
 
+TEST(ObjectName, ASubstDriveIsNamedByTheFolderItStandsFor)
+{
+  // the device name of a real folder, as NtQueryObject gives it
+  const auto deviceName = [](const std::wstring& folder) {
+    HANDLE hdl = ::CreateFileW(folder.c_str(), GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                               FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    EXPECT_NE(INVALID_HANDLE_VALUE, hdl);
+    char buffer[2048];
+    EXPECT_EQ(STATUS_SUCCESS,
+              ::NtQueryObject(hdl, ObjectNameInformation, buffer, sizeof(buffer), nullptr));
+    ::CloseHandle(hdl);
+    const auto* info = reinterpret_cast<OBJECT_NAME_INFORMATION*>(buffer);
+    return std::wstring(info->Name.Buffer, info->Name.Length / sizeof(wchar_t));
+  };
+
+  ScratchFolder folder(L"usvfs_subst_test");
+  const std::wstring real = folder.path.wstring();
+
+  // a free drive letter for the test's own subst drive
+  wchar_t drive[] = L"?:";
+  for (wchar_t letter = L'Z'; letter >= L'M' && drive[0] == L'?'; --letter) {
+    if ((::GetLogicalDrives() & (1u << (letter - L'A'))) == 0) {
+      drive[0] = letter;
+    }
+  }
+  ASSERT_NE(L'?', drive[0]);
+  ASSERT_TRUE(::DefineDosDeviceW(0, drive, real.c_str()));
+  const std::wstring inside = deviceName(real) + L"\\np.exe";
+  const std::wstring named =
+      usvfs::objectNameOf(std::wstring(LR"(\??\)") + drive + L"\\np.exe");
+  ::DefineDosDeviceW(DDD_REMOVE_DEFINITION, drive, real.c_str());
+  EXPECT_EQ(inside, named);
+
+  // a drive defined straight with the \??\ path, ending in a separator
+  const std::wstring raw = LR"(\??\)" + real + L"\\";
+  const DWORD rawFlags   = DDD_RAW_TARGET_PATH;
+  ASSERT_TRUE(::DefineDosDeviceW(rawFlags, drive, raw.c_str()));
+  const std::wstring rawNamed =
+      usvfs::objectNameOf(std::wstring(LR"(\??\)") + drive + L"\\np.exe");
+  ::DefineDosDeviceW(DDD_REMOVE_DEFINITION | DDD_RAW_TARGET_PATH |
+                         DDD_EXACT_MATCH_ON_REMOVE,
+                     drive, raw.c_str());
+  EXPECT_EQ(inside, rawNamed);
+
+  // a plain drive is its device; what is not a drive path stays as it is
+  EXPECT_EQ(deviceName(L"C:\\Windows") + L"\\notepad.exe",
+            usvfs::objectNameOf(LR"(\??\C:\Windows\notepad.exe)"));
+  EXPECT_EQ(LR"(\??\UNC\server\share\a.txt)",
+            usvfs::objectNameOf(LR"(\??\UNC\server\share\a.txt)"));
+}
+
 TEST_F(USVFSTestAuto, AProcessThatIsGoneIsNotListed)
 {
   usvfs::shared::SharedMemoryT memory(boost::interprocess::open_only, "usvfs_test");
@@ -2523,7 +2707,63 @@ TEST_F(USVFSTestAuto, AProcessThatIsGoneIsNotListed)
   EXPECT_EQ(1u, count);
   EXPECT_EQ(::GetCurrentProcessId(), pids[0]);
   shared->unregisterProcess(gone);
+
+  // a process that ended while something still holds its handle: the id opens, but
+  // the process has an exit code
+  wchar_t command[] = L"cmd.exe /c exit 3";
+  STARTUPINFOW si{sizeof(si)};
+  PROCESS_INFORMATION pi{};
+  ASSERT_TRUE(::CreateProcessW(nullptr, command, nullptr, nullptr, FALSE,
+                               CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+  ::CloseHandle(pi.hThread);
+  EXPECT_EQ(WAIT_OBJECT_0, ::WaitForSingleObject(pi.hProcess, 10000));
+  shared->registerProcess(pi.dwProcessId);
+  count = 16;
+  EXPECT_TRUE(usvfsGetVFSProcessList(&count, pids));
+  EXPECT_EQ(1u, count);
+  shared->unregisterProcess(pi.dwProcessId);
+  ::CloseHandle(pi.hProcess);
+
   shared->unregisterProcess(::GetCurrentProcessId());
+}
+
+TEST_F(USVFSTestAuto, AProcessIdGivenAgainToAnotherProgramIsNotListed)
+{
+  usvfs::shared::SharedMemoryT memory(boost::interprocess::open_only, "usvfs_test");
+  auto* shared = memory.find<usvfs::SharedParameters>("parameters").first;
+  ASSERT_NE(nullptr, shared);
+  const DWORD self = ::GetCurrentProcessId();
+  size_t count     = 16;
+  DWORD pids[16]{};
+
+  // registered with another start than this process had: the program that was
+  // registered under this id ended, and the id now belongs to this one
+  shared->registerProcess(self, 1);
+  EXPECT_TRUE(usvfsGetVFSProcessList(&count, pids));
+  EXPECT_EQ(0u, count);
+  DWORD* list = nullptr;
+  EXPECT_TRUE(usvfsGetVFSProcessList2(&count, &list));
+  EXPECT_EQ(0u, count);
+  std::free(list);
+
+  // with its own start it is listed
+  FILETIME created{}, exited{}, kernel{}, user{};
+  ASSERT_TRUE(::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user));
+  shared->registerProcess(
+      self, (static_cast<uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime);
+  count = 16;
+  EXPECT_TRUE(usvfsGetVFSProcessList(&count, pids));
+  ASSERT_EQ(1u, count);
+  EXPECT_EQ(self, pids[0]);
+  ASSERT_EQ(1u, shared->registeredProcessStarts().size());
+  EXPECT_NE(0u, shared->registeredProcessStarts()[0].started);
+
+  // unregistering drops the start with the id
+  shared->unregisterProcess(self);
+  shared->registerProcess(self);
+  ASSERT_EQ(1u, shared->registeredProcessStarts().size());
+  EXPECT_EQ(0u, shared->registeredProcessStarts()[0].started);
+  shared->unregisterProcess(self);
 }
 
 TEST(MiniDump, AFolderThatTakesNoFileGivesNoDump)
