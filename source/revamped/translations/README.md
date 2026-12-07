@@ -3,7 +3,7 @@
 MO2's translation files (`organizer_<language>.qm`) predate MO2 Revamped, so
 they do not translate text added by Revamped or the Revamped plugins.
 `revamped_<language>.ts` supplies those strings for Spanish, German, French,
-Italian and Brazilian Portuguese. Other MO2 languages show the English text for
+Italian, Brazilian Portuguese and Russian. Other MO2 languages show the English text for
 Revamped additions.
 
 - Application strings use their usual Qt context and are only listed when the

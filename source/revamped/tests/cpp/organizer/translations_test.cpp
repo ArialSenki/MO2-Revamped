@@ -184,7 +184,7 @@ void contentNames(const QString& source)
           QString("content \"%1\" in Spanish: \"%2\"").arg(name, es));
     ++count;
   }
-  check(count == 16, QString("%1 content names read, not 16").arg(count));
+  check(count == 17, QString("%1 content names read, not 17").arg(count));
 }
 
 // the dashboard's updates card says "1 disponible", not "1 disponibles"
@@ -193,11 +193,13 @@ void updatesPlural(const QString& source)
   check(contents(source + "/modorganizer/src/fluentdashboard.cpp")
             .contains(u"tr(\"%n available\", nullptr, updates)"),
         "the dashboard's count has no plural");
-  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR", "ru"}) {
     const QStringList forms = translationsOf(
         source + "/revamped/translations/revamped_" + language + ".ts", "FluentDashboard",
         "%n available");
-    check(forms.size() == 2 && forms.filter("%n").size() == 2,
+    // Russian has three plural forms
+    const qsizetype expected = QString(language) == "ru" ? 3 : 2;
+    check(forms.size() == expected && forms.filter("%n").size() == expected,
           QString("%1: plural forms of \"%n available\": %2")
               .arg(language, forms.join(" | ")));
   }
@@ -240,7 +242,7 @@ void offlineAccount(const QString& source)
   check(contents(source + "/modorganizer/src/settingsdialognexus.cpp")
             .contains("tr(\"" + message + "\")"),
         "Settings > Nexus has no offline message");
-  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR", "ru"}) {
     const QStringList found = translationsOf(
         source + "/revamped/translations/revamped_" + language + ".ts",
         "NexusConnectionUI", message);
@@ -257,7 +259,7 @@ void saveProfileExists(const QString& source)
   check(code.contains(u"\"A game save profile named '{0}' already exists; \"") &&
             code.contains(u"\"MO2 kept it as it was.\""),
         "save_isolation.py has another text for the existing save profile");
-  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR", "ru"}) {
     const QStringList found = translationsOf(
         source + "/revamped/translations/revamped_" + language + ".ts",
         "EldenRingSaveIsolation",
@@ -428,7 +430,7 @@ void offlineGalleryAndMissingDrive(const QString& source)
   for (const QString& text : drive) {
     check(core.contains("tr(\"" + text + "\")"), "organizercore.cpp: " + text);
   }
-  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR", "ru"}) {
     const QString file = source + "/revamped/translations/revamped_" + language + ".ts";
     check(translationsOf(file, "CollectionBrowser", offline).size() == 1,
           QString("%1: the gallery's offline message").arg(language));
@@ -460,7 +462,7 @@ void offlineCollection(const QString& source)
   check(contents(source + "/modorganizer/src/collectionsession.cpp")
             .contains("tr(\"Offline mode: Nexus isn't asked for collections."),
         "a collection has no offline message");
-  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR", "ru"}) {
     check(translationsOf(source + "/revamped/translations/revamped_" + language + ".ts",
                          "CollectionSession", offline)
                   .size() == 1,
@@ -490,7 +492,7 @@ void unreadableFiles(const QString& source)
                  "again."},
       {"Wabbajack::Installer", "the patch can't be read"},
   };
-  for (const char* language : {"de", "es", "fr", "it", "pt_BR"}) {
+  for (const char* language : {"de", "es", "fr", "it", "pt_BR", "ru"}) {
     const QString file = source + "/revamped/translations/revamped_" + language + ".ts";
     for (const auto& m : messages) {
       const QStringList found = translationsOf(file, m.context, m.text);
@@ -543,7 +545,7 @@ void sameMessagesAsSpanish(const QString& source)
   const QString folder = source + "/revamped/translations/revamped_";
   const QSet<QString> spanishOnes = translatedMessages(folder + "es.ts");
   check(spanishOnes.size() > 1000, "too few Spanish translations read");
-  for (const char* language : {"de", "fr", "it", "pt_BR"}) {
+  for (const char* language : {"de", "fr", "it", "pt_BR", "ru"}) {
     const QSet<QString> others = translatedMessages(folder + language + ".ts");
     QStringList missing;
     for (const QString& key : spanishOnes) {
