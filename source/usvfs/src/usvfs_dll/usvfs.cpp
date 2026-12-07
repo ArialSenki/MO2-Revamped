@@ -557,7 +557,10 @@ void usvfsDisconnectForProcessExit()
   usvfs::sinks::shm_sink::closeForProcessExit();
 }
 
-bool processStillActive(DWORD pid)
+// started: when the registered process started (0 if unknown); a live process with
+// the same id that started at another time is a program that got the id after the
+// registered one ended without leaving the list, and does not count
+bool processStillActive(DWORD pid, uint64_t started)
 {
   HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
 
@@ -577,9 +580,15 @@ bool processStillActive(DWORD pid)
                                ::GetLastError());
     return false;
     // cov-exclude-end
-  } else {
-    return exitCode == STILL_ACTIVE;
   }
+  if (exitCode != STILL_ACTIVE) {
+    return false;
+  }
+  if (started != 0 && processStartTime(proc) != started) {
+    spdlog::get("usvfs")->debug("process id {} now belongs to another program", pid);
+    return false;
+  }
+  return true;
 }
 
 BOOL WINAPI usvfsGetVFSProcessList(size_t* count, LPDWORD processIDs)
@@ -592,10 +601,9 @@ BOOL WINAPI usvfsGetVFSProcessList(size_t* count, LPDWORD processIDs)
   if (context == nullptr) {
     *count = 0;
   } else {
-    std::vector<DWORD> pids = context->registeredProcesses();
-    size_t realCount        = 0;
-    for (DWORD pid : pids) {
-      if (processStillActive(pid)) {
+    size_t realCount = 0;
+    for (const auto& [pid, started] : context->registeredProcessStarts()) {
+      if (processStillActive(pid, started)) {
         if ((realCount < *count) && (processIDs != nullptr)) {
           processIDs[realCount] = pid;
         }
@@ -618,12 +626,12 @@ BOOL WINAPI usvfsGetVFSProcessList2(size_t* count, DWORD** buffer)
   *count  = 0;
   *buffer = nullptr;
 
-  std::vector<DWORD> pids = context->registeredProcesses();
-  auto last               = std::remove_if(pids.begin(), pids.end(), [](DWORD id) {
-    return !processStillActive(id);
-  });
-
-  pids.erase(last, pids.end());
+  std::vector<DWORD> pids;
+  for (const auto& [pid, started] : context->registeredProcessStarts()) {
+    if (processStillActive(pid, started)) {
+      pids.push_back(pid);
+    }
+  }
 
   if (pids.empty()) {
     return TRUE;

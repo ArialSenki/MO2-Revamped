@@ -154,9 +154,21 @@ std::wstring HookContext::dllPath() const
   return boost::filesystem::path(path).parent_path().make_preferred().wstring();
 }
 
+uint64_t processStartTime(HANDLE process)
+{
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!::GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+    return 0;  // cov-exclude: the handle comes with the rights to ask
+  }
+  return (static_cast<uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+}
+
 void HookContext::registerProcess(DWORD pid)
 {
-  m_Parameters->registerProcess(pid);
+  // a process registers itself (the hook manager, as it starts)
+  const uint64_t started =
+      pid == ::GetCurrentProcessId() ? processStartTime(::GetCurrentProcess()) : 0;
+  m_Parameters->registerProcess(pid, started);
 }
 
 void HookContext::releaseForProcessExit()
@@ -172,9 +184,9 @@ void HookContext::unregisterCurrentProcess()
   m_Parameters->unregisterProcess(::GetCurrentProcessId());
 }
 
-std::vector<DWORD> HookContext::registeredProcesses() const
+std::vector<RegisteredProcess> HookContext::registeredProcessStarts() const
 {
-  return m_Parameters->registeredProcesses();
+  return m_Parameters->registeredProcessStarts();
 }
 
 void HookContext::blacklistExecutable(const std::wstring& wexe)

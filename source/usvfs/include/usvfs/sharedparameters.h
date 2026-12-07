@@ -3,6 +3,7 @@
 #include "dllimport.h"
 #include "usvfsparameters.h"
 #include <shared_memory.h>
+#include <boost/container/flat_map.hpp>
 
 namespace usvfs
 {
@@ -19,6 +20,15 @@ public:
 private:
   shared::StringT m_processName;
   shared::StringT m_libraryPath;
+};
+
+// a process using the vfs and when it started (FILETIME ticks, 0 for unknown): a
+// process id that Windows gave again to another program after the first one ended
+// without leaving the list is told apart by its start
+struct RegisteredProcess
+{
+  DWORD pid;
+  uint64_t started;
 };
 
 class DLLEXPORT SharedParameters
@@ -47,8 +57,8 @@ public:
   std::size_t userCount();
 
   std::size_t registeredProcessCount() const;
-  std::vector<DWORD> registeredProcesses() const;
-  void registerProcess(DWORD pid);
+  std::vector<RegisteredProcess> registeredProcessStarts() const;
+  void registerProcess(DWORD pid, uint64_t started = 0);
   void unregisterProcess(DWORD pid);
 
   void blacklistExecutable(const std::string& name);
@@ -92,6 +102,13 @@ private:
   using ForcedLibraries =
       boost::container::slist<ForcedLibrary, ForcedLibraryAllocatorT>;
 
+  using ProcessStartAllocatorT =
+      shared::VoidAllocatorT::rebind<std::pair<DWORD, uint64_t>>::other;
+
+  using ProcessStarts =
+      boost::container::flat_map<DWORD, uint64_t, std::less<DWORD>,
+                                 ProcessStartAllocatorT>;
+
   mutable bi::interprocess_mutex m_mutex;
   shared::StringT m_instanceName;
   shared::StringT m_currentSHMName;
@@ -107,6 +124,8 @@ private:
   FileSuffixSkipList m_fileSuffixSkipList;
   DirectorySkipList m_directorySkipList;
   ForcedLibraries m_forcedLibraries;
+  // last, so the members above keep their place for a reader built before it
+  ProcessStarts m_processStarts;
 };
 
 }  // namespace usvfs

@@ -32,7 +32,7 @@ SharedParameters::SharedParameters(const usvfsParameters& reference,
       m_delayProcess(reference.delayProcessMs), m_userCount(1),
       m_processBlacklist(allocator), m_processList(allocator),
       m_fileSuffixSkipList(allocator), m_directorySkipList(allocator),
-      m_forcedLibraries(allocator)
+      m_forcedLibraries(allocator), m_processStarts(allocator)
 {}
 
 usvfsParameters SharedParameters::makeLocal() const
@@ -108,16 +108,27 @@ std::size_t SharedParameters::registeredProcessCount() const
   return m_processList.size();
 }
 
-std::vector<DWORD> SharedParameters::registeredProcesses() const
+std::vector<RegisteredProcess> SharedParameters::registeredProcessStarts() const
 {
   bi::scoped_lock lock(m_mutex);
-  return {m_processList.begin(), m_processList.end()};
+  std::vector<RegisteredProcess> result;
+  result.reserve(m_processList.size());
+  for (DWORD pid : m_processList) {
+    const auto start = m_processStarts.find(pid);
+    result.push_back({pid, start == m_processStarts.end() ? 0 : start->second});
+  }
+  return result;
 }
 
-void SharedParameters::registerProcess(DWORD pid)
+void SharedParameters::registerProcess(DWORD pid, uint64_t started)
 {
   bi::scoped_lock lock(m_mutex);
   m_processList.insert(pid);
+  if (started != 0) {
+    m_processStarts[pid] = started;
+  } else {
+    m_processStarts.erase(pid);
+  }
 }
 
 void SharedParameters::unregisterProcess(DWORD pid)
@@ -129,6 +140,7 @@ void SharedParameters::unregisterProcess(DWORD pid)
 
     if (itor != m_processList.end()) {
       m_processList.erase(itor);
+      m_processStarts.erase(pid);
       return;
     }
   }
