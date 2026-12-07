@@ -1,4 +1,5 @@
 #include "fluentstyle.h"
+#include "../../revamped/wine/winefonts.h"
 
 #include <QApplication>
 #include <QEvent>
@@ -332,7 +333,8 @@ void apply(QApplication& app)
 {
   g_theme = makeTheme(g_forceDark < 0 ? windowsUsesDarkApps() : g_forceDark == 1);
   app.setPalette(makePalette(g_theme));
-  app.setStyleSheet(styleSheet(g_theme));
+  // under Wine, a sans-serif face in place of Segoe UI last (winefonts.h)
+  app.setStyleSheet(styleSheet(g_theme) + mo2r::wine::sansFamilyRule());
   for (QWidget* window : QApplication::topLevelWidgets()) {
     matchTitleBar(window);
   }
@@ -354,7 +356,9 @@ void install(QApplication& app, int forceDark)
     app.setStyle(fusion);
   }
   QFont font(QStringLiteral("Segoe UI Variable Text"));
-  if (!QFontDatabase::families().contains(font.family())) {
+  if (!mo2r::wine::sansFamily().isEmpty()) {
+    font.setFamily(mo2r::wine::sansFamily());
+  } else if (!QFontDatabase::families().contains(font.family())) {
     font.setFamily(QStringLiteral("Segoe UI"));
   }
   font.setPointSizeF(9.0);

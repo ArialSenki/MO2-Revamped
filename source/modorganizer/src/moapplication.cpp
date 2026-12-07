@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "moapplication.h"
+#include "../../revamped/wine/winefonts.h"
 #include <QAbstractButton>
 #include <QAbstractNativeEventFilter>
 #include <QAbstractItemView>
@@ -2385,8 +2386,9 @@ void MOApplication::updateStyle(const QString& fileName)
       if (userTheme && userTheme->oled) {
         if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text)) {
           setStyleSheet(UserTheme::composeStyleSheet(
-              *userTheme, QString::fromUtf8(stylesheet.readAll()),
-              UserTheme::oledRules()));
+                            *userTheme, QString::fromUtf8(stylesheet.readAll()),
+                            UserTheme::oledRules()) +
+                        mo2r::wine::sansFamilyRule());
           log::info("theme OLED Black on top of {}", stylesheet.fileName());
         } else {
           log::warn("can't read '{}' for OLED Black", stylesheet.fileName());
@@ -2396,12 +2398,21 @@ void MOApplication::updateStyle(const QString& fileName)
         if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text) &&
             own.open(QIODevice::ReadOnly | QIODevice::Text)) {
           setStyleSheet(UserTheme::composeStyleSheet(
-              *userTheme, QString::fromUtf8(stylesheet.readAll()),
-              QString::fromUtf8(own.readAll())));
+                            *userTheme, QString::fromUtf8(stylesheet.readAll()),
+                            QString::fromUtf8(own.readAll())) +
+                        mo2r::wine::sansFamilyRule());
           log::info("theme '{}' on top of {}", userTheme->name,
                     UserTheme::baseFileName(userTheme->dark));
         } else {
           log::warn("can't read the theme '{}'", fileName);
+        }
+      } else if (const QString wineFont = mo2r::wine::sansFamilyRule();
+                 !wineFont.isEmpty()) {
+        // under Wine: the theme with a sans-serif face in place of Segoe UI last
+        if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text)) {
+          setStyleSheet(QString::fromUtf8(stylesheet.readAll()) + wineFont);
+        } else {
+          setStyleSheet(QString("file:///%1").arg(fileName));
         }
       } else {
         setStyleSheet(QString("file:///%1").arg(fileName));
