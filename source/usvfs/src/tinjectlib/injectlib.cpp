@@ -119,6 +119,12 @@ void addStub(size_t userDataSize, X86Assembler& assembler, bool skipInit,
 
 #if BOOST_ARCH_X86_64
   pushAll(assembler);
+  // The stub runs on whatever stack the thread had, and the calls below need it
+  // aligned to 16 bytes as the x64 calling convention says. Real CPUs mostly let a
+  // misaligned stack pass; the x64 emulation of Windows on ARM does not. rbp (saved
+  // above) keeps the stack pointer to go back to.
+  assembler.mov(rbp, rsp);
+  assembler.and_(rsp, imm(-16));
   // call load library for the actual injection
   assembler.mov(rcx, imm(reinterpret_cast<int64_t>(&remoteData->dllName)));
   assembler.mov(rax, imm((intptr_t)(void*)localData->loadLibrary));
@@ -136,6 +142,7 @@ void addStub(size_t userDataSize, X86Assembler& assembler, bool skipInit,
     assembler.call(rax);
     assembler.add(rsp, 32);
     assembler.int3();*/
+  assembler.mov(rsp, rbp);
   popAll(assembler);
   assembler.ret();
   assembler.bind(Label_DLLLoaded);
@@ -166,7 +173,8 @@ void addStub(size_t userDataSize, X86Assembler& assembler, bool skipInit,
     assembler.bind(Label_SkipInit);
   }
 
-  // restore registers
+  // restore the stack pointer and the registers
+  assembler.mov(rsp, rbp);
   popAll(assembler);
 #else
 

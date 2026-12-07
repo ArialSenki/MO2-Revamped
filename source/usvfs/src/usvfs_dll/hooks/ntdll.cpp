@@ -357,6 +357,55 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFileEx(
   return res;
 }
 
+namespace
+{
+
+// Wine names files by their \??\X:\ path where Windows gives the device
+// (\Device\HarddiskVolume3\...); a program that compares the two, as Community
+// Shaders does to find the DLSS files, has to get the form its system uses
+bool objectNamesKeepDosPaths()
+{
+  static const bool wine =
+      ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+  return wine;
+}
+
+bool isDrivePath(const std::wstring& path)
+{
+  return path.size() >= 6 && path.compare(0, 4, LR"(\??\)") == 0 && path[5] == L':';
+}
+
+}  // namespace
+
+std::wstring usvfs::objectNameOf(const std::wstring& path)
+{
+  if (objectNamesKeepDosPaths() || !isDrivePath(path)) {
+    return path;
+  }
+  std::wstring name = path;
+  // a subst drive may stand for a folder on another subst drive
+  for (int hop = 0; hop < 8; ++hop) {
+    WCHAR device[MAX_PATH];
+    const std::wstring drive = name.substr(4, 2);
+    if (::QueryDosDeviceW(drive.c_str(), device, ARRAYSIZE(device)) == 0) {
+      return name;  // cov-exclude: the drive of a path the caller opened has a device
+    }
+    // what follows the drive and its separator
+    const std::wstring rest = name.size() > 7 ? name.substr(7) : std::wstring();
+    std::wstring target(device);
+    if (!isDrivePath(target)) {
+      return target + L'\\' + rest;
+    }
+    // subst: the folder the drive stands for (\??\D:\folder), then that folder's
+    // own drive
+    if (target.back() == L'\\') {
+      target.pop_back();
+    }
+    name = target + L'\\' + rest;
+  }
+  return name;  // cov-exclude: subst drives chained more than 8 deep
+}
+
 DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryObject(
     HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectInformationClass,
     PVOID ObjectInformation, ULONG ObjectInformationLength, PULONG ReturnLength)
@@ -394,17 +443,9 @@ DLLEXPORT NTSTATUS WINAPI usvfs::hook_NtQueryObject(
       // https://learn.microsoft.com/en-us/windows/win32/fileio/displaying-volume-paths
       //
 
-      // TODO: is that always true?
-      // path should start with \??\X: - we need to replace this by device name
-      //
-      WCHAR deviceName[MAX_PATH];
-      std::wstring buffer(static_cast<LPCWSTR>(trackerInfo));
-      buffer[6] = L'\0';
-
-      QueryDosDeviceW(buffer.data() + 4, deviceName, ARRAYSIZE(deviceName));
-
-      buffer = std::wstring(deviceName) + L'\\' +
-               std::wstring(buffer.data() + 7, buffer.size() - 7);
+      // the tracker has the path the caller opened, \??\X:\...: named the way the
+      // system names the object (see objectNameOf)
+      std::wstring buffer = usvfs::objectNameOf(static_cast<LPCWSTR>(trackerInfo));
 
       // the name is put in the buffer AFTER the struct, so the required size if
       // sizeof(OBJECT_NAME_INFORMATION) + the number of bytes for the name + 2 bytes

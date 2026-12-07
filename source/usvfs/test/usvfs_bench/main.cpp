@@ -665,17 +665,78 @@ int child(const sfs::path& root, int repeat, const sfs::path& out, size_t expect
     return n;
   });
 
+  // the same work spread over USVFS_BENCH_THREADS threads (4 by default), as a game
+  // or a plugin loading on several threads at once; compared with the one-thread
+  // phase it shows how much the hooks hold the threads up
+  const size_t threads = [] {
+    const std::wstring t = envW(L"USVFS_BENCH_THREADS");
+    const size_t n = t.empty() ? 4 : std::wcstoul(t.c_str(), nullptr, 10);
+    return n == 0 ? size_t{1} : n;
+  }();
+  auto onThreads = [&](size_t items, auto&& work) {
+    std::atomic<size_t> total{0};
+    std::vector<std::thread> pool;
+    for (size_t t = 0; t < threads; ++t) {
+      pool.emplace_back([&, t] {
+        size_t n = 0;
+        for (size_t i = t; i < items; i += threads) {
+          n += work(i);
+        }
+        total += n;
+      });
+    }
+    for (auto& th : pool) {
+      th.join();
+    }
+    return total.load();
+  };
+  timed("getAttributesMT", [&] {
+    return onThreads(first.files.size(), [&](size_t i) -> size_t {
+      return GetFileAttributesW(first.files[i].c_str()) != INVALID_FILE_ATTRIBUTES;
+    });
+  });
+  timed("patternPerDirMT", [&] {
+    return onThreads(first.dirs.size(), [&](size_t i) -> size_t {
+      size_t n = 0;
+      WIN32_FIND_DATAW fd;
+      HANDLE h = FindFirstFileExW((first.dirs[i] + L"\\*.nif").c_str(), FindExInfoBasic,
+                                  &fd, FindExSearchNameMatch, nullptr, 0);
+      if (h != INVALID_HANDLE_VALUE) {
+        do {
+          ++n;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+      }
+      return n;
+    });
+  });
+  timed("openReadSampleMT", [&] {
+    return onThreads((first.files.size() + 15) / 16, [&](size_t i) -> size_t {
+      char b[16];
+      HANDLE h = CreateFileW(first.files[i * 16].c_str(), GENERIC_READ, FILE_SHARE_READ,
+                             nullptr, OPEN_EXISTING, 0, nullptr);
+      if (h == INVALID_HANDLE_VALUE) {
+        return 0;
+      }
+      DWORD read = 0;
+      const bool got = ReadFile(h, b, sizeof(b), &read, nullptr) && read > 0;
+      CloseHandle(h);
+      return got ? 1 : 0;
+    });
+  });
+
   for (const auto& p : phases) {
-    if (p.name == "getAttributes" || p.name == "openRead" ||
+    if (p.name == "getAttributes" || p.name == "getAttributesMT" || p.name == "openRead" ||
         p.name == "getAttributesMissing") {
       if (p.count != first.files.size()) {
         std::printf("child: %s got %zu of %zu files\n", p.name.c_str(), p.count,
                     first.files.size());
         ok = false;
       }
-    } else if (p.name == "openReadSample") {
+    } else if (p.name == "openReadSample" || p.name == "openReadSampleMT") {
       // empty files read nothing: only the count of a whole list is checked
-    } else if (p.name != "patternPerDir" && p.name != "rootPatterns" &&
+    } else if (p.name != "patternPerDir" && p.name != "patternPerDirMT" &&
+               p.name != "rootPatterns" &&
                p.count != expected) {
       std::printf("child: %s listed %zu, expected %zu\n", p.name.c_str(), p.count,
                   expected);
