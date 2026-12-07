@@ -79,7 +79,13 @@ class ModIo:
         wanted = name.strip().casefold()
         if not wanted:
             return None
-        found = self._call(f"/games/{self.game_id()}/mods", _q=name.strip(), _limit=20)
+        # a filter on the name, not _q: that is a full-text search by date,
+        # where the mod itself can be past the first page; -lk ignores case
+        # ("*" is its wildcard)
+        found = self._call(
+            f"/games/{self.game_id()}/mods",
+            **{"name-lk": name.strip(), "_limit": 20},
+        )
         for data in found.get("data") or []:
             if str(data.get("name") or "").strip().casefold() == wanted:
                 return self._describe(data)

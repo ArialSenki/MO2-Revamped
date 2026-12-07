@@ -287,7 +287,7 @@ class AfterGameTest(unittest.TestCase):
         self.assertEqual(list(found), [0])
         self.assertEqual(found[0]["id"], 77)
         self.assertEqual(found[0]["url"], "https://mod.io/g/baldursgate3/m/mantis-i")
-        self.assertTrue(any("_q=Mantis" in u for u in asked))
+        self.assertTrue(any("name-lk=Mantis" in u for u in asked))
 
     def test_asked_and_the_choice_kept(self):
         mods = self.game.overwrite_path / "Mods"

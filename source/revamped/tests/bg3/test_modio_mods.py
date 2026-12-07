@@ -22,13 +22,13 @@ def modio(mods: dict[str, dict]):
     def fetch(url: str):
         path, _, query = url.split("/v1", 1)[1].partition("?")
         params = dict(urllib.parse.parse_qsl(query))
-        asked.append((path, params.get("_q", "")))
+        asked.append((path, params.get("name-lk", "")))
         if path == "/games":
             return {"data": [{"id": 6715}]}
         if path == "/games/6715/tags":
             return {"data": [{"name": "Categories", "tags": ["Gameplay", "Visuals"]}, {"name": "Platform", "tags": ["PC"]}]}
         if path == "/games/6715/mods":
-            hit = mods.get(params.get("_q", ""))
+            hit = mods.get(params.get("name-lk", ""))
             return {"data": [hit] if hit else []}
         raise urllib.error.HTTPError(url, 404, "no", None, None)
 
