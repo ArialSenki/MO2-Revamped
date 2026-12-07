@@ -363,10 +363,11 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFileEx(
 namespace
 {
 
-// Wine names files by their \??\X:\ path where Windows gives the device
-// (\Device\HarddiskVolume3\...); a program that compares the two, as Community
-// Shaders does to find the DLSS files, has to get the form its system uses
-bool objectNamesKeepDosPaths()
+// Wine answers some calls otherwise than Windows. It names files by their \??\X:\...
+// path where Windows gives the device (\Device\HarddiskVolume3\...); a program that
+// compares the two, as Community Shaders does to find the DLSS files, has to get the
+// form its system uses
+bool underWine()
 {
   static const bool wine =
       ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
@@ -398,7 +399,7 @@ std::wstring usvfs::objectNameOf(const std::wstring& path)
     const std::wstring rest = name.size() > 7 ? name.substr(7) : std::wstring();
     std::wstring target(device);
     if (!isDrivePath(target)) {
-      return objectNamesKeepDosPaths() ? name : target + L'\\' + rest;
+      return underWine() ? name : target + L'\\' + rest;
     }
     // subst: the folder the drive stands for (\??\D:\folder), then that folder's
     // own drive
@@ -861,14 +862,19 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     break;
   }
 
+  // the rights asked for, generic (Wine's CreateFile passes GENERIC_WRITE on as it is)
+  // or already mapped to the file rights
+  const auto asked = [&](ACCESS_MASK generic, ACCESS_MASK mapped) {
+    return (DesiredAccess & generic) != 0 || (DesiredAccess & mapped) == mapped;
+  };
   DWORD convertedAccess = 0;
-  if ((DesiredAccess & FILE_GENERIC_READ) == FILE_GENERIC_READ)
+  if (asked(GENERIC_READ, FILE_GENERIC_READ))
     convertedAccess |= GENERIC_READ;
-  if ((DesiredAccess & FILE_GENERIC_WRITE) == FILE_GENERIC_WRITE)
+  if (asked(GENERIC_WRITE, FILE_GENERIC_WRITE))
     convertedAccess |= GENERIC_WRITE;
-  if ((DesiredAccess & FILE_GENERIC_EXECUTE) == FILE_GENERIC_EXECUTE)
+  if (asked(GENERIC_EXECUTE, FILE_GENERIC_EXECUTE))
     convertedAccess |= GENERIC_EXECUTE;
-  if ((DesiredAccess & FILE_ALL_ACCESS) == FILE_ALL_ACCESS)
+  if (asked(GENERIC_ALL, FILE_ALL_ACCESS))
     convertedAccess |= GENERIC_ALL;
 
   ULONG originalDisposition = CreateDisposition;
@@ -943,12 +949,15 @@ NTSTATUS ntdll_mess_NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     res = static_cast<NTSTATUS>(0xC0000035L);  // STATUS_OBJECT_NAME_COLLISION
   } else if (rerouter.underFile()) {
     // a new file under a file (data\mod.txt\x): the create target got folders named
-    // like the files and the call succeeded. Windows' answer on a real folder
-    // (measured), where a folder with supersede or overwrite is refused first
+    // like the files and the call succeeded. The system's answer on a real folder
+    // (measured): Windows refuses a folder with supersede or overwrite first, Wine 10
+    // only one with overwrite
+    const bool folderCall = (CreateOptions & FILE_DIRECTORY_FILE) != 0;
     const bool badFolderCall =
-        (CreateOptions & FILE_DIRECTORY_FILE) != 0 &&
-        (CreateDisposition == FILE_SUPERSEDE || CreateDisposition == FILE_OVERWRITE ||
-         CreateDisposition == FILE_OVERWRITE_IF);
+        folderCall &&
+        (CreateDisposition == FILE_OVERWRITE ||
+         (!underWine() &&
+          (CreateDisposition == FILE_SUPERSEDE || CreateDisposition == FILE_OVERWRITE_IF)));
     res = static_cast<NTSTATUS>(badFolderCall ? 0xC000000DL    // STATUS_INVALID_PARAMETER
                                               : 0xC000003AL);  // STATUS_OBJECT_PATH_NOT_FOUND
   } else {

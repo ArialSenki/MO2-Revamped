@@ -13,6 +13,7 @@
 // The listings, and the search paths of directory handles, are kept here rather than
 // in the hook context, so that closing a handle no longer takes the context lock.
 
+#include <dllimport.h>
 #include <ntdll_declarations.h>
 
 #include <string>
@@ -57,5 +58,11 @@ void forgetListing(HANDLE handle) noexcept;
 // Whether the calling thread is opening a folder for a listing itself, which the open
 // hooks pass straight to ntdll.
 bool isInternalOpen();
+
+// Whether a name matches the pattern of a query, both upper case, as
+// RtlIsNameInExpression matches them: * and ?, and the DOS wildcards FindFirstFile
+// turns patterns into (< for *, > for ?, " for .). For systems without
+// RtlIsNameInExpression (Wine 10).
+DLLEXPORT bool matchesDosPattern(const wchar_t* pattern, const wchar_t* name);
 
 }  // namespace usvfs::dirlisting

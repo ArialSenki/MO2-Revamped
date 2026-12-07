@@ -43,6 +43,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <spdlog/spdlog.h>
 
 #include <hookcontext.h>
+#include <hooks/dirlisting.h>
 #include <hooks/kernel32.h>
 #include <hooks/ntdll.h>
 #include <logging.h>
@@ -2676,6 +2677,54 @@ TEST_F(USVFSTest, ATreeWhoseNameAnotherObjectHasCannotBeMade)
   ::CloseHandle(taken);
   EXPECT_NO_THROW(
       usvfs::RedirectionTreeContainer("usvfs_taken_tree", 64 * 1024));
+}
+
+TEST(DosPattern, MatchesAsTheSystemDoes)
+{
+  // FindFirstFile hands patterns over with DOS wildcards: ?lain.txt as >LAIN.TXT,
+  // PLAIN.* as PLAIN"*, *.TXT as <.TXT
+  const wchar_t* patterns[] = {
+      L"*",        L"*.*",       L"*.TXT",     L"<.TXT",     L"PLAIN.*",  L"PLAIN\"*",
+      L"?LAIN.TXT", L">LAIN.TXT", L"PLAIN.T?T", L"PLAIN.T>T", L"PLAIN\"T?T", L"<",
+      L"<.",       L"*.",        L"<.<",       L"A>>>",      L"A>>>.>>>", L"A???",
+      L"A\"",      L"A\"*",      L"A<",        L"<A",        L"A*B",      L"A<B",
+      L"\"*",      L">",         L">>",        L"*\"",       L"<\"",      L"PLAIN.TXT",
+      L"A.B.<",    L"A.<.C",     L"<.C",       L"A>.C",      L"A\"B",     L"A\"\"B",
+      L"<<",       L"<*",        L"*<",        L">.>",       L"A.>",      L"A>\"",
+      L"<\"<",     L"?",         L"??",        L"*.?"};
+  const wchar_t* names[] = {L"PLAIN.TXT", L"PLAIN",  L"A",       L"AB",      L"ABC",
+                            L"A.B",       L"A.B.C",  L"A.",      L".A",      L"ABCD",
+                            L"ABCDE.FGH", L"X.TXT",  L"PLAIN.T", L"A.B.C.D", L"AXB",
+                            L"A.C",       L"AB.C",   L"..",      L".",
+                            L"A.B.",      L"AB.",    L"...",     L"A..B",    L"A.BC.D"};
+  using IsNameInExpression =
+      BOOLEAN(NTAPI*)(PUNICODE_STRING, PUNICODE_STRING, BOOLEAN, PWCH);
+  const auto system = reinterpret_cast<IsNameInExpression>(
+      ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "RtlIsNameInExpression"));
+  if (system == nullptr) {
+    // Wine 10: a few results Windows gives, checked by hand
+    EXPECT_TRUE(usvfs::dirlisting::matchesDosPattern(L">LAIN.TXT", L"PLAIN.TXT"));
+    EXPECT_TRUE(usvfs::dirlisting::matchesDosPattern(L"PLAIN\"*", L"PLAIN.TXT"));
+    EXPECT_TRUE(usvfs::dirlisting::matchesDosPattern(L"PLAIN\"*", L"PLAIN"));
+    EXPECT_TRUE(usvfs::dirlisting::matchesDosPattern(L"<.TXT", L"A.B.TXT"));
+    EXPECT_FALSE(usvfs::dirlisting::matchesDosPattern(L"<.TXT", L"A.TXT.B"));
+    EXPECT_FALSE(usvfs::dirlisting::matchesDosPattern(L"A>>>", L"ABCDE"));
+    return;
+  }
+  for (const wchar_t* pattern : patterns) {
+    for (const wchar_t* name : names) {
+      UNICODE_STRING expression{
+          static_cast<USHORT>(wcslen(pattern) * 2), static_cast<USHORT>(wcslen(pattern) * 2),
+          const_cast<PWSTR>(pattern)};
+      UNICODE_STRING candidate{static_cast<USHORT>(wcslen(name) * 2),
+                               static_cast<USHORT>(wcslen(name) * 2),
+                               const_cast<PWSTR>(name)};
+      const bool expected = system(&expression, &candidate, FALSE, nullptr) != FALSE;
+      EXPECT_EQ(expected, usvfs::dirlisting::matchesDosPattern(pattern, name))
+          << ::testing::PrintToString(std::wstring(pattern)) << " / "
+          << ::testing::PrintToString(std::wstring(name));
+    }
+  }
 }
 
 TEST(ObjectName, ASubstDriveIsNamedByTheFolderItStandsFor)

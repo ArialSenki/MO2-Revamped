@@ -27,6 +27,10 @@
 
 namespace ush = usvfs::shared;
 
+#ifndef STATUS_INVALID_INFO_CLASS
+#define STATUS_INVALID_INFO_CLASS ((NTSTATUS)0xC0000003L)
+#endif
+
 // the path tracker of ntdll.cpp: the path each handle was opened with
 usvfs::UnicodeString lookupHandlePath(HANDLE handle);
 
@@ -294,7 +298,7 @@ public:
                                const_cast<PWSTR>(name.data())};
       return isNameInExpression()(&expression, &candidate, TRUE, nullptr) != FALSE;
     }
-    return fallbackMatch(m_upcased.c_str(), folded(name).c_str());
+    return matchesDosPattern(m_upcased.c_str(), folded(name).c_str());
   }
 
 private:
@@ -306,28 +310,6 @@ private:
     static const IsNameInExpression fn = reinterpret_cast<IsNameInExpression>(
         ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "RtlIsNameInExpression"));
     return fn;
-  }
-
-  // '*' and '?' only, both upper case already
-  static bool fallbackMatch(const wchar_t* p, const wchar_t* n)
-  {
-    if (*p == L'\0') {
-      return *n == L'\0';
-    }
-    if (*p == L'*') {
-      for (;; ++n) {
-        if (fallbackMatch(p + 1, n)) {
-          return true;
-        }
-        if (*n == L'\0') {
-          return false;
-        }
-      }
-    }
-    if (*n == L'\0') {
-      return false;
-    }
-    return (*p == L'?' || *p == *n) && fallbackMatch(p + 1, n + 1);
   }
 
   std::wstring m_upcased;
@@ -804,6 +786,14 @@ NTSTATUS Listing::fillRegular(const Query& query, const Layout& layout, Output& 
       query.statusBlock->Information = given;
       return STATUS_BUFFER_OVERFLOW;
     }
+    if (res == STATUS_INVALID_INFO_CLASS) {
+      // a class the filesystem does not give (Wine 10: the extended id ones): the
+      // caller is told, as ntdll tells it, and asks again with another class
+      // cov-exclude-begin: every class a listing lays out is given by Windows' filesystems; Wine 10 refuses 60 and 63 (run under Wine)
+      restartRegular = restart != FALSE;
+      return res;
+      // cov-exclude-end
+    }
     if (res != STATUS_SUCCESS || status.Information == 0) {
       // the end of the disk entries, or an error that ends them as it did before
       m_regularDone = true;
@@ -852,6 +842,14 @@ NTSTATUS Listing::answer(const Query& query, const Layout& layout)
     const NTSTATUS res = fillRegular(query, layout, out);
     if (res == STATUS_BUFFER_OVERFLOW) {
       return res;
+    }
+    if (res == STATUS_INVALID_INFO_CLASS) {
+      // cov-exclude-begin: every class a listing lays out is given by Windows' filesystems; Wine 10 refuses 60 and 63 (run under Wine)
+      m_firstAnswer                  = firstAnswer;
+      query.statusBlock->Status      = res;
+      query.statusBlock->Information = 0;
+      return res;
+      // cov-exclude-end
     }
   }
   if (m_regularDone && out.empty()) {
@@ -1198,6 +1196,58 @@ void complete(const Query& query, NTSTATUS res)
 }
 
 }  // namespace
+
+bool matchesDosPattern(const wchar_t* p, const wchar_t* n)
+{
+  switch (*p) {
+  case L'\0':
+    return *n == L'\0';
+  case L'*':
+    for (;; ++n) {
+      if (matchesDosPattern(p + 1, n)) {
+        return true;
+      }
+      if (*n == L'\0') {
+        return false;
+      }
+    }
+  case L'<': {
+    // any characters up to the last dot of the name, that dot included
+    const wchar_t* lastDot = wcsrchr(n, L'.');
+    const wchar_t* end     = lastDot != nullptr ? lastDot + 1 : n + wcslen(n);
+    for (;; ++n) {
+      if (matchesDosPattern(p + 1, n)) {
+        return true;
+      }
+      if (n == end) {
+        return false;
+      }
+    }
+  }
+  case L'>':
+    // one character; none at a dot or at the end of the name, though a dot that
+    // ends the name may be taken
+    if (*n == L'\0') {
+      return matchesDosPattern(p + 1, n);
+    }
+    if (*n == L'.') {
+      return matchesDosPattern(p + 1, n) ||
+             (n[1] == L'\0' && matchesDosPattern(p + 1, n + 1));
+    }
+    return matchesDosPattern(p + 1, n + 1);
+  case L'"':
+    // a dot, or nothing at the end of the name
+    if (*n == L'.') {
+      return matchesDosPattern(p + 1, n + 1);
+    }
+    return *n == L'\0' && matchesDosPattern(p + 1, n);
+  default:
+    if (*n == L'\0') {
+      return false;
+    }
+    return (*p == L'?' || *p == *n) && matchesDosPattern(p + 1, n + 1);
+  }
+}
 
 NTSTATUS queryNative(const Query& query)
 {

@@ -112,8 +112,14 @@ void HookManager::installHook(HMODULE module1, HMODULE module2,
 
   if (handle == INVALID_HOOK) {
     // cov-exclude-begin: a system function that does not exist in this Windows (CopyFile2 on old versions)
-    spdlog::get("usvfs")->error("failed to hook {0}: {1}", functionName,
-                                GetErrorString(err));
+    if (funcAddr == nullptr) {
+      // a function this system simply lacks (Wine 10 has no NtQueryDirectoryFileEx):
+      // not an error, and an error would wait on a full log queue at every start
+      spdlog::get("usvfs")->info("{0} is not in this system, not hooked", functionName);
+    } else {
+      spdlog::get("usvfs")->error("failed to hook {0}: {1}", functionName,
+                                  GetErrorString(err));
+    }
     // cov-exclude-end
   } else {  // cov-exclude: the end of the failure above: a system function this Windows does not have
     m_Hooks.insert(make_pair(std::string(functionName), handle));
