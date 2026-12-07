@@ -342,10 +342,13 @@ NTSTATUS WINAPI usvfs::hook_NtQueryDirectoryFileEx(
 {
   PreserveGetLastError ntFunctionsDoNotChangeGetLastError;
 
+  // a system without NtQueryDirectoryFileEx (Wine 10) is read with
+  // NtQueryDirectoryFile, which takes the same flags apart
+  const bool systemHasEx = ::NtQueryDirectoryFileEx != nullptr;
   const dirlisting::Query query{FileHandle,    Event,           ApcRoutine,
                                 ApcContext,    IoStatusBlock,   FileInformation,
                                 Length,        FileInformationClass, QueryFlags,
-                                FileName,      true};
+                                FileName,      systemHasEx};
 
   NTSTATUS res = STATUS_NO_MORE_FILES;
   HOOK_START_GROUP(MutExHookGroup::FIND_FILES)
@@ -379,11 +382,12 @@ bool isDrivePath(const std::wstring& path)
 
 std::wstring usvfs::objectNameOf(const std::wstring& path)
 {
-  if (objectNamesKeepDosPaths() || !isDrivePath(path)) {
+  if (!isDrivePath(path)) {
     return path;
   }
   std::wstring name = path;
-  // a subst drive may stand for a folder on another subst drive
+  // a subst drive may stand for a folder on another subst drive; Wine follows them
+  // too, and names the file by the folder at the end, \??\C:\folder\...
   for (int hop = 0; hop < 8; ++hop) {
     WCHAR device[MAX_PATH];
     const std::wstring drive = name.substr(4, 2);
@@ -394,7 +398,7 @@ std::wstring usvfs::objectNameOf(const std::wstring& path)
     const std::wstring rest = name.size() > 7 ? name.substr(7) : std::wstring();
     std::wstring target(device);
     if (!isDrivePath(target)) {
-      return target + L'\\' + rest;
+      return objectNamesKeepDosPaths() ? name : target + L'\\' + rest;
     }
     // subst: the folder the drive stands for (\??\D:\folder), then that folder's
     // own drive
