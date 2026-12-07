@@ -624,7 +624,7 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         except Exception as e:  # noqa: BLE001 - only a reminder
             log_info(f"after {name} was removed: {e}")
 
-    def _on_mod_states(self, *_args) -> None:
+    def _on_mod_states(self, _states: dict[str, mobase.ModState]) -> None:
         """A mod made from a mod.io pak is activated right after it is made:
         the mod.io mods are listed again then (cheap: MO2's own data)."""
         if self._removal_watch is not None and self._organizer.managedGame() is self:

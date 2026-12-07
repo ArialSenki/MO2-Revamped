@@ -291,7 +291,11 @@ def check_updates_in_background(game, organizer, key: str, fetch=None) -> None:
         try:
             state["newer"] = ask_updates(key, rows, fetch)
         except ModIoError as e:
-            state["error"] = str(e)
+            if e.code == 0:
+                # offline, or mod.io down: checked again at the next start
+                state["offline"] = str(e)
+            else:
+                state["error"] = str(e)
         except Exception as e:  # noqa: BLE001 - logged, nothing else
             state["error"] = f"{type(e).__name__}: {e}"
 
@@ -301,6 +305,9 @@ def check_updates_in_background(game, organizer, key: str, fetch=None) -> None:
     def finish() -> None:
         if thread.is_alive():
             QTimer.singleShot(500, finish)
+            return
+        if "offline" in state:
+            log_info(f"mod.io updates not checked (offline?): {state['offline']}")
             return
         if "error" in state:
             log_warning(f"mod.io updates: {state['error']}")
