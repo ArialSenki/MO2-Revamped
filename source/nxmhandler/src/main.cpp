@@ -19,6 +19,8 @@
 #include <QTimer>
 #include <QTranslator>
 
+#include "../../revamped/wine/winegaps.h"
+
 
 #pragma comment(linker, "/manifestDependency:\"name='dlls' processorArchitecture='x86' version='1.0.0.0' type='win32' \"")
 
@@ -345,6 +347,8 @@ static bool chooseHandlerFor(HandlerStorage &storage, const QString &game)
 
 int main(int argc, char *argv[])
 {
+  // under Wine, Qt's colour profile call would end the process (winegaps.h)
+  mo2r::wine::fillGaps();
   QApplication app(argc, argv);
   Fluent::install(app);
   installTranslators(app);

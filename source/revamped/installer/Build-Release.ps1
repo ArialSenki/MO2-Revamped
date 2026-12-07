@@ -1268,6 +1268,26 @@ foreach ($name in @('concrt140.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140
     }
     Copy-Item -LiteralPath $source -Destination (Join-Path $wineRuntime $name) -Force
 }
+# our own icuuc.dll for Wine and Proton (source\revamped\wine\icuuc.cpp): Qt 6.12's
+# Qt6Core imports ICU's converters from Windows' icuuc.dll, which Wine 10 does not
+# have, and Wine then refuses to start MO2 at all. It goes in the same folder, so
+# the setup puts it beside ModOrganizer.exe and in dlls\ only under Wine; Windows
+# keeps its own
+$icuSource = Join-Path $repoRoot 'source\revamped\wine\icuuc.cpp'
+$icuBuild = Join-Path $buildRoot 'wine-icuuc'
+New-Item -ItemType Directory -Force -Path $icuBuild | Out-Null
+$icuDll = Join-Path $icuBuild 'icuuc.dll'
+$icuCmd = Join-Path $icuBuild 'build.cmd'
+[IO.File]::WriteAllText($icuCmd, (
+    "@echo off`r`ncall `"$devCmd`" -no_logo -arch=amd64 -host_arch=amd64`r`n" +
+    "cl /nologo /O2 /MT /EHsc /W4 /LD /std:c++17 `"$icuSource`" " +
+    "/Fo`"$icuBuild\\`" /Fe`"$icuDll`"`r`n"),
+    [Text.Encoding]::ASCII)
+Invoke-CmdScript $icuCmd
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $icuDll -PathType Leaf)) {
+    throw 'The icuuc.dll for Wine did not build.'
+}
+Copy-Item -LiteralPath $icuDll -Destination (Join-Path $wineRuntime 'icuuc.dll') -Force
 Copy-Item -LiteralPath $generalUninstallerStub -Destination (Join-Path $fullStage 'unins000.exe') -Force
 Copy-RevampedLicenses -DestinationRoot $fullStage
 Write-BasicGamesManifest -StageRoot $fullStage

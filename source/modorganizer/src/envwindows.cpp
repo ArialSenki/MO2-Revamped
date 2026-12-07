@@ -4,6 +4,8 @@
 #include <log.h>
 #include <utility.h>
 
+#include "../../revamped/wine/winegaps.h"
+
 namespace env
 {
 
@@ -40,6 +42,22 @@ bool runningUnderWine()
     return false;
   }();
   return wine;
+}
+
+void fillWineGaps()
+{
+  switch (mo2r::wine::fillGaps()) {
+  case mo2r::wine::GapResult::Filled:
+    log::debug("under Wine: mscms' WcsCreateIccProfile answers no profile");
+    break;
+  case mo2r::wine::GapResult::Failed:
+    log::warn("under Wine: mscms' WcsCreateIccProfile could not be replaced ({}); "
+              "Qt may end MO2 as its window opens",
+              GetLastError());
+    break;
+  default:
+    break;
+  }
 }
 
 QString wineVersion()
