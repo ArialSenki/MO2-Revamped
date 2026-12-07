@@ -57,6 +57,7 @@ def meta_lsx(
     deps: list[tuple[str, str]] = (),
     conflicts: list[tuple[str, str]] = (),
     raw_description: str = "A test mod",
+    publish_handle: int = 0,
 ) -> bytes:
     folder = folder or name
 
@@ -83,7 +84,7 @@ def meta_lsx(
         f'<attribute id="Folder" type="LSString" value="{folder}"/>'
         '<attribute id="MD5" type="LSString" value=""/>'
         f'<attribute id="Name" type="LSString" value="{name}"/>'
-        '<attribute id="PublishHandle" type="uint64" value="0"/>'
+        f'<attribute id="PublishHandle" type="uint64" value="{publish_handle}"/>'
         f'<attribute id="UUID" type="guid" value="{uuid}"/>'
         f'<attribute id="Version64" type="int64" value="{version64}"/>'
         "</node></children></node></region></save>"

@@ -144,6 +144,50 @@ class BG3ToolLoadOrder(BG3ToolPlugin):
         LoadOrderDialog(game, self._organizer, getattr(self, "_parent", None)).exec()
 
 
+class _ListsTool(BG3ToolPlugin):
+    step = ""
+
+    def display(self):
+        game = _bg3_game(self._organizer)
+        if game is None:
+            return
+        from .lists_view import ListsFlow, QtUI
+
+        parent = getattr(self, "_parent", None) or getattr(game, "main_window", None)
+        getattr(ListsFlow(game, self._organizer, QtUI(parent)), self.step)()
+
+
+class BG3ToolImportBG3MMOrder(_ListsTool):
+    icon_name = "download"
+    sub_name = "Import BG3 Mod Manager Load Order"
+    desc = (
+        "Put the mods in the order of a load order exported from BG3 Mod Manager "
+        "(.json, .txt, .tsv or modsettings.lsx) and activate them; the missing ones "
+        "are listed with a link to look for each."
+    )
+    step = "import_bg3mm"
+
+
+class BG3ToolExportSharedProfile(_ListsTool):
+    icon_name = "exchange"
+    sub_name = "Export Shared Profile"
+    desc = (
+        "Write the profile's active mods, where each comes from (Nexus Mods, mod.io "
+        "or by hand) and the load order to one file another MO2 Revamped user can import."
+    )
+    step = "export_profile"
+
+
+class BG3ToolImportSharedProfile(_ListsTool):
+    icon_name = "download"
+    sub_name = "Import Shared Profile"
+    desc = (
+        "Read a shared profile: use the mods already installed, download the rest from "
+        "Nexus Mods and mod.io, then put them in its order and activate them."
+    )
+    step = "import_profile"
+
+
 def convert_jsons_in_dir_to_yaml(path: Path):
     # written by the plugin's own YAML writer: MO2's Python has no PyYAML.
     # A file that can't be read is skipped and named in the log.

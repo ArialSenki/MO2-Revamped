@@ -52,10 +52,68 @@ class FakeModList:
     def getMod(self, name: str):
         return FakeMod(name, self._organizer.mods / name)
 
+    def priority(self, name: str) -> int:
+        return self._organizer.mod_order.index(name)
+
+    def setPriority(self, name: str, priority: int) -> bool:
+        order = self._organizer.mod_order
+        if name not in order:
+            return False
+        order.remove(name)
+        order.insert(max(0, min(priority, len(order))), name)
+        return True
+
+    def setActive(self, name, active: bool = True):
+        names = [name] if isinstance(name, str) else list(name)
+        changed = 0
+        for one in names:
+            if one not in self._organizer.mod_order:
+                continue
+            if active:
+                self._organizer.active.add(one)
+            else:
+                self._organizer.active.discard(one)
+            changed += 1
+        return bool(changed) if isinstance(name, str) else changed
+
     def onModStateChanged(self, callback) -> bool:
         return True
 
     onModInstalled = onModRemoved = onModMoved = onModStateChanged
+
+
+class FakeDownloadManager:
+    """MO2's downloads: a Nexus download "finishes" when the test says so,
+    with its .meta beside the archive as MO2 writes it."""
+
+    def __init__(self, organizer: "FakeOrganizer"):
+        self.organizer = organizer
+        self.asked: list[tuple[int, int]] = []
+        self.archives: list[Path] = []
+        self.complete: list = []
+        self.failed: list = []
+
+    def startDownloadNexusFile(self, mod_id: int, file_id: int) -> int:
+        self.asked.append((mod_id, file_id))
+        return len(self.asked) - 1
+
+    def onDownloadComplete(self, callback) -> bool:
+        self.complete.append(callback)
+        return True
+
+    def onDownloadFailed(self, callback) -> bool:
+        self.failed.append(callback)
+        return True
+
+    def add_archive(self, archive: Path, mod_id: int, file_id: int) -> int:
+        archive.with_name(archive.name + ".meta").write_text(
+            f"[General]\nmodID={mod_id}\nfileID={file_id}\n", encoding="utf-8"
+        )
+        self.archives.append(archive)
+        return len(self.archives) - 1
+
+    def downloadPath(self, index: int) -> str:
+        return str(self.archives[index])
 
 
 class FakeFeatures:
@@ -151,6 +209,32 @@ class FakeOrganizer:
 
     def profilePath(self) -> str:
         return str(self.profile)
+
+    def profileName(self) -> str:
+        return self.profile.name
+
+    def downloadsPath(self) -> str:
+        return str(self.base / "downloads")
+
+    def downloadManager(self):
+        if getattr(self, "_downloads", None) is None:
+            self._downloads = FakeDownloadManager(self)
+        return self._downloads
+
+    def installMod(self, archive: str, name: str = ""):
+        """Installs a zip as MO2 would for a simple archive: its files in a
+        new mod, active after the refresh, at the end of the list."""
+        import zipfile
+
+        name = name or Path(archive).stem
+        self.installed_archives = getattr(self, "installed_archives", []) + [archive]
+        root = self.mods / name
+        root.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(root)
+        if name not in self.mod_order:
+            self.mod_order.append(name)
+        return FakeMod(name, root)
 
     def pluginDataPath(self) -> str:
         return str(self.plugin_data)

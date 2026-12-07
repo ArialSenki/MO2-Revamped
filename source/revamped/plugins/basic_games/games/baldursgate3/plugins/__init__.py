@@ -9,6 +9,9 @@ from .diagnose import BG3LoadOrderCheck
 from .tools import (
     BG3ToolCheckForLsLibUpdates,
     BG3ToolConvertJsonsToYaml,
+    BG3ToolExportSharedProfile,
+    BG3ToolImportBG3MMOrder,
+    BG3ToolImportSharedProfile,
     BG3ToolLoadOrder,
     BG3ToolReparsePakMetadata,
 )
@@ -20,5 +23,8 @@ def createPlugins() -> list[mobase.IPlugin]:
         BG3ToolReparsePakMetadata(),
         BG3ToolConvertJsonsToYaml(),
         BG3ToolLoadOrder(),
+        BG3ToolImportBG3MMOrder(),
+        BG3ToolExportSharedProfile(),
+        BG3ToolImportSharedProfile(),
         BG3LoadOrderCheck(),
     ]

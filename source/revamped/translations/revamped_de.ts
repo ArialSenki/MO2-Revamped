@@ -22902,6 +22902,194 @@ LSLib von GitHub herunterladen (github.com/Norbyte/lslib)? Ohne es bleiben diese
       <source>{0} paks couldn&apos;t be read and aren&apos;t counted.</source>
       <translation>{0} Paks konnten nicht gelesen werden und werden nicht gezählt.</translation>
     </message>
+    <message>
+      <source>Import a shared profile</source>
+      <translation>Geteiltes Profil importieren</translation>
+    </message>
+    <message>
+      <source>Import a BG3 Mod Manager load order</source>
+      <translation>Ladereihenfolge aus BG3 Mod Manager importieren</translation>
+    </message>
+    <message>
+      <source>{0} mods in {1}: {2} found in this instance, {3} missing. Applying puts the found ones in this order in MO2&apos;s mod list and activates them; the missing ones are left for you, with a link to look for each.</source>
+      <translation>{0} Mods in {1}: {2} in dieser Instanz gefunden, {3} fehlen. Beim Anwenden kommen die gefundenen in dieser Reihenfolge in MO2s Mod-Liste und werden aktiviert; die fehlenden bleiben dir überlassen, jeweils mit einem Link zur Suche.</translation>
+    </message>
+    <message>
+      <source>Apply</source>
+      <translation>Anwenden</translation>
+    </message>
+    <message>
+      <source>Export a shared profile</source>
+      <translation>Geteiltes Profil exportieren</translation>
+    </message>
+    <message>
+      <source>{0} active mods written to {1}: {2} from Nexus Mods, {3} from mod.io, {4} that whoever imports it gets by hand.</source>
+      <translation>{0} aktive Mods in {1} geschrieben: {2} von Nexus Mods, {3} von mod.io, {4}, die sich wer importiert von Hand besorgt.</translation>
+    </message>
+    <message>
+      <source>{0}: {1} mods. {2} are installed already, {3} will be downloaded from Nexus Mods and {4} from mod.io, {5} are for you to get by hand. Then the mods are put in the profile&apos;s order and activated.</source>
+      <translation>{0}: {1} Mods. {2} sind schon installiert, {3} werden von Nexus Mods und {4} von mod.io heruntergeladen, {5} besorgst du von Hand. Danach kommen die Mods in die Reihenfolge des Profils und werden aktiviert.</translation>
+    </message>
+    <message>
+      <source>Import</source>
+      <translation>Importieren</translation>
+    </message>
+    <message>
+      <source>{0} mods are in the profile&apos;s order and active. {1} are left for you: their pages are below.</source>
+      <translation>{0} Mods sind in der Reihenfolge des Profils und aktiv. {1} bleiben dir: ihre Seiten stehen unten.</translation>
+    </message>
+    <message>
+      <source>What happens</source>
+      <translation>Was passiert</translation>
+    </message>
+    <message>
+      <source>Where to get it</source>
+      <translation>Wo es das gibt</translation>
+    </message>
+    <message>
+      <source>mod.io only gives this file to a signed-in user: download it in the game or on its page</source>
+      <translation>mod.io gibt diese Datei nur angemeldeten Nutzern: lade sie im Spiel oder auf ihrer Seite herunter</translation>
+    </message>
+    <message>
+      <source>add your mod.io API key in Settings &gt; Plugins to download it</source>
+      <translation>trage deinen mod.io-API-Schlüssel unter Einstellungen &gt; Plugins ein, um ihn herunterzuladen</translation>
+    </message>
+    <message>
+      <source>the profile doesn&apos;t say which file: pick it on its page</source>
+      <translation>das Profil nennt keine Datei: wähle sie auf der Seite aus</translation>
+    </message>
+    <message>
+      <source>the download failed</source>
+      <translation>der Download ist fehlgeschlagen</translation>
+    </message>
+    <message>
+      <source>it wasn&apos;t installed</source>
+      <translation>er wurde nicht installiert</translation>
+    </message>
+    <message>
+      <source>canceled</source>
+      <translation>abgebrochen</translation>
+    </message>
+    <message>
+      <source>Also turn off the {0} other active mods with paks (the Script Extender and loose-file mods stay on)</source>
+      <translation>Auch die {0} anderen aktiven Mods mit Paks ausschalten (der Script Extender und Mods mit losen Dateien bleiben an)</translation>
+    </message>
+    <message>
+      <source>Done: {0} mods in the list&apos;s order, {1} activated, {2} turned off. {3} missing mods weren&apos;t changed.</source>
+      <translation>Fertig: {0} Mods in der Reihenfolge der Liste, {1} aktiviert, {2} ausgeschaltet. Die {3} fehlenden Mods wurden nicht geändert.</translation>
+    </message>
+    <message>
+      <source>Nexus downloads from MO2 need a Premium account; without one, open each mod&apos;s page and use &quot;Mod Manager Download&quot;.</source>
+      <translation>Nexus-Downloads aus MO2 brauchen ein Premium-Konto; ohne eines öffne die Seite jedes Mods und nutze &quot;Mod Manager Download&quot;.</translation>
+    </message>
+    <message>
+      <source>Also turn off the {0} active mods that aren&apos;t in the profile</source>
+      <translation>Auch die {0} aktiven Mods ausschalten, die nicht im Profil sind</translation>
+    </message>
+    <message>
+      <source>{0} Nexus downloads were asked for: each is installed when it finishes, and the order is applied again after the last one. If one doesn&apos;t show in the Downloads tab, get it from its page.</source>
+      <translation>{0} Nexus-Downloads wurden angefordert: jeder wird installiert, sobald er fertig ist, und nach dem letzten wird die Reihenfolge erneut angewendet. Erscheint einer nicht im Downloads-Tab, hol ihn dir von seiner Seite.</translation>
+    </message>
+    <message>
+      <source>{0} couldn&apos;t be read as a load order: {1}</source>
+      <translation>{0} konnte nicht als Ladereihenfolge gelesen werden: {1}</translation>
+    </message>
+    <message>
+      <source>by its UUID</source>
+      <translation>über die UUID</translation>
+    </message>
+    <message>
+      <source>by its pak</source>
+      <translation>über den Pak</translation>
+    </message>
+    <message>
+      <source>by its name</source>
+      <translation>über den Namen</translation>
+    </message>
+    <message>
+      <source>Not installed</source>
+      <translation>Nicht installiert</translation>
+    </message>
+    <message>
+      <source>{0} couldn&apos;t be written: {1}</source>
+      <translation>{0} konnte nicht geschrieben werden: {1}</translation>
+    </message>
+    <message>
+      <source>and {0} more</source>
+      <translation>und {0} weitere</translation>
+    </message>
+    <message>
+      <source>{0} couldn&apos;t be read as a shared profile: {1}</source>
+      <translation>{0} konnte nicht als geteiltes Profil gelesen werden: {1}</translation>
+    </message>
+    <message>
+      <source>Page</source>
+      <translation>Seite</translation>
+    </message>
+    <message>
+      <source>In the profile: {0}</source>
+      <translation>Im Profil: {0}</translation>
+    </message>
+    <message>
+      <source>Installed: {0}</source>
+      <translation>Installiert: {0}</translation>
+    </message>
+    <message>
+      <source>Downloading from Nexus Mods</source>
+      <translation>Wird von Nexus Mods heruntergeladen</translation>
+    </message>
+    <message>
+      <source>Will be downloaded from Nexus Mods</source>
+      <translation>Wird von Nexus Mods heruntergeladen</translation>
+    </message>
+    <message>
+      <source>Will be downloaded from mod.io</source>
+      <translation>Wird von mod.io heruntergeladen</translation>
+    </message>
+    <message>
+      <source>Get it by hand</source>
+      <translation>Von Hand besorgen</translation>
+    </message>
+    <message>
+      <source>{0} ({1})</source>
+      <translation>{0} ({1})</translation>
+    </message>
+    <message>
+      <source>Import BG3 Mod Manager Load Order</source>
+      <translation>Ladereihenfolge aus BG3 Mod Manager importieren</translation>
+    </message>
+    <message>
+      <source>Put the mods in the order of a load order exported from BG3 Mod Manager (.json, .txt, .tsv or modsettings.lsx) and activate them; the missing ones are listed with a link to look for each.</source>
+      <translation>Bringt die Mods in die Reihenfolge einer aus BG3 Mod Manager exportierten Ladereihenfolge (.json, .txt, .tsv oder modsettings.lsx) und aktiviert sie; die fehlenden werden mit einem Link zur Suche aufgelistet.</translation>
+    </message>
+    <message>
+      <source>Export Shared Profile</source>
+      <translation>Geteiltes Profil exportieren</translation>
+    </message>
+    <message>
+      <source>Write the profile&apos;s active mods, where each comes from (Nexus Mods, mod.io or by hand) and the load order to one file another MO2 Revamped user can import.</source>
+      <translation>Schreibt die aktiven Mods des Profils, woher jeder stammt (Nexus Mods, mod.io oder von Hand) und die Ladereihenfolge in eine Datei, die andere MO2-Revamped-Nutzer importieren können.</translation>
+    </message>
+    <message>
+      <source>Import Shared Profile</source>
+      <translation>Geteiltes Profil importieren</translation>
+    </message>
+    <message>
+      <source>Read a shared profile: use the mods already installed, download the rest from Nexus Mods and mod.io, then put them in its order and activate them.</source>
+      <translation>Liest ein geteiltes Profil: nutzt die schon installierten Mods, lädt den Rest von Nexus Mods und mod.io herunter, bringt sie dann in seine Reihenfolge und aktiviert sie.</translation>
+    </message>
+    <message>
+      <source>BG3 Mod Manager load orders (*.json *.txt *.tsv *.lsx);;All files (*)</source>
+      <translation>Ladereihenfolgen aus BG3 Mod Manager (*.json *.txt *.tsv *.lsx);;Alle Dateien (*)</translation>
+    </message>
+    <message>
+      <source>Shared BG3 profiles (*.json);;All files (*)</source>
+      <translation>Geteilte BG3-Profile (*.json);;Alle Dateien (*)</translation>
+    </message>
+    <message>
+      <source>Downloading from mod.io</source>
+      <translation>Wird von mod.io heruntergeladen</translation>
+    </message>
 </context>
   <context>
     <name>Witcher3Game</name>
