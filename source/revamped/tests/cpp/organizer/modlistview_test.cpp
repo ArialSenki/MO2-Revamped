@@ -83,6 +83,11 @@ inline bool Explore(const QString& path)
   }
   return true;
 }
+// the new version's page of a mod from another site (mod.io)
+inline void Open(const QUrl& url)
+{
+  explored << url.toString();
+}
 }  // namespace testShell
 
 #define shell testShell
@@ -101,6 +106,25 @@ UpdateChannel SelfUpdater::buildChannel()
 {
   return UpdateChannel::Stable;
 }
+QUrl ModInfo::parseCustomURL() const
+{
+  if (!hasCustomURL() || url().isEmpty()) {
+    return {};
+  }
+  const QUrl page = QUrl::fromUserInput(url());
+  const QString scheme = page.scheme().toLower();
+  if (!page.isValid() || (scheme != "http" && scheme != "https") ||
+      page.host().isEmpty()) {
+    return {};
+  }
+  return page;
+}
+
+bool ModInfo::updatePageOutsideNexus() const
+{
+  return nexusId() <= 0 && parseCustomURL().isValid();
+}
+
 bool ModInfo::isReservedModName(const QString& name)
 {
   return ModRules::isReservedModName(name, {});

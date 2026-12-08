@@ -1,7 +1,43 @@
 # Changelog
 
-## Unreleased
+## 1.1.0-beta.21 (pre-release) — not released yet
 
+### Baldur's Gate 3: real deployment and mod.io
+
+- **The mods are put in the game's folders for real** instead of through the
+  virtual file system, in games whose plugin supports it (Baldur's Gate 3 for
+  now). MO2 links (or, on another drive, copies) the profile's files where the
+  game looks for them and gives everything back a couple of seconds after the
+  game closes. "Deployed" next to Run shows while they are in place and gives
+  them back on a click. Every step is written down first, so after a crash
+  MO2 gives everything back the next time it opens (or with
+  `--restore-deploy`). `deployment=classic` in an instance keeps the virtual
+  file system.
+- **Mods the game's own mod manager installed** become mods of the profile,
+  named as their `meta.lsx` says; a setting chooses whether to ask, add them,
+  leave them in Overwrite or move them to the Recycle Bin. A pak the game
+  downloads again updates its mod.
+- **mod.io:** with your read-only mod.io key (Settings > Plugins), mods from the
+  game's mod manager get their page, category and summary, and **update
+  arrows** like Nexus mods; the arrow on such a mod opens its mod.io page.
+  Removing one reminds you to unsubscribe in the game, or it comes back.
+- **BG3 Mod Manager:** BG3 Tools imports its load orders (`.json`, `.txt`,
+  `.tsv`, `modsettings.lsx`) and exports or imports a shared profile; mods that
+  are missing get a search on Nexus Mods and mod.io.
+- **Load order by dependencies, and pak conflicts** shown from MO2's first open.
+- **Script Extender errors** of a start are in MO2's log and in the problem
+  list, once each, after the game closes.
+
+### Virtual file system
+
+- **MO2 starts with Faster USVFS or Parallel USVFS** in place of its own
+  `usvfs_x64.dll`. It stopped with "procedure entry point
+  usvfsVirtualLinkDirectoriesStatic cannot be found"; without MO2 Revamped's
+  own usvfs functions the mods are now linked one by one, as before.
+- **Faster folder listings with long mod lists** (Nolvus, 3665 mods: 1.7%
+  faster to the menu; folder listings 22 to 64% faster in the benchmark), and
+  fixes for reused process ids, `subst` drives, 8.3 short names and Windows on
+  ARM.
 - **"DLC:" and "Creation Club:" rows in the wrong language.** With an
   instance set to a language other than the one last chosen globally (or
   Windows' language), those rows kept the other language's words. The
@@ -12,6 +48,31 @@
   meanwhile; if they stopped a thread while it was inside the virtual file
   system, the close waited for it forever. Closing a handle no longer waits for
   anything in the virtual file system.
+
+### Linux (Wine and Proton)
+
+- **MO2 starts under Wine and Proton again**: Qt 6.12 needs a colour profile
+  function and ICU converters that Wine 10 lacks. MO2 and nxmhandler also use a
+  sans font when Segoe UI is missing or only Wine's serif replacement, the Nexus
+  description in a mod's info dialog no longer comes out in a serif, and the
+  Mod ID and category ID rows have their number sign again.
+
+### Other changes
+
+- **Auto assign categories says which mods it left as they were** and why: a
+  Nexus category that none of your categories is linked to (with its number),
+  or no Nexus category saved yet. Before, nothing happened to those mods and
+  nothing said why.
+- **A mod no longer shows as newer than on Nexus** when its Nexus page keeps an
+  older version than its files (a page at 5.0.0 with its main file at 5.0.1):
+  the installed file's version, which also comes from Nexus, counts as the
+  newest, and MO2 no longer offers to change the mod's version scheme.
+- **Category lists in alphabetical order** in the mod list's Categories menu and
+  in the filters.
+- **Bethesda games:** a mod with only data in the script extender's plugin
+  folder (Dynamic String Distributor's JSON and the like) has its own icon in
+  the content column.
+- **Russian** for every text MO2 Revamped added.
 
 ## 1.1.0-beta.20 (pre-release) — December 4, 2026
 

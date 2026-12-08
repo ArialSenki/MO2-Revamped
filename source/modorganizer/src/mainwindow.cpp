@@ -7178,7 +7178,18 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
         mod->getNexusFileStatus() != NexusInterface::FileStatus::OPTIONAL_FILE &&
         mod->getNexusFileStatus() != NexusInterface::FileStatus::MISCELLANEOUS) {
 
-      mod->setNewestVersion(result["version"].toString());
+      // MO2 Revamped: authors often leave the page's version behind their files
+      // (a page at 5.0.0 with its main file at 5.0.1). The installed file's own
+      // version came from Nexus too, so a page below it is not a newer version:
+      // the mod no longer shows as newer than Nexus, nor asks to change its
+      // version scheme
+      const VersionInfo pageVersion(result["version"].toString());
+      if (pageVersion.isValid() && mod->version().isValid() &&
+          pageVersion < mod->version()) {
+        mod->setNewestVersion(mod->version());
+      } else {
+        mod->setNewestVersion(result["version"].toString());
+      }
       foundUpdate = true;
     }
 

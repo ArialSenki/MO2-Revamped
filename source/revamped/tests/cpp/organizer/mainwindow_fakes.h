@@ -1254,6 +1254,7 @@ public:
   void stopMonitorSaves() { mw::note("saves unwatched"); }
 };
 
+class QPushButton;
 class FluentDashboard : public QObject
 {
   Q_OBJECT
@@ -1266,6 +1267,9 @@ public:
   std::function<QDir()> savesDirectory;
   void setSavesDirectory(std::function<QDir()> provider) { savesDirectory = provider; }
   void retranslate() { mw::note("dashboard retranslated"); }
+  // "Deployed" next to Run while a real deployment is in place
+  void setDeployed(bool inPlace) { mw::note(inPlace ? "dashboard deployed" : "dashboard not deployed"); }
+  QPushButton* deployedButton() const { return nullptr; }
 };
 
 // ==== the windows
