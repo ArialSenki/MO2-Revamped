@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0-beta.21 (pre-release) — not released yet
+## 1.1.0-beta.21 (pre-release) — December 9, 2026
 
 ### Baldur's Gate 3: real deployment and mod.io
 
