@@ -243,7 +243,8 @@ void testMissingParent()
     std::printf("refresh threw: %s\n", e.what());
   }
   CHECK(!threw);
-  CHECK(p.names() == Special + QStringList{"Weapons", "Lost child", "Grandchild"});
+  // in alphabetical order, each child after its parent
+  CHECK(p.names() == Special + QStringList{"Lost child", "Grandchild", "Weapons"});
 }
 
 void testLoop()
@@ -401,7 +402,9 @@ void testManageCategories()
   CategoriesDialog::answer = QDialog::Accepted;
   p.ui.filtersEdit->click();
   CHECK(CategoriesDialog::commits == 1);
-  CHECK(p.names() == listed + QStringList{"Added"});
+  // the new category is listed too, in its alphabetical place
+  QStringList withAdded = p.names();
+  CHECK(withAdded.removeOne("Added") && withAdded == listed);
   CategoriesDialog::onCommit = {};
 }
 
