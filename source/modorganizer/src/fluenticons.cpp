@@ -90,7 +90,9 @@ QImage svgGlyph(char16_t codepoint, int pixels, const QColor& ink)
   QImage image(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
   image.fill(Qt::transparent);
   const QString path =
-      QStringLiteral(":/MO/glyphs/") + QString::number(int(codepoint), 16).toUpper();
+      // four digits, as the Python plugins ask for them (revamped_fluent.py)
+      QStringLiteral(":/MO/glyphs/%1")
+          .arg(QStringLiteral("%1").arg(int(codepoint), 4, 16, QLatin1Char('0')).toUpper());
   if (!QFile::exists(path)) {
     static QSet<int> told;
     if (!told.contains(codepoint)) {
