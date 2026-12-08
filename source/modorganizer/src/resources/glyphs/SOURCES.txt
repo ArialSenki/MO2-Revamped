@@ -3,6 +3,7 @@
 # System Icons (MIT License, licenses/FluentUISystemIcons-MIT.txt),
 # https://github.com/microsoft/fluentui-system-icons at commit 6c2c9075cf8952ef48369b2475233b6e9761efed.
 # codepoint<TAB>asset folder<TAB>file
+0023	(drawn for MO2 Revamped: a number sign, for the Mod ID and category ID rows; the icon fonts draw it from their ASCII)	0023.svg
 E700	Navigation	ic_fluent_navigation_20_regular.svg
 E708	(drawn for MO2 Revamped: a crescent moon, for the Python tools' rows)	E708.svg
 E70B	Note	ic_fluent_note_20_regular.svg

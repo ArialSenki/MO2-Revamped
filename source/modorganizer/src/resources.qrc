@@ -140,7 +140,8 @@
     </qresource>
     <!-- MO2 Revamped: the glyphs drawn without the icon font (fluenticons.cpp) -->
     <qresource prefix="/MO/glyphs">
-        <file alias="E700">resources/glyphs/E700.svg</file>
+        <file alias="0023">resources/glyphs/0023.svg</file>
+<file alias="E700">resources/glyphs/E700.svg</file>
         <file alias="E70B">resources/glyphs/E70B.svg</file>
         <file alias="E70D">resources/glyphs/E70D.svg</file>
         <file alias="E70E">resources/glyphs/E70E.svg</file>
