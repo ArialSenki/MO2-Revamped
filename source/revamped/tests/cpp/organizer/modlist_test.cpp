@@ -159,6 +159,27 @@ bool ModInfo::categorySet(int categoryID) const
   return m_Categories.find(categoryID) != m_Categories.end();
 }
 
+// the version tooltip names the host of an update page outside Nexus; same rule as
+// modinfo.cpp (a custom http or https address with a host)
+QUrl ModInfo::parseCustomURL() const
+{
+  if (!hasCustomURL() || url().isEmpty()) {
+    return {};
+  }
+  const QUrl page = QUrl::fromUserInput(url());
+  const QString scheme = page.scheme().toLower();
+  if (!page.isValid() || (scheme != "http" && scheme != "https") ||
+      page.host().isEmpty()) {
+    return {};
+  }
+  return page;
+}
+
+bool ModInfo::updatePageOutsideNexus() const
+{
+  return nexusId() <= 0 && parseCustomURL().isValid();
+}
+
 namespace
 {
 std::wstring W(const QString& s)

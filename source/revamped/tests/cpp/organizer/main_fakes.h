@@ -94,6 +94,13 @@ inline QString wineVersion()
   return "9.0-test";
 }
 
+// main.cpp fills Wine's missing pieces (mscms colour profile) before Qt starts
+inline int wineGapsFilled = 0;
+inline void fillWineGaps()
+{
+  ++wineGapsFilled;
+}
+
 inline bool coredump(const wchar_t* dir, CoreDumpTypes, _EXCEPTION_POINTERS*)
 {
   ++start_fakes::dumps;

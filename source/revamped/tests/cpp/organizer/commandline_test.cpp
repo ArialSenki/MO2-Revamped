@@ -238,6 +238,37 @@ QString Instance::instanceIdentifier() const
   return "Games";
 }
 
+// --restore-deploy: the instance's INI and its deploy folder
+bool Instance::readFromIni()
+{
+  return true;
+}
+
+QString Instance::baseDirectory() const
+{
+  return m_dir;
+}
+
+void InstanceManager::overrideInstance(const QString& instanceName)
+{
+  fake::calls << "instance " + instanceName;
+}
+
+namespace Deploy
+{
+QStringList pendingStates(const QString& base)
+{
+  fake::calls << "pending " + base;
+  return {};
+}
+
+Result restore(const QString& stateDir, bool)
+{
+  fake::calls << "restore " + stateDir;
+  return {};
+}
+}  // namespace Deploy
+
 namespace Wabbajack
 {
 bool isListFile(const QString& path)
