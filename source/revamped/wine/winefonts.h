@@ -89,4 +89,17 @@ inline QString sansFamilyRule()
       .arg(family);
 }
 
+// a CSS font-family list for HTML MO2 shows in its web views (the Nexus
+// description): under Wine the stand-in face goes first. Chromium there does not
+// find Segoe UI and its generic sans-serif ends in a serif under a plain Wine
+// prefix, so a named face it does have is the only sure way; unchanged on Windows
+inline QString cssFamilies(const QString& families)
+{
+  const QString family = sansFamily();
+  if (family.isEmpty()) {
+    return families;
+  }
+  return QStringLiteral("'%1', %2").arg(family, families);
+}
+
 }  // namespace mo2r::wine
