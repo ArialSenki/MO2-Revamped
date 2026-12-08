@@ -56,6 +56,36 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 // Revamped-Dev and the release on the same global instance) has a memory laid
 // out by that build's usvfs, which this one mustn't open. A game started by an
 // earlier build is then not seen as running after an update.
+// the exports only MO2 Revamped's usvfs has; a third-party usvfs_x64.dll (Faster
+// USVFS, Parallel USVFS) may replace it and lack them, so they are looked up in
+// the loaded dll instead of imported
+struct UsvfsBatchExports
+{
+  decltype(&usvfsReserveVirtualMappings) reserve               = nullptr;
+  decltype(&usvfsVirtualLinkDirectoriesStatic) linkDirectories = nullptr;
+};
+
+static UsvfsBatchExports usvfsBatchExports();
+
+#ifndef USVFSCONNECTOR_TEST_EXPORTS
+static UsvfsBatchExports usvfsBatchExports()
+{
+#ifdef _WIN64
+  const HMODULE module = GetModuleHandleW(L"usvfs_x64.dll");
+#else
+  const HMODULE module = GetModuleHandleW(L"usvfs_x86.dll");
+#endif
+  UsvfsBatchExports exports;
+  if (module != nullptr) {
+    exports.reserve = reinterpret_cast<decltype(exports.reserve)>(
+        GetProcAddress(module, "usvfsReserveVirtualMappings"));
+    exports.linkDirectories = reinterpret_cast<decltype(exports.linkDirectories)>(
+        GetProcAddress(module, "usvfsVirtualLinkDirectoriesStatic"));
+  }
+  return exports;
+}
+#endif
+
 static std::string makeShmId(const QString& settingsFile)
 {
   QByteArray key = QDir::cleanPath(settingsFile).toCaseFolded().toUtf8();
@@ -277,10 +307,29 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
 
   // MO2 Revamped: size the virtual tree for the list up front, so a long list
   // doesn't make it grow and copy itself several times while linking
-  usvfsReserveVirtualMappings(static_cast<size_t>(
-      std::count_if(mapping.begin(), mapping.end(), [](const auto& map) {
-        return map.isDirectory;
-      })));
+  //
+  // MO2 Revamped: the reserve and the batch call are ours, so they are looked up
+  // in the loaded usvfs: a third-party usvfs_x64.dll (Faster USVFS, Parallel
+  // USVFS) lacks them, and a static import kept MO2 from starting at all. Without
+  // them the directories are linked one by one, as before
+  const UsvfsBatchExports batch = usvfsBatchExports();
+  const auto reserveMappings    = batch.reserve;
+  const auto linkDirectories    = batch.linkDirectories;
+  if (linkDirectories == nullptr) {
+    static bool warned = false;
+    if (!warned) {
+      warned = true;
+      log::warn("the usvfs in use has no batch linking (a third-party usvfs_x64.dll?); "
+                "linking the mods one by one");
+    }
+  }
+
+  if (reserveMappings != nullptr) {
+    reserveMappings(static_cast<size_t>(
+        std::count_if(mapping.begin(), mapping.end(), [](const auto& map) {
+          return map.isDirectory;
+        })));
+  }
 
   // MO2 Revamped: the links are made on a worker thread, in the list's order as
   // before. usvfs reads every file of each folder it links, which takes
@@ -344,8 +393,18 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
                              LINKFLAG_RECURSIVE});
       }
 
-      usvfsVirtualLinkDirectoriesStatic(links.data(), links.size(), nullptr,
-                                        onDirectoryLinked, &progressData);
+      if (linkDirectories != nullptr) {
+        linkDirectories(links.data(), links.size(), nullptr, onDirectoryLinked,
+                        &progressData);
+      } else {
+        for (const auto& link : links) {
+          if (cancel) {
+            break;
+          }
+          usvfsVirtualLinkDirectoryStatic(link.source, link.destination, link.flags);
+          onDirectoryLinked(0, &progressData);
+        }
+      }
       it = end;
     }
     finished = true;

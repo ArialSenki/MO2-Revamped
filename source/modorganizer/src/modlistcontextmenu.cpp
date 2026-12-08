@@ -23,6 +23,8 @@
 #include <QSize>
 
 #include <utility>
+#include <algorithm>
+#include <vector>
 
 using namespace MOBase;
 
@@ -317,8 +319,20 @@ bool ModListChangeCategoryMenu::populate(QMenu* menu, CategoryFactory* factory,
 
   bool childEnabled = false;
 
+  // MO2 Revamped: in alphabetical order, not in the order of categories.dat
+  std::vector<unsigned int> indices;
   for (unsigned int i = 1; i < factory->numCategories(); ++i) {
     if (factory->getParentID(i) == targetId) {
+      indices.push_back(i);
+    }
+  }
+  std::stable_sort(indices.begin(), indices.end(), [&](unsigned int a, unsigned int b) {
+    return QString::localeAwareCompare(factory->getCategoryName(a),
+                                       factory->getCategoryName(b)) < 0;
+  });
+
+  for (unsigned int i : indices) {
+    {
       QMenu* targetMenu = menu;
       if (factory->hasChildren(i)) {
         targetMenu = menu->addMenu(factory->getCategoryName(i).replace('&', "&&"));

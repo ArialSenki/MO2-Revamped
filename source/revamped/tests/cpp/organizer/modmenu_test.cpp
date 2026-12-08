@@ -32,6 +32,10 @@ void Explore(const QString& path)
 {
   g_explored << path;
 }
+void Open(const QUrl& url)
+{
+  g_explored << url.toString();
+}
 }  // namespace MOBase::testshell
 
 #define shell testshell

@@ -1038,6 +1038,26 @@ public:
     return {};
   }
   void restoreRootCopies() { hosts::note("core.restore"); }
+  bool deploymentMarks(const QString& profile, const QFileInfo& binary)
+  {
+    hosts::note(QString("core.marks %1 %2").arg(profile, binary.fileName()));
+    return false;
+  }
+  bool beforeDeployedRun(const QFileInfo& binary, const QDir& cwd, const QString& args)
+  {
+    hosts::note(QString("core.beforeDeployed %1 %2 %3")
+                    .arg(binary.fileName(), cwd.dirName(), args));
+    return true;
+  }
+  bool deployForRun(QWidget*, const QString& profile, const QFileInfo& binary)
+  {
+    hosts::note(QString("core.deployForRun %1 %2").arg(profile, binary.fileName()));
+    return true;
+  }
+  void deployedProcessStarted(HANDLE h)
+  {
+    hosts::note(QString("core.deployedStarted %1").arg(reinterpret_cast<quintptr>(h)));
+  }
   void beginRootRun() { hosts::note("core.beginRoot"); }
   void endRootRun(HANDLE h)
   {

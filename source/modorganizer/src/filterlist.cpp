@@ -10,6 +10,8 @@
 #include "ui_mainwindow.h"
 #include <QHeaderView>
 #include <utility.h>
+#include <algorithm>
+#include <vector>
 
 using namespace MOBase;
 using CriteriaType = ModListSortProxy::CriteriaType;
@@ -308,8 +310,17 @@ void FilterList::addContentCriteria()
 void FilterList::addCategoryCriteria(QTreeWidgetItem* root,
                                      const std::set<int>& categoriesUsed, int targetID)
 {
+  // MO2 Revamped: in alphabetical order, not in the order of categories.dat
   const auto count = static_cast<unsigned int>(m_factory.numCategories());
+  std::vector<unsigned int> indices;
   for (unsigned int i = 1; i < count; ++i) {
+    indices.push_back(i);
+  }
+  std::stable_sort(indices.begin(), indices.end(), [this](unsigned int a, unsigned int b) {
+    return QString::localeAwareCompare(m_factory.getCategoryName(a),
+                                       m_factory.getCategoryName(b)) < 0;
+  });
+  for (unsigned int i : indices) {
     int parentID = m_factory.getParentID(i);
     // MO2 Revamped: as in the Categories window, a category whose parent is
     // gone is a top one

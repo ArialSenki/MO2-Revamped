@@ -100,6 +100,7 @@ public:
   bool alwaysEnabled() const { return m_foreign || m_overwrite; }
   bool canBeEnabled() const { return !m_separator && !m_backup; }
   int nexusId() const { return m_nexusId; }
+  bool updatePageOutsideNexus() const { return nexusId() <= 0 && parseCustomURL().isValid(); }
   int getNexusCategory() const { return m_nexusCategory; }
   std::vector<EFlag> getFlags() const { return m_flags; }
   std::vector<EConflictFlag> getConflictFlags() const { return m_conflicts; }

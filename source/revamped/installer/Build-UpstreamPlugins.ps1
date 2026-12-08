@@ -402,7 +402,8 @@ $installBin = Join-Path $installRoot 'bin'
 $reference = Get-Content -LiteralPath (Join-Path $abiRoot 'binaries.json') -Raw | ConvertFrom-Json
 $referenceExports = @(Get-Content -LiteralPath (Join-Path $abiRoot 'uibase-exports.txt'))
 $problems = New-Object System.Collections.Generic.List[string]
-# MO2 Revamped's own USVFS entry points, which ModOrganizer.exe calls (the 32-bit
+# MO2 Revamped's own USVFS entry points, which ModOrganizer.exe looks up when
+# present (a third-party usvfs works without them, only slower; the 32-bit
 # DLL exports them under their stdcall names)
 $usvfsAddedExports = @{
     'usvfs_x64.dll' = @('usvfsReserveVirtualMappings', 'usvfsVirtualLinkDirectoriesStatic')

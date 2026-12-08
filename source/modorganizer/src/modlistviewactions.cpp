@@ -1,6 +1,7 @@
 #include "modlistviewactions.h"
 #include "revampedtheme.h"
 
+#include <map>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialog>
@@ -550,9 +551,15 @@ void ModListViewActions::assignCategories() const
       return;
     }
   }
+  // MO2 Revamped: the mods it could not assign are counted and named at the end;
+  // before, nothing happened to them and nothing said why
+  int assigned = 0;
+  QStringList withoutCategory;
+  std::map<int, QStringList> unmapped;
   for (auto mod : m_core.modList()->allMods()) {
     ModInfo::Ptr modInfo = ModInfo::getByName(mod);
-    if (modInfo == nullptr || modInfo->isSeparator())
+    if (modInfo == nullptr || modInfo->isSeparator() || modInfo->isForeign() ||
+        modInfo->isOverwrite() || modInfo->isBackup())
       continue;
     int nexusCategory = modInfo->getNexusCategory();
     if (!nexusCategory) {
@@ -563,21 +570,64 @@ void ModListViewActions::assignCategories() const
         nexusCategory = downloadMeta.value("category", 0).toInt();
       }
     }
+    if (nexusCategory <= 0) {
+      withoutCategory << modInfo->name();
+      continue;
+    }
     int newCategory = CategoryFactory::instance().resolveNexusID(nexusCategory);
     // MO2 Revamped: 0 is "not mapped"; setting it gave the mod the "None"
     // category, which then counted as having one
     if (newCategory == 0) {
+      unmapped[nexusCategory] << modInfo->name();
       continue;
     }
     for (auto category : modInfo->categories()) {
       modInfo->removeCategory(category);
     }
     modInfo->setCategory(CategoryFactory::instance().getCategoryID(newCategory), true);
+    ++assigned;
   }
   // the Category column, its sort and the category filters see the new ones
   if (m_core.modList()->rowCount() > 0) {
     m_core.modList()->notifyChange(0, m_core.modList()->rowCount() - 1);
   }
+
+  if (withoutCategory.isEmpty() && unmapped.empty()) {
+    return;
+  }
+  const auto someNames = [](QStringList names) {
+    names.sort(Qt::CaseInsensitive);
+    const qsizetype shown = 5;
+    QString text          = names.mid(0, shown).join(", ");
+    if (names.size() > shown) {
+      text += tr(" and %n more", "", static_cast<int>(names.size() - shown));
+    }
+    return text;
+  };
+  QStringList lines;
+  lines << tr("Categories assigned to %n mod(s).", "", assigned);
+  if (!unmapped.empty()) {
+    int count = 0;
+    QStringList ids;
+    QStringList names;
+    for (const auto& [id, mods] : unmapped) {
+      count += static_cast<int>(mods.size());
+      ids << QString::number(id);
+      names << mods;
+    }
+    lines << tr("%n mod(s) have a Nexus category that none of your categories is "
+                "linked to (Nexus category %1): %2. Link it in the Categories "
+                "window, in the \"Nexus categories\" column, then assign again.",
+                "", count)
+                 .arg(ids.join(", "), someNames(names));
+  }
+  if (!withoutCategory.isEmpty()) {
+    lines << tr("%n mod(s) have no Nexus category saved: %1. Use \"Check for updates\" on "
+                "them first, which reads it from Nexus.",
+                "", static_cast<int>(withoutCategory.size()))
+                 .arg(someNames(withoutCategory));
+  }
+  MessageDialog::showMessage(lines.join("\n\n"), m_parent);
 }
 
 void ModListViewActions::checkModsForUpdates(

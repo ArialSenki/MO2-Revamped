@@ -64,7 +64,9 @@ public:
   static std::wstring getGlobalCoreDumpPath() { return L"C:\\dumps\\\x00e1"; }
 };
 
+#define USVFSCONNECTOR_TEST_EXPORTS
 #include "usvfsconnector.cpp"
+
 
 #include "testkit.h"
 #include "testlog.h"
@@ -134,6 +136,9 @@ std::vector<std::string> take()
   result.swap(calls);
   return result;
 }
+
+// a third-party usvfs_x64.dll without MO2 Revamped's batch exports
+bool thirdPartyUsvfs = false;
 
 std::string narrow(LPCWSTR s)
 {
@@ -279,6 +284,15 @@ BOOL WINAPI usvfsVirtualLinkFile(LPCWSTR source, LPCWSTR destination, unsigned i
   return TRUE;
 }
 
+BOOL WINAPI usvfsVirtualLinkDirectoryStatic(LPCWSTR source, LPCWSTR destination,
+                                            unsigned int flags)
+{
+  fake::linkThread = std::this_thread::get_id();
+  fake::note("single " + fake::narrow(source) + " > " + fake::narrow(destination) + " " +
+             std::to_string(flags));
+  return TRUE;
+}
+
 BOOL WINAPI usvfsVirtualLinkDirectoriesStatic(const usvfsDirectoryLink* links,
                                               size_t count, BOOL* results,
                                               usvfsLinkProgressCallback progress,
@@ -331,6 +345,15 @@ BOOL WINAPI usvfsGetVFSProcessList2(size_t* count, DWORD** buffer)
 }
 
 // ---------------------------------------------------------------- the tests
+
+// the lookup in the loaded dll, made of the fakes; none for a third-party usvfs
+static UsvfsBatchExports usvfsBatchExports()
+{
+  if (fake::thirdPartyUsvfs) {
+    return {};
+  }
+  return {&usvfsReserveVirtualMappings, &usvfsVirtualLinkDirectoriesStatic};
+}
 
 namespace
 {
@@ -557,6 +580,31 @@ void testMapping()
   CHECK(kit::logHas("linked 0 dirs and 0 files"));
 }
 
+// a third-party usvfs (Faster USVFS, Parallel USVFS) has no reserve and no batch
+// call: the folders are linked one by one, in the same order, with a warning once
+void testThirdPartyUsvfs()
+{
+  UsvfsConnector connector;
+  fake::take();
+  kit::logLines().clear();
+  fake::thirdPartyUsvfs = true;
+
+  const MappingType mapping = {{"c:/mods/a", "d:/game/data", true, false},
+                               {"c:/profile/plugins.txt", "e:/plugins.txt", false, false},
+                               {"c:/overwrite", "d:/game/data", true, true}};
+  connector.updateMapping(mapping);
+  const std::string recursive = std::to_string(LINKFLAG_RECURSIVE);
+  const std::string creating  = std::to_string(LINKFLAG_RECURSIVE | LINKFLAG_CREATETARGET);
+  CHECK(fake::take() == Calls{"clearMappings",
+                              "single c:/mods/a > d:/game/data " + recursive,
+                              "file c:/profile/plugins.txt > e:/plugins.txt 0",
+                              "single c:/overwrite > d:/game/data " + creating});
+  CHECK(kit::logHas("linked 2 dirs and 1 files", false));
+  CHECK(kit::logHas("third-party usvfs_x64.dll", false));
+
+  fake::thirdPartyUsvfs = false;
+}
+
 // presses Cancel in the progress window while the first folder is being linked
 void testCancel()
 {
@@ -764,6 +812,7 @@ int main(int argc, char** argv)
   QDir().mkpath(g_root + "/data/logs");
   testParams();
   testMapping();
+  testThirdPartyUsvfs();
   testCancel();
   testSecondStart();
   testProcesses();

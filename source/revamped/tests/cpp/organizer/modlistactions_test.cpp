@@ -714,7 +714,15 @@ void testCategories()
   CHECK(c->m_categories == std::set<int>({99}));
   CHECK(separator->m_categories.empty());
   CHECK(d->m_categories.empty());
-  CHECK(calls == N{"notify 0-4"});
+  // the mods left as they were are named: C's category is not linked to any,
+  // D has none saved
+  CHECK(calls.size() == 2);
+  if (calls.size() == 2) {
+    CHECK(calls[0] == "notify 0-4");
+    CHECK(calls[1].startsWith("message Categories assigned to 2 mod(s)."));
+    CHECK(calls[1].contains("(Nexus category 500): C."));
+    CHECK(calls[1].contains("no Nexus category saved: D."));
+  }
 
   // asked no more
   {
