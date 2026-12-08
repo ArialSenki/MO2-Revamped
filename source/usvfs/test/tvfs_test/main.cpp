@@ -2849,6 +2849,9 @@ TEST_F(USVFSTestAuto, AProcessIdGivenAgainToAnotherProgramIsNotListed)
   shared->registerProcess(self);
   ASSERT_EQ(1u, shared->registeredProcessStarts().size());
   EXPECT_EQ(0u, shared->registeredProcessStarts()[0].started);
+  // the list upstream 2.5.2 exports, with the ids alone
+  ASSERT_EQ(1u, shared->registeredProcesses().size());
+  EXPECT_EQ(self, shared->registeredProcesses()[0]);
   shared->unregisterProcess(self);
 }
 

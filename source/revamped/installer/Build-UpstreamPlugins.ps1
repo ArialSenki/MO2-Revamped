@@ -404,10 +404,20 @@ $referenceExports = @(Get-Content -LiteralPath (Join-Path $abiRoot 'uibase-expor
 $problems = New-Object System.Collections.Generic.List[string]
 # MO2 Revamped's own USVFS entry points, which ModOrganizer.exe looks up when
 # present (a third-party usvfs works without them, only slower; the 32-bit
-# DLL exports them under their stdcall names)
+# DLL exports them under their stdcall names), and the C++ ones its tests call:
+# the DOS pattern match, the object name of a path and the process list with
+# start times (every 2.5.2 export stays)
 $usvfsAddedExports = @{
-    'usvfs_x64.dll' = @('usvfsReserveVirtualMappings', 'usvfsVirtualLinkDirectoriesStatic')
-    'usvfs_x86.dll' = @('_usvfsReserveVirtualMappings@4', '_usvfsVirtualLinkDirectoriesStatic@20')
+    'usvfs_x64.dll' = @('usvfsReserveVirtualMappings', 'usvfsVirtualLinkDirectoriesStatic',
+        '?matchesDosPattern@dirlisting@usvfs@@YA_NPEB_W0@Z',
+        '?objectNameOf@usvfs@@YA?AV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@std@@AEBV23@@Z',
+        '?registerProcess@SharedParameters@usvfs@@QEAAXK_K@Z',
+        '?registeredProcessStarts@SharedParameters@usvfs@@QEBA?AV?$vector@URegisteredProcess@usvfs@@V?$allocator@URegisteredProcess@usvfs@@@std@@@std@@XZ')
+    'usvfs_x86.dll' = @('_usvfsReserveVirtualMappings@4', '_usvfsVirtualLinkDirectoriesStatic@20',
+        '?matchesDosPattern@dirlisting@usvfs@@YA_NPB_W0@Z',
+        '?objectNameOf@usvfs@@YA?AV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@std@@ABV23@@Z',
+        '?registerProcess@SharedParameters@usvfs@@QAEXK_K@Z',
+        '?registeredProcessStarts@SharedParameters@usvfs@@QBE?AV?$vector@URegisteredProcess@usvfs@@V?$allocator@URegisteredProcess@usvfs@@@std@@@std@@XZ')
 }
 
 foreach ($relative in $shippedFiles) {

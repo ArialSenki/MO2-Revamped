@@ -120,6 +120,17 @@ std::vector<RegisteredProcess> SharedParameters::registeredProcessStarts() const
   return result;
 }
 
+std::vector<DWORD> SharedParameters::registeredProcesses() const
+{
+  bi::scoped_lock lock(m_mutex);
+  return {m_processList.begin(), m_processList.end()};
+}
+
+void SharedParameters::registerProcess(DWORD pid)
+{
+  registerProcess(pid, 0);
+}
+
 void SharedParameters::registerProcess(DWORD pid, uint64_t started)
 {
   bi::scoped_lock lock(m_mutex);

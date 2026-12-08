@@ -58,7 +58,10 @@ public:
 
   std::size_t registeredProcessCount() const;
   std::vector<RegisteredProcess> registeredProcessStarts() const;
-  void registerProcess(DWORD pid, uint64_t started = 0);
+  void registerProcess(DWORD pid, uint64_t started);
+  // as upstream 2.5.2 exports them: without the start time
+  std::vector<DWORD> registeredProcesses() const;
+  void registerProcess(DWORD pid);
   void unregisterProcess(DWORD pid);
 
   void blacklistExecutable(const std::string& name);
