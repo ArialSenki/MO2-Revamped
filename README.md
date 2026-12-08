@@ -10,8 +10,8 @@ new tools. Maintained by **ArialSenki**.
 
 ## Download
 
-**[v1.1.0-beta.20](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.20)**
-(newest, beta): `MO2-Revamped-Setup-1.1.0-beta.20.exe` and its
+**[v1.1.0-beta.21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)**
+(newest, beta): `MO2-Revamped-Setup-1.1.0-beta.21.exe` and its
 `SHA256SUMS.txt`. Also on
 [Nexus Mods](https://www.nexusmods.com/site/mods/2612). Back up your saves and
 mods folder.
@@ -21,14 +21,16 @@ Last stable release:
 
 ## What it adds
 
-- **New interface** in Light, Dark and OLED Black, six languages (English,
-  Spanish, German, French, Italian, Brazilian Portuguese), interface size and
+- **New interface** in Light, Dark and OLED Black, seven languages (English,
+  Spanish, German, French, Italian, Brazilian Portuguese, Russian), interface size and
   your own `.qss` themes.
 - **Nexus collections** and **Wabbajack lists**, installed by MO2 itself.
 - **Nolvus:** open your Nolvus install in MO2 Revamped.
 - **Faster with huge lists.**
 - **Root folders without Root Builder**, script extender install and version
   checks, and a borderless window for Bethesda games.
+- **Baldur's Gate 3:** mods put in the game's folders for real, mod.io mods with
+  update arrows, load order by dependencies and pak conflicts.
 - **Elden Ring and Nightreign:** mod installer, DLL load order and separate
   saves per profile.
 - **A built-in guide** with first steps and a page per game.
