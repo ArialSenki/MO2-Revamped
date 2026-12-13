@@ -2239,7 +2239,10 @@ void apiKeyValidation()
     QString msg;
     runCheck(am, "k", ok, msg);
     CHECK(ok == 0 && msg == "Timed out");
-    CHECK(g_server->hits("GET", validate) == 3);
+    // with no wait at all the last requests can still be on their way
+    CHECK(waitFor([&] {
+      return g_server->hits("GET", validate) == 3;
+    }));
     am.setTopLevelWidget(nullptr);
     g_settings->setInstanceValue("Settings/validation_timeouts", "5 5 5");
   }

@@ -281,7 +281,8 @@ internal static partial class UninstallTest
         BitConverter.GetBytes((ushort)print.Length).CopyTo(buffer, 14);
         substitute.CopyTo(buffer, 16);
         print.CopyTo(buffer, 16 + substitute.Length + 2);
-        using (SafeFileHandle handle = CreateFile(link, 0x40000000, 0, IntPtr.Zero, 3, BackupSemantics | OpenReparsePoint, IntPtr.Zero))
+        // shared (7): an antivirus or the indexer may be looking at the new folder
+        using (SafeFileHandle handle = CreateFile(link, 0x40000000, 7, IntPtr.Zero, 3, BackupSemantics | OpenReparsePoint, IntPtr.Zero))
         {
             if (handle.IsInvalid) throw new Win32Exception();
             int returned;

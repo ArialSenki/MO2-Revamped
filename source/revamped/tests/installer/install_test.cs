@@ -247,6 +247,14 @@ internal static partial class UninstallTest
     // ---- an installation whose files' paths are longer than 300 characters
     private static void LongPaths()
     {
+        // Windows only allows them with LongPathsEnabled, off on a new Windows
+        // (the setup warns about such a path: see ProtectedTargets)
+        object enabled = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", 0);
+        if (!(enabled is int) || (int)enabled != 1)
+        {
+            log.WriteLine("note: long paths not tried, LongPathsEnabled is off in this Windows");
+            return;
+        }
         Package(false, "2.0.0", Release2.Concat(new[] { @"plugins\basic_games\games\eldenring\__pycache__\saves.cpython-312.opt-2.pyc" }).ToArray());
         string target = P("lp", new string('l', 110), new string('m', 110));
         string deepest = Path.Combine(target, @"plugins\basic_games\games\eldenring\__pycache__\saves.cpython-312.opt-2.pyc");

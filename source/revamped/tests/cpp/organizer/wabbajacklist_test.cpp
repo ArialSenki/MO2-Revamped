@@ -709,6 +709,9 @@ void testStopWhileReading()
         for (const QFileInfo& d : dirs) {
           if (d.fileName().startsWith("wabbajacklist_test")) {
             if (QFileInfo(d.filePath() + "/modlist").size() >= want) {
+              // the file has its full size a little before the extraction ends, and stopping
+              // there says "stopped": each attempt waits longer, until it is being read
+              QThread::msleep(attempt * 10);
               stop.store(true);
               return;
             }
