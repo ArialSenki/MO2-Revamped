@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0-beta.22 (pre-release) — not released yet
+
+### Baldur's Gate 3
+
+- **A switch for the real deployment:** Settings > Workarounds > **Put the mods
+  in the game's folders for real**, on by default. Off, the game starts on the
+  virtual file system, as `deployment=classic` did by hand in beta 21 (an
+  instance that has it shows the switch off). It applies from the next start,
+  and only shows for games that support it. Opening Settings doesn't read the
+  mods or touch the profile.
+
 ## 1.1.0-beta.21 (pre-release) — December 9, 2026
 
 ### Baldur's Gate 3: real deployment and mod.io
