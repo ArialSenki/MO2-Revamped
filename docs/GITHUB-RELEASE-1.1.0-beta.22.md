@@ -25,4 +25,15 @@ in the game's folders for real**.
 - An instance that already has `deployment=classic` shows it off and keeps it.
 - With Root Builder on, the virtual file system is always used.
 
+## What was tried
+
+On one Windows 11 PC:
+
+- The C++ and Python tests.
+- The switch in MO2 itself, with a stand-in for Baldur's Gate 3: on, the mods
+  are put in the game's folders and taken back; off, the game starts on the
+  virtual file system and nothing is put there; on again, as before.
+
+Not tried: the switch with the real Baldur's Gate 3.
+
 The full list is in `CHANGELOG.md`.
