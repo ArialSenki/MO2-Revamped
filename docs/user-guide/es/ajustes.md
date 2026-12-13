@@ -149,6 +149,9 @@ Ajustes para casos con problemas:
 - **Mantener activos los archivos principales del juego**, **Comprobar
   conflictos dentro de los archivos comprimidos (experimental)** y **Mantener
   MO2 bloqueado mientras se ejecuta un programa**.
+- **Poner los mods en las carpetas del juego de verdad** (Baldur's Gate 3):
+  activado de serie. Desactivado, el juego arranca con el sistema de archivos
+  virtual de MO2.
 - Ajustes de inicio de Steam (usuario y App ID) para juegos que necesitan Steam
   para arrancar.
 - **Usar modo sin conexión**, **Usar el proxy HTTP del sistema** y **Usar

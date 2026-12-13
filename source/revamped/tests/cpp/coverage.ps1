@@ -938,13 +938,14 @@ if ($suites -contains 'organizer') {
   # the Paths and Workarounds pages of Settings: both sources are part of the test's own source (the
   # file pickers are stand-ins), over the real Settings and settingsutilities.cpp with the Windows
   # credentials kept in memory (settingstabs_fakes.h stands in for the Theme page's color table)
-  $org += @{ Name = 'settingstabs_test'; Logic = $true; Moc = @('settings.h', 'settingsdialog.h', 'usertheme.h');
+  $org += @{ Name = 'settingstabs_test'; Logic = $true; Moc = @('settings.h', 'settingsdialog.h', 'usertheme.h', "$dir\settingstabs_game.h");
      Uic = @('settingsdialog');
      Flags = @("/FI$dir\settingstabs_fakes.h", '/DQT_GUI_LIB', '/DQT_WIDGETS_LIB', "/I$here\uibase", "/I$Qt\include\QtQuickWidgets",
        "/I$Qt\include\QtQuick", "/I$Qt\include\QtQml", "/I$Qt\include\QtQmlIntegration", "/I$Qt\include\QtOpenGL");
      Src = @('instancemanager.cpp', 'settings.cpp', 'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp',
        'env.cpp', 'envmetrics.cpp', 'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp',
-       'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       'shared/windows_error.cpp', 'shared/appconfig.cpp', 'fluenticons.cpp', 'usertheme.cpp',
+       'deploymentapi.cpp', 'deployengine.cpp', 'rootcopy.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib');
      Args = @('--out', (Join-Path $runs 'settingstabs_test.log')); Desk = $true }
   # the Settings window and all its pages: settingsdialognexus.cpp, settingsdialogtheme.cpp and
@@ -962,7 +963,8 @@ if ($suites -contains 'organizer') {
        'disableproxyplugindialog.cpp', 'noeditdelegate.cpp', 'apiuseraccount.cpp', 'instancemanager.cpp', 'settings.cpp',
        'serverinfo.cpp', 'nexusoauthcore.cpp', 'modelutils.cpp', 'executableslist.cpp', 'envfs.cpp', 'env.cpp', 'envmetrics.cpp',
        'envmodule.cpp', 'envsecurity.cpp', 'envwindows.cpp', 'shared/util.cpp', 'shared/windows_error.cpp', 'shared/appconfig.cpp',
-       'fluentnavigation.cpp', 'fluentsettings.cpp', 'fluentmotion.cpp', 'fluentswitch.cpp', 'fluenticons.cpp', 'usertheme.cpp');
+       'fluentnavigation.cpp', 'fluentsettings.cpp', 'fluentmotion.cpp', 'fluentswitch.cpp', 'fluenticons.cpp', 'usertheme.cpp',
+       'deploymentapi.cpp', 'deployengine.cpp', 'rootcopy.cpp');
      Libs = $logicLibs + @("$Qt\lib\Qt6Test.lib", 'psapi.lib', 'wbemuuid.lib', 'uuid.lib', 'dwmapi.lib');
      Args = @('--out', (Join-Path $runs 'settingsdialog_test.log'), '-platform', 'offscreen'); Desk = $true }
   # the guide: revampedguide.cpp is part of the test's own source (the browser is a stand-in;

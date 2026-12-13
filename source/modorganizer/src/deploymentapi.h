@@ -48,6 +48,10 @@ class QObject;
 //     capture    the folder inside Overwrite captured files go to; default:
 //                the first "from" folder; "-": collected aside instead
 //
+// With an empty profilePath it is only asked whether the game supports a real
+// deployment (Settings' switch): the answer is a map with "executables" and no
+// targets, given at once, without looking at the mods or changing anything.
+//
 // The core decides the rest: the mods' order (a later mod's file wins), the
 // hard links or copies, the journal and the giving back.
 namespace DeploymentApi
@@ -80,6 +84,10 @@ Declaration parse(const QVariant& answer);
 // asks the game plugin (a QObject) through its invokable deploymentTargets();
 // an invalid QVariant when it has none
 QVariant query(QObject* gamePlugin, const QString& profilePath);
+
+// whether the game plugin supports a real deployment at all, whatever the
+// profile's mods or Root Builder decide for a start: query() with no profile
+bool supported(QObject* gamePlugin);
 
 // whether the program (absolute) is one of the declared executables
 bool marks(const Declaration& d, const QString& binary, const QString& gameDir);

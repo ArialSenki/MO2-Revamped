@@ -182,6 +182,16 @@ void testQuery()
   const QVariant a = DeploymentApi::query(&game, "C:/I/profiles/Default");
   CHECK(game.asked == "C:/I/profiles/Default");
   CHECK(DeploymentApi::parse(a).valid());
+
+  // whether the game supports it at all: asked without a profile
+  game.answer = QVariantMap{{"executables", QStringList{"bin/bg3.exe"}}};
+  CHECK(DeploymentApi::supported(&game));
+  CHECK(game.asked.isEmpty());
+  // the Python bridge has the method for every game: no answer, not supported
+  game.answer = QVariant();
+  CHECK(!DeploymentApi::supported(&game));
+  CHECK(!DeploymentApi::supported(&plain));
+  CHECK(!DeploymentApi::supported(nullptr));
 }
 
 void testMarks()

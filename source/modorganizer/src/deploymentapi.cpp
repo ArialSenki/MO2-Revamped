@@ -245,6 +245,15 @@ QVariant query(QObject* gamePlugin, const QString& profilePath)
   return answer;
 }
 
+bool supported(QObject* gamePlugin)
+{
+  return !query(gamePlugin, QString())
+              .toMap()
+              .value(QStringLiteral("executables"))
+              .toStringList()
+              .isEmpty();
+}
+
 QStringList executablePaths(const Declaration& d, const QString& gameDir)
 {
   QStringList out;

@@ -139,6 +139,8 @@ Settings for problem cases:
 
 - **Keep core game files enabled**, **Check archive contents for conflicts
   (experimental)** and **Keep MO2 locked while a program runs**.
+- **Put the mods in the game's folders for real** (Baldur's Gate 3): on by
+  default. Off, the game starts on MO2's virtual file system instead.
 - Steam launch settings (user name and App ID override) for games that need
   Steam to start.
 - **Use offline mode**, **Use system HTTP proxy** and **Use custom browser**.

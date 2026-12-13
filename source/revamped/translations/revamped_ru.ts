@@ -11683,6 +11683,14 @@ Use one per playthrough or per mod list you want to try. The profile in use is c
   <context>
     <name>QObject</name>
     <message>
+      <source>Put the mods in the game&apos;s folders for real</source>
+      <translation>Размещать моды прямо в папках игры</translation>
+    </message>
+    <message>
+      <source>MO2 places the profile&apos;s files where the game looks for them and takes them out after it closes. Turn it off to use the virtual file system instead. It applies from the next start. With Root Builder on, the virtual file system is always used.</source>
+      <translation>MO2 помещает файлы профиля туда, где их ищет игра, и убирает их после её закрытия. Отключите, чтобы вместо этого использовать виртуальную файловую систему. Действует со следующего запуска. Если включён Root Builder, всегда используется виртуальная файловая система.</translation>
+    </message>
+    <message>
       <source>Mod Organizer couldn't read "%1", so the plugin lists aren't saved until it can be read. Close the program that is using the file and refresh (F5).</source>
       <translation>Mod Organizer не удалось прочитать «%1», поэтому списки плагинов не сохраняются, пока файл не удастся прочитать. Закройте программу, использующую файл, и обновите (F5).</translation>
     </message>

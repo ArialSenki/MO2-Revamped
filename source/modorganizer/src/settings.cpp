@@ -643,11 +643,11 @@ void GameSettings::setForceEnableCoreFiles(bool b)
   set(m_Settings, "Settings", "force_enable_core_files", b);
 }
 
-// MO2 Revamped: [Settings] deployment=real|vfs; anything else is vfs
+// MO2 Revamped: [Settings] deployment=real|classic; anything else is real
 bool GameSettings::realDeployment() const
 {
   // MO2 Revamped: on by default for every game whose plugin declares a
-  // deployment; "classic" (set by hand) keeps the VFS. The "vfs" an earlier
+  // deployment; "classic" (Settings > Workarounds) keeps the VFS. The "vfs" an earlier
   // test build's switch wrote no longer counts
   return get<QString>(m_Settings, "Settings", "deployment", QStringLiteral("real"))
              .trimmed()

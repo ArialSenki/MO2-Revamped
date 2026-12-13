@@ -39,6 +39,21 @@ class DeployTest(PluginBase):
         self.organizer.enabled_plugins.add("RootBuilder")
         self.assertIsNone(self.game.deploymentTargets(str(self.organizer.profile)))
 
+    def test_support_asked_without_a_profile(self):
+        # Settings only asks whether the game has it: no mods read, no file
+        # copied to the profile, no start taken for a deployed one; the same
+        # answer with Root Builder on, or the switch would be gone
+        self.install()
+        own = self.docs / "Mods"
+        own.mkdir(parents=True, exist_ok=True)
+        (own / "Modio.pak").write_bytes(b"pak")
+        self.organizer.enabled_plugins.add("RootBuilder")
+        self.assertEqual(
+            self.game.deploymentTargets(""), {"executables": deploy_module.EXECUTABLES}
+        )
+        self.assertFalse(self.game.deployed_run)
+        self.assertFalse((self.organizer.profile / deploy_module.USER_PAKS).exists())
+
     def test_targets(self):
         game_dir = self.install()
         self.pak_mod("A", UA)

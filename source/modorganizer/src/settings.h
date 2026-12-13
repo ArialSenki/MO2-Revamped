@@ -64,8 +64,8 @@ public:
 
   // MO2 Revamped: how the profile's files reach the programs the game plugin
   // marks (deploymentapi.h): put in place for real (the default) or through
-  // usvfs ("classic", only by hand in [Settings] deployment; Root Builder
-  // keeps the VFS by itself)
+  // usvfs ("classic"): Settings > Workarounds, for a game whose plugin
+  // supports it; Root Builder keeps the VFS by itself
   bool realDeployment() const;
   void setRealDeployment(bool b);
 

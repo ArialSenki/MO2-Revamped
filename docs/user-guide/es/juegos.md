@@ -82,7 +82,10 @@ Wiki de la comunidad: <https://wiki.redmodding.org/cyberpunk-2077-modding>
 
 - Los mods `.pak` van a la carpeta `Mods` del juego en tus documentos, los
   archivos del Script Extender a `Script Extender`, y el `modsettings.lsx` de
-  cada perfil a `PlayerProfiles/Public`, todo con el sistema de archivos virtual.
+  cada perfil a `PlayerProfiles/Public`. MO2 los pone ahí de verdad mientras el
+  juego está abierto y los retira cuando se cierra. Para usar el sistema de
+  archivos virtual, desactiva Ajustes > Soluciones > **Poner los mods en las
+  carpetas del juego de verdad**. Con Root Builder activado se usa siempre.
 - Acepta las formas que usan las listas de Wabbajack (`Root/`, `PAK_FILES/`,
   `SE_CONFIG/`) y carpetas sueltas como `Public`, `Mods`, `Generated` o
   `Localization`.

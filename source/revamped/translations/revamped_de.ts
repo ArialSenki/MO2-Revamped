@@ -11517,6 +11517,14 @@ Nutze eines pro Durchlauf oder pro Mod-Liste, die du ausprobieren willst. Das ve
   <context>
     <name>QObject</name>
     <message>
+      <source>Put the mods in the game&apos;s folders for real</source>
+      <translation>Mods wirklich in die Ordner des Spiels legen</translation>
+    </message>
+    <message>
+      <source>MO2 places the profile&apos;s files where the game looks for them and takes them out after it closes. Turn it off to use the virtual file system instead. It applies from the next start. With Root Builder on, the virtual file system is always used.</source>
+      <translation>MO2 legt die Dateien des Profils dorthin, wo das Spiel sie sucht, und nimmt sie nach dem Beenden wieder heraus. Schalte es aus, um stattdessen das virtuelle Dateisystem zu verwenden. Gilt ab dem nächsten Start. Mit aktivem Root Builder wird immer das virtuelle Dateisystem verwendet.</translation>
+    </message>
+    <message>
       <source>Mod Organizer couldn&apos;t read &quot;%1&quot;, so the plugin lists aren&apos;t saved until it can be read. Close the program that is using the file and refresh (F5).</source>
       <translation>Mod Organizer konnte &quot;%1&quot; nicht lesen, daher werden die Plugin-Listen erst wieder gespeichert, wenn die Datei lesbar ist. Schließen Sie das Programm, das die Datei verwendet, und aktualisieren Sie (F5).</translation>
     </message>

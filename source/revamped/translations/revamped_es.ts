@@ -11501,6 +11501,14 @@ Usa uno por partida o por lista de mods que quieras probar. El perfil en uso se 
   <context>
     <name>QObject</name>
     <message>
+      <source>Put the mods in the game&apos;s folders for real</source>
+      <translation>Poner los mods en las carpetas del juego de verdad</translation>
+    </message>
+    <message>
+      <source>MO2 places the profile&apos;s files where the game looks for them and takes them out after it closes. Turn it off to use the virtual file system instead. It applies from the next start. With Root Builder on, the virtual file system is always used.</source>
+      <translation>MO2 coloca los archivos del perfil donde el juego los busca y los retira cuando se cierra. Desactívalo para usar en su lugar el sistema de archivos virtual. Se aplica desde el siguiente arranque. Con Root Builder activado se usa siempre el sistema de archivos virtual.</translation>
+    </message>
+    <message>
       <source>Mod Organizer couldn&apos;t read &quot;%1&quot;, so the plugin lists aren&apos;t saved until it can be read. Close the program that is using the file and refresh (F5).</source>
       <translation>Mod Organizer no ha podido leer &quot;%1&quot;, así que las listas de plugins no se guardan hasta que se pueda leer. Cierra el programa que está usando el archivo y actualiza (F5).</translation>
     </message>

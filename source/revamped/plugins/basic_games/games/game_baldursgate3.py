@@ -423,9 +423,14 @@ class BG3Game(BasicGame, mobase.IPluginFileMapper):
         """What MO2 Revamped puts in place for the game when the instance
         uses a real deployment (deployment=real; see baldursgate3/deploy.py).
         The core asks only then, and never with Root Builder on: the VFS, the
-        file mapper and the forced DLL loads stay for every other start."""
-        from .baldursgate3.deploy import targets
+        file mapper and the forced DLL loads stay for every other start.
 
+        Without a profile it is only asked whether the game supports one
+        (MO2's Settings): nothing is looked at or changed."""
+        from .baldursgate3.deploy import EXECUTABLES, targets
+
+        if not profile_path:
+            return {"executables": list(EXECUTABLES)}
         try:
             answer = targets(self, profile_path)
         except Exception as e:  # noqa: BLE001 - the core then refuses the start
