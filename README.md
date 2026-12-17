@@ -90,7 +90,7 @@ your original Mod Organizer 2; only one of the two can run at a time.
 
 - [User guide](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/user-guide/README.md)
   ([Spanish](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/user-guide/es/README.md))
-- [Changelog](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/CHANGELOG.md): changes through beta 21. See each release's notes for known issues.
+- [Beta 21 release notes](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21): changes and known issues for the published build. See [release history](https://github.com/ArialSenki/MO2-Revamped/releases) for other versions.
 - Problems: open an [issue](https://github.com/ArialSenki/MO2-Revamped/issues)
   with the version, the steps and the bug-report ZIP (Ctrl+H). Don't attach
   saves or account data.
