@@ -8,11 +8,14 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace Mo2RevampedSetup
 {
@@ -46,6 +49,7 @@ namespace Mo2RevampedSetup
         // version shown in Windows before it, so a restore can undo just that.
         public List<string> CreatedShortcutPaths { get; set; }
         public string PreviousDisplayVersion { get; set; }
+        public string AuthenticationTag { get; set; }
     }
 
     public sealed class InstallFileState
@@ -298,6 +302,8 @@ namespace Mo2RevampedSetup
         private const string StateFolder = "MO2 Revamped Installer";
         private const string LegacyStateFolder = "MO2 Fork Installer";
         private const string UninstallerFileName = "unins000.exe";
+        private const string StateAuthenticationKeyPath = "Software\\MO2 Revamped\\Installer";
+        private const string StateAuthenticationKeyName = "StateAuthenticationKey";
 
         internal static string RevampedAppDataDirectory()
         {
@@ -706,7 +712,8 @@ namespace Mo2RevampedSetup
                 {
                     if (!File.Exists(statePath)) continue;
                     InstallState state = Json.Deserialize<InstallState>(File.ReadAllText(statePath, Encoding.UTF8));
-                    if (state != null && state.Files != null && PathsEqual(state.TargetDirectory, target)) return state;
+                    if (state != null && state.Files != null && PathsEqual(state.TargetDirectory, target) &&
+                        VerifyStateAuthentication(state)) return state;
                 }
                 return null;
             }
@@ -776,9 +783,23 @@ namespace Mo2RevampedSetup
 
         private static OperationResult ReverseInstall(SetupRequest request, BackgroundWorker worker)
         {
+            if (request == null || String.IsNullOrWhiteSpace(request.TargetDirectory) ||
+                !Directory.Exists(request.TargetDirectory))
+                throw new InvalidOperationException(InstallerText.T("La restauración o desinstalación solo se admite en una instalación identificada de MO2 Revamped. Las instalaciones originales de MO2 no se modifican."));
+            if (request.Mode != SetupMode.Restore)
+                return ReverseInstallLocked(request, worker);
+            using (LockedDirectoryPath lockedTarget = LockedDirectoryPath.Open(request.TargetDirectory))
+                return ReverseInstallLocked(request, worker);
+        }
+
+        private static OperationResult ReverseInstallLocked(SetupRequest request, BackgroundWorker worker)
+        {
             string target = request.TargetDirectory;
             SetupMode mode = request.Mode;
             bool restoreMode = mode == SetupMode.Restore;
+            // Reject links before reading per-user restore metadata. This also
+            // protects the target while no authenticated state is available.
+            ValidateSafeUninstallTarget(target);
             if (!IsRevampedInstallation(target))
                 throw new InvalidOperationException(InstallerText.T("La restauración o desinstalación solo se admite en una instalación identificada de MO2 Revamped. Las instalaciones originales de MO2 no se modifican."));
 #if ELDENRING_ONLY_INSTALLER
@@ -793,8 +814,6 @@ namespace Mo2RevampedSetup
                     throw new InvalidOperationException(InstallerText.T("No se encontró una instalación de MO2 Revamped con copia previa para restaurar."));
                 return UninstallUnregisteredMo2(request, worker);
             }
-            if (!restoreMode)
-                ValidateSafeUninstallTarget(target);
             if (!String.IsNullOrWhiteSpace(state.BackupDirectory) && !IsBackupPathForTarget(state.BackupDirectory, target))
                 throw new InvalidOperationException(InstallerText.T("La ruta de copia de seguridad no coincide con esta instalación."));
             if (restoreMode)
@@ -808,7 +827,11 @@ namespace Mo2RevampedSetup
                     try
                     {
                         string backupFile = SafeCombine(state.BackupDirectory, file.Path);
-                        if (File.Exists(backupFile)) { hasBackup = true; break; }
+                        if (File.Exists(backupFile) && BackupMatchesState(backupFile, file.OriginalSha256))
+                        {
+                            hasBackup = true;
+                            break;
+                        }
                     }
                     catch { }
                 }
@@ -1210,7 +1233,10 @@ namespace Mo2RevampedSetup
                             if (!file.ExistedBefore || file.OwnedByRevamped ||
                                 !PathsEqual(SafeCombine(target, file.Path), runningExecutable)) continue;
                             string backup = SafeCombine(state.BackupDirectory, file.Path);
-                            if (File.Exists(backup)) restoreRunningUninstaller = backup;
+                            if (File.Exists(backup) && BackupMatchesState(backup, file.OriginalSha256))
+                            {
+                                restoreRunningUninstaller = backup;
+                            }
                             break;
                         }
                         catch { }
@@ -1291,7 +1317,14 @@ namespace Mo2RevampedSetup
                             notes.Add(file.Path + InstallerText.T(" (Windows no pudo programar su sustitución)"));
                             continue;
                         }
-                        CopyFileAtomically(backup, destination);
+                        using (LockedDirectoryPath lockedDestination = LockedDirectoryPath.OpenOrCreate(
+                            Path.GetDirectoryName(destination)))
+                        {
+                            // Re-evaluate after every destination ancestor is
+                            // locked so a raced junction cannot redirect the copy.
+                            destination = SafeCombine(target, file.Path);
+                            CopyAuthenticatedBackupAtomically(backup, destination, file.OriginalSha256);
+                        }
                     }
                     else
                     {
@@ -1380,38 +1413,22 @@ namespace Mo2RevampedSetup
 
         private static bool ScheduleRunningUninstaller(string destination, string backup, string emptyDirectory)
         {
-            const int MoveFileReplaceExisting = 0x1;
             const int MoveFileDelayUntilReboot = 0x4;
+            // A post-exit helper cannot retain the directory locks held by this
+            // process. Never defer a privileged replacement through a mutable
+            // path; keep the authenticated backup for a later retry instead.
+            if (!String.IsNullOrEmpty(backup)) return false;
             try
             {
-                string restoreCopy = null;
-                if (!String.IsNullOrEmpty(backup))
-                {
-                    restoreCopy = Path.Combine(Path.GetTempPath(), "MO2RevampedUninstallerRestore-" + Guid.NewGuid().ToString("N") + ".exe");
-                    File.Copy(backup, restoreCopy, true);
-                }
                 // the helper deletes the file once this process exits and queues
                 // the reboot deletion only if that fails: queued here, it would
                 // also delete the uninstaller of a reinstall made before rebooting
-                if (StartPostExitCleanup(destination, restoreCopy, emptyDirectory))
-                    return true;
-                if (restoreCopy != null && File.Exists(restoreCopy)) File.Delete(restoreCopy);
+                if (StartPostExitCleanup(destination, emptyDirectory)) return true;
             }
             catch
             {
             }
-            if (String.IsNullOrEmpty(backup))
-                return ScheduleDeleteOnReboot(destination, emptyDirectory, MoveFileDelayUntilReboot);
-            string pending = destination + ".restore-pending";
-            try
-            {
-                if (File.Exists(pending)) File.Delete(pending);
-                File.Copy(backup, pending, true);
-                if (MoveFileEx(pending, destination, MoveFileReplaceExisting | MoveFileDelayUntilReboot)) return true;
-                File.Delete(pending);
-            }
-            catch { try { if (File.Exists(pending)) File.Delete(pending); } catch { } }
-            return false;
+            return ScheduleDeleteOnReboot(destination, emptyDirectory, MoveFileDelayUntilReboot);
         }
 
         private static bool ScheduleDeleteOnReboot(string executable, string emptyDirectory, int delayUntilReboot)
@@ -1433,7 +1450,7 @@ namespace Mo2RevampedSetup
             return executableScheduled && directoriesScheduled;
         }
 
-        private static bool StartPostExitCleanup(string executable, string restoreCopy, string emptyDirectory)
+        private static bool StartPostExitCleanup(string executable, string emptyDirectory)
         {
             string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             if (!File.Exists(powershell)) return false;
@@ -1444,11 +1461,8 @@ namespace Mo2RevampedSetup
             string script = "$ownerPid = " + ownerProcessId.ToString() + "; try { $owner = [System.Diagnostics.Process]::GetProcessById($ownerPid); $owner.WaitForExit(); $owner.Dispose() } catch {}; ";
 #endif
             script += "$exe = '" + EscapePowerShellLiteral(executable) + "'; ";
-            if (!String.IsNullOrEmpty(restoreCopy))
-                script += "$src = '" + EscapePowerShellLiteral(restoreCopy) + "'; try { [System.IO.File]::Copy($src, $exe, $true); [System.IO.File]::Delete($src) } catch { exit 2 }; ";
-            else
-                script += "for ($attempt = 0; $attempt -lt 30 -and [System.IO.File]::Exists($exe); $attempt++) { try { [System.IO.File]::SetAttributes($exe, [System.IO.FileAttributes]::Normal); [System.IO.File]::Delete($exe) } catch {}; if ([System.IO.File]::Exists($exe)) { Start-Sleep -Milliseconds 500 } }; " +
-                    "if ([System.IO.File]::Exists($exe)) { try { Add-Type -Namespace Mo2Revamped -Name Reboot -MemberDefinition '[System.Runtime.InteropServices.DllImport(\"kernel32.dll\", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool MoveFileEx(string existingName, string newName, int flags);'; [void][Mo2Revamped.Reboot]::MoveFileEx($exe, [NullString]::Value, 4) } catch {}; exit 2 }; ";
+            script += "for ($attempt = 0; $attempt -lt 30 -and [System.IO.File]::Exists($exe); $attempt++) { try { [System.IO.File]::SetAttributes($exe, [System.IO.FileAttributes]::Normal); [System.IO.File]::Delete($exe) } catch {}; if ([System.IO.File]::Exists($exe)) { Start-Sleep -Milliseconds 500 } }; " +
+                "if ([System.IO.File]::Exists($exe)) { try { Add-Type -Namespace Mo2Revamped -Name Reboot -MemberDefinition '[System.Runtime.InteropServices.DllImport(\"kernel32.dll\", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern bool MoveFileEx(string existingName, string newName, int flags);'; [void][Mo2Revamped.Reboot]::MoveFileEx($exe, [NullString]::Value, 4) } catch {}; exit 2 }; ";
             if (!String.IsNullOrEmpty(emptyDirectory))
             {
                 foreach (string directory in GetSafeDirectoryCleanupCandidates(emptyDirectory))
@@ -1572,6 +1586,43 @@ namespace Mo2RevampedSetup
             string temp = destination + ".mo2setup.tmp";
             if (File.Exists(temp)) File.Delete(temp);
             File.Copy(source, temp, true);
+            ReplaceFile(temp, destination);
+        }
+
+        private static bool BackupMatchesState(string source, string expectedHash)
+        {
+            if (String.IsNullOrEmpty(expectedHash)) return false;
+            try
+            {
+                using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (SHA256 sha = SHA256.Create())
+                    return HashEquals(BytesToHex(sha.ComputeHash(input)), expectedHash);
+            }
+            catch { return false; }
+        }
+
+        private static void CopyAuthenticatedFile(string source, string destination, string expectedHash)
+        {
+            if (String.IsNullOrEmpty(expectedHash))
+                throw new InvalidOperationException(InstallerText.T("La copia de seguridad no tiene una huella autenticada."));
+            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                string actualHash;
+                using (SHA256 sha = SHA256.Create()) actualHash = BytesToHex(sha.ComputeHash(input));
+                if (!HashEquals(actualHash, expectedHash))
+                    throw new InvalidOperationException(InstallerText.T("La copia de seguridad no supera la verificación de integridad."));
+                input.Position = 0;
+                using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    input.CopyTo(output);
+            }
+        }
+
+        private static void CopyAuthenticatedBackupAtomically(string source, string destination, string expectedHash)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            string temp = destination + ".mo2setup.tmp";
+            if (File.Exists(temp)) File.Delete(temp);
+            CopyAuthenticatedFile(source, temp, expectedHash);
             ReplaceFile(temp, destination);
         }
 
@@ -2427,6 +2478,74 @@ namespace Mo2RevampedSetup
             return String.IsNullOrEmpty(root) || PathsEqual(directory, root) || boundaries.Contains(directory);
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFile(string fileName, uint desiredAccess, FileShare shareMode,
+            IntPtr securityAttributes, FileMode creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+        private sealed class LockedDirectoryPath : IDisposable
+        {
+            private const uint FileReadAttributes = 0x80;
+            private const uint FileFlagBackupSemantics = 0x02000000;
+            private const uint FileFlagOpenReparsePoint = 0x00200000;
+            private readonly List<SafeFileHandle> Handles;
+
+            private LockedDirectoryPath(List<SafeFileHandle> handles)
+            {
+                Handles = handles;
+            }
+
+            public static LockedDirectoryPath Open(string target)
+            {
+                return Open(target, false);
+            }
+
+            public static LockedDirectoryPath OpenOrCreate(string target)
+            {
+                return Open(target, true);
+            }
+
+            private static LockedDirectoryPath Open(string target, bool create)
+            {
+                List<string> paths = new List<string>();
+                for (DirectoryInfo directory = new DirectoryInfo(Path.GetFullPath(target));
+                     directory != null; directory = directory.Parent)
+                    paths.Add(directory.FullName);
+                paths.Reverse();
+
+                List<SafeFileHandle> handles = new List<SafeFileHandle>();
+                try
+                {
+                    foreach (string path in paths)
+                    {
+                        if (create && !Directory.Exists(path)) Directory.CreateDirectory(path);
+                        SafeFileHandle handle = CreateFile(path, FileReadAttributes,
+                            FileShare.Read | FileShare.Write, IntPtr.Zero, FileMode.Open,
+                            FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
+                        if (handle.IsInvalid)
+                        {
+                            handle.Dispose();
+                            throw new Win32Exception(Marshal.GetLastWin32Error(),
+                                InstallerText.T("No se pudo bloquear la ruta de restauración: ") + path);
+                        }
+                        handles.Add(handle);
+                        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                            throw new InvalidOperationException(InstallerText.T("No se puede restaurar esta instalación a través de un vínculo del sistema."));
+                    }
+                    return new LockedDirectoryPath(handles);
+                }
+                catch
+                {
+                    foreach (SafeFileHandle handle in handles) handle.Dispose();
+                    throw;
+                }
+            }
+
+            public void Dispose()
+            {
+                foreach (SafeFileHandle handle in Handles) handle.Dispose();
+            }
+        }
+
         private static void ValidateSafeUninstallTarget(string target)
         {
             string fullTarget = NormalizeCleanupDirectory(target);
@@ -2534,6 +2653,8 @@ namespace Mo2RevampedSetup
 
         private static void SaveState(InstallState state)
         {
+            byte[] authenticationKey = GetStateAuthenticationKey(true);
+            state.AuthenticationTag = ComputeStateAuthenticationTag(state, authenticationKey);
             string path = StatePathFor(state.TargetDirectory);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp = path + ".tmp";
@@ -2544,6 +2665,102 @@ namespace Mo2RevampedSetup
                 catch { File.Delete(path); File.Move(temp, path); }
             }
             else File.Move(temp, path);
+        }
+
+        private static bool VerifyStateAuthentication(InstallState state)
+        {
+            if (state == null || String.IsNullOrEmpty(state.AuthenticationTag) ||
+                state.AuthenticationTag.Length != 64) return false;
+            try
+            {
+                byte[] key = GetStateAuthenticationKey(false);
+                if (key == null) return false;
+                string expected = ComputeStateAuthenticationTag(state, key);
+                int difference = expected.Length ^ state.AuthenticationTag.Length;
+                for (int index = 0; index < expected.Length && index < state.AuthenticationTag.Length; index++)
+                    difference |= expected[index] ^ state.AuthenticationTag[index];
+                return difference == 0;
+            }
+            catch { return false; }
+        }
+
+        private static string ComputeStateAuthenticationTag(InstallState state, byte[] key)
+        {
+            string authenticationTag = state.AuthenticationTag;
+            try
+            {
+                state.AuthenticationTag = null;
+                byte[] serialized = Encoding.UTF8.GetBytes(Json.Serialize(state));
+                using (HMACSHA256 hmac = new HMACSHA256(key))
+                    return BytesToHex(hmac.ComputeHash(serialized));
+            }
+            finally { state.AuthenticationTag = authenticationTag; }
+        }
+
+        private static byte[] GetStateAuthenticationKey(bool create)
+        {
+            using (RegistryKey existing = Registry.LocalMachine.OpenSubKey(StateAuthenticationKeyPath, false))
+            {
+                if (existing != null && IsSecureStateAuthenticationKey(existing))
+                {
+                    byte[] current = existing.GetValue(StateAuthenticationKeyName, null,
+                        RegistryValueOptions.DoNotExpandEnvironmentNames) as byte[];
+                    if (current != null && current.Length == 32) return current;
+                }
+            }
+            if (!create) return null;
+
+            RegistrySecurity security = CreateStateAuthenticationKeySecurity();
+            using (RegistryKey keyStore = Registry.LocalMachine.CreateSubKey(StateAuthenticationKeyPath,
+                RegistryKeyPermissionCheck.ReadWriteSubTree, security))
+            {
+                if (keyStore == null)
+                    throw new InvalidOperationException(InstallerText.T("No se pudo proteger el estado del instalador."));
+                // CreateSubKey does not replace an existing key's descriptor.
+                // Harden it before replacing any value that may have been readable.
+                keyStore.SetAccessControl(security);
+                byte[] key = new byte[32];
+                using (RandomNumberGenerator random = RandomNumberGenerator.Create()) random.GetBytes(key);
+                keyStore.SetValue(StateAuthenticationKeyName, key, RegistryValueKind.Binary);
+                return key;
+            }
+        }
+
+        private static RegistrySecurity CreateStateAuthenticationKeySecurity()
+        {
+            SecurityIdentifier administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            SecurityIdentifier system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            RegistrySecurity security = new RegistrySecurity();
+            security.SetAccessRuleProtection(true, false);
+            security.SetOwner(administrators);
+            security.AddAccessRule(new RegistryAccessRule(administrators, RegistryRights.FullControl,
+                InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+            security.AddAccessRule(new RegistryAccessRule(system, RegistryRights.FullControl,
+                InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+            return security;
+        }
+
+        private static bool IsSecureStateAuthenticationKey(RegistryKey keyStore)
+        {
+            RegistrySecurity security = keyStore.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+            if (!security.AreAccessRulesProtected || !IsTrustedStateAuthenticationIdentity(security.GetOwner(typeof(SecurityIdentifier))))
+                return false;
+            AuthorizationRuleCollection rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
+            foreach (AuthorizationRule authorizationRule in rules)
+            {
+                RegistryAccessRule rule = authorizationRule as RegistryAccessRule;
+                if (rule != null && rule.AccessControlType == AccessControlType.Allow &&
+                    !IsTrustedStateAuthenticationIdentity(rule.IdentityReference)) return false;
+            }
+            return true;
+        }
+
+        private static bool IsTrustedStateAuthenticationIdentity(IdentityReference identity)
+        {
+            SecurityIdentifier sid = identity as SecurityIdentifier;
+            if (sid == null) return false;
+            return sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) ||
+                sid.IsWellKnown(WellKnownSidType.LocalSystemSid);
         }
 
         private static string StatePathFor(string target)
@@ -2868,18 +3085,20 @@ namespace Mo2RevampedSetup
         private static string SafeCombine(string root, string relative)
         {
             if (!IsSafeRelativePath(relative)) throw new InvalidOperationException(InstallerText.T("Ruta de archivo no válida: ") + relative);
-            string fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string rootDirectory = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+            string fullRoot = rootDirectory + Path.DirectorySeparatorChar;
             string full = Path.GetFullPath(Path.Combine(fullRoot, relative.Replace('/', '\\')));
             if (!full.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(InstallerText.T("La ruta de archivo sale de su carpeta: ") + relative);
             // a junction or link inside the folder would carry the write or the
             // deletion somewhere else
             for (string directory = Path.GetDirectoryName(full);
-                 directory != null && directory.Length >= fullRoot.Length;
+                 directory != null && directory.Length >= rootDirectory.Length;
                  directory = Path.GetDirectoryName(directory))
             {
                 if (Directory.Exists(directory) && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidOperationException(InstallerText.T("La ruta de archivo sale de su carpeta: ") + relative);
+                if (PathsEqual(directory, rootDirectory)) break;
             }
             return full;
         }
