@@ -1667,9 +1667,12 @@ namespace Mo2RevampedSetup
         private void UpdateUninstallOptionsAvailability()
         {
             if (RemoveAllContentsCheck == null || UninstallTargetBox == null) return;
-            InstallState existingState = SetupEngine.LoadState(UninstallTargetBox.Text.Trim());
+            string target = UninstallTargetBox.Text.Trim();
+            InstallState existingState = SetupEngine.LoadState(target);
+            string recoveryMessage = SetupEngine.StateRecoveryMessage(target);
             bool hasPreviousInstall = existingState != null && !String.IsNullOrWhiteSpace(existingState.BackupDirectory);
-            RemoveAllContentsCheck.Enabled = true;
+            if (!String.IsNullOrEmpty(recoveryMessage)) RemoveAllContentsCheck.Checked = false;
+            RemoveAllContentsCheck.Enabled = String.IsNullOrEmpty(recoveryMessage);
             string text = hasPreviousInstall
                     ? "Borrar todos los datos y la carpeta seleccionada, incluida la copia previa"
                     : "Borrar todos los datos y la carpeta seleccionada";
@@ -1678,7 +1681,7 @@ namespace Mo2RevampedSetup
 
             if (RemoveRevampedAppDataCheck != null)
             {
-                bool available = SetupEngine.UsesRevampedGlobalData(UninstallTargetBox.Text.Trim());
+                bool available = SetupEngine.UsesRevampedGlobalData(target);
                 string appDataText = available
                     ? "Borrar también los datos globales de MO2 Revamped (AppData\\Local)"
                     : "Solo disponible para instalaciones no portables de MO2 Revamped";
@@ -1775,6 +1778,9 @@ namespace Mo2RevampedSetup
             {
                 if (!SetupEngine.IsRevampedInstallation(target))
                     return ShowValidationError("La actualización solo se admite en una instalación identificada de MO2 Revamped. No se modificó la carpeta seleccionada.", "Instalación no reconocida");
+                string recoveryMessage = SetupEngine.StateRecoveryMessage(target);
+                if (!String.IsNullOrEmpty(recoveryMessage) && !SetupEngine.StateCanBeRepairedByUpdate(target))
+                    return ShowValidationError(recoveryMessage, "Se requiere reparar el registro de recuperación");
                 string exe = Path.Combine(target, "ModOrganizer.exe");
                 if (!File.Exists(exe)) return ShowValidationError("No se encontró ModOrganizer.exe. Para una carpeta nueva, elige «Instalación nueva».", "MO2 no encontrado");
                 string versionText = FileVersionInfo.GetVersionInfo(exe).FileVersion;
@@ -1784,6 +1790,9 @@ namespace Mo2RevampedSetup
             }
             else if (mode == SetupMode.Restore)
             {
+                string recoveryMessage = SetupEngine.StateRecoveryMessage(target);
+                if (!String.IsNullOrEmpty(recoveryMessage))
+                    return ShowValidationError(recoveryMessage, "Se requiere reparar el registro de recuperación");
                 InstallState state = SetupEngine.LoadState(target);
                 if (!Directory.Exists(target) || !SetupEngine.IsRevampedInstallation(target) || state == null || IsFinishedState(state.Status))
                     return ShowValidationError("No hay una instalación de MO2 Revamped con una copia previa pendiente en esta carpeta.", "Instalación no encontrada");
@@ -1794,6 +1803,9 @@ namespace Mo2RevampedSetup
             {
                 if (!Directory.Exists(target) || !SetupEngine.IsRevampedInstallation(target))
                     return ShowValidationError("Selecciona una carpeta que contenga una instalación identificada de MO2 Revamped. Las instalaciones originales de MO2 no se modifican.", "Instalación no reconocida");
+                string recoveryMessage = SetupEngine.StateRecoveryMessage(target);
+                if (!String.IsNullOrEmpty(recoveryMessage))
+                    return ShowValidationError(recoveryMessage, "Se requiere reparar el registro de recuperación");
             }
             return true;
         }
@@ -2004,7 +2016,8 @@ namespace Mo2RevampedSetup
                 {
                     string path = Path.GetFullPath(Path.Combine(state.BackupDirectory, file.Path));
                     string root = Path.GetFullPath(state.BackupDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                    if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(path)) return true;
+                    if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(path) &&
+                        SetupEngine.BackupMatchesState(path, file.OriginalSha256)) return true;
                 }
                 catch { }
             }
@@ -2048,6 +2061,8 @@ namespace Mo2RevampedSetup
                 title = InstallerText.T("Actualizar MO2 Revamped");
                 body = InstallerText.T("Se actualizarán los archivos del programa en:") + "\n\n" + target +
                     InstallerText.T("\n\nLos archivos previos se guardarán para poder restaurarlos. ¿Continuar?");
+                if (SetupEngine.StateCanBeRepairedByUpdate(target))
+                    body += InstallerText.T("\n\nEl registro anterior no se usará porque no se puede autenticar. Esta actualización creará un registro protegido y conservará las copias anteriores.");
             }
             else if (mode == SetupMode.Migrate)
             {

@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include "nexusinterface.h"
 
 #include "bbcode.h"
@@ -1030,7 +1031,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
   auto error = reply->error();
   if (error != QNetworkReply::NoError) {
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    QString errorMsg = reply->errorString();
+    QString errorMsg = Revamped::safeLog(reply->errorString());
 
     if (iter->m_AllowedErrors.contains(error) &&
         iter->m_AllowedErrors[error].contains(statusCode)) {
@@ -1079,7 +1080,7 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
       if (nexusError.length() == 0) {
         nexusError = tr("empty response");
       }
-      log::debug("nexus error: {}", nexusError);
+      log::debug("nexus error: {}", Revamped::safeLog(nexusError));
       emit nxmRequestFailed(iter->m_GameName, iter->m_ModID, iter->m_FileID,
                             iter->m_UserData, iter->m_ID, reply->error(), nexusError);
     } else {
@@ -1188,8 +1189,8 @@ void NexusInterface::requestError(QNetworkReply::NetworkError)
     return;
   }
 
-  log::error("request ({}) error: {} ({})", reply->url().toString(),
-             reply->errorString(), reply->error());
+  log::error("request ({}) error: {} ({})", reply->url().host(),
+             Revamped::safeLog(reply->errorString()), reply->error());
 }
 
 void NexusInterface::requestTimeout()

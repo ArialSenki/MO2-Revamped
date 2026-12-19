@@ -314,7 +314,7 @@ bool OrganizerCore::nexusApi(bool retry)
 
 void OrganizerCore::downloadRequestedNXM(const QString& url)
 {
-  log::debug("download requested: {}", url);
+  log::debug("NXM download requested");
   if (nexusApi()) {
     m_PendingDownloads.append(url);
   } else {

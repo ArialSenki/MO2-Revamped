@@ -1,3 +1,4 @@
+#include "../../revamped/safeinput.h"
 #include "commandline.h"
 #include "env.h"
 #include "instancemanager.h"
@@ -165,6 +166,7 @@ std::optional<int> CommandLine::process(const std::wstring& line)
       if (!m_shortcut.isValid()) {
         // not a shortcut, try a link
         if (isNxmLink(qs)) {
+          if (!Revamped::downloadLink(qs)) return 1;
           m_nxmLink = qs;
         } else {
           // assume an executable name/binary
@@ -192,16 +194,14 @@ std::optional<int> CommandLine::process(const std::wstring& line)
 
 bool CommandLine::forwardToPrimary(MOMultiProcess& multiProcess)
 {
-  if (m_shortcut.isValid()) {
-    multiProcess.sendMessage(m_shortcut.toString());
-  } else if (m_nxmLink) {
+  if (m_nxmLink && Revamped::downloadLink(*m_nxmLink)) {
     multiProcess.sendMessage(*m_nxmLink);
-  } else if (m_command && m_command->canForwardToPrimary()) {
-    multiProcess.sendMessage(QString::fromWCharArray(GetCommandLineW()));
+  } else if (m_command && m_command->canForwardToPrimary() &&
+             m_command->name() == "refresh" && !instance() && !profile()) {
+    multiProcess.sendMessage(QStringLiteral("refresh"));
   } else {
     return false;
   }
-
   return true;
 }
 
@@ -269,7 +269,7 @@ std::optional<int> CommandLine::runPostOrganizer(OrganizerCore& core)
       }
     }
   } else if (m_nxmLink) {
-    log::debug("starting download from command line: {}", *m_nxmLink);
+    log::debug("starting NXM download from command line");
     core.downloadRequestedNXM(*m_nxmLink);
   } else if (m_executable) {
     const QString exeName = *m_executable;
@@ -725,7 +725,7 @@ po::positional_options_description RunCommand::getPositional() const
 
 bool RunCommand::canForwardToPrimary() const
 {
-  return true;
+  return false;
 }
 
 std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
@@ -817,7 +817,7 @@ po::positional_options_description ReloadPluginCommand::getPositional() const
 
 bool ReloadPluginCommand::canForwardToPrimary() const
 {
-  return true;
+  return false;
 }
 
 std::optional<int> ReloadPluginCommand::runPostOrganizer(OrganizerCore& core)
@@ -859,7 +859,7 @@ po::positional_options_description DownloadFileCommand::getPositional() const
 
 bool DownloadFileCommand::canForwardToPrimary() const
 {
-  return true;
+  return false;
 }
 
 std::optional<int> DownloadFileCommand::runPostOrganizer(OrganizerCore& core)
@@ -871,7 +871,7 @@ std::optional<int> DownloadFileCommand::runPostOrganizer(OrganizerCore& core)
     return 1;
   }
 
-  log::debug("starting direct download from command line: {}", url.toStdString());
+  log::debug("starting direct download from command line");
   MessageDialog::showMessage(QObject::tr("Download started"), qApp->activeWindow(),
                              false);
   core.downloadManager()->startDownloadURLs(QStringList() << url);

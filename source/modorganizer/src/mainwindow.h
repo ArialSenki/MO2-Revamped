@@ -391,9 +391,6 @@ private slots:
 
   void windowTutorialFinished(const QString& windowName);
 
-  BSA::EErrorCode extractBSA(BSA::Archive& archive, BSA::Folder::Ptr folder,
-                             const QString& destination,
-                             QProgressDialog& extractProgress);
 
   // nexus related
   void updateAvailable();

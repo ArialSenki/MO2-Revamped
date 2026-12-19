@@ -56,6 +56,7 @@ private:
   bool m_Ephemeral;
   bool m_OwnsSM;
   QSharedMemory m_SharedMem;
+  QByteArray m_Nonce;
   QLocalServer m_Server;
 };
 

@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include "moapplication.h"
 #include "revampedtheme.h"
 #include "fluentchoices.h"
@@ -681,7 +682,7 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   }
   writeStartupDiagnosticEvent("application.setup.log_directory.ready");
 
-  log::debug("command line: '{}'", QString::fromWCharArray(GetCommandLineW()));
+  log::debug("startup arguments processed");
 
   log::info("starting Mod Organizer version {} revision {} in {}, usvfs: {}",
             createVersionInfo().displayString(3), GITID,
@@ -963,68 +964,13 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 
 void MOApplication::externalMessage(const QString& message)
 {
-  log::debug("received external message '{}'", message);
-
-  MOShortcut moshortcut(message);
-
-  if (moshortcut.isValid()) {
-    if (moshortcut.hasExecutable()) {
-      try {
-        m_core->processRunner()
-            .setFromShortcut(moshortcut)
-            .setWaitForCompletion(ProcessRunner::TriggerRefresh)
-            .run();
-      } catch (std::exception&) {
-        // user was already warned
-      }
-    }
-  } else if (isNxmLink(message)) {
+  // IPC is a small data protocol, never a command line or executable shortcut.
+  if (!m_core) return;
+  if (message == QStringLiteral("refresh")) {
+    m_core->refresh();
+  } else if (Revamped::downloadLink(message)) {
     MessageDialog::showMessage(tr("Download started"), qApp->activeWindow(), false);
     m_core->downloadRequestedNXM(message);
-  } else {
-    cl::CommandLine cl;
-
-    if (auto r = cl.process(message.toStdWString())) {
-      log::debug("while processing external message, command line wants to "
-                 "exit; ignoring");
-
-      return;
-    }
-
-    if (auto i = cl.instance()) {
-      const auto ci = InstanceManager::singleton().currentInstance();
-
-      // shortcuts give the identifier ("portable/<name>" for portable
-      // instances), people may type the name shown in the instance list
-      const bool same =
-          ci && (i->compare(ci->commandLineIdentifier(), Qt::CaseInsensitive) == 0 ||
-                 i->compare(ci->instanceIdentifier(), Qt::CaseInsensitive) == 0 ||
-                 i->compare(ci->displayName(), Qt::CaseInsensitive) == 0);
-
-      if (!same) {
-        reportError(
-            tr("This shortcut or command line is for instance '%1', but the current "
-               "instance is '%2'.")
-                .arg(*i)
-                .arg(ci ? ci->displayName() : QString()));
-
-        return;
-      }
-    }
-
-    if (auto p = cl.profile()) {
-      if (*p != m_core->profileName()) {
-        reportError(
-            tr("This shortcut or command line is for profile '%1', but the current "
-               "profile is '%2'.")
-                .arg(*p)
-                .arg(m_core->profileName()));
-
-        return;
-      }
-    }
-
-    cl.runPostOrganizer(*m_core);
   }
 }
 

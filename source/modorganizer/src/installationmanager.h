@@ -26,6 +26,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <iplugininstaller.h>
 
 #include <QObject>
+#include <QTemporaryDir>
 #define WIN32_LEAN_AND_MEAN
 #include <QProgressDialog>
 #include <Windows.h>
@@ -349,7 +350,9 @@ private:
   // Map from entries in the tree that is used by the installer and absolute
   // paths to temporary files.
   std::map<std::shared_ptr<const MOBase::FileTreeEntry>, QString> m_CreatedFiles;
-  std::set<QString> m_TempFilesToDelete;
+  // Lifetime is one install. No archive-controlled cleanup path is recorded.
+  std::unique_ptr<QTemporaryDir> m_WizardDirectory;
+  QString wizardDirectory();
 };
 
 #endif  // INSTALLATIONMANAGER_H

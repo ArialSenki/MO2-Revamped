@@ -230,7 +230,7 @@ void BrowserDialog::unsupportedContent(QNetworkReply* reply)
 
 void BrowserDialog::downloadRequested(const QNetworkRequest& request)
 {
-  log::error("download request {} ignored", request.url().toString());
+  log::error("download request ignored");
 }
 
 void BrowserDialog::tabCloseRequested(int index)

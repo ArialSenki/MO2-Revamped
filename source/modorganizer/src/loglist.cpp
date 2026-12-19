@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include "loglist.h"
 #include "menuutils.h"
 #include "fluenticons.h"
@@ -338,10 +339,10 @@ void qtLogCallback(QtMsgType type, const QMessageLogContext& context,
   }
 
   if (file.empty()) {
-    log::log(convertQtLevel(type), "{}", message.toStdString());
+    log::log(convertQtLevel(type), "{}", Revamped::safeLog(message).toStdString());
   } else {
     log::log(convertQtLevel(type), "[{}:{}] {}", file, context.line,
-             message.toStdString());
+             Revamped::safeLog(message).toStdString());
   }
 }
 

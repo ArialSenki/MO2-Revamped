@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import platform
+import re
+from urllib.parse import quote
 import sys
 import tempfile
 import traceback
@@ -14,7 +16,7 @@ from pathlib import Path
 import mobase
 from PyQt6 import QtCore
 from PyQt6.QtCore import QCoreApplication, Qt, qCritical
-from PyQt6.QtGui import QAction, QDesktopServices, QIcon, QPixmap
+from PyQt6.QtGui import QFontDatabase, QAction, QDesktopServices, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
@@ -24,6 +26,9 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
     QMenu,
     QMessageBox,
     QPushButton,
@@ -559,7 +564,7 @@ class Mo2RevampedInfo(mobase.IPluginTool):
         diagnostics_grid.addWidget(
             self._about_feature(
                 _tr("Privacy"),
-                _tr("Mods, downloads, saves, Nexus keys and memory dumps are not included. "
+                _tr("Mods, downloads, saves, and memory dumps are not included. "
                     "Logs can contain Windows paths and profile names; review them "
                     "before sharing."),
                 diagnostics_page,
@@ -776,43 +781,81 @@ class Mo2RevampedInfo(mobase.IPluginTool):
                 label.setWordWrap(True)
         message.exec()
 
-    def _create_diagnostics_bundle(self, parent) -> None:
-        confirmation = QMessageBox(parent)
-        confirmation.setObjectName("MO2RevampedReportConfirmDialog")
-        confirmation.setOption(QMessageBox.Option.DontUseNativeDialog, True)
-        confirmation.setWindowTitle(_tr("Create bug report"))
-        confirmation.setIcon(QMessageBox.Icon.NoIcon)
-        confirmation.setText(_tr("Review the report before sharing it"))
-        confirmation.setInformativeText(
-            _tr("Includes MO2, USVFS and Elden Ring bridge logs. They can contain "
-                "Windows paths and profile names. The ZIP does not include mods, "
-                "downloads, saves, Nexus keys or memory dumps.")
-        )
-        create_button = confirmation.addButton(
-            _tr("Create report"), QMessageBox.ButtonRole.AcceptRole
-        )
-        create_button.setObjectName("mo2RevampedReportCreateButton")
-        cancel_button = confirmation.addButton(
-            _tr("Cancel"), QMessageBox.ButtonRole.RejectRole
-        )
-        cancel_button.setObjectName("mo2RevampedReportCancelButton")
-        confirmation.setDefaultButton(cancel_button)
-        confirmation.setEscapeButton(cancel_button)
-        for label_name in ("qt_msgbox_label", "qt_msgbox_informativelabel"):
-            label = confirmation.findChild(QLabel, label_name)
-            if label is not None:
-                label.setWordWrap(True)
-        confirmation.exec()
-        if confirmation.clickedButton() is not create_button:
-            return
+    LogLines = {"logs/mo_interface.log": 3000}
+    DefaultLogLines = 800
 
-        filename = "MO2-Revamped-Diagnostics-" + datetime.now().strftime(
+    @staticmethod
+    def _log_tail(path: Path, lines: int) -> tuple[str, int, bool]:
+        """The last lines of a log, its size, and whether lines were left out.
+        Only the end of the file is read: mo_interface.log can grow to
+        hundreds of MiB in a long session."""
+        if not path.is_file() or path.is_symlink() or path.is_junction():
+            raise OSError("Not a regular log file")
+        with path.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            window = min(size, max(256 * 1024, lines * 400))
+            bom = stream.read(2)
+            stream.seek(size - window)
+            data = stream.read(window)
+        encoding = {b"\xff\xfe": "utf-16-le", b"\xfe\xff": "utf-16-be"}.get(bom, "utf-8-sig")
+        text = data.decode(encoding, errors="replace").lstrip("\ufeff").replace("\x00", "")
+        parts = text.splitlines()
+        # the first line of a window that starts mid-file is cut
+        if window < size and parts:
+            parts = parts[1:]
+        cut = window < size or len(parts) > lines
+        return "\n".join(parts[-lines:]) + "\n", size, cut
+
+    def _build_report(self) -> list[tuple[str, str]]:
+        """Every file of the report with its anonymized text, in order."""
+        redact = _Redactor()
+        files = [("report.txt", redact(self._diagnostics_context()))]
+        included = []
+        errors = []
+        for archive_name, source in self._diagnostic_log_files():
+            if archive_name.lower().startswith("logs/usvfs-"):
+                archive_name = f"logs/usvfs-{len(files)}.log"
+            limit = self.LogLines.get(archive_name, self.DefaultLogLines)
+            try:
+                text, size, cut = self._log_tail(source, limit)
+                modified = datetime.fromtimestamp(
+                    source.stat().st_mtime, timezone.utc
+                ).isoformat(timespec="seconds")
+            except OSError as error:
+                errors.append(f"Could not read {archive_name}: {error}")
+                continue
+            if cut:
+                text = f"[MO2 Revamped report: only the last {limit} lines]\n" + text
+            files.append((archive_name, redact(text)))
+            included.append(
+                f"{archive_name}\tmodified UTC {modified}\t{size} bytes"
+                + (f"\tlast {limit} lines" if cut else "")
+            )
+        files.append((
+            "included-files.txt",
+            redact("\n".join(included + errors) or "No log files were available.") + "\n",
+        ))
+        return files
+
+    def _create_diagnostics_bundle(self, parent) -> None:
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            files = self._build_report()
+        except Exception as error:
+            QApplication.restoreOverrideCursor()
+            self._report_failed(parent, error, None)
+            return
+        QApplication.restoreOverrideCursor()
+        _ReportPreview(parent, files, lambda dialog: self._save_report(dialog, files)).exec()
+
+    def _save_report(self, parent, files: list[tuple[str, str]],
+                     prefix: str = "MO2-Revamped-Report-") -> bool:
+        filename = prefix + datetime.now().strftime(
             "%Y%m%d-%H%M%S"
         ) + ".zip"
         initial_path = Path.home() / "Desktop" / filename
         save_dialog = QFileDialog(parent)
         save_dialog.setObjectName("MO2RevampedReportSaveDialog")
-        save_dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
         save_dialog.setWindowTitle(_tr("Save MO2 Revamped report"))
         save_dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         save_dialog.setFileMode(QFileDialog.FileMode.AnyFile)
@@ -831,91 +874,311 @@ class Mo2RevampedInfo(mobase.IPluginTool):
                 button.setObjectName("mo2RevampedReportSaveButton")
         save_dialog.setMinimumSize(760, 500)
         save_dialog.resize(860, 560)
-        if save_dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        selected_files = save_dialog.selectedFiles()
-        destination = selected_files[0] if selected_files else ""
-        if not destination:
-            return
-        if not destination.casefold().endswith(".zip"):
+        while True:
+            if save_dialog.exec() != QDialog.DialogCode.Accepted:
+                return False
+            selected_files = save_dialog.selectedFiles()
+            destination = selected_files[0] if selected_files else ""
+            if not destination:
+                return False
+            if destination.casefold().endswith(".zip"):
+                break
+            # a name with another extension ("report.txt") gets .zip here, after
+            # the dialog asked about overwriting the name as typed: ask again
+            # for the file that will really be written
             destination += ".zip"
+            if not Path(destination).exists():
+                break
+            answer = QMessageBox.question(
+                parent,
+                _tr("Save MO2 Revamped report"),
+                _tr("{name} already exists. Do you want to replace it?").format(
+                    name=Path(destination).name
+                ),
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                break
+            save_dialog.selectFile(Path(destination).name)
 
         archive_started = False
         try:
-            included = []
-            collection_errors = []
             with zipfile.ZipFile(
                 destination, "w", compression=zipfile.ZIP_DEFLATED
             ) as archive:
                 archive_started = True
-                archive.writestr("diagnostics.txt", self._diagnostics_context())
-                for archive_name, source_path in self._diagnostic_log_files():
-                    try:
-                        limit = 2 * 1024 * 1024
-                        # only the end of a large log is read: mo_interface.log
-                        # can grow to hundreds of MiB in a long session
-                        with source_path.open("rb") as stream:
-                            metadata = os.fstat(stream.fileno())
-                            original_size = metadata.st_size
-                            truncated = original_size > limit
-                            if truncated:
-                                stream.seek(original_size - limit)
-                            data = stream.read(limit)
-                        if truncated:
-                            data = (
-                                b"[MO2 Revamped report: only the last 2 MiB are included]\n"
-                                + data
-                            )
-                        archive.writestr(archive_name, data)
-                        modified = datetime.fromtimestamp(
-                            metadata.st_mtime, timezone.utc
-                        ).isoformat()
-                        included.append(
-                            f"{archive_name}\tmodified UTC={modified}\tsize={original_size} bytes"
-                            + ("\tcontent limited to last 2 MiB" if truncated else "")
-                        )
-                    except OSError as error:
-                        collection_errors.append(
-                            f"Could not read {archive_name}: {error}"
-                        )
-                archive.writestr(
-                    "included-files.txt",
-                    "\n".join(included) if included else "No application log files were available.",
-                )
-                if collection_errors:
-                    archive.writestr(
-                        "collection-errors.txt",
-                        "\n".join(collection_errors),
-                    )
-            self._show_report_notice(
-                parent,
-                "MO2RevampedReportSuccessDialog",
-                _tr("Report created"),
-                _tr("The report was saved"),
-                _tr("Location:\n{path}\n\n"
-                    "Review the ZIP and remove private paths before sharing it.").format(
-                    path=destination
-                ),
-            )
+                for name, text in files:
+                    archive.writestr(name, text.encode("utf-8"))
         except Exception as error:
-            qCritical(
+            self._report_failed(parent, error, destination if archive_started else None)
+            return False
+        self._show_report_notice(
+            parent,
+            "MO2RevampedReportSuccessDialog",
+            _tr("Report created"),
+            _tr("The report was saved"),
+            _tr("Location:\n{path}\n\nIt holds exactly what the preview showed.").format(
+                path=destination
+            ),
+        )
+        return True
+
+    def _report_failed(self, parent, error: Exception, unfinished: str | None) -> None:
+        # PyQt passes Qt's log functions ASCII only; a path with an accent
+        # in the traceback must not stop this handler
+        qCritical(
+            (
                 "MO2 Revamped: could not create diagnostic report.\n"
-                + traceback.format_exc()
-            )
-            # an unfinished ZIP is not left behind to be shared by mistake
-            # (a file MO2 could not even open is left alone)
-            if archive_started:
-                try:
-                    Path(destination).unlink(missing_ok=True)
-                except OSError:
-                    pass
-            self._show_report_notice(
-                parent,
-                "MO2RevampedReportErrorDialog",
-                _tr("Could not create the report"),
-                _tr("MO2 Revamped could not save the bug report"),
-                _tr("{error}\n\nCheck the MO2 log for details.").format(error=error),
-            )
+                + _Redactor()(traceback.format_exc())
+            ).encode("ascii", "backslashreplace").decode("ascii")
+        )
+        # an unfinished ZIP is not left behind to be shared by mistake
+        # (a file MO2 could not even open is left alone)
+        if unfinished:
+            try:
+                Path(unfinished).unlink(missing_ok=True)
+            except OSError:
+                pass
+        self._show_report_notice(
+            parent,
+            "MO2RevampedReportErrorDialog",
+            _tr("Could not create the report"),
+            _tr("MO2 Revamped could not save the bug report"),
+            _tr("{error}\n\nCheck the MO2 log for details.").format(error=error),
+        )
+
+
+class _Redactor:
+    """Takes private data out of a report's text: the Windows user name and
+    the PC name, e-mail addresses, and Nexus keys, tokens and cookies."""
+
+    Removed = "<removed>"
+
+    def __init__(self):
+        users = {
+            os.environ.get("USERNAME", ""),
+            Path.home().name,
+            Path(os.environ.get("USERPROFILE", "")).name,
+        }
+        try:
+            import getpass
+
+            users.add(getpass.getuser())
+        except Exception:
+            pass
+        # the profile folder's 8.3 name ("JANEDO~1") shows in Temp paths
+        try:
+            import ctypes
+
+            profile = os.environ.get("USERPROFILE", "")
+            if profile:
+                buffer = ctypes.create_unicode_buffer(1024)
+                if ctypes.windll.kernel32.GetShortPathNameW(profile, buffer, 1024):
+                    users.add(Path(buffer.value).name)
+        except Exception:
+            pass
+        computers = {
+            os.environ.get("COMPUTERNAME", ""),
+            platform.node(),
+            os.environ.get("USERDOMAIN", ""),
+        }
+        # "a" or "pc" would wipe half the text: names that short are left
+        self._users = sorted({u for u in users if len(u) >= 2}, key=len, reverse=True)
+        self._computers = sorted(
+            {c for c in computers if len(c) >= 2 and c.casefold() != "workgroup"},
+            key=len, reverse=True,
+        )
+        secret = r"[^\s\"'&;,<>]+"
+        self._secrets = [
+            # Discard the whole link: CDN signatures may also be in the path.
+            (re.compile(r"""(?i)(?:https?|nxm)(?::|%3a)(?:\\?/|%2f){2}[^\s"'<>]+"""),
+             self.Removed),
+            (re.compile(r"(?i)\b(?:sig(?:nature)?|x-amz-(?:signature|credential|security-token)|"
+                        r"key-pair-id|policy|md5|expires|download_key)\b[\"']?\s*"
+                        r"(?::|=|%3d)\s*[\"']?" + secret), self.Removed),
+            # Nexus links and API requests: the download key and the account
+            (re.compile(r"(?i)(\b(?:key|apikey|api_key|api-key|access_token|"
+                        r"refresh_token|id_token|token|password|cooppassword|secret|session|"
+                        r"code_verifier|client_secret|"
+                        r"user_id|userid|username|user_name|steam_username|nexus_username|"
+                        r"login)\b[\"']?\s*[=:]\s*[\"']?)" + secret), r"\1" + self.Removed),
+            # the "Sign in with Nexus Mods" redirect and token request carry the
+            # authorization code as a query or form parameter ("?code=...",
+            # "&code=..."); "exit code: 5" and the like stay
+            (re.compile(r"(?i)([?&#]code=)[^\s\"'&#<>]+"), r"\1" + self.Removed),
+            # a Nexus API key: base64 pieces joined by "--" ("...==--...--...=="),
+            # which can hold "/" and so isn't caught below
+            (re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{8,}={0,2}--[A-Za-z0-9+/]{8,}={0,2}"
+                        r"(?:--[A-Za-z0-9+/]{8,}={0,2})+(?![A-Za-z0-9+/=])"), self.Removed),
+            # Seamless Co-op's password, which may hold spaces: to the end of the
+            # line or its closing quote, wherever the key is on the line (a log
+            # line's middle, JSON, after a byte-order mark), not only at its start
+            (re.compile(r"(?i)(\bcooppassword[\"']?[ \t]*[=:][ \t]*[\"']?)[^\r\n\"']+"),
+             r"\1" + self.Removed),
+            # a program's command line: "-password value", "--token \"two words\""
+            # (a space, not "="; QSettings writes the inner quotes as \")
+            (re.compile(r"(?i)((?<![\w-])--?(?:password|passwd|pass|pwd|token|apikey|"
+                        r"api[-_]key|key|secret)(?![\w-])[ \t]+)"
+                        r"(?:\\?\"[^\"\r\n]*?\\?\"|[^\s\"]+)"),
+             r"\1" + self.Removed),
+            # headers with keys and cookies, to the end of the line
+            (re.compile(r"(?im)^(.*?\b(?:cookie|set-cookie|authorization|apikey)\s*:\s*).*$"),
+             r"\1" + self.Removed),
+            (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 " + self.Removed),
+            # JSON web tokens
+            (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"),
+             self.Removed),
+            # a long run of mixed letters and digits is a key (a Nexus API key
+            # is over a hundred): hashes are hexadecimal, paths have
+            # separators and archive names have underscores or dots
+            (re.compile(r"(?<![A-Za-z0-9+=_./\\-])(?=[A-Za-z0-9+=-]*[a-z])"
+                        r"(?=[A-Za-z0-9+=-]*[A-Z])(?=[A-Za-z0-9+=-]*\d)"
+                        r"(?!(?:[A-Za-z0-9+=]*-){5})"
+                        r"[A-Za-z0-9+=-]{64,}(?![A-Za-z0-9+=_./\\-])"), self.Removed),
+        ]
+        # from the start of a run only, and at most 64 characters before the @
+        # (the limit for an address): a long run without @ (base64, hex) is
+        # tried once instead of from each of its characters
+        self._email = re.compile(
+            r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+        )
+        # a SteamID64 (in Elden Ring's and other games' save paths) is the
+        # player's public Steam profile
+        self._steam = re.compile(r"(?<!\d)7656119\d{10}(?!\d)")
+        # the same account by Steam's 32-bit id: Steam\userdata\<id> and
+        # SteamID3 ("[U:1:<id>]")
+        self._steam_folder = re.compile(r"(?i)(userdata[\\/]+)\d{3,}(?!\d)")
+        self._steam3 = re.compile(r"\[U:1:\d+\]")
+        # any account's folder, not only this one's: another Windows account,
+        # Wine's prefix (drive_c/users/<name>), and on Linux and Proton the
+        # home folder (/home/<name>, Z:\home\<name>) and removable drives
+        # (/run/media/<name>), whose name is the Linux account's
+        self._any_user = re.compile(
+            r"(?i)([\\/]Users[\\/]+)(?!(?:Public|Default|Default User|All Users|<user>)"
+            r"(?:[\\/\"'\s]|$))[^\\/\"'<>\r\n]+"
+        )
+        self._home = re.compile(
+            r"(?im)((?:^|(?<=[\s\"'=(,;]))(?:[A-Za-z]:)?[\\/]"
+            r"(?:home|run[\\/]+media|media)[\\/]+)(?!<user>)[^\\/\"'<>\s]+"
+        )
+
+    def __call__(self, text: str) -> str:
+        for pattern, replacement in self._secrets:
+            text = pattern.sub(replacement, text)
+        text = self._email.sub("<email>", text)
+        text = self._steam.sub("<steamid>", text)
+        text = self._steam_folder.sub(r"\1<steamid>", text)
+        text = self._steam3.sub("[U:1:<steamid>]", text)
+        for user in self._users:
+            # file:/// links spell "Jane Doe" as "Jane%20Doe"
+            encoded = quote(user)
+            if encoded != user:
+                text = re.sub(r"(?i)(?<![A-Za-z0-9_])" + re.escape(encoded)
+                              + r"(?![A-Za-z0-9_])", "%USERNAME%", text)
+            name = re.escape(user)
+            # C:\Users\<name> and /Users/<name>, as the task's paths say
+            text = re.sub(r"(?i)([\\/]Users[\\/]+)" + name + r"(?![A-Za-z0-9_])",
+                          r"\1<user>", text)
+            text = re.sub(r"(?i)(?<![A-Za-z0-9_])" + name + r"(?![A-Za-z0-9_])",
+                          "%USERNAME%", text)
+        text = self._any_user.sub(r"\1<user>", text)
+        text = self._home.sub(r"\1<user>", text)
+        for computer in self._computers:
+            text = re.sub(r"(?i)(?<![A-Za-z0-9_%])" + re.escape(computer)
+                          + r"(?![A-Za-z0-9_%])", "<pc>", text)
+        return text
+
+
+class _ReportPreview(QDialog):
+    """Shows every file of the report as it will be saved or copied."""
+
+    def __init__(self, parent, files: list[tuple[str, str]], save):
+        super().__init__(parent)
+        self.setObjectName("MO2RevampedReportPreview")
+        self.setWindowTitle(_tr("Create bug report"))
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        self.setMinimumSize(820, 540)
+        self.resize(980, 660)
+        self._files = files
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(10)
+        heading = QLabel(_tr("This is exactly what the report will share"), self)
+        heading.setProperty("wizardPageTitle", True)
+        layout.addWidget(heading)
+        intro = QLabel(
+            ("Se filtran enlaces y credenciales conocidos. Pueden quedar rutas, "
+             "datos privados o credenciales. Revisa cada archivo antes de compartirlo."
+             if QtCore.QLocale().language() == QtCore.QLocale.Language.Spanish else
+             _tr("Known links and credentials are filtered. Logs may still contain "
+                 "private paths or credentials. Review each file before sharing.")),
+            self,
+        )
+        intro.setProperty("wizardPageText", True)
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        self._list = QListWidget(self)
+        self._list.setObjectName("mo2RevampedReportFiles")
+        self._list.setAccessibleName(_tr("Files in the report"))
+        self._list.setFixedWidth(240)
+        for name, text in files:
+            item = QListWidgetItem(name, self._list)
+            item.setToolTip(_tr("{lines} lines").format(lines=text.count("\n")))
+        body.addWidget(self._list)
+        self._text = QPlainTextEdit(self)
+        self._text.setObjectName("mo2RevampedReportText")
+        self._text.setReadOnly(True)
+        self._text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self._text.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self._text.setAccessibleName(_tr("Contents of the selected file"))
+        body.addWidget(self._text, 1)
+        layout.addLayout(body, 1)
+        self._list.currentRowChanged.connect(self._show_file)
+        # screen readers select a file without moving the current row
+        self._list.itemSelectionChanged.connect(
+            lambda: self._show_file(self._list.row(self._list.selectedItems()[0]))
+            if self._list.selectedItems() else None
+        )
+        self._list.setCurrentRow(0)
+
+        buttons = QDialogButtonBox(self)
+        save_button = buttons.addButton(_tr("Save ZIP…"), QDialogButtonBox.ButtonRole.AcceptRole)
+        save_button.setObjectName("mo2RevampedReportSaveZipButton")
+        save_button.setToolTip(_tr("Save every file of the list in a ZIP to attach to your report."))
+        self._copy_button = buttons.addButton(
+            _tr("Copy summary"), QDialogButtonBox.ButtonRole.ActionRole
+        )
+        self._copy_button.setObjectName("mo2RevampedReportCopyButton")
+        self._copy_button.setToolTip(
+            _tr("Copy report.txt, to paste it in an issue or a post.")
+        )
+        close_button = buttons.addButton(_tr("Close"), QDialogButtonBox.ButtonRole.RejectRole)
+        close_button.setObjectName("mo2RevampedReportCloseButton")
+        save_button.setDefault(True)
+        save_button.clicked.connect(lambda _checked=False: save(self) and self.accept())
+        self._copy_button.clicked.connect(self._copy_summary)
+        close_button.clicked.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _show_file(self, row: int) -> None:
+        if 0 <= row < len(self._files):
+            self._text.setPlainText(self._files[row][1])
+
+    def _copy_summary(self) -> None:
+        QApplication.clipboard().setText(self._files[0][1])
+        idle = _tr("Copy summary")
+        self._copy_button.setText(_tr("Copied"))
+
+        def restore() -> None:
+            try:
+                self._copy_button.setText(idle)
+            except RuntimeError:
+                pass  # the preview was closed meanwhile
+
+        QtCore.QTimer.singleShot(2000, restore)
 
 
 def createPlugin() -> Mo2RevampedInfo:

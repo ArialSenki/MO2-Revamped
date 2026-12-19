@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include <tuple>
 
 #include "installationmanager.h"
@@ -273,31 +274,34 @@ QStringList InstallationManager::extractFiles(
                  return entry->isFile();
                });
 
-  // Update the archive:
-  ArchiveFileTree::mapToArchive(*m_ArchiveHandler, files);
+  const QString root = wizardDirectory();
+  if (root.isEmpty()) return {};
 
-  // Retrieve the file path:
   QStringList result;
-
-  for (auto& entry : files) {
-    auto path = entry->path();
-    result.append(QDir::tempPath().append("/").append(path));
-    m_TempFilesToDelete.insert(path);
+  for (const auto& entry : files) {
+    if (!Revamped::archivePath(entry->path())) return {};
+    result.append(QDir(root).filePath(entry->path()));
   }
-
-  if (!extractFiles(QDir::tempPath(), tr("Extracting files"), false, silent)) {
-    return QStringList();
-  }
+  ArchiveFileTree::mapToArchive(*m_ArchiveHandler, files);
+  if (!extractFiles(root, tr("Extracting files"), false, silent)) return {};
 
   return result;
+}
+
+QString InstallationManager::wizardDirectory()
+{
+  if (!m_WizardDirectory)
+    m_WizardDirectory = std::make_unique<QTemporaryDir>(
+        QDir::temp().filePath(QStringLiteral("mo2-wizard-XXXXXX")));
+  return m_WizardDirectory->isValid() ? m_WizardDirectory->path() : QString();
 }
 
 QString
 InstallationManager::createFile(std::shared_ptr<const MOBase::FileTreeEntry> entry)
 {
-  // Use QTemporaryFile to create the temporary file with the given template:
-  QTemporaryFile tempFile(
-      QDir::cleanPath(QDir::tempPath() + QDir::separator() + "mo2-install"));
+  const auto root = wizardDirectory();
+  if (root.isEmpty()) return {};
+  QTemporaryFile tempFile(QDir(root).filePath(QStringLiteral("mo2-install-XXXXXX")));
 
   // Turn-off autoRemove otherwise the file is deleted when destructor is called:
   tempFile.setAutoRemove(false);
@@ -312,7 +316,6 @@ InstallationManager::createFile(std::shared_ptr<const MOBase::FileTreeEntry> ent
   const QString absPath = tempFile.fileName();
 
   m_CreatedFiles[entry] = absPath;
-  m_TempFilesToDelete.insert(QDir::temp().relativeFilePath(absPath));
 
   // Returns the path with native separators:
   return QDir::toNativeSeparators(absPath);
@@ -584,42 +587,8 @@ void InstallationManager::postInstallCleanup()
   // Close the archive:
   m_ArchiveHandler->close();
 
-  // directories we may want to remove. sorted from longest to shortest to ensure we
-  // remove subdirectories first.
-  auto longestFirst = [](const QString& LHS, const QString& RHS) -> bool {
-    if (LHS.size() != RHS.size())
-      return LHS.size() > RHS.size();
-    else
-      return LHS < RHS;
-  };
-
-  std::set<QString, std::function<bool(const QString&, const QString&)>>
-      directoriesToRemove(longestFirst);
-
-  // clean up temp files
-  // TODO: this doesn't yet remove directories. Also, the files may be left there if
-  // this point isn't reached
-  for (const QString& tempFile : m_TempFilesToDelete) {
-    QFileInfo fileInfo(QDir::tempPath() + "/" + tempFile);
-    if (fileInfo.exists()) {
-      if (!fileInfo.isReadable() || !fileInfo.isWritable()) {
-        QFile::setPermissions(fileInfo.absoluteFilePath(),
-                              QFile::ReadOther | QFile::WriteOther);
-      }
-      if (!QFile::remove(fileInfo.absoluteFilePath())) {
-        log::warn("Unable to delete {}", fileInfo.absoluteFilePath());
-      }
-    }
-    directoriesToRemove.insert(fileInfo.absolutePath());
-  }
-
-  m_TempFilesToDelete.clear();
-
-  // try to delete each directory we had temporary files in. the call fails for
-  // non-empty directories which is ok
-  for (const QString& dir : directoriesToRemove) {
-    QDir().rmdir(dir);
-  }
+  // QTemporaryDir owns just the private directory that we created.
+  m_WizardDirectory.reset();
 }
 
 InstallationResult InstallationManager::install(const QString& fileName,
@@ -759,6 +728,10 @@ InstallationResult InstallationManager::install(const QString& fileName,
 
   std::shared_ptr<IFileTree> filesTree =
       archiveOpen ? ArchiveFileTree::makeTree(*m_ArchiveHandler) : nullptr;
+  if (archiveOpen && !filesTree) {
+    reportError(tr("The archive contains an unsafe path. Installation stopped."));
+    return InstallationResult(IPluginInstaller::RESULT_FAILED);
+  }
 
   auto installers = m_PluginContainer->plugins<IPluginInstaller>();
 

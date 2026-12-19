@@ -1,3 +1,4 @@
+#include "../../revamped/safeinput.h"
 #include "handlerwindow.h"
 #include "handlerstorage.h"
 #include <nxmurl.h>
@@ -313,6 +314,12 @@ int main(int argc, char *argv[])
   try {
     QStringList args = app.arguments();
 
+    const bool registration = args.size() == 4 &&
+        (args[1] == "reg" || args[1] == "forcereg");
+    const bool download = args.size() == 2 && Revamped::downloadLink(args[1]);
+    if (args.size() != 1 && !registration && !download)
+      return 1;
+
     // No arguments probably means the user explictly ran this application
     // Set forcereg=True to allow them to register
     bool forceReg = (args.count() == 1) ||
@@ -324,8 +331,8 @@ int main(int argc, char *argv[])
       return 0;
     }
 
-    // Log the arguments
-    qDebug(qUtf8Printable( "\"" + args.join("\" \"") + "\""));
+    // Protocol arguments can contain private download keys.
+    qDebug("NXM handler request accepted");
 
     // No other logs, close the log
     NxmHandler::LoggerDeinit();
@@ -353,9 +360,10 @@ int main(int argc, char *argv[])
         } else {
           QMessageBox::critical(nullptr, QCoreApplication::translate("NxmHandler", "Error"), QCoreApplication::translate("NxmHandler", "Invalid number of parameters"));
         }
-      } else if (args.at(1).startsWith("nxm://")) {
+      } else if (download) {
         NXMUrl url(args.at(1));
         QStringList handlerVals = storage->getHandler(url.game());
+        if (handlerVals.isEmpty()) return 1;
         QString executable = handlerVals.front();
         handlerVals.pop_front();
         QString arguments = handlerVals.join(" ");
@@ -365,6 +373,7 @@ int main(int argc, char *argv[])
         } else {
           if (chooseHandlerFor(*storage, url.game())) {
             handlerVals = storage->getHandler(url.game());
+            if (handlerVals.isEmpty()) return 1;
             executable = handlerVals.front();
             handlerVals.pop_front();
             arguments = handlerVals.join(" ");

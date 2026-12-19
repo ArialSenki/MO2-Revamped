@@ -18,7 +18,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // For QObject::tr:
+#include "../../revamped/safeinput.h"
 #include <QObject>
+#include <stdexcept>
 
 #include "archivefiletree.h"
 
@@ -102,6 +104,8 @@ public:  // Overrides:
     }
 
     for (auto const& entry : tree) {
+      if (!Revamped::archivePath(entry->name()))
+        throw std::runtime_error("Invalid archive output name");
       if (entry->isDir()) {
         const ArchiveFileTreeImpl& archiveEntry =
             dynamic_cast<const ArchiveFileTreeImpl&>(*entry);
@@ -232,17 +236,15 @@ std::shared_ptr<ArchiveFileTree> ArchiveFileTree::makeTree(Archive const& archiv
   files.reserve(data.size());
 
   for (size_t i = 0; i < data.size(); ++i) {
-    // Ignore "." and ".." as they're useless and muck things up
-    if (data[i]->getArchiveFilePath().compare(L".") == 0 ||
-        data[i]->getArchiveFilePath().compare(L"..") == 0) {
-      continue;
+    QString name = QString::fromStdWString(data[i]->getArchiveFilePath());
+    name.replace('\\', '/');
+    if (data[i]->isDirectory() && name.endsWith('/'))
+      name.chop(1);
+    if (!Revamped::archivePath(name)) {
+      log::warn("Invalid archive entry at index {}", i);
+      return nullptr;
     }
-
-    files.push_back(
-        std::make_tuple(QString::fromStdWString(data[i]->getArchiveFilePath())
-                            .replace("\\", "/")
-                            .split("/", Qt::SkipEmptyParts),
-                        data[i]->isDirectory(), (int)i));
+    files.emplace_back(name.split('/', Qt::KeepEmptyParts), data[i]->isDirectory(), int(i));
   }
 
   auto tree = std::make_shared<ArchiveFileTreeImpl>(nullptr, "", -1, std::move(files));
@@ -262,6 +264,8 @@ void mapToArchive(std::vector<FileData*> const& data, It begin, It end)
     auto entry   = *it;
     auto* aentry = dynamic_cast<const ArchiveFileEntry*>(entry.get());
 
+    if (!aentry || !Revamped::archivePath(entry->path()))
+      throw std::runtime_error("Invalid wizard extraction path");
     if (aentry->m_Index != -1) {
       data[aentry->m_Index]->addOutputFilePath(aentry->path().toStdWString());
     }

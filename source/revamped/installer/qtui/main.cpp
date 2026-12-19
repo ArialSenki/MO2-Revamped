@@ -27,6 +27,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QCryptographicHash>
 #include <QProgressBar>
 #include <QPropertyAnimation>
 #include <QPushButton>
@@ -587,7 +588,7 @@ private:
     }
 
     QString tempFile(const QString &pattern) const {
-        const QString path = QDir::temp().filePath(QStringLiteral("MO2 Revamped Setup/") +
+        const QString path = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("exchange/") +
                                                    pattern.arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
         QDir().mkpath(QFileInfo(path).absolutePath());
         return path;
@@ -1507,6 +1508,8 @@ private:
             runHostAsync({QStringLiteral("--migration-data"), QDir::toNativeSeparators(data), QString::number(mask), output, language_}, output, 15000,
                          [this, target, source, data, done](bool, const QJsonObject &check) {
                 setWaiting(false);
+                if (!check.value(QStringLiteral("error")).toString().isEmpty())
+                    return done(showError(tr(QStringLiteral("Datos de origen no válidos")), check.value(QStringLiteral("error")).toString()));
                 if (!check.value(QStringLiteral("hasData")).toBool())
                     return done(showError(tr(QStringLiteral("Datos de origen no válidos")), tr(QStringLiteral("Selecciona una carpeta de datos válida y marca al menos una categoría que exista."))));
                 if (pathsOverlap(target, source) || pathsOverlap(target, data))
@@ -1552,10 +1555,17 @@ private:
         if (mode_ == 2) {
             if (!inspection_.value(QStringLiteral("recognized")).toBool())
                 return showError(tr(QStringLiteral("Instalación no reconocida")), tr(QStringLiteral("La actualización solo se admite en una instalación identificada de MO2 Revamped. No se modificó la carpeta seleccionada.")));
+            if (inspection_.value(QStringLiteral("stateRecoveryRequired")).toBool() &&
+                !inspection_.value(QStringLiteral("stateCanBeRepairedByUpdate")).toBool())
+                return showError(tr(QStringLiteral("Se requiere reparar el registro de recuperación")),
+                                 inspection_.value(QStringLiteral("stateRecoveryMessage")).toString());
             if (!inspection_.value(QStringLiteral("compatibleVersion")).toBool())
                 return showError(tr(QStringLiteral("Versión no compatible")), tr(QStringLiteral("La actualización directa admite MO2 Revamped basado en MO2 2.5.0 a 2.5.2. Usa «Copiar datos» para pasar tus datos a una instalación nueva.")));
         } else if (!inspection_.value(QStringLiteral("recognized")).toBool()) {
             return showError(tr(QStringLiteral("Instalación no reconocida")), tr(QStringLiteral("Selecciona una carpeta que contenga una instalación identificada de MO2 Revamped. Las instalaciones originales de MO2 no se modifican.")));
+        } else if (inspection_.value(QStringLiteral("stateRecoveryRequired")).toBool()) {
+            return showError(tr(QStringLiteral("Se requiere reparar el registro de recuperación")),
+                             inspection_.value(QStringLiteral("stateRecoveryMessage")).toString());
         } else if (mode_ == 4 && (!inspection_.value(QStringLiteral("pendingRestore")).toBool() || !inspection_.value(QStringLiteral("validBackup")).toBool())) {
             return showError(tr(QStringLiteral("Copia previa no encontrada")), tr(QStringLiteral("Esta instalación no tiene una copia previa válida. «Restaurar copia anterior» solo está disponible después de una actualización con copia de seguridad.")));
         }
@@ -1601,6 +1611,8 @@ private:
             title = tr(isolated_ ? QStringLiteral("Actualizar instalación aislada") : QStringLiteral("Actualizar MO2 Revamped"));
             body = tr(QStringLiteral("Se actualizarán los archivos del programa en:")) + QStringLiteral("\n\n") + target +
                    tr(QStringLiteral("\n\nLos archivos previos se guardarán para poder restaurarlos. ¿Continuar?"));
+            if (inspection_.value(QStringLiteral("stateCanBeRepairedByUpdate")).toBool())
+                body += tr(QStringLiteral("\n\nEl registro anterior no se usará porque no se puede autenticar. Esta actualización creará un registro protegido y conservará las copias anteriores."));
         } else if (mode_ == 3) {
             title = tr(QStringLiteral("Copiar datos"));
             body = tr(QStringLiteral("Se creará una instalación portable en:")) + QStringLiteral("\n\n") + target +
@@ -1692,9 +1704,14 @@ private:
         request.insert(QStringLiteral("ForceCloseMo2"), checked(QStringLiteral("forceClose")));
         request.insert(QStringLiteral("RemoveAllRemainingContents"), checked(QStringLiteral("removeAll")));
         request.insert(QStringLiteral("RemoveRevampedAppData"), checked(QStringLiteral("removeAppData")));
+        const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact);
+        const QString digest = QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex());
         QFile requestFile(requestPath_);
-        if (!requestFile.open(QIODevice::WriteOnly)) { showError(tr(QStringLiteral("Estado")), requestFile.errorString()); return; }
-        requestFile.write(QJsonDocument(request).toJson(QJsonDocument::Compact));
+        if (!requestFile.open(QIODevice::WriteOnly | QIODevice::NewOnly) ||
+            requestFile.write(payload) != payload.size() || !requestFile.flush()) {
+            showError(tr(QStringLiteral("Estado")), requestFile.errorString());
+            return;
+        }
         requestFile.close();
 
         busy_ = true;
@@ -1719,7 +1736,7 @@ private:
         connect(backend_, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
             completeOperation(exitCode, exitStatus == QProcess::NormalExit);
         });
-        backend_->start(host_, {QStringLiteral("--backend"), requestPath_, eventsPath_, resultPath_, language_});
+        backend_->start(host_, {QStringLiteral("--backend"), requestPath_, eventsPath_, resultPath_, language_, digest});
         if (!backend_->waitForStarted(5000)) {
             const QString startError = backend_->errorString();
             if (eventTimer_) eventTimer_->stop();

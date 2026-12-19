@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "../../revamped/safeinput.h"
 #include "downloadmanager.h"
 
 #include "bbcode.h"
@@ -466,7 +467,7 @@ bool DownloadManager::addDownload(const QStringList& URLs, QString gameName, int
   }
 
   QUrl preferredUrl = QUrl::fromEncoded(URLs.first().toLocal8Bit());
-  log::debug("selected download url: {}", preferredUrl.toString());
+  log::debug("selected download server");
   QHttp2Configuration h2Conf;
   h2Conf.setSessionReceiveWindowSize(
       16777215);  // 16 MiB, based on Chrome and Firefox values
@@ -573,7 +574,7 @@ void DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
 
   if (!newDownload->m_Output.open(mode)) {
     reportError(tr("failed to download %1: could not open output file: %2")
-                    .arg(reply->url().toString())
+                    .arg(reply->url().host())
                     .arg(newDownload->m_Output.fileName()));
     return;
   }
@@ -664,7 +665,7 @@ void DownloadManager::addNXMDownload(const QString& url)
       break;
     }
   }
-  log::debug("add nxm download: {}", url);
+  log::debug("add NXM download");
   if (foundGame == nullptr) {
     log::debug("download requested for wrong game (game: {}, url: {})",
                m_ManagedGame->gameShortName(), nxmInfo.game());
@@ -997,7 +998,7 @@ void DownloadManager::resumeDownloadInt(int index)
     if (info->m_State == STATE_ERROR) {
       info->m_CurrentUrl = (info->m_CurrentUrl + 1) % info->m_Urls.count();
     }
-    log::debug("request resume from url {}", info->currentURL());
+    log::debug("request download resume");
     QNetworkRequest request(QUrl::fromEncoded(info->currentURL().toLocal8Bit()));
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       m_NexusInterface->getAccessManager()->userAgent());
@@ -2198,7 +2199,7 @@ void DownloadManager::downloadFinished(int index)
                   .arg(info->m_Output.size()));
         if (info->m_Tries == 0) {
           emit showMessage(tr("Download failed: %1 (%2)")
-                               .arg(reply->errorString())
+                               .arg(Revamped::safeLog(reply->errorString()))
                                .arg(reply->error()));
         }
         error = true;
@@ -2292,7 +2293,7 @@ void DownloadManager::downloadError(QNetworkReply::NetworkError error)
   if (error != QNetworkReply::OperationCanceledError) {
     QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
     log::warn("{} ({})",
-              reply != nullptr ? reply->errorString() : "Download error occured",
+              reply != nullptr ? Revamped::safeLog(reply->errorString()) : "Download error occured",
               error);
   }
 }

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -53,7 +54,7 @@ namespace Mo2RevampedSetup
                     request.CopySettings = (mask & 16) != 0;
                     request.CopyCategories = (mask & 32) != 0;
                     Dictionary<string, object> data = new Dictionary<string, object>();
-                    data["hasData"] = SetupEngine.HasSelectedMigrationData(request);
+                    data["hasData"] = SetupEngine.PreviewMigration(request);
                     WriteAtomic(args[3], NewSerializer().Serialize(data));
                     return true;
                 }
@@ -85,6 +86,7 @@ namespace Mo2RevampedSetup
             }
             catch (Exception ex)
             {
+                Environment.ExitCode = 1;
                 if (args.Length > 0 && args[0].StartsWith("--", StringComparison.Ordinal) && args.Length > 1)
                 {
                     try
@@ -95,7 +97,7 @@ namespace Mo2RevampedSetup
                         int outputIndex = String.Equals(args[0], "--backend", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
                         if (String.Equals(args[0], "--migration-data", StringComparison.OrdinalIgnoreCase)) outputIndex = 3;
                         if (String.Equals(args[0], "--installations", StringComparison.OrdinalIgnoreCase)) outputIndex = 1;
-                        if (args.Length > outputIndex) WriteAtomic(args[outputIndex], NewSerializer().Serialize(failure));
+                        if (args.Length > outputIndex && (args[0] == "--inspect" || args[0] == "--translations" || args[0] == "--backend" || args[0] == "--migration-data" || args[0] == "--installations")) WriteAtomic(args[outputIndex], NewSerializer().Serialize(failure));
                     }
                     catch { }
                 }
@@ -111,78 +113,119 @@ namespace Mo2RevampedSetup
             {
                 if (resource == null) return false;
 
-                string extractionRoot = Path.Combine(Path.GetTempPath(), "MO2 Revamped Setup", Guid.NewGuid().ToString("N"));
-                bool cleanupScheduled = false;
-                Directory.CreateDirectory(extractionRoot);
-                string archivePath = Path.Combine(extractionRoot, "qt-runtime.zip");
+                string extractionRoot = Path.Combine(SetupEngine.PrivateRoot(), "ui-" + Guid.NewGuid().ToString("N"));
+                if (Directory.Exists(extractionRoot)) throw new IOException("La sesión de instalación ya existe.");
+                SetupEngine.EnsurePrivateStore(extractionRoot);
                 try
                 {
-                    using (FileStream archiveFile = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        resource.CopyTo(archiveFile);
-                    ZipFile.ExtractToDirectory(archivePath, extractionRoot);
-                    File.Delete(archivePath);
-
-                    string executable = Path.Combine(extractionRoot, "MO2RevampedSetupQt.exe");
-                    if (!File.Exists(executable)) throw new FileNotFoundException("The Qt setup interface is missing from the embedded runtime.", executable);
-                    string iconPath = Path.Combine(extractionRoot, "MO2RevampedSetup.ico");
-                    try
+                    using (SetupEngine.LockedDirectoryPath held = SetupEngine.LockedDirectoryPath.Open(extractionRoot))
                     {
-                        using (Stream embeddedIcon = assembly.GetManifestResourceStream("Mo2RevampedSetup.icon.ico"))
+                        ExtractVerifiedRuntime(resource, extractionRoot);
+                        Directory.CreateDirectory(Path.Combine(extractionRoot, "exchange"));
+                        string executable = Path.Combine(extractionRoot, "MO2RevampedSetupQt.exe");
+                        if (!File.Exists(executable)) throw new FileNotFoundException("The Qt setup interface is missing from the embedded runtime.", executable);
+                        string iconPath = Path.Combine(extractionRoot, "MO2RevampedSetup.ico");
+                        try
                         {
-                            if (embeddedIcon != null)
+                            using (Stream embeddedIcon = assembly.GetManifestResourceStream("Mo2RevampedSetup.icon.ico"))
                             {
-                                using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) embeddedIcon.CopyTo(iconFile);
-                            }
-                            else
-                            {
-                                // Icon.Save keeps only 32 px in 16 colors: a last resort
-                                System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-                                if (hostIcon != null) using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) hostIcon.Save(iconFile);
+                                if (embeddedIcon != null)
+                                {
+                                    using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) embeddedIcon.CopyTo(iconFile);
+                                }
+                                else
+                                {
+                                    // Icon.Save keeps only 32 px in 16 colors: a last resort
+                                    System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                                    if (hostIcon != null) using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) hostIcon.Save(iconFile);
+                                }
                             }
                         }
-                    }
-                    catch { }
+                        catch { }
 
-                    List<string> arguments = new List<string>();
-                    arguments.Add("--host");
-                    arguments.Add(Application.ExecutablePath);
-                    arguments.Add("--language");
-                    arguments.Add(InstallerText.DetectLanguage());
-                    if (File.Exists(iconPath)) { arguments.Add("--icon"); arguments.Add(iconPath); }
+                        List<string> arguments = new List<string>();
+                        arguments.Add("--host");
+                        arguments.Add(Application.ExecutablePath);
+                        arguments.Add("--language");
+                        arguments.Add(InstallerText.DetectLanguage());
+                        if (File.Exists(iconPath)) { arguments.Add("--icon"); arguments.Add(iconPath); }
 #if ELDENRING_ONLY_INSTALLER
-                    arguments.Add("--elden-ring-only");
+                        arguments.Add("--elden-ring-only");
 #endif
 #if UNINSTALLER_STUB
-                    arguments.Add("--fixed-mode");
-                    arguments.Add(IsRestoreRequest(args) ? "restore" : "uninstall");
-                    arguments.Add("--target");
-                    arguments.Add(ResolveTarget(args, Application.ExecutablePath));
-#else
-                    if (IsUninstallRequest(args))
-                    {
                         arguments.Add("--fixed-mode");
                         arguments.Add(IsRestoreRequest(args) ? "restore" : "uninstall");
                         arguments.Add("--target");
                         arguments.Add(ResolveTarget(args, Application.ExecutablePath));
-                    }
+#else
+                        if (IsUninstallRequest(args))
+                        {
+                            arguments.Add("--fixed-mode");
+                            arguments.Add(IsRestoreRequest(args) ? "restore" : "uninstall");
+                            arguments.Add("--target");
+                            arguments.Add(ResolveTarget(args, Application.ExecutablePath));
+                        }
 #endif
-                    ProcessStartInfo start = new ProcessStartInfo();
-                    start.FileName = executable;
-                    start.Arguments = JoinArguments(arguments);
-                    start.WorkingDirectory = extractionRoot;
-                    start.UseShellExecute = false;
-                    Process process = Process.Start(start);
-                    if (process == null) throw new InvalidOperationException("Windows could not start the Qt setup interface.");
-                    int processId = process.Id;
-                    cleanupScheduled = ScheduleExtractionCleanup(extractionRoot, processId);
-                    if (!cleanupScheduled) process.WaitForExit();
-                    process.Dispose();
+                        ProcessStartInfo start = new ProcessStartInfo();
+                        start.FileName = executable;
+                        start.Arguments = JoinArguments(arguments);
+                        start.WorkingDirectory = extractionRoot;
+                        start.UseShellExecute = false;
+                        // Never search a user's Qt plugins or inherited development paths.
+                        foreach (string name in new List<string>(GetEnvironmentNames(start)))
+                            if (name.StartsWith("QT_", StringComparison.OrdinalIgnoreCase) ||
+                                name.StartsWith("QML", StringComparison.OrdinalIgnoreCase))
+                                start.EnvironmentVariables.Remove(name);
+                        start.EnvironmentVariables["PATH"] = extractionRoot + ";" + Environment.SystemDirectory + ";" +
+                            Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                        start.EnvironmentVariables["QT_PLUGIN_PATH"] = extractionRoot;
+                        start.EnvironmentVariables["QT_QPA_PLATFORM_PLUGIN_PATH"] = Path.Combine(extractionRoot, "platforms");
+                        start.EnvironmentVariables["TEMP"] = start.EnvironmentVariables["TMP"] = Path.Combine(extractionRoot, "exchange");
+                        using (Process process = Process.Start(start))
+                        {
+                            if (process == null) throw new InvalidOperationException("Windows could not start the Qt setup interface.");
+                            process.WaitForExit();
+                            Environment.ExitCode = process.ExitCode;
+                        }
+                    }
                     return true;
                 }
                 finally
                 {
-                    try { if (!cleanupScheduled && Directory.Exists(extractionRoot)) Directory.Delete(extractionRoot, true); }
-                    catch { }
+                    try { Directory.Delete(extractionRoot, true); }
+                    catch (Exception ex) { SetupDiagnostics.Error("Qt session cleanup failed.", ex); }
+                }
+            }
+        }
+
+        private static IEnumerable<string> GetEnvironmentNames(ProcessStartInfo start)
+        {
+            foreach (string name in start.EnvironmentVariables.Keys) yield return name;
+        }
+
+        internal static void ExtractVerifiedRuntime(Stream resource, string root)
+        {
+            // The embedded archive supplies the expected bytes, never a sidecar on disk.
+            using (ZipArchive archive = new ZipArchive(resource, ZipArchiveMode.Read, true))
+            using (SHA256 sha = SHA256.Create())
+            {
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    string relative = entry.FullName.Replace('/', '\\');
+                    if (!SetupEngine.IsSafeRelativePath(relative))
+                        throw new InvalidDataException("Ruta no válida en el entorno de Qt.");
+                    string path = Path.GetFullPath(Path.Combine(root, relative));
+                    if (!SetupEngine.IsPathWithinDirectory(path, root))
+                        throw new InvalidDataException("El archivo de Qt queda fuera de su carpeta.");
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    using (Stream input = entry.Open())
+                    using (FileStream output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        input.CopyTo(output);
+                    string expected;
+                    using (Stream input = entry.Open()) expected = Convert.ToBase64String(sha.ComputeHash(input));
+                    using (FileStream file = File.OpenRead(path))
+                        if (file.Length != entry.Length || Convert.ToBase64String(sha.ComputeHash(file)) != expected)
+                            throw new InvalidDataException("No se pudo verificar el componente de Qt: " + relative);
                 }
             }
         }
@@ -237,39 +280,75 @@ namespace Mo2RevampedSetup
             return result.ToString();
         }
 
-        private static bool ScheduleExtractionCleanup(string directory, int processId)
+        // A command-line caller cannot select a destination outside the private
+        // exchange tree, including on an error path. Qt uses one tree per run.
+        private static string ExchangePath(string path)
         {
-            try
+            string root = SetupEngine.PrivateRoot();
+            string full = Path.GetFullPath(path);
+            string prefix = root + Path.DirectorySeparatorChar;
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("La ruta no pertenece a una sesión del instalador.");
+            string suffix = full.Substring(prefix.Length);
+            string[] parts = suffix.Split('\\');
+            Guid session;
+            if (!SetupEngine.IsSafeRelativePath(suffix) || parts.Length < 3 || parts.Length > 4 ||
+                !parts[0].StartsWith("ui-", StringComparison.Ordinal) ||
+                !Guid.TryParseExact(parts[0].Substring(3), "N", out session) || parts[1] != "exchange")
+                throw new InvalidDataException("Sesión del instalador no válida.");
+            foreach (string part in parts)
+                if (part.EndsWith(".") || part.EndsWith(" ") || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                    throw new InvalidDataException("Ruta de sesión no válida.");
+            using (SetupEngine.LockedDirectoryPath held = SetupEngine.LockedDirectoryPath.Open(Path.GetDirectoryName(full)))
             {
-                string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-                if (!File.Exists(powershell)) return false;
-                string escaped = (directory ?? "").Replace("'", "''");
-                string script = "$p = " + processId.ToString() + "; try { $owner = [System.Diagnostics.Process]::GetProcessById($p); $owner.WaitForExit(); $owner.Dispose() } catch {}; " +
-                    "$dir = '" + escaped + "'; try { if ([System.IO.Directory]::Exists($dir)) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } } catch {};";
-                string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-                ProcessStartInfo cleanup = new ProcessStartInfo();
-                cleanup.FileName = powershell;
-                cleanup.Arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + encoded;
-                cleanup.UseShellExecute = false;
-                cleanup.CreateNoWindow = true;
-                cleanup.WindowStyle = ProcessWindowStyle.Hidden;
-                Process helper = Process.Start(cleanup);
-                if (helper == null) return false;
-                helper.Dispose();
-                return true;
+                if (File.Exists(full) && (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("No se admiten vínculos en la sesión.");
+                return full;
             }
-            catch { return false; }
+        }
+
+        internal static SetupRequest ConsumeRequest(string path, string digest)
+        {
+            string full = ExchangePath(path);
+            string folder = Path.GetFileName(Path.GetDirectoryName(full));
+            Guid job;
+            if (Path.GetFileName(full) != "request.json" || !folder.StartsWith("job-", StringComparison.Ordinal) ||
+                !Guid.TryParseExact(folder.Substring(4), "D", out job))
+                throw new InvalidDataException("Solicitud fuera de la sesión.");
+            using (FileStream input = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.None, 4096, FileOptions.DeleteOnClose))
+            {
+                if (input.Length == 0 || input.Length > 65536) throw new InvalidDataException("Tamaño de solicitud no válido.");
+                byte[] bytes = new byte[(int)input.Length];
+                for (int offset = 0; offset < bytes.Length;)
+                {
+                    int n = input.Read(bytes, offset, bytes.Length - offset);
+                    if (n == 0) throw new EndOfStreamException();
+                    offset += n;
+                }
+                if (!String.Equals(SetupEngine.HashBytes(bytes), digest, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Se modificó la solicitud de instalación.");
+                string json = new UTF8Encoding(false, true).GetString(bytes);
+                Dictionary<string, object> fields = NewSerializer().Deserialize<Dictionary<string, object>>(json);
+                if (fields == null || !fields.ContainsKey("Mode") || !fields.ContainsKey("InstanceKind") ||
+                    !fields.ContainsKey("TargetDirectory") || !(fields["Mode"] is int) || !(fields["InstanceKind"] is int))
+                    throw new InvalidDataException("Solicitud de instalación incompleta.");
+                return NewSerializer().Deserialize<SetupRequest>(json);
+            }
         }
 
         private static void RunBackend(string[] args)
         {
-            if (args.Length < 4) return;
-            string requestPath = args[1];
-            string eventsPath = args[2];
-            string resultPath = args[3];
-            if (args.Length > 4) InstallerText.SetLanguage(args[4]);
+            if (args.Length != 6) throw new InvalidDataException("La solicitud requiere una sesión protegida.");
+            string requestPath = ExchangePath(args[1]);
+            string directory = Path.GetDirectoryName(requestPath);
+            string eventsPath = ExchangePath(args[2]);
+            string resultPath = ExchangePath(args[3]);
+            if (!SetupEngine.PathsEqual(eventsPath, Path.Combine(directory, "events.jsonl")) ||
+                !SetupEngine.PathsEqual(resultPath, Path.Combine(directory, "result.json")))
+                throw new InvalidDataException("Las rutas de la operación no coinciden.");
+            InstallerText.SetLanguage(args[4]);
+            SetupRequest request = ConsumeRequest(requestPath, args[5]);
             SetupDiagnostics.Initialize(new string[0]);
-            SetupRequest request = NewSerializer().Deserialize<SetupRequest>(File.ReadAllText(requestPath, Encoding.UTF8));
             SetupDiagnostics.BeginOperation(request);
             // Without a UI thread, BackgroundWorker posts progress to the thread
             // pool, so events could be written out of order or after the result.
@@ -342,6 +421,8 @@ namespace Mo2RevampedSetup
             bool exists = full.Length > 0 && Directory.Exists(full);
             bool recognized = exists && SetupEngine.IsRevampedInstallation(full);
             InstallState state = recognized ? SetupEngine.LoadState(full) : null;
+            string stateRecoveryMessage = recognized ? SetupEngine.StateRecoveryMessage(full) : "";
+            bool stateCanBeRepairedByUpdate = recognized && SetupEngine.StateCanBeRepairedByUpdate(full);
             bool hasBackupDirectory = state != null && !String.IsNullOrWhiteSpace(state.BackupDirectory);
             bool pending = state != null && !String.Equals(state.Status, "Restored", StringComparison.OrdinalIgnoreCase) &&
                 !String.Equals(state.Status, "Uninstalled", StringComparison.OrdinalIgnoreCase);
@@ -355,7 +436,12 @@ namespace Mo2RevampedSetup
                     {
                         string root = Path.GetFullPath(state.BackupDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                         string backup = Path.GetFullPath(Path.Combine(state.BackupDirectory, file.Path));
-                        if (backup.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(backup)) { validBackup = true; break; }
+                        if (backup.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(backup) &&
+                            SetupEngine.BackupMatchesState(backup, file.OriginalSha256))
+                        {
+                            validBackup = true;
+                            break;
+                        }
                     }
                     catch { }
                 }
@@ -383,6 +469,9 @@ namespace Mo2RevampedSetup
             result["version"] = version;
             result["compatibleVersion"] = compatible;
             result["stateStatus"] = state == null ? "" : state.Status ?? "";
+            result["stateRecoveryRequired"] = !String.IsNullOrEmpty(stateRecoveryMessage);
+            result["stateRecoveryMessage"] = stateRecoveryMessage;
+            result["stateCanBeRepairedByUpdate"] = stateCanBeRepairedByUpdate;
             return result;
         }
 
@@ -402,12 +491,14 @@ namespace Mo2RevampedSetup
 
         private static void WriteAtomic(string path, string content)
         {
-            string directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            Directory.CreateDirectory(directory);
+            path = ExchangePath(path);
+            if (!String.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(Path.GetFileName(path), "request.json", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Destino de respuesta no válido.");
             string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temporary, content, new UTF8Encoding(false));
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temporary, path);
+            try { File.Move(temporary, path); }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
     }
 
