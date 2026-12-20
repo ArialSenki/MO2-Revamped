@@ -12,9 +12,9 @@ tools for **Elden Ring** and **Elden Ring Nightreign**. It is maintained by
 
 ## Download
 
-**Latest: [v1.1.0-beta.14](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.14)**
-— `MO2-Revamped-Setup-1.1.0-beta.14.exe` with its `SHA256SUMS.txt`. It is a beta,
-and the newest version.
+This branch preserves earlier development notes. For a new installation, use [beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21). Other builds are listed in the [release history](https://github.com/ArialSenki/MO2-Revamped/blob/main/HISTORY.md).
+
+### Earlier changes
 
 New in beta 14: **Wabbajack modlists install natively** (Tools > Wabbajack lists),
 with Wabbajack's gallery, the list's own profile, load order and programs, and
@@ -39,10 +39,6 @@ version: Skyrim SE, Nolvus, Cyberpunk 2077 and Baldur's Gate 3.
 
 On Nexus Mods: [MO2 Revamped in Modding Tools](https://www.nexusmods.com/site/mods/2612),
 with the beta.
-
-The last stable release, [v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2),
-remains available, as do [v1.0.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.1)
-and [v1.0.0](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.0).
 
 ### Installing
 
