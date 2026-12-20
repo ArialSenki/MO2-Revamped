@@ -59,7 +59,7 @@ public:
       if (tagName == "*") {
         // ends at the next bullet point
         closeTagPos =
-            input.indexOf(QRegularExpression("(\\[\\*\\]|</ul>)",
+            input.indexOf(QRegularExpression("(\\[\\*\\]|</ul>|</ol>)",
                                              QRegularExpression::CaseInsensitiveOption),
                           3);
         // leave closeTagLength at 0 because we don't want to "eat" the next bullet
@@ -91,8 +91,6 @@ public:
       if (closeTagPos > -1) {
         length       = closeTagPos + closeTagLength;
         QString temp = input.mid(0, length);
-        tagIter->second.first.setPatternOptions(
-            QRegularExpression::PatternOption::DotMatchesEverythingOption);
         auto match = tagIter->second.first.match(temp);
         if (match.hasMatch()) {
           if (tagIter->second.second.isEmpty()) {
@@ -112,23 +110,35 @@ public:
                                     QString("<font style=\"color: #%1;\">%2</font>")
                                         .arg(color, content));
               }
+            // cov-exclude-begin: color is the only tag with an empty replacement, and it is handled above
             } else {
               log::warn("don't know how to deal with tag {}", tagName);
             }
+            // cov-exclude-end
+          } else if (tagName == "url") {
+            // MO2 Revamped: the address goes into the attribute escaped, so a
+            // quote in it can't add attributes or markup (and no \1 in it is
+            // taken for a capture by QString::replace)
+            const bool named   = tagIter->first == "url=";
+            const QString href = match.captured(1).trimmed();
+            const QString text = named ? match.captured(2) : match.captured(1);
+            return temp.left(match.capturedStart(0)) +
+                   QString("<a href=\"%1\">%2</a>").arg(href.toHtmlEscaped(), text) +
+                   temp.mid(match.capturedEnd(0));
           } else {
             if (tagName == "*") {
               temp.remove(QRegularExpression("(\\[/\\*\\])?(<br/>)?$"));
             }
             return temp.replace(tagIter->second.first, tagIter->second.second);
           }
-        } else {
+        } else {  // cov-exclude: the else after a branch that returns on every path (its own line, never run)
           // expression doesn't match. either the input string is invalid
           // or the expression is
           log::warn("{} doesn't match the expression for {}", temp, tagName);
           length = 0;
           return QString();
         }
-      }
+      }  // cov-exclude: the end of an if whose branches all return
     }
 
     // not a recognized tag or tag invalid
@@ -187,7 +197,7 @@ private:
     m_TagMap["list"] =
         std::make_pair(QRegularExpression("\\[list\\](.*)\\[/list\\]"), "<ul>\\1</ul>");
     m_TagMap["list="] = std::make_pair(
-        QRegularExpression("\\[list.*\\](.*)\\[/list\\]"), "<ol>\\1</ol>");
+        QRegularExpression("\\[list=[^\\]]*\\](.*)\\[/list\\]"), "<ol>\\1</ol>");
     m_TagMap["ul"] =
         std::make_pair(QRegularExpression("\\[ul\\](.*)\\[/ul\\]"), "<ul>\\1</ul>");
     m_TagMap["ol"] =
@@ -227,15 +237,21 @@ private:
                        "href=\"https://www.youtube.com/watch?v=\\1\">https://"
                        "www.youtube.com/watch?v=\\1</a>");
 
-    // make all patterns non-greedy and case-insensitive
+    // MO2 Revamped: every pattern is case-insensitive and lets "." match line
+    // breaks, set once here. convertTag() used to replace the options with
+    // DotMatchesEverythingOption alone before each match, which made "[B]x[/B]"
+    // (as Nexus descriptions often write them) never match. The patterns are
+    // greedy: a tag's text is cut at its own end tag before it is matched, so
+    // nested tags of the same name need the outer one to reach that end
+    const auto options = QRegularExpression::CaseInsensitiveOption |
+                         QRegularExpression::DotMatchesEverythingOption;
     for (TagMap::iterator iter = m_TagMap.begin(); iter != m_TagMap.end(); ++iter) {
-      iter->second.first.setPatternOptions(
-          QRegularExpression::CaseInsensitiveOption |
-          QRegularExpression::InvertedGreedinessOption);
+      iter->second.first.setPatternOptions(options);
     }
 
     // this tag is in fact greedy
-    m_TagMap["*"] = std::make_pair(QRegularExpression("\\[\\*\\](.*)"), "<li>\\1</li>");
+    m_TagMap["*"] =
+        std::make_pair(QRegularExpression("\\[\\*\\](.*)", options), "<li>\\1</li>");
 
     m_ColorMap.insert(std::make_pair<QString, QString>("red", "FF0000"));
     m_ColorMap.insert(std::make_pair<QString, QString>("green", "00FF00"));

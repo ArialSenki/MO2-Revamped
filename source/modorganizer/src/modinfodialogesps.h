@@ -2,6 +2,7 @@
 #define MODINFODIALOGESPS_H
 
 #include "modinfodialogtab.h"
+#include <QHash>
 
 class ESPItem;
 class ESPListModel;
@@ -22,6 +23,9 @@ public:
 private:
   ESPListModel* m_inactiveModel;
   ESPListModel* m_activeModel;
+  // where the plugins activated here came from, by their path now: the lists are
+  // filled again after each move
+  QHash<QString, QString> m_cameFrom;
 
   void onActivate();
   void onDeactivate();

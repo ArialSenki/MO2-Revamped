@@ -30,6 +30,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <tuple>
 #include <vector>
 
+#include "gamearchives.h"
+
 class OrganizerCore;
 
 /**
@@ -91,6 +93,11 @@ public:
    */
   static void cleanStructure(MOShared::DirectoryEntry* structure);
 
+  // MO2 Revamped: reads one origin's folder again after its files were renamed or
+  // removed (Hide, Unhide and delete in the mod information window), and leaves
+  // its files' origins in priority order, as a full refresh does
+  static void reloadOrigin(MOShared::DirectoryEntry* structure, int originID);
+
   /**
    * @brief add files for a mod to the directory structure, including bsas
    * @param directoryStructure
@@ -116,23 +123,47 @@ public:
                             const QString& modName, int priority,
                             const QString& directory, const QStringList& archives);
 
-  /**
-   * @brief add only regular files ofr a mod to the directory structure
-   * @param directoryStructure
-   * @param modName
-   * @param priority
-   * @param directory
-   * @param stealFiles
-   */
-  void addModFilesToStructure(MOShared::DirectoryEntry* directoryStructure,
-                              const QString& modName, int priority,
-                              const QString& directory, const QStringList& stealFiles);
+  // MO2 Revamped: with the enabled archives given, for the main thread while a
+  // refresh may be running: setMods() would wait for the whole refresh
+  void addModBSAToStructure(MOShared::DirectoryEntry* directoryStructure,
+                            const QString& modName, int priority,
+                            const QString& directory, const QStringList& archives,
+                            const std::set<QString>& enabledArchives);
+
+  // the load order and the enabled archives, converted once for several mods
+  struct ArchiveContext
+  {
+    std::vector<std::wstring> loadOrder;
+    std::set<std::wstring> enabledArchives;
+  };
+  ArchiveContext archiveContext(const std::set<QString>& enabledArchives) const;
+
+  void addModBSAToStructure(MOShared::DirectoryEntry* directoryStructure,
+                            const QString& modName, int priority,
+                            const QString& directory, const QStringList& archives,
+                            const ArchiveContext& context);
 
   void addMultipleModsFilesToStructure(MOShared::DirectoryEntry* directoryStructure,
                                        const std::vector<EntryInfo>& entries,
                                        DirectoryRefreshProgress* progress = nullptr);
 
   void updateProgress(const DirectoryRefreshProgress* p);
+
+  // MO2 Revamped: the files of the game's own archives into the structure,
+  // each under its mod's origin and priority (the mods of setMods(); an
+  // archive of another mod is skipped)
+  void addGameArchivesToStructure(MOShared::DirectoryEntry* directoryStructure,
+                                  const std::vector<GameArchives::Archive>& archives);
+
+  // MO2 Revamped: moves mods' loose folders where the game plugin says the game
+  // finds them (gamearchives.h), before the archives' files are added
+  void moveGameFolders(MOShared::DirectoryEntry* directoryStructure,
+                       const std::vector<GameArchives::Move>& moves);
+
+  // MO2 Revamped: whether this mod is left out of the file structure because its
+  // name is one of the origins MO2 makes for itself (see
+  // ModInfo::isReservedModName()); says so once per name. Main thread only
+  bool isReservedModEntry(const QString& modName, const QString& modPath);
 
 public slots:
 
@@ -146,12 +177,17 @@ signals:
   void progress(const DirectoryRefreshProgress* p);
   void error(const QString& error);
   void refreshed();
+  void refreshFailed();
 
 private:
   OrganizerCore& m_Core;
 
   std::vector<EntryInfo> m_Mods;
   std::set<QString> m_EnabledArchives;
+  // MO2 Revamped: the files of the game's own archives (gamearchives.h), asked
+  // in setMods() on the interface's thread
+  std::vector<GameArchives::Archive> m_GameArchives;
+  std::vector<GameArchives::Move> m_GameMoves;
   std::unique_ptr<MOShared::DirectoryEntry> m_Root;
   QMutex m_RefreshLock;
   std::size_t m_threadCount;

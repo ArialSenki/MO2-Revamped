@@ -1,15 +1,20 @@
+#include "shared/filesorigin.h"
 #include "modinfodialogfiletree.h"
 #include "fluenticons.h"
 #include "menuutils.h"
 #include "filerenamer.h"
+#include "fsmodelrelease.h"
 #include "modinfodialog.h"
 #include "mo2foldericonprovider.h"
 #include "organizercore.h"
+#include "shared/util.h"
 #include "ui_modinfodialog.h"
 #include <log.h>
 #include <report.h>
 #include <utility.h>
 #include <QIcon>
+#include <QScopeGuard>
+#include <Windows.h>
 
 using namespace MOBase;
 namespace shell = MOBase::shell;
@@ -18,12 +23,137 @@ namespace shell = MOBase::shell;
 // checking whether menu items apply to them, just show all of them
 const int max_scan_for_context_menu = 50;
 
+// a folder takes what's inside it along, and the shell would stop at the rest
+static QStringList topmostPaths(QStringList paths)
+{
+  paths.sort(Qt::CaseInsensitive);
+
+  QStringList topmost;
+  for (const QString& path : paths) {
+    const bool inside = std::any_of(topmost.begin(), topmost.end(), [&](const QString& top) {
+      return path.startsWith(top + "/", Qt::CaseInsensitive);
+    });
+    if (!inside) {
+      topmost.append(path);
+    }
+  }
+  return topmost;
+}
+
+namespace
+{
+// the file system model takes its Type column from Windows, in Windows'
+// language, and its headers from Qt; these follow MO2's language and casing
+class FileTreeModel : public QFileSystemModel
+{
+public:
+  using QFileSystemModel::QFileSystemModel;
+
+  // MO2 Revamped: the mod's own meta.ini keeps its name (it holds the Nexus ID,
+  // version and notes); Delete and Hide already kept it, F2 renamed it
+  bool isMetaFile(const QModelIndex& index) const
+  {
+    return index.isValid() && !rootPath().isEmpty() &&
+           filePath(index).compare(rootPath() + QStringLiteral("/meta.ini"),
+                                   Qt::CaseInsensitive) == 0;
+  }
+
+  Qt::ItemFlags flags(const QModelIndex& index) const override
+  {
+    Qt::ItemFlags f = QFileSystemModel::flags(index);
+    if (isMetaFile(index)) {
+      f &= ~Qt::ItemIsEditable;
+    }
+    return f;
+  }
+
+  // MO2 Revamped: Qt 6 refuses a bad name in silence and the old one comes
+  // back; this says why
+  bool setData(const QModelIndex& index, const QVariant& value,
+               int role = Qt::EditRole) override
+  {
+    if (role != Qt::EditRole || index.column() != 0 || isReadOnly()) {
+      return QFileSystemModel::setData(index, value, role);
+    }
+
+    const QString oldName = index.data(Qt::DisplayRole).toString();
+    const QString name    = value.toString();
+    if (name == oldName) {
+      return true;
+    }
+
+    static const QString invalidChars = QStringLiteral("\\/:*?\"<>|");
+    const auto hasInvalidChar = std::any_of(name.begin(), name.end(), [](QChar c) {
+      return c.unicode() < 32 || invalidChars.contains(c);
+    });
+
+    QString reason;
+    if (name.trimmed().isEmpty() || name == QStringLiteral(".") ||
+        name == QStringLiteral("..")) {
+      reason = QCoreApplication::translate("FileTreeTab", "The name can't be empty.");
+    } else if (hasInvalidChar) {
+      reason = QCoreApplication::translate(
+          "FileTreeTab", "A name can't contain any of these characters: \\ / : * ? \" < > |");
+    } else if (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' '))) {
+      reason = QCoreApplication::translate("FileTreeTab",
+                                           "Windows doesn't allow a name ending in a dot "
+                                           "or a space.");
+    } else if (ModInfo::isReservedDeviceName(name)) {
+      reason = QCoreApplication::translate(
+                   "FileTreeTab", "Windows doesn't allow \"%1\" as a name.")
+                   .arg(name);
+    } else if (name.compare(oldName, Qt::CaseInsensitive) != 0 &&
+               QFileInfo::exists(fileInfo(index).absolutePath() + QLatin1Char('/') +
+                                 name)) {
+      reason = QCoreApplication::translate(
+                   "FileTreeTab", "\"%1\" already exists in this folder.")
+                   .arg(name);
+    }
+
+    if (reason.isEmpty() && QFileSystemModel::setData(index, value, role)) {
+      return true;
+    }
+
+    if (reason.isEmpty()) {
+      reason = QCoreApplication::translate(
+          "FileTreeTab", "Close programs using it and try again.");
+    }
+    reportError(QCoreApplication::translate("FileTreeTab",
+                                            "\"%1\" couldn't be renamed to \"%2\". %3")
+                    .arg(oldName, name, reason));
+    return false;
+  }
+
+  QVariant headerData(int section, Qt::Orientation orientation,
+                      int role = Qt::DisplayRole) const override
+  {
+    if (orientation == Qt::Horizontal && role == Qt::DisplayRole && section == 3) {
+      return QCoreApplication::translate("FileTreeTab", "Date modified");
+    }
+    return QFileSystemModel::headerData(section, orientation, role);
+  }
+
+  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override
+  {
+    if (index.isValid() && index.column() == 2 && role == Qt::DisplayRole) {
+      if (isDir(index)) {
+        return QCoreApplication::translate("FileTreeTab", "Folder");
+      }
+      const QString suffix = fileInfo(index).suffix();
+      return suffix.isEmpty()
+                 ? QCoreApplication::translate("FileTreeTab", "File")
+                 : QCoreApplication::translate("FileTreeTab", "%1 file")
+                       .arg(suffix.toUpper());
+    }
+    return QFileSystemModel::data(index, role);
+  }
+};
+}  // namespace
+
 FileTreeTab::FileTreeTab(ModInfoDialogTabContext cx)
     : ModInfoDialogTab(std::move(cx)), m_fs(nullptr)
 {
-  m_fs = new QFileSystemModel(this);
-  m_fs->setIconProvider(mo2FolderIconProvider());
-  m_fs->setReadOnly(false);
+  m_fs = createModel();
   ui->filetree->setModel(m_fs);
   ui->filetree->setColumnWidth(0, 300);
 
@@ -33,7 +163,7 @@ FileTreeTab::FileTreeTab(ModInfoDialogTabContext cx)
   m_actions.preview   = new QAction(tr("&Preview"), ui->filetree);
   m_actions.explore   = new QAction(tr("Show in &folder"), ui->filetree);
   m_actions.rename    = new QAction(tr("&Rename"), ui->filetree);
-  m_actions.del       = new QAction(tr("&Delete..."), ui->filetree);
+  m_actions.del       = new QAction(tr("&Delete…"), ui->filetree);
   m_actions.hide      = new QAction(tr("&Hide"), ui->filetree);
   m_actions.unhide    = new QAction(tr("&Un-hide"), ui->filetree);
 
@@ -74,10 +204,9 @@ FileTreeTab::FileTreeTab(ModInfoDialogTabContext cx)
     onUnhide();
   });
 
-  if (FluentIcons::active()) {
     ui->openInExplorer->setIcon(FluentIcons::glyph(0xE838));  // OpenFolderHorizontal
-    ui->openInExplorer->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  }
+  ui->openInExplorer->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+
   connect(ui->openInExplorer, &QToolButton::clicked, [&] {
     onOpenInExplorer();
   });
@@ -92,6 +221,41 @@ FileTreeTab::FileTreeTab(ModInfoDialogTabContext cx)
 
   connect(ui->filetree, &QTreeView::activated, [&](auto&&) {
     onActivated();
+  });
+}
+
+QFileSystemModel* FileTreeTab::createModel()
+{
+  auto* model = new FileTreeModel(this);
+  model->setIconProvider(mo2FolderIconProvider());
+  model->setReadOnly(false);
+
+  // queued: the model is still inside the rename when it says so, and the
+  // dialog may have moved on to another mod by then
+  connect(model, &QFileSystemModel::fileRenamed, this, [this] {
+    const int id = origin() ? origin()->getID() : -1;
+    QMetaObject::invokeMethod(
+        this,
+        [this, id] {
+          emit originModified(id);
+        },
+        Qt::QueuedConnection);
+  });
+
+  return model;
+}
+
+void FileTreeTab::whileUnwatched(const QStringList& paths,
+                                 const std::function<void()>& change)
+{
+  if (!FsModelRelease::haveSubfolders(paths)) {
+    change();
+    return;
+  }
+  FsModelRelease::withoutModel(ui->filetree, m_fs, change, [this] {
+    QFileSystemModel* model = createModel();
+    model->setRootPath(mod().absolutePath());
+    return model;
   });
 }
 
@@ -112,6 +276,13 @@ void FileTreeTab::restoreState(const Settings& s)
 {
   if (!s.geometry().restoreState(ui->filetree->header())) {
     ui->filetree->sortByColumn(0, Qt::AscendingOrder);
+  }
+
+  // a layout saved with Qt's default width cut Windows' type names short
+  // ("documento d..."); a wider one the user chose stays
+  constexpr int typeColumn = 2, typeWidth = 180;
+  if (ui->filetree->columnWidth(typeColumn) < typeWidth) {
+    ui->filetree->setColumnWidth(typeColumn, typeWidth);
   }
 }
 
@@ -278,23 +449,79 @@ void FileTreeTab::onDelete()
     return;
   }
 
-  QString message;
+  QStringList paths;
+  bool keepsMeta = false;
 
-  if (rows.count() == 1) {
-    QString fileName = m_fs->fileName(rows[0]);
-    message          = tr("Are you sure you want to delete \"%1\"?").arg(fileName);
-  } else {
-    message = tr("Are you sure you want to delete the selected files?");
+  for (const auto& index : rows) {
+    if (isModMetaFile(index)) {
+      keepsMeta = true;
+    } else {
+      paths.append(m_fs->filePath(index));
+    }
   }
 
-  if (QMessageBox::question(parentWidget(), tr("Confirm"), message) !=
-      QMessageBox::Yes) {
+  if (paths.isEmpty()) {
+    QMessageBox::information(parentWidget(), tr("Confirm"), metaFileReason());
     return;
   }
 
-  for (const auto& index : rows) {
-    deleteFile(index);
+  QString message;
+
+  if (paths.count() == 1) {
+    message = tr("Move \"%1\" to the Recycle Bin?").arg(QFileInfo(paths[0]).fileName());
+  } else {
+    message = tr("Move the selected files to the Recycle Bin?");
   }
+
+  if (keepsMeta) {
+    message += "\n\n" + metaFileReason();
+  }
+
+  if (QMessageBox::question(parentWidget(), tr("Confirm"), message,
+                            QMessageBox::Yes | QMessageBox::No,
+                            QMessageBox::No) != QMessageBox::Yes) {
+    return;
+  }
+
+  // what a program removed while the question was open is gone already, and the
+  // shell would stop at it
+  QStringList left;
+  for (const QString& path : paths) {
+    const QFileInfo info(path);
+    if (info.exists() || info.isSymLink()) {
+      left.append(path);
+    }
+  }
+
+  // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
+  // and said yes when a file in use was skipped
+  const QStringList targets = topmostPaths(left);
+  if (targets.isEmpty()) {
+    emitOriginModified();
+    return;
+  }
+  MOShared::ShellRemoveResult removal;
+  {
+    // Windows' own windows run meanwhile: nothing here can move to another mod
+    parentWidget()->setEnabled(false);
+    const auto enable = qScopeGuard([this] {
+      parentWidget()->setEnabled(true);
+      ui->filetree->setFocus();
+    });
+    whileUnwatched(targets, [&] {
+      removal = MOShared::shellRemove(targets, true, parentWidget());
+    });
+  }
+  if (!removal.removed()) {
+    log::error("failed to delete {} (error {})", removal.remaining.join(", "),
+               removal.error);
+    if (!removal.aborted) {
+      reportError(tr("Some of the selected files couldn't be removed. Close programs "
+                     "using them and try again."));
+    }
+  }
+
+  emitOriginModified();
 }
 
 void FileTreeTab::onHide()
@@ -312,47 +539,15 @@ void FileTreeTab::onOpenInExplorer()
   shell::Explore(mod().absolutePath());
 }
 
-bool FileTreeTab::deleteFile(const QModelIndex& index)
+bool FileTreeTab::isModMetaFile(const QModelIndex& index) const
 {
-  bool res = false;
-
-  if (m_fs->isDir(index)) {
-    res = deleteFileRecursive(index);
-  } else {
-    res = m_fs->remove(index);
-  }
-
-  if (!res) {
-    reportError(tr("Failed to delete %1").arg(m_fs->fileName(index)));
-  }
-
-  return res;
+  const QString meta = QDir::fromNativeSeparators(mod().absolutePath()) + "/meta.ini";
+  return m_fs->filePath(index).compare(meta, Qt::CaseInsensitive) == 0;
 }
 
-bool FileTreeTab::deleteFileRecursive(const QModelIndex& parent)
+QString FileTreeTab::metaFileReason() const
 {
-  for (int row = 0; row < m_fs->rowCount(parent); ++row) {
-    QModelIndex index = m_fs->index(row, 0, parent);
-
-    if (m_fs->isDir(index)) {
-      if (!deleteFileRecursive(index)) {
-        log::error("failed to delete {}", m_fs->fileName(index));
-        return false;
-      }
-    } else {
-      if (!m_fs->remove(index)) {
-        log::error("failed to delete {}", m_fs->fileName(index));
-        return false;
-      }
-    }
-  }
-
-  if (!m_fs->remove(parent)) {
-    log::error("failed to delete {}", m_fs->fileName(parent));
-    return false;
-  }
-
-  return true;
+  return tr("meta.ini stays: it holds this mod's Nexus ID, version and notes.");
 }
 
 void FileTreeTab::changeVisibility(bool visible)
@@ -374,24 +569,29 @@ void FileTreeTab::changeVisibility(bool visible)
 
   FileRenamer renamer(parentWidget(), flags);
 
+  // as paths: the model can be replaced while they are renamed
+  QStringList paths;
   for (const auto& index : selection) {
-    if (stop) {
-      break;
+    if (isModMetaFile(index)) {
+      log::debug("keeping {}", m_fs->filePath(index));
+    } else {
+      paths.append(m_fs->filePath(index));
     }
+  }
 
-    const QString path = m_fs->filePath(index);
-    auto result        = FileRenamer::RESULT_CANCEL;
+  const auto renameOne = [&](const QString& path) {
+    auto result = FileRenamer::RESULT_CANCEL;
 
     if (visible) {
       if (!canUnhideFile(false, path)) {
         log::debug("cannot unhide {}, skipping", path);
-        continue;
+        return;
       }
       result = unhideFile(renamer, path);
     } else {
       if (!canHideFile(false, path)) {
         log::debug("cannot hide {}, skipping", path);
-        continue;
+        return;
       }
       result = hideFile(renamer, path);
     }
@@ -414,14 +614,21 @@ void FileTreeTab::changeVisibility(bool visible)
       break;
     }
     }
-  }
+  };
+
+  whileUnwatched(paths, [&] {
+    for (const QString& path : paths) {
+      if (stop) {
+        break;
+      }
+      renameOne(path);
+    }
+  });
 
   log::debug("{} filetree files done", (visible ? "unhiding" : "hiding"));
 
   if (changed) {
-    if (origin()) {
-      emitOriginModified();
-    }
+    emitOriginModified();
   }
 }
 
@@ -430,6 +637,7 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
   const auto selection = ui->filetree->selectionModel()->selectedRows();
 
   QMenu menu(ui->filetree);
+  menu.setToolTipsVisible(true);
 
   bool enableNewFolder = false;
   bool enableRun       = false;
@@ -448,8 +656,8 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
   } else if (selection.size() == 1) {
     // single selection
     enableNewFolder = true;
-    enableRename    = true;
-    enableDelete    = true;
+    enableRename    = !isModMetaFile(selection[0]);
+    enableDelete    = !isModMetaFile(selection[0]);
 
     // only enable open action if a file is selected
     bool hasFiles = false;
@@ -466,13 +674,12 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
 
     enablePreview = canPreviewFile(plugin(), false, fileName);
     enableExplore = canExploreFile(false, fileName);
-    enableHide    = canHideFile(false, fileName);
+    enableHide    = enableDelete && canHideFile(false, fileName);
     enableUnhide  = canUnhideFile(false, fileName);
   } else {
     // this is a multiple selection, don't show open or explore actions so users
     // don't open a thousand files
-    enableNewFolder = true;
-    enableDelete    = true;
+    enableDelete = true;
 
     if (selection.size() < max_scan_for_context_menu) {
       // if the number of selected items is low, checking them to accurately
@@ -481,7 +688,7 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
       for (const auto& index : selection) {
         const QString fileName = m_fs->fileName(index);
 
-        if (canHideFile(false, fileName)) {
+        if (!isModMetaFile(index) && canHideFile(false, fileName)) {
           enableHide = true;
         }
 
@@ -565,15 +772,23 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
   menu.addAction(m_actions.rename);
   m_actions.rename->setEnabled(enableRename);
 
+  // shown but off for the mod's own meta.ini, with the reason
+  const bool metaSelected = selection.size() == 1 && isModMetaFile(selection[0]);
+  const QString metaReason = metaSelected ? metaFileReason() : QString();
+
   // only the visibility command that applies
-  if (enableHide) {
+  if (enableHide || metaSelected) {
+    m_actions.hide->setEnabled(enableHide);
+    m_actions.hide->setToolTip(metaReason);
     menu.addAction(m_actions.hide);
   }
   if (enableUnhide) {
     menu.addAction(m_actions.unhide);
   }
 
-  if (enableDelete) {
+  if (enableDelete || metaSelected) {
+    m_actions.del->setEnabled(enableDelete);
+    m_actions.del->setToolTip(metaReason);
     menu.addSeparator();
     menu.addAction(m_actions.del);
   }

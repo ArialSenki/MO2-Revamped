@@ -138,14 +138,11 @@ public:
     setImpl(m_settings, settingName(m_name, key), "", key, value);
   }
 
-  void remove(const QString& key);
-
-  QStringList keys() const;
 
   template <class F>
   void for_each(F&& f) const
   {
-    for (const QString& key : keys()) {
+    for (const QString& key : m_settings.childKeys()) {
       f(key);
     }
   }
@@ -261,6 +258,10 @@ QString indexSettingName(const QWidget* widget);
 QString checkedSettingName(const QAbstractButton* b);
 
 void warnIfNotCheckable(const QAbstractButton* b);
+
+// the start of every credential's name ("ModOrganizer2_"); only the tests change it, so
+// that what they store never touches the user's own credentials
+void setCredentialPrefix(const QString& prefix);
 
 bool setWindowsCredential(const QString& key, const QString& data);
 QString getWindowsCredential(const QString& key);

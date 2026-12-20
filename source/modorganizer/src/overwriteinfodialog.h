@@ -24,6 +24,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QDialog>
 #include <QFileSystemModel>
 
+#include <functional>
+
 namespace Ui
 {
 class OverwriteInfoDialog;
@@ -61,10 +63,17 @@ private:
   void buildFluentLayout();
   // "12 files, 3.4 MB" for the card's caption
   void updateSummary();
+  void emptyOverwrite();
 
-  void openFile(const QModelIndex& index);
-  bool recursiveDelete(const QModelIndex& index);
-  void deleteFile(const QModelIndex& index);
+  // the files' model, and what the window does as it loads and changes
+  QFileSystemModel* createModel();
+  void watchModel(QFileSystemModel* model);
+  // runs a removal of these paths with nothing of theirs watched by the model,
+  // which would keep a folder with subfolders where it is
+  void whileUnwatched(const QStringList& paths, const std::function<void()>& removal);
+
+  void deleteFiles(const QStringList& paths);
+  QStringList selectedPaths() const;
 
 private slots:
 
@@ -81,7 +90,10 @@ private slots:
 private:
   Ui::OverwriteInfoDialog* ui;
   QFileSystemModel* m_FileSystemModel;
-  QModelIndexList m_FileSelection;
+  // what the menu was opened on, as paths: a program writing to Overwrite (the
+  // game running) can remove a file meanwhile, and its index pointed at freed
+  // memory (MO2 closed)
+  QStringList m_FileSelection;
   QAction* m_DeleteAction;
   QAction* m_RenameAction;
   QAction* m_OpenAction;
@@ -91,6 +103,11 @@ private:
   class QLabel* m_summary          = nullptr;
   class QPushButton* m_createMod   = nullptr;
   class QPushButton* m_moveToMod   = nullptr;
+  class QPushButton* m_empty       = nullptr;
+  class QLineEdit* m_search        = nullptr;
+  // after the model loads or changes: the summary, and the search's expansion
+  class QTimer* m_summaryTimer = nullptr;
+  class QTimer* m_expandAgain  = nullptr;
 };
 
 #endif  // OVERWRITEINFODIALOG_H

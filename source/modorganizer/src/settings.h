@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #define SETTINGS_H
 
 #include "envdump.h"
+#include "updatechannel.h"
 #include <filterwidget.h>
 #include <log.h>
 #include <lootcli/lootcli.h>
@@ -60,6 +61,14 @@ public:
   //
   bool forceEnableCoreFiles() const;
   void setForceEnableCoreFiles(bool b);
+
+  // MO2 Revamped: how the profile's files reach the programs the game plugin
+  // marks (deploymentapi.h): put in place for real (the default) or through
+  // usvfs ("classic"): Settings > Workarounds, for a game whose plugin
+  // supports it; Root Builder keeps the VFS by itself. byDefault is for an
+  // instance that never set it (DeploymentApi::onByDefault())
+  bool realDeployment(bool byDefault = true) const;
+  void setRealDeployment(bool b);
 
   // the directory where the managed game is stored
   //
@@ -136,6 +145,10 @@ public:
   // whether the Fluent command bar defaults (small icons, text beside icons)
   // have been applied once; later changes by the user are kept
   bool fluentToolbarApplied() const;
+  bool downloadColumnsCompacted() const;
+  void setDownloadColumnsCompacted(bool b);
+  bool pluginColumnsRemeasured() const;
+  void setPluginColumnsRemeasured(bool b);
   void setFluentToolbarApplied(bool b);
 
   void saveDocks(const QMainWindow* w);
@@ -156,9 +169,24 @@ public:
   //
   void centerOnMainWindowMonitor(QWidget* w) const;
 
-  // saves the monitor number of the given window
+  // saves the monitor number of the given window, and for every instance the
+  // name of that monitor
   //
   void saveMainWindowMonitor(const QMainWindow* w);
+
+  // MO2 Revamped: moves the main window, not shown yet, to the monitor MO2 was
+  // last closed on, whichever instance that was; each instance remembers its own
+  // position, so after a switch it could open on another monitor. It keeps its
+  // size and whether it was maximized. Nothing when that monitor isn't there or
+  // the window is on it already
+  //
+  static void moveToLastScreen(QWidget* w);
+
+  // where a window of `from` (a monitor's work area) goes on `to`: the same
+  // place measured from the corner, made smaller and moved to fit if needed
+  //
+  static QRect placedOnScreen(const QRect& window, const QRect& from,
+                              const QRect& to);
 
 private:
   QSettings& m_Settings;
@@ -197,6 +225,10 @@ public:
 
   // selected index for a combobox
   //
+  // the program Run starts, by its title
+  std::optional<QString> selectedProgram() const;
+  void setSelectedProgram(const QString& title);
+
   std::optional<int> index(const QComboBox* cb) const;
   void saveIndex(const QComboBox* cb);
   void restoreIndex(QComboBox* cb, std::optional<int> def = {}) const;
@@ -266,6 +298,18 @@ public:
   void setPreviousSeparatorColor(const QColor& c) const;
   void removePreviousSeparatorColor();
 
+  // the color a separator gets when it's created
+  //
+  enum class NewSeparatorColor
+  {
+    Random = 0,
+    Choose,
+    Previous,
+    None
+  };
+  NewSeparatorColor newSeparatorColor() const;
+  void setNewSeparatorColor(NewSeparatorColor mode);
+
   // whether the scrollbar of the mod list should have colors for custom
   // separator colors
   //
@@ -321,10 +365,6 @@ public:
   // returns all descriptions
   //
   QVariantMap descriptions(const QString& pluginName) const;
-
-  // overwrites all descriptions
-  //
-  void setDescriptions(const QString& pluginName, const QVariantMap& map);
 
   // ?
   QVariant persistent(const QString& pluginName, const QString& key,
@@ -462,8 +502,6 @@ public:
   void updateServers(ServerList servers);
 
   // for 2.2.1 and before, rewrites the old byte array map to the new format
-  //
-  void updateFromOldMap();
 
   // whether to use a custom command to open links
   //
@@ -482,7 +520,6 @@ private:
 
   // for pre 2.2.1 ini files
   //
-  ServerList serversFromOldMap() const;
 
   // sets the custom command in uibase, called when the settings change
   //
@@ -529,7 +566,10 @@ public:
   // if 'force' is true, the registration dialog will be shown even if the user
   // said earlier not to
   //
-  void registerAsNXMHandler(bool force);
+  // returns false if the helper couldn't be started; the error is shown over
+  // 'parent'
+  //
+  bool registerAsNXMHandler(bool force, QWidget* parent = nullptr);
 
   std::vector<std::chrono::seconds> validationTimeouts() const;
 
@@ -597,10 +637,23 @@ public:
   bool animationsEnabled() const;
   void setAnimationsEnabled(bool b);
 
+  // how smoothly things move: "off", "saver", "standard" or "monitor" (see
+  // FluentMotion::Level); a setting from before the levels reads as "off" or
+  // "standard", and the on/off value is kept for older versions
+  //
+  QString animationLevel() const;
+  void setAnimationLevel(const QString& level);
+
   // filename of the theme
   //
   std::optional<QString> styleName() const;
   void setStyleName(const QString& name);
+
+  // OLED Black: with the style dark.qss, true black backgrounds for OLED
+  // screens (see UserTheme::oledTheme())
+  //
+  bool oledBackground() const;
+  void setOledBackground(bool b);
 
   // whether the one-time Revamped theme choice has been completed
   //
@@ -682,11 +735,6 @@ public:
   QString language();
   void setLanguage(const QString& name);
 
-  // whether the given tutorial has been completed
-  //
-  bool isTutorialCompleted(const QString& windowName) const;
-  void setTutorialCompleted(const QString& windowName, bool b = true);
-
   // whether to show the confirmation when switching instances
   //
   bool showChangeGameConfirmation() const;
@@ -731,8 +779,6 @@ public:
   void setMaxCoreDumps(int n);
 
   std::chrono::seconds spawnDelay() const;
-  void setSpawnDelay(std::chrono::seconds t);
-
 private:
   QSettings& m_Settings;
 };
@@ -766,6 +812,13 @@ public:
   //
   static Settings& instance();
 
+  // MO2 Revamped: a preference of this instance kept in its ini under
+  // iniKey ("Settings/..."), which older builds kept in the global settings
+  // under globalKey for every instance at once: the first instance that reads
+  // it takes the old value over, and the global one is removed
+  QVariant instanceValue(const QString& iniKey, const QString& globalKey);
+  void setInstanceValue(const QString& iniKey, const QVariant& value);
+
   // returns null if there is no global Settings instance
   //
   static Settings* maybeInstance();
@@ -798,6 +851,12 @@ public:
   std::vector<std::map<QString, QVariant>> executables() const;
   void setExecutables(const std::vector<std::map<QString, QVariant>>& v);
 
+  // MO2 Revamped: titles of the game plugin's executables the user removed or
+  // renamed in Edit programs, so a refresh doesn't add them back
+  //
+  QStringList removedPluginExecutables() const;
+  void setRemovedPluginExecutables(const QStringList& titles);
+
   // whether to backup existing mods on install
   //
   bool keepBackupOnInstall() const;
@@ -826,10 +885,16 @@ public:
   bool checkForUpdates() const;
   void setCheckForUpdates(bool b);
 
-  // whether the user wants to upgrade to pre-releases
+  // which releases the update check tells the user about; follows the build
+  // until the user picks one
   //
-  bool usePrereleases() const;
-  void setUsePrereleases(bool b);
+  UpdateChannel updateChannel() const;
+  void setUpdateChannel(UpdateChannel channel);
+
+  // the release the user chose to skip in the update notice, as its GitHub tag;
+  // that release no longer opens the notice by itself
+  QString skippedUpdate() const;
+  void setSkippedUpdate(const QString& tag);
 
   // whether profiles should default to local INIs
   //
@@ -854,13 +919,9 @@ public:
   // whether to use spascreen or not
   //
   bool useSplash() const;
-  void setUseSplash(bool b);
-
   // number of threads to use when refreshing
   //
   std::size_t refreshThreadCount() const;
-  void setRefreshThreadCount(std::size_t n) const;
-
   GameSettings& game();
   const GameSettings& game() const;
 
@@ -937,6 +998,14 @@ private:
 class GlobalSettings
 {
 public:
+  // the folder the global settings, setup-language.txt and translations are looked
+  // for in, instead of the program's own; only the tests set it
+  static void setApplicationDirectory(const QString& directory);
+
+  // the languages systemLanguage() goes through, instead of Windows' own; only the
+  // tests set them
+  static void setUiLanguages(const QStringList& languages);
+
   static QString currentInstance();
   static void setCurrentInstance(const QString& s);
   static std::optional<QString> currentInstanceForInstallation(
@@ -952,8 +1021,33 @@ public:
   static QString language();
   static void setLanguage(const QString& language);
 
-  static bool hideTutorialQuestion();
-  static void setHideTutorialQuestion(bool b);
+  // the name of the monitor the main window of any instance was last closed on,
+  // empty before the first time
+  static QString lastMainWindowScreen();
+  static void setLastMainWindowScreen(const QString& name);
+
+  // the Windows display language when MO2 ships a translation for it, else
+  // "en_US"; the language of a first start, before any was chosen
+  static QString systemLanguage();
+
+
+  // the size of the whole interface in percent (80, 90, 100, 110 or 125); it is
+  // applied when MO2 starts, through Qt's own scaling
+  static int interfaceScale();
+  static void setInterfaceScale(int percent);
+  static QList<int> interfaceScales();
+  static int normalizedInterfaceScale(int percent);
+  // read before the QApplication exists, from the program's own folder
+  static int interfaceScaleBeforeApplication();
+
+  // text smoothed in grey instead of ClearType's coloured edges, which fringe
+  // on OLED panels; applied when MO2 starts
+  static bool greyscaleText();
+  static void setGreyscaleText(bool on);
+
+  // notices as the system's notification sound only, without their card
+  static bool noticeSoundOnly();
+  static void setNoticeSoundOnly(bool on);
 
   static bool hideCategoryReminder();
   static void setHideCategoryReminder(bool b);
@@ -979,6 +1073,34 @@ public:
   //
   static bool hasNexusApiKey();
 
+  // MO2 Revamped: the "Sign in with Nexus Mods" (OAuth) session, in Windows
+  // Credential Manager under ModOrganizer2_NexusOAuth_refresh and
+  // ModOrganizer2_NexusOAuth_access (each split in numbered pieces when it is
+  // longer than a credential holds), never in an INI file. `access` is the
+  // access token with its expiry (NexusOAuthCore::packAccess). Returns false
+  // and leaves the values untouched when no refresh token is stored
+  //
+  static bool nexusOAuthTokens(QString& refreshToken, QString& access);
+
+  // stores both; an empty access only removes the access token. Returns false
+  // on errors
+  //
+  static bool setNexusOAuthTokens(const QString& refreshToken, const QString& access);
+
+  // removes both tokens; returns false on errors
+  //
+  static bool clearNexusOAuthTokens();
+
+  // whether a refresh token is stored and this build has an OAuth client id
+  // (MO2R_NEXUS_OAUTH_CLIENT_ID): a session left by a build with one is ignored
+  // by a build without
+  //
+  static bool hasNexusOAuthSession();
+
+  // an API key or an OAuth session
+  //
+  static bool hasNexusCredentials();
+
   // resets anything that the user can disable
   static void resetDialogs();
 
@@ -988,11 +1110,25 @@ public:
   static void setValue(const QString& key, const QVariant& value);
   static void remove(const QString& key);
 
+  // the folder of the global settings file, for files that belong to no
+  // instance (the update check keeps GitHub's answer there)
+  static QString directory();
+
   // what the user keeps about an instance (its group, its notes), by section
   // and instance identifier; an empty value removes it
   static QString instanceValue(const QString& section, const QString& identifier);
   static void setInstanceValue(const QString& section, const QString& identifier,
                                const QString& value);
+
+  // the hidden developer mode (seven taps on the version in About): it shows
+  // Settings > Developer, and beta features only work while it is on
+  static bool developerMode();
+  static void setDeveloperMode(bool on);
+
+  // MO2 Revamped: Tester mode (testerevents.h), for every instance of this
+  // installation; off unless a tester turns it on
+  static bool testerMode();
+  static void setTesterMode(bool on);
 
 private:
   static QSettings settings();

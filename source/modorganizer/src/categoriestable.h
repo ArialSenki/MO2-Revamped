@@ -24,12 +24,21 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <log.h>
 
 class QDropEvent;
+class QListWidget;
 
 class CategoriesTable : public QTableWidget
 {
   Q_OBJECT
 public:
   CategoriesTable(QWidget* parent = 0);
+
+  // the list the Nexus categories are dragged from, given the source of a drop (the list or
+  // a widget in it); null for anything else
+  static QListWidget* nexusCategoryList(QObject* dragSource);
+
+  // gives the selected, valid Nexus categories of the list to the given row: they leave the
+  // rows that had them and are added to the row's mapping once; false when none is usable
+  bool assignNexusCategories(const QListWidget* source, int row);
 
 protected:
   void dropEvent(QDropEvent* event) override;

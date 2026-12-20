@@ -74,8 +74,10 @@ QString ModFlagIconDelegate::getFlagIcon(ModInfo::EFlag flag)
 
 size_t ModFlagIconDelegate::getNumIcons(const QModelIndex& index) const
 {
-  unsigned int modIdx = index.data(ModList::IndexRole).toInt();
-  if (modIdx < ModInfo::getNumMods()) {
+  // a group heading has no mod index; toInt() would make it the first mod
+  const QVariant modData = index.data(ModList::IndexRole);
+  unsigned int modIdx    = modData.toInt();
+  if (modData.isValid() && modIdx < ModInfo::getNumMods()) {
     ModInfo::Ptr info                 = ModInfo::getByIndex(modIdx);
     std::vector<ModInfo::EFlag> flags = info->getFlags();
     return flags.size();
@@ -88,9 +90,10 @@ QSize ModFlagIconDelegate::sizeHint(const QStyleOptionViewItem& option,
                                     const QModelIndex& modelIndex) const
 {
   size_t count       = getNumIcons(modelIndex);
-  unsigned int index = modelIndex.data(ModList::IndexRole).toInt();
+  // a group heading is no mod
+  const QVariant modData = modelIndex.data(ModList::IndexRole);
   QSize result;
-  if (index < ModInfo::getNumMods()) {
+  if (modData.isValid() && modData.toUInt() < ModInfo::getNumMods()) {
     result = QSize(static_cast<int>(count) * 40, 20);
   } else {
     result = QSize(1, 20);

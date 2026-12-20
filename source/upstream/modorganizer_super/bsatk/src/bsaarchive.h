@@ -1,0 +1,222 @@
+/*
+Mod Organizer BSA handling
+
+Copyright (C) 2012 Sebastian Herbord. All rights reserved.
+
+This library is free software; you can redistribute it and/or
+modify it under the terms of the GNU Lesser General Public
+License as published by the Free Software Foundation; either
+version 3 of the License, or (at your option) any later version.
+
+This library is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+Lesser General Public License for more details.
+
+You should have received a copy of the GNU Lesser General Public
+License along with this library; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+*/
+
+#ifndef BSA_ARCHIVE_H
+#define BSA_ARCHIVE_H
+
+#include "dxgiformat.h"
+#include "DDS.h"
+#include "bsafolder.h"
+#include "bsatypes.h"
+#include "errorcodes.h"
+#include <filesystem>
+#include <queue>
+#include <vector>
+#ifndef Q_MOC_RUN
+#include <boost/function.hpp>
+#include <boost/shared_array.hpp>
+#endif  // Q_MOC_RUN
+
+namespace boost
+{
+class mutex;
+namespace interprocess
+{
+  class interprocess_semaphore;
+}
+}  // namespace boost
+
+namespace BSA
+{
+
+class File;
+
+/**
+ * @brief top level structure to represent a bsa file
+ */
+class Archive
+{
+
+public:
+  typedef std::pair<boost::shared_array<unsigned char>, BSAULong> DataBuffer;
+
+private:
+  static const unsigned int FLAG_HASDIRNAMES       = 0x00000001;
+  static const unsigned int FLAG_HASFILENAMES      = 0x00000002;
+  static const unsigned int FLAG_DEFAULTCOMPRESSED = 0x00000004;
+  static const unsigned int FLAG_NAMEPREFIXED =
+      0x00000100;  // if set, the full file name is prefixed before a data block
+
+  /* Record flags */
+#define OB_BSAFILE_FLAG_COMPRESS                                                       \
+  0xC0000000  //!< Bit mask with OBBSAFileInfo::sizeFlags to get the compression status
+
+public:
+  /**
+   * constructor
+   */
+  Archive();
+  ~Archive();
+  /**
+   * read the archive from file
+   * @param fileName name of the file to read from
+   * @param testHashes if true, the hashes of file names will be checked to ensure the
+   * file is valid. This can be skipped for performance reasons
+   * @return ERROR_NONE on success or an error code
+   */
+  EErrorCode read(const std::filesystem::path& fileName, bool testHashes);
+  /**
+   * @brief close the archive
+   */
+  void close();
+  /**
+   * @return type of the archive (supported game)
+   */
+  ArchiveType getType() const { return m_Type; }
+  /**
+   * retrieve top-level folder
+   * @return descriptor of the root folder
+   */
+  Folder::Ptr getRoot() { return m_RootFolder; }
+  /**
+   * @return archive flags
+   */
+  BSAULong getFlags() const { return m_ArchiveFlags; }
+
+  /**
+   * extract all files. this is potentially faster than iterating over all files and
+   * extracting each
+   * @param outputDirectory name of the directory to extract to.
+   *                        may be absolute or relative
+   * @param progress callback function called on progress
+   * @param overwrite if true (default) files are overwritten if they exist
+   * @return ERROR_NONE on success or an error code
+   */
+  EErrorCode
+  extractAll(const std::filesystem::path& outputDirectory,
+             const boost::function<bool(int value, std::string fileName)>& progress,
+             bool overwrite = true);
+
+  /**
+   * @param file the file to check
+   * @return true if the file is compressed, false otherwise
+   */
+  bool compressed(const File::Ptr& file) const;
+
+private:
+  struct Header
+  {
+    uint32_t fileIdentifier;
+    char archType[5];
+    ArchiveType type;
+    BSAUInt offset;
+    BSAUInt archiveFlags;
+    BSAUInt folderCount;
+    BSAUInt fileCount;
+    BSAUInt folderNameLength;
+    BSAUInt fileNameLength;
+    BSAUInt fileFlags;
+    BSAHash nameTableOffset;
+  };
+
+  struct FileInfo
+  {
+    File::Ptr file;
+    DataBuffer data;
+    bool failed = false;  // the reader couldn't read it: nothing to write
+  };
+
+private:
+  static Header readHeader(std::fstream& infile);
+
+  static ArchiveType typeFromID(BSAULong typeID);
+
+  static boost::shared_array<unsigned char> decompress(unsigned char* inBuffer,
+                                                       BSAULong inSize,
+                                                       EErrorCode& result,
+                                                       BSAULong& outSize);
+
+  Folder readFolderRecord(std::fstream& file);
+
+  bool defaultCompressed() const { return m_ArchiveFlags & FLAG_DEFAULTCOMPRESSED; }
+  // starting with FO3 the bsa may prefix the file name to the file blob if archive flag
+  // 0x100 is set
+  bool namePrefixed() const
+  {
+    return (m_Type != TYPE_OBLIVION) && ((m_ArchiveFlags & FLAG_NAMEPREFIXED) != 0);
+  }
+
+  DirectX::DDS_HEADER getDDSHeader(File::Ptr file,
+                                   DirectX::DDS_HEADER_DXT10& DX10Header,
+                                   bool& isDX10) const;
+  void getDX10Header(DirectX::DDS_HEADER_DXT10& DX10Header, File::Ptr file,
+                     DirectX::DDS_HEADER DDSHeader) const;
+
+  void createFolders(const std::filesystem::path& targetDirectory, Folder::Ptr folder);
+
+  void readFiles(std::queue<FileInfo>& queue, boost::mutex& mutex,
+                 boost::interprocess::interprocess_semaphore& bufferCount,
+                 boost::interprocess::interprocess_semaphore& queueFree,
+                 std::vector<File::Ptr>::iterator begin,
+                 std::vector<File::Ptr>::iterator end);
+
+  void extractFiles(const std::filesystem::path& targetDirectory,
+                    std::queue<FileInfo>& queue,
+                    boost::mutex& mutex,
+                    boost::interprocess::interprocess_semaphore& bufferCount,
+                    boost::interprocess::interprocess_semaphore& queueFree,
+                    int totalFiles, bool overwrite, int& filesDone,
+                    int& failures);
+
+  void cleanFolder(Folder::Ptr folder);
+
+  // MO2 Revamped: offsets and sizes come from the archive; they are checked
+  // against its size before they size a buffer, so a damaged one can't ask
+  // for gigabytes
+  bool inArchive(uint64_t offset, uint64_t size) const
+  {
+    return offset <= m_ArchiveSize && size <= m_ArchiveSize - offset;
+  }
+  // size bytes from the current read position
+  bool remains(uint64_t size) const
+  {
+    const std::streamoff pos = m_File.tellg();
+    return pos >= 0 && inArchive(static_cast<uint64_t>(pos), size);
+  }
+  // no zlib or LZ4 data unpacks to more than about 1032 times its size
+  static bool plausibleUnpacked(uint64_t packed, uint64_t unpacked)
+  {
+    return unpacked <= packed * 1032 + 1024;
+  }
+
+private:
+  uint64_t m_ArchiveSize = 0;
+
+  mutable std::fstream m_File;
+
+  Folder::Ptr m_RootFolder;
+
+  BSAULong m_ArchiveFlags;
+  ArchiveType m_Type;
+};
+
+}  // namespace BSA
+
+#endif  // BSA_ARCHIVE_H

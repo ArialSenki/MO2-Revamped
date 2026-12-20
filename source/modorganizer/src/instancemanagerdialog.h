@@ -1,21 +1,26 @@
 #ifndef MODORGANIZER_INSTANCEMANAGERDIALOG_INCLUDED
 #define MODORGANIZER_INSTANCEMANAGERDIALOG_INCLUDED
 
+#include "nolvus.h"
 #include <QDialog>
+#include <QHash>
 #include <atomic>
 #include <memory>
 #include <vector>
 
 class Instance;
+class InstancesQuickBridge;
 class PluginContainer;
 class QLabel;
 class QLineEdit;
 class QListView;
+class QModelIndex;
 class QPoint;
 class QPushButton;
 class QStandardItemModel;
 class QStackedWidget;
 class QToolButton;
+class QVBoxLayout;
 
 // a dialog to manage existing instances: the instances in a card on the left,
 // the selected one's folders and actions in a card on the right, and Switch
@@ -24,6 +29,8 @@ class QToolButton;
 class InstanceManagerDialog : public QDialog
 {
   Q_OBJECT
+  // MO2 Revamped: the Qt Quick version reads and clicks the controls
+  friend class InstancesQuickBridge;
 
 public:
   explicit InstanceManagerDialog(PluginContainer& pc, QWidget* parent = nullptr);
@@ -100,6 +107,20 @@ public:
   //
   void setRestartOnSelect(bool b);
 
+  // MO2 Revamped: Nolvus instances (nolvus.h). Links the found instance and
+  // opens it, after the one-time explanation
+  void openNolvus(std::size_t index);
+  // asks for another folder the Nolvus Dashboard installed to
+  void findNolvusElsewhere();
+  // copies Nolvus' profiles over the selected linked instance's copy again
+  void copyNolvusProfilesAgain();
+  // turns a found Nolvus instance, or the selected linked one, into a normal
+  // instance (nolvustransfer.h)
+  void transferNolvus(std::size_t index);
+  void transferSelectedNolvus();
+  // puts the selected instance's moved Nolvus folders back
+  void undoNolvusTransfer();
+
   // saves geometry
   //
   void done(int r) override;
@@ -117,6 +138,10 @@ private:
   {
     QLabel* value       = nullptr;
     QToolButton* action = nullptr;
+    // what the row shows, for the Qt Quick version
+    QString title;
+    char16_t glyph       = 0;
+    char16_t actionGlyph = 0;
   };
 
   PluginContainer& m_pc;
@@ -134,6 +159,14 @@ private:
   QLineEdit* m_filter;
   QListView* m_list;
   QPushButton* m_new;
+
+  // the Nolvus instances found that aren't linked yet, and the linked ones'
+  // labels by instance folder
+  QWidget* m_nolvusCard          = nullptr;
+  QVBoxLayout* m_nolvusRows      = nullptr;
+  std::vector<Nolvus::InstanceInfo> m_nolvus;
+  QHash<QString, QString> m_nolvusLabels;
+  void updateNolvus();
 
   QStackedWidget* m_detailsStack;
   QLabel* m_emptyText;
@@ -155,6 +188,12 @@ private:
 
   // set to stop the folder size scan of the previous selection
   std::shared_ptr<std::atomic_bool> m_sizeScan;
+  // set by the scan when it has let go of the folders
+  std::shared_ptr<std::atomic_bool> m_sizeScanDone;
+
+  // stops the size scan and waits a moment for it to close its folder handles:
+  // an open one inside the instance made renaming or deleting it fail
+  void stopSizeScan();
   QPushButton* m_switch;
 
   // builds the window: the list card, the details card and the buttons
@@ -168,6 +207,18 @@ private:
   // shows the actions for the instance under the mouse
   //
   void showListMenu(const QPoint& pos);
+
+  // the same for a row of the list, at a position on the screen
+  void showRowMenu(const QModelIndex& index, const QPoint& globalPos);
+
+  // MO2 Revamped: the Qt Quick version of the window (QuickUi), when it is on.
+  // The controls above are made either way and do the work; with Qt Quick they
+  // stay in an unshown widget and the view shows them
+  InstancesQuickBridge* m_quick = nullptr;
+  QWidget* m_headless           = nullptr;
+  bool setupQuick();
+  // tells the view that what the controls show changed
+  void quickChanged();
 
   // shows the actions for one of the user's groups (rename, remove) at the
   // given screen position
@@ -231,7 +282,8 @@ private:
 
   // deletes the given files, returns false on error
   //
-  bool doDelete(const QStringList& files, bool recycle);
+  // what is still there afterwards
+  QStringList doDelete(const QStringList& files, bool recycle);
 };
 
 #endif  // MODORGANIZER_INSTANCEMANAGERDIALOG_INCLUDED

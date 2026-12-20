@@ -1,9 +1,16 @@
 #include "modlistcontextmenu.h"
+#include "reinstallarchive.h"
 #include "fluenticons.h"
 #include "menuutils.h"
 
 #include <report.h>
 
+#include <map>
+#include <memory>
+#include <QKeySequence>
+#include <set>
+
+#include "modinfowithconflictinfo.h"
 #include "modlist.h"
 #include "modlistview.h"
 #include "modlistviewactions.h"
@@ -17,6 +24,8 @@
 #include <QSize>
 
 #include <utility>
+#include <algorithm>
+#include <vector>
 
 using namespace MOBase;
 
@@ -113,13 +122,13 @@ void ModListGlobalContextMenu::addInsertActions(QMenu* menu, ModListView* view,
 {
   // the mod are not created/installed at the same position depending
   // on the clicked mod and the sort order
-  QString installText = tr("Install mod above...");
+  QString installText = tr("Install mod above…");
   QString createText  = tr("Create empty mod above");
   if (info->isSeparator()) {
-    installText = tr("Install mod inside...");
+    installText = tr("Install mod inside…");
     createText  = tr("Create empty mod inside");
   } else if (view->sortOrder() == Qt::DescendingOrder) {
-    installText = tr("Install mod below...");
+    installText = tr("Install mod below…");
     createText  = tr("Create empty mod below");
   }
 
@@ -167,10 +176,10 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
 
   if (view->hasCollapsibleSeparators()) {
     addMenuSection(this, tr("List display"));
-    QAction* collapseAction = addAction(tr("Collapse all"), view, &QTreeView::collapseAll);
-    collapseAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/collapse.svg"));
     QAction* expandAction = addAction(tr("Expand all"), view, &QTreeView::expandAll);
     expandAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/expand.svg"));
+    QAction* collapseAction = addAction(tr("Collapse all"), view, &QTreeView::collapseAll);
+    collapseAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/collapse.svg"));
   }
 
   addMenuSection(this, tr("Bulk actions"));
@@ -200,9 +209,13 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
     view->actions().assignCategories();
   });
   categoriesAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/categories.svg"));
-  QAction* refreshAction = addAction(tr("Refresh"), &core, &OrganizerCore::refresh);
+  // a lambda: the action's checked state (false) would be refresh(saveChanges)
+  // and a change still waiting to be written would be read back from disk
+  QAction* refreshAction = addAction(tr("Refresh"), &core, [&core] {
+    core.refresh();
+  });
   refreshAction->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/refresh.svg"));
-  QAction* exportAction = addAction(tr("Export to CSV..."), [=]() {
+  QAction* exportAction = addAction(tr("Export to CSV…"), [=]() {
     view->actions().exportModListCSV();
   });
   exportAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/export.svg"));
@@ -220,7 +233,7 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
     }
     if (m_ProfileBackupRestoration) {
       QAction* restoreBackupAction =
-          addAction(tr("Restore mod list backup..."));
+          addAction(tr("Restore mod list backup…"));
       restoreBackupAction->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/restore.svg"));
       restoreBackupAction->setToolTip(
           tr("Choose a saved backup for this profile's mod list."));
@@ -228,10 +241,10 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
               [this] { m_ProfileBackupRestoration(); });
     }
     if (m_ProfileBackupRemoval) {
-      QAction* deleteBackupAction = addAction(tr("Delete mod list backup..."));
+      QAction* deleteBackupAction = addAction(tr("Delete mod list backup…"));
       deleteBackupAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"));
       deleteBackupAction->setToolTip(
-          tr("Choose and permanently delete a saved mod list backup."));
+          tr("Choose a saved mod list backup and send it to the Recycle Bin."));
       connect(deleteBackupAction, &QAction::triggered, this,
               [this] { m_ProfileBackupRemoval(); });
     }
@@ -250,7 +263,7 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
     }
     if (m_LoadOrderBackupRestoration) {
       QAction* restoreBackupAction =
-          addAction(tr("Restore plugin order backup..."));
+          addAction(tr("Restore plugin order backup…"));
       restoreBackupAction->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/restore.svg"));
       restoreBackupAction->setToolTip(
           tr("Choose a saved plugin load order for this profile."));
@@ -259,10 +272,10 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
     }
     if (m_LoadOrderBackupRemoval) {
       QAction* deleteBackupAction =
-          addAction(tr("Delete plugin order backup..."));
+          addAction(tr("Delete plugin order backup…"));
       deleteBackupAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"));
       deleteBackupAction->setToolTip(
-          tr("Choose and permanently delete a saved plugin load order."));
+          tr("Choose a saved plugin load order and send it to the Recycle Bin."));
       connect(deleteBackupAction, &QAction::triggered, this,
               [this] { m_LoadOrderBackupRemoval(); });
     }
@@ -307,8 +320,20 @@ bool ModListChangeCategoryMenu::populate(QMenu* menu, CategoryFactory* factory,
 
   bool childEnabled = false;
 
+  // MO2 Revamped: in alphabetical order, not in the order of categories.dat
+  std::vector<unsigned int> indices;
   for (unsigned int i = 1; i < factory->numCategories(); ++i) {
     if (factory->getParentID(i) == targetId) {
+      indices.push_back(i);
+    }
+  }
+  std::stable_sort(indices.begin(), indices.end(), [&](unsigned int a, unsigned int b) {
+    return QString::localeAwareCompare(factory->getCategoryName(a),
+                                       factory->getCategoryName(b)) < 0;
+  });
+
+  for (unsigned int i : indices) {
+    {
       QMenu* targetMenu = menu;
       if (factory->hasChildren(i)) {
         targetMenu = menu->addMenu(factory->getCategoryName(i).replace('&', "&&"));
@@ -351,8 +376,21 @@ void ModListPrimaryCategoryMenu::populate(const CategoryFactory* factory,
                                           ModInfo::Ptr mod)
 {
   clear();
-  const std::set<int>& categories = mod->getCategories();
-  for (int categoryID : categories) {
+  // MO2 Revamped: from A to Z, not by the categories' numbers; one whose name
+  // can't be read goes first and is logged below
+  std::vector<std::pair<QString, int>> categories;
+  for (int categoryID : mod->getCategories()) {
+    QString name;
+    try {
+      name = factory->getCategoryName(factory->getCategoryIndex(categoryID));
+    } catch (const std::exception&) {
+    }
+    categories.emplace_back(std::move(name), categoryID);
+  }
+  std::stable_sort(categories.begin(), categories.end(), [](const auto& a, const auto& b) {
+    return a.first.localeAwareCompare(b.first) < 0;
+  });
+  for (const auto& [name, categoryID] : categories) {
     int catIdx            = factory->getCategoryIndex(categoryID);
     QWidgetAction* action = new QWidgetAction(this);
     try {
@@ -422,18 +460,19 @@ ModListContextMenu::ModListContextMenu(const QModelIndex& index, OrganizerCore& 
     addRegularActions(info);
   }
 
-  auto viewIndex = view->indexModelToView(m_index);
+  // only the first column knows whether the row is expanded
+  auto viewIndex = view->indexModelToView(m_index).siblingAtColumn(0);
   if (view->model()->hasChildren(viewIndex)) {
     bool expanded = view->isExpanded(viewIndex);
     addSeparator();
+    addAction(menuGlyph(MenuGlyphs::Expand), tr("Expand all"), view,
+              &QTreeView::expandAll);
     addAction(menuGlyph(MenuGlyphs::Collapse), tr("Collapse all"), view,
               &QTreeView::collapseAll);
-    addAction(tr("Collapse others"), [=]() {
+    addAction(menuGlyph(MenuGlyphs::Collapse), tr("Collapse others"), [=]() {
       m_view->collapseAll();
       m_view->setExpanded(viewIndex, expanded);
     });
-    addAction(menuGlyph(MenuGlyphs::Expand), tr("Expand all"), view,
-              &QTreeView::expandAll);
   }
 
   // install or create next to this mod: only by priority, where a position
@@ -449,7 +488,8 @@ ModListContextMenu::ModListContextMenu(const QModelIndex& index, OrganizerCore& 
   // export) as upstream had them, also when sorted by something else
   addSeparator();
   auto* allMods = new ModListGlobalContextMenu(core, view, this);
-  allMods->setTitle(tr("All Mods"));
+  allMods->setTitle(tr("All mods"));
+  allMods->setIcon(menuGlyph(MenuGlyphs::List));
   addMenu(allMods);
 
   // the remove command of each type goes last, after the list commands
@@ -499,9 +539,15 @@ void ModListContextMenu::addSendToContextMenu()
   menu->addAction(tr("Priority..."), [this] {
     m_actions.sendModsToPriority(m_selected);
   });
-  menu->addAction(tr("Separator..."), [this] {
-    m_actions.sendModsToSeparator(m_selected);
-  });
+  bool hasSeparators = false;
+  for (unsigned int i = 0; i < ModInfo::getNumMods() && !hasSeparators; ++i) {
+    hasSeparators = ModInfo::getByIndex(i)->isSeparator();
+  }
+  if (hasSeparators) {
+    menu->addAction(tr("Separator..."), [this] {
+      m_actions.sendModsToSeparator(m_selected);
+    });
+  }
   if (overwrite) {
     menu->addAction(tr("First conflict"), [this] {
       m_actions.sendModsToFirstConflict(m_selected);
@@ -523,13 +569,67 @@ void ModListContextMenu::addCategoryContextMenus(ModInfo::Ptr mod)
       new ModListChangeCategoryMenu(m_categories, mod, this);
   categoriesMenu->setTitle(tr("Categories"));
   categoriesMenu->setIcon(menuGlyph(MenuGlyphs::Tag));
-  // the submenu also closes when the pointer only passes over it, so the
-  // selection is changed only when a box was actually toggled
-  const auto initialCategories = categoriesMenu->categories();
+  // the submenu also closes when the pointer only passes over it, so only the
+  // boxes toggled since the last time it closed are applied. A box that differs
+  // from how the menu opened is applied to every selected mod; one put back as
+  // it was gives each mod back its own state, so ticking and unticking again
+  // changes nothing
+  struct Snapshot
+  {
+    std::map<int, bool> opened;   // the boxes when the menu opened
+    std::map<int, bool> applied;  // the boxes as last applied
+    struct Mod
+    {
+      ModInfo::Ptr info;
+      std::set<int> categories;
+      int primary;
+    };
+    std::vector<Mod> mods;
+  };
+  auto snapshot = std::make_shared<Snapshot>();
+  for (const auto& [id, enabled] : categoriesMenu->categories()) {
+    snapshot->opened[id] = enabled;
+  }
+  snapshot->applied = snapshot->opened;
+  QModelIndexList targets = m_selected;
+  if (!targets.contains(m_index)) {
+    targets.append(m_index);
+  }
+  for (const auto& idx : targets) {
+    const QVariant modIndex = idx.data(ModList::IndexRole);
+    if (modIndex.isValid()) {
+      ModInfo::Ptr info = ModInfo::getByIndex(modIndex.toInt());
+      snapshot->mods.push_back({info, info->getCategories(), info->primaryCategory()});
+    }
+  }
   connect(categoriesMenu, &QMenu::aboutToHide, [=]() {
-    const auto categories = categoriesMenu->categories();
-    if (categories != initialCategories) {
-      m_actions.setCategories(m_selected, m_index, categories);
+    bool changed = false;
+    for (const auto& [id, enabled] : categoriesMenu->categories()) {
+      if (snapshot->applied[id] == enabled) {
+        continue;
+      }
+      snapshot->applied[id] = enabled;
+      changed               = true;
+      const bool fromOpened = snapshot->opened[id] != enabled;
+      for (const auto& m : snapshot->mods) {
+        m.info->setCategory(id, fromOpened ? enabled : m.categories.count(id) > 0);
+      }
+    }
+    if (changed) {
+      // unticking a primary category moves the primary to another one; a mod
+      // whose categories are back as they were gets its primary back too
+      for (const auto& m : snapshot->mods) {
+        if (m.info->getCategories() == m.categories &&
+            m.info->primaryCategory() != m.primary && m.categories.count(m.primary) > 0) {
+          m.info->setPrimaryCategory(m.primary);
+        }
+      }
+      // nothing left to change: this refreshes the rows and the selection
+      m_actions.setCategories(m_selected, m_index, {});
+      // the clicked row, when it is not part of the selection
+      if (!m_selected.contains(m_index) && m_index.data(ModList::IndexRole).isValid()) {
+        m_core.modList()->notifyChange(m_index.data(ModList::IndexRole).toInt());
+      }
     }
   });
   addMenu(categoriesMenu);
@@ -543,11 +643,18 @@ void ModListContextMenu::addCategoryContextMenus(ModInfo::Ptr mod)
     primaryCategoryMenu->setIcon(menuGlyph(MenuGlyphs::Star));
     // as above: hovering over the submenu must not give every selected mod
     // this mod's primary category
-    const int initialPrimary = mod->primaryCategory();
+    auto appliedPrimary = std::make_shared<int>(mod->primaryCategory());
     connect(primaryCategoryMenu, &QMenu::aboutToHide, [=]() {
       int category = primaryCategoryMenu->primaryCategory();
-      if (category != -1 && category != initialPrimary) {
+      if (category != -1 && category != *appliedPrimary) {
         m_actions.setPrimaryCategory(m_selected, category);
+        *appliedPrimary = category;
+        // a primary picked here is not undone by putting a category back
+        for (auto& m : snapshot->mods) {
+          if (m.info->categorySet(category)) {
+            m.primary = m.info->primaryCategory();
+          }
+        }
       }
     });
     addMenu(primaryCategoryMenu);
@@ -577,15 +684,21 @@ void ModListContextMenu::addEnableActions()
   }
 
   const bool several = m_selected.size() > 1;
+  // MO2 Revamped: the key the list already takes for it, shown beside it only;
+  // a real shortcut would take Space from the menu, which uses it to pick
+  const QString space =
+      QStringLiteral("	") + QKeySequence(Qt::Key_Space).toString(QKeySequence::NativeText);
+  // Space flips each mod, so it only matches when they all go the same way
+  const QString hint = anyActive != anyInactive ? space : QString();
   if (anyInactive) {
     addAction(FluentIcons::icon(":/MO/gui/contextmenu/enable.svg"),
-              several ? tr("Enable selected") : tr("Enable"), [=]() {
+              (several ? tr("Enable selected") : tr("Enable")) + hint, [=]() {
                 m_core.modList()->setActive(m_selected, true);
               });
   }
   if (anyActive) {
     addAction(FluentIcons::icon(":/MO/gui/contextmenu/disable.svg"),
-              several ? tr("Disable selected") : tr("Disable"), [=]() {
+              (several ? tr("Disable selected") : tr("Disable")) + hint, [=]() {
                 m_core.modList()->setActive(m_selected, false);
               });
   }
@@ -611,11 +724,11 @@ void ModListContextMenu::addVisitActions(ModInfo::Ptr mod)
 
 void ModListContextMenu::addColorActions(ModInfo::Ptr mod)
 {
-  addAction(menuGlyph(MenuGlyphs::Color), tr("Select color..."), [=]() {
+  addAction(menuGlyph(MenuGlyphs::Color), tr("Select color…"), [=]() {
     m_actions.setColor(m_selected, m_index);
   });
   if (mod->color().isValid()) {
-    addAction(tr("Reset color"), [=]() {
+    addAction(menuGlyph(MenuGlyphs::Undo), tr("Reset color"), [=]() {
       m_actions.resetColor(m_selected);
     });
   }
@@ -623,18 +736,13 @@ void ModListContextMenu::addColorActions(ModInfo::Ptr mod)
 
 QString ModListContextMenu::downloadPath(ModInfo::Ptr mod) const
 {
-  // the same lookup Reinstall uses: an absolute path that still exists, else
-  // the file name in the downloads folder
-  const QString file = mod->installationFile();
-  if (file.isEmpty()) {
-    return {};
+  const auto resolved = ReinstallArchive::resolve(*mod, *m_core.downloadManager());
+  if (!resolved.isEmpty() || mod->installationFile().isEmpty()) {
+    return resolved;
   }
-  const QFileInfo info(file);
-  if (info.isAbsolute() && info.exists()) {
-    return file;
-  }
-  return m_core.downloadManager()->getOutputDirectory() + "/" +
-         (info.isAbsolute() ? info.fileName() : file);
+  // Keep the original archive name available for copying even if it is missing.
+  return QDir(m_core.downloadManager()->getOutputDirectory())
+      .filePath(QFileInfo(mod->installationFile()).fileName());
 }
 
 void ModListContextMenu::addFolderActions(ModInfo::Ptr mod)
@@ -668,7 +776,7 @@ void ModListContextMenu::addOverwriteActions(ModInfo::Ptr mod)
   setToolTipsVisible(true);
 
   QAction* manageAction = addAction(menuGlyph(MenuGlyphs::Document),
-                                    tr("Review and manage files..."), [=]() {
+                                    tr("Review and manage files…"), [=]() {
                                       m_actions.displayModInformation(
                                           mod, ModInfo::getIndex(mod->name()));
                                     });
@@ -677,36 +785,40 @@ void ModListContextMenu::addOverwriteActions(ModInfo::Ptr mod)
          "into regular mods."));
   setDefaultMenuAction(this, manageAction);
 
-  if (QDir(mod->absolutePath()).count() > 2) {
+  // hidden and system files count too, as Clear Overwrite removes them
+  if (!QDir(mod->absolutePath())
+           .entryList(QDir::AllEntries | QDir::Hidden | QDir::System |
+                      QDir::NoDotAndDotDot)
+           .isEmpty()) {
     addMenuSection(this, tr("Organize files"));
-    QAction* syncAction = addAction(menuGlyph(MenuGlyphs::Sync), tr("Sync to mods..."),
+    QAction* syncAction = addAction(menuGlyph(MenuGlyphs::Sync), tr("Sync to mods…"),
                                     [=]() {
                                       m_core.syncOverwrite();
                                     });
     syncAction->setToolTip(
-        tr("Review and assign files from Overwrite to regular mods."));
+        tr("Replace files that regular mods already have with the versions in Overwrite."));
 
     QAction* createModAction =
         addAction(FluentIcons::icon(":/MO/gui/contextmenu/create-mod.svg"),
-                  tr("Create mod from Overwrite..."), [=]() {
+                  tr("Create mod from Overwrite…"), [=]() {
                     m_actions.createModFromOverwrite();
                   });
     createModAction->setToolTip(
         tr("Move all files from Overwrite into a new regular mod."));
 
     QAction* moveAction = addAction(menuGlyph(MenuGlyphs::Merge),
-                                    tr("Move files to an existing mod..."), [=]() {
+                                    tr("Move files to an existing mod…"), [=]() {
                                       m_actions.moveOverwriteContentToExistingMod();
                                     });
     moveAction->setToolTip(
         tr("Choose a regular mod and move all files from Overwrite into it."));
 
-    m_remove = new QAction(menuGlyph(MenuGlyphs::Clear), tr("Clear Overwrite..."), this);
+    m_remove = new QAction(menuGlyph(MenuGlyphs::Delete), tr("Clear Overwrite..."), this);
     connect(m_remove, &QAction::triggered, this, [=]() {
       m_actions.clearOverwrite();
     });
     m_remove->setToolTip(
-        tr("Permanently delete every file and folder currently in Overwrite."));
+        tr("Move every file and folder in Overwrite to the Recycle Bin."));
   }
 
   addSeparator();
@@ -734,14 +846,25 @@ QStringList ModListContextMenu::modsUnderSelectedSeparators() const
       continue;
     }
     const int priority = profile->getModPriority(index.toInt());
-    for (auto it = byPriority.upper_bound(priority); it != byPriority.end(); ++it) {
-      const auto info = ModInfo::getByIndex(it->second);
-      if (info->isSeparator() || info->isOverwrite()) {
-        break;
+    // the mods the list shows inside the separator: after it by priority, or
+    // before it when the list is in descending priority
+    const auto collect = [&](auto it, auto end) {
+      for (; it != end; ++it) {
+        const auto info = ModInfo::getByIndex(it->second);
+        if (info->isSeparator() || info->isOverwrite()) {
+          break;
+        }
+        if (!info->isForeign() && !info->isBackup() && !names.contains(info->name())) {
+          names.append(info->name());
+        }
       }
-      if (!info->isForeign() && !info->isBackup() && !names.contains(info->name())) {
-        names.append(info->name());
-      }
+    };
+    if (m_view->sortColumn() == ModList::COL_PRIORITY &&
+        m_view->sortOrder() == Qt::DescendingOrder) {
+      collect(std::make_reverse_iterator(byPriority.lower_bound(priority)),
+              byPriority.rend());
+    } else {
+      collect(byPriority.upper_bound(priority), byPriority.end());
     }
   }
   return names;
@@ -774,10 +897,12 @@ void ModListContextMenu::addSeparatorActions(ModInfo::Ptr mod)
   }
 
   addSeparator();
-  addAction(FluentIcons::icon(":/MO/gui/contextmenu/rename.svg"), tr("Rename"),
-            [=]() {
-              m_actions.renameMod(m_index);
-            });
+  if (m_selected.size() == 1) {
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/rename.svg"), tr("Rename"),
+              [=]() {
+                m_actions.renameMod(m_index);
+              });
+  }
   addColorActions(mod);
   addCategoryContextMenus(mod);
   if (m_view->sortColumn() == ModList::COL_PRIORITY) {
@@ -787,10 +912,6 @@ void ModListContextMenu::addSeparatorActions(ModInfo::Ptr mod)
   addSeparator();
   addCopyAction(this, tr("Copy name"), mod->name());
 
-  m_remove = new QAction(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                         m_selected.size() > 1 ? tr("Remove separators...")
-                                               : tr("Remove separator..."),
-                         this);
   // only the separators of a mixed selection: the label names separators
   QModelIndexList separators;
   for (const auto& index : m_selected) {
@@ -799,6 +920,10 @@ void ModListContextMenu::addSeparatorActions(ModInfo::Ptr mod)
       separators.append(index);
     }
   }
+  m_remove = new QAction(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
+                         separators.size() > 1 ? tr("Remove separators…")
+                                               : tr("Remove separator…"),
+                         this);
   connect(m_remove, &QAction::triggered, this, [=]() {
     m_actions.removeMods(separators);
   });
@@ -818,10 +943,12 @@ void ModListContextMenu::addBackupActions(ModInfo::Ptr mod)
   auto flags = mod->getFlags();
   addVisitActions(mod);
   addSeparator();
-  addAction(FluentIcons::icon(":/MO/gui/contextmenu/reinstall.svg"), tr("Restore backup"),
-            [=]() {
-              m_actions.restoreBackup(m_index);
-            });
+  if (m_selected.size() == 1) {
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/reinstall.svg"),
+              tr("Restore backup"), [=]() {
+                m_actions.restoreBackup(m_index);
+              });
+  }
   if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_INVALID) != flags.end()) {
     addAction(menuGlyph(MenuGlyphs::Warning), tr("Ignore missing data"), [=]() {
       m_actions.ignoreMissingData(m_selected);
@@ -837,10 +964,18 @@ void ModListContextMenu::addBackupActions(ModInfo::Ptr mod)
   addSeparator();
   addFolderActions(mod);
 
+  // only the backups of a mixed selection: the label names backups
+  QModelIndexList backups;
+  for (const auto& index : m_selected) {
+    const auto selected = ModInfo::getByIndex(index.data(ModList::IndexRole).toInt());
+    if (selected && selected->isBackup()) {
+      backups.append(index);
+    }
+  }
   m_remove = new QAction(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                         tr("Remove backup..."), this);
+                         tr("Remove backup…"), this);
   connect(m_remove, &QAction::triggered, this, [=]() {
-    m_actions.removeMods(m_selected);
+    m_actions.removeMods(backups);
   });
 }
 
@@ -859,19 +994,30 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
 
   addSeparator();
 
-  addAction(FluentIcons::icon(":/MO/gui/contextmenu/rename.svg"), tr("Rename"), [=]() {
-    m_actions.renameMod(m_index);
-  });
-  addAction(FluentIcons::icon(":/MO/gui/contextmenu/reinstall.svg"), tr("Reinstall"),
-            [=]() {
-              m_actions.reinstallMod(m_index);
-            });
-  addAction(FluentIcons::icon(":/MO/gui/contextmenu/backup.svg"), tr("Create backup"),
-            [=]() {
-              m_actions.createBackup(m_index);
-            });
-  if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_HIDDEN_FILES) !=
-      flags.end()) {
+  // these act on the clicked mod only, which a selection of several wouldn't show
+  if (m_selected.size() == 1) {
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/rename.svg"), tr("Rename"), [=]() {
+      m_actions.renameMod(m_index);
+    });
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/reinstall.svg"), tr("Reinstall"),
+              [=]() {
+                m_actions.reinstallMod(m_index);
+              });
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/backup.svg"), tr("Create backup"),
+              [=]() {
+                m_actions.createBackup(m_index);
+              });
+  }
+  bool hidden = std::find(flags.begin(), flags.end(), ModInfo::FLAG_HIDDEN_FILES) !=
+                flags.end();
+  // MO2 Revamped: the flag is only known for enabled mods; a disabled one is
+  // read from the disk, so its hidden files can be restored too
+  if (!hidden && !m_core.currentProfile()->modEnabled(
+                     m_index.data(ModList::IndexRole).toInt())) {
+    const auto* files = dynamic_cast<const ModInfoWithConflictInfo*>(mod.get());
+    hidden            = files != nullptr && files->hasHiddenFilesOnDisk();
+  }
+  if (hidden) {
     addAction(menuGlyph(MenuGlyphs::Show), tr("Restore hidden files"), [=]() {
       m_actions.restoreHiddenFiles(m_selected);
     });
@@ -881,9 +1027,16 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
   // updates and the Nexus account commands
   addSeparator();
   if (mod->nexusId() > 0) {
-    addAction(FluentIcons::icon(":/MO/gui/contextmenu/updates.svg"),
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/update-check.svg"),
               tr("Check for updates"), [=]() {
                 m_actions.checkModsForUpdates(m_selected);
+              });
+  }
+  if (mod->updateAvailable() && mod->updatePageOutsideNexus() && m_selected.size() == 1) {
+    // a mod from another site (mod.io): the new version is on its page
+    addAction(FluentIcons::icon(":/MO/gui/contextmenu/update-check.svg"),
+              tr("Open the new version's page"), [=]() {
+                shell::Open(mod->parseCustomURL());
               });
   }
   if (mod->updateIgnored()) {
@@ -895,7 +1048,7 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
       m_actions.setIgnoreUpdate(m_selected, true);
     });
   }
-  if (mod->downgradeAvailable()) {
+  if (mod->downgradeAvailable() && m_selected.size() == 1) {
     addAction(tr("Change versioning scheme"), [=]() {
       m_actions.changeVersioningScheme(m_index);
     });
@@ -921,8 +1074,11 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
   addSeparator();
   addFolderActions(mod);
 
+  // the Delete key does the same in the list (display only, as Space above)
   m_remove = new QAction(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                         m_selected.size() > 1 ? tr("Remove mods...") : tr("Remove..."),
+                         (m_selected.size() > 1 ? tr("Remove mods…") : tr("Remove…")) +
+                             QStringLiteral("	") +
+                             QKeySequence(QKeySequence::Delete).toString(QKeySequence::NativeText),
                          this);
   connect(m_remove, &QAction::triggered, this, [=]() {
     m_actions.removeMods(m_selected);

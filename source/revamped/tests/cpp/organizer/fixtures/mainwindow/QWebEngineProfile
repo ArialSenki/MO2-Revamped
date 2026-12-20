@@ -1,0 +1,33 @@
+// MO2 Revamped: a stand-in for Qt WebEngine's profile, for mainwindow_test (not shipped): the
+// main window only sets up the default profile's cache and cookies, which the test reads back
+#pragma once
+
+#include <QString>
+
+class QWebEngineProfile
+{
+public:
+  enum PersistentCookiesPolicy
+  {
+    NoPersistentCookies,
+    AllowPersistentCookies,
+    ForcePersistentCookies
+  };
+
+  static QWebEngineProfile* defaultProfile()
+  {
+    static QWebEngineProfile profile;
+    return &profile;
+  }
+
+  void setPersistentCookiesPolicy(PersistentCookiesPolicy p) { cookies = p; }
+  void setHttpCacheMaximumSize(int size) { cacheSize = size; }
+  void setCachePath(const QString& path) { cachePath = path; }
+  void setPersistentStoragePath(const QString& path) { storagePath = path; }
+  void clearAllVisitedLinks() { ++visitedCleared; }
+
+  PersistentCookiesPolicy cookies = AllowPersistentCookies;
+  int cacheSize                   = 0;
+  QString cachePath, storagePath;
+  int visitedCleared = 0;
+};

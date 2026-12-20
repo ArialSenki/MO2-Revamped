@@ -55,6 +55,9 @@ class Page
 {
 public:
   Page(CreateInstanceDialog& dlg);
+  // MO2 Revamped: the dialog owns its pages as Page: without this, none of them ended
+  // with the wizard, and the Nexus page's sign-in went on writing to its closed window
+  virtual ~Page() = default;
 
   // whether this page has been filled and is valid; used by the dialog to
   // determine if it can move to the next page
@@ -228,6 +231,12 @@ public:
   //
   void select(MOBase::IPluginGame* game, const QString& dir = {});
 
+  // MO2 Revamped: setting up an existing instance whose game folder is gone:
+  // only its game is offered, a folder with another game is refused, and the
+  // page says why it opened
+  void lockToGame(MOBase::IPluginGame* game, const QString& note,
+                  const QString& goneFolder);
+
   // pops up a directory selection dialog and looks for a plugin to manage
   // it
   //
@@ -284,7 +293,9 @@ private:
   // current selection
   Game* m_selection;
   bool m_isolatedModeActive = false;
-  bool m_showAllGames = false;
+  MOBase::IPluginGame* m_lockedGame = nullptr;
+  QString m_lockNote;
+  QString m_lockGoneFolder;
 
   // returns a list of all the game plugins sorted with natsort
   //
@@ -468,7 +479,6 @@ private:
   void updatePathHint();
 
   // lists the launchers found in the game folder, each with a switch
-  void fillPrograms();
 
   // check if the entered name is valid, sets m_okay and calls checkName()
   //

@@ -1,4 +1,5 @@
 #include "filetreemodel.h"
+#include "modinfo.h"
 #include "organizercore.h"
 #include "fluenticons.h"
 #include "shared/directoryentry.h"
@@ -206,9 +207,23 @@ void FileTreeModel::refresh()
   sortItem(*m_root, false);
 }
 
+const QString& FileTreeModel::sharedString(const std::wstring& s) const
+{
+  auto it = m_sharedStrings.find(s);
+  if (it == m_sharedStrings.end()) {
+    it = m_sharedStrings.emplace(s, QString::fromStdWString(s)).first;
+  }
+  return it->second;
+}
+
 void FileTreeModel::clear()
 {
   m_fullyLoaded = false;
+
+  // MO2 Revamped: the sorts and removals still waiting for their timer point to
+  // the items deleted here
+  m_sortItems.clear();
+  m_removeItems.clear();
 
   beginResetModel();
   m_root->clear();
@@ -218,7 +233,7 @@ void FileTreeModel::clear()
 void FileTreeModel::recursiveFetchMore(const QModelIndex& m)
 {
   if (canFetchMore(m)) {
-    doFetchMore(m, false, false);
+    doFetchMore(m, false);
   }
 
   for (int i = 0; i < rowCount(m); ++i) {
@@ -257,11 +272,6 @@ void FileTreeModel::expandedAll()
   sortItem(*m_root, false);
 }
 
-const FileTreeModel::SortInfo& FileTreeModel::sortInfo() const
-{
-  return m_sort;
-}
-
 bool FileTreeModel::showArchives() const
 {
   return (m_flags.testFlag(Archives) && m_core.settings().archiveParsing());
@@ -269,6 +279,12 @@ bool FileTreeModel::showArchives() const
 
 QModelIndex FileTreeModel::index(int row, int col, const QModelIndex& parentIndex) const
 {
+  // MO2 Revamped: only the first column has children, as hasChildren() says;
+  // the others handed out the same ones
+  if (parentIndex.column() > 0) {
+    return {};
+  }
+
   if (auto* parentItem = itemFromIndex(parentIndex)) {
     if (row < 0 || row >= parentItem->children().size()) {
       log::error("row {} out of range for {}", row, parentItem->debugName());
@@ -299,6 +315,10 @@ QModelIndex FileTreeModel::parent(const QModelIndex& index) const
 
 int FileTreeModel::rowCount(const QModelIndex& parent) const
 {
+  if (parent.column() > 0) {
+    return 0;
+  }
+
   if (auto* item = itemFromIndex(parent)) {
     return static_cast<int>(item->children().size());
   }
@@ -341,10 +361,10 @@ bool FileTreeModel::canFetchMore(const QModelIndex& parent) const
 
 void FileTreeModel::fetchMore(const QModelIndex& parent)
 {
-  doFetchMore(parent, true, true);
+  doFetchMore(parent, true);
 }
 
-void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch, bool doSort)
+void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch)
 {
   FileTreeItem* item = itemFromIndex(parent);
   if (!item) {
@@ -363,10 +383,6 @@ void FileTreeModel::doFetchMore(const QModelIndex& parent, bool forFetch, bool d
 
   const auto parentPath = item->dataRelativeParentPath();
   update(*item, *parentEntry, parentPath.toStdWString(), forFetch);
-
-  if (!forFetch && doSort) {
-    sortItem(*item, false);
-  }
 }
 
 QVariant FileTreeModel::data(const QModelIndex& index, int role) const
@@ -400,7 +416,7 @@ QVariant FileTreeModel::data(const QModelIndex& index, int role) const
     if (index.column() == 1) {
       if (auto* item = itemFromIndex(index)) {
         if (item->isConflicted()) {
-          return QBrush(Qt::red);
+          return QBrush(FluentIcons::color(FluentIcons::Tone::Critical));
         }
       }
     }
@@ -424,7 +440,8 @@ QVariant FileTreeModel::data(const QModelIndex& index, int role) const
 
 QVariant FileTreeModel::headerData(int i, Qt::Orientation ori, int role) const
 {
-  static const std::array<QString, ColumnCount> names = {
+  // not static: the language can change while MO2 is open
+  const std::array<QString, ColumnCount> names = {
       tr("Name"), tr("Origin"), tr("Type"), tr("Size"), tr("Date modified")};
 
   if (role == Qt::DisplayRole) {
@@ -768,8 +785,10 @@ void FileTreeModel::removeDisappearingFiles(FileTreeItem& parentItem,
         // file is still there
         seen.emplace(f->getIndex());
 
-        if (f->getOrigin() != item->originID()) {
-          // origin has changed
+        // origin has changed, or another mod now has (or no longer has) the
+        // same file without changing which one wins: the conflict mark follows
+        if (f->getOrigin() != item->originID() ||
+            f->getAlternatives().empty() == item->isConflicted()) {
           updateFileItem(*item, *f);
         }
 
@@ -822,10 +841,12 @@ bool FileTreeModel::addNewFiles(FileTreeItem& parentItem,
       const auto file = parentEntry.getFileByIndex(fileIndex);
 
       if (!file) {
+        // cov-exclude-begin: a folder only lists files its register has
         log::error("FileTreeModel::addNewFiles(): file index {} in path {} not found",
                    fileIndex, parentPath);
 
         return true;
+        // cov-exclude-end
       }
 
       if (shouldShowFile(*file)) {
@@ -953,19 +974,26 @@ void FileTreeModel::updateFileItem(FileTreeItem& item, const MOShared::FileEntry
 
   item.setOrigin(originID, file.getFullPath(), flags, makeModName(file, originID));
 
-  if (file.getFileSize() != FileEntry::NoFileSize) {
+  // MO2 Revamped: only an archived file takes the sizes the archive listed; the
+  // entry keeps them also when a loose file wins over it, which then showed the
+  // archived one's size
+  if (isArchive && file.getFileSize() != FileEntry::NoFileSize) {
     item.setFileSize(file.getFileSize());
   }
 
-  if (file.getCompressedFileSize() != FileEntry::NoFileSize) {
+  if (isArchive && file.getCompressedFileSize() != FileEntry::NoFileSize) {
     item.setCompressedFileSize(file.getCompressedFileSize());
   }
 }
 
 bool FileTreeModel::shouldShowFile(const FileEntry& file) const
 {
-  if (showConflictsOnly() && (file.getAlternatives().size() == 0)) {
-    // only conflicts should be shown, but this file is not conflicted
+  // from MO2 a823d2a (#2148): conflicts between hidden files are ignored
+  if (showConflictsOnly() &&
+      ((file.getAlternatives().size() == 0) ||
+       QString::fromStdWString(file.getName())
+           .endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive))) {
+    // only conflicts should be shown, but this file is hidden or not conflicted
     return false;
   }
 
@@ -980,6 +1008,12 @@ bool FileTreeModel::shouldShowFile(const FileEntry& file) const
 bool FileTreeModel::shouldShowFolder(const DirectoryEntry& dir,
                                      const FileTreeItem* item) const
 {
+  // from MO2 a823d2a (#2148): files in a hidden folder don't count as conflicts
+  if (showConflictsOnly() && QString::fromStdWString(dir.getName())
+                                 .endsWith(ModInfo::s_HiddenExt, Qt::CaseInsensitive)) {
+    return false;
+  }
+
   bool shouldPrune = m_flags.testFlag(PruneDirectories);
 
   if (m_core.settings().archiveParsing()) {
@@ -1159,7 +1193,8 @@ QString FileTreeModel::makeTooltip(const FileTreeItem& item) const
       s += line(tr("Also in"), QString()) + ListStart;
 
       for (auto&& alt : list) {
-        s += "<li>" + alt + "</li>";
+        // a mod's name is text: "<" or "&" in it must not become markup
+        s += "<li>" + alt.toHtmlEscaped() + "</li>";
       }
 
       s += ListEnd;

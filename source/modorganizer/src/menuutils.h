@@ -50,18 +50,20 @@ constexpr char16_t Sync        = 0xE895;
 constexpr char16_t Add         = 0xE710;
 constexpr char16_t Merge       = 0xEA3C;
 constexpr char16_t Clear       = 0xE894;
+constexpr char16_t Undo        = 0xE7A7;  // back to the default (a color)
 constexpr char16_t Document    = 0xE8A5;
 constexpr char16_t Run         = 0xE768;
 constexpr char16_t Save        = 0xE74E;
 constexpr char16_t Refresh     = 0xE72C;
 constexpr char16_t Expand      = 0xF164;
-constexpr char16_t Collapse    = 0xF165;
+constexpr char16_t Collapse    = 0xF166;  // one square, as Expand
 constexpr char16_t Filter      = 0xE71C;
 constexpr char16_t Tag         = 0xE8EC;
 constexpr char16_t Star        = 0xE734;
 constexpr char16_t Heart       = 0xEB51;
 constexpr char16_t Restore     = 0xE777;
 constexpr char16_t Backup      = 0xEA35;
+constexpr char16_t List        = 0xEA37;
 }  // namespace MenuGlyphs
 
 inline QIcon menuGlyph(char16_t codepoint)

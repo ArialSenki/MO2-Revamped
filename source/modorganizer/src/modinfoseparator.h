@@ -53,7 +53,7 @@ public:
   virtual bool isSeparator() const override { return true; }
 
 protected:
-  virtual bool doIsValid() const override { return true; }
+  virtual bool doIsValid() const override { return true; }  // cov-exclude: isValid() is overridden too, so nothing asks for this
 
 private:
   ModInfoSeparator(const QDir& path, OrganizerCore& core);

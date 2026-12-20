@@ -156,11 +156,34 @@ void ModListByPriorityProxy::onModelDataChanged(const QModelIndex& topLeft,
     return;
   }
 
-  if (topLeft == bottomRight) {
-    emit dataChanged(proxyTopLeft, proxyTopLeft);
-  } else {
-    QModelIndex proxyBottomRight = mapFromSource(bottomRight);
-    emit dataChanged(proxyTopLeft, proxyBottomRight);
+  if (!bottomRight.isValid() || topLeft.row() == bottomRight.row()) {
+    emit dataChanged(proxyTopLeft,
+                     proxyTopLeft.siblingAtColumn(
+                         bottomRight.isValid() ? bottomRight.column() : columnCount(QModelIndex()) - 1),
+                     roles);
+    return;
+  }
+
+  // MO2 Revamped: the rows of a range sit under different separators here, and
+  // a dataChanged() whose corners have different parents only reaches the
+  // first parent's rows (the filter missed mods turned on under another
+  // separator); one per parent instead
+  const int left  = topLeft.column();
+  const int right = bottomRight.column();
+  if (!m_Root.children.empty()) {
+    emit dataChanged(createIndex(0, left, m_Root.children.front()),
+                     createIndex(static_cast<int>(m_Root.children.size()) - 1, right,
+                                 m_Root.children.back()),
+                     roles);
+  }
+  for (TreeItem* item : m_Root.children) {
+    if (!item->children.empty()) {
+      emit dataChanged(
+          createIndex(0, left, item->children.front()),
+          createIndex(static_cast<int>(item->children.size()) - 1, right,
+                      item->children.back()),
+          roles);
+    }
   }
 }
 
@@ -238,11 +261,19 @@ bool ModListByPriorityProxy::canDropMimeData(const QMimeData* data,
     return QAbstractProxyModel::canDropMimeData(data, action, row, column, parent);
   }
 
+  // in descending priority the first row is Overwrite: nothing goes above it
+  if (m_sortOrder == Qt::DescendingOrder && !parent.isValid() && row == 0) {
+    return false;
+  }
+
   if (dropInfo.isModDrop()) {
     bool hasSeparator          = false;
     unsigned int firstRowIndex = -1;
 
-    int firstRowPriority = Profile::MaximumPriority;
+    // MO2 Revamped: the topmost of the dragged rows, which in descending priority
+    // is the highest one (starting at the maximum, none was ever found there)
+    int firstRowPriority =
+        m_sortOrder == Qt::AscendingOrder ? Profile::MaximumPriority : -1;
     for (auto sourceRow : dropInfo.rows()) {
       hasSeparator = hasSeparator || ModInfo::getByIndex(sourceRow)->isSeparator();
       if (m_sortOrder == Qt::AscendingOrder &&
@@ -304,7 +335,14 @@ bool ModListByPriorityProxy::dropMimeData(const QMimeData* data, Qt::DropAction 
 
     if (row >= 0) {
       if (!parent.isValid()) {
-        if (row < m_Root.children.size()) {
+        // MO2 Revamped: in descending priority the end of the list, and the
+        // backups shown there (their priorities are above every mod's), are
+        // below the mod with the lowest priority
+        if (m_sortOrder == Qt::DescendingOrder && row > 0 &&
+            (row >= m_Root.children.size() ||
+             m_Root.children[row - 1]->mod->isBackup())) {
+          sourceRow = m_profile->getAllIndexesByPriority().begin()->second;
+        } else if (row < m_Root.children.size()) {
 
           if (m_sortOrder == Qt::AscendingOrder) {
             sourceRow = m_Root.children[row]->index;
@@ -320,6 +358,10 @@ bool ModListByPriorityProxy::dropMimeData(const QMimeData* data, Qt::DropAction 
               sourceRow = m_Root.children[row - 1]->children[0]->index;
             }
           } else {
+            // above Overwrite, the first row (refused in canDropMimeData())
+            if (row == 0) {
+              return false;
+            }
             sourceRow = m_Root.children[row - 1]->index;
 
             // fix drop below a collapsed separator or at the end of an expanded

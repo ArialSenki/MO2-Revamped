@@ -1,6 +1,9 @@
 #ifndef MODINFOREGULAR_H
 #define MODINFOREGULAR_H
 
+#include <array>
+#include <QDateTime>
+#include <QHash>
 #include <limits>
 
 #include "modinfowithconflictinfo.h"
@@ -22,6 +25,15 @@ class ModInfoRegular : public ModInfoWithConflictInfo
 
 public:
   ~ModInfoRegular();
+
+  // MO2 Revamped: logs where making the mods spent its time since the last
+  // call, and starts counting again
+  static void logCreateTimes(qsizetype mods);
+
+  // MO2 Revamped: creation times the mods folder listing already gave, by the
+  // mod's absolute path; mods made while it is set take theirs from it instead
+  // of asking the disk once per mod (interface thread only, cleared with {})
+  static void setKnownCreationTimes(QHash<QString, QDateTime> times);
 
   virtual bool isRegular() const override { return true; }
 
@@ -179,7 +191,12 @@ public:
    */
   virtual void setRepository(const QString& repository) override
   {
-    m_Repository = repository;
+    // MO2 Revamped: marked, or a repository set on its own (after a custom
+    // installer) was never saved
+    if (repository != m_Repository) {
+      m_Repository      = repository;
+      m_MetaInfoChanged = true;
+    }
   }
 
   /**
@@ -430,8 +447,6 @@ public:  // Plugin operations:
 
 private:
   void setEndorsedState(MOBase::EndorsedState endorsedState);
-  void setTrackedState(MOBase::TrackedState trackedState);
-
 private slots:
 
   void nxmDescriptionAvailable(QString, int modID, QVariant userData,
@@ -445,6 +460,10 @@ protected:
   virtual std::set<int> doGetContents() const override;
 
   ModInfoRegular(const QDir& path, OrganizerCore& core);
+  // time spent making mods: creation times, meta.ini values, archive lists and
+  // the rest, in nanoseconds (interface thread only)
+  static std::array<qint64, 4> s_CreateTimes;
+  static QHash<QString, QDateTime> s_KnownCreationTimes;
 
 private:
   QString m_Name;
@@ -452,6 +471,8 @@ private:
   QString m_InstallationFile;
   QString m_Comments;
   QString m_Notes;
+  // the names in meta.ini's "INI Tweaks" list, read with the rest of it
+  QStringList m_IniTweakNames;
   QString m_NexusDescription;
   QString m_Repository;
   QString m_CustomURL;

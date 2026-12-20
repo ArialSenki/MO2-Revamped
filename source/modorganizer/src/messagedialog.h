@@ -62,10 +62,20 @@ public:
    * @param reference the reference widget on top of which the message should be
    *displayed; the main window when nullptr, the screen when there is none
    * @param true if the message should bring MO to front to ensure this message is
-   *visible
+   *visible. MO2 Revamped: off by default; on, the notice is one the user must see,
+   *shown even while a collection installs or notices are set to sound only
+   *(Settings' "applies when it starts again", errors and warnings)
    **/
   static void showMessage(const QString& text, QWidget* reference,
-                          bool bringToFront = true);
+                          bool bringToFront = false);
+
+  // MO2 Revamped: a notice about a whole task (a collection that starts,
+  // pauses or ends): shown even in the collection's quiet mode, the one
+  // notice the user gets for it
+  static void showStatus(const QString& text);
+
+  // shows the notices that waited for a dialog to close, once none is open
+  static void showWaitingNotices();
 
   QSize sizeHint() const override;
 
@@ -75,19 +85,31 @@ protected:
   void leaveEvent(QEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
+  // MO2 Revamped: clicks outside the card (its shadow) go to what is under it
+  bool nativeEvent(const QByteArray& eventType, void* message,
+                   qintptr* result) override;
 
 private:
   QString m_text;
+  // the text as asked for, and how many times it was asked for while shown
+  QString m_base;
+  int m_count = 1;
   QPointer<QWidget> m_reference;
   QTimer* m_timer;
   QColor m_card, m_line, m_ink;
   bool m_closing = false;
+  // the mouse is over it
+  bool m_hovered = false;
 
   // the text's height when wrapped to width
   int textHeight(int width) const;
   QRect cardRect() const;
   void place();
   void dismiss();
+  // the notices still shown over parent, placed again from the bottom
+  static void restack(QWidget* parent);
+  static void showNotice(const QString& text, QWidget* reference, bool bringToFront,
+                   bool status);
 };
 
 #endif  // MESSAGEDIALOG_H

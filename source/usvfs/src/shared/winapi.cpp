@@ -40,7 +40,7 @@ std::string getCurrentDirectory()
   std::string result;
   DWORD required = GetCurrentDirectoryA(0, nullptr);
   if (required == 0UL) {
-    throw usvfs::shared::windows_error("failed to determine current working directory");
+    throw usvfs::shared::windows_error("failed to determine current working directory");  // cov-exclude: GetCurrentDirectory fails
   }
   result.resize(required);
   GetCurrentDirectoryA(required, &result[0]);
@@ -129,7 +129,7 @@ std::wstring getCurrentDirectory()
   std::wstring result;
   DWORD required = GetCurrentDirectoryW(0, nullptr);
   if (required == 0UL) {
-    throw usvfs::shared::windows_error("failed to determine current working directory");
+    throw usvfs::shared::windows_error("failed to determine current working directory");  // cov-exclude: GetCurrentDirectory fails
   }
   result.resize(required);
   GetCurrentDirectoryW(required, &result[0]);
@@ -164,7 +164,7 @@ std::pair<uintptr_t, uintptr_t> getSectionRange(HANDLE moduleHandle)
     throw std::runtime_error("failed to determine address range of executable");
   }
 
-  std::pair<uintptr_t, uintptr_t> totalRange{UINT_MAX, 0};
+  std::pair<uintptr_t, uintptr_t> totalRange{UINTPTR_MAX, 0};
 
   PIMAGE_DOS_HEADER dosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(exeModule);
   PIMAGE_NT_HEADERS ntHeader =
@@ -375,9 +375,11 @@ std::wstring getSectionName(PVOID addressIn, HANDLE process)
       if ((address > range.first) && (address < range.second)) {
         try {
           return winapi::wide::getModuleFileName(modules[i], process);
+        // cov-exclude-begin: an exception while looking up a module name (out of memory)
         } catch (const std::exception&) {
           return std::wstring(L"unknown");
         }
+        // cov-exclude-end
       }
     }
   }
@@ -388,7 +390,9 @@ std::vector<FileResult> quickFindFiles(LPCWSTR directoryName, LPCWSTR pattern)
 {
   std::vector<FileResult> result;
 
-  static const unsigned int BUFFER_SIZE = 1024;
+  // large enough for about a hundred records per system call: mod folders are listed
+  // whole when they are linked, and 1 KB held about ten
+  static const unsigned int BUFFER_SIZE = 16 * 1024;
 
   HANDLE hdl = CreateFileW(directoryName, GENERIC_READ,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -398,16 +402,23 @@ std::vector<FileResult> quickFindFiles(LPCWSTR directoryName, LPCWSTR pattern)
     CloseHandle(hdl);
   });
 
-  uint8_t buffer[BUFFER_SIZE];
+  // FILE_FULL_DIR_INFORMATION wants 8-byte alignment
+  // not zeroed: this runs once per folder of every mod
+  const auto storage = std::make_unique_for_overwrite<uint64_t[]>(BUFFER_SIZE / 8);
+  uint8_t* buffer    = reinterpret_cast<uint8_t*>(storage.get());
 
+  usvfs::UnicodeString patternString(pattern);
   NTSTATUS res = STATUS_SUCCESS;  // status success
   while (res == STATUS_SUCCESS) {
     IO_STATUS_BLOCK status;
 
-    res = NtQueryDirectoryFile(
-        hdl, nullptr, nullptr, nullptr, &status, buffer, BUFFER_SIZE,
-        FileFullDirectoryInformation, FALSE,
-        static_cast<PUNICODE_STRING>(usvfs::UnicodeString(pattern)), FALSE);
+    res = NtQueryDirectoryFile(hdl, nullptr, nullptr, nullptr, &status, buffer,
+                               BUFFER_SIZE, FileFullDirectoryInformation, FALSE,
+                               static_cast<PUNICODE_STRING>(patternString), FALSE);
+    if (res == STATUS_SUCCESS && status.Information == 0) {
+      // nothing returned although no error: another read would return the same
+      break;  // cov-exclude: NtQueryDirectoryFile succeeding with nothing read, which NTFS does not do
+    }
     if (res == STATUS_SUCCESS) {
       FILE_FULL_DIR_INFORMATION* info =
           reinterpret_cast<FILE_FULL_DIR_INFORMATION*>(buffer);

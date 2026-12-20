@@ -19,15 +19,20 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "util.h"
 #include "../env.h"
-#include "../mainwindow.h"
 #include "appconfig.h"
 #include "windows_error.h"
+#include "../../../revamped/fonts/cjkfonts.h"
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QTranslator>
+#include <QWidget>
 #include <log.h>
-#include <usvfs.h>
-#include <usvfs_version.h>
+
+#include <Windows.h>
+#include <shellapi.h>
 
 using namespace MOBase;
 
@@ -66,7 +71,7 @@ std::string ToString(const std::wstring& source, bool utf8)
     int sizeRequired = ::WideCharToMultiByte(codepage, 0, &source[0], -1, nullptr, 0,
                                              nullptr, nullptr);
     if (sizeRequired == 0) {
-      throw windows_error("failed to convert string to multibyte");
+      throw windows_error("failed to convert string to multibyte");  // cov-exclude: the conversion only fails for a string larger than 2 GB
     }
     // the size returned by WideCharToMultiByte contains zero termination IF -1 is
     // specified for the length. we don't want that \0 in the string because then the
@@ -90,7 +95,7 @@ std::wstring ToWString(const std::string& source, bool utf8)
     int sizeRequired = ::MultiByteToWideChar(
         codepage, 0, source.c_str(), static_cast<int>(source.length()), nullptr, 0);
     if (sizeRequired == 0) {
-      throw windows_error("failed to convert string to wide character");
+      throw windows_error("failed to convert string to wide character");  // cov-exclude: the conversion only fails for a string larger than 2 GB
     }
     result.resize(sizeRequired, L'\0');
     ::MultiByteToWideChar(codepage, 0, source.c_str(),
@@ -142,11 +147,6 @@ std::wstring ToLowerCopy(std::wstring_view text)
   return result;
 }
 
-bool CaseInsenstiveComparePred(wchar_t lhs, wchar_t rhs)
-{
-  return std::tolower(lhs, loc) == std::tolower(rhs, loc);
-}
-
 bool CaseInsensitiveEqual(const std::wstring& lhs, const std::wstring& rhs)
 {
   return (lhs.length() == rhs.length()) &&
@@ -165,23 +165,19 @@ VS_FIXEDFILEINFO GetFileVersion(const std::wstring& fileName)
   }
 
   boost::scoped_array<char> buffer(new char[size]);
-  try {
-    handle = 0UL;
-    if (!::GetFileVersionInfoW(fileName.c_str(), handle, size, buffer.get())) {
-      throw windows_error("failed to determine file version info");
-    }
-
-    void* versionInfoPtr   = nullptr;
-    UINT versionInfoLength = 0;
-    if (!::VerQueryValue(buffer.get(), L"\\", &versionInfoPtr, &versionInfoLength)) {
-      throw windows_error("failed to determine file version");
-    }
-
-    VS_FIXEDFILEINFO result = *(VS_FIXEDFILEINFO*)versionInfoPtr;
-    return result;
-  } catch (...) {
-    throw;
+  handle = 0UL;
+  if (!::GetFileVersionInfoW(fileName.c_str(), handle, size, buffer.get())) {
+    throw windows_error("failed to determine file version info");
   }
+
+  void* versionInfoPtr   = nullptr;
+  UINT versionInfoLength = 0;
+  if (!::VerQueryValue(buffer.get(), L"\\", &versionInfoPtr, &versionInfoLength)) {
+    throw windows_error("failed to determine file version");  // cov-exclude: GetFileVersionInfoSize already refuses a block with no fixed part
+  }
+
+  VS_FIXEDFILEINFO result = *(VS_FIXEDFILEINFO*)versionInfoPtr;
+  return result;
 }
 
 std::wstring GetFileVersionString(const std::wstring& fileName)
@@ -193,23 +189,19 @@ std::wstring GetFileVersionString(const std::wstring& fileName)
   }
 
   boost::scoped_array<char> buffer(new char[size]);
-  try {
-    handle = 0UL;
-    if (!::GetFileVersionInfoW(fileName.c_str(), handle, size, buffer.get())) {
-      throw windows_error("failed to determine file version info");
-    }
-
-    LPVOID strBuffer = nullptr;
-    UINT strLength   = 0;
-    if (!::VerQueryValue(buffer.get(), L"\\StringFileInfo\\040904B0\\ProductVersion",
-                         &strBuffer, &strLength)) {
-      throw windows_error("failed to determine file version");
-    }
-
-    return std::wstring((LPCTSTR)strBuffer);
-  } catch (...) {
-    throw;
+  handle = 0UL;
+  if (!::GetFileVersionInfoW(fileName.c_str(), handle, size, buffer.get())) {
+    throw windows_error("failed to determine file version info");
   }
+
+  LPVOID strBuffer = nullptr;
+  UINT strLength   = 0;
+  if (!::VerQueryValue(buffer.get(), L"\\StringFileInfo\\040904B0\\ProductVersion",
+                       &strBuffer, &strLength)) {
+    throw windows_error("failed to determine file version");
+  }
+
+  return std::wstring((LPCTSTR)strBuffer);
 }
 
 VersionInfo createVersionInfo()
@@ -248,27 +240,36 @@ VersionInfo createVersionInfo()
   }
 }
 
-QString getUsvfsDLLVersion()
+ShellRemoveResult shellRemove(const QStringList& paths, bool recycle, QWidget* parent)
 {
-  QString s = usvfsVersionString();
-  if (s.isEmpty()) {
-    s = "?";
+  ShellRemoveResult result;
+  if (paths.isEmpty()) {
+    return result;
   }
-  return s;
-}
 
-QString getUsvfsVersionString()
-{
-  const QString dll    = getUsvfsDLLVersion();
-  const QString header = USVFS_VERSION_STRING;
-
-  QString usvfsVersion;
-
-  if (dll == header) {
-    return dll;
-  } else {
-    return "dll is " + dll + ", compiled against " + header;
+  std::wstring from;
+  for (const QString& path : paths) {
+    from += QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath()).toStdWString();
+    from.push_back(L'\0');
   }
+
+  SHFILEOPSTRUCTW operation{};
+  operation.hwnd   = parent != nullptr ? reinterpret_cast<HWND>(parent->winId()) : nullptr;
+  operation.wFunc  = FO_DELETE;
+  operation.pFrom  = from.c_str();
+  operation.fFlags = FOF_NOCONFIRMATION;
+  if (recycle) {
+    operation.fFlags |= FOF_ALLOWUNDO | FOF_WANTNUKEWARNING;
+  }
+  result.error   = ::SHFileOperationW(&operation);
+  result.aborted = operation.fAnyOperationsAborted;
+
+  for (const QString& path : paths) {
+    if (QFileInfo::exists(path)) {
+      result.remaining.append(path);
+    }
+  }
+  return result;
 }
 
 void SetThisThreadName(const QString& s)
@@ -280,7 +281,7 @@ void SetThisThreadName(const QString& s)
 
     env::LibraryPtr kernel32(LoadLibraryW(L"kernel32.dll"));
     if (!kernel32) {
-      return p;
+      return p;  // cov-exclude: kernel32.dll is always loaded
     }
 
     p = reinterpret_cast<SetThreadDescriptionType*>(
@@ -294,129 +295,7 @@ void SetThisThreadName(const QString& s)
   }
 }
 
-char shortcutChar(const QAction* a)
-{
-  const auto text = a->text();
-  char shortcut   = 0;
-
-  for (int i = 0; i < text.size(); ++i) {
-    const auto c = text[i];
-    if (c == '&') {
-      if (i >= (text.size() - 1)) {
-        log::error("ampersand at the end");
-        return 0;
-      }
-
-      return text[i + 1].toLatin1();
-    }
-  }
-
-  log::error("action {} has no shortcut", text);
-  return 0;
-}
-
-void checkDuplicateShortcuts(const QMenu& m)
-{
-  const auto actions = m.actions();
-
-  for (int i = 0; i < actions.size(); ++i) {
-    const auto* action1 = actions[i];
-    if (action1->isSeparator()) {
-      continue;
-    }
-
-    const char shortcut1 = shortcutChar(action1);
-    if (shortcut1 == 0) {
-      continue;
-    }
-
-    for (int j = i + 1; j < actions.size(); ++j) {
-      const auto* action2 = actions[j];
-      if (action2->isSeparator()) {
-        continue;
-      }
-
-      const char shortcut2 = shortcutChar(action2);
-
-      if (shortcut1 == shortcut2) {
-        log::error("duplicate shortcut {} for {} and {}", shortcut1, action1->text(),
-                   action2->text());
-
-        break;
-      }
-    }
-  }
-}
-
 }  // namespace MOShared
-
-static bool g_exiting  = false;
-static bool g_canClose = false;
-
-MainWindow* findMainWindow()
-{
-  for (auto* tl : qApp->topLevelWidgets()) {
-    if (auto* mw = dynamic_cast<MainWindow*>(tl)) {
-      return mw;
-    }
-  }
-
-  return nullptr;
-}
-
-bool ExitModOrganizer(ExitFlags e)
-{
-  if (g_exiting) {
-    return true;
-  }
-
-  g_exiting = true;
-  Guard g([&] {
-    g_exiting = false;
-  });
-
-  if (!e.testFlag(Exit::Force)) {
-    if (auto* mw = findMainWindow()) {
-      if (!mw->canExit()) {
-        return false;
-      }
-    }
-  }
-
-  g_canClose = true;
-
-  const int code = (e.testFlag(Exit::Restart) ? RestartExitCode : 0);
-  qApp->exit(code);
-
-  return true;
-}
-
-bool ModOrganizerCanCloseNow()
-{
-  return g_canClose;
-}
-
-bool ModOrganizerExiting()
-{
-  return g_exiting;
-}
-
-void ResetExitFlag()
-{
-  g_exiting = false;
-}
-
-static QString g_restartExecutable;
-
-void SetRestartExecutable(const QString& path)
-{
-  g_restartExecutable = path;
-}
-
-QString RestartExecutable()
-{
-  return g_restartExecutable;
-}
 
 static std::vector<QTranslator*> g_translators;
 static QString g_language;
@@ -448,6 +327,12 @@ void InstallLanguageTranslators(const QString& language)
 
   g_language = language;
   qApp->setProperty("mo2Language", language);
+  if (qobject_cast<QGuiApplication*>(qApp) != nullptr) {
+    mo2r::useCjkFaces(language);
+  }
+  // numbers, sizes and dates in the interface's language too, so a count's
+  // grouping and a size's decimal separator agree ("1.530.879" with "54,48 GB")
+  QLocale::setDefault(language.isEmpty() ? QLocale::system() : QLocale(language));
 
   // Qt searches the most recently installed translator first, so the Revamped
   // file can supply strings that MO2's own files do not translate.

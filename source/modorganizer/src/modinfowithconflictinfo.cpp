@@ -3,7 +3,10 @@
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 #include "utility.h"
+#include <QDirIterator>
 #include <filesystem>
+#include <map>
+#include <unordered_map>
 
 #include "iplugingame.h"
 #include "moddatachecker.h"
@@ -13,6 +16,38 @@
 using namespace MOBase;
 using namespace MOShared;
 namespace fs = std::filesystem;
+
+namespace
+{
+
+// from MO2 a823d2a (#2148): conflicts between hidden files are ignored
+bool isHiddenName(const std::wstring& name)
+{
+  return QString::fromStdWString(name).endsWith(ModInfo::s_HiddenExt,
+                                                Qt::CaseInsensitive);
+}
+
+// whether the directory or one of its parents is hidden; results are cached
+// per directory
+bool isHiddenDirectory(const DirectoryEntry* dir,
+                       std::map<const DirectoryEntry*, bool>& checkedDirs)
+{
+  if (dir == nullptr) {
+    return false;
+  }
+
+  if (auto itor = checkedDirs.find(dir); itor != checkedDirs.end()) {
+    return itor->second;
+  }
+
+  const bool hidden =
+      isHiddenName(dir->getName()) || isHiddenDirectory(dir->getParent(), checkedDirs);
+
+  checkedDirs.emplace(dir, hidden);
+  return hidden;
+}
+
+}  // namespace
 
 ModInfoWithConflictInfo::ModInfoWithConflictInfo(OrganizerCore& core)
     : ModInfo(core), m_FileTree([this]() {
@@ -98,6 +133,7 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
 
   bool providesAnything = false;
   bool hasHiddenFiles   = false;
+  bool hasVisibleFiles  = false;
 
   std::vector<int> dataIDs;
   if (m_Core.directoryStructure()->originExists(L"data")) {
@@ -110,46 +146,39 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
     }
   }
 
-  std::wstring name          = ToWString(this->name());
-  const std::wstring hideExt = ToWString(ModInfo::s_HiddenExt);
+  std::wstring name = ToWString(this->internalName());
 
   if (m_Core.directoryStructure()->originExists(name)) {
     FilesOrigin& origin = m_Core.directoryStructure()->getOriginByName(name);
     std::vector<FileEntryPtr> files = origin.getFiles();
-    std::set<const DirectoryEntry*> checkedDirs;
+    std::map<const DirectoryEntry*, bool> checkedDirs;
+
+    // MO2 Revamped: the mod of each other origin, looked up once per origin,
+    // not once per overlapping file (a name conversion and a locked map
+    // lookup each, millions of them in a big list)
+    std::unordered_map<int, unsigned int> indexOfOrigin;
+    const auto modIndexOf = [&](int originID, FilesOrigin& other) {
+      auto found = indexOfOrigin.find(originID);
+      if (found == indexOfOrigin.end()) {
+        found = indexOfOrigin
+                    .emplace(originID, ModInfo::getIndex(ToQString(other.getName())))
+                    .first;
+      }
+      return found->second;
+    };
 
     // for all files in this origin
     for (FileEntryPtr file : files) {
 
-      // skip hiidden file check if already found one
-      if (!hasHiddenFiles) {
-        const fs::path nameAsPath(file->getName());
-
-        if (nameAsPath.extension().wstring().compare(hideExt) == 0) {
-          hasHiddenFiles = true;
-        } else {
-          const DirectoryEntry* parent = file->getParent();
-
-          // iterate on all parent direEntries to check for .mohiddden
-          while (parent != nullptr) {
-            auto insertResult = checkedDirs.insert(parent);
-
-            if (insertResult.second == false) {
-              // if already present break as we can assume to have checked the parents
-              // as well
-              break;
-            } else {
-              const fs::path dirPath(parent->getName());
-              if (dirPath.extension().wstring().compare(hideExt) == 0) {
-                hasHiddenFiles = true;
-                break;
-              }
-              parent = parent->getParent();
-            }
-          }
-        }
+      // from MO2 a823d2a (#2148): hidden files, or files in a hidden folder,
+      // don't take part in conflicts
+      if (isHiddenName(file->getName()) ||
+          isHiddenDirectory(file->getParent(), checkedDirs)) {
+        hasHiddenFiles = true;
+        continue;
       }
 
+      hasVisibleFiles   = true;
       auto alternatives = file->getAlternatives();
       if ((alternatives.size() == 0) ||
           std::find(dataIDs.begin(), dataIDs.end(), alternatives.back().originID()) !=
@@ -174,8 +203,10 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
         if (file->getOrigin() != origin.getID()) {
           FilesOrigin& altOrigin =
               m_Core.directoryStructure()->getOriginByID(file->getOrigin());
-          unsigned int altIndex = ModInfo::getIndex(ToQString(altOrigin.getName()));
-          if (!file->isFromArchive()) {
+          unsigned int altIndex = modIndexOf(file->getOrigin(), altOrigin);
+          if (altIndex == UINT_MAX) {
+            // MO2 Revamped: not a mod (the game folder), nothing to list
+          } else if (!file->isFromArchive()) {
             if (!archiveData.isValid())
               conflicts.m_OverwrittenList.insert(altIndex);
             else
@@ -189,13 +220,18 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
 
         // Sort out the alternatives
         for (const auto& altInfo : alternatives) {
-          if (!(std::find(dataIDs.begin(), dataIDs.end(),
-                          alternatives.back().originID()) != dataIDs.end()) &&
+          // MO2 Revamped: each alternative is tested, not the last one again
+          // (always outside the game folder here), so the game's own files are
+          // skipped; an origin that isn't a mod has no index to list
+          if (!(std::find(dataIDs.begin(), dataIDs.end(), altInfo.originID()) !=
+                dataIDs.end()) &&
               (altInfo.originID() != origin.getID())) {
             FilesOrigin& altOrigin =
                 m_Core.directoryStructure()->getOriginByID(altInfo.originID());
-            QString altOriginName = ToQString(altOrigin.getName());
-            unsigned int altIndex = ModInfo::getIndex(altOriginName);
+            unsigned int altIndex = modIndexOf(altInfo.originID(), altOrigin);
+            if (altIndex == UINT_MAX) {
+              continue;
+            }
             if (!altInfo.isFromArchive()) {
               if (!archiveData.isValid()) {
                 if (origin.getPriority() > altOrigin.getPriority()) {
@@ -223,7 +259,7 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
     }
 
     if (files.size() != 0) {
-      if (!providesAnything)
+      if (hasVisibleFiles && !providesAnything)
         conflicts.m_CurrentConflictState = CONFLICT_REDUNDANT;
       else if (!conflicts.m_OverwriteList.empty() &&
                !conflicts.m_OverwrittenList.empty())
@@ -282,22 +318,19 @@ ModInfoWithConflictInfo::isLooseArchiveConflicted() const
   return m_Conflicts.value().m_ArchiveConflictLooseState;
 }
 
-bool ModInfoWithConflictInfo::isRedundant() const
+bool ModInfoWithConflictInfo::hasHiddenFilesOnDisk() const
 {
-  std::wstring name = ToWString(this->name());
-  if (m_Core.directoryStructure()->originExists(name)) {
-    FilesOrigin& origin = m_Core.directoryStructure()->getOriginByName(name);
-    std::vector<FileEntryPtr> files = origin.getFiles();
-    bool ignore                     = false;
-    for (auto iter = files.begin(); iter != files.end(); ++iter) {
-      if ((*iter)->getOrigin(ignore) == origin.getID()) {
-        return false;
-      }
+  QDirIterator it(absolutePath(),
+                  QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden |
+                      QDir::System,
+                  QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    it.next();
+    if (isHiddenName(it.fileName().toStdWString())) {
+      return true;
     }
-    return true;
-  } else {
-    return false;
   }
+  return false;
 }
 
 bool ModInfoWithConflictInfo::hasHiddenFiles() const

@@ -18,6 +18,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "modlistsortproxy.h"
+#include "fluentperf.h"
+#include <algorithm>
+#include <vector>
+#include <utility.h>
 #include "fluenticons.h"
 #include "fluentstatusdelegate.h"
 #include "messagedialog.h"
@@ -69,9 +73,10 @@ void ModListSortProxy::setCriteria(const std::vector<Criteria>& criteria)
       (!criteria.empty() && criteria[0].id == CategoryFactory::UpdateAvailable);
 
   if (changed || isForUpdates) {
+    const auto shown = modsShown();
     m_Criteria = criteria;
     updateFilterActive();
-    invalidateFilter();
+    applyFilterChange(shown);
     emit filterInvalidated();
   }
 }
@@ -81,18 +86,6 @@ unsigned long ModListSortProxy::flagsId(const std::vector<ModInfo::EFlag>& flags
   unsigned long result = 0;
   for (ModInfo::EFlag flag : flags) {
     if ((flag != ModInfo::FLAG_FOREIGN) && (flag != ModInfo::FLAG_OVERWRITE)) {
-      result += 1 << (int)flag;
-    }
-  }
-  return result;
-}
-
-unsigned long ModListSortProxy::conflictFlagsId(
-    const std::vector<ModInfo::EConflictFlag>& flags) const
-{
-  unsigned long result = 0;
-  for (ModInfo::EConflictFlag flag : flags) {
-    if ((flag != ModInfo::FLAG_OVERWRITE_CONFLICT)) {
       result += 1 << (int)flag;
     }
   }
@@ -139,21 +132,11 @@ bool ModListSortProxy::lessThan(const QModelIndex& left, const QModelIndex& righ
     }
   } break;
   case ModList::COL_CONFLICTFLAGS: {
-    if (FluentIcons::active()) {
-      // the Fluent Status column sorts by what its pills show
-      const quint64 leftKey  = FluentStatusDelegate::sortKey(leftMod);
-      const quint64 rightKey = FluentStatusDelegate::sortKey(rightMod);
-      if (leftKey != rightKey) {
-        lt = leftKey < rightKey;
-      }
-      break;
-    }
-    std::vector<ModInfo::EConflictFlag> leftFlags  = leftMod->getConflictFlags();
-    std::vector<ModInfo::EConflictFlag> rightFlags = rightMod->getConflictFlags();
-    if (leftFlags.size() != rightFlags.size()) {
-      lt = leftFlags.size() < rightFlags.size();
-    } else {
-      lt = conflictFlagsId(leftFlags) < conflictFlagsId(rightFlags);
+    // the Fluent Status column sorts by what its pills show
+    const quint64 leftKey  = FluentStatusDelegate::sortKey(leftMod);
+    const quint64 rightKey = FluentStatusDelegate::sortKey(rightMod);
+    if (leftKey != rightKey) {
+      lt = leftKey < rightKey;
     }
   } break;
   case ModList::COL_CONTENT: {
@@ -253,6 +236,7 @@ void ModListSortProxy::updateFilter(const QString& filter)
     return;
   }
 
+  const auto shown = modsShown();
   m_Filter = filter;
   m_FilterSegments.clear();
 
@@ -277,9 +261,14 @@ void ModListSortProxy::updateFilter(const QString& filter)
     }
   }
 
+  // MO2_REVAMPED_PERF: the cost of one keystroke in the filter box
+  FluentPerf::Timer perf("ModListSortProxy::updateFilter");
   updateFilterActive();
-  invalidateFilter();
+  perf.lap("active");
+  applyFilterChange(shown);
+  perf.lap("filter");
   emit filterInvalidated();
+  perf.lap("listeners");
 }
 
 bool ModListSortProxy::hasConflictFlag(
@@ -329,14 +318,16 @@ bool ModListSortProxy::filterMatchesModOr(ModInfo::Ptr info, bool enabled) const
   return true;
 }
 
-bool ModListSortProxy::optionsMatchMod(ModInfo::Ptr info, bool) const
-{
-  return true;
-}
-
 bool ModListSortProxy::criteriaMatchMod(ModInfo::Ptr info, bool enabled,
                                         const Criteria& c) const
 {
+  // MO2 Revamped: backups, unmanaged content and Overwrite match neither the
+  // Nexus ID filter nor its opposite
+  if (c.type == TypeSpecial && c.id == CategoryFactory::HasNexusID &&
+      (info->isForeign() || info->isBackup() || info->isOverwrite())) {
+    return false;
+  }
+
   bool b = false;
 
   switch (c.type) {
@@ -416,11 +407,6 @@ bool ModListSortProxy::categoryMatchesMod(ModInfo::Ptr info, bool enabled,
   }
 
   case CategoryFactory::HasNexusID: {
-    // never show these
-    if (info->isForeign() || info->isBackup() || info->isOverwrite()) {
-      return false;
-    }
-
     b = (info->nexusId() > 0);
     break;
   }
@@ -566,10 +552,50 @@ void ModListSortProxy::setOptions(ModListSortProxy::FilterMode mode,
                                   SeparatorsMode separators)
 {
   if (m_FilterMode != mode || separators != m_FilterSeparators) {
+    const auto shown   = modsShown();
     m_FilterMode       = mode;
     m_FilterSeparators = separators;
-    invalidateFilter();
+    applyFilterChange(shown);
     emit filterInvalidated();
+  }
+}
+
+std::vector<bool> ModListSortProxy::modsShown() const
+{
+  const unsigned int count =
+      m_Profile != nullptr ? std::min<unsigned int>(static_cast<unsigned int>(
+                                                        m_Profile->numMods()),
+                                                    ModInfo::getNumMods())
+                           : 0;
+  std::vector<bool> shown(count);
+  for (unsigned int i = 0; i < count; ++i) {
+    shown[i] = filterMatchesMod(ModInfo::getByIndex(i), m_Profile->modEnabled(i));
+  }
+  return shown;
+}
+
+void ModListSortProxy::applyFilterChange(const std::vector<bool>& shown)
+{
+  // MO2 Revamped: re-filtering tells the view of each run of rows that comes
+  // or goes, and the tree view redoes its whole layout for each one. A filter
+  // that hides or brings back thousands of scattered mods (typing or clearing
+  // "a" on a Nolvus list) froze the window for 3-20 s; one pass over
+  // everything costs about as much as a sort. Small changes stay incremental
+  const auto now    = modsShown();
+  std::size_t flips = 0;
+  if (now.size() != shown.size()) {
+    flips = now.size();
+  } else {
+    for (std::size_t i = 0; i < now.size(); ++i) {
+      if (now[i] != shown[i]) {
+        ++flips;
+      }
+    }
+  }
+  if (flips > 64) {
+    invalidate();
+  } else {
+    invalidateFilter();
   }
 }
 
@@ -631,6 +657,12 @@ bool ModListSortProxy::canDropMimeData(const QMimeData* data, Qt::DropAction act
 {
   ModListDropInfo dropInfo(data, *m_Organizer);
 
+  // MO2 Revamped: archives from Explorer install whatever the list is sorted
+  // by (as the last mods when it isn't by priority)
+  if (dropInfo.isExternalArchiveDrop() && sortColumn() != ModList::COL_PRIORITY) {
+    return action != Qt::IgnoreAction;
+  }
+
   if (!dropInfo.isLocalFileDrop() && sortColumn() != ModList::COL_PRIORITY) {
     return false;
   }
@@ -658,6 +690,10 @@ bool ModListSortProxy::dropMimeData(const QMimeData* data, Qt::DropAction action
                                     int row, int column, const QModelIndex& parent)
 {
   ModListDropInfo dropInfo(data, *m_Organizer);
+
+  if (dropInfo.isExternalArchiveDrop() && sortColumn() != ModList::COL_PRIORITY) {
+    return m_Organizer->modList()->dropMimeData(data, action, -1, -1, QModelIndex());
+  }
 
   if (!dropInfo.isLocalFileDrop() && sortColumn() != ModList::COL_PRIORITY) {
     // a drop from another program can arrive while no MO2 window is active
@@ -706,8 +742,12 @@ void ModListSortProxy::aboutToChangeData()
   // (at least with some Qt versions)
   // this may be related to the fact that the item being edited may disappear from the
   // view as a result of the edit
-  m_PreChangeCriteria = m_Criteria;
-  setCriteria({});
+  // a second edit before the first restored the filter saved the empty one,
+  // and the filter was lost while its panel still showed it ticked
+  if (m_ChangeDepth++ == 0) {
+    m_PreChangeCriteria = m_Criteria;
+    setCriteria({});
+  }
 }
 
 void ModListSortProxy::postDataChanged()
@@ -715,8 +755,16 @@ void ModListSortProxy::postDataChanged()
   // if the filter is re-activated right away the editor can't be deleted but becomes
   // invisible or at least the view continues to think it's being edited. As a result no
   // new editor can be opened
-  QTimer::singleShot(10, [this]() {
-    setCriteria(m_PreChangeCriteria);
-    m_PreChangeCriteria.clear();
+  QTimer::singleShot(10, this, [this]() {
+    if (m_ChangeDepth > 0 && --m_ChangeDepth == 0) {
+      setCriteria(m_PreChangeCriteria);
+      m_PreChangeCriteria.clear();
+    }
   });
+}
+
+void ModListSortProxy::sort(int column, Qt::SortOrder order)
+{
+  MOBase::TimeThis tt("ModListSortProxy::sort()");
+  QSortFilterProxyModel::sort(column, order);
 }

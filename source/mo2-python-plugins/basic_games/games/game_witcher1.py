@@ -86,7 +86,12 @@ class Witcher1Game(BasicGame):
         return [mobase.ExecutableInfo("The Witcher", path)]
 
     def listSaves(self, folder: QDir) -> List[mobase.ISaveGame]:
-        return [
-            Witcher1SaveGame(path)
-            for path in Path(folder.absolutePath()).glob("*.TheWitcherSave")
-        ]
+        saves: List[mobase.ISaveGame] = []
+        for path in Path(folder.absolutePath()).glob("*.TheWitcherSave"):
+            # MO2 Revamped: a save that can't be read is left out; it used to
+            # empty the whole list
+            try:
+                saves.append(Witcher1SaveGame(path))
+            except (OSError, ValueError):
+                continue
+        return saves

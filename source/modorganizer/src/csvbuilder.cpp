@@ -1,5 +1,7 @@
 #include "csvbuilder.h"
 
+#include <QRegularExpression>
+
 CSVBuilder::CSVBuilder(QIODevice* target)
     : m_Out(target), m_Separator(','), m_LineBreak(BREAK_CRLF)
 {
@@ -11,23 +13,6 @@ CSVBuilder::CSVBuilder(QIODevice* target)
 }
 
 CSVBuilder::~CSVBuilder() {}
-
-void CSVBuilder::setFieldSeparator(char sep)
-{
-  char oldSeparator = m_Separator;
-  m_Separator       = sep;
-  try {
-    checkFields(m_Fields);
-  } catch (const CSVException&) {
-    m_Separator = oldSeparator;
-    throw;
-  }
-}
-
-void CSVBuilder::setLineBreak(CSVBuilder::ELineBreak lineBreak)
-{
-  m_LineBreak = lineBreak;
-}
 
 void CSVBuilder::setEscapeMode(CSVBuilder::EFieldType type, CSVBuilder::EQuoteMode mode)
 {
@@ -126,7 +111,7 @@ void CSVBuilder::writeData(const std::map<QString, QVariant>& data, bool check)
       auto defaultIter = m_Defaults.find(*iter);
       if (defaultIter == m_Defaults.end()) {
         throw CSVException(QObject::tr("field not set \"%1\"").arg(*iter));
-      } else {
+      } else {  // cov-exclude: the else of a branch that throws
         val = defaultIter->second;
       }
     } else {
@@ -134,7 +119,7 @@ void CSVBuilder::writeData(const std::map<QString, QVariant>& data, bool check)
     }
 
     if (check) {
-      checkValue(*iter, val);
+      checkValue(*iter, val);  // cov-exclude: writeRow is the only caller and passes check = false
     }
 
     switch (m_FieldTypes[*iter]) {
@@ -186,7 +171,9 @@ void CSVBuilder::quoteInsert(QTextStream& stream, const QString& value)
     stream << value;
   } break;
   case QUOTE_ONDEMAND: {
-    if (value.contains("[,\r\n]")) {
+    // MO2 Revamped: the text "[,\r\n]" was looked for as it is, so a value with
+    // a comma, a line break or a quote was never quoted; a set of characters
+    if (value.contains(QRegularExpression(QStringLiteral("[,\r\n\"]")))) {
       stream << "\"" << value.mid(0).replace("\"", "\"\"") << "\"";
     } else {
       stream << value;
@@ -202,11 +189,6 @@ void CSVBuilder::writeRow()
 {
   writeData(m_RowBuffer, false);  // data was tested on input
   m_RowBuffer.clear();
-}
-
-void CSVBuilder::addRow(const std::map<QString, QVariant>& data)
-{
-  writeData(data, true);
 }
 
 void CSVBuilder::checkFields(const std::vector<QString>& fields)

@@ -1,7 +1,6 @@
 /* mo2-base-style: Fusion */
 /* MO2 Revamped Fluent v4 Dark */
 
-
 QWidget {
     color: #FFFFFF;
     background-color: #202226;
@@ -32,6 +31,19 @@ QRadioButton,
 QGroupBox,
 QStatusBar {
     color: #FFFFFF;
+    background-color: transparent;
+}
+
+/* an empty saves list says so */
+QTreeWidget#savegameList QLabel#savesEmptyLabel {
+    color: #C5C5C5;
+    background-color: transparent;
+}
+
+/* the gap above the log matches the gaps between the cards */
+QMainWindow::separator {
+    width: 10px;
+    height: 10px;
     background-color: transparent;
 }
 
@@ -562,7 +574,6 @@ QListWidget::item:hover:!selected,
 QTableView::item:hover:!selected,
 QTableWidget::item:hover:!selected {
     background-color: rgba(255, 255, 255, 5%);
-    color: #FFFFFF;
 }
 
 QAbstractItemView::item:selected,
@@ -572,7 +583,7 @@ QListView::item:selected,
 QListWidget::item:selected,
 QTableView::item:selected,
 QTableWidget::item:selected {
-    background-color: transparent;
+    background-color: #343B44;
     color: #FFFFFF;
 }
 
@@ -883,12 +894,6 @@ QLCDNumber#activeModsCounter {
     color: #FFFFFF;
 }
 
-QFrame#activeModsCounterFrame {
-    background-color: #323232;
-    border: 1px solid #60CDFF;
-    border-radius: 7px;
-}
-
 QComboBox#executablesListBox {
     color: #FFFFFF;
     background-color: #2A2A2A;
@@ -915,10 +920,6 @@ QComboBox#executablesListBox QAbstractItemView::item {
 QComboBox#executablesListBox QAbstractItemView {
     min-width: 280px;
     max-height: 320px;
-}
-
-QComboBox#styleBox {
-    min-width: 320px;
 }
 
 QTreeWidget#pluginSettingsList::item,
@@ -960,7 +961,7 @@ QTreeWidget#pluginSettingsList QComboBox QAbstractItemView::item {
 }
 
 DownloadListView::item:selected {
-    background-color: transparent;
+    background-color: #343B44;
     color: #FFFFFF;
 }
 
@@ -971,7 +972,7 @@ QListView::item:selected:!active,
 QListWidget::item:selected:!active,
 QTableView::item:selected:!active,
 QTableWidget::item:selected:!active {
-    background-color: transparent;
+    background-color: #343B44;
     color: #FFFFFF;
     border: none;
 }
@@ -1052,47 +1053,27 @@ QTreeView::indicator {
     border-radius: 4px;
 }
 
-QFrame#notificationHeaderPanel,
 QFrame#overwriteIntroPanel { background-color: transparent; border: none; }
 
 QFrame#notificationListCard,
 QFrame#notificationDetailsCard {
     color: #FFFFFF;
-    background-color: #2D2D2D;
-    border: 1px solid #454545;
+    /* the other cards' colours, so OLED Black maps them to its own */
+    background-color: #2B2B2B;
+    border: 1px solid #363636;
     border-radius: 8px;
 }
 
-QFrame#notificationHeaderPanel { background-color: transparent; border: none; }
-
-QLabel#notificationHeading,
 QLabel#overwriteHeading {
     color: #FFFFFF;
     font-size: 15pt;
     font-weight: 600;
 }
 
-QLabel#notificationIntro,
-QLabel#notificationCountLabel,
 QLabel#overwriteDescription {
     color: #C5C5C5;
 }
 
-QLabel#notificationListTitle,
-QLabel#notificationDetailsTitle,
-QLabel#overwriteSectionHeading {
-    color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 600;
-}
-
-QLabel#selectedTitleLabel {
-    color: #FFFFFF;
-    font-size: 12pt;
-    font-weight: 600;
-}
-
-QLabel#notificationContextLabel,
 QLabel#overwriteContextHint {
     color: #FFFFFF;
     background-color: #3B3B3B;
@@ -1237,11 +1218,11 @@ QDialog#SettingsDialog QWidget#generalTab QScrollArea#generalScrollArea {
 
 QDialog#SettingsDialog QWidget#generalTab QGroupBox {
     color: #FFFFFF;
-    background-color: #292929;
-    border: 1px solid #454545;
-    border-radius: 7px;
-    margin-top: 3px;
-    padding: 8px;
+    background-color: #2B2B2B;
+    border: 1px solid #363636;
+    border-radius: 8px;
+    margin-top: 4px;
+    padding: 8px 10px;
 }
 
 QDialog#SettingsDialog QWidget#generalTab QGroupBox::title {
@@ -1260,14 +1241,8 @@ QDialog#SettingsDialog QWidget#generalTab QLabel#generalSectionTitle {
     padding: 0 0px;
 }
 
-QDialog#SettingsDialog QWidget#generalTab QWidget#generalActionsCard {
-    color: #FFFFFF;
-    background-color: #2B2B2B;
-    border: 1px solid #363636;
-    border-radius: 8px;
-}
-
-QDialog#SettingsDialog QWidget#generalTab QLabel#toolbarViewDescription {
+QDialog#SettingsDialog QWidget#generalTab QLabel#toolbarViewDescription,
+QDialog#SettingsDialog QWidget#themeTab QLabel#toolbarViewDescription {
     color: #C5C5C5;
     font-size: 9pt;
 }
@@ -1309,7 +1284,8 @@ QDialog#SettingsDialog QWidget#pathsTab QLabel#pathsSectionTitle {
 
 QDialog#SettingsDialog QWidget#uiTab QGroupBox#modListDisplayGroup,
 QDialog#SettingsDialog QWidget#uiTab QGroupBox#modListWorkflowGroup,
-QDialog#SettingsDialog QWidget#uiTab QGroupBox#collapsibleSeparatorsWidget {
+QDialog#SettingsDialog QWidget#uiTab QGroupBox#collapsibleSeparatorsWidget,
+QDialog#SettingsDialog QWidget#uiTab QGroupBox#modListCategoriesGroup {
     color: #FFFFFF;
     background-color: #2B2B2B;
     border: 1px solid #363636;
@@ -1334,6 +1310,7 @@ QDialog#SettingsDialog QWidget#uiTab QLabel#modListWorkflowIcon,
 QDialog#SettingsDialog QWidget#uiTab QLabel#collapsibleSeparatorsSectionIcon { background-color: transparent; border: none; padding: 0px; }
 
 QDialog#SettingsDialog QWidget#uiTab QLabel#modListDisplayDescription,
+QDialog#SettingsDialog QWidget#uiTab QLabel#modListCategoriesDescription,
 QDialog#SettingsDialog QWidget#uiTab QLabel#modListWorkflowDescription,
 QDialog#SettingsDialog QWidget#uiTab QLabel#collapsibleSeparatorsDescription {
     color: #C5C5C5;
@@ -1355,6 +1332,8 @@ QDialog#SettingsDialog QWidget#uiTab QGroupBox#collapsibleSeparatorsWidget QWidg
 }
 
 QDialog#SettingsDialog QWidget#themeTab QGroupBox#themeStyleGroup,
+QDialog#SettingsDialog QWidget#themeTab QGroupBox#themeDisplayGroup,
+QDialog#SettingsDialog QWidget#themeTab QGroupBox#toolbarViewGroup,
 QDialog#SettingsDialog QWidget#themeTab QGroupBox#themeColorsGroup {
     color: #FFFFFF;
     background-color: #2B2B2B;
@@ -1411,7 +1390,7 @@ QDialog#SettingsDialog QWidget#nexusTab QGroupBox#nexusServersGroup {
     border: none;
     border-radius: 0;
     margin: 0;
-    padding: 0;
+    padding: 8px 10px;
 }
 
 QDialog#SettingsDialog QWidget#nexusTab QLabel#nexusAccountTitle,
@@ -1591,7 +1570,7 @@ QDialog#SettingsDialog QWidget#workaroundTab QGroupBox#virtualFilesystemGroup {
     border: 1px solid #363636;
     border-radius: 8px;
     margin-top: 4px;
-    padding: 6px 9px;
+    padding: 8px 10px;
 }
 
 QDialog#SettingsDialog QWidget#workaroundTab QLabel#label_4,
@@ -1649,7 +1628,7 @@ QDialog#SettingsDialog QWidget#diagnosticsTab QGroupBox#diagnosticsFilesGroup {
     border: 1px solid #363636;
     border-radius: 8px;
     margin-top: 4px;
-    padding: 6px 9px 7px;
+    padding: 8px 10px;
 }
 
 QDialog#SettingsDialog QWidget#diagnosticsTab QLabel#diagnosticsFieldLabel {
@@ -1751,12 +1730,6 @@ QDialog#ProfileInputDialog QFrame#profileSettingsCard {
     background-color: #2B2B2B;
     border: 1px solid #363636;
     border-radius: 8px;
-}
-
-QDialog#ProfileInputDialog QFrame#profileInputDivider {
-    max-height: 1px;
-    background-color: #424242;
-    border: none;
 }
 
 QMessageBox#revampedProfileActionPrompt QLabel#qt_msgbox_label,
@@ -1917,21 +1890,12 @@ QDialog#DisableProxyPluginDialog QLabel#restartNoticeHeading {
     font-size: 10pt;
 }
 
-QDialog#BrowserDialog QWidget#headerPanel { background-color: transparent; border: none; }
-
-QDialog#BrowserDialog QWidget#toolBar {
-    background-color: transparent;
-    border: none;
-}
-
-QDialog#BrowserDialog QLabel#titleLabel,
 QDialog#ValidationProgressDialog QLabel#titleLabel {
     color: #FFFFFF;
     font-size: 15pt;
     font-weight: 600;
 }
 
-QDialog#BrowserDialog QLabel#subtitleLabel,
 QDialog#ValidationProgressDialog QLabel#helpLabel {
     color: #C5C5C5;
 }
@@ -2005,14 +1969,19 @@ QDialog#PreviewDialog QLabel#modLabel {
 }
 
 QDialog#LootDialog QWidget#progressPanel,
-QDialog#ForcedLoadDialog QGroupBox#rulesGroup,
-QDialog#ListDialog QGroupBox#choicesGroup {
+QDialog#ForcedLoadDialog QGroupBox#rulesGroup {
     color: #FFFFFF;
     background-color: #2B2B2B;
     border: 1px solid #363636;
     border-radius: 8px;
     margin-top: 8px;
     padding-top: 8px;
+}
+
+QDialog#ListDialog QFrame#choicesGroup {
+    background-color: #2A2A2A;
+    border: 1px solid #4B4B4B;
+    border-radius: 8px;
 }
 
 QDialog#LootDialog QLabel#progressText {
@@ -2041,8 +2010,7 @@ QDialog#LootDialog QLabel#detailsDescription {
     color: #C5C5C5;
 }
 
-QDialog#ForcedLoadDialog QGroupBox#rulesGroup::title,
-QDialog#ListDialog QGroupBox#choicesGroup::title {
+QDialog#ForcedLoadDialog QGroupBox#rulesGroup::title {
     subcontrol-origin: margin;
     left: 11px;
     padding: 0 4px;
@@ -2057,59 +2025,6 @@ QDialog#SelectionDialog QScrollArea#scrollArea {
 QDialog#SelectionDialog QWidget#scrollAreaWidgetContents {
     background-color: transparent;
     border: none;
-}
-
-QDialog#EldenRingStartupOptionsDialog QFrame#startupHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#EldenRingStartupOptionsDialog QFrame#profileCard,
-QDialog#EldenRingStartupOptionsDialog QFrame#startupCard,
-QDialog#EldenRingStartupOptionsDialog QFrame#cleanupCard,
-QDialog#EldenRingStartupOptionsDialog QFrame#performanceCard,
-QDialog#EldenRingStartupOptionsDialog QFrame#bridgeLogCard {
-    color: #FFFFFF;
-    background-color: #2B2B2B;
-    border: 1px solid #363636;
-    border-radius: 8px;
-}
-
-QDialog#EldenRingStartupOptionsDialog QLabel#startupPageTitle {
-    color: #FFFFFF;
-    font-size: 15pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingStartupOptionsDialog QLabel#startupCardTitle {
-    color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingStartupOptionsDialog QLabel#startupPageSubtitle,
-QDialog#EldenRingStartupOptionsDialog QLabel#profileNote,
-QDialog#EldenRingStartupOptionsDialog QLabel#cleanupNote {
-    color: #C5C5C5;
-    font-size: 9pt;
-}
-
-QDialog#EldenRingStartupOptionsDialog QLabel#activeProfileName {
-    color: #FFFFFF;
-    font-weight: 600;
-}
-
-QDialog#EldenRingStartupOptionsDialog QLabel#startupCompatibilityNote {
-    color: #C5C5C5;
-    background-color: #373737;
-    border: 1px solid #525252;
-    border-radius: 4px;
-    padding: 6px 8px;
-}
-
-QDialog#EldenRingNativeProfileDialog QFrame#nativeHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#EldenRingNativeProfileDialog QFrame#nativeFooterPanel {
-    background-color: #2B2B2B;
-    border: 1px solid #363636;
-    border-radius: 8px;
 }
 
 QDialog#EldenRingNativeProfileDialog QGroupBox#detectedDllCard,
@@ -2169,71 +2084,6 @@ QDialog#EldenRingCreateSaveProfileDialog QLabel#saveProfileLocationPath {
 
 QDialog#EldenRingCreateSaveProfileDialog QLabel#saveProfileStatus {
     color: #E1B66E;
-}
-
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#EldenRingSaveIsolationDialog QScrollArea#saveIsolationBody {
-    background-color: transparent;
-    border: none;
-}
-
-QDialog#EldenRingSaveIsolationDialog QWidget#saveIsolationContent {
-    background-color: transparent;
-    border: none;
-}
-
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationProfileCard,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationModeCard,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationGameProfileCard,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationRoutingCard,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationActionsCard {
-    color: #FFFFFF;
-    background-color: #2B2B2B;
-    border: 1px solid #363636;
-    border-radius: 8px;
-    margin-top: 8px;
-    padding: 12px 10px 10px;
-}
-
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationProfileCard::title,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationModeCard::title,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationGameProfileCard::title,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationRoutingCard::title,
-QDialog#EldenRingSaveIsolationDialog QGroupBox#saveIsolationActionsCard::title {
-    color: #FFFFFF;
-    font-weight: 600;
-    subcontrol-origin: margin;
-    left: 10px;
-    padding: 0 4px;
-}
-
-QDialog#TaskDialog QWidget#topPanel {
-    background-color: #2E2E2E;
-    border: 1px solid #464646;
-    border-radius: 8px;
-}
-
-QDialog#TaskDialog QLabel#main {
-    color: #FFFFFF;
-    font-size: 14pt;
-    font-weight: 600;
-}
-
-QDialog#TaskDialog QLabel#content {
-    color: #C5C5C5;
-}
-
-QDialog#TaskDialog QWidget#rememberPanel {
-    background-color: #313131;
-    border: 1px solid #464646;
-    border-radius: 8px;
-    padding: 3px;
-}
-
-QDialog#TaskDialog QWidget#detailsPanel {
-    background-color: #2B2B2B;
-    border-top: 1px solid #464646;
 }
 
 QDialog#TransferSavesDialog QLabel#transferSavePageTitle {
@@ -2299,10 +2149,6 @@ QDialog#AboutDialog QLabel#aboutPageHeading {
     font-weight: 600;
 }
 
-QDialog#AboutDialog QLabel#aboutSummary {
-    color: #C5C5C5;
-}
-
 QDialog#AboutDialog QLabel#revisionLabel,
 QDialog#AboutDialog QLabel#usvfsLabel {
     color: #C5C5C5;
@@ -2330,108 +2176,14 @@ QDialog#AboutDialog QGroupBox::title {
     color: #FFFFFF;
 }
 
-QDialog#MO2RevampedAboutDialog QFrame#mo2RevampedAboutHeaderCard,
-QDialog#MO2RevampedAboutDialog QFrame#mo2RevampedAboutPageIntro { background-color: transparent; border: none; }
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutLogo {
-    background-color: #3C3C3C;
-    border: 1px solid #656565;
-    border-radius: 4px;
-    padding: 7px;
-}
-
-QDialog#MO2RevampedAboutDialog QWidget#mo2RevampedAboutHeaderText {
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutHeaderTitle {
-    color: #FFFFFF;
-    font-size: 16pt;
-    font-weight: 600;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutHeaderSubtitle {
-    color: #FFFFFF;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutHeaderMeta {
-    color: #FFFFFF;
-    font-size: 9pt;
-    font-weight: 600;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutHeaderContext {
-    color: #C5C5C5;
-    font-size: 9pt;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutPageTitle {
-    color: #FFFFFF;
-    font-size: 11pt;
-    font-weight: 600;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutPageDescription {
-    color: #C5C5C5;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutCompatibilityNote,
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutVersionsNote {
-    color: #C5C5C5;
-    background-color: #383838;
-    border: 1px solid #5A5A5A;
-    border-radius: 4px;
-    padding: 7px 10px;
-}
-
-QDialog#MO2RevampedAboutDialog QFrame#mo2RevampedAboutFeatureCard,
-QDialog#MO2RevampedAboutDialog QFrame#mo2RevampedAboutLicenseCard {
-    color: #FFFFFF;
-    background-color: #323232;
-    border: 1px solid #5A5A5A;
-    border-radius: 8px;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutFeatureTitle,
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutLicenseTitle {
-    color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 600;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutFeatureText,
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutLicenseText {
-    color: #FFFFFF;
-    background-color: transparent;
-}
-
-QDialog#MO2RevampedAboutDialog QTextBrowser#mo2RevampedAboutSourceLinks a {
-    color: #FFFFFF;
-    text-decoration: none;
-}
-
-QDialog#MO2RevampedAboutDialog QTextBrowser#mo2RevampedAboutSourceLinks a:hover {
-    color: #FFFFFF;
-    text-decoration: underline;
-}
-
 QMenu#revampedHelpMenu,
-QMenu#revampedGuidedToursMenu,
 QMenu#revampedEndorseMenu {
     color: #FFFFFF;
     background-color: #2A2A2A;
     border: 1px solid #535353;
 }
 
-QMenu#revampedHelpMenu::item:selected,
-QMenu#revampedGuidedToursMenu::item:selected {
+QMenu#revampedHelpMenu::item:selected{
     color: #FFFFFF;
     background-color: #464646;
 }
@@ -2538,36 +2290,21 @@ QMessageBox#MO2RevampedReportErrorDialog QLabel#qt_msgbox_label {
 
 QDialog#ExportModListDialog QWidget#exportHeader { background-color: transparent; border: none; }
 
-QDialog#ExportModListDialog QLabel#exportTitle,
-QDialog#InstanceNameDialog QLabel#instanceNameHeading {
+QDialog#ExportModListDialog QLabel#exportTitle{
     color: #FFFFFF;
     font-size: 16pt;
     font-weight: 600;
 }
 
-QDialog#ExportModListDialog QLabel#exportDescription,
-QDialog#InstanceNameDialog QLabel#instanceNameDescription {
+QDialog#ExportModListDialog QLabel#exportDescription{
     color: #C5C5C5;
 }
 
-QDialog#ExportModListDialog QGroupBox#exportRowsGroup,
-QDialog#ExportModListDialog QGroupBox#exportColumnsGroup,
-QDialog#InstanceNameDialog QGroupBox#instanceNameCard {
-    color: #FFFFFF;
-    background-color: #2E2E2E;
-    border: 1px solid #464646;
+QDialog#ExportModListDialog QFrame#exportRowsGroup,
+QDialog#ExportModListDialog QFrame#exportColumnsGroup {
+    background-color: #2A2A2A;
+    border: 1px solid #4B4B4B;
     border-radius: 8px;
-    margin-top: 10px;
-    padding-top: 8px;
-}
-
-QDialog#ExportModListDialog QGroupBox#exportRowsGroup::title,
-QDialog#ExportModListDialog QGroupBox#exportColumnsGroup::title,
-QDialog#InstanceNameDialog QGroupBox#instanceNameCard::title {
-    color: #FFFFFF;
-    subcontrol-origin: margin;
-    left: 10px;
-    padding: 0 5px;
 }
 
 QDialog#InstanceNameDialog QLabel#instanceNameValidation {
@@ -2666,34 +2403,11 @@ QDialog#CreateInstanceDialog QGroupBox#eldenRingSaveModeCard::title {
     font-weight: 600;
 }
 
-QDialog#CreateInstanceDialog QLabel#eldenRingWizardScopeNote {
-    color: #C5C5C5;
-    background-color: #373737;
-    border: 1px solid #454545;
-    border-radius: 4px;
-    padding: 5px 7px;
-}
-
-QDialog#CreateInstanceDialog QLabel#eldenRingSaveModeCard_description {
-    color: #FFFFFF;
-    padding: 2px 0px 0;
-}
-
-QDialog#CreateInstanceDialog QLabel#eldenRingSaveModeCard_status,
 QDialog#CreateInstanceDialog QLabel#eldenRingCreateInstanceSaveStatus {
     color: #C5C5C5;
     padding: 2px 0px 0;
 }
 
-QDialog#CreateInstanceDialog QLabel#eldenRingStartingSaveHeading {
-    color: #FFFFFF;
-    font-weight: 600;
-    border-top: 1px solid #454545;
-    padding-top: 8px;
-    margin-top: 3px;
-}
-
-QDialog#CreateInstanceDialog QScrollArea#scrollArea_3 QWidget#qt_scrollarea_viewport,
 QDialog#CreateInstanceDialog QScrollArea#scrollArea_3 QWidget#games {
     background-color: #2B2B2B;
     border: none;
@@ -2730,105 +2444,6 @@ QDialog#filterOptionsDialog QGroupBox#categoriesGroup {
 
 border-radius: 8px;
 
-}
-
-QDialog#InstanceHelpDialog QFrame#instanceHelpHeaderPanel,
-QDialog#DeleteInstanceDialog QFrame#deleteInstanceHeader { background-color: transparent; border: none; }
-
-QDialog#InstanceHelpDialog QFrame#instanceHelpExampleCard,
-QDialog#DeleteInstanceDialog QFrame#deleteInstanceListCard {
-    background-color: #2B2B2B;
-    border: 1px solid #363636;
-    border-radius: 8px;
-}
-
-QDialog#InstanceHelpDialog QFrame#instanceHelpHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#InstanceHelpDialog QWidget#instanceHelpHeaderText,
-QDialog#InstanceNameDialog QWidget#instanceNameHeaderText {
-    background-color: transparent;
-    border: none;
-}
-
-QDialog#DeleteInstanceDialog QFrame#deleteInstanceHeader { background-color: transparent; border: none; }
-
-QDialog#InstanceHelpDialog QLabel#instanceHelpHeading,
-QDialog#DeleteInstanceDialog QLabel#deleteInstanceHeading {
-    color: #FFFFFF;
-    font-size: 14pt;
-    font-weight: 600;
-    background-color: transparent;
-}
-
-QDialog#InstanceHelpDialog QLabel#instanceHelpDescription,
-QDialog#InstanceHelpDialog QLabel#instanceHelpExampleText,
-QDialog#InstanceHelpDialog QLabel#instanceHelpFooter,
-QDialog#DeleteInstanceDialog QLabel#deleteInstanceDescription,
-QDialog#DeleteInstanceDialog QLabel#deleteInstanceActionHint {
-    color: #C5C5C5;
-    background-color: transparent;
-}
-
-QDialog#InstanceHelpDialog QLabel#instanceHelpGame,
-QDialog#DeleteInstanceDialog QLabel#deleteInstanceListTitle {
-    color: #FFFFFF;
-    font-weight: 600;
-    background-color: transparent;
-}
-
-QDialog#DeleteInstanceDialog QLabel#deleteInstanceItemCount {
-    color: #C5C5C5;
-    background-color: #303030;
-    border: 1px solid #454545;
-    border-radius: 4px;
-    padding: 3px 8px;
-}
-
-QDialog#DeleteInstanceDialog QFrame#deleteWarningBadge {
-    background-color: #402B2B;
-    border: 1px solid #754B4B;
-    border-radius: 8px;
-}
-
-QDialog#DeleteInstanceDialog QLabel#deleteWarningIcon { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#DeleteInstanceDialog QWidget#deleteInstanceHeaderText {
-    background-color: transparent;
-    border: none;
-}
-
-QDialog#SwitchInstanceDialog QFrame#switchInstanceHeader { background-color: transparent; border: none; }
-
-QDialog#SwitchInstanceDialog QFrame#switchInstanceBadge {
-    background-color: #474747;
-    border: 1px solid #60CDFF;
-    border-radius: 8px;
-}
-
-QDialog#SwitchInstanceDialog QLabel#switchInstanceIcon { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#SwitchInstanceDialog QWidget#switchInstanceHeaderText {
-    background-color: transparent;
-    border: none;
-}
-
-QDialog#SwitchInstanceDialog QLabel#switchInstanceHeading {
-    color: #FFFFFF;
-    font-size: 14pt;
-    font-weight: 600;
-    background-color: transparent;
-}
-
-QDialog#SwitchInstanceDialog QLabel#switchInstanceDescription,
-QDialog#SwitchInstanceDialog QLabel#switchInstanceSettingsText {
-    color: #C5C5C5;
-    background-color: transparent;
-}
-
-QDialog#SwitchInstanceDialog QFrame#switchInstanceSettingsHint {
-    background-color: #2E2E2E;
-    border: 1px solid #4B4B4B;
-    border-radius: 8px;
 }
 
 QDialog#EditExecutablesDialog QWidget#widget_2,
@@ -2913,43 +2528,16 @@ QDialog#EditExecutablesDialog QLabel#steamAppIdLabel {
     font-weight: 600;
 }
 
-QDialog#modListNameDialog QFrame#gearActionCard,
-QDialog#bulkModToggleDialog QFrame#gearActionCard,
-QDialog#assignCategoriesDialog QFrame#gearActionCard {
-    color: #FFFFFF;
-    background-color: #2E2E2E;
-    border: 1px solid #464646;
-    border-radius: 8px;
-}
-
-QDialog#modListNameDialog QFrame#gearActionCard QLabel,
-QDialog#bulkModToggleDialog QFrame#gearActionCard QLabel,
-QDialog#assignCategoriesDialog QFrame#gearActionCard QLabel {
-    background-color: transparent;
-}
-
-QDialog#modListNameDialog QFrame#gearActionDivider,
-QDialog#bulkModToggleDialog QFrame#gearActionDivider,
-QDialog#assignCategoriesDialog QFrame#gearActionDivider,
-QDialog#ExportModListDialog QFrame#gearActionDivider {
-    background-color: #464646;
-    border: none;
-    max-height: 1px;
-}
-
-QDialog#profileBackupPromptDialog QLabel#profileBackupPromptTitle,
 QDialog#profileBackupDialog QLabel#backupContentsHeading {
     color: #FFFFFF;
 }
 
-QDialog#profileBackupPromptDialog QLabel#profileBackupPromptDescription,
 QDialog#profileBackupDialog QLabel#backupModListDetails,
 QDialog#profileBackupDialog QLabel#backupPluginOrderDetails {
     color: #C5C5C5;
     background-color: transparent;
 }
 
-QDialog#profileBackupPromptDialog QFrame#profileBackupPromptCard,
 QDialog#profileBackupDialog QFrame#backupModListCard,
 QDialog#profileBackupDialog QFrame#backupPluginOrderCard {
     color: #FFFFFF;
@@ -2958,44 +2546,9 @@ QDialog#profileBackupDialog QFrame#backupPluginOrderCard {
     border-radius: 8px;
 }
 
-QDialog#profileBackupPromptDialog QFrame#profileBackupPromptDivider {
-    color: #464646;
-    background-color: #464646;
-    border: none;
-    max-height: 1px;
-}
-
 QDialog#profileBackupDialog QLabel#backupContentsHeading {
     color: #FFFFFF;
     font-weight: 600;
-}
-
-QDialog#revampedEndorsementDialog QWidget#revampedEndorsementHeader { background-color: transparent; border: none; }
-
-QDialog#revampedEndorsementDialog QLabel#revampedEndorsementIcon { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#revampedEndorsementDialog QLabel#revampedEndorsementTitle {
-    color: #FFFFFF;
-    background-color: transparent;
-}
-
-QDialog#revampedEndorsementDialog QFrame#revampedEndorsementCard {
-    color: #FFFFFF;
-    background-color: #2E2E2E;
-    border: 1px solid #464646;
-    border-radius: 8px;
-}
-
-QDialog#revampedEndorsementDialog QLabel#revampedEndorsementDescription {
-    color: #C5C5C5;
-    background-color: transparent;
-}
-
-QDialog#revampedEndorsementDialog QFrame#revampedEndorsementDivider {
-    color: #464646;
-    background-color: #464646;
-    border: none;
-    max-height: 1px;
 }
 
 QDialog#ModInfoDialog QFrame#modInfoEmptyStateCard {
@@ -3090,7 +2643,6 @@ QDialog#CreateInstanceDialog QScrollArea#scrollArea_3 {
     border-radius: 7px;
 }
 
-QDialog#CreateInstanceDialog QScrollArea#scrollArea_3 QWidget#qt_scrollarea_viewport,
 QDialog#CreateInstanceDialog QWidget#games {
     background-color: transparent;
     border: none;
@@ -3104,25 +2656,6 @@ QDialog#CreateInstanceDialog QWidget#widget_13 {
 
 QDialog#CreateInstanceDialog QWidget#widget_19 {
     padding: 0px;
-}
-
-QDialog#revampedChoicePrompt QFrame#promptHeaderPanel,
-QDialog#revampedErrorPrompt QFrame#promptHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#revampedChoicePrompt QLabel#promptHeading,
-QDialog#revampedErrorPrompt QLabel#promptHeading {
-    color: #FFFFFF;
-    background-color: transparent;
-    border: none;
-    font-size: 14pt;
-    font-weight: 600;
-}
-
-QDialog#revampedChoicePrompt QLabel#promptDescription,
-QDialog#revampedErrorPrompt QLabel#promptDescription {
-    color: #C5C5C5;
-    background-color: transparent;
-    border: none;
 }
 
 QDialog#EditExecutablesDialog QFrame#headerCard { background-color: transparent; border: none; }
@@ -3194,60 +2727,11 @@ QFileDialog#forcedProcessFilePicker {
     background-color: #242424;
 }
 
-QDialog#EldenRingNativeProfileDialog QFrame#nativeHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#EldenRingNativeProfileDialog QLabel#nativePageTitle {
-    color: #FFFFFF;
-    font-size: 15pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingNativeProfileDialog QLabel#nativePageSubtitle,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeSectionNote,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeFooterNote {
-    color: #C5C5C5;
-    font-size: 9pt;
-}
-
-QDialog#EldenRingNativeProfileDialog QFrame#nativeProfilePanel {
-    background-color: #353535;
-    border: 1px solid #525252;
-    border-radius: 8px;
-}
-
-QDialog#EldenRingNativeProfileDialog QLabel#nativeProfileCaption {
-    color: #C5C5C5;
-    font-size: 9pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingNativeProfileDialog QLabel#nativeProfileName {
-    color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingNativeProfileDialog QLabel#nativeProfileMetrics {
-    color: #C5C5C5;
-    background-color: #2E2E2E;
-    border: 1px solid #525252;
-    border-radius: 4px;
-    padding: 5px 9px;
-    font-size: 8pt;
-    font-weight: 600;
-}
-
 QDialog#EldenRingNativeProfileDialog QFrame#detectedDllCard,
 QDialog#EldenRingNativeProfileDialog QFrame#nativeLoadOrderCard {
     background-color: #2B2B2B;
     border: 1px solid #363636;
     border-radius: 8px;
-}
-
-QDialog#EldenRingNativeProfileDialog QLabel#nativePanelTitle {
-    color: #FFFFFF;
-    font-size: 11pt;
-    font-weight: 600;
 }
 
 QDialog#EldenRingNativeProfileDialog QLabel#detectedDllStatus {
@@ -3267,30 +2751,17 @@ QDialog#EldenRingNativeProfileDialog QLabel#nativeTableEmptyState {
     padding: 18px 0px;
 }
 
-QDialog#NativeProfileNoticeDialog QFrame#nativeNoticeHeader,
 QDialog#NativeProfileExportDialog QFrame#nativeExportHeader { background-color: transparent; border: none; }
 
-QDialog#NativeProfileNoticeDialog QLabel#nativeNoticeIcon { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#NativeProfileNoticeDialog QLabel#nativeNoticeIcon[noticeKind="warning"] { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#NativeProfileNoticeDialog QLabel#nativeNoticeIcon[noticeKind="error"] { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#NativeProfileNoticeDialog QLabel#nativeNoticeIcon[noticeKind="success"] { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#NativeProfileNoticeDialog QLabel#nativeNoticeTitle,
 QDialog#NativeProfileExportDialog QLabel#nativeExportTitle {
     color: #FFFFFF;
     font-size: 11pt;
     font-weight: 600;
 }
-
-QDialog#NativeProfileNoticeDialog QLabel#nativeNoticeMessage,
 QDialog#NativeProfileExportDialog QLabel#nativeExportDescription {
     color: #C5C5C5;
     font-size: 9pt;
 }
-
 QDialog#NativeProfileExportDialog QLabel#nativeExportRoute {
     color: #FFFFFF;
     background-color: #353535;
@@ -3306,84 +2777,15 @@ QDialog#NativeProfileExportDialog QLabel#nativeExportCaption {
     font-weight: 600;
 }
 
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationProfileCard,
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationModeCard,
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationGameProfileCard,
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationRoutingCard,
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationActionsCard,
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationSafetyCard {
-    background-color: #2B2B2B;
-    border: 1px solid #363636;
-    border-radius: 8px;
-}
-
 QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationPageTitle {
     color: #FFFFFF;
     font-size: 15pt;
     font-weight: 600;
 }
 
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationPageSubtitle,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationSectionNote {
+QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationPageSubtitle{
     color: #C5C5C5;
     font-size: 9pt;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationCardTitle {
-    color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationProfileName {
-    color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationProfilePath,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationSelectedPath {
-    color: #C5C5C5;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationFieldCaption {
-    color: #C5C5C5;
-    font-size: 9pt;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationModeDescription {
-    color: #C5C5C5;
-    padding: 2px 0px 0;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationRoutingStatus {
-    color: #FFFFFF;
-    background-color: #373737;
-    border: 1px solid #565656;
-    border-radius: 4px;
-    padding: 7px 9px;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationMo2SaveState {
-    color: #C5C5C5;
-    font-size: 8pt;
-}
-
-QDialog#EldenRingSaveIsolationDialog QFrame#saveIsolationSafetyCard {
-    background-color: #302D25;
-    border-color: #655638;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationSafetyCaption {
-    color: #E4C986;
-    font-weight: 600;
-}
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationSafetyNote {
-    color: #C6B995;
-    font-size: 8pt;
 }
 
 QDialog#EldenRingCreateSaveProfileDialog QFrame#saveProfileDetailsCard,
@@ -3413,86 +2815,21 @@ QDialog#EldenRingSaveTransferDialog QLabel#saveTransferSubtitle {
     font-size: 9pt;
 }
 
-QDialog#EldenRingSaveIsolationNoticeDialog QFrame#saveIsolationPromptHeader,
-QDialog#EldenRingSaveIsolationConfirmDialog QFrame#saveIsolationPromptHeader { background-color: transparent; border: none; }
-
-QDialog#EldenRingSaveIsolationNoticeDialog QLabel#saveIsolationPromptIcon,
-QDialog#EldenRingSaveIsolationConfirmDialog QLabel#saveIsolationPromptIcon { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#EldenRingSaveIsolationNoticeDialog QLabel#saveIsolationPromptIcon[promptKind="warning"],
-QDialog#EldenRingSaveIsolationConfirmDialog QLabel#saveIsolationPromptIcon[promptKind="warning"] { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#EldenRingSaveIsolationNoticeDialog QLabel#saveIsolationPromptIcon[promptKind="error"],
-QDialog#EldenRingSaveIsolationConfirmDialog QLabel#saveIsolationPromptIcon[promptKind="error"] { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#EldenRingSaveIsolationNoticeDialog QLabel#saveIsolationPromptIcon[promptKind="success"] { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#EldenRingSaveIsolationNoticeDialog QLabel#saveIsolationPromptTitle,
-QDialog#EldenRingSaveIsolationConfirmDialog QLabel#saveIsolationPromptTitle {
-    color: #FFFFFF;
-    font-size: 11pt;
-    font-weight: 600;
-}
-
-QDialog#EldenRingSaveIsolationNoticeDialog QLabel#saveIsolationPromptMessage,
-QDialog#EldenRingSaveIsolationConfirmDialog QLabel#saveIsolationPromptMessage {
-    color: #C5C5C5;
-    font-size: 9pt;
-}
-
-QDialog#InstanceNameDialog QLabel#instanceNameHeaderIcon,
-QDialog#InstanceHelpDialog QLabel#instanceHelpHeaderIcon,
 QDialog#EditExecutablesDialog QLabel#executableHeaderIcon,
 QDialog#EditExecutablesDialog QLabel#executableProgramIcon,
 QDialog#EditExecutablesDialog QLabel#executableOptionsIcon,
 QDialog#ForcedLoadDialog QLabel#rulesSectionIcon,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeHeaderIcon,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeProfileIcon,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeDetectedIcon,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeLoadOrderIcon,
 QDialog#EldenRingNativeProfileDialog QLabel#nativeExportIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupHeaderIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupProfileIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupLaunchIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupCleanupIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupPerformanceIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupBridgeIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationHeaderIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationProfileIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationModeIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationGameProfileIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationStatusIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationActionsIcon,
 QDialog#EldenRingSaveTransferDialog QLabel#saveTransferHeaderIcon,
 QDialog#EldenRingCreateSaveProfileDialog QLabel#saveProfileHeaderIcon { background-color: transparent; border: none; padding: 0px; }
 
-QDialog#InstanceNameDialog QLabel#instanceNameHeaderIcon,
-QDialog#InstanceHelpDialog QLabel#instanceHelpHeaderIcon { background-color: transparent; border: none; padding: 0px; }
-
 QDialog#EditExecutablesDialog QLabel#executableHeaderIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupHeaderIcon,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeHeaderIcon,
 QDialog#EldenRingNativeProfileDialog QLabel#nativeExportIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationHeaderIcon,
 QDialog#EldenRingSaveTransferDialog QLabel#saveTransferHeaderIcon,
 QDialog#EldenRingCreateSaveProfileDialog QLabel#saveProfileHeaderIcon { background-color: transparent; border: none; padding: 0px; }
 
 QDialog#EditExecutablesDialog QLabel#executableProgramIcon,
-QDialog#EditExecutablesDialog QLabel#executableOptionsIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupProfileIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupLaunchIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupCleanupIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupPerformanceIcon,
-QDialog#EldenRingStartupOptionsDialog QLabel#startupBridgeIcon,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeDetectedIcon,
-QDialog#EldenRingNativeProfileDialog QLabel#nativeLoadOrderIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationProfileIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationModeIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationGameProfileIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationStatusIcon,
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationActionsIcon { background-color: transparent; border: none; padding: 0px; }
-
-QDialog#EldenRingSaveIsolationDialog QLabel#saveIsolationSafetyIcon { background-color: transparent; border: none; padding: 0px; }
+QDialog#EditExecutablesDialog QLabel#executableOptionsIcon{ background-color: transparent; border: none; padding: 0px; }
 
 QDialog#EditExecutablesDialog QLabel#executableSectionTitle {
     color: #FFFFFF;
@@ -3516,12 +2853,6 @@ QDialog#ForcedLoadDialog QGroupBox#rulesGroup {
     margin-top: 0;
     padding-top: 0;
 }
-
-QDialog#NativeProfileNoticeDialog QLabel#nativeNoticeIcon,
-QDialog#EldenRingSaveIsolationNoticeDialog QLabel#saveIsolationPromptIcon,
-QDialog#EldenRingSaveIsolationConfirmDialog QLabel#saveIsolationPromptIcon { background-color: transparent; border: none; padding: 0px; }
-
-QMessageBox#GeneralResetDialogsConfirmDialog QLabel#qt_msgboxex_icon { background-color: transparent; border: none; padding: 0px; }
 
 QDialog#SettingsDialog QWidget#generalTab QLabel#generalPageIcon,
 QDialog#CategoriesDialog QLabel#categoriesHeaderIcon,
@@ -4089,13 +3420,6 @@ QDialog#__overwriteDialog QLabel#overwriteDescription {
     color: #C5C5C5;
 }
 
-QDialog#__overwriteDialog QLabel#overwriteSectionHeading {
-    color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 600;
-    padding: 2px 0px;
-}
-
 QDialog#__overwriteDialog QLabel#overwriteContextHint {
     color: #FFFFFF;
     background-color: #3A3A3A;
@@ -4347,17 +3671,6 @@ QDialog#EldenRingArchiveLayoutDialog QWidget#archiveDialogContent {
     border: none;
 }
 
-QDialog#EldenRingArchiveLayoutDialog QFrame#archiveHeaderPanel { background-color: transparent; border: none; }
-
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveHeaderBadge {
-    color: #FFFFFF;
-    background-color: #535353;
-    border: 1px solid #60CDFF;
-    border-radius: 4px;
-    font-size: 10pt;
-    font-weight: 600;
-}
-
 QDialog#EldenRingArchiveLayoutDialog QLabel#archivePageTitle {
     color: #FFFFFF;
     background-color: transparent;
@@ -4366,53 +3679,18 @@ QDialog#EldenRingArchiveLayoutDialog QLabel#archivePageTitle {
     font-weight: 600;
 }
 
-QDialog#EldenRingArchiveLayoutDialog QLabel#archivePageSubtitle,
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveSectionDescription,
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveFooterNote,
-QDialog#EldenRingArchiveLayoutDialog QLabel#archivePreviewNote {
+QDialog#EldenRingArchiveLayoutDialog QLabel#archivePageSubtitle{
     color: #C5C5C5;
     background-color: transparent;
     border: none;
 }
 
 QDialog#EldenRingArchiveLayoutDialog QFrame#archiveNameCard,
-QDialog#EldenRingArchiveLayoutDialog QFrame#archiveTextFilesCard,
-QDialog#EldenRingArchiveLayoutDialog QFrame#archivePackagePathsCard,
-QDialog#EldenRingArchiveLayoutDialog QFrame#archiveLayoutChoiceCard {
+QDialog#EldenRingArchiveLayoutDialog QFrame#archiveTextFilesCard{
     color: #FFFFFF;
     background-color: #2C2C2C;
     border: 1px solid #494949;
     border-radius: 8px;
-}
-
-QDialog#EldenRingArchiveLayoutDialog QFrame#archiveLayoutChoiceCard[preferredChoice="true"] {
-    background-color: #363636;
-    border: 1px solid #60CDFF;
-}
-
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveSectionTitle,
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveLayoutChoiceTitle {
-    color: #FFFFFF;
-    background-color: transparent;
-    border: none;
-    font-weight: 600;
-}
-
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveLayoutChoiceTitle {
-    font-size: 11pt;
-}
-
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveLayoutChoiceDescription {
-    color: #C5C5C5;
-    background-color: transparent;
-    border: none;
-}
-
-QDialog#EldenRingArchiveLayoutDialog QLabel#archiveFieldLabel {
-    color: #FFFFFF;
-    background-color: transparent;
-    border: none;
-    font-weight: 600;
 }
 
 QDialog#SettingsDialog QWidget#generalTab QLabel#generalPageIcon,
@@ -4523,6 +3801,15 @@ QToolButton::menu-indicator {
     right: 3px;
     bottom: 3px;
 }
+/* a push button's menu shows the same chevron, centred on its right side */
+QPushButton::menu-indicator {
+    image: url(./mo2-fluent-v4-dark/chevron-down.svg);
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 10px;
+    height: 10px;
+    right: 4px;
+}
 /* buttons with the turning chevron (FluentMotion::animateMenuChevron) draw
    their own */
 QToolButton[fluentChevron="true"]::menu-indicator {
@@ -4579,12 +3866,17 @@ QMenu::right-arrow {
    padding and hover of a menu row */
 QMenu QCheckBox,
 QMenu QRadioButton {
-    min-height: 22px;
-    padding: 5px 28px 5px 10px;
-    margin: 1px 0px;
+    min-height: 18px;
+    padding: 3px 24px 3px 10px;
+    margin: 0px;
     border-radius: 4px;
     spacing: 10px;
     background-color: transparent;
+}
+/* the same height as a menu row: long lists of categories fit on the screen */
+QMenu QCheckBox::indicator {
+    width: 15px;
+    height: 15px;
 }
 QMenu QCheckBox:hover,
 QMenu QRadioButton:hover {
@@ -4808,10 +4100,15 @@ QTreeView, QTreeWidget, QListView, QListWidget, QTableView, QTableWidget {
     selection-background-color: #343B44;
     selection-color: #FFFFFF;
 }
+/* Settings > Plugins: list rows as tall as the other lists' */
+QTreeWidget#pluginsList::item,
+QTreeWidget#pluginSettingsList::item,
+QListWidget#pluginBlacklist::item {
+    padding: 4px 2px;
+}
 QTreeView::item:hover:!selected, QTreeWidget::item:hover:!selected,
 QListView::item:hover:!selected, QListWidget::item:hover:!selected,
 QTableView::item:hover:!selected, QTableWidget::item:hover:!selected {
-    color: #FFFFFF;
     background-color: #323232;
 }
 QHeaderView::section {
@@ -4964,13 +4261,6 @@ QFrame[lcdFrame="true"] {
     border: 1px solid #3D3D3D;
     border-radius: 4px;
 }
-QFrame#activeModsCounterFrame {
-    min-height: 30px;
-    max-height: 30px;
-    background-color: #1F3443;
-    border: 1px solid #1F3443;
-    border-radius: 4px;
-}
 
 /* Main window: mod list card. Enabled state uses Fluent switches. */
 QMainWindow#MainWindow QTreeView#modList {
@@ -4995,11 +4285,10 @@ QMainWindow#MainWindow QTreeView#modList::item:hover:selected {
     color: #FFFFFF;
     background-color: #343B44;
 }
-QMainWindow#MainWindow QTreeView#modList::item:selected:first,
-QMainWindow#MainWindow QTreeView#modList::item:selected:focus:first,
-QMainWindow#MainWindow QTreeView#modList::item:hover:selected:first {
-    border-left: 3px solid #4CC2FF;
-    padding-left: 7px;
+/* Rows as tall as the Windows 11 list rows: the switch gets air above and
+   below, and the names read as a list instead of a dense grid. */
+QMainWindow#MainWindow QTreeView#modList::item {
+    min-height: 34px;
 }
 QMainWindow#MainWindow QTreeView#modList QHeaderView::section {
     min-height: 28px;
@@ -5029,9 +4318,11 @@ QTreeView#modList::indicator:unchecked {
 QTreeView#modList::indicator:unchecked:hover {
     image: url(./mo2-fluent-v4-dark/switch-off-hover.svg);
 }
-QTreeView#modList::indicator:checked,
-QTreeView#modList::indicator:indeterminate {
+QTreeView#modList::indicator:checked {
     image: url(./mo2-fluent-v4-dark/switch-on.svg);
+}
+QTreeView#modList::indicator:indeterminate {
+    image: url(./mo2-fluent-v4-dark/switch-mixed.svg);
 }
 QTreeView#modList::indicator:checked:hover {
     image: url(./mo2-fluent-v4-dark/switch-on-hover.svg);
@@ -5039,9 +4330,11 @@ QTreeView#modList::indicator:checked:hover {
 QTreeView#modList::indicator:unchecked:disabled {
     image: url(./mo2-fluent-v4-dark/switch-off-disabled.svg);
 }
-QTreeView#modList::indicator:checked:disabled,
-QTreeView#modList::indicator:indeterminate:disabled {
+QTreeView#modList::indicator:checked:disabled {
     image: url(./mo2-fluent-v4-dark/switch-on-disabled.svg);
+}
+QTreeView#modList::indicator:indeterminate:disabled {
+    image: url(./mo2-fluent-v4-dark/switch-mixed-disabled.svg);
 }
 
 /* Main window: mod list footer. */
@@ -5427,6 +4720,13 @@ QStatusBar {
 }
 QStatusBar QLabel#apistats {
     border-radius: 4px;
+    font-weight: 400;
+}
+/* a healthy quota is a plain caption; only a low one asks for attention */
+QStatusBar QLabel#apistats[apiState="healthy"] {
+    color: #9A9A9A;
+    background-color: transparent;
+    border: 1px solid transparent;
 }
 QStatusBar QLabel#apistats[apiState="warning"] {
     color: #F5D58C;
@@ -5523,10 +4823,6 @@ QMainWindow#MainWindow QToolButton#moreActionsBtn::menu-indicator {
     image: none;
     width: 0px;
 }
-QMainWindow#MainWindow QLabel#activeModslabel {
-    color: #C5C5C5;
-    padding-left: 6px;
-}
 
 /* Run button states: Mounting and Starting keep the accent, Running turns green. */
 QToolButton#startButton[runState="busy"],
@@ -5571,6 +4867,10 @@ QToolButton#logDockExpandButton {
 QToolButton#logDockExpandButton:hover {
     color: #FFFFFF;
     background-color: #2F3237;
+}
+/* Tab reaches the fold button: the focus shows as on other buttons. */
+QToolButton#logDockExpandButton:focus {
+    border: 1px solid #60CDFF;
 }
 
 /* The animated pill replaces the stylesheet underline in the main window. */
@@ -5783,7 +5083,8 @@ QFrame#fluentSettingRow {
     border: none;
     border-top: 1px solid #353535;
 }
-QFrame#fluentSettingRow:hover {
+QFrame#fluentSettingRow[switchRow="true"]:hover,
+QFrame#fluentSettingRow[choiceRow="true"]:hover {
     background-color: #323232;
 }
 QLabel#fluentSettingTitle {
@@ -5795,9 +5096,10 @@ QLabel#fluentSettingDescription {
     font-size: 8.5pt;
     background-color: transparent;
 }
+/* Fluent's disabled text tone: still readable, clearly off. */
 QLabel#fluentSettingTitle:disabled,
 QLabel#fluentSettingDescription:disabled {
-    color: #555555;
+    color: #787878;
 }
 QCheckBox[fluentSwitch="true"] {
     spacing: 0px;
@@ -5823,9 +5125,6 @@ QCheckBox[fluentSwitch="true"]::indicator:unchecked:disabled {
 }
 QCheckBox[fluentSwitch="true"]::indicator:checked:disabled {
     image: url(./mo2-fluent-v4-dark/switch-on-disabled.svg);
-}
-QFrame#fluentSettingRow[fluentGridRow="true"] {
-    border-top: none;
 }
 
 /* Animated switches: FluentSwitchPainter draws them in these colors over the
@@ -5878,14 +5177,16 @@ QDialog#SettingsDialog QTabWidget#tabWidget QWidget#nexusTab,
 QDialog#SettingsDialog QTabWidget#tabWidget QWidget#pluginsTab,
 QDialog#SettingsDialog QTabWidget#tabWidget QWidget#workaroundTab,
 QDialog#SettingsDialog QTabWidget#tabWidget QWidget#diagnosticsTab,
-QDialog#SettingsDialog QTabWidget#tabWidget QStackedWidget#qt_tabwidget_stackedwidget,
+QDialog#SettingsDialog QTabWidget#tabWidget QWidget#developerTab,
 QDialog#SettingsDialog QTabWidget#tabWidget QScrollArea,
-QDialog#SettingsDialog QTabWidget#tabWidget QScrollArea > QWidget#qt_scrollarea_viewport,
-QDialog#SettingsDialog QTabWidget#tabWidget QScrollArea > QWidget#qt_scrollarea_viewport > QWidget,
 QDialog#SettingsDialog QWidget#fluentPageContent {
     background-color: transparent;
     border: none;
 }
+QFrame#fluentSettingRow[fluentGridRow="true"] {
+    border-top: none;
+}
+
 QDialog#SettingsDialog QWidget#fluentNavPage QFrame#fluentSettingRow QLabel#fluentSettingTitle {
     font-weight: normal;
     padding: 0px;
@@ -5898,42 +5199,11 @@ QDialog#SettingsDialog QWidget#fluentNavPage QLabel#fluentSettingSubheading {
 }
 
 /* About MO2 Revamped (python plugin): pivot tabs like the rest of Fluent. */
-QDialog#MO2RevampedAboutDialog QTabWidget#mo2RevampedAboutTabs::pane {
-    background-color: #2B2B2B;
-    border: 1px solid #363636;
-    border-radius: 8px;
-    top: -1px;
-}
-QDialog#MO2RevampedAboutDialog QTabWidget#mo2RevampedAboutTabs QTabBar::tab {
-    color: #C5C5C5;
-    background-color: transparent;
-    border: none;
-    border-bottom: 3px solid transparent;
-    border-radius: 0px;
-    min-height: 22px;
-    padding: 7px 12px 5px 12px;
-    margin: 0px 2px 0px 0px;
-}
-QDialog#MO2RevampedAboutDialog QTabWidget#mo2RevampedAboutTabs QTabBar::tab:hover {
-    color: #FFFFFF;
-    background-color: transparent;
-    border-bottom-color: #353535;
-}
-QDialog#MO2RevampedAboutDialog QTabWidget#mo2RevampedAboutTabs QTabBar::tab:selected {
-    color: #FFFFFF;
-    background-color: transparent;
-    border-bottom: 3px solid #4CC2FF;
-}
 
 /* About: the program logo stands on its own, without the round badge. */
-QDialog#MO2RevampedAboutDialog QLabel#mo2RevampedAboutLogo {
-    background-color: transparent;
-    border: none;
-    padding: 0px;
-}
 
 /* Dialogs: every button and field at the Windows 11 height of 32px. These
-   generic rules replace the classic per-dialog looks, which the generator
+   generic rules replace the per-dialog looks, which the generator
    drops, and the per-widget style sheets FluentDialogs used to set. */
 QDialog QPushButton {
     min-height: 20px;
@@ -6030,7 +5300,7 @@ QDialog QToolButton[fluentButton="true"]::menu-button {
 }
 
 /* scrolling pages of dialogs share the dialog surface */
-QDialog QScrollArea, QDialog QScrollArea > QWidget#qt_scrollarea_viewport {
+QDialog QScrollArea{
     background-color: transparent;
     border: none;
 }
@@ -6054,8 +5324,11 @@ QDialog QGroupBox > QWidget {
 }
 
 /* Mod information, Nexus page: the installed version in the status tones */
-QDialog#ModInfoDialog QLineEdit#version[versionState="outdated"] {
-    color: #FF99A4;
+QDialog#ModInfoDialog QLineEdit#version[versionState="update"] {
+    color: #60CDFF;
+}
+QDialog#ModInfoDialog QLineEdit#version[versionState="older"] {
+    color: #FCE100;
 }
 QDialog#ModInfoDialog QLineEdit#version[versionState="current"] {
     color: #6CCB5F;
@@ -6175,6 +5448,11 @@ QDialog[fluentContentDialog="true"],
 QDialog[fluentContentDialog="true"] QWidget#fluentDialogContent {
     background-color: #2B2B2B;
 }
+QDialog[fluentContentDialog="true"] QLabel#qt_msgbox_label,
+QDialog[fluentContentDialog="true"] QLabel#qt_msgbox_informativelabel,
+QLabel#fluentDialogIcon {
+    background-color: transparent;
+}
 QLabel#fluentDialogTitle {
     color: #FFFFFF;
     font-size: 15pt;
@@ -6203,7 +5481,7 @@ QLabel#instanceNameValidation {
     background-color: transparent;
 }
 QScrollArea#deleteInstanceScroll {
-    background-color: #202226;
+    background-color: #2E2E2E;
     border: 1px solid #363636;
     border-radius: 8px;
 }
@@ -6212,7 +5490,7 @@ QFrame#deleteInstanceList {
     background-color: transparent;
 }
 QFrame#instanceHelpExample {
-    background-color: #202226;
+    background-color: #2E2E2E;
     border: 1px solid #363636;
     border-radius: 6px;
 }
@@ -6232,11 +5510,11 @@ QDialog#CreateInstanceDialog QStackedWidget#pathPages > QWidget,
 QDialog#CreateInstanceDialog QWidget#wizardPageTop,
 QDialog#CreateInstanceDialog QWidget#wizardPadded,
 QDialog#CreateInstanceDialog QWidget#widget_9,
-QDialog#CreateInstanceDialog QWidget#detectedPrograms,
 QDialog#CreateInstanceDialog QWidget#widget_13,
 QDialog#CreateInstanceDialog QWidget#widget_15,
 QDialog#CreateInstanceDialog QWidget#widget_19,
 QDialog#CreateInstanceDialog QWidget#widget_25,
+QDialog#CreateInstanceDialog QWidget#eldenRingSaveModeCard,
 QDialog#CreateInstanceDialog QWidget#review,
 QDialog#CreateInstanceDialog QDialogButtonBox#editions {
     background-color: transparent;
@@ -6273,15 +5551,29 @@ QLabel[wizardCompare="cell"] {
     color: #FFFFFF;
     background-color: transparent;
 }
+QWidget#wizardProgressTrack, QWidget#wizardFieldBox {
+    background-color: transparent;
+}
+/* the status bar's loading bar: thin, no text */
+QProgressBar#statusLoadingBar {
+    background-color: #353535;
+    border: none;
+    border-radius: 1px;
+    min-height: 3px;
+    max-height: 3px;
+}
+QProgressBar#statusLoadingBar::chunk {
+    background-color: #4CC2FF;
+    border-radius: 1px;
+}
 QProgressBar#wizardProgress {
     background-color: #353535;
     border: none;
-    border-top-left-radius: 7px;
-    border-top-right-radius: 7px;
+    border-radius: 2px;
 }
 QProgressBar#wizardProgress::chunk {
     background-color: #4CC2FF;
-    border-top-left-radius: 7px;
+    border-radius: 2px;
 }
 QLabel[wizardPageTitle="true"] {
     color: #FFFFFF;
@@ -6296,7 +5588,7 @@ QLabel[wizardPageText="true"] {
 QLabel[wizardRowText="true"],
 QLabel#wizardNamePath,
 QLabel#diskSpace,
-QLabel#label_11 {
+QDialog#CreateInstanceDialog QLabel#label_11 {
     color: #9A9A9A;
     font-size: 8.5pt;
     background-color: transparent;
@@ -6372,6 +5664,12 @@ QLabel[wizardInfoBar="critical"] {
     border-radius: 4px;
     padding: 8px 12px;
 }
+QLabel[wizardInfoBar="success"] {
+    color: #9FD89F;
+    background-color: #1E3A1F;
+    border-radius: 4px;
+    padding: 8px 12px;
+}
 
 /* the folder buttons next to the path fields */
 QDialog#CreateInstanceDialog QToolButton[wizardBrowse="true"] {
@@ -6408,4 +5706,569 @@ QDialog#CreateInstanceDialog QTextEdit#creationLog {
     background-color: #202226;
     border: 1px solid #363636;
     border-radius: 6px;
+}
+
+/* Windows 11 scroll bars: FluentScrollBarPainter draws the line, thumb, track
+   and arrows over each bar ([fluentScroll=true]); the theme sizes the bar,
+   leaves room for the arrows and hides its own handle. */
+/* where two scroll bars meet */
+QAbstractScrollArea::corner {
+    background: transparent;
+    border: none;
+}
+
+QScrollBar[fluentScroll=true]:vertical {
+    width: 12px;
+    margin: 0px;
+    border: none;
+    background-color: transparent;
+}
+QScrollBar[fluentScroll=true]:horizontal {
+    height: 12px;
+    margin: 0px;
+    border: none;
+    background-color: transparent;
+}
+QScrollBar[fluentScroll=true]::handle:vertical {
+    background-color: transparent;
+    border: none;
+    min-height: 32px;
+}
+QScrollBar[fluentScroll=true]::handle:horizontal {
+    background-color: transparent;
+    border: none;
+    min-width: 32px;
+}
+QScrollBar[fluentScroll=true]::sub-line:vertical {
+    height: 12px;
+    subcontrol-origin: margin;
+    subcontrol-position: top;
+    background: transparent;
+    border: none;
+}
+QScrollBar[fluentScroll=true]::add-line:vertical {
+    height: 12px;
+    subcontrol-origin: margin;
+    subcontrol-position: bottom;
+    background: transparent;
+    border: none;
+}
+QScrollBar[fluentScroll=true]::sub-line:horizontal {
+    width: 12px;
+    subcontrol-origin: margin;
+    subcontrol-position: left;
+    background: transparent;
+    border: none;
+}
+QScrollBar[fluentScroll=true]::add-line:horizontal {
+    width: 12px;
+    subcontrol-origin: margin;
+    subcontrol-position: right;
+    background: transparent;
+    border: none;
+}
+QScrollBar[fluentScroll=true]::up-arrow,
+QScrollBar[fluentScroll=true]::down-arrow,
+QScrollBar[fluentScroll=true]::left-arrow,
+QScrollBar[fluentScroll=true]::right-arrow {
+    image: none;
+    background: none;
+    width: 0px;
+    height: 0px;
+}
+QScrollBar[fluentScroll=true]::add-page,
+QScrollBar[fluentScroll=true]::sub-page {
+    background: transparent;
+}
+
+/* Settings > Developer: built in code, with the section titles and card
+   spacing of the General page */
+QDialog#SettingsDialog QWidget#developerTab QLabel#generalSectionTitle {
+    color: #FFFFFF;
+    font-size: 10pt;
+    font-weight: 600;
+}
+QDialog#SettingsDialog QWidget#developerTab QGroupBox {
+    margin-top: 4px;
+}
+/* the Developer page is built in code: its title and subtitle sit like the
+   other pages' ones */
+QDialog#SettingsDialog QWidget#developerTab QLabel#developerPageTitle {
+    padding: 2px 0px 0px 0px;
+}
+QDialog#SettingsDialog QWidget#developerTab QLabel#developerPageSubtitle {
+    font-size: 9pt;
+    padding: 1px 0px 3px 0px;
+}
+
+/* the Elden Ring save rows of the New instance wizard (Save Isolation): their
+   texts read as the other rows' descriptions */
+QDialog#CreateInstanceDialog QLabel#eldenRingCreateInstanceSaveStatus,
+QDialog#CreateInstanceDialog QLabel#eldenRingCreateInstanceGameSaveProfileNote {
+    color: #9A9A9A;
+    background-color: transparent;
+    font-size: 8.5pt;
+    padding: 0px;
+}
+
+/* Menus: compact rows, close to Windows 11's own. */
+QMenu::item,
+QMenu#executableAddMenu::item,
+QMenu#modListOptionsMenu::item,
+QMenu#openFolderMenuPopup::item {
+    min-height: 18px;
+    padding: 4px 26px 4px 10px;
+    margin: 0px;
+}
+/* and the lists that drop down from a field, the same height */
+QComboBox QAbstractItemView::item {
+    min-height: 20px;
+    padding: 3px 10px;
+}
+/* Settings > Plugins: the plugin's name over its author and version, rows with room */
+QDialog#SettingsDialog QWidget#pluginsTab QWidget#pluginDescription QLabel#pluginDetailsName {
+    color: #FFFFFF;
+    font-size: 12pt;
+    font-weight: 600;
+}
+QDialog#SettingsDialog QWidget#pluginsTab QWidget#pluginDescription QLabel#pluginDetailsCaption {
+    color: #9A9A9A;
+}
+QTreeWidget#pluginsList::item {
+    min-height: 22px;
+    padding: 5px 4px;
+}
+QDialog#SettingsDialog QWidget#pluginsTab QWidget#pluginDescription {
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+}
+QDialog#SettingsDialog QWidget#pluginsTab QWidget#pluginDescription QLabel#pluginDetailsName,
+QDialog#SettingsDialog QWidget#pluginsTab QWidget#pluginDescription QLabel#pluginDetailsCaption {
+    padding: 0px;
+}
+QDialog#SettingsDialog QWidget#pluginsTab QWidget#pluginDescription QLabel#descriptionLabel {
+    padding: 0px 0px 0px 4px;
+}
+/* Settings > Nexus: its groups sit inside cards, without an inset of their own */
+QDialog#SettingsDialog QWidget#nexusTab QGroupBox#nexusAccountGroup,
+QDialog#SettingsDialog QWidget#nexusTab QGroupBox#nexusUsageGroup,
+QDialog#SettingsDialog QWidget#nexusTab QGroupBox#nexusConnectionGroup,
+QDialog#SettingsDialog QWidget#nexusTab QGroupBox#nexusOptionsGroup,
+QDialog#SettingsDialog QWidget#nexusTab QGroupBox#nexusServersGroup {
+    margin: 0px;
+    padding: 0px;
+    border: none;
+    background-color: transparent;
+}
+QDialog#SettingsDialog QWidget#nexusTab QWidget#nexusFeatureOptions,
+QDialog#SettingsDialog QWidget#nexusTab QWidget#nexusIntegrationTools {
+    margin: 0px;
+    padding: 0px;
+}
+/* The hover of a row or a choice is rounded, as in Windows 11 */
+QFrame#fluentSettingRow[switchRow="true"]:hover,
+QFrame#fluentSettingRow[choiceRow="true"]:hover {
+    border-radius: 6px;
+    border-top: 1px solid transparent;
+}
+/* The choice rows of "already installed" take the keyboard focus. */
+QFrame#fluentSettingRow[choiceRow="true"]:focus {
+    border: 1px solid #60CDFF;
+    border-radius: 6px;
+}
+QDialog#CreateInstanceDialog QCommandLinkButton[wizardChoice="true"]:hover,
+QDialog#CreateInstanceDialog QCommandLinkButton#gameChoice:hover {
+    border-radius: 6px;
+    border-top-color: transparent;
+}
+QTreeWidget#pluginsList::item:hover,
+QTreeWidget#pluginsList::item:selected {
+    border-radius: 4px;
+}
+/* Run has nothing to start: no accent line by its arrow */
+QToolButton#startButton[runState="idle"]::menu-button:disabled {
+    border-left-color: #353535;
+}
+/* uibase's question dialogs: their choices as the wizard's, the icon on the card */
+
+QDialog#SelectionDialog QCommandLinkButton,
+QDialog#SelectionDialog QCommandLinkButton:default {
+    color: #FFFFFF;
+    background-color: transparent;
+    border: 1px solid #353535;
+    border-radius: 6px;
+    padding: 10px 14px;
+    text-align: left;
+}
+QDialog#SelectionDialog QCommandLinkButton:hover {
+    background-color: #323232;
+}
+QDialog#SelectionDialog QCommandLinkButton:pressed {
+    background-color: #292B2F;
+}
+
+/* The mod list's rows are tall: its rename field is a normal field. */
+QTreeView#modList QLineEdit {
+    min-height: 20px;
+    max-height: 26px;
+    padding: 0px 6px;
+    border-radius: 4px;
+}
+/* The Nexus page's cards sit as far apart as the other pages' cards. */
+QDialog#SettingsDialog QWidget#nexusTab QWidget#nexusAccountCard,
+QDialog#SettingsDialog QWidget#nexusTab QWidget#nexusUsageCard,
+QDialog#SettingsDialog QWidget#nexusTab QWidget#nexusConnectionCard,
+QDialog#SettingsDialog QWidget#nexusTab QWidget#nexusOptionsCard,
+QDialog#SettingsDialog QWidget#nexusTab QWidget#nexusServersCard {
+    margin-top: 4px;
+}
+/* The list paints its own selection, row by row; only the arrow gap would
+   show this one. */
+QTreeWidget#categoryTree::item:selected,
+QTreeWidget#categoryTree::item:selected:!active {
+    background-color: transparent;
+}
+
+/* Card titles as large as in the other windows. */
+QDialog#SettingsDialog QWidget#generalTab QLabel#generalSectionTitle,
+QDialog#SettingsDialog QWidget#pathsTab QLabel#pathsSectionTitle,
+QDialog#SettingsDialog QWidget#uiTab QLabel#modListDisplaySectionTitle,
+QDialog#SettingsDialog QWidget#uiTab QLabel#modListWorkflowSectionTitle,
+QDialog#SettingsDialog QWidget#uiTab QLabel#collapsibleSeparatorsSectionTitle,
+QDialog#SettingsDialog QWidget#themeTab QLabel#themeSectionTitle,
+QDialog#SettingsDialog QWidget#pluginsTab QLabel#pluginSectionTitle,
+QDialog#SettingsDialog QWidget#diagnosticsTab QLabel#diagnosticsSectionTitle,
+QDialog#SettingsDialog QWidget#nexusTab QLabel#nexusAccountTitle,
+QDialog#SettingsDialog QWidget#nexusTab QLabel#nexusUsageTitle,
+QDialog#SettingsDialog QWidget#nexusTab QLabel#nexusConnectionTitle,
+QDialog#SettingsDialog QWidget#nexusTab QLabel#nexusOptionsTitle,
+QDialog#SettingsDialog QWidget#nexusTab QLabel#nexusServersTitle,
+QDialog#SettingsDialog QWidget#workaroundTab QLabel#workaroundBehaviorTitle,
+QDialog#SettingsDialog QWidget#workaroundTab QLabel#workaroundMaintenanceTitle,
+QDialog#SettingsDialog QWidget#workaroundTab QLabel#workaroundNetworkTitle,
+QDialog#SettingsDialog QWidget#workaroundTab QLabel#workaroundSteamTitle,
+QDialog#SettingsDialog QWidget#workaroundTab QLabel#workaroundVfsTitle {
+    font-size: 12pt;
+}
+
+/* Settings pages: the row titles of Paths are primary text, as on every other page. */
+QDialog#SettingsDialog QWidget#pathsTab QFrame#fluentSettingRow QLabel#fluentSettingTitle {
+    color: #FFFFFF;
+}
+
+/* ===============================================================   Visual review: main window, menus, Overwrite, Filters, Notifications,
+   Downloads and the mod list action dialogs.
+   ====================================================================== */
+
+/* Card titles are the size of every other window's. */
+QDialog#filterOptionsDialog QLabel#filterCriteriaHeading,
+QDialog#filterOptionsDialog QLabel#filterActionsHeading,
+QDialog#filterOptionsDialog QLabel#filterBehaviorHeading {
+    font-size: 12pt;
+}
+
+/* The heading starts where its rows do. */
+QTreeWidget#filters QHeaderView::section {
+    padding-left: 6px;
+}
+
+QDialog#filterOptionsDialog QComboBox#filtersSeparators {
+    color: #FFFFFF;
+}
+
+/* Notifications: readable note, one frame around the list. */
+ProblemsDialog QLabel#fluentSettingDescription {
+    color: #C5C5C5;
+}
+
+QListWidget#problemsWidget {
+    background-color: transparent;
+    border: none;
+}
+
+/* Overwrite: the header reaches the frame. */
+QTreeView#filesView {
+    padding: 0px;
+}
+/* Mod information and new instance wizard (visual review) */
+QDialog#CreateInstanceDialog QCommandLinkButton[wizardChoice="true"],
+QDialog#CreateInstanceDialog QCommandLinkButton#gameChoice {
+    qproperty-descriptionColor: #9A9A9A;
+}
+QDialog#ModInfoDialog QTabWidget#tabConflictsTabs::pane {
+    border: none;
+}
+
+/* Settings pages: the slot of Restore default colors takes the card's colour. */
+QDialog#SettingsDialog QWidget#themeTab QGroupBox#themeColorsGroup QWidget#widget_5 {
+    background-color: #2B2B2B;
+    border: none;
+}
+
+/* Settings pages: the selected plugin is one pill across its branch and its text. */
+QTreeWidget#pluginsList::item:selected {
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+}
+QTreeWidget#pluginsList::branch:selected:!has-children {
+    background-color: #343B44;
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+}
+
+/* Settings pages: the options table's headers start where its rows do. */
+QTreeWidget#pluginSettingsList QHeaderView::section {
+    padding-left: 5px;
+}
+
+/* Settings pages: a scroll bar in a multi-line prompt sits on the field's colour. */
+QInputDialog QPlainTextEdit QScrollBar:vertical {
+    background-color: #2F2F2F;
+}
+/* The log's rows reach the frame and line up with its title bar. */
+QDockWidget#logDock QTreeView#logList {
+    padding: 0px 0px 2px 0px;
+}
+
+/* Each list's headings start where its values do. */
+QWidget#dataTab QTreeView#dataTree QHeaderView::section,
+QWidget#savesTab QTreeWidget#savegameList QHeaderView::section {
+    padding-left: 7px;
+}
+
+/* The first column starts at the same place in the three tabs. */
+QWidget#dataTab QTreeView#dataTree::item,
+QWidget#dataTab QTreeView#dataTree::item:hover,
+QWidget#dataTab QTreeView#dataTree::item:selected,
+QWidget#dataTab QTreeView#dataTree::item:focus,
+QWidget#dataTab QTreeView#dataTree::item:selected:focus,
+QWidget#dataTab QTreeView#dataTree::item:hover:selected,
+QWidget#savesTab QTreeWidget#savegameList::item,
+QWidget#savesTab QTreeWidget#savegameList::item:hover,
+QWidget#savesTab QTreeWidget#savegameList::item:selected,
+QWidget#savesTab QTreeWidget#savegameList::item:focus,
+QWidget#savesTab QTreeWidget#savegameList::item:selected:focus,
+QWidget#savesTab QTreeWidget#savegameList::item:hover:selected {
+    padding-left: 4px;
+}
+
+QWidget#downloadTab DownloadListView#downloadView QHeaderView::section {
+    padding-left: 7px;
+}
+/* C++ windows, second visual pass */
+QPlainTextEdit#textFileEditor,
+QPlainTextEdit#iniFileEditor {
+    padding: 0px;
+}
+QPlainTextEdit#textFileEditor > QWidget,
+QPlainTextEdit#iniFileEditor > QWidget,
+QPlainTextEdit#textFileEditor QScrollBar:vertical,
+QPlainTextEdit#iniFileEditor QScrollBar:vertical,
+QPlainTextEdit#textFileEditor QScrollBar:horizontal,
+QPlainTextEdit#iniFileEditor QScrollBar:horizontal {
+    background-color: #2F2F2F;
+}
+QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {
+    background-color: #292929;
+    border: 1px solid #343434;
+    border-bottom: 1px solid #343434;
+}
+QDialog#CreateInstanceDialog QPushButton#next {
+    padding-left: 8px;
+    padding-right: 8px;
+}
+
+/* Games with plugin files: the Plugins and Archives tabs, as the other tabs. */
+QWidget#espTab PluginListView#espList::indicator { width: 36px; height: 18px; }
+QWidget#espTab PluginListView#espList::indicator:unchecked { image: url(./mo2-fluent-v4-dark/switch-off.svg); }
+QWidget#espTab PluginListView#espList::indicator:unchecked:hover { image: url(./mo2-fluent-v4-dark/switch-off-hover.svg); }
+QWidget#espTab PluginListView#espList::indicator:checked { image: url(./mo2-fluent-v4-dark/switch-on.svg); }
+QWidget#espTab PluginListView#espList::indicator:checked:hover { image: url(./mo2-fluent-v4-dark/switch-on-hover.svg); }
+QWidget#espTab PluginListView#espList::item,
+QWidget#espTab PluginListView#espList::item:hover,
+QWidget#espTab PluginListView#espList::item:selected { padding: 4px 9px; }
+QWidget#bsaTab QTreeWidget#bsaList::indicator { width: 36px; height: 18px; }
+QWidget#bsaTab QTreeWidget#bsaList::indicator:unchecked,
+QWidget#bsaTab QTreeWidget#bsaList::indicator:unchecked:disabled { image: url(./mo2-fluent-v4-dark/switch-off-disabled.svg); }
+QWidget#bsaTab QTreeWidget#bsaList::indicator:checked,
+QWidget#bsaTab QTreeWidget#bsaList::indicator:checked:disabled { image: url(./mo2-fluent-v4-dark/switch-on-disabled.svg); }
+QWidget#bsaTab QTreeWidget#bsaList::item { padding: 4px 9px; }
+QWidget#espTab QLineEdit#espFilterEdit { min-height: 24px; }
+/* Tools that come as plugins of their own. */
+MOBase--TextViewer QTabWidget::pane { border: none; }
+MOBase--TextViewer QCheckBox::indicator { width: 36px; height: 18px; }
+MOBase--TextViewer QCheckBox::indicator:unchecked { image: url(./mo2-fluent-v4-dark/switch-off.svg); }
+MOBase--TextViewer QCheckBox::indicator:checked { image: url(./mo2-fluent-v4-dark/switch-on.svg); }
+BsaPacker--PackerDialog { min-width: 440px; min-height: 360px; }
+
+/* Segmented choices (the DDS preview's channels and backgrounds): the
+   chosen one keeps full ink, a raised fill and the accent outline. */
+QToolButton[fluentSegment="true"] {
+    padding: 3px 8px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+}
+QToolButton[fluentSegment="true"]:checked,
+QToolButton[fluentSegment="true"]:checked:hover {
+    color: #FFFFFF;
+    background-color: #33363B;
+    border: 1px solid #4CC2FF;
+}
+QToolButton[fluentSegment="true"]:checked:hover {
+    background-color: #3A3D42;
+}
+
+/* The Configurator's setting rows: fields and buttons as compact as in the
+   Settings window. */
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QPushButton {
+    padding: 4px 16px;
+    border-radius: 4px;
+}
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QLineEdit,
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QComboBox,
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QSpinBox,
+QDialog#ConfiguratorDialog QFrame#fluentSettingRow QDoubleSpinBox {
+    min-height: 22px;
+    max-height: 22px;
+    padding: 4px 10px;
+    border-radius: 4px;
+}
+
+/* BAIN wizard: the lists and texts inside its cards fill the card */
+QDialog#BainWizardDialog QFrame[fluentCard="true"] QListWidget,
+QDialog#BainWizardDialog QFrame[fluentCard="true"] QTextBrowser,
+QDialog#BainWizardDialog QFrame[fluentCard="true"] QPlainTextEdit#bainMessage {
+    background-color: transparent;
+    border: none;
+}
+QDialog#BainWizardDialog QScrollArea#bainPageText,
+QDialog#BainWizardDialog QScrollArea#bainPageText > QWidget > QWidget {
+    background-color: transparent;
+    border: none;
+}
+
+/* FOMOD installer: each step scrolls at the window's edge, its groups are cards */
+QDialog#FomodInstallerDialog QGroupBox#fomodStep {
+    background-color: transparent;
+    border: none;
+    margin: 0px;
+    padding: 0px;
+}
+QDialog#FomodInstallerDialog QScrollArea#fomodStepScroll,
+QDialog#FomodInstallerDialog QScrollArea#fomodStepScroll > QWidget > QWidget {
+    background-color: transparent;
+    border: none;
+}
+QDialog#FomodInstallerDialog QGroupBox#fomodGroup {
+    background-color: #2B2B2B;
+    border: 1px solid #363636;
+    border-radius: 8px;
+    margin: 0px;
+    padding: 0px;
+}
+QDialog#FomodInstallerDialog QTextBrowser#fomodDescription {
+    background-color: transparent;
+    border: none;
+    /* the text lines up with the option's name above it */
+    padding: 0px;
+}
+/* FOMOD pictures: a dark overlay in both themes */
+QDialog#FomodScreenshotDialog QPushButton#fomodViewerButton {
+    color: #FFFFFF;
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-size: 16px;
+    background-color: rgba(255, 255, 255, 20);
+    border: none;
+    border-radius: 22px;
+    padding: 0px;
+    min-width: 44px;
+    min-height: 44px;
+}
+QDialog#FomodScreenshotDialog QPushButton#fomodViewerButton:hover {
+    background-color: rgba(255, 255, 255, 40);
+}
+QDialog#FomodScreenshotDialog QPushButton#fomodViewerButton:pressed {
+    background-color: rgba(255, 255, 255, 28);
+}
+QDialog#FomodScreenshotDialog QPushButton#fomodViewerButton:disabled {
+    color: rgba(255, 255, 255, 90);
+    background-color: rgba(255, 255, 255, 8);
+}
+QDialog#FomodScreenshotDialog QLabel#fomodViewerText {
+    color: rgba(255, 255, 255, 200);
+}
+QDialog#FomodScreenshotDialog QLabel#fomodViewerTitle {
+    color: #FFFFFF;
+    font-size: 12pt;
+    font-weight: 600;
+}
+QDialog#FomodScreenshotDialog QListWidget#fomodViewerStrip {
+    background-color: transparent;
+    border: none;
+}
+QDialog#FomodScreenshotDialog QListWidget#fomodViewerStrip::item {
+    border: 2px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+}
+QDialog#FomodScreenshotDialog QListWidget#fomodViewerStrip::item:hover {
+    background-color: rgba(255, 255, 255, 20);
+}
+QDialog#FomodScreenshotDialog QListWidget#fomodViewerStrip::item:selected {
+    border: 2px solid #FFFFFF;
+    background-color: rgba(255, 255, 255, 20);
+}
+QDialog#FomodScreenshotDialog QPushButton#fomodViewerButton:focus {
+    border: 2px solid #FFFFFF;
+}
+/* OMOD options: the list scrolls at its edge, the description fills its card */
+QDialog#omodSelectDialog QScrollArea#omodOptionsScroll,
+QDialog#omodSelectDialog QScrollArea#omodOptionsScroll > QWidget > QWidget,
+QDialog#omodSelectDialog QPlainTextEdit#omodDescription {
+    background-color: transparent;
+    border: none;
+}
+/* a save's details over the Saves tab: a flyout card */
+QFrame#revampedSaveCard {
+    background-color: #2C2C2C;
+    border: 1px solid #3A3A3A;
+    border-radius: 8px;
+}
+QFrame#revampedSaveCard QLabel {
+    background-color: transparent;
+}
+
+/* The floating log is a window of its own: Windows draws its frame and
+   corners, and the main window's Mica is not behind it. The log fills it
+   square and opaque, without a second frame inside Windows' own. */
+QDockWidget#logDock[fluentFloating="true"],
+QDockWidget#logDock[fluentFloating="true"] QWidget#dockWidgetContents,
+QMainWindow#MainWindow[fluentMica="true"] QDockWidget#logDock[fluentFloating="true"],
+QMainWindow#MainWindow[fluentMica="true"] QDockWidget#logDock[fluentFloating="true"] QWidget#dockWidgetContents {
+    background-color: #2B2B2B;
+    border: none;
+    border-radius: 0px;
+}
+QDockWidget#logDock[fluentFloating="true"] QWidget#logDockTitleBar {
+    border-top: none;
+    border-left: none;
+    border-right: none;
+    border-radius: 0px;
+}
+QDockWidget#logDock[fluentFloating="true"] QTreeView#logList {
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    border-radius: 0px;
+}
+
+/* The status bar is a caption on the window surface, like the gaps between
+   the cards: no full-width line cutting under the cards' rounded edges. */
+QStatusBar,
+QMainWindow#MainWindow QStatusBar#statusBar {
+    border: none;
 }

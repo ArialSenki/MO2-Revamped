@@ -1,14 +1,21 @@
 #include "modinfodialogtextfiles.h"
+#include <QPersistentModelIndex>
+#include <QSignalBlocker>
+#include <QTimer>
 #include "modinfodialog.h"
 #include "settings.h"
 #include "ui_modinfodialog.h"
+#include <QFile>
+#include <QFileInfo>
 #include <QMessageBox>
 
 class FileListModel : public QAbstractItemModel
 {
 public:
+  // each reset is a pair: Qt 6.8 and later warn about an end without a begin
   void clear()
   {
+    beginResetModel();
     m_files.clear();
     endResetModel();
   }
@@ -58,6 +65,7 @@ public:
 
   void finished()
   {
+    beginResetModel();
     std::sort(m_files.begin(), m_files.end(), [](const auto& a, const auto& b) {
       return (naturalCompare(a.text, b.text) < 0);
     });
@@ -130,15 +138,18 @@ bool GenericFilesTab::canClose()
 
   const int res = QMessageBox::question(
       parentWidget(), QObject::tr("Save changes?"),
-      QObject::tr("Save changes to \"%1\"?").arg(m_editor->filename()),
+      QFile::exists(m_editor->filename())
+          ? QObject::tr("Save changes to \"%1\"?").arg(m_editor->filename())
+          : QObject::tr("\"%1\" no longer exists. Save your changes as a new file?")
+                .arg(m_editor->filename()),
       QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
 
   if (res == QMessageBox::Cancel) {
     return false;
   }
 
-  if (res == QMessageBox::Yes) {
-    m_editor->save();
+  if (res == QMessageBox::Yes && !m_editor->save()) {
+    return false;
   }
 
   return true;
@@ -158,6 +169,34 @@ void GenericFilesTab::update()
 {
   m_model->finished();
   setHasData(m_model->rowCount() > 0);
+
+  // opens a file right away instead of an empty editor, the readme first
+  auto* model = m_list->model();
+  if (!m_list->currentIndex().isValid() && model != nullptr && model->rowCount() > 0) {
+    // a huge log would freeze the dialog each time it updates: those wait
+    // until they are picked
+    constexpr qint64 AutoOpenLimit = 2 * 1024 * 1024;
+    const auto openable = [&](const QModelIndex& index) {
+      return QFileInfo(m_model->fullPath(m_filter.mapToSource(index))).size() <=
+             AutoOpenLimit;
+    };
+
+    QModelIndex first;
+    for (int row = 0; row < model->rowCount(); ++row) {
+      const QModelIndex index = model->index(row, 0);
+      const bool readme =
+          index.data().toString().contains(QStringLiteral("readme"), Qt::CaseInsensitive);
+      if ((readme || !first.isValid()) && openable(index)) {
+        first = index;
+        if (readme) {
+          break;
+        }
+      }
+    }
+    if (first.isValid()) {
+      m_list->selectionModel()->setCurrentIndex(first, QItemSelectionModel::ClearAndSelect);
+    }
+  }
 }
 
 void GenericFilesTab::saveState(Settings& s)
@@ -174,7 +213,18 @@ void GenericFilesTab::onSelection(const QModelIndex& current,
                                   const QModelIndex& previous)
 {
   if (!canClose()) {
-    m_list->selectionModel()->select(previous, QItemSelectionModel::Current);
+    // MO2 Revamped: Cancel on "save changes?" left the new file highlighted
+    // while the editor still showed the old one (and a click on it did nothing);
+    // the old one becomes current again once this change is over
+    const QPersistentModelIndex back(previous);
+    QTimer::singleShot(0, m_list, [this, back] {
+      if (back.isValid()) {
+        QSignalBlocker blocker(m_list->selectionModel());
+        m_list->selectionModel()->setCurrentIndex(
+            back, QItemSelectionModel::ClearAndSelect);
+        m_list->viewport()->update();
+      }
+    });
     return;
   }
 
@@ -221,11 +271,17 @@ bool IniFilesTab::wantsFile(const QString& rootPath, const QString& fullPath) co
   static const QString extensions[] = {".ini"};
   static const QString meta("meta.ini");
 
+  // MO2 Revamped: only MO2's own meta.ini, in the mod's folder and in any case, is
+  // left out; "Skymeta.ini" and a meta.ini in a subfolder were left out too, and
+  // "Meta.ini" was shown for editing while MO2 writes it
+  const QString relative = fullPath.mid(rootPath.length() + 1);
+  if (relative.compare(meta, Qt::CaseInsensitive) == 0) {
+    return false;
+  }
+
   for (const auto& e : extensions) {
     if (fullPath.endsWith(e, Qt::CaseInsensitive)) {
-      if (!fullPath.endsWith(meta)) {
-        return true;
-      }
+      return true;
     }
   }
 

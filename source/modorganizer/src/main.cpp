@@ -1,8 +1,11 @@
 #include "commandline.h"
+#include <QApplication>
+#include <QFont>
 #include "env.h"
 #include "instancemanager.h"
 #include "loglist.h"
 #include "moapplication.h"
+#include "quickui.h"
 #include "multiprocess.h"
 #include "organizercore.h"
 #include "shared/util.h"
@@ -16,6 +19,12 @@
 #include <string>
 #include <vector>
 #include <windows.h>
+
+#include "fluentdialogs.h"
+#include <QPushButton>
+#include <psapi.h>
+
+#include "../../revamped/wine/winefonts.h"
 
 using namespace MOBase;
 
@@ -58,8 +67,15 @@ void configureDiagnosticsFromEnvironment() noexcept
   wchar_t value[2] = {};
   const DWORD length = GetEnvironmentVariableW(
       L"MO2_REVAMPED_DIAGNOSTICS", value, static_cast<DWORD>(std::size(value)));
-  InterlockedExchange(&g_revampedDiagnosticsEnabled,
-                      length == 1 && value[0] == L'1' ? 1 : 0);
+  bool enabled = length == 1 && value[0] == L'1';
+  // MO2 Revamped: under Wine and Proton (Linux, Steam Deck) on unless set to 0.
+  // Reports from there often had no file at all: MO2 had stopped before its
+  // log, which only starts once an instance is open. logs\startup_diagnostics.log
+  // next to ModOrganizer.exe (or in %TEMP%) then says how far it got
+  if (!enabled && !(length == 1 && value[0] == L'0') && env::runningUnderWine()) {
+    enabled = true;
+  }
+  InterlockedExchange(&g_revampedDiagnosticsEnabled, enabled ? 1 : 0);
 }
 
 void appendText(char* buffer, size_t capacity, size_t& length,
@@ -156,15 +172,23 @@ void appendModuleDetails(char* buffer, size_t capacity, size_t& length,
   const DWORD pathLength =
       GetModuleFileNameW(module, modulePath, static_cast<DWORD>(std::size(modulePath)));
   if (pathLength == 0 || pathLength >= std::size(modulePath)) {
-    return;
+    return;  // cov-exclude: only a module whose path has 1023 characters or more
   }
 
+  // MO2 Revamped: the file name only: the folder can hold the user's name
+  // (C:\Users\<name>\...), and this log is sent with bug reports
+  DWORD nameStart = 0;
+  for (DWORD i = 0; i < pathLength; ++i) {
+    if (modulePath[i] == L'\\' || modulePath[i] == L'/') {
+      nameStart = i + 1;
+    }
+  }
   char utf8Path[kDiagnosticPathCapacity * 4] = {};
   const int utf8Length = WideCharToMultiByte(
-      CP_UTF8, 0, modulePath, static_cast<int>(pathLength), utf8Path,
+      CP_UTF8, 0, modulePath + nameStart, static_cast<int>(pathLength - nameStart), utf8Path,
       static_cast<int>(sizeof(utf8Path) - 1), nullptr, nullptr);
   if (utf8Length <= 0) {
-    return;
+    return;  // cov-exclude: a file name converts to UTF-8 into a buffer four times its size
   }
 
   appendText(buffer, capacity, length, "exception_module=");
@@ -178,13 +202,50 @@ void appendModuleDetails(char* buffer, size_t capacity, size_t& length,
                  address - reinterpret_cast<uintptr_t>(module));
 }
 
+// MO2 Revamped: on by itself under Wine, the logs grow with every start. Past
+// 1 MiB the log becomes <name>.old (replacing an older one) and a new one
+// starts: the run that made it big stays there to be sent
+void rotateDiagnosticLog(const wchar_t* path) noexcept
+{
+  WIN32_FILE_ATTRIBUTE_DATA data = {};
+  if (path == nullptr || path[0] == L'\0' ||
+      !GetFileAttributesExW(path, GetFileExInfoStandard, &data) ||
+      (data.nFileSizeHigh == 0 && data.nFileSizeLow <= 1024 * 1024)) {
+    return;
+  }
+  wchar_t old[kDiagnosticPathCapacity + 8] = {};
+  size_t length = 0;
+  while (path[length] != L'\0' && length < kDiagnosticPathCapacity) {
+    old[length] = path[length];
+    ++length;
+  }
+  const wchar_t suffix[] = L".old";
+  CopyMemory(old + length, suffix, sizeof(suffix));
+  MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
+}
+
+void rotateTemporaryDiagnosticLog(const wchar_t* fileName) noexcept
+{
+  wchar_t path[kDiagnosticPathCapacity] = {};
+  const DWORD length = GetTempPathW(static_cast<DWORD>(std::size(path)), path);
+  size_t nameLength  = 0;
+  while (fileName[nameLength] != L'\0') {
+    ++nameLength;
+  }
+  if (length == 0 || length + nameLength + 1 >= std::size(path)) {
+    return;
+  }
+  CopyMemory(path + length, fileName, (nameLength + 1) * sizeof(wchar_t));
+  rotateDiagnosticLog(path);
+}
+
 void prepareMemoryDiagnosticPath() noexcept
 {
   wchar_t executablePath[kDiagnosticPathCapacity] = {};
   const DWORD pathLength = GetModuleFileNameW(
       nullptr, executablePath, static_cast<DWORD>(std::size(executablePath)));
   if (pathLength == 0 || pathLength >= std::size(executablePath)) {
-    return;
+    return;  // cov-exclude: only a program whose path has 1023 characters or more
   }
 
   size_t directoryLength = pathLength;
@@ -193,7 +254,7 @@ void prepareMemoryDiagnosticPath() noexcept
     --directoryLength;
   }
   if (directoryLength == 0 || directoryLength + 32 >= std::size(executablePath)) {
-    return;
+    return;  // cov-exclude: the program's path always has a folder, far shorter than 1024 characters
   }
 
   executablePath[directoryLength] = L'\0';
@@ -208,7 +269,7 @@ void prepareMemoryDiagnosticPath() noexcept
   const size_t currentLength = directoryLength + logDirectoryLength;
   if (currentLength + std::size(memoryLogFile) >= std::size(g_memoryDiagnosticPath) ||
       currentLength + std::size(startupLogFile) >= std::size(g_startupDiagnosticPath)) {
-    return;
+    return;  // cov-exclude: only a program folder within 30 characters of the 1024 limit
   }
 
   CopyMemory(g_memoryDiagnosticPath, executablePath,
@@ -219,6 +280,11 @@ void prepareMemoryDiagnosticPath() noexcept
              currentLength * sizeof(wchar_t));
   CopyMemory(g_startupDiagnosticPath + currentLength, startupLogFile,
              sizeof(startupLogFile));
+
+  rotateDiagnosticLog(g_memoryDiagnosticPath);
+  rotateDiagnosticLog(g_startupDiagnosticPath);
+  rotateTemporaryDiagnosticLog(L"ModOrganizer-memory_diagnostics.log");
+  rotateTemporaryDiagnosticLog(L"ModOrganizer-startup_diagnostics.log");
 }
 
 HANDLE openMemoryDiagnosticLog() noexcept
@@ -237,7 +303,7 @@ HANDLE openMemoryDiagnosticLog() noexcept
       static_cast<DWORD>(std::size(temporaryPath)), temporaryPath);
   const wchar_t fileName[] = L"ModOrganizer-memory_diagnostics.log";
   if (pathLength == 0 || pathLength + std::size(fileName) >= std::size(temporaryPath)) {
-    return INVALID_HANDLE_VALUE;
+    return INVALID_HANDLE_VALUE;  // cov-exclude: GetTempPathW gives at most MAX_PATH+1 characters
   }
   CopyMemory(temporaryPath + pathLength, fileName, sizeof(fileName));
   return CreateFileW(temporaryPath, FILE_APPEND_DATA,
@@ -261,7 +327,7 @@ HANDLE openStartupDiagnosticLog() noexcept
       static_cast<DWORD>(std::size(temporaryPath)), temporaryPath);
   const wchar_t fileName[] = L"ModOrganizer-startup_diagnostics.log";
   if (pathLength == 0 || pathLength + std::size(fileName) >= std::size(temporaryPath)) {
-    return INVALID_HANDLE_VALUE;
+    return INVALID_HANDLE_VALUE;  // cov-exclude: GetTempPathW gives at most MAX_PATH+1 characters
   }
   CopyMemory(temporaryPath + pathLength, fileName, sizeof(fileName));
   return CreateFileW(temporaryPath, FILE_APPEND_DATA,
@@ -269,8 +335,11 @@ HANDLE openStartupDiagnosticLog() noexcept
                      nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 }
 
-void writeMemoryDiagnostic(_EXCEPTION_POINTERS* exceptionInfo,
-                           const char* stage) noexcept
+// never inlined: its 8 KB buffer is reserved on entry, and a crash handler
+// that does so with diagnostics off has no stack left after a stack overflow
+// to write the dump
+__declspec(noinline) void writeMemoryDiagnostic(_EXCEPTION_POINTERS* exceptionInfo,
+                                                const char* stage) noexcept
 {
   if (!diagnosticsEnabled()) {
     return;
@@ -386,11 +455,18 @@ bool launchFreshProcessAfterRestart()
     const DWORD modulePathLength = GetModuleFileNameW(
         nullptr, modulePath.data(), static_cast<DWORD>(modulePath.size()));
     if (modulePathLength == 0 || modulePathLength >= modulePath.size()) {
-      return false;
+      return false;  // cov-exclude: the running program's path fits Windows' longest
     }
     executable.assign(modulePath.data(), modulePathLength);
   }
   std::wstring commandLine = L"\"" + executable + L"\"";
+  // a restart stays on the instance a desktop shortcut opened; the saved one is
+  // another
+  if (RestartExecutable().isEmpty()) {
+    if (const auto instance = InstanceManager::singleton().overriddenInstance()) {
+      commandLine += L" -i \"" + instance->toStdWString() + L"\"";
+    }
+  }
   std::vector<wchar_t> mutableCommandLine(commandLine.begin(), commandLine.end());
   mutableCommandLine.push_back(L'\0');
 
@@ -479,6 +555,80 @@ void writeStartupDiagnosticEvent(const char* event) noexcept
 
 int run(int argc, char* argv[]);
 
+// MO2 Revamped: the main window of the Mod Organizer that holds the
+// single-instance lock (this one or the original), restored and brought to
+// the front; false when none is found
+static bool bringRunningMO2ToFront()
+{
+  struct Search
+  {
+    DWORD self;
+    HWND found = nullptr;
+    // before the main window: the instance dialogs, the setup wizard
+    HWND other = nullptr;
+  } search{GetCurrentProcessId()};
+
+  EnumWindows(
+      [](HWND window, LPARAM param) -> BOOL {
+        auto* search = reinterpret_cast<Search*>(param);
+        DWORD pid    = 0;
+        GetWindowThreadProcessId(window, &pid);
+        if (pid == search->self || GetWindow(window, GW_OWNER) != nullptr ||
+            !IsWindowVisible(window) ||
+            (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) {
+          return TRUE;
+        }
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (process == nullptr) {
+          return TRUE;  // cov-exclude: a window of a protected process, or of one that just ended
+        }
+        wchar_t path[MAX_PATH * 2]{};
+        DWORD size      = static_cast<DWORD>(std::size(path));
+        const bool read = QueryFullProcessImageNameW(process, 0, path, &size) != FALSE;
+        CloseHandle(process);
+        if (!read) {
+          return TRUE;  // cov-exclude: the process ended right after it was opened
+        }
+        const std::wstring exe(path, size);
+        const auto slash = exe.find_last_of(L"\\/");
+        const std::wstring name = slash == std::wstring::npos ? exe : exe.substr(slash + 1);
+        if (_wcsicmp(name.c_str(), L"ModOrganizer.exe") != 0) {
+          return TRUE;
+        }
+        // its main window has "Mod Organizer" in the title
+        wchar_t title[512]{};
+        GetWindowTextW(window, title, static_cast<int>(std::size(title)));
+        if (wcsstr(title, L"Mod Organizer") == nullptr) {
+          if (search->other == nullptr) {
+            search->other = window;
+          }
+          return TRUE;
+        }
+        search->found = window;
+        return FALSE;
+      },
+      reinterpret_cast<LPARAM>(&search));
+
+  if (search.found == nullptr) {
+    search.found = search.other;
+  }
+  if (search.found == nullptr) {
+    return false;
+  }
+  if (IsIconic(search.found)) {
+    ShowWindow(search.found, SW_RESTORE);
+  }
+  // with a dialog open the main window is disabled: the dialog goes in front
+  HWND front = GetLastActivePopup(search.found);
+  if (front == nullptr || !IsWindowVisible(front)) {
+    front = search.found;
+  }
+  // started by the user, this process may give the front to another one
+  SetForegroundWindow(front);
+  log::debug("another Mod Organizer is running; brought its window to the front");
+  return true;
+}
+
 int main(int argc, char* argv[])
 {
   MOShared::SetThisThreadName("main");
@@ -524,10 +674,56 @@ int run(int argc, char* argv[])
   // must be after logging
   TimeThis tt("main() multiprocess");
 
-  QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+  // MO2 Revamped: the interface size chosen in Settings, on top of Windows'
+  // own scaling; a QT_SCALE_FACTOR set by the user wins
+  bool setScaleFactor = false;
+  if (qEnvironmentVariableIsEmpty("QT_SCALE_FACTOR")) {
+    const int scale = GlobalSettings::interfaceScaleBeforeApplication();
+    if (scale != 100) {
+      qputenv("QT_SCALE_FACTOR", QByteArray::number(scale / 100.0, 'f', 2));
+      setScaleFactor = true;
+    }
+  }
+
+  // MO2 Revamped: Chromium's sandbox relies on Windows security features Wine
+  // doesn't have (Linux, Steam Deck), and QtWebEngine's page process can then
+  // fail to start, leaving MO2's web pages (Nexus, LOOT's report) blank. Qt
+  // runs it without the sandbox when this is set; a value the user set wins
+  if (env::runningUnderWine()) {
+    log::info("running under Wine {}", env::wineVersion());
+    if (!qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX")) {
+      qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
+    }
+    env::fillWineGaps();
+  }
+
+  // from MO2 8016e77 (#2283): obsolete Qt::AA_EnableHighDpiScaling removed
   setStartupDiagnosticPhase("startup.qapplication.construct");
   MOApplication app(argc, argv);
   writeStartupDiagnosticEvent("startup.qapplication.ready");
+
+  // MO2 Revamped: under Wine, a sans-serif face in place of Segoe UI (Proton's
+  // prefix draws "Segoe UI" as Times New Roman); see revamped/wine/winefonts.h
+  if (const QString font = mo2r::wine::sansFamily(); !font.isEmpty()) {
+    log::debug("under Wine: '{}' in place of Segoe UI", font);  // cov-exclude: only Wine lacks Segoe UI
+  }
+
+  // MO2 Revamped: what Qt Quick draws with, before any window (quickui.h)
+  QuickUi::initialize();
+
+  // MO2 Revamped: Qt has read it; programs started from here (LOOT, Qt tools)
+  // and MO2 itself after a restart mustn't inherit our size as the user's
+  if (setScaleFactor) {
+    qunsetenv("QT_SCALE_FACTOR");
+  }
+
+  // MO2 Revamped: text in grey, without ClearType's coloured edges (OLED)
+  if (GlobalSettings::greyscaleText()) {
+    QFont font = QApplication::font();
+    font.setStyleStrategy(
+        QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+    QApplication::setFont(font);
+  }
 
   // check if the command line wants to run something right now
   if (auto r = cl.runPostApplication(app)) {
@@ -537,7 +733,19 @@ int run(int argc, char* argv[])
   }
 
   // check if there's another process running
-  MOMultiProcess multiProcess(cl.multiple());
+  // MO2 Revamped: an error here was thrown outside any handler, a crash
+  std::unique_ptr<MOMultiProcess> multiProcessOwner;
+  try {
+    multiProcessOwner = std::make_unique<MOMultiProcess>(cl.multiple());
+  } catch (const std::exception& e) {
+    setStartupDiagnosticPhase("startup.instance_lock.failed");
+    writeStartupDiagnosticEvent("startup.instance_lock.failed");
+    reportError(QObject::tr("Mod Organizer couldn't check whether another copy is "
+                            "already open: %1")
+                    .arg(QString::fromUtf8(e.what())));
+    return 1;
+  }
+  MOMultiProcess& multiProcess = *multiProcessOwner;
   writeStartupDiagnosticEvent("startup.instance_lock.ready");
 
   if (multiProcess.ephemeral()) {
@@ -549,9 +757,29 @@ int run(int argc, char* argv[])
       return 0;
     }
 
-    QMessageBox::information(
-        nullptr, QObject::tr("Mod Organizer"),
-        QObject::tr("An instance of Mod Organizer is already running"));
+    // MO2 Revamped: the MO2 that is open comes to the front, as other
+    // Windows programs do when started again; only when it can't be found
+    // (still starting, or hidden) is there a message
+    if (bringRunningMO2ToFront()) {
+      return 1;
+    }
+
+    // nothing has set a theme yet this early
+    app.setStyleFile(Settings::defaultInterfaceStyleName());
+    // nor a language: the last one chosen, as the instance dialogs do
+    QString language = GlobalSettings::language();
+    if (language.isEmpty()) {
+      language = GlobalSettings::systemLanguage();
+    }
+    InstallLanguageTranslators(language);
+    FluentContentDialog notice(
+        nullptr, QStringLiteral("AlreadyRunningDialog"),
+        QObject::tr("Mod Organizer is already open"),
+        QObject::tr("Only one Mod Organizer can run at a time, MO2 Revamped or the original. "
+                    "Wait for the other one to finish opening, or close it first."));
+    auto* ok = notice.addButton(QObject::tr("OK"), true);
+    QObject::connect(ok, &QPushButton::clicked, &notice, &QDialog::accept);
+    notice.exec();
 
     return 1;
   }
@@ -599,6 +827,11 @@ int run(int argc, char* argv[])
         if (r == RestartExitCode && !RestartExecutable().isEmpty()) {
           // handing off to another MO2 copy; it needs this process gone
           return kFreshProcessRestartExitCode;
+        }
+
+        if (r == ReselectExitCode && InstanceManager::singleton().isEldenRingOnlyPortableMode()) {
+          // an isolated copy has one instance: there is nothing else to pick
+          return 0;
         }
 
         if (r == RestartExitCode || r == ReselectExitCode) {
@@ -649,13 +882,16 @@ int run(int argc, char* argv[])
       setStartupDiagnosticPhase("startup.unknown_exception");
       writeStartupDiagnosticEvent("startup.unknown_exception");
       throw;
-    }
-  }
+    }  // cov-exclude: every path through the loop returns, continues or throws
+  }    // cov-exclude: every path through the loop returns, continues or throws
 }
 
 LONG WINAPI onUnhandledException(_EXCEPTION_POINTERS* ptrs)
 {
-  writeMemoryDiagnostic(ptrs, "unhandled");
+  // checked here so the function and its buffer are only entered when on
+  if (diagnosticsEnabled()) {
+    writeMemoryDiagnostic(ptrs, "unhandled");
+  }
 
   const auto path = OrganizerCore::getGlobalCoreDumpPath();
   const auto type = OrganizerCore::getGlobalCoreDumpType();

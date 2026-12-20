@@ -121,10 +121,6 @@ protected:
   //
   virtual po::positional_options_description getPositional() const;
 
-  // returns the original command line
-  //
-  const std::wstring& originalCmd() const;
-
   // variables
   //
   const po::variables_map& vm() const;
@@ -336,10 +332,6 @@ public:
   //
   const MOShortcut& shortcut() const;
 
-  // returns the nxm:// link, if any
-  //
-  std::optional<QString> nxmLink() const;
-
   // returns the executable/binary, if any
   //
   std::optional<QString> executable() const;
@@ -356,6 +348,8 @@ private:
   po::variables_map m_vm;
   MOShortcut m_shortcut;
   std::optional<QString> m_nxmLink;
+  // MO2 Revamped: a .wabbajack file, shown in its window
+  std::optional<QString> m_wabbajackList;
   std::optional<QString> m_executable;
   QStringList m_untouched;
   Command* m_command;
@@ -370,6 +364,9 @@ private:
   }
 
   std::optional<int> runEarly();
+
+  // --restore-deploy
+  int restoreDeployments();
 };
 
 }  // namespace cl

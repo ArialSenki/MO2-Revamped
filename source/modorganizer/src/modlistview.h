@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <QDragEnterEvent>
+#include <QElapsedTimer>
 #include <QLCDNumber>
 #include <QLabel>
 #include <QTreeView>
@@ -14,6 +15,8 @@
 #include "modlistsortproxy.h"
 #include "qtgroupingproxy.h"
 #include "viewmarkingscrollbar.h"
+#include <QHash>
+#include <QPointer>
 
 namespace Ui
 {
@@ -42,6 +45,32 @@ class ModListView : public QTreeView
   Q_PROPERTY(QColor switchKnobOffColor MEMBER m_switchKnobOffColor)
 
 public:
+  // the part of a tall row a separator's or a conflict's color fills: as a full
+  // block, a colored row looks taller than the mods around it
+  // as tall as a mod's row and its highlight; the pixel it leaves keeps stacked
+  // separators apart
+  static QRect colorBand(const QRect& row) { return row.adjusted(0, 1, 0, -1); }
+  void paintColorBand(QPainter* painter, const QRect& cell, const QModelIndex& index,
+                      const QColor& color, bool hovered, bool selected) const;
+
+  // the indentation a row loses so a mod's name doesn't move when the list has
+  // collapsible separators
+  int removedIndentation(const QModelIndex& index) const;
+
+  // the arrow of a separator with mods sits where the mods have their switch
+  bool hasSeparatorArrow(const QModelIndex& index) const;
+  QRect separatorArrowSlot(const QModelIndex& index) const;
+  bool isOnSeparatorArrow(const QModelIndex& index, const QPoint& pos) const;
+  void paintSeparatorArrow(QPainter* painter, const QRect& slot,
+                           const QModelIndex& index, const QColor& ink) const;
+
+  using QTreeView::edit;
+
+  // how much a colored row brightens under the cursor and when selected
+  // (QColor::lighter)
+  static constexpr int HoverLighter    = 115;
+  static constexpr int SelectedLighter = 135;
+
   struct SwitchColors
   {
     QColor on, off, border, knobOn, knobOff;
@@ -213,8 +242,12 @@ protected:
   void dragEnterEvent(QDragEnterEvent* event) override;
   void dragMoveEvent(QDragMoveEvent* event) override;
   void dropEvent(QDropEvent* event) override;
+  void dragLeaveEvent(QDragLeaveEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
+  void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  bool edit(const QModelIndex& index, EditTrigger trigger, QEvent* event) override;
   bool event(QEvent* event) override;
 
 protected slots:
@@ -229,6 +262,7 @@ protected slots:
 private:  // friend classes
   friend class ModConflictIconDelegate;
   friend class ModContentIconDelegate;
+  friend class FluentStatusDelegate;
   friend class ModFlagIconDelegate;
   friend class ModListContextMenu;
   friend class ModListStyledItemDelegate;
@@ -318,6 +352,12 @@ private:  // private functions
   //
   QColor markerColor(const QModelIndex& index) const;
 
+  // the computation behind markerColor(), for a row's first column
+  QColor computeMarkerColor(const QModelIndex& index) const;
+
+  // forgets the colors worked out so far; for when the markers change
+  void clearMarkerColors() const;
+
   // retrieve the mod flags for the given index
   //
   std::vector<ModInfo::EFlag> modFlags(const QModelIndex& index,
@@ -353,6 +393,7 @@ private:  // private functions
   // current one (e.g. when changing the sort column)
   //
   void updateGroupByProxy();
+  void updateBranchDecoration();
 
 public:  // member variables
   OrganizerCore* m_core;
@@ -377,7 +418,23 @@ public:  // member variables
   MarkerInfos m_markers;
   ViewMarkingScrollBar* m_scrollbar;
 
+  // markerColor() per row, see clearMarkerColors()
+  mutable QHash<QModelIndex, QColor> m_markerColors;
+
   bool m_inDragMoveEvent = false;
+  // MO2 Revamped: archives from Explorer over a place the model doesn't take
+  // (a mod, the empty space, a sort or grouping without priorities): they
+  // still install, as the last mods
+  bool m_externalArchivesAtEnd = false;
+  // "Drop to install" over the list while archives from Explorer are dragged
+  QPointer<class DropHintOverlay> m_dropHint;
+
+  // a click on a separator's arrow is the arrow's alone, its release included
+  bool m_arrowClick = false;
+
+  // since the last double click: the click before it doesn't rename
+  QElapsedTimer m_doubleClick;
+  bool m_inDoubleClick = false;
 
   // replace the auto-expand timer from QTreeView to avoid
   // auto-collapsing

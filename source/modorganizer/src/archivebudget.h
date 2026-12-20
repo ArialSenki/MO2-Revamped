@@ -3,6 +3,27 @@
 #include <cstddef>
 
 namespace Revamped {
+// Include every selected output (a wizard can select a file more than once).
+struct ExtractionBudget
+{
+  static constexpr quint64 limit = 128ULL << 30;
+  static constexpr quint64 reserve = 512ULL << 20;
+  quint64 remaining;
+
+  explicit ExtractionBudget(qint64 available)
+      : remaining(available > qint64(reserve)
+                      ? qMin(limit, quint64(available) - reserve) : 0) {}
+
+  bool admit(quint64 size, quint64 copies)
+  {
+    if (!copies) return true;
+    const auto cost = qMax<quint64>(4096, size);
+    if (cost > remaining / copies) return false;
+    remaining -= cost * copies;
+    return true;
+  }
+};
+
 struct ArchiveBudget
 {
   static constexpr size_t entries = 250000;

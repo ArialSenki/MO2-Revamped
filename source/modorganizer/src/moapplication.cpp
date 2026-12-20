@@ -19,12 +19,30 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "../../revamped/safeinput.h"
 #include "moapplication.h"
+#include "../../revamped/wine/winefonts.h"
+#include <QAbstractButton>
+#include <QAbstractNativeEventFilter>
+#include <QAbstractItemView>
+#include <QCheckBox>
+#include <QElapsedTimer>
+#include <QFocusEvent>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QPointer>
+#include <QStyleOptionButton>
+#include <QTabBar>
+#include <QWheelEvent>
+#include <QComboBox>
 #include "revampedtheme.h"
 #include "fluentchoices.h"
 #include "fluentdialogs.h"
+#include "dialogplacement.h"
 #include "fluenticons.h"
 #include "fluentmotion.h"
+#include "fluentswitch.h"
+#include "fluentscrollbar.h"
 #include "commandline.h"
+#include "env.h"
 #include "instancemanager.h"
 #include "loglist.h"
 #include "mainwindow.h"
@@ -34,12 +52,18 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "nxmaccessmanager.h"
 #include "organizercore.h"
 #include "sanitychecks.h"
+#include "selfupdater.h"
 #include "settings.h"
 #include "shared/appconfig.h"
 #include "shared/util.h"
 #include "startupdiagnostics.h"
+#include "testerevents.h"
+#include "testeruitrace.h"
 #include "thread_utils.h"
 #include "tutorialmanager.h"
+#include "usertheme.h"
+#include <QThread>
+#include <QWindow>
 #include <QAbstractItemView>
 #include <QColor>
 #include <QDebug>
@@ -51,6 +75,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QMainWindow>
 #include <QAbstractButton>
 #include <QMenu>
+#include <QCryptographicHash>
 #include <QMessageBox>
 #include <QTreeView>
 #include <QMouseEvent>
@@ -61,11 +86,17 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QRectF>
 #include <QRegion>
 #include <QScreen>
+#include <QScrollBar>
 #include <QStyle>
 #include <QStyleHintReturnMask>
 #include <QVariant>
 #include <QProxyStyle>
+#include <QStyleHints>
+#include <QCheckBox>
+#include <QDockWidget>
 #include <QRegularExpression>
+#include <QDir>
+#include <QTextDocument>
 #include <QSSLSocket>
 #include <QStringList>
 #include <QStyleFactory>
@@ -75,6 +106,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <iplugingame.h>
 #include <log.h>
 #include <report.h>
+#include "wabbajacklist.h"
 #include <scopeguard.h>
 #include <utility.h>
 
@@ -96,6 +128,7 @@ namespace
 {
 
 void applyNativeTitleBarTheme(QWidget* window, const QString& styleName);
+void keepNativeTitleBarTheme(QWidget* window, std::function<QString()> styleName);
 
 // MO2_REVAMPED_PERF=1 writes "[perf]" lines to the log: events that keep the
 // UI thread busy for a frame or more, how long a dialog takes from the click
@@ -187,66 +220,6 @@ private:
   qint64 m_start;
 };
 }  // namespace Perf
-
-// Several dialogs request a generous default size or restore a saved one. On
-// 768p displays, at 150% scaling, or after moving to a smaller monitor, those
-// sizes would push the button row below the taskbar. Shrink the dialog (and its
-// minimum) to the work area and keep the whole frame on screen. With
-// fluentSize, it also trims the dialog to the Fluent opening size (see
-// FluentDialogs::maxSize()).
-void fitDialogToAvailableScreen(QDialog* dialog, bool fluentSize)
-{
-  if (dialog->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen)) {
-    return;
-  }
-
-  QScreen* screen = QGuiApplication::screenAt(dialog->geometry().center());
-  if (screen == nullptr) {
-    screen = dialog->screen();
-  }
-  if (screen == nullptr) {
-    return;
-  }
-
-  const QRect available = screen->availableGeometry();
-
-  // The native frame is unknown before the first show; reserve room for a
-  // standard Windows title bar and borders.
-  QSize frame = dialog->frameGeometry().size() - dialog->geometry().size();
-  if (frame.width() <= 0 || frame.height() <= 0) {
-    frame = QSize(16, 39);
-  }
-
-  QSize maxSize(qMax(320, available.width() - frame.width()),
-                qMax(240, available.height() - frame.height()));
-  if (fluentSize) {
-    maxSize = maxSize.boundedTo(FluentDialogs::maxSize(available));
-  }
-
-  if (dialog->minimumWidth() > maxSize.width() ||
-      dialog->minimumHeight() > maxSize.height()) {
-    dialog->setMinimumSize(dialog->minimumSize().boundedTo(maxSize));
-  }
-
-  const QSize current = dialog->size();
-  const QSize fitted  = current.boundedTo(maxSize);
-  QPoint position     = dialog->pos();
-  if (fitted != current) {
-    dialog->resize(fitted);
-    // Keep the dialog centred where Qt placed it.
-    position += QPoint((current.width() - fitted.width()) / 2,
-                       (current.height() - fitted.height()) / 2);
-  }
-
-  const QSize outer = dialog->size() + frame;
-  position.setX(qBound(available.left(), position.x(),
-                       qMax(available.left(), available.right() - outer.width() + 1)));
-  position.setY(qBound(available.top(), position.y(),
-                       qMax(available.top(), available.bottom() - outer.height() + 1)));
-  if (position != dialog->pos()) {
-    dialog->move(position);
-  }
-}
 
 class ItemViewSelectionHighlightFilter final : public QObject
 {
@@ -365,7 +338,7 @@ public:
     } else if (eventType == QEvent::KeyPress) {
       setActiveView(itemViewAtViewport(widget));
     } else {
-      return QObject::eventFilter(watched, event);
+      return QObject::eventFilter(watched, event);  // cov-exclude: the first test lets through only the events the branches above handle
     }
 
     return QObject::eventFilter(watched, event);
@@ -426,7 +399,7 @@ private:
     // Update the view palette directly. Re-polishing a view when focus moves
     // can invalidate Qt's item-view internals while switching between lists.
     // The per-view palette keeps selection local and preserves each row brush.
-    const QColor highlight = active ? MOBase::RevampedTheme::accent(QColor(75, 146, 198, 82))
+    const QColor highlight = active ? UserTheme::recolor(QColor(75, 146, 198, 82))
                                     : QColor(0, 0, 0, 0);
     QPalette palette = view->palette();
     for (QPalette::ColorGroup group :
@@ -510,11 +483,30 @@ public:
 
     // Windows 11 only underlines access keys while Alt is held; Fluent
     // themes keep menus and buttons free of the underlines
-    if (hint == SH_UnderlineShortcut && qApp->property("revampedFluent").toBool()) {
+    if (hint == SH_UnderlineShortcut) {
       return 0;
     }
 
     return QProxyStyle::styleHint(hint, option, widget, returnData);
+  }
+
+  QIcon standardIcon(StandardPixmap standardIcon, const QStyleOption* option,
+                     const QWidget* widget) const override
+  {
+    switch (standardIcon) {
+    case SP_MessageBoxInformation:
+    case SP_MessageBoxQuestion:
+      return FluentIcons::glyph(standardIcon == SP_MessageBoxQuestion ? 0xE897 : 0xE946,
+                                FluentIcons::Tone::Accent);
+    case SP_MessageBoxWarning:
+      return FluentIcons::glyph(0xE7BA, FluentIcons::Tone::Caution);
+    case SP_MessageBoxCritical:
+      return FluentIcons::glyph(0xEA39, FluentIcons::Tone::Critical);
+    default:
+      break;
+    }
+
+    return QProxyStyle::standardIcon(standardIcon, option, widget);
   }
 
   void drawPrimitive(PrimitiveElement element, const QStyleOption* option,
@@ -597,11 +589,99 @@ void addDllsToPath()
   env::prependToPath(dllsPath);
 }
 
+#ifdef Q_OS_WIN
+namespace
+{
+// MO2 Revamped: a game's fullscreen mode lowers the screen's resolution and
+// leaves the other windows as large as they were. What MO2 draws meanwhile
+// leaves its window cut to the smaller screen, and it stays so when the screen
+// comes back: drawing it again doesn't help, only a new size does. So after the
+// display changes each window is made one pixel taller and put back, right away
+// and once more when the driver has settled
+class DisplayChangeRepaint : public QObject, public QAbstractNativeEventFilter
+{
+public:
+  explicit DisplayChangeRepaint(QObject* parent) : QObject(parent)
+  {
+    // every window is told of the change: the timers make one pass of it
+    for (QTimer* timer : {&m_soon, &m_settled}) {
+      timer->setSingleShot(true);
+      connect(timer, &QTimer::timeout, this, &DisplayChangeRepaint::resizeWindows);
+    }
+    m_soon.setInterval(0);
+    m_settled.setInterval(1500);
+  }
+
+  bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
+  {
+    const auto* msg = static_cast<const MSG*>(message);
+    if (msg != nullptr && msg->message == WM_DISPLAYCHANGE) {
+      m_soon.start();
+      m_settled.start();
+    }
+    return false;
+  }
+
+private:
+  static void resizeWindows()
+  {
+    for (QWidget* window : QApplication::topLevelWidgets()) {
+      // a minimized window gets its surface when it comes back
+      if (!window->isVisible() || window->isMinimized() ||
+          !window->testAttribute(Qt::WA_WState_Created)) {
+        continue;
+      }
+      const HWND handle = reinterpret_cast<HWND>(window->winId());
+      RECT r{};
+      MONITORINFO screen{};
+      screen.cbSize = sizeof(screen);
+      if (!::GetWindowRect(handle, &r) ||
+          !::GetMonitorInfoW(::MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST),
+                             &screen)) {
+        continue;  // cov-exclude: a shown window has a rectangle and a screen
+      }
+      const int width  = r.right - r.left;
+      const int height = r.bottom - r.top;
+      // only a window whose size suits the screen as it is now. While a game
+      // has the screen at another size, a maximized window made smaller or
+      // larger here would keep that size; it gets its turn when the screen is
+      // back. The 64 pixels are the frame a maximized window hides off screen
+      if (width > screen.rcMonitor.right - screen.rcMonitor.left + 64 ||
+          height > screen.rcMonitor.bottom - screen.rcMonitor.top + 64 ||
+          (::IsZoomed(handle) &&
+           (width < screen.rcWork.right - screen.rcWork.left ||
+            height < screen.rcWork.bottom - screen.rcWork.top))) {
+        continue;
+      }
+      // a maximized or snapped window stays so
+      constexpr UINT flags =
+          SWP_NOMOVE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
+      ::SetWindowPos(handle, nullptr, 0, 0, width, height + 1, flags);
+      ::SetWindowPos(handle, nullptr, 0, 0, width, height, flags);
+    }
+  }
+
+  QTimer m_soon;
+  QTimer m_settled;
+};
+}  // namespace
+#endif
+
 MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
 {
   TimeThis tt("MOApplication()");
 
+#ifdef Q_OS_WIN
+  installNativeEventFilter(new DisplayChangeRepaint(this));
+#endif
+
   qputenv("QML_DISABLE_DISK_CACHE", "true");
+
+  // the MO2 Revamped release, for the plugins (About, diagnostic report): the
+  // file version they could read is the MO2 base's, 2.5.2
+  setProperty("revampedVersion", SelfUpdater::revampedVersionString());
+  // the commit it was built from, for the bug report
+  setProperty("revampedBuild", QString::fromLatin1(GITID));
 
   // every window gets the icon with its drawn small sizes; scaling the large
   // logo down would shrink its "M2" into a smudge at 16 px
@@ -609,12 +689,31 @@ MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
 
   connect(&m_styleWatcher, &QFileSystemWatcher::fileChanged, [&](auto&& file) {
     log::debug("style file '{}' changed, reloading", file);
-    updateStyle(file);
+    // a user theme is two files (it and the built-in theme under it): either
+    // one reloads the whole theme. An editor that saves by replacing the file
+    // drops it from the watch, so it's watched again
+    if (QFile::exists(file) && !m_styleWatcher.files().contains(file)) {
+      m_styleWatcher.addPath(file);
+    }
+    const QString applied =
+        m_appliedStyleFile.isEmpty()
+            ? QString()
+            : applicationDirPath() + "/" +
+                  MOBase::ToQString(AppConfig::stylesheetsPath()) + "/" +
+                  m_appliedStyleFile;
+    updateStyle(!applied.isEmpty() && QFile::exists(applied) ? applied : file);
   });
 
   m_defaultStyle = "windowsvista";
   updateStyle(m_defaultStyle);
   addDllsToPath();
+
+  // from MO2 f80ad04 (#2379)
+  // When MO2 is launched by nxmhandler, CWD is set to `C:\Windows\System32`.
+  // QtWebEngineProcess crashes if CWD is not set to the application directory.
+  // Relative paths given to the `run` command are resolved against the original
+  // directory, see commandline.cpp.
+  QDir::setCurrent(QCoreApplication::applicationDirPath());
 }
 
 OrganizerCore& MOApplication::core()
@@ -648,10 +747,13 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   MOBase::details::setPluginDataPath(OrganizerCore::pluginDataPath());
 
   // the instance dialogs below run before any instance settings are loaded;
-  // show them in the language that was last chosen
-  if (const QString language = GlobalSettings::language(); !language.isEmpty()) {
-    InstallLanguageTranslators(language);
+  // show them in the language that was last chosen, or on a first start in
+  // the Windows language
+  QString language = GlobalSettings::language();
+  if (language.isEmpty()) {
+    language = GlobalSettings::systemLanguage();
   }
+  InstallLanguageTranslators(language);
 
   // figuring out the current instance
   m_instance = getCurrentInstance(forceSelect);
@@ -706,15 +808,25 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   setStartupDiagnosticPhase("application.setup.settings");
   writeStartupDiagnosticEvent("application.setup.settings.begin");
   m_settings.reset(new Settings(m_instance->iniPath(), true));
+  // the instance's own language, before the organizer names anything: the
+  // "DLC:" and "Creation Club:" rows are named once, when the mod list is
+  // read, and kept the global language's words when the instance had another
+  {
+    const QString instanceLanguage = m_settings->interface().language();
+    if (instanceLanguage != language) {
+      InstallLanguageTranslators(instanceLanguage);
+    }
+  }
   const QString configuredStyle =
       m_settings->interface().styleName().value_or(QString());
   QString selectedStyle;
   if (configuredStyle.compare("Light.qss", Qt::CaseInsensitive) == 0) {
     selectedStyle = "Light.qss";
+  } else if (configuredStyle.compare("classic-refined-light.qss", Qt::CaseInsensitive) == 0) {
+    // the classic themes were retired; their users get the same shade
+    selectedStyle = "Light.qss";
   } else if (configuredStyle.compare("dark.qss", Qt::CaseInsensitive) == 0) {
     selectedStyle = "dark.qss";
-  } else if (configuredStyle.compare("dark-black.qss", Qt::CaseInsensitive) == 0) {
-    selectedStyle = "dark-black.qss";
   } else {
     selectedStyle = Settings::defaultInterfaceStyleName();
   }
@@ -722,6 +834,16 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   const QString stylesheetsPath =
       QDir(applicationDirPath())
           .filePath(ToQString(AppConfig::stylesheetsPath()));
+  // a theme of the user's own in the stylesheets folder, on top of Light or Dark
+  // (the retired classic themes still map to Light above)
+  if (const auto userTheme =
+          configuredStyle.startsWith("classic-refined", Qt::CaseInsensitive)
+              ? std::nullopt
+              : UserTheme::load(stylesheetsPath, configuredStyle);
+      userTheme && QFile::exists(QDir(stylesheetsPath).filePath(
+                       UserTheme::baseFileName(userTheme->dark)))) {
+    selectedStyle = configuredStyle;
+  }
   const auto stylePath = [&stylesheetsPath](const QString& fileName) {
     return QDir(stylesheetsPath).filePath(fileName);
   };
@@ -737,12 +859,24 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
                                           : configuredStyle,
                 selectedStyle);
     }
+    // what comes before the main window (a plugin's error, a shortcut's lock
+    // window) already uses this instance's theme
+    setStyleFile(selectedStyle);
   } else {
-    log::error("Revamped Light, Dark Blue and Dark Black stylesheets are missing from '{}'",
+    log::error("Revamped Light and Dark stylesheets are missing from '{}'",
                stylesheetsPath);
   }
   log::getDefault().setLevel(m_settings->diagnostics().logLevel());
   log::debug("using ini at '{}'", m_settings->filename());
+  // read by plugins before they add executables or hook a launch
+  setProperty("revampedDeveloperMode", GlobalSettings::developerMode());
+  // MO2 Revamped: Tester mode (testerevents.h); the plugin turns it on and off
+  // through revampedTesterMode and reads the events from revampedTesterDir
+  TesterEvents::setDirectory(QDir(GlobalSettings::directory()).filePath("Tester"));
+  TesterEvents::setActive(GlobalSettings::testerMode());
+  setProperty("revampedTesterDir", TesterEvents::directory());
+  setProperty("revampedTesterMode", GlobalSettings::testerMode());
+  TesterUiTrace::install();
 
   OrganizerCore::setGlobalCoreDumpType(m_settings->diagnostics().coreDumpType());
   writeStartupDiagnosticEvent("application.setup.settings.ready");
@@ -794,6 +928,10 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   tt.start("MOApplication::doOneRun() plugins");
   log::debug("initializing plugins");
 
+  // MO2 Revamped: the instance's game, so that plugins can skip the code of
+  // other games while they load (basic_games imports only this game's module)
+  setProperty("revampedInstanceGame", m_settings->game().name().value_or(QString()));
+
   m_plugins = std::make_unique<PluginContainer>(m_core.get());
   m_plugins->loadPlugins();
   writeStartupDiagnosticEvent("application.setup.plugins.loaded");
@@ -819,6 +957,19 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   m_core->setManagedGame(m_instance->gamePlugin());
   m_core->createDefaultProfile();
   writeStartupDiagnosticEvent("application.setup.game_plugin.ready");
+
+  if (TesterEvents::active()) {
+    const auto* game = m_instance->gamePlugin();
+    TesterEvents::setGame(game->gameShortName());
+    const QString variant = m_settings->game().edition().value_or("");
+    TesterEvents::record(QStringLiteral("instance.open"), TesterEvents::Result::Ok,
+                         QStringLiteral("%1 %2%3, %4 instance")
+                             .arg(game->gameName(), game->gameVersion(),
+                                  variant.isEmpty() ? QString() : ", " + variant,
+                                  m_instance->isPortable() ? "portable" : "global"));
+  } else {
+    TesterEvents::setGame(m_instance->gamePlugin()->gameShortName());
+  }
 
   log::info("using game plugin '{}' ('{}', variant {}, steam id '{}') at {}",
             m_instance->gamePlugin()->gameName(),
@@ -858,10 +1009,8 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 
   // start an api check
   setStartupDiagnosticPhase("application.run.nexus_api_check");
-  QString apiKey;
-  if (GlobalSettings::nexusApiKey(apiKey)) {
-    m_nexus->getAccessManager()->apiCheck(apiKey);
-  }
+  // MO2 Revamped: the Nexus sign-in (OAuth) when there is one, else the API key
+  m_nexus->getAccessManager()->startStoredCheck();
 
   // tutorials
   setStartupDiagnosticPhase("application.run.tutorials");
@@ -873,9 +1022,13 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 
   // styling
   setStartupDiagnosticPhase("application.run.style");
-  if (!setStyleFile(m_settings->interface().styleName().value_or(""))) {
+  // setup() has normally applied this theme already; no window can be missing
+  // it, the style sheet is application-wide
+  const QString runStyle = m_settings->interface().styleName().value_or("");
+  const bool styleApplied = !styleSheet().isEmpty() && m_appliedStyleFile == runStyle;
+  if (!styleApplied && !setStyleFile(runStyle)) {
     // disable invalid stylesheet
-    m_settings->interface().setStyleName("");
+    m_settings->interface().setStyleName("");  // cov-exclude: setStyleFile() always returns true
   }
 
   int res = 1;
@@ -901,27 +1054,38 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 
     auto& interfaceSettings = m_settings->interface();
     if (!interfaceSettings.themeChoicePromptCompleted()) {
+      // the splash stays on top of everything: it goes once the question is
+      // on screen (closed before, MO2 would have no window in front and the
+      // question could open behind another program)
+      QTimer::singleShot(0, this, [&splash] {
+        splash.close();
+      });
       const QString currentTheme = interfaceSettings.styleName().value_or(
           Settings::defaultInterfaceStyleName());
 
       using FluentChoices::Theme;
-      const Theme currentChoice = currentTheme == "Light.qss"        ? Theme::Light
-                                  : currentTheme == "dark-black.qss" ? Theme::DarkBlack
-                                                                     : Theme::Dark;
+      // OLED Black is dark.qss with a setting of its own
+      const bool currentOled = interfaceSettings.oledBackground() &&
+                               currentTheme.compare(UserTheme::baseFileName(true),
+                                                    Qt::CaseInsensitive) == 0;
+      const Theme currentChoice = currentTheme == "Light.qss" ? Theme::Light
+                                  : currentOled               ? Theme::OledBlack
+                                                              : Theme::Dark;
       const auto selectedChoice = FluentChoices::chooseTheme(
           &mainWindow, tr("MO2 Revamped"), tr("Choose a theme for this instance."),
-          tr("You can change it later in Settings > Theme."), tr("Light"),
-          // the name Settings > Theme gives the same file
-          FluentIcons::active() ? tr("Dark") : tr("Dark Blue"), tr("Dark Black"),
-          tr("Use this theme"), currentChoice);
+          tr("You can change it later in Settings > Appearance."), tr("Light"), tr("Dark"),
+          QCoreApplication::translate("QObject", "OLED Black"), tr("Use this theme"),
+          currentChoice);
       const QString selectedTheme =
-          !selectedChoice                    ? currentTheme
-          : *selectedChoice == Theme::Light     ? QStringLiteral("Light.qss")
-          : *selectedChoice == Theme::DarkBlack ? QStringLiteral("dark-black.qss")
-                                                : QStringLiteral("dark.qss");
+          !selectedChoice                   ? currentTheme
+          : *selectedChoice == Theme::Light ? QStringLiteral("Light.qss")
+                                            : QStringLiteral("dark.qss");
+      const bool selectedOled =
+          selectedChoice ? *selectedChoice == Theme::OledBlack : currentOled;
 
-      if (selectedTheme != currentTheme) {
+      if (selectedTheme != currentTheme || selectedOled != currentOled) {
         interfaceSettings.setStyleName(selectedTheme);
+        interfaceSettings.setOledBackground(selectedOled);
         setStyleFile(selectedTheme);
       }
 
@@ -934,6 +1098,13 @@ int MOApplication::run(MOMultiProcess& multiProcess)
     log::debug("displaying main window");
     setStartupDiagnosticPhase("application.run.main_window.show");
     installItemViewSelectionHighlightFilter(&mainWindow);
+    keepNativeTitleBarTheme(&mainWindow, [this] {
+      return m_settings->interface().styleName().value_or(QString());
+    });
+    // the backdrop is there for the first frame: the window's surfaces are
+    // already transparent, and dialogs can open from its first show
+    applyNativeTitleBarTheme(
+        &mainWindow, m_settings->interface().styleName().value_or(QString()));
     mainWindow.show();
     mainWindow.activateWindow();
     applyNativeTitleBarTheme(
@@ -943,9 +1114,20 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 
     tt.stop();
 
+    // links that came before there was an instance to take them
+    if (!m_waitingLinks.isEmpty()) {
+      QTimer::singleShot(0, this, [this] {
+        const QStringList links = std::exchange(m_waitingLinks, {});
+        for (const QString& link : links) {
+          externalMessage(link);
+        }
+      });
+    }
+
     setStartupDiagnosticPhase("application.run.event_loop");
     writeStartupDiagnosticEvent("application.run.event_loop.begin");
     res = exec();
+    log::debug("exit: event loop ended");
     setStartupDiagnosticPhase("application.run.shutdown");
     writeStartupDiagnosticEvent("application.run.event_loop.returned");
     mainWindow.close();
@@ -953,6 +1135,7 @@ int MOApplication::run(MOMultiProcess& multiProcess)
     // main window is about to be destroyed
     m_nexus->getAccessManager()->setTopLevelWidget(nullptr);
   }
+  log::debug("exit: main window closed");
 
   // reset geometry if the flag was set from the settings dialog
   m_settings->geometry().resetIfNeeded();
@@ -965,11 +1148,13 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 void MOApplication::externalMessage(const QString& message)
 {
   // IPC is a small data protocol, never a command line or executable shortcut.
-  if (!m_core) return;
+  if (!m_core) {
+    if (Revamped::downloadLink(message)) m_waitingLinks.append(message);
+    return;
+  }
   if (message == QStringLiteral("refresh")) {
     m_core->refresh();
   } else if (Revamped::downloadLink(message)) {
-    MessageDialog::showMessage(tr("Download started"), qApp->activeWindow(), false);
     m_core->downloadRequestedNXM(message);
   }
 }
@@ -991,16 +1176,29 @@ std::unique_ptr<Instance> MOApplication::getCurrentInstance(bool forceSelect)
       m.clearOverrides();
 
       if (m.hasAnyInstances()) {
-        reportError(QObject::tr("Instance at '%1' not found. Select another instance.")
-                        .arg(currentInstance->directory()));
+        reportError(QObject::tr("The instance folder %1 isn't there anymore. Choose "
+                                "another instance.")
+                        .arg(QDir::toNativeSeparators(currentInstance->directory())));
       } else {
         reportError(
-            QObject::tr("Instance at '%1' not found. You must create a new instance")
-                .arg(currentInstance->directory()));
+            QObject::tr("The instance folder %1 isn't there anymore. Create an instance to "
+                        "continue.")
+                .arg(QDir::toNativeSeparators(currentInstance->directory())));
       }
 
       currentInstance = selectInstance();
     }
+  }
+
+  // MO2 Revamped: Nexus links that came while no instance was chosen would
+  // go with MO2 closing; the user is told they weren't opened
+  if (!currentInstance && !m_waitingLinks.isEmpty()) {
+    log::warn("{} Nexus links weren't opened: no instance was chosen",
+              m_waitingLinks.size());
+    reportError(QObject::tr("No instance was chosen, so the %n Nexus link(s) that came "
+                            "meanwhile weren't opened. Open them again from the browser.",
+                            nullptr, static_cast<int>(m_waitingLinks.size())));
+    m_waitingLinks.clear();
   }
 
   return currentInstance;
@@ -1027,13 +1225,6 @@ std::optional<int> MOApplication::setupInstanceLoop(Instance& currentInstance,
 
 void MOApplication::purgeOldFiles()
 {
-  // remove the temporary backup directory in case we're restarting after an
-  // update
-  QString backupDirectory = qApp->applicationDirPath() + "/update_backup";
-  if (QDir(backupDirectory).exists()) {
-    shellDelete(QStringList(backupDirectory));
-  }
-
   // Keep only the newest five usvfs logs. Avoid shellDelete here: its Windows
   // error UI can block startup when an older log is locked or access is denied.
   const QString logDirectory =
@@ -1070,13 +1261,29 @@ void MOApplication::resetForRestart()
   m_nexus    = {};
   m_settings = {};
   m_instance = {};
+
+  // MO2 Revamped: the instance picker that may come next loads every plugin;
+  // with the last instance's game still set, its Python side took the other
+  // games for stand-ins and the Elden Ring tools were skipped
+  setProperty("revampedInstanceGame", QVariant());
 }
 
 namespace
 {
 
+std::optional<UserTheme::Theme> userThemeNamed(const QString& styleName);
+
 QColor styleWindowBackgroundColor(const QString& styleName)
 {
+  // a user theme: the built-in theme's background in the theme's colors
+  if (const auto theme = userThemeNamed(styleName)) {
+    if (UserTheme::active()) {
+      // the built-in theme's color comes back recolored
+      return styleWindowBackgroundColor(UserTheme::baseFileName(theme->dark));
+    }
+    return {};
+  }
+
   QFile stylesheet(styleName);
   if (!stylesheet.exists()) {
     const QString styleFile = QFileInfo(styleName).fileName();
@@ -1105,7 +1312,9 @@ QColor styleWindowBackgroundColor(const QString& styleName)
       if (colorMatch.hasMatch()) {
         const QColor color(QStringLiteral("#") + colorMatch.captured(1));
         if (color.isValid()) {
-          return color;
+          // in the colors of the theme on top of it (OLED Black, a user
+          // theme), the color itself otherwise
+          return UserTheme::recolor(color);
         }
       }
     }
@@ -1114,8 +1323,20 @@ QColor styleWindowBackgroundColor(const QString& styleName)
   return {};
 }
 
+std::optional<UserTheme::Theme> userThemeNamed(const QString& styleName)
+{
+  const QString file = QFileInfo(styleName).fileName();
+  return UserTheme::load(QApplication::applicationDirPath() + "/" +
+                             MOBase::ToQString(AppConfig::stylesheetsPath()),
+                         file);
+}
+
 bool stylePrefersDarkTitleBar(const QString& styleName)
 {
+  if (const auto theme = userThemeNamed(styleName)) {
+    return theme->dark;
+  }
+
   const QString styleId = QFileInfo(styleName).completeBaseName().toCaseFolded();
   if (styleId.contains("dark") || styleId.contains("dracula") ||
       styleId.contains("night") || styleId.contains("midnight") ||
@@ -1133,17 +1354,6 @@ bool stylePrefersDarkTitleBar(const QString& styleName)
   return background.isValid() && background.lightness() < 128;
 }
 
-// The generated Fluent v4 themes name themselves in their header comment.
-bool styleIsFluent(const QString& styleName)
-{
-  QFile stylesheet(styleName);
-  if (!stylesheet.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    return false;
-  }
-  return QString::fromUtf8(stylesheet.read(512)).contains(
-      QStringLiteral("MO2 Revamped Fluent v4"));
-}
-
 #ifdef Q_OS_WIN
 // Windows 11 Mica behind a translucent main window (see MainWindow). The
 // stylesheet leaves the window surfaces transparent while the
@@ -1151,8 +1361,9 @@ bool styleIsFluent(const QString& styleName)
 bool applyMica(QWidget* window)
 {
   const HWND handle = reinterpret_cast<HWND>(window->winId());
-  const bool mica   = window->testAttribute(Qt::WA_TranslucentBackground) &&
-                    qApp->property("revampedFluent").toBool();
+  // OLED Black has no Mica: its backdrop would turn the black grey
+  const bool mica = window->testAttribute(Qt::WA_TranslucentBackground) &&
+                    !qApp->property("revampedOled").toBool();
 
   // DWMWA_SYSTEMBACKDROP_TYPE: 2 is DWMSBT_MAINWINDOW (Mica), 1 is none
   const int backdrop = mica ? 2 : 1;
@@ -1175,10 +1386,47 @@ bool applyMica(QWidget* window)
 }
 #endif
 
+// OLED Black: the other windows (dialogs, tool windows) get a black caption
+// and a dim frame, instead of Windows' grey dark caption; with the other
+// themes Windows' own colors. The main window gets its colors below
+void applyWindowCaptionColors(QWidget* window)
+{
+#ifdef Q_OS_WIN
+  if (window == nullptr || qobject_cast<QMainWindow*>(window) != nullptr ||
+      !window->testAttribute(Qt::WA_WState_Created) ||
+      window->windowType() == Qt::Popup || window->windowType() == Qt::ToolTip ||
+      window->windowFlags().testFlag(Qt::FramelessWindowHint) ||
+      // the floating log matches its caption to its rows itself
+      qobject_cast<QDockWidget*>(window) != nullptr) {
+    return;
+  }
+
+  const bool oled = qApp->property("revampedOled").toBool();
+  // DWMWA_COLOR_DEFAULT puts Windows' colors back after OLED Black
+  const COLORREF caption = oled ? RGB(0x00, 0x00, 0x00) : static_cast<COLORREF>(0xFFFFFFFFu);
+  const COLORREF frame   = oled ? RGB(0x26, 0x26, 0x26) : static_cast<COLORREF>(0xFFFFFFFFu);
+  const COLORREF text    = oled ? RGB(0xE6, 0xE6, 0xE6) : static_cast<COLORREF>(0xFFFFFFFFu);
+  const HWND handle      = reinterpret_cast<HWND>(window->winId());
+  // DWMWA_CAPTION_COLOR, DWMWA_BORDER_COLOR, DWMWA_TEXT_COLOR
+  DwmSetWindowAttribute(handle, static_cast<DWMWINDOWATTRIBUTE>(35), &caption,
+                        sizeof(caption));
+  DwmSetWindowAttribute(handle, static_cast<DWMWINDOWATTRIBUTE>(34), &frame,
+                        sizeof(frame));
+  DwmSetWindowAttribute(handle, static_cast<DWMWINDOWATTRIBUTE>(36), &text,
+                        sizeof(text));
+#else
+  Q_UNUSED(window);
+#endif
+}
+
 void applyNativeTitleBarTheme(QWidget* window, const QString& styleName)
 {
 #ifdef Q_OS_WIN
-  if (window == nullptr || !qobject_cast<QMainWindow*>(window)) {
+  if (window != nullptr && !qobject_cast<QMainWindow*>(window)) {
+    applyWindowCaptionColors(window);
+    return;
+  }
+  if (window == nullptr) {
     return;
   }
 
@@ -1192,8 +1440,10 @@ void applyNativeTitleBarTheme(QWidget* window, const QString& styleName)
       handle, static_cast<DWMWINDOWATTRIBUTE>(20), &useDarkMode,
       sizeof(useDarkMode));
   if (FAILED(result)) {
+    // cov-exclude-begin: attribute 20 is only refused by Windows builds before 2004
     DwmSetWindowAttribute(handle, static_cast<DWMWINDOWATTRIBUTE>(19),
                           &useDarkMode, sizeof(useDarkMode));
+    // cov-exclude-end
   }
   if (mica) {
     // Qt re-evaluates the frame mode when the repolish above is processed;
@@ -1201,6 +1451,10 @@ void applyNativeTitleBarTheme(QWidget* window, const QString& styleName)
     QTimer::singleShot(0, window, [handle, useDarkMode] {
       DwmSetWindowAttribute(handle, static_cast<DWMWINDOWATTRIBUTE>(20), &useDarkMode,
                             sizeof(useDarkMode));
+      // the backdrop keeps its old colors until the frame is redrawn
+      SetWindowPos(handle, nullptr, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                       SWP_FRAMECHANGED);
     });
   }
 
@@ -1241,6 +1495,42 @@ void applyNativeTitleBarTheme(QWidget* window, const QString& styleName)
 #endif
 }
 
+// Qt can replace a window's native window while it is open (on Direct3D, for
+// one, see FluentDialogs::keepRhiContentInside()). The new native window has
+// none of the DWM attributes, so it is given the backdrop, frame and caption
+// again
+class NativeThemeKeeper : public QObject
+{
+public:
+  NativeThemeKeeper(QWidget* window, std::function<QString()> styleName)
+      : QObject(window), m_window(window), m_styleName(std::move(styleName))
+  {
+    window->installEventFilter(this);
+  }
+
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (watched == m_window && event->type() == QEvent::WinIdChange) {
+      // after Qt has finished setting up the new native window
+      QTimer::singleShot(0, m_window, [this] {
+        if (m_window->testAttribute(Qt::WA_WState_Created)) {
+          applyNativeTitleBarTheme(m_window, m_styleName());
+        }
+      });
+    }
+    return QObject::eventFilter(watched, event);
+  }
+
+private:
+  QWidget* m_window;
+  std::function<QString()> m_styleName;
+};
+
+void keepNativeTitleBarTheme(QWidget* window, std::function<QString()> styleName)
+{
+  new NativeThemeKeeper(window, std::move(styleName));
+}
+
 void applyNativeTitleBarThemeToVisibleMainWindows(const QString& styleName)
 {
   for (QWidget* window : QApplication::topLevelWidgets()) {
@@ -1250,17 +1540,16 @@ void applyNativeTitleBarThemeToVisibleMainWindows(const QString& styleName)
   }
 }
 
-// Qt's own popup effects (a slow fade, the combo box roll-down) follow the
-// theme: Fluent replaces them with its entrance in MOApplication::dispatch,
-// classic themes keep the roll. This has to happen with the theme, not with
-// the main window: the instance wizard and the instance manager open before
-// it, and there Qt rolled a grabbed picture of a combo box list down and then
-// showed the real list, which the Fluent entrance faded and slid in again.
-void applyPopupEffects(bool fluent)
+// Qt's own popup effects (a slow fade, the combo box roll-down) give way to the
+// Fluent entrance in MOApplication::dispatch. This has to happen with the theme,
+// not with the main window: the instance wizard and the instance manager open
+// before it, and there Qt rolled a grabbed picture of a combo box list down and
+// then showed the real list, which the Fluent entrance faded and slid in again.
+void applyPopupEffects()
 {
   QApplication::setEffectEnabled(Qt::UI_FadeMenu, false);
-  QApplication::setEffectEnabled(Qt::UI_AnimateMenu, !fluent);
-  QApplication::setEffectEnabled(Qt::UI_AnimateCombo, !fluent);
+  QApplication::setEffectEnabled(Qt::UI_AnimateMenu, false);
+  QApplication::setEffectEnabled(Qt::UI_AnimateCombo, false);
   QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, false);
   QApplication::setEffectEnabled(Qt::UI_FadeTooltip, false);
 }
@@ -1269,6 +1558,35 @@ void applyPopupEffects(bool fluent)
 
 bool MOApplication::setStyleFile(const QString& styleName)
 {
+  // already applied: startup sets the default theme for the instance dialogs
+  // and then the instance's own, usually the same 6,000-line sheet, and each
+  // pass parses it again. Edits to the file still reload through the watcher
+  // OLED Black is dark.qss with a setting of its own
+  const bool oled = m_settings && m_settings->interface().oledBackground() &&
+                    styleName.compare(UserTheme::baseFileName(true),
+                                      Qt::CaseInsensitive) == 0;
+  if (!styleName.isEmpty() && styleName == m_appliedStyleFile &&
+      oled == m_appliedOled && !styleSheet().isEmpty()) {
+    // an editor that saves by replacing the file drops it from the watch
+    const QString watched = applicationDirPath() + "/" +
+                            MOBase::ToQString(AppConfig::stylesheetsPath()) + "/" +
+                            styleName;
+    if (QFile::exists(watched) && !m_styleWatcher.files().contains(watched)) {
+      m_styleWatcher.addPath(watched);
+    }
+    return true;
+  }
+
+  m_oledStyle = oled;
+
+  // MO2 Revamped: the open windows keep showing the old theme until the new one
+  // is in place everywhere, then it fades in, as when Windows changes its own.
+  // Without this the cards and lists turned dark (or light) first, and the
+  // window's backdrop, the command bar and the status bar over it a moment
+  // later: Windows redraws the Mica backdrop in the new theme only after the
+  // window has drawn itself
+  FluentMotion::coverWindows();
+
   // remove all files from watch
   QStringList currentWatch = m_styleWatcher.files();
   if (currentWatch.count() != 0) {
@@ -1281,6 +1599,15 @@ bool MOApplication::setStyleFile(const QString& styleName)
                              styleName;
     if (QFile::exists(styleSheetName)) {
       m_styleWatcher.addPath(styleSheetName);
+      // a user theme also reloads when the built-in theme under it changes
+      if (const auto theme = UserTheme::load(QFileInfo(styleSheetName).absolutePath(),
+                                             styleName)) {
+        const QString base = QFileInfo(styleSheetName).absoluteDir().filePath(
+            UserTheme::baseFileName(theme->dark));
+        if (QFile::exists(base)) {
+          m_styleWatcher.addPath(base);
+        }
+      }
       updateStyle(styleSheetName);
     } else {
       updateStyle(styleName);
@@ -1292,65 +1619,458 @@ bool MOApplication::setStyleFile(const QString& styleName)
     // no style sheet: the system palette comes back, and the glyph inks
     // follow it rather than the theme that was active before
     setPalette(style()->standardPalette());
-    setProperty("revampedFluent", false);
-    setProperty("revampedDarkBlack", false);
     setProperty("revampedDark", palette().color(QPalette::Window).lightness() < 128);
-    applyPopupEffects(false);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    // the frame Qt gives the windows follows the palette now in use (the base
+    // style's is light even on a dark Windows), see updateStyle()
+    FluentMotion::whenRevealed([this, dark = property("revampedDark").toBool()] {
+      styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    });
+#endif
+    // no user theme's colors either
+    UserTheme::publishColors(nullptr);
+    setProperty("revampedOled", false);
+    UserTheme::notifyApplied();
   }
-  applyNativeTitleBarThemeToVisibleMainWindows(styleName);
+  FluentMotion::whenRevealed([styleName] {
+    applyNativeTitleBarThemeToVisibleMainWindows(styleName);
+  });
+  // a change, not the theme of the start
+  if (TesterEvents::active() && !m_appliedStyleFile.isEmpty()) {
+    TesterEvents::record(QStringLiteral("theme.change"),
+                         styleSheet().isEmpty() && !styleName.isEmpty()
+                             ? TesterEvents::Result::Failed
+                             : TesterEvents::Result::Ok,
+                         styleName + (oled ? " (OLED black)" : ""));
+  }
+  m_appliedStyleFile = styleName;
+  m_appliedOled      = oled;
+  FluentMotion::uncoverWindows();
   return true;
 }
 
+bool MOApplication::event(QEvent* event)
+{
+  if (event->type() == QEvent::DynamicPropertyChange &&
+      static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() ==
+          "revampedDeveloperMode") {
+    const bool on = property("revampedDeveloperMode").toBool();
+    if (on != GlobalSettings::developerMode()) {
+      GlobalSettings::setDeveloperMode(on);
+      log::info("developer mode {}", on ? "on" : "off");
+    }
+  } else if (event->type() == QEvent::DynamicPropertyChange &&
+             static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() ==
+                 "revampedTesterMode") {
+    const bool on = property("revampedTesterMode").toBool();
+    if (on != TesterEvents::active()) {
+      GlobalSettings::setTesterMode(on);
+      TesterEvents::setActive(on);
+      log::info("tester mode {}", on ? "on" : "off");
+    }
+  }
+  return QApplication::event(event);
+}
+
+namespace
+{
+// Menus, combo-box lists, completers and tooltips are windows of their own,
+// square and opaque. A theme's border-radius on them leaves pixels outside its
+// curve that only the window's background shows through, and Windows 11 rounds
+// and outlines the window itself on top: two curves and two borders at every
+// corner. The window keeps a square surface instead (whatever the theme says),
+// Windows 11 rounds it smoothly and draws its outline in the theme's border
+// color; Windows 10 shows it square and clean.
+const char* const NativeCornersProperty = "fluentNativeCorners";
+
+void squarePopupSurface(QWidget* popup)
+{
+  static const QString rule =
+      QStringLiteral("\n*[fluentNativeCorners=\"true\"] { border-radius: 0px; }");
+
+  // only the popups the theme draws a full border and surface for: a border
+  // rule of any kind replaces the native frame of a popup the theme leaves
+  // alone (a plugin's own picker, a rubber band)
+  if (qobject_cast<QMenu*>(popup) == nullptr && !popup->inherits("QTipLabel") &&
+      !popup->inherits("QComboBoxPrivateContainer") &&
+      qobject_cast<QAbstractItemView*>(popup) == nullptr) {
+    return;
+  }
+
+  const auto mark = [](QWidget* w) {
+    if (!w->property(NativeCornersProperty).toBool()) {
+      w->setProperty(NativeCornersProperty, true);
+      // a list added after the rule was set reads its style again
+      if (w->testAttribute(Qt::WA_WState_Polished)) {
+        w->style()->unpolish(w);
+        w->style()->polish(w);
+      }
+    }
+  };
+  mark(popup);
+  // a combo box's list fills its popup: rounded on its own, its corners would
+  // show the popup's surface (a QCompleter's list is the popup itself)
+  for (auto* view :
+       popup->findChildren<QAbstractItemView*>(Qt::FindDirectChildrenOnly)) {
+    mark(view);
+  }
+  // kept when code sets a style sheet of its own on the popup later
+  if (!popup->styleSheet().contains(rule)) {
+    popup->setStyleSheet(popup->styleSheet() + rule);
+  }
+}
+
+#ifdef Q_OS_WIN
+void roundPopupNatively(QWidget* popup, bool smallCorners)
+{
+  const HWND handle = reinterpret_cast<HWND>(popup->winId());
+  const DWM_WINDOW_CORNER_PREFERENCE preference = smallCorners ? DWMWCP_ROUNDSMALL : DWMWCP_ROUND;
+  if (FAILED(DwmSetWindowAttribute(handle, DWMWA_WINDOW_CORNER_PREFERENCE, &preference,
+                                   sizeof(preference)))) {
+    // Windows 10: no rounding, no outline of its own; the square surface
+    // keeps the theme's border
+    return;  // cov-exclude: Windows 10 only: Windows 11 takes the corner preference
+  }
+
+  // Windows 11 draws its outline over the window's outer pixel: in the color
+  // the theme gives the border there (read from the popup as drawn, the
+  // theme sets it in its style sheet only)
+  if (popup->width() < 3 || popup->height() < 3) {
+    return;
+  }
+  const QImage edge = popup->grab(QRect(popup->width() / 2, 0, 1, 1)).toImage();
+  if (edge.isNull()) {
+    return;  // cov-exclude: grabbing a pixel of a window at least 3 px wide always gives an image
+  }
+  const QColor color = edge.pixelColor(0, 0);
+  if (color.alpha() < 255) {
+    return;
+  }
+  const COLORREF border =
+      static_cast<COLORREF>(color.red() | (color.green() << 8) | (color.blue() << 16));
+  // DWMWA_BORDER_COLOR
+  DwmSetWindowAttribute(handle, static_cast<DWMWINDOWATTRIBUTE>(34), &border,
+                        sizeof(border));
+}
+#endif
+}  // namespace
+
 bool MOApplication::notify(QObject* receiver, QEvent* event)
 {
-  if (!Perf::enabled() || receiver == nullptr) {
+  // its counters are the UI thread's: notify() also runs for the events of
+  // worker threads
+  if (!Perf::enabled() || receiver == nullptr ||
+      QThread::currentThread() != thread()) {
     return dispatch(receiver, event);
   }
   Perf::Scope scope(receiver, event);
   return dispatch(receiver, event);
 }
 
+namespace
+{
+// a ring around the control the keyboard reached, as in Windows; a click shows
+// none. Fields keep their own focus line. It's a widget over the control, not
+// a style change, so nothing in the layout moves
+class KeyboardFocusRing : public QWidget
+{
+public:
+  static void follow(QObject* receiver, QEvent* event)
+  {
+    auto* target = qobject_cast<QWidget*>(receiver);
+    if (target == nullptr || !isRingControl(target)) {
+      return;
+    }
+
+    static QPointer<KeyboardFocusRing> ring;
+    if (event->type() == QEvent::FocusOut) {
+      if (ring != nullptr && ring->m_target == target) {
+        ring->detach();
+      }
+      return;
+    }
+
+    // a window also hands its first control the focus with the Tab reason, so
+    // only a key really pressed just before counts
+    const auto reason = static_cast<QFocusEvent*>(event)->reason();
+    if ((reason != Qt::TabFocusReason && reason != Qt::BacktabFocusReason) ||
+        target->isWindow() || !s_tabPressed.isValid() || s_tabPressed.elapsed() > 300) {
+      return;
+    }
+    if (ring == nullptr) {
+      ring = new KeyboardFocusRing(target->window());
+    }
+    ring->attach(target);
+  }
+
+  static void noteKey(QEvent* event)
+  {
+    const int key = static_cast<QKeyEvent*>(event)->key();
+    if (key == Qt::Key_Tab || key == Qt::Key_Backtab) {
+      s_tabPressed.start();
+    }
+  }
+
+protected:
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    switch (event->type()) {
+    case QEvent::Move:
+    case QEvent::Resize:
+      // the control, or anything it sits in: a scrolled page moves its contents
+      place();
+      break;
+    case QEvent::Hide:
+      if (watched == m_target) {
+        hide();
+      }
+      break;
+    case QEvent::Show:
+      if (watched == m_target) {
+        place();
+        show();
+      }
+      break;
+    default:
+      break;
+    }
+    return false;
+  }
+
+  void paintEvent(QPaintEvent*) override
+  {
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(FluentIcons::color(FluentIcons::Tone::Ink), 2));
+    painter.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 5, 5);
+  }
+
+private:
+  explicit KeyboardFocusRing(QWidget* parent) : QWidget(parent)
+  {
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setFocusPolicy(Qt::NoFocus);
+  }
+
+  static bool isRingControl(QWidget* widget)
+  {
+    return qobject_cast<QAbstractButton*>(widget) != nullptr ||
+           qobject_cast<QTabBar*>(widget) != nullptr ||
+           qobject_cast<QAbstractItemView*>(widget) != nullptr;
+  }
+
+  void attach(QWidget* target)
+  {
+    detach();
+    m_target = target;
+    // on the window, so that no panel around the control cuts the ring
+    setParent(target->window());
+    for (QWidget* widget = target; widget != nullptr && !widget->isWindow();
+         widget          = widget->parentWidget()) {
+      widget->installEventFilter(this);
+      m_watched.append(widget);
+    }
+    place();
+    show();
+  }
+
+  void detach()
+  {
+    for (const auto& widget : std::as_const(m_watched)) {
+      if (widget != nullptr) {
+        widget->removeEventFilter(this);
+      }
+    }
+    m_watched.clear();
+    m_target = nullptr;
+    hide();
+  }
+
+  // the part of the control that is what you act on, in the parent's coordinates
+  void place()
+  {
+    if (m_target == nullptr) {
+      return;
+    }
+
+    QRect area = m_target->rect();
+    if (auto* box = qobject_cast<QCheckBox*>(m_target.data());
+        box != nullptr && box->property("fluentSwitch").toBool()) {
+      QStyleOptionButton option;
+      option.initFrom(box);
+      const QRect indicator =
+          box->style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, box);
+      if (indicator.isValid()) {
+        area = indicator;
+      }
+    } else if (auto* bar = qobject_cast<QTabBar*>(m_target.data())) {
+      area = bar->tabRect(bar->currentIndex());
+    }
+
+    // inside a scrolled page a control can be out of sight
+    setVisible(!m_target->visibleRegion().isEmpty());
+    const QPoint origin = m_target->mapTo(parentWidget(), area.topLeft());
+    setGeometry(QRect(origin, area.size()).adjusted(-3, -3, 3, 3));
+    raise();
+  }
+
+  QPointer<QWidget> m_target;
+  QList<QPointer<QWidget>> m_watched;
+  static inline QElapsedTimer s_tabPressed;
+};
+}  // namespace
+
+namespace
+{
+// MO2 Revamped: notify() runs for the worker threads' events too, and a message
+// box made on one of them can crash or hang: it goes to the UI thread
+void reportOnUiThread(const QString& message)
+{
+  if (QThread::currentThread() == qApp->thread()) {
+    reportError(message);
+    return;
+  }
+  QMetaObject::invokeMethod(
+      qApp,
+      [message] {
+        reportError(message);
+      },
+      Qt::QueuedConnection);
+}
+}  // namespace
+
 bool MOApplication::dispatch(QObject* receiver, QEvent* event)
 {
+  // MO2 Revamped: the wheel scrolls; it doesn't switch tabs when the pointer
+  // crosses a tab bar while scrolling a page, nor change a choice in a combo
+  // box the user isn't using (in windows that ask for it). The parent gets
+  // the wheel instead, so the page under it keeps scrolling
+  if (event->type() == QEvent::Wheel) {
+    if (auto* widget = qobject_cast<QWidget*>(receiver); widget != nullptr) {
+      auto* combo = qobject_cast<QComboBox*>(widget);
+      const bool tabs = qobject_cast<QTabBar*>(widget) != nullptr;
+      const bool idleChoice = combo != nullptr && !combo->hasFocus() &&
+                              !combo->view()->isVisible() &&
+                              widget->window()->property("fluentWheelScrollsPage").toBool();
+      if ((tabs || idleChoice) && widget->parentWidget() != nullptr &&
+          !widget->isWindow()) {
+        auto* wheel  = static_cast<QWheelEvent*>(event);
+        QWidget* to  = widget->parentWidget();
+        QWheelEvent passed(to->mapFromGlobal(wheel->globalPosition()),
+                           wheel->globalPosition(), wheel->pixelDelta(),
+                           wheel->angleDelta(), wheel->buttons(), wheel->modifiers(),
+                           wheel->phase(), wheel->inverted(),
+                           Qt::MouseEventNotSynthesized, wheel->pointingDevice());
+        QCoreApplication::sendEvent(to, &passed);
+        return true;
+      }
+    }
+  }
+
+  if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut) {
+    KeyboardFocusRing::follow(receiver, event);
+  } else if (event->type() == QEvent::KeyPress) {
+    KeyboardFocusRing::noteKey(event);
+  }
+
   // Fluent v4: trees open and close their branches with a slide
-  if (event->type() == QEvent::Polish && property("revampedFluent").toBool()) {
+  if (event->type() == QEvent::Polish) {
     if (auto* tree = qobject_cast<QTreeView*>(receiver)) {
       tree->setAnimated(FluentMotion::enabled());
     }
+    // Fluent v4: scroll bars that widen under the mouse, as in Windows 11
+    if (auto* bar = qobject_cast<QScrollBar*>(receiver)) {
+      FluentScrollBar::attach(bar);
+    }
   }
+
+  // MO2 Revamped: a dialog that closes, or the main window coming back from
+  // minimized, leaves dialogs without a visible owner: they get one again
+  if ((event->type() == QEvent::Hide && qobject_cast<QDialog*>(receiver) != nullptr &&
+       static_cast<QWidget*>(receiver)->isWindow()) ||
+      (event->type() == QEvent::WindowStateChange &&
+       qobject_cast<QMainWindow*>(receiver) != nullptr)) {
+    static bool queued = false;
+    if (!queued) {
+      queued = true;
+      QTimer::singleShot(0, this, [] {
+        queued = false;
+        DialogPlacement::reownShownDialogs();
+      });
+    }
+  }
+
+  // MO2 Revamped: placed once Qt has handled the show (its own centring,
+  // a message box's size), before the window reaches the screen
+  QPointer<QDialog> placing;
+  bool placingFluentSize = false;
 
   if (event->type() == QEvent::Show && !event->spontaneous()) {
     if (auto* dialog = qobject_cast<QDialog*>(receiver);
         dialog != nullptr && dialog->isWindow()) {
       // Fluent trims a dialog to its opening size once, so the user can
       // still make it larger; message boxes keep their own size
-      const bool fluent = property("revampedFluent").toBool();
-      fitDialogToAvailableScreen(dialog, fluent && !FluentDialogs::polished(dialog) &&
-                                             qobject_cast<QMessageBox*>(dialog) == nullptr);
-      if (fluent) {
-        FluentDialogs::polish(dialog);
-        if (auto* box = qobject_cast<QMessageBox*>(dialog)) {
-          FluentDialogs::polishMessageBox(box);
+      placing           = dialog;
+      placingFluentSize = !FluentDialogs::polished(dialog) &&
+                          qobject_cast<QMessageBox*>(dialog) == nullptr;
+      FluentDialogs::polish(dialog);
+      if (auto* box = qobject_cast<QMessageBox*>(dialog)) {
+        // MO2 Revamped: Tester mode notes the warnings and errors shown,
+        // before the Fluent icon replaces the box's own
+        if (TesterEvents::active() && !box->property("fluentPolished").toBool() &&
+            (box->icon() == QMessageBox::Warning ||
+             box->icon() == QMessageBox::Critical)) {
+          QString text = box->text();
+          if (!box->informativeText().isEmpty()) {
+            text += " " + box->informativeText();
+          }
+          if (Qt::mightBeRichText(text)) {
+            text.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
+          }
+          TesterEvents::record(box->icon() == QMessageBox::Critical
+                                   ? QStringLiteral("ui.error_dialog")
+                                   : QStringLiteral("ui.warning_dialog"),
+                               box->icon() == QMessageBox::Critical
+                                   ? TesterEvents::Result::Failed
+                                   : TesterEvents::Result::Warning,
+                               box->windowTitle() + ": " + text);
         }
+        FluentDialogs::polishMessageBox(box);
       }
     }
 
     // Fluent v4: menu and button icons in the theme's ink
-    if (property("revampedFluent").toBool()) {
-      if (auto* menu = qobject_cast<QMenu*>(receiver)) {
-        FluentIcons::apply(menu);
-      } else if (auto* window = qobject_cast<QWidget*>(receiver);
-                 window != nullptr && window->isWindow() &&
-                 window->windowType() != Qt::Popup && window->windowType() != Qt::ToolTip) {
-        // the theme may have set button icons after the buttons were shown
-        for (QAbstractButton* child : window->findChildren<QAbstractButton*>()) {
-          FluentIcons::apply(child);
-        }
-      } else if (auto* button = qobject_cast<QAbstractButton*>(receiver);
-                 button != nullptr && !button->icon().isNull()) {
-        FluentIcons::apply(button);
+        if (auto* menu = qobject_cast<QMenu*>(receiver)) {
+      FluentIcons::apply(menu);
+    } else if (auto* window = qobject_cast<QWidget*>(receiver);
+               window != nullptr && window->isWindow() &&
+               window->windowType() != Qt::Popup && window->windowType() != Qt::ToolTip) {
+      // pages hidden in tabs and stacks take their style sheet now: polished
+      // only when first shown, their first frame drew the plain style and
+      // then their controls moved (as the Settings pages did)
+      for (QWidget* child : window->findChildren<QWidget*>()) {
+        child->ensurePolished();
       }
+      // the theme may have set button icons after the buttons were shown
+      for (QAbstractButton* child : window->findChildren<QAbstractButton*>()) {
+        FluentIcons::apply(child);
+      }
+      // OLED Black: a black caption on dialogs too; Windows' own again after
+      // it, for a window that was hidden while the theme changed
+      applyWindowCaptionColors(window);
+    } else if (auto* button = qobject_cast<QAbstractButton*>(receiver);
+               button != nullptr && !button->icon().isNull()) {
+      FluentIcons::apply(button);
     }
+    // switches made anywhere (the Python tools' windows too) slide and are
+    // drawn smooth, instead of showing the theme's still image
+    if (auto* box = qobject_cast<QCheckBox*>(receiver);
+        box != nullptr && box->property("fluentSwitch").toBool()) {
+      FluentSwitch::animate(box);
+    }
+
   }
 
   if (event->type() == QEvent::Show) {
@@ -1362,46 +2082,46 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
         (popup->windowType() == Qt::Popup ||
          popup->windowType() == Qt::ToolTip)) {
       const bool isToolTip = popup->windowType() == Qt::ToolTip;
-      const qreal cornerRadius = isToolTip ? 12.0 : 8.0;
-      bool useRoundedRegionFallback = true;
+      // Qt's own effect windows (a picture of a popup it rolls or fades in)
+      const bool effect = popup->inherits("QRollEffect") || popup->inherits("QAlphaWidget");
+      // a popup that paints its own see-through shape keeps it
+      const bool translucent = popup->testAttribute(Qt::WA_TranslucentBackground);
+      if (!effect && !translucent) {
+        squarePopupSurface(popup);
+      }
 #ifdef Q_OS_WIN
-      const HWND handle = reinterpret_cast<HWND>(popup->winId());
-      const DWM_WINDOW_CORNER_PREFERENCE preference = DWMWCP_ROUNDSMALL;
-      const HRESULT result = DwmSetWindowAttribute(
-          handle, DWMWA_WINDOW_CORNER_PREFERENCE, &preference,
-          sizeof(preference));
-      useRoundedRegionFallback = FAILED(result);
+      // not under Wine: it accepts the corner request without rounding, and the
+      // outline color below would then be read for nothing on every popup
+      if (!translucent && !env::runningUnderWine()) {
+        // tooltips round small, as Windows 11's own; menus and lists as its
+        // flyouts
+        roundPopupNatively(popup, isToolTip);
+      }
 #endif
 
-      // Fluent v4: menus and lists slide in, tooltips fade in; Qt's own effect
-      // windows (a picture of a popup it rolls or fades in) are left alone
-      if (property("revampedFluent").toBool() && !event->spontaneous() &&
-          !popup->inherits("QRollEffect") && !popup->inherits("QAlphaWidget")) {
+      // Fluent v4: menus and lists slide in, tooltips fade in; effect windows
+      // are left alone
+      if (!event->spontaneous() && !effect) {
         FluentMotion::popIn(popup, isToolTip ? 0 : 6);
-      }
-
-      if (useRoundedRegionFallback) {
-        QPainterPath roundedPopup;
-        roundedPopup.addRoundedRect(QRectF(popup->rect()), cornerRadius,
-                                    cornerRadius);
-        popup->setMask(QRegion(roundedPopup.toFillPolygon().toPolygon()));
-      } else {
-        popup->clearMask();
       }
     }
   }
 
   try {
-    return QApplication::notify(receiver, event);
+    const bool result = QApplication::notify(receiver, event);
+    if (placing) {
+      DialogPlacement::place(placing, placingFluentSize);
+    }
+    return result;
   } catch (const std::exception& e) {
     log::error("uncaught exception in handler (object {}, eventtype {}): {}",
                receiver->objectName(), event->type(), e.what());
-    reportError(tr("an error occurred: %1").arg(e.what()));
+    reportOnUiThread(tr("an error occurred: %1").arg(QString::fromUtf8(e.what())));
     return false;
   } catch (...) {
     log::error("uncaught non-std exception in handler (object {}, eventtype {})",
                receiver->objectName(), event->type());
-    reportError(tr("an error occurred"));
+    reportOnUiThread(tr("an error occurred"));
     return false;
   }
 }
@@ -1486,13 +2206,39 @@ QString extractBaseStyleFromStyleSheet(QFile& stylesheet, const QString& default
 
 void MOApplication::updateStyle(const QString& fileName)
 {
-  const QString styleFile = QFileInfo(fileName).fileName();
-  setProperty("revampedDarkBlack",
-              styleFile.compare("dark-black.qss", Qt::CaseInsensitive) == 0 ||
-                  styleFile.compare("fluent-v4-black.qss", Qt::CaseInsensitive) == 0);
-  setProperty("revampedDark", stylePrefersDarkTitleBar(fileName));
-  setProperty("revampedFluent", styleIsFluent(fileName));
-  applyPopupEffects(property("revampedFluent").toBool());
+  // a user theme: its own file on top of Light or Dark, in its colors
+  std::optional<UserTheme::Theme> userTheme;
+  if (!QStyleFactory::keys().contains(fileName) && QFile::exists(fileName)) {
+    userTheme = UserTheme::load(QFileInfo(fileName).absolutePath(),
+                                QFileInfo(fileName).fileName());
+  }
+  // OLED Black: Dark in its own colors, like a user theme without a file
+  if (!userTheme && m_oledStyle && !QStyleFactory::keys().contains(fileName) &&
+      QFileInfo(fileName).fileName().compare(UserTheme::baseFileName(true),
+                                             Qt::CaseInsensitive) == 0 &&
+      QFile::exists(fileName)) {
+    userTheme = UserTheme::oledTheme(QFileInfo(fileName).absolutePath());
+  }
+  UserTheme::publishColors(userTheme ? &*userTheme : nullptr);
+  setProperty("revampedOled", userTheme && userTheme->oled);
+
+  setProperty("revampedDark",
+              userTheme ? userTheme->dark : stylePrefersDarkTitleBar(fileName));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  // MO2 Revamped: since Qt 6.8 Qt sets the windows' light or dark frame and
+  // backdrop itself, from its color scheme, and sets it again whenever a window
+  // is activated or deactivated. Left to follow Windows, a dark theme on a light
+  // Windows turned the Mica backdrop behind the toolbar light whenever MO2 lost
+  // the focus, and the light toolbar icons disappeared on it
+  // While a theme switch covers the windows (see setStyleFile()) the frames
+  // change as the new look fades in, as in Windows' own switch: Windows
+  // animates the frame and the backdrop by itself, and started at once they
+  // ran ahead of the windows still showing the old theme
+  FluentMotion::whenRevealed([this, dark = property("revampedDark").toBool()] {
+    styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+  });
+#endif
+  applyPopupEffects();
   const auto applyBaseStyle = [this](const QString& baseStyleName) {
     if (m_activeBaseStyle.compare(baseStyleName, Qt::CaseInsensitive) == 0) {
       return;
@@ -1506,29 +2252,14 @@ void MOApplication::updateStyle(const QString& fileName)
     setStyleSheet("");
     applyBaseStyle(fileName);
   } else {
-    QFile stylesheet(fileName);
+    QFile stylesheet(userTheme ? QFileInfo(fileName).absoluteDir().filePath(
+                                     UserTheme::baseFileName(userTheme->dark))
+                               : fileName);
     if (stylesheet.exists()) {
       applyBaseStyle(
           extractBaseStyleFromStyleSheet(stylesheet, m_defaultStyle));
       QPalette themePalette = style()->standardPalette();
-      if (MOBase::RevampedTheme::isBlack()) {
-        themePalette.setColor(QPalette::Window, QColor("#242424"));
-        themePalette.setColor(QPalette::WindowText, QColor("#D3D3D3"));
-        themePalette.setColor(QPalette::Base, QColor("#202020"));
-        themePalette.setColor(QPalette::AlternateBase, QColor("#272727"));
-        themePalette.setColor(QPalette::Text, QColor("#D3D3D3"));
-        themePalette.setColor(QPalette::Button, QColor("#2A2A2A"));
-        themePalette.setColor(QPalette::ButtonText, QColor("#E0E0E0"));
-        themePalette.setColor(QPalette::Highlight, QColor("#454545"));
-        themePalette.setColor(QPalette::HighlightedText, QColor("#FFFFFF"));
-        themePalette.setColor(QPalette::Link, QColor("#D0D0D0"));
-        themePalette.setColor(QPalette::LinkVisited, QColor("#B0B0B0"));
-        themePalette.setColor(QPalette::ToolTipBase, QColor("#2A2A2A"));
-        themePalette.setColor(QPalette::ToolTipText, QColor("#E0E0E0"));
-        for (const auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText}) {
-          themePalette.setColor(QPalette::Disabled, role, QColor("#909090"));
-        }
-      } else if (property("revampedFluent").toBool() && property("revampedDark").toBool()) {
+      if (property("revampedDark").toBool()) {
         // Fluent Dark tokens. A dark palette also keeps Qt from switching the
         // native frame (and the Mica backdrop) back to light when it repolishes.
         themePalette.setColor(QPalette::Window, QColor("#202226"));
@@ -1548,15 +2279,106 @@ void MOApplication::updateStyle(const QString& fileName)
         for (const auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText}) {
           themePalette.setColor(QPalette::Disabled, role, QColor("#9A9A9A"));
         }
+      } else {
+        // Fluent Light tokens. The standard palette follows Windows, so on a dark
+        // system it would keep the native frame and the Mica backdrop dark.
+        themePalette.setColor(QPalette::Window, QColor("#F3F3F3"));
+        themePalette.setColor(QPalette::WindowText, QColor("#1B1B1B"));
+        themePalette.setColor(QPalette::Base, QColor("#FFFFFF"));
+        themePalette.setColor(QPalette::AlternateBase, QColor("#F7F7F7"));
+        themePalette.setColor(QPalette::Text, QColor("#1B1B1B"));
+        themePalette.setColor(QPalette::PlaceholderText, QColor("#6E6E6E"));
+        themePalette.setColor(QPalette::Button, QColor("#FBFBFB"));
+        themePalette.setColor(QPalette::ButtonText, QColor("#1B1B1B"));
+        themePalette.setColor(QPalette::Highlight, QColor("#E5E5E5"));
+        themePalette.setColor(QPalette::HighlightedText, QColor("#1B1B1B"));
+        themePalette.setColor(QPalette::Link, QColor("#005FB8"));
+        themePalette.setColor(QPalette::LinkVisited, QColor("#003E92"));
+        themePalette.setColor(QPalette::ToolTipBase, QColor("#F9F9F9"));
+        themePalette.setColor(QPalette::ToolTipText, QColor("#1B1B1B"));
+        for (const auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText}) {
+          themePalette.setColor(QPalette::Disabled, role, QColor("#8A8A8A"));
+        }
+      }
+      if (userTheme) {
+        // the palette in the theme's colors too: what reads it (the scroll bars,
+        // the navigation pane, text) follows the theme
+        for (const auto group :
+             {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+          for (int role = 0; role < QPalette::NColorRoles; ++role) {
+            const auto r = static_cast<QPalette::ColorRole>(role);
+            themePalette.setColor(group, r,
+                                  UserTheme::recolor(themePalette.color(group, r)));
+          }
+        }
       }
       setPalette(themePalette);
-      setStyleSheet(QString("file:///%1").arg(fileName));
+      if (userTheme && userTheme->oled) {
+        if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text)) {
+          setStyleSheet(UserTheme::composeStyleSheet(
+                            *userTheme, QString::fromUtf8(stylesheet.readAll()),
+                            UserTheme::oledRules()) +
+                        mo2r::wine::sansFamilyRule());
+          log::info("theme OLED Black on top of {}", stylesheet.fileName());
+        } else {
+          log::warn("can't read '{}' for OLED Black", stylesheet.fileName());
+        }
+      } else if (userTheme) {
+        QFile own(fileName);
+        if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text) &&
+            own.open(QIODevice::ReadOnly | QIODevice::Text)) {
+          setStyleSheet(UserTheme::composeStyleSheet(
+                            *userTheme, QString::fromUtf8(stylesheet.readAll()),
+                            QString::fromUtf8(own.readAll())) +
+                        mo2r::wine::sansFamilyRule());
+          log::info("theme '{}' on top of {}", userTheme->name,
+                    UserTheme::baseFileName(userTheme->dark));
+        } else {
+          log::warn("can't read the theme '{}'", fileName);
+        }
+      } else if (const QString wineFont = mo2r::wine::sansFamilyRule();
+                 !wineFont.isEmpty()) {
+        // under Wine: the theme with a sans-serif face in place of Segoe UI last
+        // cov-exclude-begin: only Wine lacks Segoe UI
+        if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text)) {
+          setStyleSheet(QString::fromUtf8(stylesheet.readAll()) + wineFont);
+        } else {
+          setStyleSheet(QString("file:///%1").arg(fileName));
+        }
+      } else {
+        // cov-exclude-end
+        setStyleSheet(QString("file:///%1").arg(fileName));
+      }
     } else {
       log::warn("invalid stylesheet: {}", fileName);
     }
   }
-  applyNativeTitleBarThemeToVisibleMainWindows(fileName);
+  FluentMotion::whenRevealed([fileName] {
+    applyNativeTitleBarThemeToVisibleMainWindows(fileName);
+  });
+  // last: what keeps colors of its own reads the theme now in place
+  UserTheme::notifyApplied();
 }
+
+namespace
+{
+// QSplashScreen blocks in its Show event until the window is exposed, which takes
+// its full second here; the wait below only needs the first paint
+class QuickSplashScreen : public QSplashScreen
+{
+public:
+  using QSplashScreen::QSplashScreen;
+
+protected:
+  bool event(QEvent* e) override
+  {
+    if (e->type() == QEvent::Show) {
+      return QWidget::event(e);
+    }
+    return QSplashScreen::event(e);
+  }
+};
+}  // namespace
 
 MOSplash::MOSplash(const Settings& settings, const QString& dataPath,
                    const MOBase::IPluginGame* game)
@@ -1572,12 +2394,20 @@ MOSplash::MOSplash(const Settings& settings, const QString& dataPath,
     return;
   }
 
-  ss_.reset(new QSplashScreen(image));
+  ss_.reset(new QuickSplashScreen(image));
   ss_->setAttribute(Qt::WA_TranslucentBackground);
   settings.geometry().centerOnMainWindowMonitor(ss_.get());
 
   ss_->show();
   ss_->activateWindow();
+
+  // the startup work that follows doesn't return to the event loop
+  QElapsedTimer waited;
+  waited.start();
+  do {
+    QCoreApplication::processEvents();
+    ss_->repaint();
+  } while (waited.elapsed() < 50 && !(ss_->windowHandle() && ss_->windowHandle()->isExposed()));
 }
 
 void MOSplash::close()
@@ -1590,30 +2420,53 @@ void MOSplash::close()
 }
 
 QString MOSplash::getSplashPath(const Settings& settings, const QString& dataPath,
-                                const MOBase::IPluginGame* game) const
+                                const MOBase::IPluginGame*) const
 {
   if (!settings.useSplash()) {
     return {};
   }
 
-  // try splash from instance directory
+  // a splash of the user's own in the instance directory
   const QString splashPath = dataPath + "/splash.png";
   if (QFile::exists(dataPath + "/splash.png")) {
+    // earlier versions left a copy of their logo here, which would show
+    // forever: by file for MO2 Revamped's first one, and by pixels for the ones
+    // MO2 2.5.2 saved again itself (its own, and the Fallout 4, Fallout 4 VR
+    // and Morrowind plugins')
+    static const QStringList oldLogoFiles = {
+        "4e77a09b7ca9969486d7167d4349a947f15acef8"};
+    static const QStringList oldLogoPixels = {
+        "71c5aece7ff771864eea661a3fd239de15272059",
+        "bd70a1840cd2cb439865795d68f0c3d7d7c15dcf",
+        "e891aec2faf5d51876fed6d97cd8d71ef1a9b298"};
+    QFile copy(splashPath);
+    bool oldLogo =
+        copy.open(QIODevice::ReadOnly) &&
+        oldLogoFiles.contains(QString::fromLatin1(
+            QCryptographicHash::hash(copy.readAll(), QCryptographicHash::Sha1).toHex()));
+    copy.close();
+
     QImage image(splashPath);
-    if (!image.isNull()) {
+    if (!oldLogo && !image.isNull()) {
+      const QImage pixels = image.convertToFormat(QImage::Format_ARGB32);
+      oldLogo = oldLogoPixels.contains(QString::fromLatin1(
+          QCryptographicHash::hash(
+              QByteArrayView(reinterpret_cast<const char*>(pixels.constBits()),
+                             pixels.sizeInBytes()),
+              QCryptographicHash::Sha1)
+              .toHex()));
+    }
+    if (oldLogo) {
+      QFile::remove(splashPath);
+    } else if (!image.isNull()) {
       return splashPath;
     }
   }
 
-  // try splash from plugin
-  QString pluginSplash = QString(":/%1/splash").arg(game->gameShortName());
-  if (QFile::exists(pluginSplash)) {
-    QImage image(pluginSplash);
-    if (!image.isNull()) {
-      image.save(splashPath);
-      return pluginSplash;
-    }
-  }
+  // MO2 Revamped: no splash from the game plugin. 2.5.2 showed
+  // ":/<game>/splash" (Fallout 4, Fallout 4 VR and Morrowind had one, with the
+  // old "Mod Organizer 2" logo), so the logo changed with the game, and only
+  // when the plugin happened to be loaded this early
 
   // try default splash from resource
   QString defaultSplash = ":/MO/gui/splash";

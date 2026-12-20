@@ -1,14 +1,23 @@
 #include "revampedtheme.h"
 #include "modinfodialognexus.h"
+#include "fluentdialogs.h"
 #include "fluenticons.h"
 #include "bbcode.h"
 #include "iplugingame.h"
+#include "mainwindow.h"
 #include "organizercore.h"
 #include "settings.h"
 #include "ui_modinfodialog.h"
+#include "usertheme.h"
 #include <log.h>
 #include <utility.h>
 #include <versioninfo.h>
+#include <QLabel>
+#include <QPushButton>
+#include <QVBoxLayout>
+#include <QtWebEngineWidgets/QWebEngineView>
+
+#include "../../revamped/wine/winefonts.h"
 
 using namespace MOBase;
 
@@ -17,10 +26,28 @@ bool isValidModID(int id)
   return (id > 0);
 }
 
-NexusTab::NexusTab(ModInfoDialogTabContext cx)
-    : ModInfoDialogTab(std::move(cx)), m_requestStarted(false), m_loading(false)
+namespace
 {
-  ui->modID->setValidator(new QIntValidator(ui->modID));
+// an empty field is how an id gets removed; QIntValidator wouldn't let the line
+// edit report it
+class ModIDValidator : public QIntValidator
+{
+public:
+  using QIntValidator::QIntValidator;
+
+  State validate(QString& input, int& pos) const override
+  {
+    return input.isEmpty() ? Acceptable : QIntValidator::validate(input, pos);
+  }
+};
+}  // namespace
+
+NexusTab::NexusTab(ModInfoDialogTabContext cx)
+    : ModInfoDialogTab(std::move(cx)), m_requestStarted(false), m_loading(false),
+      m_browserPageReady(false)
+{
+  ui->modID->setValidator(
+      new ModIDValidator(0, std::numeric_limits<int>::max(), ui->modID));
   ui->endorse->setVisible(core().settings().nexus().endorsementIntegration());
   ui->track->setVisible(core().settings().nexus().trackedIntegration());
 
@@ -38,6 +65,9 @@ NexusTab::NexusTab(ModInfoDialogTabContext cx)
     onCategoryChanged();
   });
 
+  connect(ui->showDescription, &QPushButton::clicked, [&] {
+    showDescription();
+  });
   connect(ui->refresh, &QPushButton::clicked, [&] {
     onRefreshBrowser();
   });
@@ -75,13 +105,86 @@ void NexusTab::cleanup()
   }
 }
 
+// the description has a window of its own: a window holding a web view is drawn
+// through the GPU until it closes, which shows in how smoothly it responds, and
+// Mod information stays clear of that. Everything web starts here, on request.
+void NexusTab::showDescription()
+{
+  if (m_descriptionWindow.isNull()) {
+    MainWindow::prepareWebEngine();
+
+    auto* dialog = new FluentContentDialog(parentWidget(),
+                                           QStringLiteral("nexusDescriptionDialog"),
+                                           mod().name());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowFlag(Qt::WindowMaximizeButtonHint);
+    // the web view stays on this window, see keepRhiContentInside()
+    FluentDialogs::keepRhiContentInside(dialog);
+
+    m_browser = new QWebEngineView(dialog);
+    dialog->body()->addWidget(m_browser, 1);
+
+    connect(dialog->addButton(tr("Refresh")), &QPushButton::clicked, this, [this] {
+      onRefreshBrowser();
+    });
+    connect(dialog->addButton(tr("Open in browser")), &QPushButton::clicked, this,
+            [this] {
+              onVisitNexus();
+            });
+    connect(dialog->addButton(tr("Close")), &QPushButton::clicked, dialog,
+            &QDialog::close);
+
+    dialog->resize(980, 760);
+    m_descriptionWindow = dialog;
+    m_browserPageReady  = false;
+    loadDescription();
+  }
+
+  m_descriptionWindow->show();
+  m_descriptionWindow->raise();
+  m_descriptionWindow->activateWindow();
+}
+
+// each mod gets a fresh page, so the last mod's description is never left behind
+void NexusTab::ensureBrowserPage()
+{
+  if (m_browserPageReady) {
+    return;
+  }
+
+  auto* page = new NexusTabWebpage(m_browser);
+  m_browser->setPage(page);
+
+  connect(page, &NexusTabWebpage::linkClicked, [&](const QUrl& url) {
+    // MO2 Revamped: a mod author writes these links; only web pages open
+    // (file:, \\server and search-ms: ran programs or sent the password hash)
+    // nxm: (a download, through the nxm handler) and mailto: open as before.
+    // No base address for relative links: the page would then run as
+    // nexusmods.com, a site the mod author doesn't own
+    const QString scheme = url.scheme().toLower();
+    if (((scheme == "http" || scheme == "https") && !url.host().isEmpty()) ||
+        (scheme == "nxm" && !url.host().isEmpty()) ||
+        (scheme == "mailto" && !url.path().isEmpty())) {
+      shell::Open(url);
+    } else {
+      log::warn("link '{}' in the description is not a web page, not opened",
+                url.toString());
+    }
+  });
+
+  m_browserPageReady = true;
+}
+
 void NexusTab::clear()
 {
+  // the new mod is already set: nothing here may be taken for an edit of it
+  QScopedValueRollback loading(m_loading, true);
+
   ui->modID->clear();
   ui->sourceGame->clear();
   ui->version->clear();
   ui->category->clear();
-  ui->browser->setPage(new NexusTabWebpage(ui->browser));
+  m_browserPageReady = false;
   ui->hasCustomURL->setChecked(false);
   ui->customURL->clear();
   setHasData(false);
@@ -93,7 +196,9 @@ void NexusTab::update()
 
   clear();
 
-  ui->modID->setText(QString("%1").arg(mod().nexusId()));
+  if (isValidModID(mod().nexusId())) {
+    ui->modID->setText(QString("%1").arg(mod().nexusId()));
+  }
 
   QString gameName = mod().gameName();
   ui->sourceGame->addItem(core().managedGame()->gameName(),
@@ -116,17 +221,13 @@ void NexusTab::update()
 
   ui->category->setText(QString("%1").arg(mod().getNexusCategory()));
 
-  auto* page = new NexusTabWebpage(ui->browser);
-  ui->browser->setPage(page);
+  if (!m_descriptionWindow.isNull()) {
+    loadDescription();
+  }
 
-  connect(page, &NexusTabWebpage::linkClicked, [&](const QUrl& url) {
-    shell::Open(url);
-  });
+  updateActions();
 
-  ui->endorse->setEnabled((mod().endorsedState() == EndorsedState::ENDORSED_FALSE) ||
-                          (mod().endorsedState() == EndorsedState::ENDORSED_NEVER));
-
-  setHasData(mod().nexusId() >= 0);
+  setHasData(isValidModID(mod().nexusId()) || mod().hasCustomURL());
 }
 
 void NexusTab::firstActivation()
@@ -137,6 +238,9 @@ void NexusTab::firstActivation()
 void NexusTab::setMod(ModInfoPtr mod, MOShared::FilesOrigin* origin)
 {
   cleanup();
+
+  // whatever was still on its way was for the last mod
+  m_requestStarted = false;
 
   ModInfoDialogTab::setMod(mod, origin);
 
@@ -152,25 +256,33 @@ bool NexusTab::usesOriginFiles() const
 
 void NexusTab::updateVersionColor()
 {
-  const bool outdated = mod().version() != mod().newestVersion();
-  if (outdated) {
+  // no newest version yet says nothing about this one; the same checks as
+  // the mod list's status column, so the two never disagree
+  const bool known  = mod().newestVersion().isValid();
+  const bool update = known && mod().updateAvailable();
+  const bool older  = known && !update && mod().downgradeAvailable();
+  if (update) {
     ui->version->setToolTip(
-        tr("Current Version: %1").arg(mod().newestVersion().canonicalString()));
+        tr("Current version: %1").arg(mod().newestVersion().canonicalString()));
+  } else if (older) {
+    ui->version->setToolTip(tr("Older on Nexus: %1")
+                                .arg(mod().newestVersion().canonicalString()));
   } else {
-    ui->version->setToolTip(tr("No update available"));
+    ui->version->setToolTip(known ? tr("No update available") : QString());
   }
 
-  if (FluentIcons::active()) {
-    // the theme colors it (versionState) in its critical and success tones
-    const QString state = outdated ? QStringLiteral("outdated") : QStringLiteral("current");
-    if (ui->version->property("versionState").toString() != state) {
-      ui->version->setProperty("versionState", state);
-      ui->version->style()->unpolish(ui->version);
-      ui->version->style()->polish(ui->version);
-    }
-  } else {
-    ui->version->setStyleSheet(outdated ? "color: red" : "color: green");
+  // the theme colors it (versionState): an update in the accent, as the mod
+  // list shows it, an older Nexus version in the caution tone
+  const QString state = !known  ? QString()
+                        : update ? QStringLiteral("update")
+                        : older  ? QStringLiteral("older")
+                                 : QStringLiteral("current");
+  if (ui->version->property("versionState").toString() != state) {
+    ui->version->setProperty("versionState", state);
+    ui->version->style()->unpolish(ui->version);
+    ui->version->style()->polish(ui->version);
   }
+
 }
 
 void NexusTab::updateWebpage()
@@ -178,10 +290,6 @@ void NexusTab::updateWebpage()
   const int modID = mod().nexusId();
 
   if (isValidModID(modID)) {
-    const QString nexusLink =
-        NexusInterface::instance().getModURL(modID, mod().gameName());
-
-    ui->visitNexus->setToolTip(nexusLink);
     refreshData(modID);
   } else {
     onModChanged();
@@ -195,6 +303,26 @@ void NexusTab::updateWebpage()
   ui->visitCustomURL->setToolTip(mod().parseCustomURL().toString());
 
   updateTracking();
+}
+
+void NexusTab::updateActions()
+{
+  const int modID  = mod().nexusId();
+  const bool valid = isValidModID(modID);
+
+  ui->showDescription->setEnabled(valid);
+  ui->showDescription->setToolTip(
+      valid ? tr("The mod's description from Nexus, with its images, in its own window")
+            : tr("This mod has no Nexus ID."));
+  ui->visitNexus->setEnabled(valid);
+  ui->visitNexus->setToolTip(
+      valid ? NexusInterface::instance().getModURL(modID, mod().gameName())
+            : tr("This mod has no Nexus ID."));
+  ui->refresh->setEnabled(valid);
+  ui->track->setEnabled(valid);
+  ui->endorse->setEnabled(valid &&
+                          (mod().endorsedState() == EndorsedState::ENDORSED_FALSE ||
+                           mod().endorsedState() == EndorsedState::ENDORSED_NEVER));
 }
 
 void NexusTab::updateTracking()
@@ -212,6 +340,12 @@ void NexusTab::refreshData(int modID)
 {
   if (tryRefreshData(modID)) {
     m_requestStarted = true;
+
+    // MO2 Revamped: the answer may take a while, or never come: nothing of the
+    // mod or page shown before stays meanwhile
+    updateVersionColor();
+    updateTracking();
+    updateActions();
   } else {
     onModChanged();
   }
@@ -221,7 +355,10 @@ bool NexusTab::tryRefreshData(int modID)
 {
   if (isValidModID(modID) && !m_requestStarted) {
     if (mod().updateNXMInfo()) {
-      ui->browser->setHtml("");
+      if (!m_descriptionWindow.isNull()) {
+        ensureBrowserPage();
+        m_browser->setHtml("");
+      }
       return true;
     }
   }
@@ -229,10 +366,64 @@ bool NexusTab::tryRefreshData(int modID)
   return false;
 }
 
+// the description page in the colors of the Fluent theme's cards, with its
+// text font, instead of Nexus' own grey (which stayed dark in Light too)
+static QString fluentDescriptionStyle(QString html)
+{
+  const bool dark = MOBase::RevampedTheme::isDark();
+  // in a user theme's colors too
+  const auto c = [](const char* color) {
+    return UserTheme::recolor(QColor(color)).name();
+  };
+  const QString card    = c(dark ? "#2B2B2B" : "#FBFBFB");
+  const QString text    = c(dark ? "#FFFFFF" : "#1A1A1A");
+  const QString muted   = c(dark ? "#C5C5C5" : "#5D5D5D");
+  const QString link    = c(dark ? "#60CDFF" : "#005FB8");
+  const QString quote   = c(dark ? "#2F2F2F" : "#F3F3F3");
+  const QString inset   = c(dark ? "#262626" : "#F2F2F2");
+  const QString line    = c(dark ? "#3D3D3D" : "#E5E5E5");
+  const QString control = c(dark ? "#323232" : "#F6F6F6");
+
+  html.replace("font-family: sans-serif;",
+               "font-family: " +
+                   mo2r::wine::cssFamilies(QStringLiteral(
+                       "'Segoe UI Variable Text', 'Segoe UI', sans-serif")) +
+                   ";");
+  html.replace("font-size: 14px;", "font-size: 13px;");
+  html.replace("background: #404040;", "background: " + card + ";");
+  html.replace("color: #f1f1f1;", "color: " + text + ";");
+  html.replace("color: #e1e1e1;", "color: " + muted + ";");
+  html.replace("color: #8197ec;", "color: " + link + ";");
+  html.replace("border-left-color: rgb(87, 165, 204);", "border-left-color: " + link + ";");
+  html.replace("background: #383838 url(", "background: " + quote + " url(");
+  html.replace("background: #262626;", "background: " + inset + ";");
+  html.replace("border: 1px dashed #3b3b3b;", "border: 1px dashed " + line + ";");
+  html.replace("border: 1px solid black;", "border: 1px solid " + line + ";");
+  html.replace("background-color: #454545;", "background-color: " + control + ";");
+  html.replace("color: #E6E6E6;", "color: " + text + ";");
+  // the page's scroll bar follows the theme too
+  html.replace("</style>", QStringLiteral("    :root { color-scheme: %1; }\n"
+                                          "    div.empty { text-align: center; color: %2; "
+                                          "padding-top: 24px; }\n    </style>")
+                               .arg(dark ? "dark" : "light", muted));
+  return html;
+}
+
 void NexusTab::onModChanged()
 {
   m_requestStarted = false;
 
+  if (!m_descriptionWindow.isNull()) {
+    loadDescription();
+  }
+
+  updateVersionColor();
+  updateTracking();
+  updateActions();
+}
+
+void NexusTab::loadDescription()
+{
   const QString nexusDescription = mod().getNexusDescription();
 
   QString descriptionAsHTML = R"(
@@ -316,45 +507,54 @@ void NexusTab::onModChanged()
   <body>%1</body>
 </html>)";
 
-  if (MOBase::RevampedTheme::isBlack()) {
-    descriptionAsHTML.replace("#404040", "#242424");
-    descriptionAsHTML.replace("#57a5cc", "#777777");
-    descriptionAsHTML.replace("rgb(87,165,204)", "rgb(119,119,119)");
-    descriptionAsHTML.replace("#8197ec", "#D0D0D0");
-  }
-  if (nexusDescription.isEmpty()) {
-    descriptionAsHTML = descriptionAsHTML.arg(tr(R"(
-      <div style="text-align: center;">
-      <p>This mod does not have a valid Nexus ID. You can add a custom web
-      page for it in the "Custom URL" box below.</p>
-      </div>)"));
+  const bool validID = isValidModID(mod().nexusId());
+  if (!validID || nexusDescription.isEmpty()) {
+    descriptionAsHTML = descriptionAsHTML.arg(
+        QStringLiteral(R"(<div class="empty"><p>%1</p></div>)")
+            .arg(validID
+                     ? tr("Nexus has no description for this mod, or it could not be "
+                          "read. Refresh tries again.")
+                     : tr("This mod has no valid Nexus ID. To open another site for it, "
+                          "turn on Custom web page above and enter its address.")));
   } else {
     descriptionAsHTML = descriptionAsHTML.arg(BBCode::convertToHTML(nexusDescription));
   }
 
-  ui->browser->page()->setHtml(descriptionAsHTML);
-  updateVersionColor();
-  updateTracking();
+  ensureBrowserPage();
+
+  descriptionAsHTML = fluentDescriptionStyle(descriptionAsHTML);
+  // no white frame while the page loads
+  m_browser->page()->setBackgroundColor(
+      UserTheme::recolor(QColor(MOBase::RevampedTheme::isDark() ? 0x2B2B2B : 0xFBFBFB)));
+
+  m_browser->page()->setHtml(descriptionAsHTML);
+
+  // the window names the mod it shows
+  m_descriptionWindow->setWindowTitle(mod().name());
+  if (auto* title = m_descriptionWindow->findChild<QLabel*>(
+          QStringLiteral("fluentDialogTitle"))) {
+    title->setText(mod().name());
+  }
 }
 
 void NexusTab::onModIDChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   const int oldID = mod().nexusId();
   const int newID = ui->modID->text().toInt();
 
-  if (oldID != newID) {
+  // -1 and 0 both mean no id
+  if (oldID != newID && (isValidModID(oldID) || isValidModID(newID))) {
     mod().setNexusID(newID);
     mod().setLastNexusQuery(QDateTime::fromSecsSinceEpoch(0));
 
-    ui->browser->page()->setHtml("");
-
-    if (isValidModID(newID)) {
-      refreshData(newID);
-    }
+    m_requestStarted = false;
+    updateActions();
+    setHasData(isValidModID(newID) || mod().hasCustomURL());
+    refreshData(newID);
   }
 }
 
@@ -368,6 +568,8 @@ void NexusTab::onSourceGameChanged()
     if (game->gameName() == ui->sourceGame->currentText()) {
       mod().setGameName(game->gameShortName());
       mod().setLastNexusQuery(QDateTime::fromSecsSinceEpoch(0));
+      // MO2 Revamped: a question still on its way was about the other game
+      m_requestStarted = false;
       refreshData(mod().nexusId());
       return;
     }
@@ -377,6 +579,11 @@ void NexusTab::onSourceGameChanged()
 void NexusTab::onVersionChanged()
 {
   if (m_loading) {
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
+  }
+
+  // leaving the field untouched mustn't parse the version again
+  if (ui->version->text() == mod().version().displayString()) {
     return;
   }
 
@@ -388,7 +595,7 @@ void NexusTab::onVersionChanged()
 void NexusTab::onCategoryChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   int category = ui->category->text().toInt();
@@ -430,6 +637,10 @@ void NexusTab::onEndorse()
 
 void NexusTab::onTrack()
 {
+  // MO2 Revamped: the click has flipped the button, which shows the mod's state:
+  // that changes when Nexus answers, and not at all without a sign-in
+  updateTracking();
+
   // use modPtr() instead of mod() or this because the callback may be
   // executed after the dialog is closed
   core().loggedInAction(parentWidget(), [m = modPtr()] {
@@ -450,12 +661,14 @@ void NexusTab::onCustomURLToggled()
   mod().setHasCustomURL(ui->hasCustomURL->isChecked());
   ui->customURL->setEnabled(mod().hasCustomURL());
   ui->visitCustomURL->setEnabled(mod().hasCustomURL());
+  ui->visitCustomURL->setToolTip(mod().parseCustomURL().toString());
+  setHasData(isValidModID(mod().nexusId()) || mod().hasCustomURL());
 }
 
 void NexusTab::onCustomURLChanged()
 {
   if (m_loading) {
-    return;
+    return;  // cov-exclude: editingFinished is the user's, never sent while filling
   }
 
   mod().setCustomURL(ui->customURL->text());

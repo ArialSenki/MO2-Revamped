@@ -16,6 +16,8 @@
 #include <Shellapi.h>
 #include <iplugin.h>
 #include <iplugindiagnose.h>
+#include <iplugingame.h>
+#include <algorithm>
 #include <utility.h>
 
 #include "eldenringsavesettings.h"
@@ -143,8 +145,9 @@ QWidget* ProblemsDialog::createDetails()
   empty->setProperty("fluentCard", true);
   auto* emptyLayout = new QVBoxLayout(empty);
   emptyLayout->addStretch(1);
-  auto* check = new QLabel(QString(QChar(CheckGlyph)), empty);
+  auto* check = new QLabel(empty);
   check->setFont(FluentIcons::font(40));
+  FluentIcons::setGlyph(check, CheckGlyph, 40, FluentIcons::Tone::Success);
   check->setAlignment(Qt::AlignCenter);
   QPalette palette = check->palette();
   palette.setColor(QPalette::WindowText, FluentIcons::color(FluentIcons::Tone::Success));
@@ -157,10 +160,20 @@ QWidget* ProblemsDialog::createDetails()
   caughtUpText->setObjectName(QStringLiteral("instanceDetailCaption"));
   caughtUpText->setAlignment(Qt::AlignCenter);
   caughtUpText->setWordWrap(true);
+  // MO2 Revamped: what is checked for this instance's game, so the window
+  // says something useful when there is nothing to review
+  m_checks = new QLabel(empty);
+  m_checks->setObjectName(QStringLiteral("fluentSettingDescription"));
+  m_checks->setAlignment(Qt::AlignCenter);
+  m_checks->setWordWrap(true);
+  m_checks->setTextFormat(Qt::RichText);
+  m_checks->setContentsMargins(36, 0, 36, 0);
   emptyLayout->addWidget(check);
   emptyLayout->addSpacing(8);
   emptyLayout->addWidget(caughtUp);
   emptyLayout->addWidget(caughtUpText);
+  emptyLayout->addSpacing(18);
+  emptyLayout->addWidget(m_checks);
   emptyLayout->addStretch(1);
   m_details->addWidget(empty);
 
@@ -200,8 +213,10 @@ QWidget* ProblemsDialog::createDetails()
   m_description->setLineWrapMode(QTextEdit::WidgetWidth);
   // reading text, not a field: no box around it
   m_description->viewport()->setAutoFillBackground(false);
+  // starts where the line above it starts
+  m_description->document()->setDocumentMargin(0);
   m_description->setStyleSheet(
-      QStringLiteral("QTextBrowser { background: transparent; border: none; }"));
+      QStringLiteral("QTextBrowser { background: transparent; border: none; padding: 0px; }"));
   textLayout->addWidget(m_context);
   textLayout->addWidget(m_description, 1);
   layout->addWidget(text, 1);
@@ -212,14 +227,19 @@ QWidget* ProblemsDialog::createDetails()
   auto* actionsLayout = new QHBoxLayout(actions);
   actionsLayout->setContentsMargins(12, 12, 12, 12);
   actionsLayout->setSpacing(8);
-  m_fix = new QPushButton(FluentIcons::glyph(RepairGlyph), tr("Fix it"), actions);
+  m_fix = new QPushButton(FluentIcons::glyph(RepairGlyph, FluentIcons::Tone::OnAccent),
+                          tr("Fix it"), actions);
   m_fix->setObjectName(QStringLiteral("fixButton"));
   m_fix->setProperty("fluentPrimary", true);
+  // its icon is the label's color; the default recoloring uses the palette's
+  m_fix->setProperty("fluentKeepIcon", true);
   m_fix->setAutoDefault(false);
   m_manageOverwrite =
-      new QPushButton(FluentIcons::glyph(FolderGlyph), tr("Manage Overwrite"), actions);
+      new QPushButton(FluentIcons::glyph(FolderGlyph, FluentIcons::Tone::OnAccent),
+                      tr("Manage Overwrite"), actions);
   m_manageOverwrite->setObjectName(QStringLiteral("manageOverwriteButton"));
   m_manageOverwrite->setAutoDefault(false);
+  m_manageOverwrite->setProperty("fluentKeepIcon", true);
   m_copy = new QPushButton(FluentIcons::glyph(CopyGlyph), tr("Copy text"), actions);
   m_copy->setAutoDefault(false);
   m_copy->setToolTip(tr("Copy the notification, to paste it in a bug report or a post"));
@@ -251,6 +271,7 @@ void ProblemsDialog::runDiagnosis()
   m_hasProblems  = false;
   m_problemCount = 0;
   m_list->clear();
+  QStringList sources;
 
   for (IPluginDiagnose* diagnose : m_PluginContainer.plugins<IPluginDiagnose>()) {
     if (!m_PluginContainer.isEnabled(diagnose)) {
@@ -258,19 +279,27 @@ void ProblemsDialog::runDiagnosis()
     }
 
     const auto* plugin = dynamic_cast<const IPlugin*>(diagnose);
-    const QString source =
-        plugin != nullptr ? plugin->localizedName() : QStringLiteral("Mod Organizer");
+    // the basic diagnosis plugin has no translated name of its own
+    const bool basic =
+        plugin != nullptr && plugin->name() == QLatin1String("Basic diagnosis plugin");
+    const QString source = plugin == nullptr ? QStringLiteral("Mod Organizer")
+                           : basic           ? tr("Basic diagnosis")
+                                             : plugin->localizedName();
+    if (!sources.contains(source)) {
+      sources.append(source);
+    }
 
     std::vector<unsigned int> activeProblems = diagnose->activeProblems();
     for (unsigned int key : activeProblems) {
-      const QString shortDescription = diagnose->shortDescription(key);
-      const QString fullDescription  = diagnose->fullDescription(key);
       // the basic diagnosis plugin's Overwrite notice, recognized by its key
       // so translated texts are recognized too; other notices that merely
       // mention Overwrite keep their own text
-      const bool isOverwrite =
-          plugin != nullptr && plugin->name() == QLatin1String("Basic diagnosis plugin") &&
-          key == BasicOverwriteProblem;
+      const bool isOverwrite = basic && key == BasicOverwriteProblem;
+      // its title names Overwrite as the rest of MO2 does (the translations
+      // called it "directorio mod Sobrescribir")
+      const QString shortDescription = isOverwrite ? tr("There are files in Overwrite")
+                                                   : diagnose->shortDescription(key);
+      const QString fullDescription  = diagnose->fullDescription(key);
 
       auto* item = new QListWidgetItem(shortDescription, m_list);
       item->setData(FluentPanels::CaptionRole, source);
@@ -289,6 +318,7 @@ void ProblemsDialog::runDiagnosis()
     }
   }
 
+  m_checks->setText(checksText(sources));
   m_count->setText(QString::number(m_problemCount));
   if (m_hasProblems) {
     m_list->setCurrentRow(0);
@@ -296,9 +326,54 @@ void ProblemsDialog::runDiagnosis()
   selectionChanged();
 }
 
-bool ProblemsDialog::hasProblems() const
+QString ProblemsDialog::checksText(const QStringList& sources) const
 {
-  return m_hasProblems;
+  const IPluginGame* game = m_PluginContainer.managedGame();
+  const QString name      = game != nullptr ? game->gameName() : QString();
+  const QString shortName = game != nullptr ? game->gameShortName() : QString();
+  const auto is = [&](std::initializer_list<const char*> names) {
+    for (const char* n : names) {
+      if (shortName.contains(QLatin1String(n), Qt::CaseInsensitive) ||
+          name.contains(QLatin1String(n), Qt::CaseInsensitive)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // one example of a notice this game's instance can show, from the checks
+  // that exist for it (no game-specific check for the others: the basic ones)
+  QString example;
+  if (is({"skyrim", "enderal"})) {
+    example = tr("A plugin whose masters are missing, an SKSE plugin that didn't "
+                 "load the last time the game ran, or a plugin still saved for the "
+                 "original Skyrim.");
+  } else if (is({"fallout", "fo3", "fo4", "fnv", "ttw", "starfield", "oblivion",
+                 "morrowind", "nehrim"})) {
+    example = tr("A plugin whose masters are missing, or a script extender plugin "
+                 "(F4SE, NVSE, xOBSE...) that didn't load the last time the game "
+                 "ran.");
+  } else if (is({"elden"})) {
+    example = tr("Steam saves still hidden after an earlier launch, or a profile "
+                 "that has no saves of its own yet.");
+  } else {
+    example = tr("An error in the last program run from MO2, or files left in "
+                 "Overwrite by a tool, which belong in a mod of their own.");
+  }
+
+  QString text;
+  if (!sources.isEmpty()) {
+    text = tr("Checks that run for %1: %2.")
+               .arg(name.isEmpty() ? tr("this instance") : name.toHtmlEscaped(),
+                    sources.join(QStringLiteral(", ")).toHtmlEscaped());
+  } else {
+    text = tr("No check runs for this instance: the diagnosis plugins are turned "
+              "off in Settings, Plugins.");
+  }
+  return text + QStringLiteral("<br><br>") + tr("For example: %1").arg(example) +
+         QStringLiteral("<br><br>") +
+         tr("When one of them finds something, the bell shows a dot and it is "
+            "listed here.");
 }
 
 void ProblemsDialog::selectionChanged()
@@ -315,13 +390,13 @@ void ProblemsDialog::selectionChanged()
 
   m_title->setText(item->text());
   m_caption->setText(tr("From %1").arg(item->data(FluentPanels::CaptionRole).toString()));
-  m_context->setText(
-      isOverwrite
-          ? tr("Files here are not assigned to a regular mod yet. Review them and move "
-               "anything you want to keep into a mod. Deleting files here removes "
-               "them from this instance.")
-          : tr("Review the details below to understand this notification and choose an "
-               "available action."));
+  m_context->setVisible(isOverwrite);
+  if (isOverwrite) {
+    m_context->setText(
+        tr("Files here are not assigned to a regular mod yet. Review them and move "
+           "anything you want to keep into a mod. Deleting files here removes "
+           "them from this instance."));
+  }
 
   if (isOverwrite && EldenRingSaveSettings::supports(m_PluginContainer.managedGame())) {
     // the basic diagnosis text is written for the Bethesda games (Wrye Bash,
@@ -357,12 +432,28 @@ void ProblemsDialog::startFix()
 
   IPluginDiagnose* plugin =
       reinterpret_cast<IPluginDiagnose*>(item->data(PluginRole).value<void*>());
+  // cov-exclude-begin: runDiagnosis() gives every row the plugin it asked
   if (plugin == nullptr) {
     log::warn("notification fix has no diagnosis plugin");
     return;
   }
+  // cov-exclude-end
 
   const unsigned int key = item->data(KeyRole).toUInt();
+  // The main window remains usable. A plugin may have been disabled or
+  // unloaded, or the selected issue resolved, since the list was populated.
+  const auto current = m_PluginContainer.plugins<IPluginDiagnose>();
+  if (std::find(current.begin(), current.end(), plugin) == current.end() ||
+      !m_PluginContainer.isEnabled(plugin)) {
+    runDiagnosis();
+    return;
+  }
+  const auto keys = plugin->activeProblems();
+  if (std::find(keys.begin(), keys.end(), key) == keys.end() ||
+      !plugin->hasGuidedFix(key)) {
+    runDiagnosis();
+    return;
+  }
   plugin->startGuidedFix(key);
   runDiagnosis();
 

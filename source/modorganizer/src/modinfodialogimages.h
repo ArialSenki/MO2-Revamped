@@ -84,10 +84,8 @@ class ScalableImage : public QWidget
   Q_OBJECT;
 
 public:
-  ScalableImage(QString path = {});
+  ScalableImage();
 
-  // sets the image to draw
-  void setImage(const QString& path);
   void setImage(QImage image);
 
   // removes the image, won't draw the border nor the image
@@ -104,7 +102,6 @@ protected:
   void paintEvent(QPaintEvent* e) override;
 
 private:
-  QString m_path;
   QImage m_original, m_scaled;
   int m_border;
   QColor m_borderColor, m_backgroundColor;
@@ -347,8 +344,6 @@ private:
   Metrics m_metrics;
 
   void getSupportedFormats();
-  void enableDDS(bool b);
-
   void scrollAreaResized(const QSize& s);
   void paintThumbnailsArea(QPaintEvent* e);
   void thumbnailAreaMouseEvent(QMouseEvent* e);

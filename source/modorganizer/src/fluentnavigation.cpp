@@ -3,6 +3,7 @@
 #include "fluenticons.h"
 #include "fluentmotion.h"
 #include "revampedtheme.h"
+#include "usertheme.h"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -12,6 +13,7 @@
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QVariantAnimation>
+#include <memory>
 #include <QPainter>
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
@@ -29,10 +31,8 @@ const char* const StateObjectName = "fluentNavigationState";
 QColor accentColor()
 {
   using namespace MOBase;
-  if (RevampedTheme::isBlack()) {
-    return QColor("#D6D6D6");
-  }
-  return RevampedTheme::isDark() ? QColor("#4CC2FF") : QColor("#005FB8");
+  return UserTheme::recolor(RevampedTheme::isDark() ? QColor("#4CC2FF")
+                                                     : QColor("#005FB8"));
 }
 
 // kept on the tab widget so sync() finds the list and the glyphs again
@@ -81,6 +81,9 @@ public:
       movePill(true);
     });
     connect(list->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+      // scrolling the viewport moves its children, the pill's overlay with them:
+      // back over the whole of it, or the pill is drawn beside another row
+      m_overlay->setGeometry(m_list->viewport()->rect());
       movePill(false);
     });
   }
@@ -219,7 +222,8 @@ public:
   {
     const bool selected = option.state & QStyle::State_Selected;
     const bool hovered  = option.state & QStyle::State_MouseOver;
-    const bool dimmed   = index.data(DimmedRole).toBool() ||
+    // an empty page is dimmed in the list, but the one being shown is not
+    const bool dimmed   = (index.data(DimmedRole).toBool() && !selected) ||
                         !(option.state & QStyle::State_Enabled);
     const QColor text = option.palette.color(
         dimmed ? QPalette::Disabled : QPalette::Active, QPalette::WindowText);
@@ -240,18 +244,17 @@ public:
       painter->drawRoundedRect(row, 4, 4);
     }
 
-    QFont glyphs;
-    glyphs.setFamilies({QStringLiteral("Segoe Fluent Icons"),
-                        QStringLiteral("Segoe MDL2 Assets")});
-    glyphs.setPixelSize(16);
-    painter->setFont(glyphs);
-    painter->setPen(text);
     const QRectF glyphRect(row.left() + 14, row.top(), 20, row.height());
-    painter->drawText(glyphRect, Qt::AlignCenter, index.data(GlyphRole).toString());
+    const QString glyph = index.data(GlyphRole).toString();
+    if (!glyph.isEmpty()) {
+      FluentIcons::drawGlyph(*painter, glyphRect, glyph.at(0).unicode(), text, 16);
+    }
 
     QFont label = option.font;
     label.setWeight(selected ? QFont::DemiBold : QFont::Normal);
     painter->setFont(label);
+    // the fill above left the pen off (NoPen) on a selected or hovered row
+    painter->setPen(text);
     const QRectF textRect = row.adjusted(46, 0, -8, 0);
     painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
                       QFontMetrics(label).elidedText(index.data().toString(),
@@ -317,25 +320,32 @@ QListWidget* attach(QTabWidget* tabs, GlyphFor glyphFor)
 
   // selection rather than the current row: accessibility tools select items
   // without moving the current one
-  QObject::connect(nav, &QListWidget::itemSelectionChanged, tabs, [tabs, nav] {
+  auto* pagesArea = tabs->findChild<QStackedWidget*>();
+  auto before     = std::make_shared<QPixmap>();
+  QObject::connect(nav, &QListWidget::itemSelectionChanged, tabs, [tabs, nav, pagesArea, before] {
     const auto selected = nav->selectedItems();
     const int row       = selected.isEmpty() ? -1 : nav->row(selected.first());
     if (row >= 0 && row < tabs->count() && row != tabs->currentIndex()) {
+      if (pagesArea != nullptr && pagesArea->isVisible()) {
+        *before = pagesArea->grab();
+      }
       tabs->setCurrentIndex(row);
     }
   });
-  QObject::connect(tabs, &QTabWidget::currentChanged, nav, [nav, tabs](int index) {
+  QObject::connect(tabs, &QTabWidget::currentChanged, nav, [nav, tabs, pagesArea, before](int index) {
     if (index != nav->currentRow()) {
       nav->setCurrentRow(index);
     }
     QWidget* page = tabs->widget(index);
-    if (page != nullptr && qApp->property("revampedFluent").toBool()) {
+    if (page != nullptr) {
       // pages fill in their buttons late (Nexus info, conflicts)
       for (QAbstractButton* button : page->findChildren<QAbstractButton*>()) {
-        FluentIcons::apply(button);
+        FluentIcons::applyIfNew(button);
       }
     }
-    FluentMotion::pageIn(page);
+    // a fade, without moving: icons and text stay where they will be
+    FluentMotion::crossFade(pagesArea, *before);
+    *before = QPixmap();
   });
 
   return nav;
@@ -366,6 +376,30 @@ void setHeader(QTabWidget* tabs, QWidget* header)
   column->addWidget(header);
   column->addWidget(tabs, 1);
   row->addLayout(column, 1);
+}
+
+void setNavigationHeader(QTabWidget* tabs, QWidget* header)
+{
+  NavigationState* state = stateOf(tabs);
+  if (header == nullptr || state == nullptr) {
+    return;
+  }
+  QListWidget* nav = state->list;
+  auto* row = qobject_cast<QHBoxLayout*>(
+      nav->parentWidget() != nullptr ? nav->parentWidget()->layout() : nullptr);
+  if (row == nullptr) {
+    return;
+  }
+
+  auto* column = new QVBoxLayout;
+  column->setContentsMargins(0, 0, 0, 0);
+  column->setSpacing(8);
+  const int index = row->indexOf(nav);
+  row->removeWidget(nav);
+  header->setFixedWidth(nav->width());
+  column->addWidget(header);
+  column->addWidget(nav, 1);
+  row->insertLayout(index, column);
 }
 
 void sync(QTabWidget* tabs)

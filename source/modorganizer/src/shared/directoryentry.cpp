@@ -31,7 +31,6 @@ namespace MOShared
 {
 
 using namespace MOBase;
-const int MAXPATH_UNICODE = 32767;
 
 template <class F>
 void elapsedImpl(std::chrono::nanoseconds& out, F&& f)
@@ -50,24 +49,6 @@ void elapsedImpl(std::chrono::nanoseconds& out, F&& f)
 // though it's equivalent that this macro
 #define elapsed(OUT, F) (F)();
 // #define elapsed(OUT, F) elapsedImpl(OUT, F);
-
-static bool SupportOptimizedFind()
-{
-  // large fetch and basic info for FindFirstFileEx is supported on win server 2008 r2,
-  // win 7 and newer
-
-  OSVERSIONINFOEX versionInfo;
-  versionInfo.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEX);
-  versionInfo.dwMajorVersion      = 6;
-  versionInfo.dwMinorVersion      = 1;
-
-  ULONGLONG mask = ::VerSetConditionMask(
-      ::VerSetConditionMask(0, VER_MAJORVERSION, VER_GREATER_EQUAL), VER_MINORVERSION,
-      VER_GREATER_EQUAL);
-
-  return (::VerifyVersionInfo(&versionInfo, VER_MAJORVERSION | VER_MINORVERSION,
-                              mask) == TRUE);
-}
 
 bool DirCompareByName::operator()(const DirectoryEntry* lhs,
                                   const DirectoryEntry* rhs) const
@@ -131,35 +112,6 @@ void DirectoryEntry::addFromOrigin(env::DirectoryWalker& walker,
   m_Populated = true;
 }
 
-void DirectoryEntry::addFromList(const std::wstring& originName,
-                                 const std::wstring& directory, env::Directory& root,
-                                 int priority, DirectoryStats& stats)
-{
-  stats = {};
-
-  FilesOrigin& origin = createOrigin(originName, directory, priority, stats);
-  addDir(origin, root, stats);
-}
-
-void DirectoryEntry::addDir(FilesOrigin& origin, env::Directory& d,
-                            DirectoryStats& stats)
-{
-  elapsed(stats.dirTimes, [&] {
-    for (auto& sd : d.dirs) {
-      auto* sdirEntry = getSubDirectory(sd, true, stats, origin.getID());
-      sdirEntry->addDir(origin, sd, stats);
-    }
-  });
-
-  elapsed(stats.fileTimes, [&] {
-    for (auto& f : d.files) {
-      insert(f, origin, L"", -1, stats);
-    }
-  });
-
-  m_Populated = true;
-}
-
 void DirectoryEntry::addFromAllBSAs(const std::wstring& originName,
                                     const std::wstring& directory, int priority,
                                     const std::vector<std::wstring>& archives,
@@ -214,7 +166,9 @@ void DirectoryEntry::addFromBSA(const std::wstring& originName,
   try {
     // read() can return an error, but it can also throw if the file is not a
     // valid bsa
-    res = archive.read(ToString(archivePath, false).c_str(), false);
+    // MO2 Revamped: the wide path, so archives in folders with names outside
+    // the system code page are read too
+    res = archive.read(std::filesystem::path(archivePath), false);
   } catch (std::exception& e) {
     log::error("invalid bsa '{}', error {}", archivePath, e.what());
     return;
@@ -239,6 +193,150 @@ void DirectoryEntry::addFromBSA(const std::wstring& originName,
   addFiles(origin, archive.getRoot(), ft, archiveName, order, stats);
 
   m_Populated = true;
+}
+
+void DirectoryEntry::addFromArchiveList(const std::wstring& originName,
+                                        const std::wstring& directory, int priority,
+                                        const std::wstring& archiveName, int order,
+                                        const std::vector<std::wstring>& files,
+                                        FILETIME fileTime, DirectoryStats& stats)
+{
+  FilesOrigin& origin = createOrigin(originName, directory, priority, stats);
+
+  for (const auto& file : files) {
+    const auto slash = file.find_last_of(L"/\\");
+    DirectoryEntry* folder = this;
+    if (slash != std::wstring::npos) {
+      folder = getSubDirectoryRecursive(file.substr(0, slash), true, stats,
+                                        origin.getID());
+      if (folder == nullptr) {
+        continue;  // cov-exclude: a folder is made when it isn't there
+      }
+    }
+    const std::wstring_view name =
+        slash == std::wstring::npos ? std::wstring_view(file)
+                                    : std::wstring_view(file).substr(slash + 1);
+    if (!name.empty()) {
+      folder->insert(name, origin, fileTime, archiveName, order, stats);
+    }
+  }
+
+  m_Populated = true;
+}
+
+namespace
+{
+
+bool hasFilesBelow(const DirectoryEntry* dir)
+{
+  if (!dir->isEmpty()) {
+    bool files = false;
+    dir->forEachFileIndex([&](FileIndex) {
+      files = true;
+      return false;
+    });
+    if (files) {
+      return true;
+    }
+  }
+  for (const DirectoryEntry* sub : dir->getSubDirectories()) {
+    if (hasFilesBelow(sub)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// whether the origin's own copy of the file is a loose one
+bool looseIn(const FileEntry& file, OriginID origin)
+{
+  if (file.getOrigin() == origin) {
+    return !file.getArchive().isValid();
+  }
+  for (const auto& alt : file.getAlternatives()) {
+    if (alt.originID() == origin) {
+      return !alt.isFromArchive();
+    }
+  }
+  return false;  // cov-exclude: the origin's files list the origin
+}
+
+}  // namespace
+
+std::size_t DirectoryEntry::moveOriginFiles(const std::wstring& originName,
+                                            const std::wstring& from,
+                                            const std::wstring& to, DirectoryStats& stats)
+{
+  if (from.empty() || !originExists(originName)) {
+    return 0;
+  }
+  FilesOrigin& origin    = getOriginByName(originName);
+  DirectoryEntry* source = findSubDirectoryRecursive(from);
+  if (source == nullptr) {
+    return 0;
+  }
+
+  struct Moved
+  {
+    std::wstring dir;
+    std::wstring name;
+    FILETIME time;
+    // where it is in the mod's folder
+    std::wstring source;
+  };
+  std::vector<Moved> moved;
+  std::set<FileIndex> indices;
+  for (const FileEntryPtr& file : origin.getFiles()) {
+    // the folders between the source and the file
+    std::vector<const std::wstring*> parts;
+    bool under = false;
+    for (const DirectoryEntry* d = file->getParent(); d != nullptr; d = d->getParent()) {
+      if (d == source) {
+        under = true;
+        break;
+      }
+      parts.push_back(&d->getName());
+    }
+    if (!under || !looseIn(*file, origin.getID())) {
+      continue;
+    }
+    std::wstring dir = to;
+    for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+      dir.append(L"\\").append(**it);
+    }
+    std::wstring sourcePath = origin.sourcePath(file->getIndex());
+    if (sourcePath.empty()) {
+      sourcePath = file->getRelativePath();
+      while (!sourcePath.empty() && sourcePath.front() == L'\\') {
+        sourcePath.erase(0, 1);
+      }
+    }
+    moved.push_back(
+        {std::move(dir), file->getName(), file->getFileTime(), std::move(sourcePath)});
+    indices.insert(file->getIndex());
+  }
+  if (moved.empty()) {
+    return 0;
+  }
+
+  for (FileIndex index : indices) {
+    origin.removeFile(index);
+  }
+  m_FileRegister->removeOriginMulti(indices, origin.getID());
+
+  for (const auto& m : moved) {
+    DirectoryEntry* folder = getSubDirectoryRecursive(m.dir, true, stats, origin.getID());
+    if (folder != nullptr) {
+      if (auto file = folder->insert(m.name, origin, m.time, L"", -1, stats)) {
+        origin.setSourcePath(file->getIndex(), m.source);
+      }
+    }
+  }
+
+  if (!hasFilesBelow(source)) {
+    removeDir(from);
+  }
+  return moved.size();
 }
 
 void DirectoryEntry::propagateOrigin(int origin)
@@ -271,29 +369,6 @@ FilesOrigin& DirectoryEntry::getOriginByName(const std::wstring& name) const
 const FilesOrigin* DirectoryEntry::findOriginByID(int ID) const
 {
   return m_OriginConnection->findByID(ID);
-}
-
-int DirectoryEntry::anyOrigin() const
-{
-  bool ignore;
-
-  for (auto iter = m_Files.begin(); iter != m_Files.end(); ++iter) {
-    FileEntryPtr entry = m_FileRegister->getFile(iter->second);
-    if ((entry.get() != nullptr) && !entry->isFromArchive()) {
-      return entry->getOrigin(ignore);
-    }
-  }
-
-  // if we got here, no file directly within this directory is a valid indicator for a
-  // mod, thus we continue looking in subdirectories
-  for (DirectoryEntry* entry : m_SubDirectories) {
-    int res = entry->anyOrigin();
-    if (res != InvalidOriginID) {
-      return res;
-    }
-  }
-
-  return *(m_Origins.begin());
 }
 
 std::vector<FileEntryPtr> DirectoryEntry::getFiles() const
@@ -335,42 +410,37 @@ DirectoryEntry* DirectoryEntry::findSubDirectoryRecursive(const std::wstring& pa
 const FileEntryPtr DirectoryEntry::findFile(const std::wstring& name,
                                             bool alreadyLowerCase) const
 {
-  FilesLookup::const_iterator iter;
-
-  if (alreadyLowerCase) {
-    iter = m_FilesLookup.find(DirectoryEntryFileKey(name));
-  } else {
-    iter = m_FilesLookup.find(DirectoryEntryFileKey(ToLowerCopy(name)));
-  }
-
-  if (iter != m_FilesLookup.end()) {
-    return m_FileRegister->getFile(iter->second);
-  } else {
-    return FileEntryPtr();
-  }
+  return alreadyLowerCase ? findFile(DirectoryEntryFileKey(name))
+                          : findFile(DirectoryEntryFileKey(ToLowerCopy(name)));
 }
 
 const FileEntryPtr DirectoryEntry::findFile(const DirectoryEntryFileKey& key) const
 {
-  auto iter = m_FilesLookup.find(key);
+  FileIndex index = 0;
 
-  if (iter != m_FilesLookup.end()) {
-    return m_FileRegister->getFile(iter->second);
-  } else {
-    return FileEntryPtr();
+  {
+    // a refresh's threads insert while the mods that steal files look theirs up
+    std::scoped_lock lock(m_FilesMutex);
+
+    auto iter = m_FilesLookup.find(key);
+    if (iter == m_FilesLookup.end()) {
+      return FileEntryPtr();
+    }
+
+    index = iter->second;
   }
-}
 
-bool DirectoryEntry::hasFile(const std::wstring& name) const
-{
-  return m_Files.contains(ToLowerCopy(name));
+  return m_FileRegister->getFile(index);
 }
 
 bool DirectoryEntry::containsArchive(std::wstring archiveName)
 {
+  // every mod's thread gets here while the others insert into the same root
+  std::scoped_lock lock(m_FilesMutex);
+
   for (auto iter = m_Files.begin(); iter != m_Files.end(); ++iter) {
     FileEntryPtr entry = m_FileRegister->getFile(iter->second);
-    if (entry->isFromArchive(archiveName)) {
+    if (entry && entry->isFromArchive(archiveName)) {
       return true;
     }
   }
@@ -414,10 +484,12 @@ const FileEntryPtr DirectoryEntry::searchFile(const std::wstring& path,
     DirectoryEntry* temp       = findSubDirectory(pathComponent);
 
     if (temp != nullptr) {
+      // cov-exclude-begin: len is the index of a separator in path, so it is always less than the size
       if (len >= path.size()) {
         log::error("{}", QObject::tr("unexpected end of path"));
         return FileEntryPtr();
       }
+      // cov-exclude-end
 
       return temp->searchFile(path.substr(len + 1), directory);
     }
@@ -502,11 +574,6 @@ bool DirectoryEntry::remove(const std::wstring& fileName, int* origin)
   return b;
 }
 
-bool DirectoryEntry::hasContentsFromOrigin(int originID) const
-{
-  return m_Origins.find(originID) != m_Origins.end();
-}
-
 FilesOrigin& DirectoryEntry::createOrigin(const std::wstring& originName,
                                           const std::wstring& directory, int priority,
                                           DirectoryStats& stats)
@@ -565,49 +632,6 @@ FileEntryPtr DirectoryEntry::insert(std::wstring_view fileName, FilesOrigin& ori
 
   elapsed(stats.addOriginToFileTimes, [&] {
     fe->addOrigin(origin.getID(), fileTime, archive, order);
-  });
-
-  elapsed(stats.addFileToOriginTimes, [&] {
-    origin.addFile(fe->getIndex());
-  });
-
-  return fe;
-}
-
-FileEntryPtr DirectoryEntry::insert(env::File& file, FilesOrigin& origin,
-                                    std::wstring_view archive, int order,
-                                    DirectoryStats& stats)
-{
-  FileEntryPtr fe;
-
-  {
-    std::unique_lock lock(m_FilesMutex);
-
-    FilesMap::iterator itor;
-
-    elapsed(stats.filesLookupTimes, [&] {
-      itor = m_Files.find(file.lcname);
-    });
-
-    if (itor != m_Files.end()) {
-      lock.unlock();
-      ++stats.fileExists;
-      fe = m_FileRegister->getFile(itor->second);
-    } else {
-      ++stats.fileCreate;
-      fe = m_FileRegister->createFile(std::move(file.name), this, stats);
-      // file.name has been moved from this point
-
-      elapsed(stats.addFileTimes, [&] {
-        addFileToList(std::move(file.lcname), fe->getIndex());
-      });
-
-      // file.lcname has been moved from this point
-    }
-  }
-
-  elapsed(stats.addOriginToFileTimes, [&] {
-    fe->addOrigin(origin.getID(), file.lastModified, archive, order);
   });
 
   elapsed(stats.addFileToOriginTimes, [&] {
@@ -736,41 +760,6 @@ DirectoryEntry* DirectoryEntry::getSubDirectory(std::wstring_view name, bool cre
   }
 }
 
-DirectoryEntry* DirectoryEntry::getSubDirectory(env::Directory& dir, bool create,
-                                                DirectoryStats& stats, int originID)
-{
-  SubDirectoriesLookup::iterator itor;
-
-  std::scoped_lock lock(m_SubDirMutex);
-
-  elapsed(stats.subdirLookupTimes, [&] {
-    itor = m_SubDirectoriesLookup.find(dir.lcname);
-  });
-
-  if (itor != m_SubDirectoriesLookup.end()) {
-    ++stats.subdirExists;
-    return itor->second;
-  }
-
-  if (create) {
-    ++stats.subdirCreate;
-
-    auto* entry = new DirectoryEntry(std::move(dir.name), this, originID,
-                                     m_FileRegister, m_OriginConnection);
-    // dir.name is moved from this point
-
-    elapsed(stats.addDirectoryTimes, [&] {
-      addDirectoryToList(entry, std::move(dir.lcname));
-    });
-
-    // dir.lcname is moved from this point
-
-    return entry;
-  } else {
-    return nullptr;
-  }
-}
-
 DirectoryEntry* DirectoryEntry::getSubDirectoryRecursive(const std::wstring& path,
                                                          bool create,
                                                          DirectoryStats& stats,
@@ -784,7 +773,7 @@ DirectoryEntry* DirectoryEntry::getSubDirectoryRecursive(const std::wstring& pat
   const size_t pos = path.find_first_of(L"\\/");
 
   if (pos == std::wstring::npos) {
-    return getSubDirectory(path, create, stats);
+    return getSubDirectory(path, create, stats, originID);
   } else {
     DirectoryEntry* nextChild =
         getSubDirectory(path.substr(0, pos), create, stats, originID);
@@ -801,7 +790,10 @@ DirectoryEntry* DirectoryEntry::getSubDirectoryRecursive(const std::wstring& pat
 void DirectoryEntry::removeDirRecursive()
 {
   while (!m_Files.empty()) {
-    m_FileRegister->removeFile(m_Files.begin()->second);
+    // an entry the register no longer knows would stay here and never end this
+    if (!m_FileRegister->removeFile(m_Files.begin()->second)) {
+      m_Files.erase(m_Files.begin());  // cov-exclude: a file is registered when it is listed and unlisted when it is unregistered
+    }
   }
 
   m_FilesLookup.clear();
@@ -832,8 +824,10 @@ void DirectoryEntry::removeDirectoryFromList(SubDirectories::iterator itor)
                               });
 
     if (itor2 == m_SubDirectoriesLookup.end()) {
+      // cov-exclude-begin: the lookup is filled with the set
       log::error("entry {} not in sub directories map", entry->getName());
     } else {
+      // cov-exclude-end
       m_SubDirectoriesLookup.erase(itor2);
     }
   }
@@ -899,14 +893,28 @@ struct DumpFailed : public std::runtime_error
   using runtime_error::runtime_error;
 };
 
-void DirectoryEntry::dump(const std::wstring& file) const
+namespace
+{
+// MO2 Revamped: why the C runtime's last file call failed, in Windows' own words and
+// so in the user's language (strerror() is only English); UTF-8
+std::string lastFileError(DWORD fallback)
+{
+  unsigned long code = 0;
+  _get_doserrno(&code);
+  return ToString(formatSystemMessage(code != 0 ? static_cast<DWORD>(code) : fallback),
+                  true);
+}
+}  // namespace
+
+bool DirectoryEntry::dump(const std::wstring& file, std::string* error) const
 {
   try {
     std::FILE* f = nullptr;
-    auto e       = _wfopen_s(&f, file.c_str(), L"wb");
+    _set_doserrno(0);
+    const auto e = _wfopen_s(&f, file.c_str(), L"wb");
 
     if (e != 0 || !f) {
-      throw DumpFailed(std::format("failed to open, {} ({})", std::strerror(e), e));
+      throw DumpFailed(lastFileError(ERROR_OPEN_FAILED));
     }
 
     Guard g([&] {
@@ -914,9 +922,23 @@ void DirectoryEntry::dump(const std::wstring& file) const
     });
 
     dump(f, L"Data");
+
+    // MO2 Revamped: the last lines are written when the buffer is emptied; on a
+    // full disk only that fails
+    if (std::fflush(f) != 0) {
+      throw DumpFailed(lastFileError(errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT));
+    }
+
+    return true;
   } catch (DumpFailed& e) {
     log::error("failed to write list to '{}': {}",
                QString::fromStdWString(file).toStdString(), e.what());
+
+    if (error) {
+      *error = e.what();
+    }
+
+    return false;
   }
 }
 
@@ -928,7 +950,7 @@ void DirectoryEntry::dump(std::FILE* f, const std::wstring& parentPath) const
     for (auto&& index : m_Files) {
       const auto file = m_FileRegister->getFile(index.second);
       if (!file) {
-        continue;
+        continue;  // cov-exclude: a listed file is always registered
       }
 
       if (file->isFromArchive()) {
@@ -943,8 +965,8 @@ void DirectoryEntry::dump(std::FILE* f, const std::wstring& parentPath) const
       const auto lineu8 = MOShared::ToString(line, true);
 
       if (std::fwrite(lineu8.data(), lineu8.size(), 1, f) != 1) {
-        const auto e = errno;
-        throw DumpFailed(std::format("failed to write, {} ({})", std::strerror(e), e));
+        throw DumpFailed(
+            lastFileError(errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT));
       }
     }
   }

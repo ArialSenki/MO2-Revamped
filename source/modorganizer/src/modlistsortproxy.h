@@ -24,6 +24,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSortFilterProxyModel>
 #include <QStringList>
 #include <bitset>
+#include <vector>
 
 class Profile;
 class OrganizerCore;
@@ -38,6 +39,9 @@ public:
     FilterAnd,
     FilterOr
   };
+
+  // MO2 Revamped: timed in the log, with thousands of mods it is a hot path
+  void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override;
 
   enum CriteriaType
   {
@@ -95,9 +99,6 @@ public:
   void setCriteria(const std::vector<Criteria>& criteria);
   void setOptions(FilterMode mode, SeparatorsMode separators);
 
-  auto filterMode() const { return m_FilterMode; }
-  auto separatorsMode() const { return m_FilterSeparators; }
-
   /**
    * @brief tests if the specified index has child nodes
    * @param parent the node to test
@@ -137,9 +138,12 @@ private:
   };
 
   unsigned long flagsId(const std::vector<ModInfo::EFlag>& flags) const;
-  unsigned long conflictFlagsId(const std::vector<ModInfo::EConflictFlag>& flags) const;
   bool hasConflictFlag(const std::vector<ModInfo::EConflictFlag>& flags) const;
   void updateFilterActive();
+  // which mods the filter shows now, by mod index
+  std::vector<bool> modsShown() const;
+  // re-filters after a filter change; shown is modsShown() from before it
+  void applyFilterChange(const std::vector<bool>& shown);
   bool filterMatchesModAnd(ModInfo::Ptr info, bool enabled) const;
   bool filterMatchesModOr(ModInfo::Ptr info, bool enabled) const;
 
@@ -166,8 +170,9 @@ private:
   SeparatorsMode m_FilterSeparators;
 
   std::vector<Criteria> m_PreChangeCriteria;
+  // edits in flight: the filter comes back after the last one
+  int m_ChangeDepth = 0;
 
-  bool optionsMatchMod(ModInfo::Ptr info, bool enabled) const;
   bool criteriaMatchMod(ModInfo::Ptr info, bool enabled, const Criteria& c) const;
   bool categoryMatchesMod(ModInfo::Ptr info, bool enabled, int category) const;
   bool contentMatchesMod(ModInfo::Ptr info, bool enabled, int content) const;

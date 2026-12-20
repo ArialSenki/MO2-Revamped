@@ -1,21 +1,32 @@
 #include "fluenticons.h"
 #include "revampedtheme.h"
+#include "usertheme.h"
 
 #include <QAbstractButton>
 #include <algorithm>
 #include <optional>
 #include <QAction>
+#include <QBuffer>
 #include <QApplication>
 #include <QCache>
+#include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
+#include <QLabel>
+#include <QSet>
+#include <log.h>
 #include <QHash>
 #include <QIconEngine>
 #include <QImage>
+#include <QImageReader>
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
 #include <QPixmapCache>
 #include <QToolBar>
+#include <QToolButton>
+#include <QPushButton>
+#include <QCommandLinkButton>
 
 using namespace MOBase;
 
@@ -34,6 +45,82 @@ const QString GlyphPrefix = QStringLiteral("fluent:");
 const char* const OriginalProperty = "fluentOriginalIcon";
 const char* const InkProperty      = "fluentIconInk";
 const char* const ShownProperty    = "fluentIconShown";
+// a push button's icon with room for the gap to its text (see apply())
+const char* const GapIconProperty  = "fluentGapIcon";
+const char* const GapInnerProperty = "fluentGapInner";
+const char* const GapSizeProperty  = "fluentGapSize";
+// Windows 11 leaves 8 px between a button's icon and its text; Qt's button
+// label leaves 2, so the icon carries the other 6 on its right
+constexpr int IconGap = 6;
+
+// how much larger than its own 20 px a glyph's SVG is drawn: 1.25 (see
+// svgGlyph), or as much as keeps its shapes inside the square when they reach
+// further out than Fluent's 2 px margin. Measured once per glyph, from where
+// it draws
+qreal svgGlyphScale(char16_t codepoint, const QString& path)
+{
+  static QHash<int, qreal> scales;
+  if (const auto it = scales.constFind(codepoint); it != scales.constEnd()) {
+    return *it;
+  }
+  constexpr int Probe = 160;  // 8 px for each of the SVG's 20 units
+  QImageReader reader(path, "svg");
+  reader.setScaledSize(QSize(Probe, Probe));
+  const QImage shapes = reader.read().convertToFormat(QImage::Format_ARGB32);
+  // the drawn pixel furthest from the center along x or y, in half pixels
+  int reach = 0;
+  for (int y = 0; y < shapes.height(); ++y) {
+    const QRgb* line = reinterpret_cast<const QRgb*>(shapes.constScanLine(y));
+    for (int x = 0; x < shapes.width(); ++x) {
+      if (qAlpha(line[x]) > 32) {
+        reach = qMax(reach, qMax(qAbs(2 * x + 1 - Probe), qAbs(2 * y + 1 - Probe)));
+      }
+    }
+  }
+  const qreal scale = reach > 0 ? qBound(1.0, qreal(Probe) / reach, 1.25) : 1.25;
+  scales.insert(codepoint, scale);
+  return scale;
+}
+
+// the glyph's SVG (Fluent UI System Icons, resources/glyphs) in the ink, on a
+// pixels-wide square; transparent when the glyph has no SVG. Its shapes are one
+// color, so painting the ink over them where they are keeps their edges
+QImage svgGlyph(char16_t codepoint, int pixels, const QColor& ink)
+{
+  QImage image(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
+  image.fill(Qt::transparent);
+  const QString path =
+      // four digits, as the Python plugins ask for them (revamped_fluent.py)
+      QStringLiteral(":/MO/glyphs/%1")
+          .arg(QStringLiteral("%1").arg(int(codepoint), 4, 16, QLatin1Char('0')).toUpper());
+  if (!QFile::exists(path)) {
+    static QSet<int> told;
+    if (!told.contains(codepoint)) {
+      told.insert(codepoint);
+      log::warn("no image for the icon glyph {:04X} without the icon font", int(codepoint));
+    }
+    return image;
+  }
+  // drawn at the size asked for by the svg image plugin (imageformats/qsvg,
+  // shipped). Not through QIcon: without the svg icon engine (iconengines,
+  // not shipped) a QIcon reads an SVG once as a bitmap of its own 20 px and
+  // never scales it up, so every glyph above 20 device pixels came out 20 px
+  // Fluent UI System Icons keep 2 px free around a 20 px icon, where a font
+  // glyph fills its em: read 20/16 larger and centered, the shapes reach the
+  // same extent as the font's (3 px more at 16 px) and stay inside the square
+  // Less than that for the icons that draw into those 2 px (the sync arrows
+  // reach 0.8 px from the edge): at 1.25 they lost a pixel top and bottom
+  const int drawn  = qRound(pixels * svgGlyphScale(codepoint, path));
+  const int offset = (pixels - drawn) / 2;
+  QImageReader reader(path, "svg");
+  reader.setScaledSize(QSize(drawn, drawn));
+  const QImage shapes = reader.read();
+  QPainter painter(&image);
+  painter.drawImage(offset, offset, shapes);
+  painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+  painter.fillRect(image.rect(), ink);
+  return image;
+}
 
 struct Glyph
 {
@@ -57,66 +144,22 @@ const QHash<QString, Glyph>& glyphTable()
     };
 
     add(":/MO/gui/", {
+                         // the filter list's three states: off, include, exclude
+                         {"unchecked-checkbox", 0xE739, Tone::Muted},
+                         {"checked-checkbox", 0xE73D, Tone::Accent},
+                         {"indeterminate-checkbox", 0xE711, Tone::Critical},
                          {"save", 0xE74E, Tone::Ink},
                          {"word-wrap", 0xE8E4, Tone::Ink},
-                         {"add", 0xE710, Tone::Ink},
                          {"remove", 0xE711, Tone::Ink},
-                         {"installer", 0xE896, Tone::Ink},
-                         {"profiles", 0xE77B, Tone::Ink},
-                         {"settings", 0xE713, Tone::Ink},
                          {"executable", 0xECAA, Tone::Ink},
-                         {"information", 0xE946, Tone::Accent},
-                         {"locked", 0xE72E, Tone::Ink},
                          {"next", 0xE72A, Tone::Ink},
                          {"previous", 0xE72B, Tone::Ink},
                          {"refresh", 0xE72C, Tone::Ink},
-                         {"update_available", 0xE896, Tone::Accent},
-                         {"important", 0xE8C9, Tone::Caution},
                          {"check", 0xE73E, Tone::Success},
                          {"warning", 0xE7BA, Tone::Caution},
-                         {"emblem_backup", 0xEA35, Tone::Muted},
-                         {"icon_tools", 0xE90F, Tone::Ink},
-                         {"problem", 0xE783, Tone::Critical},
-                         {"debug", 0xEBE8, Tone::Muted},
-                         {"update", 0xE895, Tone::Ink},
-                         {"help", 0xE897, Tone::Ink},
-                         {"icon_executable", 0xECAA, Tone::Ink},
-                         {"plugins", 0xEA86, Tone::Ink},
                          {"edit_clear", 0xE894, Tone::Ink},
-                         {"link", 0xE71B, Tone::Ink},
                          {"icon_favorite", 0xE735, Tone::Caution},
-                         {"emblem_notendorsed", 0xEB51, Tone::Muted},
-                         {"emblem_conflict", 0xE783, Tone::Critical},
-                         {"run", 0xE768, Tone::Ink},
-                         {"emblem_conflict_mixed", 0xE8AB, Tone::Caution},
-                         {"emblem_conflict_overwrite", 0xE74A, Tone::Success},
-                         {"emblem_conflict_overwritten", 0xE74B, Tone::Critical},
-                         {"emblem_conflict_redundant", 0xE711, Tone::Critical},
-                         {"archive_loose_conflict_mixed", 0xE8AB, Tone::Caution},
-                         {"archive_loose_conflict_overwrite", 0xE74A, Tone::Success},
-                         {"archive_loose_conflict_overwritten", 0xE74B, Tone::Critical},
-                         {"emblem_hidden_files", 0xED1A, Tone::Muted},
-                         {"emblem_notes", 0xE70B, Tone::Ink},
-                         {"version_date", 0xE787, Tone::Muted},
-                         {"warning_16", 0xE7BA, Tone::Caution},
-                         {"attachment", 0xE723, Tone::Ink},
-                         {"backup", 0xEA35, Tone::Ink},
-                         {"restore", 0xE777, Tone::Ink},
-                         {"sort", 0xE8CB, Tone::Ink},
-                         {"active", 0xE73E, Tone::Success},
-                         {"awaiting", 0xE823, Tone::Muted},
-                         {"inactive", 0xE711, Tone::Muted},
-                         {"package", 0xE7B8, Tone::Ink},
-                         {"instance_switch", 0xE8AB, Tone::Ink},
-                         {"open_folder", 0xE838, Tone::Ink},
                          {"folder", 0xE8B7, Tone::Ink},
-                         {"multiply_red", 0xE711, Tone::Critical},
-                         {"archive_conflict_loser", 0xF012, Tone::Critical},
-                         {"archive_conflict_mixed", 0xF012, Tone::Caution},
-                         {"archive_conflict_neutral", 0xF012, Tone::Muted},
-                         {"archive_conflict_winner", 0xF012, Tone::Success},
-                         {"alternate_game_alt", 0xE7FC, Tone::Caution},
-                         {"alternate_game", 0xE7FC, Tone::Caution},
                          {"tracked", 0xE7B3, Tone::Accent},
                          {"resources/internet-web-browser.png", 0xE774, Tone::Ink},
                      });
@@ -124,8 +167,6 @@ const QHash<QString, Glyph>& glyphTable()
     add(":/MO/gui/contextmenu/", {
                                      {"all-mods.svg", 0xE8A9, Tone::Ink},
                                      {"categories.svg", 0xE8EC, Tone::Ink},
-                                     {"primary-category.svg", 0xE734, Tone::Ink},
-                                     {"updates.svg", 0xE896, Tone::Ink},
                                      {"update-check.svg", 0xE895, Tone::Ink},
                                      {"enable.svg", 0xE73E, Tone::Ink},
                                      {"disable.svg", 0xE711, Tone::Ink},
@@ -142,7 +183,7 @@ const QHash<QString, Glyph>& glyphTable()
                                      {"information.svg", 0xE946, Tone::Ink},
                                      {"create-mod.svg", 0xE8F4, Tone::Ink},
                                      {"separator.svg", 0xE76F, Tone::Ink},
-                                     {"collapse.svg", 0xF165, Tone::Ink},
+                                     {"collapse.svg", 0xF166, Tone::Ink},
                                      {"expand.svg", 0xF164, Tone::Ink},
                                      {"export.svg", 0xEDE1, Tone::Ink},
                                      {"visibility-hide.svg", 0xED1A, Tone::Ink},
@@ -170,11 +211,9 @@ const QHash<QString, Glyph>& glyphTable()
                                     {"filter.svg", 0xE71C, Tone::Ink},
                                     {"shortcut-add.svg", 0xE71B, Tone::Ink},
                                     {"shortcut-remove.svg", 0xE74D, Tone::Ink},
-                                    {"action-add.svg", 0xE710, Tone::Ink},
                                     {"action-add-light.svg", 0xE710, Tone::Ink},
                                     {"action-down.svg", 0xE74B, Tone::Ink},
                                     {"action-reset.svg", 0xE7A7, Tone::Ink},
-                                    {"action-switch.svg", 0xE8AB, Tone::Ink},
                                     {"action-up.svg", 0xE74A, Tone::Ink},
                                 });
 
@@ -186,13 +225,12 @@ const QHash<QString, Glyph>& glyphTable()
             {"about-revamped.svg", 0xE946, Tone::Ink},
             {"debug.svg", 0xEBE8, Tone::Muted},
             {"update.svg", 0xE896, Tone::Accent},
-            {"version.svg", 0xE81C, Tone::Muted},
             {"backup.svg", 0xEA35, Tone::Muted},
             {"locked.svg", 0xE72E, Tone::Ink},
             {"attachment.svg", 0xE723, Tone::Ink},
             {"notes.svg", 0xE70B, Tone::Ink},
             {"hidden-files.svg", 0xED1A, Tone::Muted},
-            {"not-endorsed.svg", 0xEB51, Tone::Muted},
+            {"not-endorsed.svg", 0xE8E1, Tone::Muted},
             {"alternate-game.svg", 0xE7FC, Tone::Caution},
             {"tracked.svg", 0xE7B3, Tone::Accent},
             {"awaiting.svg", 0xE823, Tone::Muted},
@@ -206,7 +244,6 @@ const QHash<QString, Glyph>& glyphTable()
             {"conflict-redundant.svg", 0xE711, Tone::Critical},
             {"loose-overwrite.svg", 0xE74A, Tone::Success},
             {"loose-overwritten.svg", 0xE74B, Tone::Critical},
-            {"loose-mixed.svg", 0xE8AB, Tone::Caution},
             {"archive-mixed.svg", 0xF012, Tone::Caution},
             {"archive-winner.svg", 0xF012, Tone::Success},
             {"archive-loser.svg", 0xF012, Tone::Critical},
@@ -216,14 +253,14 @@ const QHash<QString, Glyph>& glyphTable()
                                           {"folder.svg", 0xE8B7, Tone::Ink},
                                           {"file.svg", 0xE7C3, Tone::Ink},
                                           {"executable.svg", 0xECAA, Tone::Ink},
-                                          {"library.svg", 0xE943, Tone::Ink},
+                                          {"library.svg", 0xE950, Tone::Ink},
                                           {"game-data.svg", 0xE7B8, Tone::Ink},
                                           {"archive.svg", 0xF012, Tone::Ink},
                                           {"config.svg", 0xE713, Tone::Ink},
                                           {"script.svg", 0xE943, Tone::Ink},
                                           {"image.svg", 0xEB9F, Tone::Ink},
                                           {"save.svg", 0xE74E, Tone::Ink},
-                                          {"text.svg", 0xE8A5, Tone::Ink},
+                                          {"text.svg", 0xF000, Tone::Ink},
                                       });
 
     add(":/MO/gui/content/", {
@@ -234,17 +271,14 @@ const QHash<QString, Glyph>& glyphTable()
                                  {"sound", 0xE8D6, Tone::Ink},
                                  {"interface", 0xE7F4, Tone::Ink},
                                  {"skse", 0xE943, Tone::Ink},
+                                 {"extenderdata", 0xE8A5, Tone::Ink},
                                  {"script", 0xE943, Tone::Ink},
                                  {"mesh", 0xF158, Tone::Ink},
-                                 {"string", 0xE8BD, Tone::Ink},
                                  {"bsa", 0xF012, Tone::Ink},
                                  {"menu", 0xE8FD, Tone::Ink},
                                  {"inifile", 0xE713, Tone::Ink},
                                  {"modgroup", 0xE8F1, Tone::Ink},
                                  {"facegen", 0xE77B, Tone::Ink},
-                                 {"material", 0xE790, Tone::Ink},
-                                 {"media", 0xE714, Tone::Ink},
-                                 {"geometries", 0xF158, Tone::Ink},
                              });
 
     return t;
@@ -255,6 +289,60 @@ const QHash<QString, Glyph>& glyphTable()
 
 // paints one glyph; the color is looked up on every paint so the icon follows
 // the theme, and the pixmaps are cached per size, color and scale
+// an icon drawn at the left of a wider box: the rest of the box is the gap
+// between a button's icon and its text
+class GapEngine : public QIconEngine
+{
+public:
+  explicit GapEngine(const QIcon& inner) : m_inner(inner) {}
+
+  QIconEngine* clone() const override { return new GapEngine(m_inner); }
+
+  QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override
+  {
+    return size;
+  }
+
+  void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode,
+             QIcon::State state) override
+  {
+    const int side = qMin(rect.width(), rect.height());
+    m_inner.paint(painter,
+                  QRect(rect.x(), rect.y() + (rect.height() - side) / 2, side, side),
+                  Qt::AlignCenter, mode, state);
+  }
+
+  QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
+  {
+    return scaledPixmap(size, mode, state, 1.0);
+  }
+
+  // size is in device pixels, as QIcon asks for it
+  QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state,
+                       qreal scale) override
+  {
+    QPixmap result(size);
+    result.fill(Qt::transparent);
+    result.setDevicePixelRatio(scale);
+    const QSizeF logical = QSizeF(size) / scale;
+    const int side       = qMax(1, qRound(qMin(logical.width(), logical.height())));
+    const QPixmap icon   = m_inner.pixmap(QSize(side, side), scale, mode, state);
+    if (!icon.isNull()) {
+      const QSizeF drawn = QSizeF(icon.size()) / icon.devicePixelRatio();
+      QPainter painter(&result);
+      painter.setRenderHint(QPainter::SmoothPixmapTransform);
+      painter.drawPixmap(QRectF(QPointF((side - drawn.width()) / 2.0,
+                                        (logical.height() - drawn.height()) / 2.0),
+                                drawn),
+                         icon, QRectF(icon.rect()));
+    }
+    return result;
+  }
+
+private:
+  QIcon m_inner;
+};
+
 class GlyphEngine : public QIconEngine
 {
 public:
@@ -301,10 +389,14 @@ public:
       QPainter p(&pm);
       p.setRenderHint(QPainter::Antialiasing);
       p.setRenderHint(QPainter::TextAntialiasing);
-      p.setFont(FluentIcons::font(pixels));
-      p.setPen(ink);
-      p.drawText(QRect(0, 0, pixels, pixels), Qt::AlignCenter,
-                 QString(QChar(m_codepoint)));
+      if (FluentIcons::hasGlyphFont()) {
+        p.setFont(FluentIcons::font(pixels));
+        p.setPen(ink);
+        p.drawText(QRect(0, 0, pixels, pixels), Qt::AlignCenter,
+                   QString(QChar(m_codepoint)));
+      } else {
+        p.drawImage(0, 0, svgGlyph(m_codepoint, pixels, ink));
+      }
       p.end();
 
       // the ratio is part of the cached pixmap, so painting never detaches it
@@ -370,7 +462,10 @@ const QHash<size_t, Glyph>& fingerprintTable()
     const auto& glyphs = glyphTable();
     for (auto it = glyphs.begin(); it != glyphs.end(); ++it) {
       const size_t f = fingerprint(QIcon(it.key()));
-      if (f != 0) {
+      // the old 2.5.2 paths are aliases of the glyph SVGs, so two of them can
+      // share a picture ("remove" and "indeterminate-checkbox"): the plain ink
+      // wins over a colored tone
+      if (f != 0 && (!t.contains(f) || it.value().tone == Tone::Ink)) {
         t.insert(f, it.value());
       }
     }
@@ -382,6 +477,33 @@ const QHash<size_t, Glyph>& fingerprintTable()
 QPixmap recolor(const QPixmap& source, const QColor& ink)
 {
   QImage image = source.toImage().convertToFormat(QImage::Format_ARGB32);
+
+  // a glyph drawn in one color (the plugins paint theirs in the text color,
+  // white on Dark) keeps its whole shape: only drawings with several colors
+  // have pale fills to drop
+  bool singleColor = true;
+  QRgb first       = 0;
+  bool seen        = false;
+  for (int y = 0; y < image.height() && singleColor; ++y) {
+    const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+    for (int x = 0; x < image.width(); ++x) {
+      if (qAlpha(line[x]) < 128) {
+        continue;
+      }
+      // antialiased edges round a little differently
+      const QRgb color = line[x];
+      if (!seen) {
+        first = color;
+        seen  = true;
+      } else if (std::abs(qRed(color) - qRed(first)) > 4 ||
+                 std::abs(qGreen(color) - qGreen(first)) > 4 ||
+                 std::abs(qBlue(color) - qBlue(first)) > 4) {
+        singleColor = false;
+        break;
+      }
+    }
+  }
+
   for (int y = 0; y < image.height(); ++y) {
     auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
     for (int x = 0; x < image.width(); ++x) {
@@ -394,9 +516,11 @@ QPixmap recolor(const QPixmap& source, const QColor& ink)
       // as fills (almost white) nearly vanish
       const double luminance =
           (0.2126 * qRed(px) + 0.7152 * qGreen(px) + 0.0722 * qBlue(px)) / 255.0;
-      const double strength = std::clamp((1.0 - luminance) / 0.55, 0.0, 1.0);
+      const double strength =
+          singleColor ? 1.0 : std::clamp((1.0 - luminance) / 0.55, 0.0, 1.0);
+      // the ink's own opacity too: a disabled icon is drawn in a fainter ink
       line[x] = qRgba(ink.red(), ink.green(), ink.blue(),
-                      static_cast<int>(alpha * strength));
+                      static_cast<int>(alpha * strength * ink.alphaF()));
     }
   }
   QPixmap result = QPixmap::fromImage(image);
@@ -413,38 +537,35 @@ QString cacheKey(const QIcon& icon, const QColor& ink)
 namespace FluentIcons
 {
 
-bool active()
-{
-  return qApp != nullptr && qApp->property("revampedFluent").toBool();
-}
-
 QColor color(Tone tone)
 {
-  const bool black = RevampedTheme::isBlack();
-  const bool dark  = RevampedTheme::isDark();
+  // a user theme recolors the glyphs too (its greys and accent; the status tones
+  // keep their hue)
+  return UserTheme::recolor(builtInColor(tone));
+}
+
+QColor builtInColor(Tone tone)
+{
+  const bool dark = RevampedTheme::isDark();
 
   switch (tone) {
   case Tone::Ink:
-    return black ? QColor(0xED, 0xED, 0xED)
-                 : (dark ? QColor(0xFF, 0xFF, 0xFF) : QColor(0x1A, 0x1A, 0x1A));
+    return dark ? QColor(0xFF, 0xFF, 0xFF) : QColor(0x1A, 0x1A, 0x1A);
   case Tone::Muted:
-    return black ? QColor(0xBD, 0xBD, 0xBD)
-                 : (dark ? QColor(0xC5, 0xC5, 0xC5) : QColor(0x5D, 0x5D, 0x5D));
+    return dark ? QColor(0xC5, 0xC5, 0xC5) : QColor(0x5D, 0x5D, 0x5D);
   case Tone::Accent:
-    return black ? QColor(0xE6, 0xE6, 0xE6)
-                 : (dark ? QColor(0x60, 0xCD, 0xFF) : QColor(0x00, 0x5F, 0xB8));
+    return dark ? QColor(0x60, 0xCD, 0xFF) : QColor(0x00, 0x5F, 0xB8);
   case Tone::Success:
-    return black ? RevampedTheme::successText()
-                 : (dark ? QColor(0x6C, 0xCB, 0x5F) : QColor(0x0F, 0x7B, 0x0F));
+    return dark ? QColor(0x6C, 0xCB, 0x5F) : QColor(0x0F, 0x7B, 0x0F);
   case Tone::Caution:
-    return black ? RevampedTheme::cautionText()
-                 : (dark ? QColor(0xFC, 0xE1, 0x00) : QColor(0x9D, 0x5D, 0x00));
+    return dark ? QColor(0xFC, 0xE1, 0x00) : QColor(0x9D, 0x5D, 0x00);
   case Tone::Critical:
-    return black ? RevampedTheme::criticalText()
-                 : (dark ? QColor(0xFF, 0x99, 0xA4) : QColor(0xC4, 0x2B, 0x1C));
+    return dark ? QColor(0xFF, 0x99, 0xA4) : QColor(0xC4, 0x2B, 0x1C);
+  case Tone::OnAccent:
+    return dark ? QColor(0x00, 0x00, 0x00) : QColor(0xFF, 0xFF, 0xFF);
   }
 
-  return {};
+  return {};  // cov-exclude: every Tone returns above; this only satisfies the compiler
 }
 
 QFont font(int pixelSize)
@@ -462,6 +583,139 @@ QIcon glyph(char16_t codepoint, Tone tone)
   return QIcon(new GlyphEngine(codepoint, tone));
 }
 
+QImage glyphImage(char16_t codepoint, int pixels, const QColor& ink)
+{
+  return svgGlyph(codepoint, qMax(1, pixels), ink);
+}
+
+bool hasGlyphFont()
+{
+  static const bool found = [] {
+    if (qEnvironmentVariableIntValue("MO2R_GLYPH_SVG") == 1) {
+      log::info("MO2R_GLYPH_SVG=1: icon glyphs are drawn from their SVGs");
+      return false;
+    }
+    const bool installed = QFontDatabase::hasFamily(QStringLiteral("Segoe Fluent Icons")) ||
+                           QFontDatabase::hasFamily(QStringLiteral("Segoe MDL2 Assets"));
+    if (!installed) {
+      log::warn("neither Segoe Fluent Icons nor Segoe MDL2 Assets is installed: icon "
+                "glyphs are drawn from their SVGs (Fluent UI System Icons)");
+    }
+    return installed;
+  }();
+  return found;
+}
+
+void drawGlyph(QPainter& painter, const QRectF& rect, char16_t codepoint,
+               const QColor& ink, int pixelSize, Qt::Alignment alignment)
+{
+  pixelSize = qMax(1, pixelSize);
+  if (hasGlyphFont()) {
+    painter.save();
+    painter.setFont(font(pixelSize));
+    painter.setPen(ink);
+    painter.drawText(rect, alignment, QString(QChar(codepoint)));
+    painter.restore();
+    return;
+  }
+
+  // the square the glyph's em box would take, placed as the text would be
+  QRectF box(0, 0, pixelSize, pixelSize);
+  if (alignment & Qt::AlignLeft) {
+    box.moveLeft(rect.left());
+  } else if (alignment & Qt::AlignRight) {
+    box.moveRight(rect.right());
+  } else {
+    box.moveLeft(rect.center().x() - pixelSize / 2.0);
+  }
+  if (alignment & Qt::AlignTop) {
+    box.moveTop(rect.top());
+  } else if (alignment & Qt::AlignBottom) {
+    box.moveBottom(rect.bottom());
+  } else {
+    box.moveTop(rect.center().y() - pixelSize / 2.0);
+  }
+
+  // in the ink asked for, cached as the glyph engine's pixmaps are: item views
+  // draw these on every row
+  const qreal scale = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+  const int pixels  = qMax(1, qRound(pixelSize * scale));
+  const QString key = QStringLiteral("fluentsvgglyph-%1-%2-%3")
+                          .arg(int(codepoint), 0, 16)
+                          .arg(pixels)
+                          .arg(ink.rgba(), 0, 16);
+  QPixmap pm;
+  if (!QPixmapCache::find(key, &pm)) {
+    pm = QPixmap::fromImage(svgGlyph(codepoint, pixels, ink));
+    QPixmapCache::insert(key, pm);
+  }
+  painter.save();
+  painter.setRenderHint(QPainter::SmoothPixmapTransform);
+  painter.drawPixmap(box, pm, QRectF(pm.rect()));
+  painter.restore();
+}
+
+namespace
+{
+// redraws a label's glyph picture in the new theme's color (see setGlyph)
+class GlyphLabelFollower : public QObject
+{
+public:
+  using QObject::QObject;
+
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange) {
+      auto* label = qobject_cast<QLabel*>(watched);
+      if (label != nullptr && label->text().isEmpty()) {
+        const int size = label->property("fluentGlyphSize").toInt();
+        label->setPixmap(glyph(char16_t(label->property("fluentGlyph").toInt()),
+                               Tone(label->property("fluentGlyphTone").toInt()))
+                             .pixmap(QSize(size, size), label->devicePixelRatioF()));
+      }
+    }
+    return false;
+  }
+};
+}  // namespace
+
+void setGlyph(QLabel* label, char16_t codepoint, int pixelSize, Tone tone)
+{
+  if (hasGlyphFont()) {
+    label->setText(QString(QChar(codepoint)));
+    return;
+  }
+  label->setText({});
+  label->setPixmap(glyph(codepoint, tone).pixmap(QSize(pixelSize, pixelSize),
+                                                 label->devicePixelRatioF()));
+  // the picture is in the theme's color of now: drawn again when the theme
+  // changes (Settings applies one to the open windows, such as the main
+  // window's summary badges), as the font glyph is by the style sheet
+  label->setProperty("fluentGlyph", int(codepoint));
+  label->setProperty("fluentGlyphSize", pixelSize);
+  label->setProperty("fluentGlyphTone", int(tone));
+  if (!label->property("fluentGlyphFollows").toBool()) {
+    label->setProperty("fluentGlyphFollows", true);
+    label->installEventFilter(new GlyphLabelFollower(label));
+  }
+}
+
+void setGlyph(QAbstractButton* button, char16_t codepoint, int pixelSize, Tone tone)
+{
+  if (hasGlyphFont()) {
+    button->setText(QString(QChar(codepoint)));
+    return;
+  }
+  button->setText({});
+  button->setIcon(glyph(codepoint, tone));
+  button->setIconSize(QSize(pixelSize, pixelSize));
+  if (auto* tool = qobject_cast<QToolButton*>(button)) {
+    if (tool->toolButtonStyle() == Qt::ToolButtonTextOnly) {
+      tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    }
+  }
+}
+
 QIcon icon(const QString& resource)
 {
   // glyph icons pick their colors when painted, so one per resource serves
@@ -469,17 +723,15 @@ QIcon icon(const QString& resource)
   static QHash<QString, QIcon> glyphs;
   static QHash<QString, QIcon> originals;
 
-  if (active()) {
-    auto cached = glyphs.constFind(resource);
-    if (cached != glyphs.constEnd()) {
-      return *cached;
-    }
+  auto cached = glyphs.constFind(resource);
+  if (cached != glyphs.constEnd()) {
+    return *cached;
+  }
 
-    const auto& table = glyphTable();
-    auto it           = table.find(resource);
-    if (it != table.end()) {
-      return *glyphs.insert(resource, glyph(it->codepoint, it->tone));
-    }
+  const auto& table = glyphTable();
+  auto it           = table.find(resource);
+  if (it != table.end()) {
+    return *glyphs.insert(resource, glyph(it->codepoint, it->tone));
   }
 
   auto original = originals.constFind(resource);
@@ -489,12 +741,41 @@ QIcon icon(const QString& resource)
   return *originals.insert(resource, QIcon(resource));
 }
 
+QString imageUrl(const QString& resource, int size)
+{
+  // twice the size, so a scaled display still gets a sharp picture. The glyph
+  // engine caches its pixmaps per color, so the pixmap's key changes with the
+  // theme and the encoded picture is kept per key
+  // bounded: each time Qt's pixmap cache drops and redraws a glyph, or the theme
+  // changes, the key is new and the old picture would stay forever
+  static QCache<qint64, QString> cache(64);
+  const QPixmap pixmap = icon(resource).pixmap(QSize(size, size) * 2);
+  if (const QString* hit = cache.object(pixmap.cacheKey())) {
+    return *hit;
+  }
+  QByteArray png;
+  QBuffer buffer(&png);
+  buffer.open(QIODevice::WriteOnly);
+  pixmap.save(&buffer, "PNG");
+  const QString url =
+      QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+  cache.insert(pixmap.cacheKey(), new QString(url));
+  return url;
+}
+
 QIcon file(const QString& fileName, bool directory)
 {
   // the icons are cached by icon(), so asking for one per row is cheap
   const auto fileIcon = [](const QString& name) {
     return FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/files/") + name +
                              QStringLiteral(".svg"));
+  };
+
+  const auto typeGlyph = [](char16_t codepoint) {
+    static QHash<char16_t, QIcon> icons;
+    auto found = icons.constFind(codepoint);
+    return found != icons.constEnd() ? *found
+                                     : *icons.insert(codepoint, glyph(codepoint));
   };
 
   if (directory) {
@@ -508,11 +789,12 @@ QIcon file(const QString& fileName, bool directory)
   if (extension == "dll" || extension == "so" || extension == "dylib") {
     return fileIcon(QStringLiteral("library"));
   }
-  if (extension == "bdt" || extension == "bhd" || extension == "bin" ||
+  // the game's containers also come as tpfbhd, hkxbdt, anibnd, behbnd...
+  if (extension.endsWith("bdt") || extension.endsWith("bhd") || extension == "bin" ||
       extension == "dat") {
     return fileIcon(QStringLiteral("game-data"));
   }
-  if (extension == "dcx" || extension == "bnd" || extension == "zip" ||
+  if (extension == "dcx" || extension.endsWith("bnd") || extension == "zip" ||
       extension == "7z" || extension == "rar" || extension == "tar" ||
       extension == "gz" || extension == "xz" || extension == "bsa" ||
       extension == "ba2" || extension == "pak") {
@@ -520,23 +802,46 @@ QIcon file(const QString& fileName, bool directory)
   }
   if (extension == "ini" || extension == "json" || extension == "xml" ||
       extension == "toml" || extension == "yaml" || extension == "yml" ||
-      extension == "cfg" || extension == "conf") {
+      extension == "cfg" || extension == "conf" || extension == "me3" ||
+      extension == "vdf" || extension == "layout") {
     return fileIcon(QStringLiteral("config"));
   }
   if (extension == "hks" || extension == "lua" || extension == "py" ||
       extension == "js" || extension == "bat" || extension == "cmd" ||
-      extension == "ps1") {
+      extension == "ps1" || extension == "sh") {
     return fileIcon(QStringLiteral("script"));
   }
   if (extension == "png" || extension == "jpg" || extension == "jpeg" ||
       extension == "dds" || extension == "tga" || extension == "bmp" ||
-      extension == "gif" || extension == "webp") {
+      extension == "gif" || extension == "webp" || extension == "ico") {
     return fileIcon(QStringLiteral("image"));
   }
-  // Elden Ring saves, Seamless Co-op (co2) and Convergence (cnv) saves
-  if (extension == "sl2" || extension == "co2" || extension == "cnv" ||
-      extension == "bak") {
+  // Elden Ring saves, Seamless Co-op (co2), Convergence (cnv) and Reforged (err)
+  const auto isSave = [](const QString& suffix) {
+    return suffix == "sl2" || suffix == "co2" || suffix == "cnv" || suffix == "err";
+  };
+  if (isSave(extension)) {
     return fileIcon(QStringLiteral("save"));
+  }
+  // a copy of a save still reads as a save; a copy of anything else doesn't
+  if (extension.startsWith("bak") || extension == "prev" || extension == "dsasbak") {
+    if (isSave(QFileInfo(QFileInfo(fileName).completeBaseName()).suffix().toLower())) {
+      return fileIcon(QStringLiteral("save"));
+    }
+    return typeGlyph(0xEA35);
+  }
+  if (extension == "wem" || extension == "wav" || extension == "bnk" ||
+      extension == "mp3" || extension == "ogg" || extension == "flac") {
+    return typeGlyph(0xE8D6);
+  }
+  if (extension == "bk2" || extension == "mp4" || extension == "webm") {
+    return typeGlyph(0xE714);
+  }
+  if (extension == "gfx") {
+    return typeGlyph(0xE7F4);
+  }
+  if (extension == "lnk") {
+    return typeGlyph(0xE71B);
   }
   if (extension == "txt" || extension == "md" || extension == "log" ||
       extension == "csv") {
@@ -553,7 +858,7 @@ bool isGlyph(const QIcon& icon)
 
 QIcon fluent(const QIcon& icon)
 {
-  if (!active() || icon.isNull() || isGlyph(icon)) {
+  if (icon.isNull() || isGlyph(icon)) {
     return icon;
   }
 
@@ -683,12 +988,69 @@ void apply(QMenu* menu)
 
 void apply(QAbstractButton* button)
 {
-  if (button == nullptr || button->property("fluentKeepIcon").toBool() ||
-      qobject_cast<QToolBar*>(button->parentWidget()) != nullptr) {
+  if (button == nullptr) {
     return;
   }
 
-  restyle(button, button->palette().color(QPalette::Active, QPalette::ButtonText));
+  // a push button with an icon and a text: the gap between them (command
+  // links lay out their own icon); tool buttons that show their text beside
+  // the icon too, except on toolbars, which space their own, and those that
+  // keep their icon (the run button sets its gap itself)
+  auto* push = qobject_cast<QPushButton*>(button);
+  auto* tool = qobject_cast<QToolButton*>(button);
+  const bool spaced =
+      (push != nullptr && qobject_cast<QCommandLinkButton*>(button) == nullptr) ||
+      (tool != nullptr && tool->toolButtonStyle() == Qt::ToolButtonTextBesideIcon &&
+       qobject_cast<QToolBar*>(button->parentWidget()) == nullptr &&
+       !button->property("fluentKeepIcon").toBool());
+  if (spaced) {
+    // back to the icon and size the button had, so restyling sees its icon
+    // and the gap is never added twice
+    const QVariant base = button->property(GapSizeProperty);
+    if (base.isValid() &&
+        button->iconSize() == base.toSize() + QSize(IconGap, 0)) {
+      button->setIconSize(base.toSize());
+    }
+    if (!button->icon().isNull() &&
+        button->icon().cacheKey() == button->property(GapIconProperty).toLongLong()) {
+      button->setIcon(button->property(GapInnerProperty).value<QIcon>());
+    }
+  }
+
+  if (!button->property("fluentKeepIcon").toBool() &&
+      qobject_cast<QToolBar*>(button->parentWidget()) == nullptr) {
+    restyle(button, button->palette().color(QPalette::Active, QPalette::ButtonText));
+  }
+
+  if (spaced && !button->icon().isNull() && !button->text().isEmpty()) {
+    const QIcon inner = button->icon();
+    const QSize size  = button->iconSize();
+    const QIcon withGap(new GapEngine(inner));
+    button->setProperty(GapInnerProperty, QVariant::fromValue(inner));
+    button->setProperty(GapSizeProperty, size);
+    button->setIcon(withGap);
+    button->setIconSize(size + QSize(IconGap, 0));
+    button->setProperty(GapIconProperty, withGap.cacheKey());
+  }
+}
+
+void applyIfNew(QAbstractButton* button)
+{
+  if (button != nullptr && !button->icon().isNull() &&
+      button->icon().cacheKey() == button->property(GapIconProperty).toLongLong()) {
+    return;
+  }
+  apply(button);
+}
+
+QIcon withGap(const QIcon& icon)
+{
+  return QIcon(new GapEngine(icon));
+}
+
+int gapWidth()
+{
+  return IconGap;
 }
 
 }  // namespace FluentIcons

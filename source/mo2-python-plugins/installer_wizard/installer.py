@@ -10,13 +10,10 @@ from typing import Dict, List, Optional, Sequence, Union, cast
 from PyQt6 import QtWidgets
 from PyQt6.QtWidgets import QApplication
 
-from wizard.runner import WizardRunnerState
-
 import mobase
 
-from .dialog import WizardInstallerDialog
-from .runner import make_interpreter
-from .utils import make_ini_tweaks, merge_ini_tweaks
+# MO2 Revamped: the wizard interpreter, antlr4 and the dialog (~50 ms) are
+# imported by install(); recognising an archive only needs wizard.txt
 
 
 class WizardInstaller(mobase.IPluginInstallerSimple):
@@ -64,20 +61,28 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
         return self._organizer.pluginSetting(self.name(), "enabled")
 
     def settings(self):
+        # MO2 Revamped: descriptions that say what each setting does, translated
+        def text(value: str) -> str:
+            return QApplication.translate("RevampedInstallerSettings", value)
+
         return [
-            mobase.PluginSetting("enabled", "check to enable this plugin", True),
+            mobase.PluginSetting("enabled", text("Use this installer"), True),
             mobase.PluginSetting(
                 "prefer_fomod",
-                "prefer FOMOD installer over this one when possible",
+                text("When an archive also has a FOMOD installer, use that one"),
                 True,
             ),
             mobase.PluginSetting(
                 "prefer_omod",
-                "prefer OMOD installer over this one when possible",
+                text("When an archive also has an OMOD installer, use that one"),
                 False,
             ),
             # above FOMOD?
-            mobase.PluginSetting("priority", "priority of this installer", 120),
+            mobase.PluginSetting(
+                "priority",
+                text("The order in which MO2 tries this installer: a higher number goes first"),
+                120,
+            ),
         ]
 
     # method for IPluginInstallerSimple
@@ -140,9 +145,6 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
     def _hasFomodInstaller(self) -> bool:
         # do not consider the NCC installer
         return self._organizer.isPluginEnabled("Fomod Installer")
-
-    def _hasOmodInstaller(self) -> bool:
-        return self._organizer.isPluginEnabled("Omod Installer")
 
     def _getWizardArchiveBase(
         self, tree: mobase.IFileTree, data_name: str, checker: mobase.ModDataChecker
@@ -228,7 +230,9 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
         ):
             return False
 
-        # TODO: Check OMOD?
+        # MO2 Revamped: nothing to check for OMOD. The OMOD installer only takes
+        # .omod files, which never reach this installer, so "prefer_omod" (kept
+        # for existing settings) has no case to decide
 
         return True
 
@@ -269,8 +273,15 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
             return mobase.InstallResult.NOT_ATTEMPTED
 
         wizard = base.find("wizard.txt")
-        if wizard is None:
+        if wizard is None:  # pragma: no cover  # _getWizardArchiveBase only returns a folder that has wizard.txt
             return mobase.InstallResult.NOT_ATTEMPTED
+
+        from wizard.runner import WizardRunnerState
+        from wizard.tweaks import WizardINISetting
+
+        from .dialog import WizardInstallerDialog
+        from .runner import make_interpreter
+        from .utils import make_ini_tweaks, merge_ini_tweaks, write_ini
 
         to_extract = self._getEntriesToExtract(tree)
 
@@ -288,10 +299,11 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
             interpreter,
             interpreter.make_top_level_context(Path(script), WizardRunnerState()),
             name,
+            # MO2 Revamped: the script names its images from its own folder
             {
-                Path(entry.path()): Path(path)
+                Path(entry.pathFrom(base)): Path(path)
                 for entry, path in zip(to_extract, paths[1:], strict=True)
-                if not path.endswith(".ini")
+                if not path.lower().endswith(".ini") and entry.pathFrom(base)
             },
             self._installerOptions,
             self._parentWidget(),
@@ -342,30 +354,38 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
                         continue  # silently fail since the plugin should be disabled
                     new_tree.addDirectory("optional").insert(entry)
 
-            # TODO: INI Tweaks:
-            alltweaks = dialog.tweaks()
+            # MO2 Revamped: the tweaks by the file they go to. A script may name
+            # one file in more than one way (case, slashes, INI Tweaks or not)
+            targets: dict[str, tuple[str, list[WizardINISetting]]] = {}
+            for filename, tweaks in dialog.tweaks().items():
+                # if the file existed before, we keep the new one at the same place,
+                # otherwise we create it in INI Tweaks
+                if (
+                    not new_tree.find(filename)
+                    and Path(filename).parts[0].lower() != "ini tweaks"
+                ):
+                    filename = os.path.join("INI Tweaks", filename)
+                target = targets.setdefault(
+                    os.path.normcase(os.path.normpath(filename)), (filename, [])
+                )[1]
+                target.extend(tweak for tweak in tweaks if tweak not in target)
 
-            for filename, tweaks in alltweaks.items():
+            for filename, tweaks in targets.values():
                 # find the original file (if any)
                 o_entry = new_tree.find(filename)
                 o_filename: Optional[str] = None
                 if o_entry:
-                    # find the filepath from the list of extracted files
-                    index = to_extract.index(o_entry)
+                    if o_entry in to_extract:
+                        # +1 because the first one is the script
+                        o_filename = paths[to_extract.index(o_entry) + 1]
+                    else:
+                        # MO2 Revamped: not an .ini (a .cfg, a .toml)
+                        extracted = self._manager().extractFiles([o_entry], silent=False)
+                        if not extracted:
+                            return mobase.InstallResult.FAILED
+                        o_filename = extracted[0]
 
-                    # +1 because the first one is the script
-                    o_filename = paths[index + 1]
-
-                # if the file existed before, we keep the new one at the same place
-                if o_entry or Path(filename).parts[0].lower() == "ini tweaks":
-                    entry = new_tree.addFile(filename, replace_if_exists=True)
-
-                # otherwise we create it in INI Tweaks
-                else:
-                    entry = new_tree.addFile(
-                        os.path.join("INI Tweaks", filename), replace_if_exists=True
-                    )
-
+                entry = new_tree.addFile(filename, replace_if_exists=True)
                 filepath = self._manager().createFile(entry)
 
                 if not o_filename:
@@ -373,8 +393,7 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
                 else:
                     data = merge_ini_tweaks(tweaks, Path(o_filename))
 
-                with open(filepath, "w") as fp:
-                    fp.write(data)
+                write_ini(filepath, data, o_filename)
 
             # mark stuff for saving
             self._installerUsed = True

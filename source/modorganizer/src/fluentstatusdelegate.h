@@ -9,7 +9,10 @@
 
 #include "modinfo.h"
 
+#include <QFontMetrics>
 #include <QStyledItemDelegate>
+
+#include <algorithm>
 
 class FluentStatusDelegate : public QStyledItemDelegate
 {
@@ -19,6 +22,24 @@ public:
   // sort key matching the pills: update first, then conflict severity
   // (none < wins < mixed < loses < fully overwritten), then conflict count
   static quint64 sortKey(const ModInfo::Ptr& mod);
+
+  static QFont pillFont(QFont font)
+  {
+    font.setPointSizeF(std::max(7.0, font.pointSizeF() - 0.5));
+    return font;
+  }
+
+  // the column's width for its longest label in the current language
+  static int widestLabel(const QFont& font)
+  {
+    const QFontMetrics metrics(pillFont(font));
+    int widest = 0;
+    for (const QString& text : {QObject::tr("Fully overwritten"), QObject::tr("Removed from Nexus"),
+                                QObject::tr("Older on Nexus"), QObject::tr("New version")}) {
+      widest = std::max(widest, metrics.horizontalAdvance(text));
+    }
+    return widest + 16 + 14;  // the label's own margins and the cell's
+  }
 
   void paint(QPainter* painter, const QStyleOptionViewItem& option,
              const QModelIndex& index) const override;

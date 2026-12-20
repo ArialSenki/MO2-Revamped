@@ -1,7 +1,12 @@
 #include "lootdialog.h"
+#include "fluentdialogs.h"
+#include "fluenticons.h"
 #include "loot.h"
 #include "organizercore.h"
+#include "revampedtheme.h"
+#include "mainwindow.h"
 #include "ui_lootdialog.h"
+#include <QBoxLayout>
 #include <QWebChannel>
 #include <utility.h>
 
@@ -17,41 +22,33 @@ QString progressToString(lootcli::Progress p)
       {P::LoadingLists, QObject::tr("Loading lists")},
       {P::ReadingPlugins, QObject::tr("Reading plugins")},
       {P::SortingPlugins, QObject::tr("Sorting plugins")},
-      {P::WritingLoadorder, QObject::tr("Writing loadorder.txt")},
-      {P::ParsingLootMessages, QObject::tr("Parsing loot messages")},
+      {P::WritingLoadorder, QObject::tr("Writing the load order")},
+      {P::ParsingLootMessages, QObject::tr("Reading LOOT's messages")},
       {P::Done, QObject::tr("Done")}};
 
   auto itor = map.find(p);
   if (itor == map.end()) {
-    return QString("unknown progress %1").arg(static_cast<int>(p));
+    return QObject::tr("unknown progress %1").arg(static_cast<int>(p));
   } else {
     return itor->second;
   }
 }
 
-MarkdownDocument::MarkdownDocument(QObject* parent) : QObject(parent) {}
-
-void MarkdownDocument::setText(const QString& text)
+// LOOT includes plugin-controlled metadata. Render without a browser engine,
+// HTML, resource loading, or automatic URL handling.
+namespace {
+class ReportDocument final : public QTextDocument
 {
-  if (m_text == text)
-    return;
-
-  m_text = text;
-  emit textChanged(m_text);
+public:
+  using QTextDocument::QTextDocument;
+  QVariant loadResource(int, const QUrl&) override { return {}; }
+};
 }
 
-MarkdownPage::MarkdownPage(QObject* parent) : QWebEnginePage(parent) {}
-
-bool MarkdownPage::acceptNavigationRequest(const QUrl& url, NavigationType, bool)
+void LootDialog::showReport(const QString& text)
 {
-  static const QStringList allowed = {"qrc", "data"};
-
-  if (!allowed.contains(url.scheme())) {
-    shell::Open(url);
-    return false;
-  }
-
-  return true;
+  ui->report->document()->setMarkdown(text, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) |
+                                                QTextDocument::MarkdownNoHTML);
 }
 
 LootDialog::LootDialog(QWidget* parent, OrganizerCore& core, Loot& loot)
@@ -120,7 +117,7 @@ void LootDialog::addOutput(const QString& s)
 
   for (auto&& line : lines) {
     if (line.isEmpty()) {
-      continue;
+      continue;  // cov-exclude: split() skips the empty parts
     }
 
     addLineOutput(line);
@@ -186,27 +183,14 @@ void LootDialog::createUI()
 {
   ui->setupUi(this);
   ui->progressBar->setMaximum(0);
-
-  auto* page = new MarkdownPage(this);
-  ui->report->setPage(page);
-
-  auto* channel = new QWebChannel(this);
-  channel->registerObject("content", &m_report);
-  page->setWebChannel(channel);
-
-  const QString path = QApplication::applicationDirPath() + "/resources/markdown.html";
-  QFile f(path);
-
-  if (f.open(QFile::ReadOnly)) {
-    const QString html = f.readAll();
-    if (!html.isEmpty()) {
-      ui->report->setHtml(html);
-    } else {
-      log::error("failed to read '{}', {}", path, f.errorString());
-    }
-  } else {
-    log::error("can't open '{}', {}", path, f.errorString());
-  }
+  ui->report->setDocument(new ReportDocument(ui->report));
+  ui->report->setOpenLinks(false);
+  ui->report->setOpenExternalLinks(false);
+  connect(ui->report, &QTextBrowser::anchorClicked, this, [](const QUrl& url) {
+    if (url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() &&
+        (url.scheme() == "https" || url.scheme() == "http"))
+      shell::Open(url);
+  });
 
   m_expander.set(ui->details, ui->detailsPanel);
   ui->openJsonReport->setEnabled(false);
@@ -216,10 +200,14 @@ void LootDialog::createUI()
 
   ui->buttons->setStandardButtons(QDialogButtonBox::Cancel);
 
-  m_report.setText(tr("Running LOOT..."));
+  showReport(tr("Running LOOT..."));
+
+  if (auto* root = qobject_cast<QBoxLayout*>(layout())) {
+    root->setStretchFactor(ui->frame, 1);
+  }
 
   resize(760, 560);
-  setSizeGripEnabled(true);
+  setSizeGripEnabled(false);
 }
 
 void LootDialog::closeEvent(QCloseEvent* e)
@@ -284,5 +272,5 @@ void LootDialog::showReport()
     }
   }
 
-  m_report.setText(lootReport.toMarkdown());
+  showReport(lootReport.toMarkdown());
 }

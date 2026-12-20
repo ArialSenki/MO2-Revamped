@@ -1,0 +1,1 @@
+read by the threads that are still running when the process exits

@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "selectiondialog.h"
+#include "fluenticons.h"
 #include "ui_selectiondialog.h"
 
 #include <QCommandLinkButton>
@@ -49,24 +50,9 @@ void SelectionDialog::addChoice(const QString& buttonText, const QString& descri
   if (m_IconSize.isValid()) {
     button->setIconSize(m_IconSize);
   }
-  button->setProperty("data", data);
-  ui->buttonBox->addButton(button, QDialogButtonBox::AcceptRole);
-  if (data.isValid())
-    m_ValidateByData = true;
-}
+  // Windows 11 choices have no arrow
+    button->setIcon(QIcon());
 
-void SelectionDialog::addChoice(const QIcon& icon, const QString& buttonText,
-                                const QString& description, const QVariant& data)
-{
-  QAbstractButton* button =
-      new QCommandLinkButton(buttonText, description, ui->buttonBox);
-  button->setMinimumHeight(68);
-  button->setToolTip(description);
-  button->setAccessibleDescription(description);
-  if (m_IconSize.isValid()) {
-    button->setIconSize(m_IconSize);
-  }
-  button->setIcon(icon);
   button->setProperty("data", data);
   ui->buttonBox->addButton(button, QDialogButtonBox::AcceptRole);
   if (data.isValid())
@@ -80,31 +66,8 @@ int SelectionDialog::numChoices() const
 
 QVariant SelectionDialog::getChoiceData()
 {
-  return m_Choice->property("data");
-}
-
-QString SelectionDialog::getChoiceString()
-{
-  if ((m_Choice == nullptr) ||
-      (m_ValidateByData && !m_Choice->property("data").isValid())) {
-    return QString();
-  } else {
-    return m_Choice->text();
-  }
-}
-
-QString SelectionDialog::getChoiceDescription()
-{
-  if (m_Choice == nullptr)
-    return QString();
-  else
-    return m_Choice->accessibleDescription();
-}
-
-void SelectionDialog::disableCancel()
-{
-  ui->cancelButton->setEnabled(false);
-  ui->cancelButton->setHidden(true);
+  // nothing was chosen when it closed with Esc, X or Cancel
+  return m_Choice != nullptr ? m_Choice->property("data") : QVariant();
 }
 
 void SelectionDialog::on_buttonBox_clicked(QAbstractButton* button)

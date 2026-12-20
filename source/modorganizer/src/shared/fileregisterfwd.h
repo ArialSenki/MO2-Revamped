@@ -112,8 +112,6 @@ struct DirectoryStats
 
   DirectoryStats& operator+=(const DirectoryStats& o);
 
-  static std::string csvHeader();
-  std::string toCsv() const;
 };
 
 }  // namespace MOShared

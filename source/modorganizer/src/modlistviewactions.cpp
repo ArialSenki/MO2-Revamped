@@ -1,5 +1,8 @@
 #include "modlistviewactions.h"
+#include "reinstallarchive.h"
+#include "revampedtheme.h"
 
+#include <map>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialog>
@@ -14,7 +17,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QColorDialog>
+#include <QCoreApplication>
+#include <QProgressDialog>
 #include <QRadioButton>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -35,8 +42,11 @@
 #include "modinfodialog.h"
 #include "modlist.h"
 #include "modlistview.h"
+#include "viewmarkingscrollbar.h"
 #include "nexusinterface.h"
 #include "nxmaccessmanager.h"
+#include "fluentdialogs.h"
+#include <QRandomGenerator>
 #include "organizercore.h"
 #include "overwriteinfodialog.h"
 #include "pluginlistview.h"
@@ -44,27 +54,19 @@
 #include "shared/directoryentry.h"
 #include "shared/fileregister.h"
 #include "shared/filesorigin.h"
+#include "shared/util.h"
+
+#include <Windows.h>
 
 using namespace MOBase;
 using namespace MOShared;
 
 namespace {
 
-QFrame* createGearActionCard(QWidget* parent, const QString& objectName)
+// the Cancel of Qt's button boxes, in the language they show it
+QString cancelText()
 {
-  auto* card = new QFrame(parent);
-  card->setObjectName(objectName);
-  card->setFrameShape(QFrame::StyledPanel);
-  return card;
-}
-
-QFrame* createGearActionDivider(QWidget* parent)
-{
-  auto* divider = new QFrame(parent);
-  divider->setObjectName(QStringLiteral("gearActionDivider"));
-  divider->setFrameShape(QFrame::NoFrame);
-  divider->setFixedHeight(1);
-  return divider;
+  return QCoreApplication::translate("QPlatformTheme", "Cancel");
 }
 
 QString promptForModListName(QWidget* parent, const QString& windowTitle,
@@ -73,56 +75,21 @@ QString promptForModListName(QWidget* parent, const QString& windowTitle,
                              const QString& placeholder,
                              const QString& acceptText, bool* accepted)
 {
-  QDialog dialog(parent);
-  dialog.setObjectName(QStringLiteral("modListNameDialog"));
+  FluentContentDialog dialog(parent, QStringLiteral("modListNameDialog"), heading,
+                             description);
   dialog.setWindowTitle(windowTitle);
-  dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-  dialog.setMinimumWidth(440);
-
-  auto* layout = new QVBoxLayout(&dialog);
-  layout->setContentsMargins(16, 16, 16, 14);
-  layout->setSpacing(10);
-
-  auto* title = new QLabel(heading, &dialog);
-  title->setObjectName(QStringLiteral("modListNameTitle"));
-  QFont titleFont = title->font();
-  if (titleFont.pointSize() > 0) {
-    titleFont.setPointSize(titleFont.pointSize() + 2);
-  }
-  titleFont.setBold(true);
-  title->setFont(titleFont);
-  layout->addWidget(title);
-
-  auto* details = new QLabel(description, &dialog);
-  details->setObjectName(QStringLiteral("modListNameDescription"));
-  details->setWordWrap(true);
 
   auto* nameEdit = new QLineEdit(&dialog);
   nameEdit->setObjectName(QStringLiteral("modListNameEdit"));
   nameEdit->setClearButtonEnabled(true);
   nameEdit->setPlaceholderText(placeholder);
-  nameEdit->setMinimumHeight(36);
+  dialog.body()->addWidget(nameEdit);
 
-  auto* card = createGearActionCard(&dialog, QStringLiteral("gearActionCard"));
-  auto* cardLayout = new QVBoxLayout(card);
-  cardLayout->setContentsMargins(10, 8, 10, 8);
-  cardLayout->setSpacing(6);
-  cardLayout->addWidget(details);
-  cardLayout->addWidget(nameEdit);
-  layout->addWidget(card);
-  layout->addWidget(createGearActionDivider(&dialog));
-
-  auto* buttons = new QDialogButtonBox(&dialog);
-  buttons->addButton(QDialogButtonBox::Cancel);
-  auto* acceptButton = buttons->addButton(acceptText, QDialogButtonBox::AcceptRole);
-  acceptButton->setDefault(true);
+  auto* acceptButton = dialog.addButton(acceptText, true);
   acceptButton->setEnabled(false);
-  layout->addWidget(buttons);
-
-  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
-                   &QDialog::accept);
-  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
-                   &QDialog::reject);
+  auto* rejectButton = dialog.addButton(cancelText());
+  QObject::connect(acceptButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+  QObject::connect(rejectButton, &QPushButton::clicked, &dialog, &QDialog::reject);
   QObject::connect(nameEdit, &QLineEdit::textChanged, &dialog,
                    [acceptButton](const QString& text) {
                      QString validName = text;
@@ -138,117 +105,117 @@ QString promptForModListName(QWidget* parent, const QString& windowTitle,
   return nameEdit->text();
 }
 
+// on Dark, the empty custom slots take the window's tone for as long as the
+// dialog is open; put back afterwards, as Qt shares these colors between
+// programs and keeps them between runs
+class DarkCustomColorSlots
+{
+public:
+  DarkCustomColorSlots()
+  {
+    if (!MOBase::RevampedTheme::isDark()) {
+      return;
+    }
+    for (int i = 0; i < QColorDialog::customCount(); ++i) {
+      if (QColorDialog::customColor(i) == QColor(Qt::white)) {
+        QColorDialog::setCustomColor(i, m_empty);
+        m_changed.push_back(i);
+      }
+    }
+  }
+
+  ~DarkCustomColorSlots()
+  {
+    for (const int i : m_changed) {
+      // one the user filled while the dialog was open stays
+      if (QColorDialog::customColor(i) == m_empty) {
+        QColorDialog::setCustomColor(i, Qt::white);
+      }
+    }
+  }
+
+private:
+  const QColor m_empty{0x2B, 0x2B, 0x2B};
+  std::vector<int> m_changed;
+};
+
+// Qt's color dialog in the program's capitalization, when it is in English
+void polishColorDialog(QColorDialog& dialog)
+{
+  if (dialog.windowTitle() == QLatin1String("Select Color")) {
+    dialog.setWindowTitle(QStringLiteral("Select color"));
+  }
+
+  for (auto* button : dialog.findChildren<QPushButton*>()) {
+    if (button->text() == QLatin1String("&Pick Screen Color")) {
+      button->setText(QStringLiteral("&Pick screen color"));
+    } else if (button->text() == QLatin1String("&Add to Custom Colors")) {
+      button->setText(QStringLiteral("&Add to custom colors"));
+    }
+  }
+}
+
+// colors that read well in both themes, with light or dark text on them
+QColor randomSeparatorColor()
+{
+  static const QRgb palette[] = {0x2F6F9F, 0x2E8B7A, 0x4C8C4A, 0x8A7A2E, 0xB0722E, 0xA94F3D,
+                                 0xA8435F, 0x8C4A96, 0x5F55A8, 0x3F86A8, 0x6B7A8F, 0x7A5A3E};
+
+  // the colors no separator has yet, or any of them once all are in use
+  QList<QColor> unused;
+  for (QRgb rgb : palette) {
+    unused.append(QColor::fromRgb(rgb));
+  }
+  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+    ModInfo::Ptr info = ModInfo::getByIndex(i);
+    if (info->isSeparator()) {
+      unused.removeAll(info->color());
+    }
+  }
+  if (unused.isEmpty()) {
+    for (QRgb rgb : palette) {
+      unused.append(QColor::fromRgb(rgb));
+    }
+  }
+  return unused.at(QRandomGenerator::global()->bounded(unused.size()));
+}
+
 bool confirmBulkModToggle(QWidget* parent, const QString& windowTitle,
                           const QString& heading, const QString& description,
                           const QString& acceptText)
 {
-  QDialog dialog(parent);
-  dialog.setObjectName(QStringLiteral("bulkModToggleDialog"));
+  FluentContentDialog dialog(parent, QStringLiteral("bulkModToggleDialog"), heading,
+                             description);
   dialog.setWindowTitle(windowTitle);
-  dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-  dialog.setMinimumWidth(440);
 
-  auto* layout = new QVBoxLayout(&dialog);
-  layout->setContentsMargins(16, 16, 16, 14);
-  layout->setSpacing(8);
-
-  auto* title = new QLabel(heading, &dialog);
-  title->setObjectName(QStringLiteral("bulkModToggleTitle"));
-  QFont titleFont = title->font();
-  if (titleFont.pointSize() > 0) {
-    titleFont.setPointSize(titleFont.pointSize() + 2);
-  }
-  titleFont.setBold(true);
-  title->setFont(titleFont);
-  layout->addWidget(title);
-
-  auto* details = new QLabel(description, &dialog);
-  details->setObjectName(QStringLiteral("bulkModToggleDescription"));
-  details->setWordWrap(true);
-
-  auto* card = createGearActionCard(&dialog, QStringLiteral("gearActionCard"));
-  auto* cardLayout = new QVBoxLayout(card);
-  cardLayout->setContentsMargins(10, 5, 10, 5);
-  cardLayout->addWidget(details);
-  layout->addWidget(card);
-  layout->addWidget(createGearActionDivider(&dialog));
-
-  auto* buttons = new QDialogButtonBox(&dialog);
-  buttons->addButton(QDialogButtonBox::Cancel);
-  auto* acceptButton = buttons->addButton(acceptText, QDialogButtonBox::AcceptRole);
-  acceptButton->setAutoDefault(false);
-  if (auto* cancelButton = buttons->button(QDialogButtonBox::Cancel)) {
-    cancelButton->setDefault(true);
-  }
-  layout->addWidget(buttons);
-
-  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
-                   &QDialog::accept);
-  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
-                   &QDialog::reject);
+  auto* acceptButton = dialog.addButton(acceptText, true);
+  auto* rejectButton = dialog.addButton(cancelText());
+  dialog.askFirst(rejectButton);
+  QObject::connect(acceptButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+  QObject::connect(rejectButton, &QPushButton::clicked, &dialog, &QDialog::reject);
 
   return dialog.exec() == QDialog::Accepted;
 }
 
 bool confirmCategoryAssignment(QWidget* parent, bool* hideWarning)
 {
-  QDialog dialog(parent);
-  dialog.setObjectName(QStringLiteral("assignCategoriesDialog"));
-  dialog.setWindowTitle(QObject::tr("Auto assign categories"));
-  dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-  dialog.setMinimumWidth(480);
-  dialog.resize(520, 205);
-
-  auto* layout = new QVBoxLayout(&dialog);
-  layout->setContentsMargins(16, 12, 16, 12);
-  layout->setSpacing(6);
-
-  auto* title = new QLabel(QObject::tr("Assign Nexus categories"), &dialog);
-  title->setObjectName(QStringLiteral("assignCategoriesTitle"));
-  QFont titleFont = title->font();
-  if (titleFont.pointSize() > 0) {
-    titleFont.setPointSize(titleFont.pointSize() + 2);
-  }
-  titleFont.setBold(true);
-  title->setFont(titleFont);
-  layout->addWidget(title);
-
-  auto* details = new QLabel(
+  FluentContentDialog dialog(
+      parent, QStringLiteral("assignCategoriesDialog"),
+      QObject::tr("Assign Nexus categories"),
       QObject::tr("For mods with a valid Nexus category mapping, MO2 replaces "
                   "their existing categories with the mapped category. "
-                  "This applies to the full mod list."),
-      &dialog);
-  details->setObjectName(QStringLiteral("assignCategoriesDescription"));
-  details->setWordWrap(true);
+                  "This applies to the full mod list."));
+  dialog.setWindowTitle(QObject::tr("Auto assign categories"));
 
   auto* hideWarningBox =
       new QCheckBox(QObject::tr("Don't show this again"), &dialog);
   hideWarningBox->setObjectName(QStringLiteral("hideAssignCategoriesWarning"));
+  dialog.body()->addWidget(hideWarningBox);
 
-  auto* card = createGearActionCard(&dialog, QStringLiteral("gearActionCard"));
-  auto* cardLayout = new QVBoxLayout(card);
-  cardLayout->setContentsMargins(10, 8, 10, 8);
-  cardLayout->setSpacing(8);
-  cardLayout->addWidget(details);
-  cardLayout->addWidget(hideWarningBox);
-  layout->addWidget(card);
-  layout->addWidget(createGearActionDivider(&dialog));
-
-  auto* buttons = new QDialogButtonBox(&dialog);
-  buttons->addButton(QDialogButtonBox::Cancel);
-  auto* assignButton =
-      buttons->addButton(QObject::tr("Assign categories"),
-                         QDialogButtonBox::AcceptRole);
-  assignButton->setAutoDefault(false);
-  if (auto* cancelButton = buttons->button(QDialogButtonBox::Cancel)) {
-    cancelButton->setDefault(true);
-  }
-  layout->addWidget(buttons);
-
-  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
-                   &QDialog::accept);
-  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
-                   &QDialog::reject);
+  auto* assignButton = dialog.addButton(QObject::tr("Assign categories"), true);
+  auto* rejectButton = dialog.addButton(cancelText());
+  QObject::connect(assignButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+  QObject::connect(rejectButton, &QPushButton::clicked, &dialog, &QDialog::reject);
 
   const bool accepted = dialog.exec() == QDialog::Accepted;
   if (hideWarning != nullptr) {
@@ -294,8 +261,9 @@ int ModListViewActions::findInstallPriority(const QModelIndex& index) const
           newPriority = -1;
         }
       } else {
-        auto it = std::find_if(std::reverse_iterator{ibp.find(newPriority - 1)},
-                               ibp.rend(), isSeparator);
+        // a reverse iterator from an entry starts at the entry before it
+        auto it = std::find_if(std::reverse_iterator{ibp.find(newPriority)}, ibp.rend(),
+                               isSeparator);
         if (it != ibp.rend()) {
           newPriority = it->first + 1;
         } else {
@@ -313,25 +281,31 @@ void ModListViewActions::installMod(const QString& archivePath,
                                     const QModelIndex& index) const
 {
   try {
-    QString path = archivePath;
-    if (path.isEmpty()) {
-      QStringList extensions = m_core.installationManager()->getSupportedExtensions();
-      for (auto iter = extensions.begin(); iter != extensions.end(); ++iter) {
-        *iter = "*." + *iter;
-      }
-
-      path = FileDialogMemory::getOpenFileName(
-          "installMod", m_parent, tr("Choose Mod"),
-          QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-          tr("Mod Archive").append(QString(" (%1)").arg(extensions.join(" "))),
-          nullptr, QFileDialog::Options(), QSize(), true);
-    }
-
-    if (path.isEmpty()) {
+    if (!archivePath.isEmpty()) {
+      m_core.installMod(archivePath, findInstallPriority(index), false, nullptr,
+                        QString());
       return;
-    } else {
-      m_core.installMod(path, findInstallPriority(index), false, nullptr, QString());
     }
+
+    QStringList extensions = m_core.installationManager()->getSupportedExtensions();
+    for (auto iter = extensions.begin(); iter != extensions.end(); ++iter) {
+      *iter = "*." + *iter;
+    }
+
+    // MO2 Revamped: several archives can be chosen; they install one after
+    // another, in the order shown
+    QStringList paths = FileDialogMemory::getOpenFileNames(
+        "installMod", m_parent, tr("Choose Mod"),
+        QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+        tr("Mod Archive").append(QString(" (%1)").arg(extensions.join(" "))), QSize(),
+        true);
+    if (paths.isEmpty()) {
+      return;
+    }
+    // the dialog gives them in the order they were clicked; by name reads
+    // as the folder showed them
+    paths.sort(Qt::CaseInsensitive);
+    m_core.installArchives(paths, findInstallPriority(index));
   } catch (const std::exception& e) {
     reportError(e.what());
   }
@@ -354,6 +328,27 @@ void ModListViewActions::createEmptyMod(const QModelIndex& index) const
     if (!ok) {
       return;
     }
+  }
+
+  // MO2 Revamped: names Windows can't create, and names that would make it a
+  // backup or a separator
+  if (ModInfo::isReservedDeviceName(name)) {
+    reportError(tr("Windows doesn't allow \"%1\" as a folder name. Choose another name.")
+                    .arg(static_cast<const QString&>(name)));
+    return;
+  }
+  if (ModInfo::isBackupName(name)) {
+    reportError(tr("Names ending in \"_backup\" are for backups. Choose another name."));
+    return;
+  }
+  if (ModInfo::isSeparatorName(name)) {
+    reportError(
+        tr("Names ending in \"_separator\" are for separators. Choose another name."));
+    return;
+  }
+  if (ModInfo::isReservedModName(name)) {
+    reportError(ModInfo::reservedModNameMessage(name));
+    return;
   }
 
   if (m_core.modList()->getMod(name) != nullptr) {
@@ -395,14 +390,50 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
       return;
     }
   }
-  if (m_core.modList()->getMod(name) != nullptr) {
-    reportError(tr("A separator with this name already exists"));
+  if (ModInfo::isReservedDeviceName(name)) {
+    reportError(tr("Windows doesn't allow \"%1\" as a folder name. Choose another name.")
+                    .arg(static_cast<const QString&>(name)));
     return;
+  }
+
+  // MO2 Revamped: the folder is "<name>_separator"; checking the bare name
+  // stopped it when a mod had that name and missed a real duplicate separator
+  const QString internalName = static_cast<const QString&>(name) + "_separator";
+  if (auto* existing = m_core.modList()->getMod(internalName)) {
+    if (existing->isSeparator()) {
+      reportError(tr("There is already a separator with this name."));
+    } else {
+      reportError(tr("A mod with this name already exists"));
+    }
+    return;
+  }
+
+  QColor color;
+  auto& colors = m_core.settings().colors();
+  switch (colors.newSeparatorColor()) {
+  case ColorSettings::NewSeparatorColor::Random:
+    color = randomSeparatorColor();
+    break;
+  case ColorSettings::NewSeparatorColor::Choose: {
+    QColorDialog dialog(m_parent);
+    const DarkCustomColorSlots darkSlots;
+    dialog.setOption(QColorDialog::ShowAlphaChannel);
+    polishColorDialog(dialog);
+    dialog.setCurrentColor(randomSeparatorColor());
+    if (!dialog.exec() || !dialog.currentColor().isValid()) {
+      return;
+    }
+    color = dialog.currentColor();
+    colors.setPreviousSeparatorColor(color);
+    break;
+  }
+  case ColorSettings::NewSeparatorColor::Previous:
+    color = colors.previousSeparatorColor().value_or(QColor());
+    break;
+  case ColorSettings::NewSeparatorColor::None:
+    break;
   }
   name->append("_separator");
-  if (m_core.modList()->getMod(name) != nullptr) {
-    return;
-  }
 
   int newPriority = -1;
   if (index.isValid() && m_view->sortColumn() == ModList::COL_PRIORITY) {
@@ -426,8 +457,8 @@ void ModListViewActions::createSeparator(const QModelIndex& index) const
     m_core.modList()->changeModPriority(mIndex, newPriority);
   }
 
-  if (auto c = m_core.settings().colors().previousSeparatorColor()) {
-    ModInfo::getByIndex(mIndex)->setColor(*c);
+  if (color.isValid()) {
+    ModInfo::getByIndex(mIndex)->setColor(color);
   }
 
   m_view->scrollToAndSelect(
@@ -480,32 +511,31 @@ void ModListViewActions::checkModsForUpdates() const
                                                       QString());
     NexusInterface::instance().requestTrackingInfo(m_receiver, QVariant(), QString());
   } else {
-    QString apiKey;
-    if (GlobalSettings::nexusApiKey(apiKey)) {
+    // MO2 Revamped: the Nexus sign-in (OAuth) or the API key
+    if (GlobalSettings::hasNexusCredentials()) {
       m_core.doAfterLogin([=]() {
         checkModsForUpdates();
       });
-      NexusInterface::instance().getAccessManager()->apiCheck(apiKey);
+      NexusInterface::instance().getAccessManager()->startStoredCheck();
     } else {
-      log::warn("{}", tr("You are not currently authenticated with Nexus. Please do so "
-                         "under Settings -> Nexus."));
+      const QString notice = tr("You are not currently authenticated with Nexus. Please do so "
+                                "under Settings > Nexus.");
+      log::warn("{}", notice);
+      MessageDialog::showMessage(notice, m_parent);
     }
   }
 
   bool updatesAvailable = false;
   for (auto mod : m_core.modList()->allMods()) {
     ModInfo::Ptr modInfo = ModInfo::getByName(mod);
-    if (modInfo->updateAvailable()) {
+    if (modInfo != nullptr && modInfo->updateAvailable()) {
       updatesAvailable = true;
       break;
     }
   }
 
   if (updatesAvailable || checkingModsForUpdate) {
-    m_view->setFilterCriteria(
-        {{ModListSortProxy::TypeSpecial, CategoryFactory::UpdateAvailable, false}});
-
-    m_filters.setSelection(
+    m_filters.select(
         {{ModListSortProxy::TypeSpecial, CategoryFactory::UpdateAvailable, false}});
   }
 }
@@ -522,9 +552,15 @@ void ModListViewActions::assignCategories() const
       return;
     }
   }
+  // MO2 Revamped: the mods it could not assign are counted and named at the end;
+  // before, nothing happened to them and nothing said why
+  int assigned = 0;
+  QStringList withoutCategory;
+  std::map<int, QStringList> unmapped;
   for (auto mod : m_core.modList()->allMods()) {
     ModInfo::Ptr modInfo = ModInfo::getByName(mod);
-    if (modInfo->isSeparator())
+    if (modInfo == nullptr || modInfo->isSeparator() || modInfo->isForeign() ||
+        modInfo->isOverwrite() || modInfo->isBackup())
       continue;
     int nexusCategory = modInfo->getNexusCategory();
     if (!nexusCategory) {
@@ -535,14 +571,64 @@ void ModListViewActions::assignCategories() const
         nexusCategory = downloadMeta.value("category", 0).toInt();
       }
     }
+    if (nexusCategory <= 0) {
+      withoutCategory << modInfo->name();
+      continue;
+    }
     int newCategory = CategoryFactory::instance().resolveNexusID(nexusCategory);
-    if (newCategory != 0) {
-      for (auto category : modInfo->categories()) {
-        modInfo->removeCategory(category);
-      }
+    // MO2 Revamped: 0 is "not mapped"; setting it gave the mod the "None"
+    // category, which then counted as having one
+    if (newCategory == 0) {
+      unmapped[nexusCategory] << modInfo->name();
+      continue;
+    }
+    for (auto category : modInfo->categories()) {
+      modInfo->removeCategory(category);
     }
     modInfo->setCategory(CategoryFactory::instance().getCategoryID(newCategory), true);
+    ++assigned;
   }
+  // the Category column, its sort and the category filters see the new ones
+  if (m_core.modList()->rowCount() > 0) {
+    m_core.modList()->notifyChange(0, m_core.modList()->rowCount() - 1);
+  }
+
+  if (withoutCategory.isEmpty() && unmapped.empty()) {
+    return;
+  }
+  const auto someNames = [](QStringList names) {
+    names.sort(Qt::CaseInsensitive);
+    const qsizetype shown = 5;
+    QString text          = names.mid(0, shown).join(", ");
+    if (names.size() > shown) {
+      text += tr(" and %n more", "", static_cast<int>(names.size() - shown));
+    }
+    return text;
+  };
+  QStringList lines;
+  lines << tr("Categories assigned to %n mod(s).", "", assigned);
+  if (!unmapped.empty()) {
+    int count = 0;
+    QStringList ids;
+    QStringList names;
+    for (const auto& [id, mods] : unmapped) {
+      count += static_cast<int>(mods.size());
+      ids << QString::number(id);
+      names << mods;
+    }
+    lines << tr("%n mod(s) have a Nexus category that none of your categories is "
+                "linked to (Nexus category %1): %2. Link it in the Categories "
+                "window, in the \"Nexus categories\" column, then assign again.",
+                "", count)
+                 .arg(ids.join(", "), someNames(names));
+  }
+  if (!withoutCategory.isEmpty()) {
+    lines << tr("%n mod(s) have no Nexus category saved: %1. Use \"Check for updates\" on "
+                "them first, which reads it from Nexus.",
+                "", static_cast<int>(withoutCategory.size()))
+                 .arg(someNames(withoutCategory));
+  }
+  MessageDialog::showMessage(lines.join("\n\n"), m_parent);
 }
 
 void ModListViewActions::checkModsForUpdates(
@@ -555,15 +641,18 @@ void ModListViewActions::checkModsForUpdates(
   if (NexusInterface::instance().getAccessManager()->validated()) {
     ModInfo::manualUpdateCheck(m_receiver, IDs);
   } else {
-    QString apiKey;
-    if (GlobalSettings::nexusApiKey(apiKey)) {
+    // MO2 Revamped: the Nexus sign-in (OAuth) or the API key
+    if (GlobalSettings::hasNexusCredentials()) {
       m_core.doAfterLogin([=]() {
         checkModsForUpdates(IDs);
       });
-      NexusInterface::instance().getAccessManager()->apiCheck(apiKey);
-    } else
-      log::warn("{}", tr("You are not currently authenticated with Nexus. Please do so "
-                         "under Settings -> Nexus."));
+      NexusInterface::instance().getAccessManager()->startStoredCheck();
+    } else {
+      const QString notice = tr("You are not currently authenticated with Nexus. Please do so "
+                                "under Settings > Nexus.");
+      log::warn("{}", notice);
+      MessageDialog::showMessage(notice, m_parent);
+    }
   }
 }
 
@@ -582,8 +671,7 @@ void ModListViewActions::exportModListCSV() const
   QDialog selection(m_parent);
   selection.setObjectName(QStringLiteral("ExportModListDialog"));
   selection.setWindowTitle(tr("Export mod list"));
-  selection.setMinimumSize(680, 470);
-  selection.resize(760, 560);
+  selection.setMinimumWidth(680);
 
   auto* rootLayout = new QVBoxLayout(&selection);
   rootLayout->setContentsMargins(16, 16, 16, 14);
@@ -610,19 +698,23 @@ void ModListViewActions::exportModListCSV() const
   auto* optionsLayout = new QHBoxLayout;
   optionsLayout->setSpacing(14);
 
-  auto* groupBoxRows = new QGroupBox(tr("Mod rows"), &selection);
+  auto* groupBoxRows = new QFrame(&selection);
   groupBoxRows->setObjectName(QStringLiteral("exportRowsGroup"));
+  groupBoxRows->setAccessibleName(tr("Mod rows"));
+  auto* rowsTitle = new QLabel(tr("Mod rows"), groupBoxRows);
+  rowsTitle->setObjectName(QStringLiteral("fluentCardTitle"));
   auto* all = new QRadioButton(tr("All installed mods"), groupBoxRows);
   all->setObjectName(QStringLiteral("exportAllRows"));
   auto* active = new QRadioButton(
-      tr("Active (checked) mods from the current profile"), groupBoxRows);
+      tr("Active mods from the current profile"), groupBoxRows);
   active->setObjectName(QStringLiteral("exportActiveRows"));
   auto* visible = new QRadioButton(tr("Currently visible mods"), groupBoxRows);
   visible->setObjectName(QStringLiteral("exportVisibleRows"));
 
   auto* rowsLayout = new QVBoxLayout(groupBoxRows);
-  rowsLayout->setContentsMargins(12, 14, 12, 12);
+  rowsLayout->setContentsMargins(12, 10, 12, 11);
   rowsLayout->setSpacing(8);
+  rowsLayout->addWidget(rowsTitle);
   rowsLayout->addWidget(all);
   rowsLayout->addWidget(active);
   rowsLayout->addWidget(visible);
@@ -634,8 +726,11 @@ void ModListViewActions::exportModListCSV() const
   buttonGroupRows->addButton(visible, 2);
   buttonGroupRows->button(0)->setChecked(true);
 
-  auto* groupBoxColumns = new QGroupBox(tr("CSV columns"), &selection);
+  auto* groupBoxColumns = new QFrame(&selection);
   groupBoxColumns->setObjectName(QStringLiteral("exportColumnsGroup"));
+  groupBoxColumns->setAccessibleName(tr("CSV columns"));
+  auto* columnsTitle = new QLabel(tr("CSV columns"), groupBoxColumns);
+  columnsTitle->setObjectName(QStringLiteral("fluentCardTitle"));
 
   auto* mod_Priority = new QCheckBox(tr("Priority"), groupBoxColumns);
   mod_Priority->setObjectName(QStringLiteral("exportPriority"));
@@ -662,26 +757,27 @@ void ModListViewActions::exportModListCSV() const
   download_File_Name->setObjectName(QStringLiteral("exportDownloadFileName"));
 
   auto* columnsLayout = new QGridLayout(groupBoxColumns);
-  columnsLayout->setContentsMargins(12, 14, 12, 12);
+  columnsLayout->setContentsMargins(12, 10, 12, 11);
   columnsLayout->setHorizontalSpacing(14);
   columnsLayout->setVerticalSpacing(6);
-  columnsLayout->addWidget(mod_Priority, 0, 0);
-  columnsLayout->addWidget(mod_Name, 0, 1);
-  columnsLayout->addWidget(mod_Status, 1, 0);
-  columnsLayout->addWidget(mod_Note, 1, 1);
-  columnsLayout->addWidget(primary_Category, 2, 0);
-  columnsLayout->addWidget(nexus_ID, 2, 1);
-  columnsLayout->addWidget(mod_Nexus_URL, 3, 0);
-  columnsLayout->addWidget(mod_Version, 3, 1);
-  columnsLayout->addWidget(install_Date, 4, 0);
-  columnsLayout->addWidget(download_File_Name, 4, 1);
+  columnsLayout->addWidget(columnsTitle, 0, 0, 1, 2);
+  columnsLayout->addWidget(mod_Priority, 1, 0);
+  columnsLayout->addWidget(mod_Name, 1, 1);
+  columnsLayout->addWidget(mod_Status, 2, 0);
+  columnsLayout->addWidget(mod_Note, 2, 1);
+  columnsLayout->addWidget(primary_Category, 3, 0);
+  columnsLayout->addWidget(nexus_ID, 3, 1);
+  columnsLayout->addWidget(mod_Nexus_URL, 4, 0);
+  columnsLayout->addWidget(mod_Version, 4, 1);
+  columnsLayout->addWidget(install_Date, 5, 0);
+  columnsLayout->addWidget(download_File_Name, 5, 1);
   columnsLayout->setColumnStretch(0, 1);
   columnsLayout->setColumnStretch(1, 1);
+  columnsLayout->setRowStretch(6, 1);
 
   optionsLayout->addWidget(groupBoxRows, 1);
   optionsLayout->addWidget(groupBoxColumns, 2);
   rootLayout->addLayout(optionsLayout, 1);
-  rootLayout->addWidget(createGearActionDivider(&selection));
 
   auto* buttons =
       new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
@@ -690,6 +786,10 @@ void ModListViewActions::exportModListCSV() const
   connect(buttons, SIGNAL(accepted()), &selection, SLOT(accept()));
   connect(buttons, SIGNAL(rejected()), &selection, SLOT(reject()));
   rootLayout->addWidget(buttons);
+
+  // as tall as its options need
+  selection.ensurePolished();
+  selection.resize(760, selection.sizeHint().height());
 
   if (selection.exec() == QDialog::Accepted) {
 
@@ -818,34 +918,39 @@ void ModListViewActions::displayModInformation(ModInfo::Ptr modInfo,
                                                unsigned int modIndex,
                                                ModInfoTabIDs tab) const
 {
-  if (!m_core.modList()->modInfoAboutToChange(modInfo)) {
-    log::debug("a different mod information dialog is open. If this is incorrect, "
-               "please restart MO");
-    return;
-  }
   std::vector<ModInfo::EFlag> flags = modInfo->getFlags();
   if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_OVERWRITE) != flags.end()) {
+    // this window stays open beside the main one, so other mods' dialogs can
+    // open meanwhile and it doesn't take part in modInfoAboutToChange() until
+    // it closes
     QDialog* dialog = m_parent->findChild<QDialog*>("__overwriteDialog");
+    if (dialog != nullptr) {
+      dialog->show();
+      dialog->raise();
+      dialog->activateWindow();
+      return;
+    }
+
     try {
-      if (dialog == nullptr) {
-        auto* overwrite = new OverwriteInfoDialog(modInfo, m_parent);
-        overwrite->setObjectName("__overwriteDialog");
-        connect(overwrite, &OverwriteInfoDialog::createModRequested, this, [this] {
-          createModFromOverwrite();
-        });
-        connect(overwrite, &OverwriteInfoDialog::moveToModRequested, this, [this] {
-          moveOverwriteContentToExistingMod();
-        });
-        dialog = overwrite;
-      } else {
-        qobject_cast<OverwriteInfoDialog*>(dialog)->setModInfo(modInfo);
-      }
+      auto* overwrite = new OverwriteInfoDialog(modInfo, m_parent);
+      overwrite->setObjectName("__overwriteDialog");
+      connect(overwrite, &OverwriteInfoDialog::createModRequested, this, [this] {
+        createModFromOverwrite();
+      });
+      connect(overwrite, &OverwriteInfoDialog::moveToModRequested, this, [this] {
+        moveOverwriteContentToExistingMod();
+      });
+      dialog = overwrite;
 
       dialog->show();
       dialog->raise();
       dialog->activateWindow();
       connect(dialog, &QDialog::finished, [=]() {
-        m_core.modList()->modInfoChanged(modInfo);
+        // it lives until the event loop comes back; don't find it again
+        dialog->setObjectName(QString());
+        if (m_core.modList()->modInfoAboutToChange(modInfo)) {
+          m_core.modList()->modInfoChanged(modInfo);
+        }
         dialog->deleteLater();
         m_core.refreshDirectoryStructure();
       });
@@ -853,8 +958,16 @@ void ModListViewActions::displayModInformation(ModInfo::Ptr modInfo,
       reportError(tr("Failed to display overwrite dialog: %1").arg(e.what()));
     }
   } else {
+    if (!m_core.modList()->modInfoAboutToChange(modInfo)) {
+      log::debug("a different mod information dialog is open. If this is incorrect, "
+                 "please restart MO2");
+      return;
+    }
+
     modInfo->saveMeta();
 
+    // the dialog's tabs keep the mod's origin
+    const OrganizerCore::StructureHold hold(m_core);
     ModInfoDialog dialog(m_core, m_core.pluginContainer(), modInfo, m_view, m_parent);
     connect(&dialog, &ModInfoDialog::originModified, this,
             &ModListViewActions::originModified);
@@ -874,14 +987,14 @@ void ModListViewActions::displayModInformation(ModInfo::Ptr modInfo,
 
     modInfo->saveMeta();
     m_core.modList()->modInfoChanged(modInfo);
-    emit modInfoDisplayed();
   }
 
-  if (m_core.currentProfile()->modEnabled(modIndex) && !modInfo->isForeign()) {
-    FilesOrigin& origin =
-        m_core.directoryStructure()->getOriginByName(ToWString(modInfo->name()));
-    origin.enable(false);
-
+  // MO2 Revamped: a mod named "data" would find (and turn off) the game's own
+  // origin here
+  const bool reservedName =
+      !modInfo->isOverwrite() && ModInfo::isReservedModName(modInfo->name());
+  if (m_core.currentProfile()->modEnabled(modIndex) && !modInfo->isForeign() &&
+      !reservedName) {
     if (m_core.directoryStructure()->originExists(ToWString(modInfo->name()))) {
       FilesOrigin& origin =
           m_core.directoryStructure()->getOriginByName(ToWString(modInfo->name()));
@@ -911,9 +1024,12 @@ void ModListViewActions::sendModsToBottom(const QModelIndexList& indexes) const
 void ModListViewActions::sendModsToPriority(const QModelIndexList& indexes) const
 {
   bool ok;
-  int priority = QInputDialog::getInt(m_parent, tr("Set Priority"),
-                                      tr("Set the priority of the selected mods"), 0, 0,
-                                      std::numeric_limits<int>::max(), 1, &ok);
+  int priority = QInputDialog::getInt(m_parent, tr("Set priority"),
+                                      tr("Set the priority of the selected mods"),
+                                      indexes.isEmpty()
+                                          ? 0
+                                          : indexes[0].data(ModList::PriorityRole).toInt(),
+                                      0, std::numeric_limits<int>::max(), 1, &ok);
   if (!ok)
     return;
 
@@ -935,12 +1051,13 @@ void ModListViewActions::sendModsToSeparator(const QModelIndexList& indexes) con
   }
 
   // in descending order, reverse the separator
-  if (m_view->sortOrder() == Qt::DescendingOrder) {
+  if (m_view->sortColumn() == ModList::COL_PRIORITY &&
+      m_view->sortOrder() == Qt::DescendingOrder) {
     std::reverse(separators.begin(), separators.end());
   }
 
   ListDialog dialog(m_parent);
-  dialog.setWindowTitle("Select a separator...");
+  dialog.setWindowTitle(tr("Choose a separator"));
   dialog.setChoices(separators);
 
   if (dialog.exec() != QDialog::Accepted) {
@@ -962,7 +1079,8 @@ void ModListViewActions::sendModsToSeparator(const QModelIndexList& indexes) con
   // start right after/before the current priority and look for the next
   // separator
   int priority = -1;
-  if (m_view->sortOrder() == Qt::AscendingOrder) {
+  if (m_view->sortColumn() != ModList::COL_PRIORITY ||
+      m_view->sortOrder() == Qt::AscendingOrder) {
     auto it = std::find_if(ibp.find(sepPriority + 1), ibp.end(), isSeparator);
     if (it != ibp.end()) {
       priority = it->first;
@@ -970,8 +1088,10 @@ void ModListViewActions::sendModsToSeparator(const QModelIndexList& indexes) con
       priority = Profile::MaximumPriority;
     }
   } else {
-    auto it = std::find_if(--std::reverse_iterator{ibp.find(sepPriority - 1)},
-                           ibp.rend(), isSeparator);
+    // a reverse iterator from the separator starts at the entry before it (and
+    // is already the end for a separator at priority 0)
+    auto it = std::find_if(std::reverse_iterator{ibp.find(sepPriority)}, ibp.rend(),
+                           isSeparator);
     if (it != ibp.rend()) {
       priority = it->first + 1;
     } else {
@@ -1040,7 +1160,10 @@ void ModListViewActions::sendModsToLastConflict(const QModelIndexList& indexes) 
 void ModListViewActions::renameMod(const QModelIndex& index) const
 {
   try {
-    m_view->edit(m_view->indexModelToView(index));
+    // the menu can open from any column of the row; asked for, so even right
+    // after a double click
+    m_view->m_doubleClick.invalidate();
+    m_view->edit(m_view->indexModelToView(index.sibling(index.row(), ModList::COL_NAME)));
   } catch (const std::exception& e) {
     reportError(tr("failed to rename mod: %1").arg(e.what()));
   }
@@ -1076,17 +1199,28 @@ void ModListViewActions::removeMods(const QModelIndexList& indices) const
             ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt())->name());
         ++i;
       }
+      // MO2 Revamped: nothing that can be removed (Overwrite, DLC): no empty
+      // question
+      if (modNames.isEmpty()) {
+        return;
+      }
       if (QMessageBox::question(
               m_parent, tr("Confirm"),
-              tr("Remove the following mods?<br><ul>%1</ul>").arg(mods),
-              QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
+              tr("Remove the following mods? Their folders go to the Recycle "
+                 "Bin.<br><ul>%1</ul>")
+                  .arg(mods),
+              // Enter keeps the mods, as in the other deletions
+              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
         // use mod names instead of indexes because those become invalid during the
         // removal
         DownloadManager::startDisableDirWatcher();
-        for (QString name : modNames) {
-          m_core.modList()->removeRowForce(ModInfo::getIndex(name), QModelIndex());
-        }
-        DownloadManager::endDisableDirWatcher();
+        // MO2 Revamped: the watcher comes back even when a removal throws
+        const auto watcherBack = qScopeGuard([] {
+          DownloadManager::endDisableDirWatcher();
+        });
+        // MO2 Revamped: all at once, one Recycle Bin operation and one profile
+        // update instead of one of each per mod
+        m_core.modList()->removeModsForce(modNames);
       }
     } else if (!indices.isEmpty()) {
       m_core.modList()->removeRow(indices[0].data(ModList::IndexRole).toInt(),
@@ -1150,8 +1284,8 @@ void ModListViewActions::changeVersioningScheme(const QModelIndex& index) const
     }
     if (!success) {
       QMessageBox::information(
-          m_parent, tr("Sorry"),
-          tr("I don't know a versioning scheme where %1 is newer than %2.")
+          m_parent, tr("Versioning scheme"),
+          tr("No versioning scheme makes %1 newer than %2, so nothing was changed.")
               .arg(info->newestVersion().canonicalString())
               .arg(info->version().canonicalString()),
           QMessageBox::Ok);
@@ -1172,7 +1306,7 @@ void ModListViewActions::markConverted(const QModelIndexList& indices) const
 void ModListViewActions::visitOnNexus(const QModelIndexList& indices) const
 {
   if (indices.size() > 10) {
-    if (QMessageBox::question(m_parent, tr("Opening Nexus Links"),
+    if (QMessageBox::question(m_parent, tr("Opening Nexus links"),
                               tr("You are trying to open %1 links to Nexus Mods.  Are "
                                  "you sure you want to do this?")
                                   .arg(indices.size()),
@@ -1196,7 +1330,7 @@ void ModListViewActions::visitOnNexus(const QModelIndexList& indices) const
 void ModListViewActions::visitWebPage(const QModelIndexList& indices) const
 {
   if (indices.size() > 10) {
-    if (QMessageBox::question(m_parent, tr("Opening Web Pages"),
+    if (QMessageBox::question(m_parent, tr("Opening web pages"),
                               tr("You are trying to open %1 Web Pages.  Are you sure "
                                  "you want to do this?")
                                   .arg(indices.size()),
@@ -1218,7 +1352,7 @@ void ModListViewActions::visitWebPage(const QModelIndexList& indices) const
 void ModListViewActions::visitNexusOrWebPage(const QModelIndexList& indices) const
 {
   if (indices.size() > 10) {
-    if (QMessageBox::question(m_parent, tr("Opening Web Pages"),
+    if (QMessageBox::question(m_parent, tr("Opening web pages"),
                               tr("You are trying to open %1 Web Pages.  Are you sure "
                                  "you want to do this?")
                                   .arg(indices.size()),
@@ -1238,10 +1372,10 @@ void ModListViewActions::visitNexusOrWebPage(const QModelIndexList& indices) con
     QString gameName = info->gameName();
     const auto url   = info->parseCustomURL();
 
-    if (modID > 0) {
-      shell::Open(QUrl(NexusInterface::instance().getModURL(modID, gameName)));
-    } else if (url.isValid()) {
+    if (url.isValid()) {
       shell::Open(url);
+    } else if (modID > 0) {
+      shell::Open(QUrl(NexusInterface::instance().getModURL(modID, gameName)));
     } else {
       log::error("mod '{}' has no valid link", info->name());
     }
@@ -1251,32 +1385,304 @@ void ModListViewActions::visitNexusOrWebPage(const QModelIndexList& indices) con
 void ModListViewActions::reinstallMod(const QModelIndex& index) const
 {
   ModInfo::Ptr modInfo = ModInfo::getByIndex(index.data(ModList::IndexRole).toInt());
-  QString installationFile = modInfo->installationFile();
-  if (installationFile.length() != 0) {
-    QString fullInstallationFile;
-    QFileInfo fileInfo(installationFile);
-    if (fileInfo.isAbsolute()) {
-      if (fileInfo.exists()) {
-        fullInstallationFile = installationFile;
-      } else {
-        fullInstallationFile =
-            m_core.downloadManager()->getOutputDirectory() + "/" + fileInfo.fileName();
-      }
-    } else {
-      fullInstallationFile =
-          m_core.downloadManager()->getOutputDirectory() + "/" + installationFile;
+  auto& downloads = *m_core.downloadManager();
+  auto path = ReinstallArchive::resolve(*modInfo, downloads);
+  if (path.isEmpty()) {
+    const auto reason = modInfo->installationFile().isEmpty()
+        ? tr("MO2 doesn't know which download this mod came from, so it can't "
+             "reinstall it.")
+        : tr("The download this mod was installed from is no "
+             "longer in the downloads folder.");
+    const auto title = tr("Choose Mod") + " - " + modInfo->name();
+    if (QMessageBox::information(m_parent, title, reason,
+                                 QMessageBox::Open | QMessageBox::Cancel,
+                                 QMessageBox::Cancel) != QMessageBox::Open) {
+      return;
     }
-    if (QFile::exists(fullInstallationFile)) {
-      m_core.installMod(fullInstallationFile, -1, true, modInfo, modInfo->name());
-    } else {
-      QMessageBox::information(m_parent, tr("Failed"),
-                               tr("Installation file no longer exists"));
+    auto extensions = m_core.installationManager()->getSupportedExtensions();
+    for (auto& ext : extensions) {
+      ext.prepend("*.");
     }
-  } else {
-    QMessageBox::information(
-        m_parent, tr("Failed"),
-        tr("Mods installed with old versions of MO can't be reinstalled in this way."));
+    path = FileDialogMemory::getOpenFileName(
+        "reinstallMod", m_parent, title, downloads.getOutputDirectory(),
+        tr("Mod Archive").append(QString(" (%1)").arg(extensions.join(" "))));
+    if (!QFileInfo(path).isFile()) {
+      return;
+    }
   }
+  m_core.installMod(path, -1, true, modInfo, modInfo->name());
+}
+
+namespace
+{
+
+struct CopyJob
+{
+  // relative to the source, parents first
+  QStringList folders;
+  std::vector<std::pair<QString, qint64>> files;
+  qint64 totalBytes = 0;
+  // the first folder that couldn't be listed, and Windows' reason
+  QString unreadable;
+  DWORD error = ERROR_SUCCESS;
+};
+
+std::wstring longPath(const QString& native);
+
+// whether Windows lists the folder: Qt's lists of one it can't read are empty,
+// as those of an empty folder
+DWORD listingError(const QString& folder)
+{
+  WIN32_FIND_DATAW data;
+  const HANDLE search = ::FindFirstFileW(
+      longPath(QDir::toNativeSeparators(folder + "/*")).c_str(), &data);
+  if (search == INVALID_HANDLE_VALUE) {
+    // the root of a drive with nothing on it has no entry at all
+    const DWORD e = ::GetLastError();
+    return e == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : e;
+  }
+  ::FindClose(search);
+  return ERROR_SUCCESS;
+}
+
+// what is under `root`; links to folders are left out, as uibase's copyDir()
+// does, since they could make the copy endless
+void collectCopyJob(const QString& root, const QString& relative, CopyJob& job)
+{
+  const QDir dir(relative.isEmpty() ? root : QString(root + "/" + relative));
+  const QString prefix = relative.isEmpty() ? QString() : QString(relative + "/");
+
+  if (const DWORD e = listingError(dir.path()); e != ERROR_SUCCESS) {
+    if (job.unreadable.isEmpty()) {
+      job.unreadable = dir.path();
+      job.error      = e;
+    }
+    return;
+  }
+
+  for (const QFileInfo& file :
+       dir.entryInfoList(QDir::Files | QDir::Hidden | QDir::System)) {
+    job.files.emplace_back(prefix + file.fileName(), file.size());
+    job.totalBytes += file.size();
+  }
+
+  for (const QFileInfo& folder : dir.entryInfoList(QDir::AllDirs | QDir::NoDotAndDotDot |
+                                                   QDir::Hidden | QDir::System)) {
+    if (folder.isSymLink() || folder.isJunction()) {
+      log::warn("not copying the link '{}'", folder.absoluteFilePath());
+      continue;
+    }
+    const QString sub = prefix + folder.fileName();
+    job.folders.append(sub);
+    collectCopyJob(root, sub, job);
+  }
+}
+
+struct CopyProgress
+{
+  QProgressDialog* dialog = nullptr;
+  qint64 done             = 0;
+  qint64 total            = 0;
+  int shown               = -1;
+
+  void show(qint64 current)
+  {
+    const int value =
+        total > 0 ? static_cast<int>(std::min<qint64>(999, current * 1000 / total)) : 0;
+    if (value != shown) {
+      shown = value;
+      dialog->setValue(value);
+    }
+  }
+};
+
+DWORD CALLBACK copyProgressRoutine(LARGE_INTEGER, LARGE_INTEGER transferred,
+                                   LARGE_INTEGER, LARGE_INTEGER, DWORD, DWORD, HANDLE,
+                                   HANDLE, LPVOID data)
+{
+  auto* progress = static_cast<CopyProgress*>(data);
+  progress->show(progress->done + transferred.QuadPart);
+  return progress->dialog->wasCanceled() ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
+}
+
+// MO2 Revamped: MO2 isn't long path aware, so a path past MAX_PATH reaches
+// Win32 only with the \\?\ prefix (Qt's own file functions add it themselves)
+std::wstring longPath(const QString& native)
+{
+  std::wstring path = native.toStdWString();
+  if (path.size() < MAX_PATH - 12 || path.starts_with(L"\\\\?\\")) {
+    return path;
+  }
+  if (path.starts_with(L"\\\\")) {
+    return L"\\\\?\\UNC\\" + path.substr(2);
+  }
+  if (path.size() > 2 && path[1] == L':') {
+    return L"\\\\?\\" + path;
+  }
+  return path;
+}
+
+void setHiddenFolder(const QString& path, bool hidden)
+{
+  const std::wstring native = longPath(QDir::toNativeSeparators(path));
+  const DWORD attributes    = ::GetFileAttributesW(native.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES) {
+    return;
+  }
+  ::SetFileAttributesW(native.c_str(), hidden ? (attributes | FILE_ATTRIBUTE_HIDDEN)
+                                              : (attributes & ~FILE_ATTRIBUTE_HIDDEN));
+}
+
+}  // namespace
+
+ModListViewActions::CopyResult
+ModListViewActions::copyFolder(QWidget* parent, const QString& source,
+                               const QString& target, const QString& label,
+                               QString* error)
+{
+  auto fail = [error](const QString& message) {
+    log::error("{}", message);
+    if (error != nullptr) {
+      *error = message;
+    }
+    return CopyResult::Failed;
+  };
+
+  const QFileInfo targetInfo(target);
+  const QDir targetParent = targetInfo.absoluteDir();
+
+  // beside the target, on the same drive, so it is renamed rather than copied
+  // again; hidden, as the mod list only reads folders that aren't, so a refresh
+  // in the meantime doesn't take it for a mod
+  QString temp;
+  for (int n = 1; temp.isEmpty() || QFileInfo::exists(temp); ++n) {
+    temp = targetParent.absoluteFilePath(
+        QStringLiteral(".%1.copying%2").arg(targetInfo.fileName(), QString::number(n)));
+  }
+  if (!QDir().mkpath(temp)) {
+    return fail(tr("The folder %1 could not be created.")
+                    .arg(QDir::toNativeSeparators(temp)));
+  }
+  setHiddenFolder(temp, true);
+  const auto cleanup = qScopeGuard([&temp] {
+    if (!temp.isEmpty() && !QDir(temp).removeRecursively()) {
+      log::error("could not remove the unfinished copy {}", temp);
+    }
+  });
+
+  CopyJob job;
+  collectCopyJob(QDir::cleanPath(source), {}, job);
+  // MO2 Revamped: a folder it couldn't read was copied as an empty one, and the
+  // copy (a mod's backup) reported as made
+  if (!job.unreadable.isEmpty()) {
+    return fail(tr("%1 could not be copied: %2")
+                    .arg(QDir::toNativeSeparators(job.unreadable),
+                         QString::fromStdWString(formatSystemMessage(job.error))));
+  }
+
+  QProgressDialog dialog(label, tr("Cancel"), 0, 1000, parent);
+  dialog.setWindowTitle(tr("Copying"));
+  dialog.setWindowModality(Qt::WindowModal);
+  dialog.setMinimumDuration(500);
+  dialog.setAutoClose(false);
+  dialog.setAutoReset(false);
+  dialog.setValue(0);
+
+  for (const QString& folder : job.folders) {
+    if (!QDir().mkpath(temp + "/" + folder)) {
+      return fail(tr("The folder %1 could not be created.")
+                      .arg(QDir::toNativeSeparators(temp + "/" + folder)));
+    }
+  }
+
+  CopyProgress progress{&dialog, 0, job.totalBytes};
+  for (const auto& [file, size] : job.files) {
+    // small files don't reach the progress routine often enough for Cancel
+    if (dialog.isVisible()) {
+      QCoreApplication::processEvents();
+    }
+    if (dialog.wasCanceled()) {
+      return CopyResult::Cancelled;
+    }
+
+    const QString from = QDir::toNativeSeparators(QDir::cleanPath(source) + "/" + file);
+    const QString to   = QDir::toNativeSeparators(temp + "/" + file);
+    BOOL cancel        = FALSE;
+    if (!::CopyFileExW(longPath(from).c_str(), longPath(to).c_str(),
+                       copyProgressRoutine, &progress, &cancel,
+                       COPY_FILE_FAIL_IF_EXISTS)) {
+      const auto e = ::GetLastError();
+      if (e == ERROR_REQUEST_ABORTED || dialog.wasCanceled()) {
+        return CopyResult::Cancelled;
+      }
+      return fail(tr("%1 could not be copied: %2")
+                      .arg(from, QString::fromStdWString(formatSystemMessage(e))));
+    }
+    progress.done += size;
+    progress.show(progress.done);
+  }
+
+  if (!QFileInfo::exists(target)) {
+    // Windows may hold the new folder for a moment (an indexer, an antivirus)
+    bool renamed = QDir().rename(temp, target);
+    if (!renamed) {
+      ::Sleep(200);
+      renamed = QDir().rename(temp, target);
+    }
+    if (!renamed) {
+      return fail(tr("The copy could not be named %1.")
+                      .arg(QDir::toNativeSeparators(target)));
+    }
+    temp.clear();
+    setHiddenFolder(target, false);
+    return CopyResult::Copied;
+  }
+
+  // into a folder that is already there: what it has stays (the meta.ini of a
+  // mod just created, for one), the rest moves in file by file, so folders both
+  // have (textures, meshes) are merged rather than skipped
+  QStringList moved;
+  QStringList madeFolders;
+  auto undo = [&] {
+    // what already moved in goes back out: all of it came from this copy
+    for (auto it = moved.crbegin(); it != moved.crend(); ++it) {
+      const QString path = target + "/" + *it;
+      if (!QFile::rename(path, temp + "/" + *it)) {
+        QFile::remove(path);
+      }
+    }
+    for (auto it = madeFolders.crbegin(); it != madeFolders.crend(); ++it) {
+      QDir().rmdir(target + "/" + *it);
+    }
+  };
+
+  for (const QString& folder : job.folders) {
+    const QString destination = target + "/" + folder;
+    if (QFileInfo(destination).isDir()) {
+      continue;
+    }
+    if (!QDir().mkdir(destination)) {
+      undo();
+      return fail(tr("The folder %1 could not be created.")
+                      .arg(QDir::toNativeSeparators(destination)));
+    }
+    madeFolders.append(folder);
+  }
+
+  for (const auto& [file, size] : job.files) {
+    const QString destination = target + "/" + file;
+    if (QFileInfo::exists(destination)) {
+      continue;
+    }
+    if (!QFile::rename(temp + "/" + file, destination)) {
+      undo();
+      return fail(tr("%1 could not be moved into %2.")
+                      .arg(QDir::toNativeSeparators(temp + "/" + file),
+                           QDir::toNativeSeparators(target)));
+    }
+    moved.append(file);
+  }
+  return CopyResult::Copied;
 }
 
 void ModListViewActions::createBackup(const QModelIndex& index) const
@@ -1284,8 +1690,21 @@ void ModListViewActions::createBackup(const QModelIndex& index) const
   ModInfo::Ptr modInfo = ModInfo::getByIndex(index.data(ModList::IndexRole).toInt());
   QString backupDirectory =
       m_core.installationManager()->generateBackupName(modInfo->absolutePath());
-  if (!copyDir(modInfo->absolutePath(), backupDirectory, false)) {
-    QMessageBox::information(m_parent, tr("Failed"), tr("Failed to create backup."));
+
+  // MO2 Revamped: a copy that stopped half way showed as a real backup; it is
+  // made under a hidden name and named only when complete, with a progress
+  // dialog that can cancel it
+  QString error;
+  const auto result =
+      copyFolder(m_parent, modInfo->absolutePath(), backupDirectory,
+                 tr("Backing up \"%1\"…").arg(modInfo->name()), &error);
+  if (result == CopyResult::Failed) {
+    QMessageBox::information(m_parent, tr("Failed"),
+                             tr("Failed to create backup.") + QStringLiteral("\n\n") +
+                                 error);
+  }
+  if (result != CopyResult::Copied) {
+    return;
   }
   m_core.refresh();
   m_view->updateModCount();
@@ -1301,6 +1720,8 @@ void ModListViewActions::restoreHiddenFiles(const QModelIndexList& indices) cons
   FileRenamer renamer(m_parent, flags);
 
   FileRenamer::RenameResults result = FileRenamer::RESULT_OK;
+  // the mods whose files may have been renamed
+  std::vector<unsigned int> restored;
 
   // multi selection
   if (indices.size() > 1) {
@@ -1342,14 +1763,19 @@ void ModListViewActions::restoreHiddenFiles(const QModelIndexList& indices) cons
           const QString modDir = modInfo->absolutePath();
 
           auto partialResult = restoreHiddenFilesRecursive(renamer, modDir);
+          restored.push_back(idx.data(ModList::IndexRole).toInt());
 
           if (partialResult == FileRenamer::RESULT_CANCEL) {
             result = FileRenamer::RESULT_CANCEL;
             break;
           }
-          emit originModified((m_core.directoryStructure()->getOriginByName(
-                                   ToWString(modInfo->internalName())))
-                                  .getID());
+          // MO2 Revamped: a disabled mod has no origin, and getOriginByName()
+          // throws for it
+          const std::wstring originName = ToWString(modInfo->internalName());
+          if (m_core.directoryStructure()->originExists(originName)) {
+            emit originModified(
+                m_core.directoryStructure()->getOriginByName(originName).getID());
+          }
         }
       }
     }
@@ -1359,17 +1785,27 @@ void ModListViewActions::restoreHiddenFiles(const QModelIndexList& indices) cons
         ModInfo::getByIndex(indices[0].data(ModList::IndexRole).toInt());
     const QString modDir = modInfo->absolutePath();
 
+    const QString displayName = indices[0].data(Qt::DisplayRole).toString();
     if (QMessageBox::question(
-            m_parent, tr("Are you sure?"),
-            tr("About to restore all hidden files in:\n") + modInfo->name(),
+            m_parent, tr("Restore hidden files"),
+            tr("Restore hidden files in \"%1\"?").arg(displayName),
             QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Ok) {
 
       result = restoreHiddenFilesRecursive(renamer, modDir);
+      restored.push_back(indices[0].data(ModList::IndexRole).toInt());
 
-      emit originModified((m_core.directoryStructure()->getOriginByName(
-                               ToWString(modInfo->internalName())))
-                              .getID());
+      // MO2 Revamped: a disabled mod has no origin, and getOriginByName() throws
+      const std::wstring originName = ToWString(modInfo->internalName());
+      if (m_core.directoryStructure()->originExists(originName)) {
+        emit originModified(
+            m_core.directoryStructure()->getOriginByName(originName).getID());
+      }
     }
+  }
+
+  // MO2 Revamped: or the hidden files icon stayed until a refresh
+  if (!restored.empty()) {
+    m_core.modFilesRenamed(restored);
   }
 
   if (result == FileRenamer::RESULT_CANCEL) {
@@ -1427,9 +1863,14 @@ void ModListViewActions::remapCategory(const QModelIndexList& indices) const
       }
     }
     unsigned int categoryIndex = CategoryFactory::instance().resolveNexusID(categoryID);
-    if (categoryIndex != 0)
-      modInfo->setPrimaryCategory(
-          CategoryFactory::instance().getCategoryID(categoryIndex));
+    // MO2 Revamped: also one of the mod's categories, as meta.ini reads back, and
+    // the list is told: until a restart the category filters missed the mod
+    if (categoryIndex != 0) {
+      const int id = CategoryFactory::instance().getCategoryID(categoryIndex);
+      modInfo->setCategory(id, true);
+      modInfo->setPrimaryCategory(id);
+      m_core.modList()->notifyChange(idx.data(ModList::IndexRole).toInt());
+    }
   }
 }
 
@@ -1440,7 +1881,10 @@ void ModListViewActions::setColor(const QModelIndexList& indices,
   ModInfo::Ptr modInfo = ModInfo::getByIndex(refIndex.data(ModList::IndexRole).toInt());
 
   QColorDialog dialog(m_parent);
+  // after the dialog, to be undone before Qt saves the colors as it closes
+  const DarkCustomColorSlots darkSlots;
   dialog.setOption(QColorDialog::ShowAlphaChannel);
+  polishColorDialog(dialog);
 
   QColor currentColor = modInfo->color();
   if (currentColor.isValid()) {
@@ -1462,6 +1906,7 @@ void ModListViewActions::setColor(const QModelIndexList& indices,
     ModInfo::Ptr info = ModInfo::getByIndex(idx.data(ModList::IndexRole).toInt());
     info->setColor(currentColor);
   }
+  refreshColorMarks();
 }
 
 void ModListViewActions::resetColor(const QModelIndexList& indices) const
@@ -1471,6 +1916,16 @@ void ModListViewActions::resetColor(const QModelIndexList& indices) const
     info->setColor(QColor());
   }
   m_core.settings().colors().removePreviousSeparatorColor();
+  refreshColorMarks();
+}
+
+void ModListViewActions::refreshColorMarks() const
+{
+  // a separator's color is also a mark on the scroll bar, and setting one
+  // tells no model
+  if (auto* bar = dynamic_cast<ViewMarkingScrollBar*>(m_view->verticalScrollBar())) {
+    bar->invalidateMarks();
+  }
 }
 
 void ModListViewActions::setCategories(
@@ -1530,6 +1985,9 @@ void ModListViewActions::setPrimaryCategory(const QModelIndexList& selected,
     if (force || info->categorySet(category)) {
       info->setCategory(category, true);
       info->setPrimaryCategory(category);
+      // MO2 Revamped: the list is told, or it kept showing, sorting and
+      // filtering by the previous one
+      m_core.modList()->notifyChange(idx.data(ModList::IndexRole).toInt());
     }
   }
 
@@ -1563,27 +2021,47 @@ void ModListViewActions::restoreBackup(const QModelIndex& index) const
         (QMessageBox::question(
              m_parent, tr("Overwrite?"),
              tr("This will replace the existing mod \"%1\". Continue?").arg(regName),
-             QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes)) {
-      if (modDir.exists(regName) &&
-          !shellDelete(QStringList(modDir.absoluteFilePath(regName)))) {
-        reportError(tr("failed to remove mod \"%1\"").arg(regName));
-      } else {
-        QString destinationPath =
-            QDir::fromNativeSeparators(m_core.settings().paths().mods()) + "/" +
-            regName;
-        if (!modDir.rename(modInfo->absolutePath(), destinationPath)) {
-          reportError(tr("failed to rename \"%1\" to \"%2\"")
-                          .arg(modInfo->absolutePath())
-                          .arg(destinationPath));
+             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)) {
+      // the mod goes aside and is only removed once the backup is in its place:
+      // a file in use can stop any of these steps
+      QString aside;
+      if (modDir.exists(regName)) {
+        aside = regName + "_replaced";
+        for (int i = 1; modDir.exists(aside); ++i) {
+          aside = regName + "_replaced" + QString::number(i);
         }
-        m_core.refresh();
-        m_view->updateModCount();
+        if (!modDir.rename(regName, aside)) {
+          reportError(tr("The backup wasn't restored: a file of \"%1\" may be in use. "
+                         "Nothing was changed.")
+                          .arg(regName));
+          return;
+        }
       }
+
+      if (!modDir.rename(modInfo->absolutePath(), modDir.absoluteFilePath(regName))) {
+        const bool putBack = aside.isEmpty() || modDir.rename(aside, regName);
+        reportError(putBack ? tr("The backup wasn't restored: a file in it may be in use. "
+                                 "\"%1\" was left as it was.")
+                                  .arg(regName)
+                            : tr("The backup wasn't restored, and \"%1\" could not be put "
+                                 "back. It is safe in the mods folder as \"%2\".")
+                                  .arg(regName, aside));
+      } else if (!aside.isEmpty() &&
+                 // MO2 Revamped: shellDelete() deleted for good where there is no
+                 // Recycle Bin and said yes when a file in use was skipped
+                 !shellRemove({modDir.absoluteFilePath(aside)}, true, m_parent)
+                      .removed()) {
+        reportError(tr("The backup was restored, but the old \"%1\" could not be removed. "
+                       "It is in the mods folder as \"%2\".")
+                        .arg(regName, aside));
+      }
+      m_core.refresh();
+      m_view->updateModCount();
     }
   }
 }
 
-void ModListViewActions::moveOverwriteContentsTo(const QString& absolutePath) const
+bool ModListViewActions::moveOverwriteContentsTo(const QString& absolutePath) const
 {
   ModInfo::Ptr overwriteInfo = ModInfo::getOverwrite();
   bool successful =
@@ -1596,9 +2074,12 @@ void ModListViewActions::moveOverwriteContentsTo(const QString& absolutePath) co
   } else {
     const auto e = GetLastError();
     log::error("Move operation failed: {}", formatSystemMessage(e));
+    if (e != ERROR_CANCELLED) {
+      reportError(tr("Files could not be moved from Overwrite: %1").arg(formatSystemMessage(e)));
+    }
   }
 
-  m_core.refresh();
+  return successful;
 }
 
 void ModListViewActions::createModFromOverwrite() const
@@ -1610,8 +2091,8 @@ void ModListViewActions::createModFromOverwrite() const
     bool ok;
     name.update(
         QInputDialog::getText(
-            m_parent, tr("Create Mod..."),
-            tr("This will move all files from overwrite into a new, regular mod.\n"
+            m_parent, tr("Create mod"),
+            tr("This will move all files from Overwrite into a new, regular mod.\n"
                "Please enter a name:"),
             QLineEdit::Normal, "", &ok),
         GUESS_USER);
@@ -1620,17 +2101,57 @@ void ModListViewActions::createModFromOverwrite() const
     }
   }
 
+  // MO2 Revamped: Windows can't make folders named CON, nul.txt, Com1...
+  if (ModInfo::isReservedDeviceName(name)) {
+    reportError(tr("Windows doesn't allow \"%1\" as a folder name. Choose another name.")
+                    .arg(static_cast<const QString&>(name)));
+    return;
+  }
+
+  if (ModInfo::isReservedModName(name)) {
+    reportError(ModInfo::reservedModNameMessage(name));
+    return;
+  }
+
   if (m_core.modList()->getMod(name) != nullptr) {
     reportError(tr("A mod with this name already exists"));
     return;
   }
 
-  const IModInterface* newMod = m_core.createMod(name);
+  // MO2 Revamped: a folder that Replace set aside waits until the files are in
+  // the new mod; before, it went to the Recycle Bin first, and a move that failed
+  // (a file in use) left neither
+  const IModInterface* newMod = m_core.createMod(name, false);
   if (newMod == nullptr) {
     return;
   }
 
-  moveOverwriteContentsTo(newMod->absolutePath());
+  const QString modPath = newMod->absolutePath();
+  if (moveOverwriteContentsTo(modPath)) {
+    m_core.finishCreatedMod(true);
+  } else {
+    QDir modDir(modPath);
+    const auto entries = modDir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot |
+                                          QDir::Hidden | QDir::System);
+    if (entries == QStringList{QStringLiteral("meta.ini")}) {
+      // nothing came over: the replaced mod is put back, or no empty mod is left
+      if (m_core.createdModReplaced()) {
+        m_core.finishCreatedMod(false);
+      } else if (m_core.createdModIsNew()) {
+        modDir.removeRecursively();
+      }
+    } else if (m_core.createdModReplaced()) {
+      // part of Overwrite is in the new mod now, which stays; the replaced
+      // version can't go back in its place, so it goes to the Recycle Bin
+      reportError(tr("Only some files were moved from Overwrite into \"%1\"; the rest "
+                     "are still in Overwrite. The previous version of the mod goes "
+                     "to the Recycle Bin.")
+                      .arg(static_cast<const QString&>(name)));
+      m_core.finishCreatedMod(true);
+    }
+  }
+
+  m_core.refresh();
 }
 
 void ModListViewActions::moveOverwriteContentToExistingMod() const
@@ -1640,7 +2161,10 @@ void ModListViewActions::moveOverwriteContentToExistingMod() const
   for (auto& iter : indexesByPriority) {
     if ((iter.second != UINT_MAX)) {
       ModInfo::Ptr modInfo = ModInfo::getByIndex(iter.second);
-      if (!modInfo->isSeparator() && !modInfo->isForeign() && !modInfo->isOverwrite()) {
+      // MO2 Revamped: no backups, which the lookup below doesn't find: choosing
+      // one did nothing
+      if (!modInfo->isSeparator() && !modInfo->isForeign() && !modInfo->isOverwrite() &&
+          !modInfo->isBackup()) {
         mods << modInfo->name();
       }
     }
@@ -1670,6 +2194,7 @@ void ModListViewActions::moveOverwriteContentToExistingMod() const
       }
 
       moveOverwriteContentsTo(modAbsolutePath);
+      m_core.refresh();
     }
   }
 }
@@ -1681,21 +2206,30 @@ void ModListViewActions::clearOverwrite() const
     QDir overwriteDir(modInfo->absolutePath());
     if (QMessageBox::question(
             m_parent, tr("Clear Overwrite files?"),
-            tr("This will permanently delete every file and folder in:\n\n%1\n\n"
+            tr("This will move every file and folder to the Recycle Bin:\n\n%1\n\n"
                "Move anything you want to keep into a mod before continuing.")
                 .arg(overwriteDir.absolutePath()),
             QMessageBox::Yes | QMessageBox::Cancel,
             QMessageBox::Cancel) == QMessageBox::Yes) {
       QStringList delList;
       for (auto f :
-           overwriteDir.entryList(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot))
+           overwriteDir.entryList(QDir::AllDirs | QDir::Files | QDir::Hidden |
+                                  QDir::System | QDir::NoDotAndDotDot))
         delList.push_back(overwriteDir.absoluteFilePath(f));
-      if (shellDelete(delList, true)) {
+      // MO2 Revamped: shellDelete() deleted for good where there is no Recycle
+      // Bin and said yes when a file in use was skipped
+      const auto removal = shellRemove(delList, true, m_parent);
+      if (removal.removed()) {
         emit overwriteCleared();
         m_core.refresh();
       } else {
-        const auto e = GetLastError();
-        log::error("Delete operation failed: {}", formatSystemMessage(e));
+        log::error("clearing Overwrite left {} (error {})",
+                   removal.remaining.join(", "), removal.error);
+        if (!removal.aborted) {
+          reportError(tr("Some files in Overwrite couldn't be removed. Close programs "
+                         "using them and try again."));
+        }
+        m_core.refresh();
       }
     }
   }

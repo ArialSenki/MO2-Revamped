@@ -1,103 +1,13 @@
 <RCC>
     <qresource prefix="/MO/gui">
-        <file alias="save">resources/save.svg</file>
-        <file alias="word-wrap">resources/word-wrap.svg</file>
-        <file>resources/help-browser.png</file>
-        <file alias="add">resources/list-add.png</file>
-        <file>resources/document-save.png</file>
-        <file>resources/edit-find-replace.png</file>
-        <file>resources/go-jump.png</file>
-        <file>resources/media-playback-start.png</file>
-        <file alias="remove">resources/process-stop.png</file>
-        <file>resources/system-search.png</file>
-        <file>resources/view-refresh.png</file>
-        <file alias="installer">resources/system-installer.png</file>
-        <file>resources/start-here.png</file>
-        <file>resources/list-remove.png</file>
-        <file>resources/document-properties.png</file>
-        <file>resources/go-up.png</file>
-        <file>resources/go-down.png</file>
-        <file>resources/switch-instance-icon.png</file>
-        <file alias="profiles">resources/contact-new.png</file>
-        <file alias="settings">resources/preferences-system.png</file>
-        <file alias="executable">resources/application-x-executable.png</file>
-        <file alias="information">resources/dialog-information.png</file>
-        <file alias="locked">resources/emblem-readonly.png</file>
-        <file alias="next">resources/go-next_16.png</file>
-        <file alias="previous">resources/go-previous_16.png</file>
-        <file alias="refresh">resources/view-refresh_16.png</file>
-        <file alias="update_available">resources/software-update-available.png</file>
-        <file alias="important">resources/emblem-important.png</file>
-        <file alias="check">resources/check.png</file>
-        <file alias="warning">resources/dialog-warning.png</file>
-        <file alias="emblem_backup">resources/symbol-backup.png</file>
-        <file alias="icon_tools">resources/applications-accessories.png</file>
-        <file alias="problem">resources/emblem-unreadable.png</file>
-        <file alias="debug">resources/log-debug.png</file>
-        <file alias="checked-checkbox">resources/icons8-checked-checkbox.png</file>
-        <file alias="unchecked-checkbox">resources/icons8-unchecked-checkbox.png</file>
-        <file alias="indeterminate-checkbox">resources/icons8-indeterminate-checkbox.png</file>
-        <file>resources/internet-web-browser.png</file>
-        <file alias="update">resources/system-software-update.png</file>
-        <file alias="help">resources/help-browser_32.png</file>
-        <file>resources/system-installer.png</file>
-        <file alias="icon_executable">resources/function.png</file>
-        <file alias="plugins">resources/plugins.png</file>
-        <file alias="edit_clear">resources/edit-clear.png</file>
-        <file alias="link">resources/dynamic-blue-right.png</file>
-        <file alias="icon_favorite">resources/icon-favorite.png</file>
-        <file alias="emblem_notendorsed">resources/emblem-favorite.png</file>
-        <file alias="emblem_conflict">resources/error.png</file>
-        <file alias="run">resources/show.png</file>
         <file alias="splash">splash.png</file>
-        <file alias="emblem_conflict_mixed">resources/conflict-mixed.png</file>
-        <file alias="emblem_conflict_overwrite">resources/conflict-overwrite.png</file>
-        <file alias="emblem_conflict_overwritten">resources/conflict-overwritten.png</file>
-        <file alias="emblem_conflict_redundant">resources/conflict-redundant.png</file>
-        <file alias="archive_loose_conflict_mixed">resources/conflict-mixed-blue.png</file>
-        <file alias="archive_loose_conflict_overwrite">resources/conflict-overwrite-blue.png</file>
-        <file alias="archive_loose_conflict_overwritten">resources/red-archive-conflict-loser.png</file>
-        <file alias="emblem_hidden_files">resources/conflict-hidden.png</file>
-        <file alias="emblem_notes">resources/accessories-text-editor.png</file>
-        <file alias="version_date">resources/x-office-calendar.png</file>
-        <file alias="warning_16">resources/dialog-warning_16.png</file>
-        <file alias="attachment">resources/mail-attachment.png</file>
-        <file alias="backup">resources/document-save_32.png</file>
-        <file alias="restore">resources/edit-undo.png</file>
-        <file alias="sort">resources/arrange-boxes.png</file>
-        <file alias="badge_1">resources/badge_1.png</file>
-        <file alias="badge_2">resources/badge_2.png</file>
-        <file alias="badge_3">resources/badge_3.png</file>
-        <file alias="badge_4">resources/badge_4.png</file>
-        <file alias="badge_5">resources/badge_5.png</file>
-        <file alias="badge_6">resources/badge_6.png</file>
-        <file alias="badge_7">resources/badge_7.png</file>
-        <file alias="badge_8">resources/badge_8.png</file>
-        <file alias="badge_9">resources/badge_9.png</file>
-        <file alias="badge_more">resources/badge_more.png</file>
-        <file alias="active">resources/status_active.png</file>
-        <file alias="awaiting">resources/status_awaiting.png</file>
-        <file alias="inactive">resources/status_inactive.png</file>
         <file alias="app_icon">resources/mo_icon.png</file>
         <file alias="app_icon_sizes">mo_icon.ico</file>
-        <file alias="package">resources/package.png</file>
-        <file alias="instance_switch">resources/switch-instance-icon.png</file>
-        <file alias="open_folder">resources/open-Folder-Icon.png</file>
         <file alias="folder">resources/folder.svg</file>
-        <file alias="multiply_red">resources/multiply-red.png</file>
-        <file alias="archive_conflict_loser">resources/archive-conflict-loser.png</file>
-        <file alias="archive_conflict_mixed">resources/archive-conflict-mixed.png</file>
-        <file alias="archive_conflict_neutral">resources/archive-conflict-neutral.png</file>
-        <file alias="archive_conflict_winner">resources/archive-conflict-winner.png</file>
-        <file alias="alternate_game_alt">resources/game-warning.png</file>
-        <file alias="alternate_game">resources/game-warning-16.png</file>
-        <file alias="tracked">resources/tracked.png</file>
     </qresource>
     <qresource prefix="/MO/gui/contextmenu">
         <file alias="all-mods.svg">resources/contextmenu/all-mods.svg</file>
         <file alias="categories.svg">resources/contextmenu/categories.svg</file>
-        <file alias="primary-category.svg">resources/contextmenu/primary-category.svg</file>
-        <file alias="updates.svg">resources/contextmenu/updates.svg</file>
         <file alias="update-check.svg">resources/contextmenu/update-check.svg</file>
         <file alias="enable.svg">resources/contextmenu/enable.svg</file>
         <file alias="disable.svg">resources/contextmenu/disable.svg</file>
@@ -141,11 +51,9 @@
         <file alias="filter.svg">resources/mainwindow/filter.svg</file>
         <file alias="shortcut-add.svg">resources/mainwindow/shortcut-add.svg</file>
         <file alias="shortcut-remove.svg">resources/mainwindow/shortcut-remove.svg</file>
-        <file alias="action-add.svg">resources/mainwindow/action-add.svg</file>
         <file alias="action-add-light.svg">resources/mainwindow/action-add-light.svg</file>
         <file alias="action-down.svg">resources/mainwindow/action-down.svg</file>
         <file alias="action-reset.svg">resources/mainwindow/action-reset.svg</file>
-        <file alias="action-switch.svg">resources/mainwindow/action-switch.svg</file>
         <file alias="action-up.svg">resources/mainwindow/action-up.svg</file>
     </qresource>
     <qresource prefix="/MO/gui/mainwindow/status">
@@ -155,7 +63,6 @@
         <file alias="about-revamped.svg">resources/mainwindow/status/about-revamped.svg</file>
         <file alias="debug.svg">resources/mainwindow/status/debug.svg</file>
         <file alias="update.svg">resources/mainwindow/status/update.svg</file>
-        <file alias="version.svg">resources/mainwindow/status/version.svg</file>
         <file alias="backup.svg">resources/mainwindow/status/backup.svg</file>
         <file alias="locked.svg">resources/mainwindow/status/locked.svg</file>
         <file alias="attachment.svg">resources/mainwindow/status/attachment.svg</file>
@@ -175,7 +82,6 @@
         <file alias="conflict-redundant.svg">resources/mainwindow/status/conflict-redundant.svg</file>
         <file alias="loose-overwrite.svg">resources/mainwindow/status/loose-overwrite.svg</file>
         <file alias="loose-overwritten.svg">resources/mainwindow/status/loose-overwritten.svg</file>
-        <file alias="loose-mixed.svg">resources/mainwindow/status/loose-mixed.svg</file>
         <file alias="archive-mixed.svg">resources/mainwindow/status/archive-mixed.svg</file>
         <file alias="archive-winner.svg">resources/mainwindow/status/archive-winner.svg</file>
         <file alias="archive-loser.svg">resources/mainwindow/status/archive-loser.svg</file>
@@ -193,27 +99,185 @@
         <file alias="save.svg">resources/mainwindow/files/save.svg</file>
         <file alias="text.svg">resources/mainwindow/files/text.svg</file>
     </qresource>
-    <qresource prefix="/MO/gui/content">
-        <file alias="plugin">resources/contents/jigsaw-piece.png</file>
-        <file alias="skyproc">resources/contents/hand-of-god.png</file>
-        <file alias="texture">resources/contents/empty-chessboard.png</file>
-        <file alias="music">resources/contents/double-quaver.png</file>
-        <file alias="sound">resources/contents/lyre.png</file>
-        <file alias="interface">resources/contents/usable.png</file>
-        <file alias="skse">resources/contents/checkbox-tree.png</file>
-        <file alias="script">resources/contents/tinker.png</file>
-        <file alias="mesh">resources/contents/breastplate.png</file>
-        <file alias="string">resources/contents/conversation.png</file>
-        <file alias="bsa">resources/contents/locked-chest.png</file>
-        <file alias="menu">resources/contents/config.png</file>
-        <file alias="inifile">resources/contents/feather-and-scroll.png</file>
-        <file alias="modgroup">resources/contents/xedit.png</file>
-        <file alias="facegen">resources/contents/facegen.png</file>
-        <file alias="material">resources/contents/f4-nuclear.png</file>
-        <file alias="media">resources/contents/media.png</file>
-        <file alias="geometries">resources/contents/mesh-box.png</file>
-    </qresource>
     <qresource prefix="/qt/etc">
         <file>qt.conf</file>
+    </qresource>
+    <!-- MO2 Revamped: 2.5.2's icon paths, kept for plugins that still load them;
+         they now give the Fluent glyph (fluenticons.cpp recolors it) -->
+    <qresource prefix="/MO/gui">
+        <file alias="unchecked-checkbox">resources/legacyicons/E739.svg</file>
+        <file alias="checked-checkbox">resources/legacyicons/E73D.svg</file>
+        <file alias="indeterminate-checkbox">resources/legacyicons/E711.svg</file>
+        <file alias="save">resources/legacyicons/E74E.svg</file>
+        <file alias="word-wrap">resources/legacyicons/E8E4.svg</file>
+        <file alias="remove">resources/legacyicons/E711.svg</file>
+        <file alias="executable">resources/legacyicons/ECAA.svg</file>
+        <file alias="next">resources/legacyicons/E72A.svg</file>
+        <file alias="previous">resources/legacyicons/E72B.svg</file>
+        <file alias="refresh">resources/legacyicons/E72C.svg</file>
+        <file alias="check">resources/legacyicons/E73E.svg</file>
+        <file alias="warning">resources/legacyicons/E7BA.svg</file>
+        <file alias="edit_clear">resources/legacyicons/E894.svg</file>
+        <file alias="icon_favorite">resources/legacyicons/E735.svg</file>
+        <file alias="tracked">resources/legacyicons/E7B3.svg</file>
+        <file alias="resources/internet-web-browser.png">resources/legacyicons/E774.svg</file>
+    </qresource>
+    <qresource prefix="/MO/gui/content">
+        <file alias="plugin">resources/legacyicons/EA86.svg</file>
+        <file alias="skyproc">resources/legacyicons/E945.svg</file>
+        <file alias="texture">resources/legacyicons/EB9F.svg</file>
+        <file alias="music">resources/legacyicons/EC4F.svg</file>
+        <file alias="sound">resources/legacyicons/E8D6.svg</file>
+        <file alias="interface">resources/legacyicons/E7F4.svg</file>
+        <file alias="skse">resources/legacyicons/E943.svg</file>
+        <file alias="script">resources/legacyicons/E943.svg</file>
+        <file alias="mesh">resources/legacyicons/F158.svg</file>
+        <file alias="bsa">resources/legacyicons/F012.svg</file>
+        <file alias="menu">resources/legacyicons/E8FD.svg</file>
+        <file alias="inifile">resources/legacyicons/E713.svg</file>
+        <file alias="modgroup">resources/legacyicons/E8F1.svg</file>
+        <file alias="facegen">resources/legacyicons/E77B.svg</file>
+    </qresource>
+    <!-- MO2 Revamped: the glyphs drawn without the icon font (fluenticons.cpp) -->
+    <qresource prefix="/MO/glyphs">
+        <file alias="0023">resources/glyphs/0023.svg</file>
+<file alias="E700">resources/glyphs/E700.svg</file>
+        <file alias="E70B">resources/glyphs/E70B.svg</file>
+        <file alias="E70D">resources/glyphs/E70D.svg</file>
+        <file alias="E70E">resources/glyphs/E70E.svg</file>
+        <file alias="E70F">resources/glyphs/E70F.svg</file>
+        <file alias="E710">resources/glyphs/E710.svg</file>
+        <file alias="E711">resources/glyphs/E711.svg</file>
+        <file alias="E712">resources/glyphs/E712.svg</file>
+        <file alias="E713">resources/glyphs/E713.svg</file>
+        <file alias="E714">resources/glyphs/E714.svg</file>
+        <file alias="E716">resources/glyphs/E716.svg</file>
+        <file alias="E71B">resources/glyphs/E71B.svg</file>
+        <file alias="E71C">resources/glyphs/E71C.svg</file>
+        <file alias="E708">resources/glyphs/E708.svg</file>
+        <file alias="E771">resources/glyphs/E771.svg</file>
+        <file alias="E8D2">resources/glyphs/E8D2.svg</file>
+        <file alias="E8EF">resources/glyphs/E8EF.svg</file>
+        <file alias="E921">resources/glyphs/E921.svg</file>
+        <file alias="EC4A">resources/glyphs/EC4A.svg</file>
+        <file alias="E71D">resources/glyphs/E71D.svg</file>
+        <file alias="E721">resources/glyphs/E721.svg</file>
+        <file alias="E723">resources/glyphs/E723.svg</file>
+        <file alias="E72A">resources/glyphs/E72A.svg</file>
+        <file alias="E72B">resources/glyphs/E72B.svg</file>
+        <file alias="E72C">resources/glyphs/E72C.svg</file>
+        <file alias="E72E">resources/glyphs/E72E.svg</file>
+        <file alias="E734">resources/glyphs/E734.svg</file>
+        <file alias="E735">resources/glyphs/E735.svg</file>
+        <file alias="E737">resources/glyphs/E737.svg</file>
+        <file alias="E739">resources/glyphs/E739.svg</file>
+        <file alias="E73D">resources/glyphs/E73D.svg</file>
+        <file alias="E73E">resources/glyphs/E73E.svg</file>
+        <file alias="E74A">resources/glyphs/E74A.svg</file>
+        <file alias="E74B">resources/glyphs/E74B.svg</file>
+        <file alias="E74C">resources/glyphs/E74C.svg</file>
+        <file alias="E74D">resources/glyphs/E74D.svg</file>
+        <file alias="E74E">resources/glyphs/E74E.svg</file>
+        <file alias="E753">resources/glyphs/E753.svg</file>
+        <file alias="E756">resources/glyphs/E756.svg</file>
+        <file alias="E75C">resources/glyphs/E75C.svg</file>
+        <file alias="E765">resources/glyphs/E765.svg</file>
+        <file alias="E767">resources/glyphs/E767.svg</file>
+        <file alias="E768">resources/glyphs/E768.svg</file>
+        <file alias="E769">resources/glyphs/E769.svg</file>
+        <file alias="E76B">resources/glyphs/E76B.svg</file>
+        <file alias="E76C">resources/glyphs/E76C.svg</file>
+        <file alias="E76F">resources/glyphs/E76F.svg</file>
+        <file alias="E770">resources/glyphs/E770.svg</file>
+        <file alias="E774">resources/glyphs/E774.svg</file>
+        <file alias="E777">resources/glyphs/E777.svg</file>
+        <file alias="E77B">resources/glyphs/E77B.svg</file>
+        <file alias="E783">resources/glyphs/E783.svg</file>
+        <file alias="E785">resources/glyphs/E785.svg</file>
+        <file alias="E790">resources/glyphs/E790.svg</file>
+        <file alias="E7A7">resources/glyphs/E7A7.svg</file>
+        <file alias="E7B3">resources/glyphs/E7B3.svg</file>
+        <file alias="E7B8">resources/glyphs/E7B8.svg</file>
+        <file alias="E7BA">resources/glyphs/E7BA.svg</file>
+        <file alias="E7C1">resources/glyphs/E7C1.svg</file>
+        <file alias="E7C3">resources/glyphs/E7C3.svg</file>
+        <file alias="E7E8">resources/glyphs/E7E8.svg</file>
+        <file alias="E7F4">resources/glyphs/E7F4.svg</file>
+        <file alias="E7FC">resources/glyphs/E7FC.svg</file>
+        <file alias="E80F">resources/glyphs/E80F.svg</file>
+        <file alias="E81C">resources/glyphs/E81C.svg</file>
+        <file alias="E823">resources/glyphs/E823.svg</file>
+        <file alias="E82D">resources/glyphs/E82D.svg</file>
+        <file alias="E838">resources/glyphs/E838.svg</file>
+        <file alias="E88E">resources/glyphs/E88E.svg</file>
+        <file alias="E890">resources/glyphs/E890.svg</file>
+        <file alias="E893">resources/glyphs/E893.svg</file>
+        <file alias="E894">resources/glyphs/E894.svg</file>
+        <file alias="E895">resources/glyphs/E895.svg</file>
+        <file alias="E896">resources/glyphs/E896.svg</file>
+        <file alias="E897">resources/glyphs/E897.svg</file>
+        <file alias="E8A5">resources/glyphs/E8A5.svg</file>
+        <file alias="E8A7">resources/glyphs/E8A7.svg</file>
+        <file alias="E8A9">resources/glyphs/E8A9.svg</file>
+        <file alias="E8AB">resources/glyphs/E8AB.svg</file>
+        <file alias="E8AC">resources/glyphs/E8AC.svg</file>
+        <file alias="E8B7">resources/glyphs/E8B7.svg</file>
+        <file alias="E8B9">resources/glyphs/E8B9.svg</file>
+        <file alias="E8BD">resources/glyphs/E8BD.svg</file>
+        <file alias="E8C8">resources/glyphs/E8C8.svg</file>
+        <file alias="E8CB">resources/glyphs/E8CB.svg</file>
+        <file alias="E8D3">resources/glyphs/E8D3.svg</file>
+        <file alias="E8D6">resources/glyphs/E8D6.svg</file>
+        <file alias="E8DA">resources/glyphs/E8DA.svg</file>
+        <file alias="E8DE">resources/glyphs/E8DE.svg</file>
+        <file alias="E8E0">resources/glyphs/E8E0.svg</file>
+        <file alias="E8E1">resources/glyphs/E8E1.svg</file>
+        <file alias="E8E4">resources/glyphs/E8E4.svg</file>
+        <file alias="E8E5">resources/glyphs/E8E5.svg</file>
+        <file alias="E8EC">resources/glyphs/E8EC.svg</file>
+        <file alias="E8F1">resources/glyphs/E8F1.svg</file>
+        <file alias="E8F4">resources/glyphs/E8F4.svg</file>
+        <file alias="E8F7">resources/glyphs/E8F7.svg</file>
+        <file alias="E8FD">resources/glyphs/E8FD.svg</file>
+        <file alias="E90A">resources/glyphs/E90A.svg</file>
+        <file alias="E90F">resources/glyphs/E90F.svg</file>
+        <file alias="E915">resources/glyphs/E915.svg</file>
+        <file alias="E916">resources/glyphs/E916.svg</file>
+        <file alias="E91B">resources/glyphs/E91B.svg</file>
+        <file alias="E930">resources/glyphs/E930.svg</file>
+        <file alias="E943">resources/glyphs/E943.svg</file>
+        <file alias="E945">resources/glyphs/E945.svg</file>
+        <file alias="E946">resources/glyphs/E946.svg</file>
+        <file alias="E950">resources/glyphs/E950.svg</file>
+        <file alias="E9CE">resources/glyphs/E9CE.svg</file>
+        <file alias="E9D2">resources/glyphs/E9D2.svg</file>
+        <file alias="E9D5">resources/glyphs/E9D5.svg</file>
+        <file alias="E9D9">resources/glyphs/E9D9.svg</file>
+        <file alias="E9F9">resources/glyphs/E9F9.svg</file>
+        <file alias="EA35">resources/glyphs/EA35.svg</file>
+        <file alias="EA37">resources/glyphs/EA37.svg</file>
+        <file alias="EA39">resources/glyphs/EA39.svg</file>
+        <file alias="EA3C">resources/glyphs/EA3C.svg</file>
+        <file alias="EA86">resources/glyphs/EA86.svg</file>
+        <file alias="EA8F">resources/glyphs/EA8F.svg</file>
+        <file alias="EB51">resources/glyphs/EB51.svg</file>
+        <file alias="EB9F">resources/glyphs/EB9F.svg</file>
+        <file alias="EBE8">resources/glyphs/EBE8.svg</file>
+        <file alias="EC4F">resources/glyphs/EC4F.svg</file>
+        <file alias="EC7A">resources/glyphs/EC7A.svg</file>
+        <file alias="ECAA">resources/glyphs/ECAA.svg</file>
+        <file alias="ED1A">resources/glyphs/ED1A.svg</file>
+        <file alias="EDA2">resources/glyphs/EDA2.svg</file>
+        <file alias="EDD9">resources/glyphs/EDD9.svg</file>
+        <file alias="EDDA">resources/glyphs/EDDA.svg</file>
+        <file alias="EDDB">resources/glyphs/EDDB.svg</file>
+        <file alias="EDDC">resources/glyphs/EDDC.svg</file>
+        <file alias="EDE1">resources/glyphs/EDE1.svg</file>
+        <file alias="F000">resources/glyphs/F000.svg</file>
+        <file alias="F012">resources/glyphs/F012.svg</file>
+        <file alias="F156">resources/glyphs/F156.svg</file>
+        <file alias="F158">resources/glyphs/F158.svg</file>
+        <file alias="F164">resources/glyphs/F164.svg</file>
+        <file alias="F166">resources/glyphs/F166.svg</file>
     </qresource>
 </RCC>

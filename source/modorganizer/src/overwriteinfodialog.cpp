@@ -18,20 +18,28 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "overwriteinfodialog.h"
+#include <utility.h>
 #include "menuutils.h"
 #include "fluenticons.h"
+#include "fsmodelrelease.h"
 #include "mo2foldericonprovider.h"
 #include "organizercore.h"
 #include "report.h"
+#include "shared/util.h"
 #include "ui_overwriteinfodialog.h"
 #include "utility.h"
 #include <QDirIterator>
 #include <QFrame>
+#include "fluentdialogs.h"
+#include "fluentpanels.h"
 #include <QHBoxLayout>
+#include <QLineEdit>
+#include <QToolButton>
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QIcon>
@@ -39,11 +47,59 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QShortcut>
 #include <QVariant>
 #include <Shlwapi.h>
+#include <log.h>
 
 using namespace MOBase;
 
 namespace
 {
+// the search filters as you type, and the tree has no use for Enter: it must
+// not press a dialog button
+class SwallowEnter : public QObject
+{
+public:
+  explicit SwallowEnter(QWidget* field) : QObject(field)
+  {
+    field->installEventFilter(this);
+  }
+
+protected:
+  bool eventFilter(QObject*, QEvent* event) override
+  {
+    if (event->type() == QEvent::KeyPress) {
+      const int key = static_cast<QKeyEvent*>(event)->key();
+      return key == Qt::Key_Return || key == Qt::Key_Enter;
+    }
+    return false;
+  }
+};
+
+// a folder takes what's inside it along, and the shell would stop at the rest
+QStringList topmostPaths(QStringList paths)
+{
+  paths.sort(Qt::CaseInsensitive);
+
+  QStringList topmost;
+  for (const QString& path : paths) {
+    const bool inside = std::any_of(topmost.begin(), topmost.end(), [&](const QString& top) {
+      return path.startsWith(top + "/", Qt::CaseInsensitive);
+    });
+    if (!inside) {
+      topmost.append(path);
+    }
+  }
+  return topmost;
+}
+
+// the model's name filters for what is typed in the search field
+QStringList searchFilters(const QString& text)
+{
+  const QString pattern = text.trimmed();
+  return pattern.isEmpty()
+             ? QStringList()
+             : QStringList{QLatin1Char('*') + pattern + QLatin1Char('*')};
+}
+
 class CenteredOverwriteFileSystemModel final : public QFileSystemModel
 {
 public:
@@ -54,14 +110,48 @@ public:
   QVariant headerData(int section, Qt::Orientation orientation,
                       int role = Qt::DisplayRole) const override
   {
-    // Fluent headings start where their column's text starts, like every
-    // other list; classic themes keep them centered
+    // headings start where their column's text starts, like every other list
     if (orientation == Qt::Horizontal && role == Qt::TextAlignmentRole) {
       return static_cast<int>(
-          (FluentIcons::active() ? Qt::AlignLeft : Qt::AlignHCenter) | Qt::AlignVCenter);
+          Qt::AlignLeft | Qt::AlignVCenter);
     }
 
-    return QFileSystemModel::headerData(section, orientation, role);
+    const QVariant header = QFileSystemModel::headerData(section, orientation, role);
+
+    // Qt's own English heading, in the capitalization of every other list
+    if (role == Qt::DisplayRole && header.toString() == QLatin1String("Date Modified")) {
+      return QStringLiteral("Date modified");
+    }
+    return header;
+  }
+
+  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override
+  {
+    // sizes as in the other lists: left-aligned and in the same units
+    if (index.column() == 1) {
+      if (role == Qt::TextAlignmentRole) {
+        return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
+      }
+      if (role == Qt::DisplayRole) {
+        const QFileInfo info = fileInfo(index);
+        return info.isDir() ? QString() : MOBase::localizedByteSize(info.size());
+      }
+    }
+
+    // Windows' type names come in the system language, or in English when Qt
+    // has no translation; the type column names folders and file extensions
+    if (index.column() == 2 && role == Qt::DisplayRole) {
+      const QFileInfo info = fileInfo(index);
+      if (info.isDir()) {
+        return QCoreApplication::translate("OverwriteInfoDialog", "Folder");
+      }
+      const QString suffix = info.suffix();
+      return suffix.isEmpty()
+                 ? QCoreApplication::translate("OverwriteInfoDialog", "File")
+                 : QCoreApplication::translate("OverwriteInfoDialog", "%1 file")
+                       .arg(suffix.toUpper());
+    }
+    return QFileSystemModel::data(index, role);
   }
 };
 }  // namespace
@@ -74,20 +164,17 @@ OverwriteInfoDialog::OverwriteInfoDialog(ModInfo::Ptr modInfo, QWidget* parent)
 
   this->setWindowModality(Qt::NonModal);
 
-  m_FileSystemModel = new CenteredOverwriteFileSystemModel(this);
-  m_FileSystemModel->setIconProvider(mo2FolderIconProvider());
-  m_FileSystemModel->setReadOnly(false);
+  m_FileSystemModel = createModel();
   setModInfo(modInfo);
   ui->filesView->setModel(m_FileSystemModel);
   ui->filesView->setRootIndex(m_FileSystemModel->index(modInfo->absolutePath()));
   ui->filesView->setColumnWidth(0, 250);
   ui->explorerButton->setToolTip(
       tr("Open the Overwrite folder in Windows File Explorer."));
-  if (FluentIcons::active()) {
     // a regular command button at the heading's right, with the folder glyph
-    ui->explorerButton->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-    ui->explorerButton->setIcon(FluentIcons::glyph(0xE838));  // OpenFolderHorizontal
-  }
+  ui->explorerButton->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+  ui->explorerButton->setIcon(FluentIcons::glyph(0xE838));  // OpenFolderHorizontal
+
 
   m_DeleteAction    = new QAction(tr("&Delete…"), ui->filesView);
   m_RenameAction    = new QAction(tr("&Rename"), ui->filesView);
@@ -100,8 +187,7 @@ OverwriteInfoDialog::OverwriteInfoDialog(ModInfo::Ptr modInfo, QWidget* parent)
   m_NewFolderAction->setToolTip(tr("Create a folder inside Overwrite."));
   m_OpenAction->setToolTip(tr("Open the selected file with its associated application."));
   m_RenameAction->setToolTip(tr("Rename the selected file or folder."));
-  m_DeleteAction->setToolTip(
-      tr("Permanently remove the selected file or folder from Overwrite."));
+  m_DeleteAction->setToolTip(tr("Move the selected file or folder to the Recycle Bin."));
 
   new QShortcut(QKeySequence::Delete, this, SLOT(delete_activated()));
 
@@ -111,9 +197,61 @@ OverwriteInfoDialog::OverwriteInfoDialog(ModInfo::Ptr modInfo, QWidget* parent)
   QObject::connect(m_NewFolderAction, SIGNAL(triggered()), this,
                    SLOT(createDirectoryTriggered()));
 
-  if (FluentIcons::active()) {
-    buildFluentLayout();
+  buildFluentLayout();
+}
+
+QFileSystemModel* OverwriteInfoDialog::createModel()
+{
+  auto* model = new CenteredOverwriteFileSystemModel(this);
+  model->setIconProvider(mo2FolderIconProvider());
+  model->setReadOnly(false);
+  model->setNameFilterDisables(false);
+  return model;
+}
+
+void OverwriteInfoDialog::watchModel(QFileSystemModel* model)
+{
+  if (m_summaryTimer == nullptr) {
+    return;  // cov-exclude: only without the form's layout
   }
+  for (auto signal : {&QFileSystemModel::rowsInserted, &QFileSystemModel::rowsRemoved}) {
+    connect(model, signal, m_summaryTimer, qOverload<>(&QTimer::start));
+  }
+  connect(model, &QFileSystemModel::fileRenamed, m_summaryTimer,
+          qOverload<>(&QTimer::start));
+  // the model loads folders as they open: a match deeper down needs the
+  // expansion to go on as each level arrives
+  connect(model, &QFileSystemModel::directoryLoaded, m_expandAgain, [this] {
+    if (!m_search->text().trimmed().isEmpty()) {
+      m_expandAgain->start();
+    }
+  });
+}
+
+void OverwriteInfoDialog::whileUnwatched(const QStringList& paths,
+                                         const std::function<void()>& removal)
+{
+  if (!FsModelRelease::haveSubfolders(paths)) {
+    removal();
+    return;
+  }
+  m_FileSelection.clear();
+  // nothing to click while there is no model (the window can't close either, see
+  // withoutModel()); usable again also when the removal throws
+  setEnabled(false);
+  const auto enable = qScopeGuard([this] {
+    setEnabled(true);
+    ui->filesView->setFocus();
+  });
+  FsModelRelease::withoutModel(ui->filesView, m_FileSystemModel, removal, [this] {
+    QFileSystemModel* model = createModel();
+    if (m_search != nullptr) {
+      model->setNameFilters(searchFilters(m_search->text()));
+    }
+    watchModel(model);
+    model->setRootPath(m_ModInfo->absolutePath());
+    return model;
+  });
 }
 
 void OverwriteInfoDialog::buildFluentLayout()
@@ -125,9 +263,7 @@ void OverwriteInfoDialog::buildFluentLayout()
 
   // the intro panel's title and text become the card's header
   ui->overwriteIntroPanel->hide();
-  ui->overwriteSectionHeading->hide();
   for (QWidget* w : {static_cast<QWidget*>(ui->overwriteIntroPanel),
-                     static_cast<QWidget*>(ui->overwriteSectionHeading),
                      static_cast<QWidget*>(ui->filesView),
                      static_cast<QWidget*>(ui->overwriteContextHint),
                      static_cast<QWidget*>(ui->buttonBox)}) {
@@ -156,10 +292,10 @@ void OverwriteInfoDialog::buildFluentLayout()
   names->addWidget(m_summary);
   head->addLayout(names, 1);
   // what to do with the files: keep them in a mod, or look at them
-  m_createMod = new QPushButton(FluentIcons::glyph(0xE8F4), tr("Create mod..."), card);
+  m_createMod = new QPushButton(FluentIcons::glyph(0xE8F4), tr("Create mod…"), card);
   m_createMod->setToolTip(tr("Move all files from Overwrite into a new regular mod"));
   m_createMod->setAutoDefault(false);
-  m_moveToMod = new QPushButton(FluentIcons::glyph(0xEA3C), tr("Move to a mod..."), card);
+  m_moveToMod = new QPushButton(FluentIcons::glyph(0xEA3C), tr("Move to a mod…"), card);
   m_moveToMod->setToolTip(tr("Choose a regular mod and move all files from Overwrite into it"));
   m_moveToMod->setAutoDefault(false);
   head->addWidget(m_createMod, 0, Qt::AlignVCenter);
@@ -170,6 +306,58 @@ void OverwriteInfoDialog::buildFluentLayout()
   head->addWidget(ui->explorerButton, 0, Qt::AlignVCenter);
   ui->explorerButton->show();
   layout->addLayout(head);
+
+  // search, expand and collapse, and emptying everything
+  auto* tools = new QFrame(card);
+  tools->setObjectName(QStringLiteral("fluentSettingRow"));
+  auto* toolsLayout = new QHBoxLayout(tools);
+  toolsLayout->setContentsMargins(12, 8, 12, 8);
+  toolsLayout->setSpacing(6);
+  auto* search = new QLineEdit(tools);
+  m_search     = search;
+  search->setObjectName(QStringLiteral("instanceFilter"));
+  search->setPlaceholderText(tr("Search files"));
+  search->setAccessibleName(tr("Search files"));
+  search->setClearButtonEnabled(true);
+  search->setMaximumWidth(320);
+  new SwallowEnter(search);
+  // the same in the tree, which ignores Enter and would pass it to a button
+  new SwallowEnter(ui->filesView);
+  toolsLayout->addWidget(search, 1);
+  auto* expand = FluentPanels::iconButton(0xF164, tr("Expand all"), tools);
+  auto* collapse = FluentPanels::iconButton(0xF166, tr("Collapse all"), tools);
+  toolsLayout->addWidget(expand);
+  toolsLayout->addWidget(collapse);
+  toolsLayout->addStretch(1);
+  m_empty = new QPushButton(FluentIcons::glyph(0xE74D, FluentIcons::Tone::Critical),
+                            tr("Empty to Recycle Bin…"), tools);
+  m_empty->setAutoDefault(false);
+  m_empty->setToolTip(tr("Move everything in Overwrite to the Recycle Bin"));
+  toolsLayout->addWidget(m_empty);
+  layout->addWidget(tools);
+  connect(expand, &QToolButton::clicked, ui->filesView, &QTreeView::expandAll);
+  connect(collapse, &QToolButton::clicked, ui->filesView, &QTreeView::collapseAll);
+  connect(search, &QLineEdit::textChanged, this, [this](const QString& text) {
+    if (m_FileSystemModel == nullptr) {
+      return;  // not even during a removal (a stand-in then); the next model reads the field
+    }
+    const QStringList filters = searchFilters(text);
+    m_FileSystemModel->setNameFilters(filters);
+    if (!filters.isEmpty()) {
+      ui->filesView->expandAll();
+    }
+  });
+  // one pass of the search's expansion per burst of folders (see watchModel())
+  auto* expandAgain = new QTimer(this);
+  expandAgain->setSingleShot(true);
+  expandAgain->setInterval(100);
+  connect(expandAgain, &QTimer::timeout, this, [this, search] {
+    if (!search->text().trimmed().isEmpty()) {
+      ui->filesView->expandAll();
+    }
+  });
+  m_expandAgain = expandAgain;
+  connect(m_empty, &QPushButton::clicked, this, &OverwriteInfoDialog::emptyOverwrite);
 
   auto* files = new QFrame(card);
   files->setObjectName(QStringLiteral("fluentSettingRow"));
@@ -187,9 +375,10 @@ void OverwriteInfoDialog::buildFluentLayout()
   auto* hintLayout = new QHBoxLayout(hint);
   hintLayout->setContentsMargins(18, 10, 18, 10);
   hintLayout->setSpacing(12);
-  auto* glyph = new QLabel(QString(QChar(0xE946)), hint);
+  auto* glyph = new QLabel(hint);
   glyph->setObjectName(QStringLiteral("instanceRowGlyph"));
   glyph->setFont(FluentIcons::font(16));
+  FluentIcons::setGlyph(glyph, 0xE946, 16, FluentIcons::Tone::Muted);
   hintLayout->addWidget(glyph, 0, Qt::AlignTop);
   ui->overwriteContextHint->setParent(hint);
   ui->overwriteContextHint->setObjectName(QStringLiteral("fluentSettingDescription"));
@@ -206,11 +395,8 @@ void OverwriteInfoDialog::buildFluentLayout()
   timer->setSingleShot(true);
   timer->setInterval(150);
   connect(timer, &QTimer::timeout, this, &OverwriteInfoDialog::updateSummary);
-  for (auto signal : {&QFileSystemModel::rowsInserted, &QFileSystemModel::rowsRemoved}) {
-    connect(m_FileSystemModel, signal, timer, qOverload<>(&QTimer::start));
-  }
-  connect(m_FileSystemModel, &QFileSystemModel::fileRenamed, timer,
-          qOverload<>(&QTimer::start));
+  m_summaryTimer = timer;
+  watchModel(m_FileSystemModel);
   updateSummary();
 }
 
@@ -231,13 +417,14 @@ void OverwriteInfoDialog::updateSummary()
                       QDir::System,
                   QDirIterator::Subdirectories);
   while (it.hasNext()) {
-    if (files + folders >= CountLimit) {
-      more = true;
-      break;
-    }
     it.next();
     if (it.fileInfo().isDir()) {
       ++folders;
+    } else if (files >= CountLimit) {
+      // "more than N files": only files count towards the limit, and one
+      // more file was found past it
+      more = true;
+      break;
     } else {
       ++files;
       bytes += it.fileInfo().size();
@@ -248,6 +435,7 @@ void OverwriteInfoDialog::updateSummary()
   if (m_createMod != nullptr) {
     m_createMod->setEnabled(files > 0 || folders > 0);
     m_moveToMod->setEnabled(files > 0 || folders > 0);
+    m_empty->setEnabled(files > 0 || folders > 0);
   }
 
   // the same words as the main window's Overwrite card
@@ -256,7 +444,7 @@ void OverwriteInfoDialog::updateSummary()
   } else if (files == 0 && !more) {
     m_summary->setText(tr("Only empty folders, safe to clear"));
   } else {
-    const QString size = QLocale().formattedDataSize(bytes);
+    const QString size = MOBase::localizedByteSize(bytes);
     if (more) {
       m_summary->setText(tr("More than %1 files, not part of any mod")
                              .arg(QLocale().toString(files)));
@@ -266,6 +454,54 @@ void OverwriteInfoDialog::updateSummary()
                                   : tr("%1 files, %2, not part of any mod")
                                         .arg(QLocale().toString(files), size));
   }
+}
+
+void OverwriteInfoDialog::emptyOverwrite()
+{
+  if (!m_ModInfo) {
+    return;
+  }
+  const QDir root(m_ModInfo->absolutePath());
+  QStringList entries;
+  for (const QFileInfo& info :
+       root.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden |
+                          QDir::System)) {
+    entries.append(QDir::toNativeSeparators(info.absoluteFilePath()));
+  }
+  if (entries.isEmpty()) {
+    return;
+  }
+
+  FluentContentDialog dlg(
+      this, QStringLiteral("OverwriteEmptyDialog"), tr("Empty Overwrite?"),
+      tr("Everything in Overwrite goes to the Recycle Bin: %1. Logs and settings that "
+         "DLL mods and tools wrote there are gone from the game until you restore "
+         "them.\n\nTo keep some files, move them to a mod first.")
+          .arg(m_summary != nullptr ? m_summary->text() : QString()));
+  auto* recycle = dlg.addButton(tr("Move to Recycle Bin"), true);
+  auto* cancel  = dlg.addButton(tr("Cancel"));
+  connect(recycle, &QPushButton::clicked, &dlg, &QDialog::accept);
+  connect(cancel, &QPushButton::clicked, &dlg, &QDialog::reject);
+  dlg.resize(520, dlg.sizeHint().height());
+  if (dlg.exec() != QDialog::Accepted) {
+    return;
+  }
+
+  // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
+  // and said yes when a file in use was skipped
+  MOShared::ShellRemoveResult removal;
+  whileUnwatched(entries, [&] {
+    removal = MOShared::shellRemove(entries, true, this);
+  });
+  if (!removal.removed()) {
+    log::error("failed to empty Overwrite, left {} (error {})",
+               removal.remaining.join(", "), removal.error);
+    if (!removal.aborted) {
+      reportError(tr("Some files in Overwrite couldn't be removed. Close programs "
+                     "using them and try again."));
+    }
+  }
+  updateSummary();
 }
 
 OverwriteInfoDialog::~OverwriteInfoDialog()
@@ -299,7 +535,8 @@ void OverwriteInfoDialog::done(int r)
 void OverwriteInfoDialog::setModInfo(ModInfo::Ptr modInfo)
 {
   m_ModInfo = modInfo;
-  if (QDir(modInfo->absolutePath()).exists()) {
+  // the folder comes back if something removed it
+  if (QDir().mkpath(modInfo->absolutePath())) {
     m_FileSystemModel->setRootPath(modInfo->absolutePath());
     updateSummary();
   } else {
@@ -308,102 +545,77 @@ void OverwriteInfoDialog::setModInfo(ModInfo::Ptr modInfo)
   }
 }
 
-bool OverwriteInfoDialog::recursiveDelete(const QModelIndex& index)
+QStringList OverwriteInfoDialog::selectedPaths() const
 {
-  for (int childRow = 0; childRow < m_FileSystemModel->rowCount(index); ++childRow) {
-    QModelIndex childIndex = m_FileSystemModel->index(childRow, 0, index);
-    if (m_FileSystemModel->isDir(childIndex)) {
-      if (!recursiveDelete(childIndex)) {
-        log::error("failed to delete {}", m_FileSystemModel->fileName(childIndex));
-        return false;
-      }
-    } else {
-      if (!m_FileSystemModel->remove(childIndex)) {
-        log::error("failed to delete {}", m_FileSystemModel->fileName(childIndex));
-        return false;
-      }
-    }
+  QStringList paths;
+  for (const QModelIndex& index : ui->filesView->selectionModel()->selectedRows(0)) {
+    paths.append(m_FileSystemModel->filePath(index));
   }
-  if (!m_FileSystemModel->remove(index)) {
-    log::error("failed to delete {}", m_FileSystemModel->fileName(index));
-    return false;
-  }
-  return true;
+  return paths;
 }
 
-void OverwriteInfoDialog::deleteFile(const QModelIndex& index)
+void OverwriteInfoDialog::deleteFiles(const QStringList& paths)
 {
+  if (paths.isEmpty()) {
+    return;
+  }
 
-  bool res = m_FileSystemModel->isDir(index) ? recursiveDelete(index)
-                                             : m_FileSystemModel->remove(index);
-  if (!res) {
-    QString fileName = m_FileSystemModel->fileName(index);
-    reportError(tr("Failed to delete \"%1\"").arg(fileName));
+  const QString message =
+      paths.size() == 1
+          ? tr("Move \"%1\" to the Recycle Bin?").arg(QFileInfo(paths[0]).fileName())
+          : tr("Move the selected files to the Recycle Bin?");
+
+  if (QMessageBox::question(this, tr("Confirm"), message,
+                            QMessageBox::Yes | QMessageBox::No,
+                            QMessageBox::No) != QMessageBox::Yes) {
+    return;
+  }
+
+  // what a program removed while the question was open is gone already, and the
+  // shell would stop at it
+  QStringList left;
+  for (const QString& path : paths) {
+    const QFileInfo info(path);
+    if (info.exists() || info.isSymLink()) {
+      left.append(path);
+    }
+  }
+
+  // MO2 Revamped: shellDelete() deleted for good where there is no Recycle Bin
+  // and said yes when a file in use was skipped
+  const QStringList targets = topmostPaths(left);
+  if (targets.isEmpty()) {
+    return;
+  }
+  MOShared::ShellRemoveResult removal;
+  whileUnwatched(targets, [&] {
+    removal = MOShared::shellRemove(targets, true, this);
+  });
+  if (!removal.removed()) {
+    log::error("failed to delete {} (error {})", removal.remaining.join(", "),
+               removal.error);
+    if (!removal.aborted) {
+      reportError(tr("Some of the selected files couldn't be removed. Close programs "
+                     "using them and try again."));
+    }
   }
 }
 
 void OverwriteInfoDialog::delete_activated()
 {
   if (ui->filesView->hasFocus()) {
-    QItemSelectionModel* selection = ui->filesView->selectionModel();
-
-    if (selection->hasSelection() && selection->selectedRows().count() >= 1) {
-
-      if (selection->selectedRows().count() == 0) {
-        return;
-      } else if (selection->selectedRows().count() == 1) {
-        QString fileName = m_FileSystemModel->fileName(selection->selectedRows().at(0));
-        if (QMessageBox::question(
-                this, tr("Confirm"),
-                tr("Are you sure you want to delete \"%1\"?").arg(fileName),
-                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-          return;
-        }
-      } else {
-        if (QMessageBox::question(
-                this, tr("Confirm"),
-                tr("Are you sure you want to delete the selected files?"),
-                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-          return;
-        }
-      }
-
-      foreach (QModelIndex index, selection->selectedRows()) {
-        deleteFile(index);
-      }
-    }
+    deleteFiles(selectedPaths());
   }
 }
 
 void OverwriteInfoDialog::deleteTriggered()
 {
-  if (m_FileSelection.count() == 0) {
-    return;
-  } else if (m_FileSelection.count() == 1) {
-    QString fileName = m_FileSystemModel->fileName(m_FileSelection.at(0));
-    if (QMessageBox::question(
-            this, tr("Confirm"),
-            tr("Are you sure you want to delete \"%1\"?").arg(fileName),
-            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-      return;
-    }
-  } else {
-    if (QMessageBox::question(this, tr("Confirm"),
-                              tr("Are you sure you want to delete the selected files?"),
-                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-      return;
-    }
-  }
-
-  foreach (QModelIndex index, m_FileSelection) {
-    deleteFile(index);
-  }
+  deleteFiles(m_FileSelection);
 }
 
 void OverwriteInfoDialog::renameTriggered()
 {
-  QModelIndex selection = m_FileSelection.at(0);
-  QModelIndex index     = selection.sibling(selection.row(), 0);
+  const QModelIndex index = m_FileSystemModel->index(m_FileSelection.value(0));
   if (!index.isValid() || m_FileSystemModel->isReadOnly()) {
     return;
   }
@@ -411,21 +623,19 @@ void OverwriteInfoDialog::renameTriggered()
   ui->filesView->edit(index);
 }
 
-void OverwriteInfoDialog::openFile(const QModelIndex& index)
-{
-  shell::Open(m_FileSystemModel->filePath(index));
-}
-
 void OverwriteInfoDialog::openTriggered()
 {
-  foreach (QModelIndex idx, m_FileSelection) {
-    openFile(idx);
+  for (const QString& path : m_FileSelection) {
+    shell::Open(path);
   }
 }
 
 void OverwriteInfoDialog::createDirectoryTriggered()
 {
-  QModelIndex selection = m_FileSelection.at(0);
+  const QModelIndex selection = m_FileSystemModel->index(m_FileSelection.value(0));
+  if (!selection.isValid()) {
+    return;
+  }
 
   QModelIndex index =
       m_FileSystemModel->isDir(selection) ? selection : selection.parent();
@@ -459,7 +669,12 @@ void OverwriteInfoDialog::on_explorerButton_clicked()
 void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& pos)
 {
   QItemSelectionModel* selectionModel = ui->filesView->selectionModel();
-  m_FileSelection                     = selectionModel->selectedRows(0);
+
+  // on empty space the menu is for the folder, not for what stayed selected
+  if (!ui->filesView->indexAt(pos).isValid()) {
+    ui->filesView->selectionModel()->clearSelection();
+  }
+  m_FileSelection = selectedPaths();
 
   QMenu menu(ui->filesView);
   menu.setToolTipsVisible(true);
@@ -468,8 +683,8 @@ void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& 
 
   bool hasFiles = false;
 
-  foreach (QModelIndex idx, m_FileSelection) {
-    if (m_FileSystemModel->fileInfo(idx).isFile()) {
+  for (const QString& path : m_FileSelection) {
+    if (QFileInfo(path).isFile()) {
       hasFiles = true;
       break;
     }
@@ -481,7 +696,7 @@ void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& 
       menu.addAction(m_OpenAction);
     }
     if (m_FileSelection.size() == 1) {
-      const QString path = m_FileSystemModel->filePath(m_FileSelection[0]);
+      const QString path = m_FileSelection[0];
       menu.addAction(menuGlyph(MenuGlyphs::Folder), tr("Show in folder"), [path] {
         shell::Explore(path);
       });
@@ -492,8 +707,7 @@ void OverwriteInfoDialog::on_filesView_customContextMenuRequested(const QPoint& 
     menu.addSeparator();
     menu.addAction(m_DeleteAction);
   } else {
-    m_FileSelection.clear();
-    m_FileSelection.append(m_FileSystemModel->index(m_FileSystemModel->rootPath(), 0));
+    m_FileSelection = {m_FileSystemModel->rootPath()};
   }
 
   menu.exec(ui->filesView->viewport()->mapToGlobal(pos));

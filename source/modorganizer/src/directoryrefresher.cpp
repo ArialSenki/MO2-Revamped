@@ -34,132 +34,21 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <gameplugins.h>
 
+#include <QElapsedTimer>
 #include <QApplication>
 #include <QDir>
+#include <QMetaObject>
+#include <filesystem>
+#include <map>
+#include <QSet>
 #include <QString>
+#include <QThread>
 
-#include <fstream>
+
+#include <climits>
 
 using namespace MOBase;
 using namespace MOShared;
-
-DirectoryStats::DirectoryStats()
-{
-  std::memset(this, 0, sizeof(DirectoryStats));
-}
-
-DirectoryStats& DirectoryStats::operator+=(const DirectoryStats& o)
-{
-  dirTimes += o.dirTimes;
-  fileTimes += o.fileTimes;
-  sortTimes += o.sortTimes;
-
-  subdirLookupTimes += o.subdirLookupTimes;
-  addDirectoryTimes += o.addDirectoryTimes;
-
-  filesLookupTimes += o.filesLookupTimes;
-  addFileTimes += o.addFileTimes;
-  addOriginToFileTimes += o.addOriginToFileTimes;
-  addFileToOriginTimes += o.addFileToOriginTimes;
-  addFileToRegisterTimes += o.addFileToRegisterTimes;
-
-  originExists += o.originExists;
-  originCreate += o.originCreate;
-  originsNeededEnabled += o.originsNeededEnabled;
-
-  subdirExists += o.subdirExists;
-  subdirCreate += o.subdirCreate;
-
-  fileExists += o.fileExists;
-  fileCreate += o.fileCreate;
-  filesInsertedInRegister += o.filesInsertedInRegister;
-  filesAssignedInRegister += o.filesAssignedInRegister;
-
-  return *this;
-}
-
-std::string DirectoryStats::csvHeader()
-{
-  QStringList sl = {"dirTimes",
-                    "fileTimes",
-                    "sortTimes",
-                    "subdirLookupTimes",
-                    "addDirectoryTimes",
-                    "filesLookupTimes",
-                    "addFileTimes",
-                    "addOriginToFileTimes",
-                    "addFileToOriginTimes",
-                    "addFileToRegisterTimes",
-                    "originExists",
-                    "originCreate",
-                    "originsNeededEnabled",
-                    "subdirExists",
-                    "subdirCreate",
-                    "fileExists",
-                    "fileCreate",
-                    "filesInsertedInRegister",
-                    "filesAssignedInRegister"};
-
-  return sl.join(",").toStdString();
-}
-
-std::string DirectoryStats::toCsv() const
-{
-  QStringList oss;
-
-  auto s = [](auto ns) {
-    return ns.count() / 1000.0 / 1000.0 / 1000.0;
-  };
-
-  oss << QString::number(s(dirTimes)) << QString::number(s(fileTimes))
-      << QString::number(s(sortTimes))
-
-      << QString::number(s(subdirLookupTimes)) << QString::number(s(addDirectoryTimes))
-
-      << QString::number(s(filesLookupTimes)) << QString::number(s(addFileTimes))
-      << QString::number(s(addOriginToFileTimes))
-      << QString::number(s(addFileToOriginTimes))
-      << QString::number(s(addFileToRegisterTimes))
-
-      << QString::number(originExists) << QString::number(originCreate)
-      << QString::number(originsNeededEnabled)
-
-      << QString::number(subdirExists) << QString::number(subdirCreate)
-
-      << QString::number(fileExists) << QString::number(fileCreate)
-      << QString::number(filesInsertedInRegister)
-      << QString::number(filesAssignedInRegister);
-
-  return oss.join(",").toStdString();
-}
-
-void dumpStats(std::vector<DirectoryStats>& stats)
-{
-  static int run = 0;
-  static const std::string file("c:\\tmp\\data.csv");
-
-  if (run == 0) {
-    std::ofstream out(file, std::ios::out | std::ios::trunc);
-    out << std::format("what,run,{}", DirectoryStats::csvHeader()) << "\n";
-  }
-
-  std::sort(stats.begin(), stats.end(), [](auto&& a, auto&& b) {
-    return (naturalCompare(QString::fromStdString(a.mod),
-                           QString::fromStdString(b.mod)) < 0);
-  });
-
-  std::ofstream out(file, std::ios::app);
-
-  DirectoryStats total;
-  for (const auto& s : stats) {
-    out << std::format("{},{},{}", s.mod, run, s.toCsv()) << "\n";
-    total += s;
-  }
-
-  out << std::format("total,{},{}", run, total.toCsv()) << "\n";
-
-  ++run;
-}
 
 DirectoryRefresher::DirectoryRefresher(OrganizerCore* core, std::size_t threadCount)
     : m_Core(*core), m_threadCount(threadCount), m_lastFileCount(0)
@@ -180,12 +69,139 @@ void DirectoryRefresher::setMods(
   m_Mods.clear();
   for (auto mod = mods.begin(); mod != mods.end(); ++mod) {
     QString name      = std::get<0>(*mod);
-    ModInfo::Ptr info = ModInfo::getByIndex(ModInfo::getIndex(name));
+    if (isReservedModEntry(name, std::get<1>(*mod))) {
+      continue;
+    }
+    // MO2 Revamped: a mod renamed or removed since the list was made; its
+    // UINT_MAX index gave Overwrite, whose files were then taken for it
+    const unsigned int index = ModInfo::getIndex(name);
+    if (index == UINT_MAX) {
+      log::warn("refresh: the mod '{}' is no longer there, skipped", name);
+      continue;
+    }
+    ModInfo::Ptr info = ModInfo::getByIndex(index);
     m_Mods.push_back(EntryInfo(name, std::get<1>(*mod), info->stealFiles(),
                                info->archives(), std::get<2>(*mod)));
   }
 
   m_EnabledArchives = managedArchives;
+
+  // MO2 Revamped: a game whose plugin reads its own archives (Baldur's Gate
+  // 3's paks); only with archive parsing, like Bethesda's BSAs
+  m_GameArchives.clear();
+  m_GameMoves.clear();
+  if (Settings::instance().archiveParsing()) {
+    std::vector<std::pair<QString, QString>> active;
+    for (const auto& e : m_Mods) {
+      if (e.stealFiles.isEmpty()) {
+        active.emplace_back(e.modName, e.absolutePath);
+      }
+    }
+    auto* game = qApp->property("managed_game").value<IPluginGame*>();
+    auto* object =
+        game == nullptr ? nullptr : static_cast<QObject*>(game);
+    if (object != nullptr && !active.empty()) {
+      const QVariant answer = GameArchives::query(object, active);
+      m_GameArchives        = GameArchives::parse(answer);
+      m_GameMoves           = GameArchives::parseMoves(answer);
+    }
+  }
+}
+
+void DirectoryRefresher::addGameArchivesToStructure(
+    DirectoryEntry* directoryStructure, const std::vector<GameArchives::Archive>& archives)
+{
+  if (archives.empty()) {
+    return;
+  }
+  std::map<QString, const EntryInfo*> byName;
+  for (const auto& e : m_Mods) {
+    byName.emplace(e.modName, &e);
+  }
+  DirectoryStats dummy;
+  std::size_t count = 0;
+  for (const auto& a : archives) {
+    const auto found = byName.find(a.mod);
+    if (found == byName.end()) {
+      continue;
+    }
+    const EntryInfo& e = *found->second;
+    const QString archivePath = QDir(e.absolutePath).filePath(a.name);
+    FILETIME ft            = {};
+    std::error_code ec;
+    const auto lwt = std::filesystem::last_write_time(archivePath.toStdWString(), ec);
+    if (!ec) {
+      ft = ToFILETIME(lwt);
+    }
+    std::vector<std::wstring> files;
+    files.reserve(static_cast<std::size_t>(a.files.size()));
+    for (const auto& f : a.files) {
+      files.push_back(f.toStdWString());
+    }
+    directoryStructure->addFromArchiveList(
+        e.modName.toStdWString(), QDir::toNativeSeparators(e.absolutePath).toStdWString(),
+        e.priority + 1, a.name.toStdWString(), a.order, files, ft, dummy);
+    count += files.size();
+  }
+  log::debug("refresher: {} files from {} archives the game plugin read", count,
+             archives.size());
+}
+
+void DirectoryRefresher::moveGameFolders(DirectoryEntry* directoryStructure,
+                                         const std::vector<GameArchives::Move>& moves)
+{
+  if (moves.empty()) {
+    return;
+  }
+  DirectoryStats dummy;
+  std::size_t count = 0;
+  for (const auto& m : moves) {
+    count += directoryStructure->moveOriginFiles(
+        m.mod.toStdWString(), QDir::toNativeSeparators(m.folder).toStdWString(),
+        QDir::toNativeSeparators(m.to).toStdWString(), dummy);
+  }
+  log::debug("refresher: {} loose files moved by {} folder moves of the game plugin",
+             count, moves.size());
+}
+
+bool DirectoryRefresher::isReservedModEntry(const QString& modName,
+                                            const QString& modPath)
+{
+  if (!ModInfo::isReservedModName(modName)) {
+    return false;
+  }
+
+  // the real Overwrite is the one entry that may have its name
+  const auto overwrite = ModInfo::getOverwrite();
+  if (overwrite != nullptr &&
+      QDir::cleanPath(modPath).compare(QDir::cleanPath(overwrite->absolutePath()),
+                                       Qt::CaseInsensitive) == 0) {
+    return false;
+  }
+
+  // MO2 Revamped: a mod folder named "data", like a secondary data folder or
+  // "Overwrite", shared that origin and its files counted as the game's; it is
+  // left out of the file structure, and the user is told once per name
+  static QSet<QString> told;
+  log::warn("mod '{}' has a name Mod Organizer keeps for its own origins; its files "
+            "are not used",
+            modName);
+  if (!told.contains(modName.toLower())) {
+    told.insert(modName.toLower());
+    const QString text = tr("The mod \"%1\" has a name Mod Organizer uses for the "
+                            "game's own files or for Overwrite, so its files are not "
+                            "used. Rename the mod to use them.")
+                             .arg(modName);
+    // on the main thread once it is free: the first refresh runs before the main
+    // window listens to error(), so the message goes straight to a dialog
+    QMetaObject::invokeMethod(
+        qApp,
+        [text] {
+          reportError(text);
+        },
+        Qt::QueuedConnection);
+  }
+  return true;
 }
 
 void DirectoryRefresher::cleanStructure(DirectoryEntry* structure)
@@ -201,38 +217,80 @@ void DirectoryRefresher::cleanStructure(DirectoryEntry* structure)
   }
 }
 
+void DirectoryRefresher::reloadOrigin(DirectoryEntry* structure, int originID)
+{
+  FilesOrigin& origin = structure->getOriginByID(originID);
+  origin.enable(false);
+
+  DirectoryStats dummy;
+  structure->addFromOrigin(origin.getName(), origin.getPath(), origin.getPriority(),
+                           dummy);
+
+  cleanStructure(structure);
+
+  // files added to a structure in use go in front of the origins of lower
+  // priority: the conflicts would list those as overwriting this one
+  for (const FileEntryPtr& file : origin.getFiles()) {
+    file->sortOrigins();
+  }
+}
+
 void DirectoryRefresher::addModBSAToStructure(DirectoryEntry* root,
                                               const QString& modName, int priority,
                                               const QString& directory,
                                               const QStringList& archives)
 {
-  QStringList loadOrder;
+  addModBSAToStructure(root, modName, priority, directory, archives,
+                       m_EnabledArchives);
+}
+
+void DirectoryRefresher::addModBSAToStructure(DirectoryEntry* root,
+                                              const QString& modName, int priority,
+                                              const QString& directory,
+                                              const QStringList& archives,
+                                              const std::set<QString>& enabled)
+{
+  addModBSAToStructure(root, modName, priority, directory, archives,
+                       archiveContext(enabled));
+}
+
+DirectoryRefresher::ArchiveContext
+DirectoryRefresher::archiveContext(const std::set<QString>& enabled) const
+{
+  ArchiveContext context;
 
   auto gamePlugins = m_Core.gameFeatures().gameFeature<GamePlugins>();
   if (gamePlugins) {
-    loadOrder = gamePlugins->getLoadOrder();
+    const QStringList loadOrder = gamePlugins->getLoadOrder();
+    context.loadOrder.reserve(static_cast<std::size_t>(loadOrder.size()));
+    for (auto&& s : loadOrder) {
+      context.loadOrder.push_back(s.toStdWString());
+    }
   }
 
-  std::vector<std::wstring> lo;
-  for (auto&& s : loadOrder) {
-    lo.push_back(s.toStdWString());
+  for (auto&& a : enabled) {
+    context.enabledArchives.insert(a.toStdWString());
   }
 
+  return context;
+}
+
+void DirectoryRefresher::addModBSAToStructure(DirectoryEntry* root,
+                                              const QString& modName, int priority,
+                                              const QString& directory,
+                                              const QStringList& archives,
+                                              const ArchiveContext& context)
+{
   std::vector<std::wstring> archivesW;
   for (auto&& a : archives) {
     archivesW.push_back(a.toStdWString());
-  }
-
-  std::set<std::wstring> enabledArchives;
-  for (auto&& a : m_EnabledArchives) {
-    enabledArchives.insert(a.toStdWString());
   }
 
   DirectoryStats dummy;
 
   root->addFromAllBSAs(modName.toStdWString(),
                        QDir::toNativeSeparators(directory).toStdWString(), priority,
-                       archivesW, enabledArchives, lo, dummy);
+                       archivesW, context.enabledArchives, context.loadOrder, dummy);
 }
 
 void DirectoryRefresher::stealModFilesIntoStructure(DirectoryEntry* directoryStructure,
@@ -271,27 +329,9 @@ void DirectoryRefresher::stealModFilesIntoStructure(DirectoryEntry* directoryStr
     } else {
       QString warnStr = fileInfo.absolutePath();
       if (warnStr.isEmpty())
-        warnStr = filename;
+        warnStr = filename;  // cov-exclude: a file name always has a folder in front
       log::warn("file not found: {}", warnStr);
     }
-  }
-}
-
-void DirectoryRefresher::addModFilesToStructure(DirectoryEntry* directoryStructure,
-                                                const QString& modName, int priority,
-                                                const QString& directory,
-                                                const QStringList& stealFiles)
-{
-  TimeThis tt("DirectoryRefresher::addModFilesToStructure()");
-
-  std::wstring directoryW = ToWString(QDir::toNativeSeparators(directory));
-  DirectoryStats dummy;
-
-  if (stealFiles.length() > 0) {
-    stealModFilesIntoStructure(directoryStructure, modName, priority, directory,
-                               stealFiles);
-  } else {
-    directoryStructure->addFromOrigin(ToWString(modName), directoryW, priority, dummy);
   }
 }
 
@@ -327,8 +367,10 @@ struct ModThread
   std::wstring path;
   int prio = -1;
   std::vector<std::wstring> archives;
-  std::set<std::wstring> enabledArchives;
-  DirectoryStats* stats = nullptr;
+  // MO2 Revamped: shared by all the mods, built once per refresh
+  const std::set<std::wstring>* enabledArchives = nullptr;
+  const std::vector<std::wstring>* loadOrder = nullptr;
+  DirectoryStats* stats                      = nullptr;
   env::DirectoryWalker walker;
 
   std::condition_variable cv;
@@ -356,18 +398,10 @@ struct ModThread
     ds->addFromOrigin(walker, modName, path, prio, *stats);
 
     if (Settings::instance().archiveParsing()) {
-      QStringList loadOrder;
-      auto gamePlugins = gameFeatures->gameFeature<GamePlugins>();
-      if (gamePlugins) {
-        loadOrder = gamePlugins->getLoadOrder();
-      }
-
-      std::vector<std::wstring> lo;
-      for (auto&& s : loadOrder) {
-        lo.push_back(s.toStdWString());
-      }
-
-      ds->addFromAllBSAs(modName, path, prio, archives, enabledArchives, lo, *stats);
+      // from MO2 3ef0db4 (#2239): the load order is computed once by
+      // addMultipleModsFilesToStructure()
+      ds->addFromAllBSAs(modName, path, prio, archives, *enabledArchives, *loadOrder,
+                         *stats);
     }
 
     if (progress) {
@@ -380,6 +414,11 @@ struct ModThread
 };
 
 env::ThreadPool<ModThread> g_threads;
+
+// MO2 Revamped: for the mods the main thread adds to the structure in use (a mod
+// enabled while a refresh runs). Sharing the refresher's pool, its
+// waitForAll() waited for the refresh's own mods too, freezing the window
+env::ThreadPool<ModThread> g_mainThreads;
 
 void DirectoryRefresher::updateProgress(const DirectoryRefreshProgress* p)
 {
@@ -397,8 +436,30 @@ void DirectoryRefresher::addMultipleModsFilesToStructure(
     progress->start(entries.size());
   }
 
+  auto& threads =
+      (QThread::currentThread() == thread()) ? g_threads : g_mainThreads;
+
   log::debug("refresher: using {} threads", m_threadCount);
-  g_threads.setMax(m_threadCount);
+  threads.setMax(m_threadCount);
+
+  // from MO2 3ef0db4 (#2239): get the load order once instead of in every thread
+  std::vector<std::wstring> loadOrder;
+  if (Settings::instance().archiveParsing()) {
+    auto gamePlugins = m_Core.gameFeatures().gameFeature<GamePlugins>();
+    if (gamePlugins) {
+      const QStringList lo = gamePlugins->getLoadOrder();
+      loadOrder.reserve(lo.size());
+      for (auto&& s : lo) {
+        loadOrder.push_back(s.toStdWString());
+      }
+    }
+  }
+
+  // MO2 Revamped: the enabled archives once, not converted again for each mod
+  std::set<std::wstring> enabledArchives;
+  for (auto&& a : m_EnabledArchives) {
+    enabledArchives.insert(a.toStdWString());
+  }
 
   for (std::size_t i = 0; i < entries.size(); ++i) {
     const auto& e  = entries[i];
@@ -417,7 +478,7 @@ void DirectoryRefresher::addMultipleModsFilesToStructure(
           progress->addDone();
         }
       } else {
-        auto& mt = g_threads.request();
+        auto& mt = threads.request();
 
         mt.gameFeatures = &m_Core.gameFeatures();
         mt.progress     = progress;
@@ -431,34 +492,33 @@ void DirectoryRefresher::addMultipleModsFilesToStructure(
           mt.archives.push_back(a.toStdWString());
         }
 
-        mt.enabledArchives.clear();
-        for (auto&& a : m_EnabledArchives) {
-          mt.enabledArchives.insert(a.toStdWString());
-        }
+        mt.enabledArchives = &enabledArchives;
 
-        mt.stats = &stats[i];
+        mt.loadOrder = &loadOrder;
+        mt.stats     = &stats[i];
 
         mt.wakeup();
       }
+      // cov-exclude-begin: only running out of memory throws here (the folders
+      // are read on the pool's threads)
     } catch (const std::exception& ex) {
       emit error(tr("failed to read mod (%1): %2").arg(e.modName, ex.what()));
     }
+    // cov-exclude-end
   }
 
-  g_threads.waitForAll();
-
-  if constexpr (DirectoryStats::EnableInstrumentation) {
-    dumpStats(stats);
-  }
+  threads.waitForAll();
 }
 
 void DirectoryRefresher::refresh()
 {
   SetThisThreadName("DirectoryRefresher");
   TimeThis tt("DirectoryRefresher::refresh()");
+  QElapsedTimer stage;
+  stage.start();
   auto* p = new DirectoryRefreshProgress(this);
 
-  {
+  try {
     QMutexLocker locker(&m_RefreshLock);
 
     m_Root.reset(new DirectoryEntry(L"data", nullptr, 0));
@@ -485,14 +545,35 @@ void DirectoryRefresher::refresh()
       return lhs.priority < rhs.priority;
     });
 
+    const qint64 tData = stage.restart();
     addMultipleModsFilesToStructure(m_Root.get(), m_Mods, p);
+    moveGameFolders(m_Root.get(), m_GameMoves);
+    addGameArchivesToStructure(m_Root.get(), m_GameArchives);
+    const qint64 tMods = stage.restart();
 
     m_Root->getFileRegister()->sortOrigins();
+    const qint64 tSort = stage.restart();
 
     cleanStructure(m_Root.get());
 
     m_lastFileCount = m_Root->getFileRegister()->highestCount();
-    log::debug("refresher saw {} files", m_lastFileCount);
+    log::debug("refresher saw {} files (game folders {} ms, mods {} ms, sorting origins "
+               "{} ms, cleaning {} ms)",
+               m_lastFileCount, tData, tMods, tSort, stage.elapsed());
+  } catch (const std::exception& e) {
+    // what was read is dropped: the plugin list built from a partial structure
+    // would be saved without the mods' plugins. The core keeps the previous one
+    log::error("the directory refresh failed: {}", e.what());
+    {
+      QMutexLocker locker(&m_RefreshLock);
+      m_Root.reset();
+    }
+    emit error(tr("The list of files could not be read: %1").arg(e.what()));
+
+    p->finish();
+    emit progress(p);
+    emit refreshFailed();
+    return;
   }
 
   p->finish();

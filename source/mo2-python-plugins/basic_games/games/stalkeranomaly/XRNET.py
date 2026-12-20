@@ -27,8 +27,11 @@ class XRNETState:
         vec.y = self.f_q8(reader, fmin.y, fmax.y)
         vec.z = self.f_q8(reader, fmin.z, fmax.z)
         vec.x = self.clamp(vec.x, fmin.x, fmax.x)
-        vec.y = self.clamp(vec.x, fmin.y, fmax.y)
+        # MO2 Revamped: y was clamped from x's value, and the vectors were never
+        # returned, so read() set the position and quaternion to None
+        vec.y = self.clamp(vec.y, fmin.y, fmax.y)
         vec.z = self.clamp(vec.z, fmin.z, fmax.z)
+        return vec
 
     def fqt_q8(self, reader: XRReader):
         vec = IVec4(0.0, 0.0, 0.0, 0.0)
@@ -40,6 +43,7 @@ class XRNETState:
         vec.y = self.clamp(vec.y, -1.0, 1.0)
         vec.z = self.clamp(vec.z, -1.0, 1.0)
         vec.w = self.clamp(vec.w, -1.0, 1.0)
+        return vec
 
     def f_q8(self, reader: XRReader, fmin: float, fmax: float):
         return (float(reader.u8()) / 255.0) * (fmax - fmin) + fmin

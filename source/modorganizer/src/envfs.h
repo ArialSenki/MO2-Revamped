@@ -1,33 +1,12 @@
 #ifndef ENV_ENVFS_H
 #define ENV_ENVFS_H
 
+#include <atomic>
 #include "thread_utils.h"
 #include <thread>
 
 namespace env
 {
-
-struct File
-{
-  std::wstring name;
-  std::wstring lcname;
-  FILETIME lastModified;
-  uint64_t size;
-
-  File(std::wstring_view name, FILETIME ft, uint64_t size);
-};
-
-struct Directory
-{
-  std::wstring name;
-  std::wstring lcname;
-
-  std::vector<Directory> dirs;
-  std::vector<File> files;
-
-  Directory();
-  Directory(std::wstring_view name);
-};
 
 template <class T>
 class ThreadPool
@@ -76,7 +55,7 @@ public:
   T& request()
   {
     if (m_threads.empty()) {
-      std::terminate();
+      std::terminate();  // cov-exclude: ends the process
     }
 
     for (;;) {
@@ -90,14 +69,6 @@ public:
       }
 
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-  }
-
-  template <class F>
-  void forEach(F&& f)
-  {
-    for (auto& ti : m_threads) {
-      f(ti.o);
     }
   }
 
@@ -171,6 +142,17 @@ using FileF     = void(void*, std::wstring_view, FILETIME, uint64_t);
 
 void setHandleCloserThreadCount(std::size_t n);
 
+// MO2 Revamped: for walks that must know they saw everything (a copy) or
+// stop early (a cancelled measure). While set on a thread, forEachEntry() on
+// that thread counts the folders it couldn't read and stops when cancel is
+// set; other walks are unaffected.
+struct WalkControl
+{
+  const std::atomic_bool* cancel = nullptr;
+  std::size_t errors             = 0;
+};
+void setWalkControl(WalkControl* control);
+
 class DirectoryWalker
 {
 public:
@@ -183,9 +165,6 @@ private:
 
 void forEachEntry(const std::wstring& path, void* cx, DirStartF* dirStartF,
                   DirEndF* dirEndF, FileF* fileF);
-
-Directory getFilesAndDirs(const std::wstring& path);
-Directory getFilesAndDirsWithFind(const std::wstring& path);
 
 }  // namespace env
 

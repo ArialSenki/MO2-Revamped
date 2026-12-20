@@ -100,21 +100,20 @@ void FilesOrigin::removeFile(FileIndex index)
   if (iter != m_Files.end()) {
     m_Files.erase(iter);
   }
+  m_Sources.erase(index);
 }
 
-bool FilesOrigin::containsArchive(std::wstring archiveName)
+void FilesOrigin::setSourcePath(FileIndex index, std::wstring relativePath)
 {
   std::scoped_lock lock(m_Mutex);
+  m_Sources[index] = std::move(relativePath);
+}
 
-  for (FileIndex fileIdx : m_Files) {
-    if (FileEntryPtr p = m_FileRegister.lock()->getFile(fileIdx)) {
-      if (p->isFromArchive(archiveName)) {
-        return true;
-      }
-    }
-  }
-
-  return false;
+std::wstring FilesOrigin::sourcePath(FileIndex index) const
+{
+  std::scoped_lock lock(m_Mutex);
+  const auto it = m_Sources.find(index);
+  return it == m_Sources.end() ? std::wstring() : it->second;
 }
 
 }  // namespace MOShared

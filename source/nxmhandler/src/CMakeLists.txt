@@ -9,6 +9,11 @@ mo2_configure_executable(nxmhandler
 # and reads programs' version resources (version)
 target_link_libraries(nxmhandler PRIVATE dwmapi version)
 
+# MO2 Revamped: the glyphs' SVGs (src/glyphs.qrc) where no icon font is
+# installed (Wine, Proton); Qt6Svg.dll is in MO2's dlls folder
+find_package(Qt6 COMPONENTS Svg REQUIRED)
+target_link_libraries(nxmhandler PRIVATE Qt6::Svg)
+
 # MO2 Revamped: keep local source paths out of Release binaries, as for
 # ModOrganizer.exe (source/modorganizer/src/CMakeLists.txt); Build-Release.ps1
 # rejects a payload that contains them. MSVC 19.30+ needs deterministic
@@ -19,6 +24,12 @@ if(MSVC AND MSVC_VERSION GREATER_EQUAL 1930)
 	if(NOT NXM_PROJECT_SOURCE_PATH STREQUAL "")
 		target_compile_options(nxmhandler PRIVATE
 			"$<$<CONFIG:Release>:/pathmap:${NXM_PROJECT_SOURCE_PATH}=NXM_SOURCE>")
+	endif()
+	# uibase's headers, from source/upstream
+	if(MO2_SUPER_PATH)
+		file(TO_CMAKE_PATH "${MO2_SUPER_PATH}" NXM_UPSTREAM_SOURCE_PATH)
+		target_compile_options(nxmhandler PRIVATE
+			"$<$<CONFIG:Release>:/pathmap:${NXM_UPSTREAM_SOURCE_PATH}=MO2_UPSTREAM>")
 	endif()
 	if(BOOST_ROOT)
 		get_filename_component(NXM_DEPENDENCY_BUILD_ROOT "${BOOST_ROOT}" DIRECTORY)

@@ -30,6 +30,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include <shared_memory.h>
 #include <sharedparameters.h>
 #include <shmlogger.h>
+#include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 #include <usvfsparameters.h>
 #include <winapi.h>
@@ -71,28 +72,6 @@ T getParameter(std::vector<std::string>& arguments, const std::string& key,
   }
 }
 
-static void exceptionDialog(int line, int num, ...)
-{
-  va_list args;
-  va_start(args, num);
-
-  std::wstring wstr;
-  WCHAR buf[256];
-  wstr.append(L"Unhandled USVFS proxy exception (line ");
-  wsprintf(buf, L"%d): ", line);
-  wstr.append(buf);
-  for (int i = 0; i < num; i++) {
-    wsprintf(buf, L"%S", va_arg(args, const char*));
-    if (i < num - 1)
-      wsprintf(buf, L", ");
-    wstr.append(buf);
-  }
-
-  MessageBox(NULL, wstr.data(), NULL, MB_OK);
-
-  va_end(args);
-}
-
 int main(int argc, char** argv)
 {
   std::shared_ptr<spdlog::logger> logger;
@@ -100,26 +79,22 @@ int main(int argc, char** argv)
   std::vector<std::string> arguments;
   std::copy(argv + 1, argv + argc, std::back_inserter(arguments));
 
-  std::string instance;
+  // The log is the queue of Mod Organizer. Without it, the program must still be
+  // hooked: a queue left behind by a Mod Organizer run as administrator can't be
+  // opened by one that isn't, and no 32-bit program started any more.
   try {
     SHMLogger::open("usvfs");
     logger = spdlog::create<usvfs::sinks::shm_sink>("usvfs", "usvfs");
-    logger->set_pattern("%H:%M:%S.%e [%L] (proxy) %v");
+  } catch (const std::exception&) {
+    logger = spdlog::create<spdlog::sinks::null_sink_mt>("usvfs");
+  }
+  logger->set_pattern("%H:%M:%S.%e [%L] (proxy) %v");
 
+  std::string instance;
+  try {
     instance = getParameter<std::string>(arguments, "instance", true);
   } catch (const std::exception& e) {
-    if (logger.get() == nullptr) {
-      exceptionDialog(__LINE__, 1, e.what());
-      return 1;
-    }
-    try {
-      logger->critical("{}", e.what());
-    } catch (const spdlog::spdlog_ex& e2) {
-      exceptionDialog(__LINE__, 2, e.what(), e2.what());
-      // no way to log this
-    } catch (const std::exception&) {
-      logger->critical(e.what());
-    }
+    logger->critical("{}", e.what());
     return 1;
   }
 
@@ -208,14 +183,9 @@ int main(int argc, char** argv)
 
     return 0;
   } catch (const std::exception& e) {
-    try {
-      logger->critical("unhandled exception: {}", e.what());
-      logExtInfo(e);
-    } catch (const spdlog::spdlog_ex& e2) {
-      // no way to log this
-      exceptionDialog(__LINE__, 2, e.what(), e2.what());
-    } catch (const std::exception&) {
-      logger->critical(e.what());
-    }
+    logger->critical("unhandled exception: {}", e.what());
+    logExtInfo(e);
   }
+  // what started this reads the exit code: the process wasn't injected
+  return 1;
 }

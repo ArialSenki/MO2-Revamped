@@ -17,7 +17,11 @@
 #include "handlereditdialog.h"
 #include <QLocale>
 #include <QPushButton>
+#include <QTimer>
 #include <QTranslator>
+
+#include "../../revamped/fonts/cjkfonts.h"
+#include "../../revamped/wine/winegaps.h"
 
 
 #pragma comment(linker, "/manifestDependency:\"name='dlls' processorArchitecture='x86' version='1.0.0.0' type='win32' \"")
@@ -46,22 +50,36 @@ void logHandler(QtMsgType type, const QMessageLogContext &context, const QString
   file.write(qUtf8Printable(QString("[%1] %2\n").arg(QDateTime::currentDateTime().toString()).arg(message)));
 }
 
-void handleLink(const QString &executable, const QString &arguments, const QString &link)
+// false when the link was refused (the user is told)
+bool handleLink(const QString &executable, const QString &arguments, const QString &link)
 {
   QString quotedExecutable(executable);
   if (!quotedExecutable.contains(QRegularExpression("^\".*\"$"))) {
     quotedExecutable = '"' + quotedExecutable + '"';
   }
 
-  QString quotedLink(link);
-  if (!quotedLink.contains(QRegularExpression("^\".*\"$"))) {
-    quotedLink = '"' + quotedLink + '"';
+  // MO2 Revamped: a link is one argument. A quote or a control character in it
+  // would close the quotes below and hand Mod Organizer arguments of its own
+  // (run <program>, for one); browsers encode them, other programs may not
+  for (const QChar c : link) {
+    if (c == u'"' || c.unicode() < 0x20 || c.unicode() == 0x7f) {
+      qWarning("link refused: it holds a quote or a control character");
+      QMessageBox::warning(nullptr, QCoreApplication::translate("NxmHandler", "Invalid Arguments"),
+                           QCoreApplication::translate("NxmHandler",
+                                                       "This nxm link holds a quote or a control "
+                                                       "character, which no Nexus link has, so it "
+                                                       "wasn't opened. The program that passed it "
+                                                       "may have changed it."));
+      return false;
+    }
   }
+  const QString quotedLink = '"' + link + '"';
 
   ::ShellExecute(nullptr, TEXT("open"), ToWString(quotedExecutable).c_str(),
                  ToWString(arguments + " " + quotedLink).c_str(),
                  ToWString(QFileInfo(quotedExecutable).absolutePath()).c_str(),
                  SW_SHOWNORMAL);
+  return true;
 }
 
 HandlerStorage *registerExecutable(const QDir &storagePath,
@@ -154,8 +172,32 @@ HandlerStorage *loadStorage(bool forceReg, bool startupRegistration)
         QMessageBox::Yes | QMessageBox::No | QMessageBox::Save);
     registerBox.button(QMessageBox::Save)
         ->setText(QCoreApplication::translate("NxmHandler", "No, don't ask again"));
-    registerBox.setDefaultButton(QMessageBox::Yes);
-    switch (registerBox.exec()) {
+    // MO2 Revamped: "No" by default; the box can come in front while the user is
+    // typing, and an Enter meant for something else must not take the links over
+    registerBox.setDefaultButton(QMessageBox::No);
+    // MO2 Revamped: Mod Organizer starts "reg" at every start and instance
+    // switch and doesn't wait for it. Unanswered (MO2 hidden, on another
+    // desktop, the box behind its window), each one stayed alive for good and
+    // kept uibase.dll in use: only one asks at a time, in front, and gives up
+    // after two minutes with nothing saved, so the next start asks again
+    HANDLE promptMutex = nullptr;
+    if (startupRegistration && !forceReg) {
+      promptMutex = ::CreateMutexW(nullptr, TRUE, L"Local\\MO2Revamped-nxmhandler-register-prompt");
+      if (promptMutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+        ::CloseHandle(promptMutex);
+        return nullptr;
+      }
+      registerBox.setWindowFlag(Qt::WindowStaysOnTopHint);
+      QTimer::singleShot(120000, &registerBox, [&registerBox] {
+        registerBox.done(QMessageBox::Cancel);
+      });
+    }
+    const int answer = registerBox.exec();
+    if (promptMutex != nullptr) {
+      ::ReleaseMutex(promptMutex);
+      ::CloseHandle(promptMutex);
+    }
+    switch (answer) {
       case QMessageBox::Yes: {
         // base dir is either the global dir if it exists or the local application
         // dir
@@ -248,15 +290,34 @@ static QString interfaceLanguage()
   return QLocale::system().name();
 }
 
+// the language as its file is named: Windows can say "nl_BE" or "zh_HK", the files are
+// "nl_NL" and "zh_TW"
+static QString withTranslation(const QString &language, const QString &directory)
+{
+  const QDir dir(directory);
+  const QString base = language.section('_', 0, 0);
+  if (dir.exists("revamped_" + language + ".qm") || dir.exists("revamped_" + base + ".qm")) {
+    return language;
+  }
+  if (QLocale(language).script() == QLocale::TraditionalHanScript) {
+    return "zh_TW";
+  }
+  const QStringList others =
+      dir.entryList({"revamped_" + base + "_*.qm"}, QDir::Files, QDir::Name);
+  return others.isEmpty() ? language
+                          : others.first().section('_', 1).section('.', 0, 0);
+}
+
 // Qt's own strings, then nxmhandler's, then MO2 Revamped's (which also carry
 // the text of this redesigned window); Qt searches the last one first
 static void installTranslators(QApplication &app)
 {
-  const QString language = interfaceLanguage();
+  const QString directory = QCoreApplication::applicationDirPath() + "/translations";
+  const QString language  = withTranslation(interfaceLanguage(), directory);
+  mo2r::useCjkFaces(language);
   if (language.startsWith("en", Qt::CaseInsensitive)) {
     return;
   }
-  const QString directory = QCoreApplication::applicationDirPath() + "/translations";
   for (const char *name : {"qtbase", "nxmhandler", "revamped"}) {
     auto *translator = new QTranslator(&app);
     if (translator->load(QString("%1_%2").arg(QLatin1String(name), language), directory)) {
@@ -280,7 +341,7 @@ static bool chooseHandlerFor(HandlerStorage &storage, const QString &game)
   box.setInformativeText(QCoreApplication::translate("NxmHandler",
       "Choose the Mod Organizer that should open links for this game and the link is "
       "passed on to it right away. If Mod Organizer should handle it, you can also go to "
-      "Settings > Nexus there and click \"Associate with ... links\"."));
+      "Settings > Nexus there and click \"Register MO2 for Nexus download links\"."));
   QPushButton *choose = box.addButton(
       QCoreApplication::translate("NxmHandler", "Choose a program..."), QMessageBox::AcceptRole);
   box.addButton(QMessageBox::Close);
@@ -309,6 +370,8 @@ static bool chooseHandlerFor(HandlerStorage &storage, const QString &game)
 
 int main(int argc, char *argv[])
 {
+  // under Wine, Qt's colour profile call would end the process (winegaps.h)
+  mo2r::wine::fillGaps();
   QApplication app(argc, argv);
   Fluent::install(app);
   installTranslators(app);
@@ -385,8 +448,7 @@ int main(int argc, char *argv[])
           arguments = handlerVals.join(" ");
         }
         if (!QFileInfo(executable).isFile()) return 1;
-        handleLink(executable, arguments, args.at(1));
-        return 0;
+        return handleLink(executable, arguments, args.at(1)) ? 0 : 1;
       } else {
         QMessageBox::warning(nullptr, QCoreApplication::translate("NxmHandler", "Invalid Arguments"), QCoreApplication::translate("NxmHandler", "Invalid number of parameters"));
         return 1;
@@ -408,6 +470,7 @@ int main(int argc, char *argv[])
   } catch (std::exception &e) {
     QMessageBox::critical(nullptr, QApplication::applicationName(),
                           QCoreApplication::translate("NxmHandler", "Uncaught exception:\n%1").arg(e.what()));
-    throw;
+    // MO2 Revamped: told already; rethrown, Windows reported a crash on top
+    return 1;
   }
 }

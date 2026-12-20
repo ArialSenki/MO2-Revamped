@@ -549,11 +549,12 @@ def buildConverter(byteCount, usedBitCounts={8}, bitmasks=None, intmasks=None):
         glType = GL_IMAGE_FORMAT.GL_UNSIGNED_SHORT
         glInternalFormat = GL_IMAGE_FORMAT.GL_RGBA16
     elif biggestComponent <= 4:
-        biggestComponent == 4
+        biggestComponent = 4
         packFormat = "=4I"
         glType = GL_IMAGE_FORMAT.GL_UNSIGNED_INT
         glInternalFormat = GL_IMAGE_FORMAT.GL_RGBA32F
-    multiplier = 255 ** biggestComponent
+    # the largest value a channel of that many bytes holds
+    multiplier = 2 ** (8 * biggestComponent) - 1
 
     if byteCount == 1:
         unpackFormat = "B"
@@ -677,29 +678,30 @@ def getGLFormat(pixelFormat, dxt10Header=None):
             index = 0
             for byte in theBytes:
                 if byte != 0:
-                    return index + format(byte, 'b').find("1")
+                    # the lowest bit set: masks are little endian
+                    return index + (byte & -byte).bit_length() - 1
                 index += 8
 
         bitCounts = dict()
         starts = dict()
         namedBitmasks = dict()
-        if rBitmask:
+        if rBitmask and any(rBitmask):
             bitCounts["r"] = bitCount(rBitmask)
             starts["r"] = firstBit(rBitmask)
             namedBitmasks["r"] = rBitmask
-        if gBitmask:
+        if gBitmask and any(gBitmask):
             bitCounts["g"] = bitCount(gBitmask)
             starts["g"] = firstBit(gBitmask)
             namedBitmasks["g"] = gBitmask
-        if bBitmask:
+        if bBitmask and any(bBitmask):
             bitCounts["b"] = bitCount(bBitmask)
             starts["b"] = firstBit(bBitmask)
             namedBitmasks["b"] = bBitmask
-        if aBitmask:
+        if aBitmask and any(aBitmask):
             bitCounts["a"] = bitCount(aBitmask)
             starts["a"] = firstBit(aBitmask)
             namedBitmasks["a"] = aBitmask
-        if lumBitmask:
+        if lumBitmask and any(lumBitmask):
             bitCounts["luminance"] = bitCount(lumBitmask)
             starts["luminance"] = firstBit(lumBitmask)
             namedBitmasks["luminance"] = lumBitmask
@@ -747,9 +749,12 @@ def getGLFormat(pixelFormat, dxt10Header=None):
             needsConversion = True
 
         if needsConversion:
-            convert, glInternalFormat, glFormat, glType = buildConverter(byteCount, bitmasks=namedBitmasks)
+            convert, glInternalFormat, glFormat, glType = buildConverter(byteCount, usedBitCounts, namedBitmasks)
         else:
             convert = None
+    else:
+        # a four character code with no DXGI format, a DX10 header saying UNKNOWN, no format flags
+        raise UnsupportedDDSFormatException()
 
     if not glInternalFormat:
         glInternalFormatName = "_".join(glInternalFormatName)
@@ -757,7 +762,7 @@ def getGLFormat(pixelFormat, dxt10Header=None):
             glInternalFormatName] if glInternalFormatName in GL_IMAGE_FORMAT.__members__ else GL_IMAGE_FORMAT.GL_RGBA
 
     if compressed:
-        return CompressedGLTextureFormat(glRequirements, glInternalFormat)
+        return CompressedGLTextureFormat(glRequirements, glInternalFormat)  # pragma: no cover  # compressed is False in this branch: compressed formats returned earlier, through dxgiToGL
     else:
         return UncompressedGLTextureFormat(glRequirements, glInternalFormat, glFormat, glType, convert)
 

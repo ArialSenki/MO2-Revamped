@@ -47,18 +47,22 @@ std::string to_string(LPCWSTR value)
   }
   try {
     return ush::string_cast<std::string>(value, ush::CodePage::UTF8);
+  // cov-exclude-begin: converting a string to UTF-8 does not fail
   } catch (const std::exception& e) {
     return std::format("<err: {}>", e.what());
   }
+  // cov-exclude-end
 }
 std::string to_string(PCUNICODE_STRING value)
 {
   try {
     return ush::string_cast<std::string>(value->Buffer, ush::CodePage::UTF8,
                                          value->Length / sizeof(WCHAR));
+  // cov-exclude-begin: converting a string to UTF-8 does not fail
   } catch (const std::exception& e) {
     return std::format("<err: {}>", e.what());
   }
+  // cov-exclude-end
 }
 
 spdlog::level::level_enum ConvertLogLevel(LogLevel level)

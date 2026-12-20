@@ -1,5 +1,7 @@
 #include "modinfodialogconflictsmodels.h"
 #include "modinfodialog.h"
+#include "naturalsortkey.h"
+#include <QDir>
 #include <utility.h>
 
 using MOBase::naturalCompare;
@@ -141,17 +143,6 @@ const ConflictItem* ConflictListModel::itemFromIndex(const QModelIndex& index) c
   return &m_items[i];
 }
 
-QModelIndex ConflictListModel::indexFromItem(const ConflictItem* item, int col)
-{
-  for (std::size_t i = 0; i < m_items.size(); ++i) {
-    if (&m_items[i] == item) {
-      return createIndex(static_cast<int>(i), col);
-    }
-  }
-
-  return {};
-}
-
 QVariant ConflictListModel::data(const QModelIndex& index, int role) const
 {
   if (role == Qt::DisplayRole || role == Qt::FontRole) {
@@ -171,6 +162,15 @@ QVariant ConflictListModel::data(const QModelIndex& index, int role) const
     }
 
     if (role == Qt::DisplayRole) {
+      // a file inside the mod as the text and INI file lists show it,
+      // "DLLs\x.log" rather than "/DLLs/x.log"
+      if (m_columns[c].getText == &ConflictItem::relativeName) {
+        QString name = QDir::toNativeSeparators(item->relativeName());
+        while (name.startsWith(QLatin1Char('\\'))) {
+          name.remove(0, 1);
+        }
+        return name;
+      }
       return (item->*m_columns[c].getText)();
     } else if (role == Qt::FontRole) {
       if (item->isArchive()) {
@@ -209,28 +209,26 @@ void ConflictListModel::sort(int colIndex, Qt::SortOrder order)
 
   emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
 
+  // MO2 Revamped: the selection (and every persistent index) follows its file:
+  // sorting moves the items, so they are followed by row, not by address
   const auto oldList = persistentIndexList();
-  std::vector<std::pair<const ConflictItem*, int>> oldItems;
+  const auto from    = doSort();
 
-  const auto itemCount = oldList.size();
-  oldItems.reserve(static_cast<std::size_t>(itemCount));
+  if (!from.empty()) {
+    std::vector<int> newRows(from.size());
+    for (std::size_t row = 0; row < from.size(); ++row) {
+      newRows[from[row]] = static_cast<int>(row);
+    }
 
-  for (int i = 0; i < itemCount; ++i) {
-    const QModelIndex& index = oldList[i];
-    oldItems.push_back({itemFromIndex(index), index.column()});
+    QModelIndexList newList;
+    newList.reserve(oldList.size());
+    for (const QModelIndex& index : oldList) {
+      newList.append(createIndex(newRows[static_cast<std::size_t>(index.row())],
+                                 index.column()));
+    }
+
+    changePersistentIndexList(oldList, newList);
   }
-
-  doSort();
-
-  QModelIndexList newList;
-  newList.reserve(itemCount);
-
-  for (int i = 0; i < itemCount; ++i) {
-    const auto& pair = oldItems[static_cast<std::size_t>(i)];
-    newList.append(indexFromItem(pair.first, pair.second));
-  }
-
-  changePersistentIndexList(oldList, newList);
 
   emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
 }
@@ -257,47 +255,46 @@ const ConflictItem* ConflictListModel::getItem(std::size_t row) const
   return &m_items[row];
 }
 
-void ConflictListModel::doSort()
+std::vector<std::size_t> ConflictListModel::doSort()
 {
   if (m_items.empty()) {
-    return;
+    return {};
   }
 
   if (m_sortColumn < 0) {
-    return;
+    return {};
   }
 
   const auto c = static_cast<std::size_t>(m_sortColumn);
   if (c >= m_columns.size()) {
-    return;
+    return {};
   }
 
   const auto& col = m_columns[c];
 
-  // avoids branching on sort order while sorting
-  auto sortAsc = [&](const auto& a, const auto& b) {
-    return (naturalCompare((a.*col.getText)(), (b.*col.getText)()) < 0);
-  };
-
-  auto sortDesc = [&](const auto& a, const auto& b) {
-    return (naturalCompare((a.*col.getText)(), (b.*col.getText)()) > 0);
-  };
-
-  if (m_sortOrder == Qt::AscendingOrder) {
-    std::sort(m_items.begin(), m_items.end(), sortAsc);
-  } else {
-    std::sort(m_items.begin(), m_items.end(), sortDesc);
+  // MO2 Revamped: one sort key per item instead of naturalCompare() on every
+  // comparison; a mod with 64k files took about a second to sort here
+  std::vector<QCollatorSortKey> keys;
+  keys.reserve(m_items.size());
+  for (const auto& item : m_items) {
+    keys.push_back(naturalSortKey((item.*col.getText)()));
   }
+
+  auto order = naturalSortOrder(keys, m_sortOrder, [](std::size_t, std::size_t) {
+    return 0;
+  });
+  applyOrder(m_items, order);
+  return order;
 }
 
 OverwriteConflictListModel::OverwriteConflictListModel(QTreeView* tree)
     : ConflictListModel(tree, {{tr("File"), &ConflictItem::relativeName},
-                               {tr("Overwritten Mods"), &ConflictItem::before}})
+                               {tr("Overwritten mods"), &ConflictItem::before}})
 {}
 
 OverwrittenConflictListModel::OverwrittenConflictListModel(QTreeView* tree)
     : ConflictListModel(tree, {{tr("File"), &ConflictItem::relativeName},
-                               {tr("Providing Mod"), &ConflictItem::after}})
+                               {tr("Providing mod"), &ConflictItem::after}})
 {}
 
 NoConflictListModel::NoConflictListModel(QTreeView* tree)
@@ -307,5 +304,5 @@ NoConflictListModel::NoConflictListModel(QTreeView* tree)
 AdvancedConflictListModel::AdvancedConflictListModel(QTreeView* tree)
     : ConflictListModel(tree, {{tr("Overwrites"), &ConflictItem::before},
                                {tr("File"), &ConflictItem::relativeName},
-                               {tr("Overwritten By"), &ConflictItem::after}})
+                               {tr("Overwritten by"), &ConflictItem::after}})
 {}

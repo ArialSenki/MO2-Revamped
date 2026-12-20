@@ -1,4 +1,3 @@
-#include "revampedtheme.h"
 /*
 Copyright (C) 2012 Sebastian Herbord. All rights reserved.
 
@@ -19,14 +18,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "pluginlist.h"
-#include "modinfo.h"
-#include "modlist.h"
+#include "pluginorder.h"
 #include "scopeguard.h"
-#include "settings.h"
 #include "shared/directoryentry.h"
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
-#include "viewmarkingscrollbar.h"
 
 #include "shared/windows_error.h"
 #include <espfile.h>
@@ -35,8 +31,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <report.h>
 #include <safewritefile.h>
 #include <utility.h>
+#include <unordered_set>
 
 #include <QApplication>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -48,17 +46,63 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QMimeData>
 #include <QRegularExpression>
 #include <QSortFilterProxyModel>
+#include <QElapsedTimer>
+#include <QTimer>
+#include <QThread>
 #include <QString>
+#include <QStringDecoder>
 #include <QtDebug>
 
 #include <algorithm>
 #include <ctime>
+#include <execution>
+#include <iterator>
+#include <optional>
 #include <stdexcept>
 
-#include "organizercore.h"
+#include "pluginlisthost.h"
 
 using namespace MOBase;
 using namespace MOShared;
+
+namespace
+{
+// MO2 Revamped: a loose plugin's size and NTFS change time, from one open;
+// ok is false when the file can't be opened (then its header is read again)
+struct LooseStat
+{
+  uint64_t size   = 0;
+  int64_t changed = 0;
+  bool ok         = false;
+};
+
+LooseStat statLoose(const QString& path)
+{
+  LooseStat s;
+  std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+  // a path past MAX_PATH failed every time, and its header was read again on
+  // every refresh
+  if (native.size() >= MAX_PATH && native.rfind(L"\\\\", 0) != 0) {
+    native = L"\\\\?\\" + native;
+  }
+  HANDLE h = CreateFileW(native.c_str(), FILE_READ_ATTRIBUTES,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    return s;
+  }
+  FILE_BASIC_INFO basic{};
+  LARGE_INTEGER size{};
+  if (GetFileInformationByHandleEx(h, FileBasicInfo, &basic, sizeof(basic)) &&
+      GetFileSizeEx(h, &size)) {
+    s.size    = static_cast<uint64_t>(size.QuadPart);
+    s.changed = basic.ChangeTime.QuadPart;
+    s.ok      = true;
+  }
+  CloseHandle(h);
+  return s;
+}
+}  // namespace
 
 static QString TruncateString(const QString& text)
 {
@@ -72,8 +116,8 @@ static QString TruncateString(const QString& text)
   return new_text;
 }
 
-PluginList::PluginList(OrganizerCore& organizer)
-    : QAbstractItemModel(&organizer), m_Organizer(organizer), m_FontMetrics(QFont())
+PluginList::PluginList(IPluginListHost& host, QObject* parent)
+    : QAbstractItemModel(parent), m_Host(host)
 {
   connect(this, SIGNAL(writePluginsList()), this, SLOT(generatePluginIndexes()));
   m_LastCheck.start();
@@ -123,7 +167,6 @@ QString PluginList::getColumnToolTip(int column)
 void PluginList::highlightPlugins(const std::vector<unsigned int>& modIndices,
                                   const MOShared::DirectoryEntry* directoryEntry)
 {
-  auto* profile = m_Organizer.currentProfile();
   std::vector<unsigned char> selectedPluginRows(m_ESPs.size(), 0);
 
   if (directoryEntry == nullptr && !modIndices.empty()) {
@@ -132,12 +175,14 @@ void PluginList::highlightPlugins(const std::vector<unsigned int>& modIndices,
   }
 
   for (auto& modIndex : modIndices) {
-    ModInfo::Ptr selectedMod = ModInfo::getByIndex(modIndex);
-    if (!selectedMod.isNull() && profile->modEnabled(modIndex) &&
-        directoryEntry != nullptr) {
+    const auto selectedMod = m_Host.modAt(modIndex);
+    // MO2 Revamped: a mod enabled before the refresh that adds it (a collection
+    // installs and enables mods in a row) has no origin yet; the lookup threw
+    if (selectedMod && m_Host.modEnabled(modIndex) && directoryEntry != nullptr &&
+        directoryEntry->originExists(selectedMod->internalName.toStdWString())) {
       auto pluginNames = m_ModPluginNameCache.find(modIndex);
       if (pluginNames == m_ModPluginNameCache.end()) {
-        QDir dir(selectedMod->absolutePath());
+        QDir dir(selectedMod->absolutePath);
         QStringList plugins = dir.entryList(QStringList() << "*.esp"
                                                           << "*.esm"
                                                           << "*.esl");
@@ -145,7 +190,7 @@ void PluginList::highlightPlugins(const std::vector<unsigned int>& modIndices,
       }
       const auto& plugins = pluginNames->second;
       const MOShared::FilesOrigin& origin =
-          directoryEntry->getOriginByName(selectedMod->internalName().toStdWString());
+          directoryEntry->getOriginByName(selectedMod->internalName.toStdWString());
       if (plugins.size() > 0) {
         for (const auto& plugin : plugins) {
           MOShared::FileEntryPtr file = directoryEntry->findFile(plugin.toStdWString());
@@ -204,8 +249,12 @@ void PluginList::refresh(const QString& profileName,
                          const QString& lockedOrderFile, bool force)
 {
   TimeThis tt("PluginList::refresh()");
+  // MO2 Revamped: where a refresh spends its time, in one debug line
+  QElapsedTimer stage;
+  stage.start();
+  qint64 tScan = 0, tHeaders = 0, tRows = 0, tGame = 0, tRelations = 0, tMasters = 0;
 
-  const auto* gamePlugin = m_Organizer.managedGame();
+  const auto* gamePlugin = m_Host.managedGame();
   if (gamePlugin == nullptr) {
     log::error("Cannot refresh plugin list for profile '{}' (force={}): managed game plugin is unavailable",
                profileName, force);
@@ -215,17 +264,38 @@ void PluginList::refresh(const QString& profileName,
   // Plugin contents may change after a refresh, so discard cached scans.
   m_ModPluginNameCache.clear();
 
+  // a forced refresh rebuilds every row: that is a reset, not a layout change.
+  // the property keeps nested ChangeBrackets from opening a layout change inside it
+  std::optional<ChangeBracket<PluginList>> layoutChange;
+  const QVariant wasChanging = property("__aboutToChange");
+  auto finishReset           = [this, wasChanging] {
+    if (m_ResettingModel) {
+      setProperty("__aboutToChange", wasChanging.isValid() && wasChanging.toBool());
+      m_ResettingModel = false;
+      endResetModel();
+    }
+  };
+  // ends the reset if anything below throws
+  Guard resetGuard(finishReset);
   if (force) {
+    beginResetModel();
+    m_ResettingModel = true;
+    setProperty("__aboutToChange", true);
+    const QWriteLocker rows(&m_RowsLock);
     m_ESPs.clear();
     m_ESPsByName.clear();
+    m_ESPsByExactName.clear();
     m_ESPsByPriority.clear();
+  } else {
+    layoutChange.emplace(this);
   }
 
-  ChangeBracket<PluginList> layoutChange(this);
+  // errors are reported once the model is consistent again
+  QStringList errors;
 
   QStringList primaryPlugins = gamePlugin->primaryPlugins();
   QStringList enabledPlugins = gamePlugin->enabledPlugins();
-  auto gamePlugins           = m_Organizer.gameFeatures().gameFeature<GamePlugins>();
+  auto gamePlugins           = m_Host.gamePlugins();
   const bool lightPluginsAreSupported =
       gamePlugins ? gamePlugins->lightPluginsAreSupported() : false;
   const bool mediumPluginsAreSupported =
@@ -240,30 +310,148 @@ void PluginList::refresh(const QString& profileName,
 
   for (FileEntryPtr current : baseDirectory.getFiles()) {
     if (current.get() == nullptr) {
-      continue;
+      continue;  // cov-exclude: getFiles() lists the files the register has
     }
-    const QString& filename = ToQString(current->getName());
+    QString filename = ToQString(current->getName());
 
     if (filename.endsWith(".esp", Qt::CaseInsensitive) ||
         filename.endsWith(".esm", Qt::CaseInsensitive) ||
         filename.endsWith(".esl", Qt::CaseInsensitive)) {
+      // MO2 Revamped: a plugin that several mods carry has the spelling of
+      // whichever mod the refresh's threads registered first, so with two
+      // spellings (Name.esl, name.esl) plugins.txt changed between refreshes.
+      // The winning mod's own file decides; only plugins with alternatives
+      // are looked up.
+      if (!current->getAlternatives().empty()) {
+        WIN32_FIND_DATAW data;
+        const std::wstring path = current->getFullPath();
+        HANDLE find = ::FindFirstFileW(path.c_str(), &data);
+        if (find != INVALID_HANDLE_VALUE) {
+          ::FindClose(find);
+          const QString onDisk = QString::fromWCharArray(data.cFileName);
+          if (onDisk.compare(filename, Qt::CaseInsensitive) == 0) {
+            filename = onDisk;
+          }
+        }
+      }
       availablePlugins.insert(std::make_pair(filename, current));
     } else if (filename.endsWith(".bsa", Qt::CaseInsensitive) ||
-               filename.endsWith("ba2", Qt::CaseInsensitive)) {
+               filename.endsWith(".ba2", Qt::CaseInsensitive)) {
       archiveCandidates.append(filename);
     }
   }
 
+  // MO2 Revamped: the archives sorted by their lower-case name, so a plugin's
+  // ("Name*.bsa") are found by a binary search, not by comparing every plugin
+  // with every archive
+  tScan = stage.restart();
+  std::vector<std::pair<QString, QString>> archivesByName;  // lower case, as it is
+  archivesByName.reserve(archiveCandidates.size());
+  for (const QString& archive : archiveCandidates) {
+    archivesByName.emplace_back(archive.toLower(), archive);
+  }
+  std::sort(archivesByName.begin(), archivesByName.end());
+
+  // MO2 Revamped: the plugins to add, in the order they were always added
+  struct NewPlugin
+  {
+    const QString* filename;
+    const FileEntryPtr* entry;
+    QString fullPath;
+    std::shared_ptr<const PluginHeader> header;
+  };
+  std::vector<NewPlugin> newPlugins;
   for (const auto& [filename, current] : availablePlugins) {
-    if (m_ESPsByName.contains(filename)) {
-      continue;
+    if (!m_ESPsByName.contains(filename)) {
+      newPlugins.push_back({&filename, &current, ToQString(current->getFullPath()), {}});
+    }
+  }
+
+  // headers already read for this version of the file come from the cache; the
+  // others are read in parallel. Reading them one by one on this thread froze
+  // the window for 21 s on a cold disk with ~3850 plugins, and a forced
+  // rebuild (every mod toggle) read them all again
+  // the size the directory scan saw, or the file's own when it saw none
+  const auto sizeOf = [](const NewPlugin& plugin) -> uint64_t {
+    const uint64_t known = (*plugin.entry)->getFileSize();
+    if (known != MOShared::FileEntry::NoFileSize) {
+      return known;
+    }
+    return static_cast<uint64_t>(QFileInfo(plugin.fullPath).size());
+  };
+  std::vector<size_t> unread;
+  std::vector<uint64_t> sizes(newPlugins.size());
+  // MO2 Revamped: the size is asked from the disk only in the games whose load
+  // order is the plugins' dates, where MO2 and other tools rewrite those dates
+  // and the write time can't tell a changed file. Elsewhere a stat per loose
+  // plugin on every refresh cost ~0.15-0.25 s for Nolvus' 3,400 plugins, and
+  // the write time tells a changed file (the scan only knows the sizes of
+  // files inside archives)
+  const auto* game = m_Host.managedGame();
+  const bool datedLoadOrder =
+      game != nullptr &&
+      game->loadOrderMechanism() == IPluginGame::LoadOrderMechanism::FileTime;
+  // in those games a loose plugin's change time is compared too: MO2 writes
+  // the dates itself, so write time and size alone took a plugin rewritten
+  // keeping both (an ESM flag or a master changed by Wrye Bash) for the old one
+  std::vector<LooseStat> loose(newPlugins.size());
+  for (size_t i = 0; i < newPlugins.size(); ++i) {
+    const FILETIME time  = (*newPlugins[i].entry)->getFileTime();
+    const uint64_t known = (*newPlugins[i].entry)->getFileSize();
+    const bool isLoose   = known == MOShared::FileEntry::NoFileSize;
+    if (datedLoadOrder && isLoose) {
+      loose[i] = statLoose(newPlugins[i].fullPath);
+    }
+    auto cached          = m_HeaderCache.find(newPlugins[i].fullPath);
+    const auto sameFile  = [&]() {
+      if (!isLoose) {
+        return cached->second.size == known;
+      }
+      if (!datedLoadOrder) {
+        return true;
+      }
+      return loose[i].ok && cached->second.size == loose[i].size &&
+             cached->second.changed == loose[i].changed;
+    };
+    if (cached != m_HeaderCache.end() &&
+        CompareFileTime(&cached->second.time, &time) == 0 && sameFile() &&
+        cached->second.mediumSupported == mediumPluginsAreSupported) {
+      newPlugins[i].header = cached->second.header;
+    } else {
+      sizes[i] = loose[i].ok ? loose[i].size : sizeOf(newPlugins[i]);
+      unread.push_back(i);
+    }
+  }
+  if (!unread.empty()) {
+    std::for_each(std::execution::par, unread.begin(), unread.end(), [&](size_t i) {
+      newPlugins[i].header = std::make_shared<const PluginHeader>(
+          readPluginHeader(newPlugins[i].fullPath, mediumPluginsAreSupported));
+    });
+    for (size_t i : unread) {
+      m_HeaderCache[newPlugins[i].fullPath] = {(*newPlugins[i].entry)->getFileTime(),
+                                               sizes[i], loose[i].changed,
+                                               mediumPluginsAreSupported,
+                                               newPlugins[i].header};
+    }
+  }
+
+  tHeaders = stage.restart();
+  // made here and added to the list further down, under the rows' lock
+  std::vector<ESPInfo> added;
+  added.reserve(newPlugins.size());
+  for (const NewPlugin& plugin : newPlugins) {
+    const QString& filename     = *plugin.filename;
+    const FileEntryPtr& current = *plugin.entry;
+    if (!plugin.header->parsed) {
+      log::error("failed to parse plugin file {}: {}", plugin.fullPath,
+                 plugin.header->error);
     }
 
-    bool forceLoaded = Settings::instance().game().forceEnableCoreFiles() &&
+    bool forceLoaded = m_Host.forceEnableCoreFiles() &&
                        primaryPlugins.contains(filename, Qt::CaseInsensitive);
     bool forceEnabled  = enabledPlugins.contains(filename, Qt::CaseInsensitive);
     bool forceDisabled = loadOrderMechanismNone && !forceLoaded && !forceEnabled;
-    if (!lightPluginsAreSupported && filename.endsWith(".esl")) {
+    if (!lightPluginsAreSupported && filename.endsWith(".esl", Qt::CaseInsensitive)) {
       forceDisabled = true;
     }
 
@@ -277,64 +465,138 @@ void PluginList::refresh(const QString& profileName,
       QString iniPath = baseName + ".ini";
       bool hasIni     = baseDirectory.findFile(ToWString(iniPath)).get() != nullptr;
       std::set<QString> loadedArchives;
-      for (const auto& archiveName : archiveCandidates) {
-        if (archiveName.startsWith(baseName, Qt::CaseInsensitive)) {
-          loadedArchives.insert(archiveName);
-        }
+      const QString prefix = baseName.toLower();
+      for (auto it = std::lower_bound(archivesByName.begin(), archivesByName.end(),
+                                      std::make_pair(prefix, QString()));
+           it != archivesByName.end() && it->first.startsWith(prefix); ++it) {
+        loadedArchives.insert(it->second);
       }
 
       QString originName    = ToQString(origin.getName());
-      unsigned int modIndex = ModInfo::getIndex(originName);
+      unsigned int modIndex = m_Host.modIndexOf(originName);
       if (modIndex != UINT_MAX) {
-        ModInfo::Ptr modInfo = ModInfo::getByIndex(modIndex);
-        originName           = modInfo->name();
+        if (const auto modInfo = m_Host.modAt(modIndex)) {
+          originName = modInfo->name;
+        }
       }
 
-      m_ESPs.emplace_back(filename, forceLoaded, forceEnabled, forceDisabled,
-                          originName, ToQString(current->getFullPath()), hasIni,
-                          loadedArchives, lightPluginsAreSupported,
-                          mediumPluginsAreSupported);
-      m_ESPs.rbegin()->priority = -1;
-    } catch (const std::exception& e) {
-      reportError(tr("failed to update esp info for file %1 (source id: %2), error: %3")
-                      .arg(filename)
-                      .arg(current->getOrigin(archive))
-                      .arg(e.what()));
+      added.emplace_back(filename, forceLoaded, forceEnabled, forceDisabled,
+                         originName, plugin.fullPath, hasIni, loadedArchives,
+                         lightPluginsAreSupported, mediumPluginsAreSupported,
+                         *plugin.header);
+      added.back().priority = -1;
+    }
+    // cov-exclude-begin: getOriginByID() throws only for an origin the structure has dropped, and its files go with it
+    catch (const std::exception& e) {
+      errors.append(tr("failed to update esp info for file %1 (source id: %2), error: %3")
+                        .arg(filename)
+                        .arg(current->getOrigin(archive))
+                        .arg(e.what()));
+    }
+    // cov-exclude-end
+  }
+
+  // MO2 Revamped: by name without case, as m_ESPsByName has them: a plugin
+  // whose file differs only in case from the known name stays
+  std::unordered_set<QString> available;
+  for (const auto& [filename, current] : availablePlugins) {
+    available.insert(filename.toLower());
+  }
+  // MO2 Revamped: without a reset, the rows a disabled mod's plugins leave
+  // shift the ones after them. The persistent indexes (the view's selection
+  // and current row, the sort proxy's mapping) follow their plugin by name;
+  // they kept their row number and pointed at another plugin, which Space or
+  // the context menu then changed.
+  QModelIndexList persistent;
+  QStringList persistentNames;
+  if (!force) {
+    persistent = persistentIndexList();
+    persistentNames.reserve(persistent.size());
+    for (const QModelIndex& idx : persistent) {
+      const int row = idx.row();
+      persistentNames.append(row >= 0 && row < static_cast<int>(m_ESPs.size())
+                                 ? m_ESPs[row].name
+                                 : QString());
     }
   }
 
-  for (const auto& espName : m_ESPsByName) {
-    if (!availablePlugins.contains(espName.first)) {
-      m_ESPs[espName.second].name = "";
+  // the rows change shape in one step for the other threads: the new plugins
+  // come in, the ones no longer there leave, and the indexes by name follow.
+  // Between two of these a by-name lookup would find rows that are gone
+  size_t rowsBefore = 0;
+  {
+    const QWriteLocker rows(&m_RowsLock);
+    m_ESPs.insert(m_ESPs.end(), std::make_move_iterator(added.begin()),
+                  std::make_move_iterator(added.end()));
+    added.clear();
+
+    for (const auto& espName : m_ESPsByName) {
+      if (!available.contains(espName.first.toLower())) {
+        m_ESPs[espName.second].name = "";
+      }
     }
+
+    rowsBefore = m_ESPs.size();
+    m_ESPs.erase(std::remove_if(m_ESPs.begin(), m_ESPs.end(),
+                                [](const ESPInfo& info) -> bool {
+                                  return info.name.isEmpty();
+                                }),
+                 m_ESPs.end());
+
+    fixPriorities();
+    rebuildNameIndexes();
   }
 
-  m_ESPs.erase(std::remove_if(m_ESPs.begin(), m_ESPs.end(),
-                              [](const ESPInfo& info) -> bool {
-                                return info.name.isEmpty();
-                              }),
-               m_ESPs.end());
-
-  fixPriorities();
+  if (!persistent.isEmpty() && m_ESPs.size() != rowsBefore) {
+    std::unordered_map<QString, int> rowOf;
+    rowOf.reserve(m_ESPs.size());
+    for (int row = 0; row < static_cast<int>(m_ESPs.size()); ++row) {
+      rowOf.emplace(m_ESPs[row].name, row);
+    }
+    QModelIndexList moved;
+    moved.reserve(persistent.size());
+    for (qsizetype i = 0; i < persistent.size(); ++i) {
+      const auto it = persistentNames[i].isEmpty() ? rowOf.end()
+                                                   : rowOf.find(persistentNames[i]);
+      moved.append(it == rowOf.end()
+                       ? QModelIndex()
+                       : index(it->second, persistent[i].column(), persistent[i].parent()));
+    }
+    changePersistentIndexList(persistent, moved);
+  }
 
   // functions in GamePlugins will use the IPluginList interface of this, so
-  // indices need to work. priority will be off however
-  updateIndices();
+  // indices need to work (rebuilt above). priority will be off however
+  generatePluginIndexes();
+  tRows = stage.restart();
 
   if (gamePlugins) {
-    gamePlugins->readPluginLists(m_Organizer.managedGameOrganizer()->pluginList());
+    gamePlugins->readPluginLists(m_Host.gamePluginList());
   }
+  tGame = stage.restart();
 
   fixPrimaryPlugins();
   fixPluginRelationships();
+  tRelations = stage.restart();
 
   testMasters();
+  tMasters = stage.restart();
 
   updateIndices();
 
   readLockedOrderFrom(lockedOrderFile);
 
-  layoutChange.finish();
+  if (force) {
+    finishReset();
+  } else {
+    layoutChange->finish();
+  }
+
+  // cov-exclude-begin: the errors come from the catch above
+  for (const auto& error : errors) {
+    m_Host.reportError(error);
+  }
+  // cov-exclude-end
 
   refreshLoadOrder();
   if (!m_ESPs.empty()) {
@@ -343,17 +605,32 @@ void PluginList::refresh(const QString& profileName,
                            columnCount() - 1));
   }
 
+  log::debug("plugin list refresh: files {} ms, headers {} ms, rows {} ms, game's "
+             "lists {} ms, relationships {} ms, masters {} ms, rest {} ms ({} plugins)",
+             tScan, tHeaders, tRows, tGame, tRelations, tMasters, stage.elapsed(),
+             m_ESPs.size());
+  m_Refreshed();
+}
+
+void PluginList::notifyStatesChanged()
+{
+  testMasters();
+  updateIndices();
+  if (!m_ESPs.empty()) {
+    emit dataChanged(index(0, 0),
+                     index(static_cast<int>(m_ESPs.size()) - 1, columnCount() - 1));
+  }
   m_Refreshed();
 }
 
 void PluginList::fixPrimaryPlugins()
 {
-  if (!m_Organizer.settings().game().forceEnableCoreFiles()) {
+  if (!m_Host.forceEnableCoreFiles()) {
     return;
   }
 
   // This function ensures that the primary plugins are first and in the correct order
-  QStringList primaryPlugins = m_Organizer.managedGame()->primaryPlugins();
+  QStringList primaryPlugins = m_Host.managedGame()->primaryPlugins();
   int prio                   = 0;
   bool somethingChanged      = false;
   for (QString plugin : primaryPlugins) {
@@ -379,68 +656,24 @@ void PluginList::fixPluginRelationships()
 {
   TimeThis timer("PluginList::fixPluginRelationships");
 
-  // Count the types of plugins
-  int masterCount = 0;
-  for (auto plugin : m_ESPs) {
-    if (plugin.hasLightExtension || plugin.hasMasterExtension ||
-        plugin.isMasterFlagged) {
-      masterCount++;
-    }
-  }
+  // MO2 Revamped: the rules are in pluginorder.h; the indices are rebuilt (and
+  // the view told) once at the end, not after every move
+  const bool moved = PluginOrder::fixRelationships(
+      m_ESPs, m_ESPsByPriority, m_ESPsByName, [this](int row, int from, int to) {
+        m_PluginMoved(m_ESPs[row].name, from, to);
+      });
 
-  // Ensure masters are up top and normal plugins are down below
-  for (int i = 0; i < m_ESPs.size(); i++) {
-    ESPInfo& plugin = m_ESPs[i];
-    if (plugin.hasLightExtension || plugin.hasMasterExtension ||
-        plugin.isMasterFlagged) {
-      if (plugin.priority > masterCount) {
-        int newPriority = masterCount + 1;
-        setPluginPriority(i, newPriority);
-      }
-    } else {
-      if (plugin.priority < masterCount) {
-        int newPriority = masterCount + 1;
-        setPluginPriority(i, newPriority);
-      }
-    }
-  }
-
-  // Ensure master/child relationships are observed
-  for (int i = 0; i < m_ESPs.size(); i++) {
-    ESPInfo& plugin = m_ESPs[i];
-    int newPriority = plugin.priority;
-    for (auto master : plugin.masters) {
-      auto iter = m_ESPsByName.find(master);
-      if (iter != m_ESPsByName.end()) {
-        newPriority = std::max(newPriority, m_ESPs[iter->second].priority);
-      }
-    }
-    if (newPriority != plugin.priority) {
-      setPluginPriority(i, newPriority);
+  if (moved) {
+    updateIndices();
+    if (!m_ResettingModel) {
+      emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
     }
   }
 }
 
 void PluginList::fixPriorities()
 {
-  std::vector<std::pair<int, int>> espPrios;
-
-  for (int i = 0; i < m_ESPs.size(); ++i) {
-    int prio = m_ESPs[i].priority;
-    if (prio == -1) {
-      prio = INT_MAX;
-    }
-    espPrios.push_back(std::make_pair(prio, i));
-  }
-
-  std::sort(espPrios.begin(), espPrios.end(),
-            [](const std::pair<int, int>& lhs, const std::pair<int, int>& rhs) {
-              return lhs.first < rhs.first;
-            });
-
-  for (int i = 0; i < espPrios.size(); ++i) {
-    m_ESPs[espPrios[i].second].priority = i;
-  }
+  PluginOrder::normalizePriorities(m_ESPs);
 }
 
 void PluginList::enableESP(const QString& name, bool enable)
@@ -458,7 +691,7 @@ void PluginList::enableESP(const QString& name, bool enable)
       pluginStatesChanged({name}, state(name));
     }
   } else {
-    reportError(tr("Plugin not found: %1").arg(qUtf8Printable(name)));
+    m_Host.reportError(tr("Plugin not found: %1").arg(qUtf8Printable(name)));
   }
 }
 
@@ -477,6 +710,9 @@ void PluginList::setEnabled(const QModelIndexList& indices, bool enabled)
 {
   QStringList dirty;
   for (auto& idx : indices) {
+    if (!isValidRow(idx)) {
+      continue;
+    }
     if (m_ESPs[idx.row()].forceLoaded || m_ESPs[idx.row()].forceEnabled ||
         m_ESPs[idx.row()].forceDisabled)
       continue;
@@ -485,11 +721,7 @@ void PluginList::setEnabled(const QModelIndexList& indices, bool enabled)
       dirty.append(m_ESPs[idx.row()].name);
     }
   }
-  if (!dirty.isEmpty()) {
-    emit writePluginsList();
-    pluginStatesChanged(dirty, enabled ? IPluginList::PluginState::STATE_ACTIVE
-                                       : IPluginList::PluginState::STATE_INACTIVE);
-  }
+  enabledStatesChanged(dirty, enabled);
 }
 
 void PluginList::setEnabledAll(bool enabled)
@@ -503,22 +735,61 @@ void PluginList::setEnabledAll(bool enabled)
       dirty.append(info.name);
     }
   }
-  if (!dirty.isEmpty()) {
-    emit writePluginsList();
-    pluginStatesChanged(dirty, enabled ? IPluginList::PluginState::STATE_ACTIVE
-                                       : IPluginList::PluginState::STATE_INACTIVE);
-  }
+  enabledStatesChanged(dirty, enabled);
 }
 
-void PluginList::sendToPriority(const QModelIndexList& indices, int newPriority)
+bool PluginList::isValidRow(const QModelIndex& idx) const
+{
+  return idx.isValid() && idx.row() >= 0 && idx.row() < static_cast<int>(m_ESPs.size());
+}
+
+void PluginList::enabledStatesChanged(const QStringList& dirty, bool enabled)
+{
+  if (dirty.isEmpty()) {
+    return;
+  }
+
+  // what setData does after a check change, once for the whole batch
+  emit userToggledPlugins(dirty, enabled);
+  refreshLoadOrder();
+  emit writePluginsList();
+  try {
+    pluginStatesChanged(dirty, enabled ? IPluginList::PluginState::STATE_ACTIVE
+                                       : IPluginList::PluginState::STATE_INACTIVE);
+  } catch (const std::exception& e) {
+    log::error("failed to invoke state changed notification: {}", e.what());
+  } catch (...) {
+    log::error("failed to invoke state changed notification: unknown exception");
+  }
+  testMasters();
+  emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+}
+
+QModelIndexList PluginList::indicesForNames(const QStringList& names) const
+{
+  QModelIndexList result;
+  for (const auto& name : names) {
+    auto iter = m_ESPsByName.find(name);
+    if (iter != m_ESPsByName.end()) {
+      result.append(index(iter->second, 0));
+    }
+  }
+  return result;
+}
+
+void PluginList::sendToPriority(const QModelIndexList& indices, int newPriority,
+                                bool finalPriority)
 {
   std::vector<int> pluginsToMove;
   for (auto& idx : indices) {
-    if (!m_ESPs[idx.row()].forceLoaded) {
+    if (isValidRow(idx) && !m_ESPs[idx.row()].forceLoaded) {
       pluginsToMove.push_back(idx.row());
     }
   }
   if (pluginsToMove.size()) {
+    if (finalPriority) {
+      newPriority = PluginOrder::dropForFinalPriority(m_ESPs, pluginsToMove, newPriority);
+    }
     changePluginPriority(pluginsToMove, newPriority);
   }
 }
@@ -529,39 +800,53 @@ void PluginList::shiftPluginsPriority(const QModelIndexList& indices, int offset
   // when moving them
   std::vector<int> allIndex;
   for (auto& idx : indices) {
-    allIndex.push_back(idx.row());
+    // the game's own plugins keep their place, as with a drag or "Send to"
+    if (isValidRow(idx) && !m_ESPs[idx.row()].forceLoaded) {
+      allIndex.push_back(idx.row());
+    }
   }
   std::sort(allIndex.begin(), allIndex.end(), [=](int lhs, int rhs) {
     bool cmp = m_ESPs[lhs].priority < m_ESPs[rhs].priority;
     return offset > 0 ? !cmp : cmp;
   });
 
+  // the indices are rebuilt and the view notified once for the whole batch
+  bool moved = false;
   for (auto index : allIndex) {
     int newPriority = m_ESPs[index].priority + offset;
     if (newPriority >= 0 && newPriority < rowCount()) {
-      setPluginPriority(index, newPriority);
+      setPluginPriority(index, newPriority, false, true);
+      moved = true;
     }
+  }
+  if (moved) {
+    updateIndices();
+    emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
   }
 
   refreshLoadOrder();
+  // MO2 Revamped: saved, as a drag or "Send to" saves; a program started
+  // outside MO2 (xEdit, LOOT) reads plugins.txt and loadorder.txt
+  if (moved) {
+    emit writePluginsList();
+  }
 }
 
 void PluginList::toggleState(const QModelIndexList& indices)
 {
-  QModelIndex minRow, maxRow;
+  // MO2 Revamped: each plugin flips, in two batches; setEnabled() skips the
+  // plugins the game forces on or off, which the checkbox can't change either,
+  // and refreshes and saves once instead of once per plugin
+  QModelIndexList turnOn, turnOff;
   for (auto& idx : indices) {
-    if (!minRow.isValid() || (idx.row() < minRow.row())) {
-      minRow = idx;
+    if (!isValidRow(idx)) {
+      continue;
     }
-    if (!maxRow.isValid() || (idx.row() > maxRow.row())) {
-      maxRow = idx;
-    }
-    int oldState = idx.data(Qt::CheckStateRole).toInt();
-    setData(idx, oldState == Qt::Unchecked ? Qt::Checked : Qt::Unchecked,
-            Qt::CheckStateRole);
+    (m_ESPs[idx.row()].enabled ? turnOff : turnOn).append(idx);
   }
 
-  emit dataChanged(minRow, maxRow);
+  setEnabled(turnOff, false);
+  setEnabled(turnOn, true);
 }
 
 bool PluginList::isEnabled(const QString& name)
@@ -575,29 +860,9 @@ bool PluginList::isEnabled(const QString& name)
   }
 }
 
-void PluginList::clearInformation(const QString& name)
-{
-  std::map<QString, int>::iterator iter = m_ESPsByName.find(name);
-
-  if (iter != m_ESPsByName.end()) {
-    m_AdditionalInfo[name].messages.clear();
-  }
-}
-
 void PluginList::clearAdditionalInformation()
 {
   m_AdditionalInfo.clear();
-}
-
-void PluginList::addInformation(const QString& name, const QString& message)
-{
-  std::map<QString, int>::iterator iter = m_ESPsByName.find(name);
-
-  if (iter != m_ESPsByName.end()) {
-    m_AdditionalInfo[name].messages.append(message);
-  } else {
-    log::warn("failed to associate message for \"{}\"", name);
-  }
 }
 
 void PluginList::addLootReport(const QString& name, Loot::Plugin plugin)
@@ -619,6 +884,7 @@ bool PluginList::isEnabled(int index)
 void PluginList::readLockedOrderFrom(const QString& fileName)
 {
   m_LockedOrder.clear();
+  m_LockedOrderUnreadable = false;
 
   QFile file(fileName);
   if (!file.exists()) {
@@ -626,10 +892,29 @@ void PluginList::readLockedOrderFrom(const QString& fileName)
     return;
   }
 
-  file.open(QIODevice::ReadOnly);
+  // MO2 Revamped: read whole; line by line, a read that failed (part of the file held
+  // by another program) gave empty lines for ever and MO2 hung, and a file that
+  // couldn't be opened read as no locks. Either way the file is left as it is: no
+  // save writes the locks read from a part of it over it
+  QByteArray content;
+  if (file.open(QIODevice::ReadOnly)) {
+    content = file.readAll();
+  }
+  if (!file.isOpen() || file.error() != QFileDevice::NoError) {
+    m_LockedOrderUnreadable = true;
+    log::error("the locked load order '{}' can't be read: {}",
+               QDir::toNativeSeparators(fileName), file.errorString());
+    m_Host.reportError(tr("The locked plugin order %1 can't be read. It is left as it "
+                          "is; check that no other program has it open.")
+                           .arg(QDir::toNativeSeparators(fileName)));
+    return;
+  }
+  file.close();
+  QBuffer lines(&content);
+  lines.open(QIODevice::ReadOnly);
   int lineNumber = 0;
-  while (!file.atEnd()) {
-    QByteArray line = file.readLine();
+  while (!lines.atEnd()) {
+    QByteArray line = lines.readLine();
     ++lineNumber;
 
     // Skip empty lines or commented out lines (#)
@@ -637,23 +922,15 @@ void PluginList::readLockedOrderFrom(const QString& fileName)
       continue;
     }
 
-    QList<QByteArray> fields = line.split('|');
-    if (fields.count() != 2) {
-      // Don't know how to parse this so run away
+    // MO2 Revamped: the line's format is in pluginorder.h
+    const auto locked = PluginOrder::parseLockedLine(line);
+    if (!locked) {
       log::error("locked order file: invalid line #{}: {}", lineNumber,
                  QString::fromUtf8(line).trimmed());
       continue;
     }
-
-    // Read the plugin name and priority
-    QString pluginName = QString::fromUtf8(fields.at(0));
-    int priority       = fields.at(1).trimmed().toInt();
-    if (priority < 0) {
-      // WTF do you mean a negative priority?
-      log::error("locked order file: invalid line #{}: {}", lineNumber,
-                 QString::fromUtf8(line).trimmed());
-      continue;
-    }
+    const QString pluginName = locked->name;
+    int priority             = locked->priority;
 
     // Determine the index of the plugin
     auto it = m_ESPsByName.find(pluginName);
@@ -704,12 +981,16 @@ void PluginList::readLockedOrderFrom(const QString& fileName)
       m_LockedOrder[pluginName] = priority;
       continue;
     }
-  } /* while (!file.atEnd()) */
-  file.close();
+  } /* while (!lines.atEnd()) */
 }
 
 void PluginList::writeLockedOrder(const QString& fileName) const
 {
+  if (m_LockedOrderUnreadable) {
+    log::warn("the locked load order '{}' couldn't be read, so it isn't written",
+              QDir::toNativeSeparators(fileName));
+    return;
+  }
   SafeWriteFile file(fileName);
 
   file->resize(0);
@@ -721,19 +1002,35 @@ void PluginList::writeLockedOrder(const QString& fileName) const
   file.commit();
 }
 
-void PluginList::saveTo(const QString& lockedOrderFileName) const
+bool PluginList::saveTo(const QString& lockedOrderFileName) const
 {
-  auto gamePlugins = m_Organizer.gameFeatures().gameFeature<GamePlugins>();
+  // MO2 Revamped: a list that can't be saved throws (the old file stays and is
+  // written again at the next save); that reached the event loop and closed
+  // MO2. Each list is tried on its own and the failure is reported
+  bool saved       = true;
+  auto gamePlugins = m_Host.gamePlugins();
   if (gamePlugins) {
-    gamePlugins->writePluginLists(m_Organizer.managedGameOrganizer()->pluginList());
+    try {
+      gamePlugins->writePluginLists(m_Host.gamePluginList());
+    } catch (const std::exception& e) {
+      saved = false;
+      m_Host.reportError(tr("Failed to save the plugin list: %1").arg(e.what()));
+    }
   }
 
-  writeLockedOrder(lockedOrderFileName);
+  try {
+    writeLockedOrder(lockedOrderFileName);
+  } catch (const std::exception& e) {
+    saved = false;
+    m_Host.reportError(tr("Failed to save the locked plugin order: %1").arg(e.what()));
+  }
+  return saved;
 }
 
-bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure)
+bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure,
+                               QStringList* locked)
 {
-  const auto* gamePlugin = m_Organizer.managedGame();
+  const auto* gamePlugin = m_Host.managedGame();
   if (gamePlugin == nullptr) {
     log::debug("Skipping plugin load-order save because no game plugin is managed");
     return true;
@@ -745,6 +1042,9 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure)
   }
 
   log::debug("setting file times on esps");
+
+  // MO2 Revamped: a file that can't be dated no longer stops the others
+  bool allDated = true;
 
   for (ESPInfo& esp : m_ESPs) {
     std::wstring espName         = ToWString(esp.name);
@@ -759,19 +1059,6 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure)
                          directoryStructure.getOriginByID(originid).getPath())))
                      .arg(esp.name);
 
-      HANDLE file =
-          ::CreateFile(ToWString(fileName).c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-      if (file == INVALID_HANDLE_VALUE) {
-        if (::GetLastError() == ERROR_SHARING_VIOLATION) {
-          // file is locked, probably the game is running
-          return false;
-        } else {
-          throw windows_error(
-              QObject::tr("failed to access %1").arg(fileName).toUtf8().constData());
-        }
-      }
-
       ULONGLONG temp = 0;
       temp           = (145731ULL + esp.priority) * 24 * 60 * 60 * 10000000ULL;
 
@@ -779,30 +1066,48 @@ bool PluginList::saveLoadOrder(DirectoryEntry& directoryStructure)
 
       newWriteTime.dwLowDateTime  = (DWORD)(temp & 0xFFFFFFFF);
       newWriteTime.dwHighDateTime = (DWORD)(temp >> 32);
-      esp.time                    = newWriteTime;
-      fileEntry->setFileTime(newWriteTime);
-      if (!::SetFileTime(file, nullptr, nullptr, &newWriteTime)) {
-        throw windows_error(QObject::tr("failed to set file time %1")
-                                .arg(fileName)
-                                .toUtf8()
-                                .constData());
+
+      // MO2 Revamped: a plugin already dated for its place isn't opened for
+      // writing again; each save opened every plugin of the list (a thousand in
+      // a New Vegas list, each one scanned by the antivirus on open)
+      WIN32_FILE_ATTRIBUTE_DATA attributes;
+      if (::GetFileAttributesExW(ToWString(fileName).c_str(), GetFileExInfoStandard,
+                                 &attributes) &&
+          ::CompareFileTime(&attributes.ftLastWriteTime, &newWriteTime) == 0) {
+        esp.time = newWriteTime;
+        fileEntry->setFileTime(newWriteTime);
+        continue;
       }
 
-      CloseHandle(file);
-    }
-  }
-  return true;
-}
+      // MO2 Revamped: only the right to change the date is asked for. Asking to write
+      // failed for a plugin that is read-only (archives keep that attribute) or open
+      // in another program, and the ones after it kept the order they had
+      HANDLE file = ::CreateFileW(
+          ToWString(fileName).c_str(), FILE_WRITE_ATTRIBUTES,
+          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+          OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      const BOOL timeSet = file != INVALID_HANDLE_VALUE &&
+                           ::SetFileTime(file, nullptr, nullptr, &newWriteTime);
+      const DWORD timeError = ::GetLastError();
+      if (file != INVALID_HANDLE_VALUE) {
+        ::CloseHandle(file);
+      }
 
-int PluginList::enabledCount() const
-{
-  int enabled = 0;
-  for (const auto& info : m_ESPs) {
-    if (info.enabled) {
-      ++enabled;
+      if (!timeSet) {
+        log::warn("can't set the file time of '{}', {}", fileName,
+                  formatSystemMessage(timeError));
+        allDated = false;
+        if (locked) {
+          locked->append(esp.name);
+        }
+        continue;
+      }
+
+      esp.time = newWriteTime;
+      fileEntry->setFileTime(newWriteTime);
     }
   }
-  return enabled;
+  return allDated;
 }
 
 QString PluginList::getIndexPriority(int index) const
@@ -813,6 +1118,11 @@ QString PluginList::getIndexPriority(int index) const
 bool PluginList::isESPLocked(int index) const
 {
   return m_LockedOrder.find(m_ESPs.at(index).name) != m_LockedOrder.end();
+}
+
+bool PluginList::isForceLoaded(int index) const
+{
+  return m_ESPs.at(index).forceLoaded;
 }
 
 void PluginList::lockESPIndex(int index, bool lock)
@@ -828,6 +1138,8 @@ void PluginList::lockESPIndex(int index, bool lock)
       m_LockedOrder.erase(iter);
     }
   }
+  // the lock icon in the Flags column
+  emit dataChanged(this->index(index, 0), this->index(index, columnCount() - 1));
   emit writePluginsList();
 }
 
@@ -850,11 +1162,17 @@ void PluginList::refreshLoadOrder()
   ChangeBracket<PluginList> layoutChange(this);
   syncLoadOrder();
   // set priorities according to locked load order
+  // MO2 Revamped: only the plugins that are there and enabled (MO 2449, PR 2450). A
+  // disabled one has no load order: placed anyway, it moved past the plugin now at
+  // its place on every refresh and wrote the lists again, and its lock could take the
+  // place of an enabled plugin locked to the same number. Its lock is kept
   std::map<int, QString> lockedLoadOrder;
-  std::for_each(m_LockedOrder.begin(), m_LockedOrder.end(),
-                [&lockedLoadOrder](const std::pair<QString, int>& ele) {
-                  lockedLoadOrder[ele.second] = ele.first;
-                });
+  for (const auto& [name, loadOrder] : m_LockedOrder) {
+    const auto found = m_ESPsByName.find(name);
+    if (found != m_ESPsByName.end() && m_ESPs[found->second].enabled) {
+      lockedLoadOrder[loadOrder] = name;
+    }
+  }
 
   int targetPrio       = 0;
   bool savePluginsList = false;
@@ -871,7 +1189,7 @@ void PluginList::refreshLoadOrder()
       }
 
       if (static_cast<size_t>(targetPrio) >= m_ESPs.size()) {
-        continue;
+        continue;  // cov-exclude: the loop above stops at the last row, and the plugin it looks for is one of the rows
       }
 
       int temp  = targetPrio;
@@ -889,20 +1207,38 @@ void PluginList::refreshLoadOrder()
   }
 }
 
-void PluginList::disconnectSlots()
-{
-  m_PluginMoved.disconnect_all_slots();
-  m_Refreshed.disconnect_all_slots();
-  m_PluginStateChanged.disconnect_all_slots();
-}
-
 int PluginList::timeElapsedSinceLastChecked() const
 {
   return m_LastCheck.elapsed();
 }
 
+// holds m_RowsLock for reading on any thread but the list's own
+class PluginList::OffThreadRead
+{
+public:
+  explicit OffThreadRead(const PluginList& list)
+      : m_Lock(QThread::currentThread() != list.thread() ? &list.m_RowsLock : nullptr)
+  {
+    if (m_Lock != nullptr) {
+      m_Lock->lockForRead();
+    }
+  }
+  ~OffThreadRead()
+  {
+    if (m_Lock != nullptr) {
+      m_Lock->unlock();
+    }
+  }
+  OffThreadRead(const OffThreadRead&)            = delete;
+  OffThreadRead& operator=(const OffThreadRead&) = delete;
+
+private:
+  QReadWriteLock* m_Lock;
+};
+
 QStringList PluginList::pluginNames() const
 {
+  const OffThreadRead reading(*this);
   QStringList result;
 
   for (const ESPInfo& info : m_ESPs) {
@@ -914,12 +1250,12 @@ QStringList PluginList::pluginNames() const
 
 IPluginList::PluginStates PluginList::state(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return IPluginList::STATE_MISSING;
   } else {
-    return m_ESPs[iter->second].enabled ? IPluginList::STATE_ACTIVE
-                                        : IPluginList::STATE_INACTIVE;
+    return m_ESPs[i].enabled ? IPluginList::STATE_ACTIVE : IPluginList::STATE_INACTIVE;
   }
 }
 
@@ -931,40 +1267,44 @@ void PluginList::setState(const QString& name, PluginStates state)
         (state == IPluginList::STATE_ACTIVE && !m_ESPs[iter->second].forceDisabled) ||
         m_ESPs[iter->second].forceLoaded || m_ESPs[iter->second].forceEnabled;
   } else {
-    log::warn("Plugin not found: {}", name);
+    // a list names hundreds when its optional mods are off: one line for all
+    if (m_missingStates.isEmpty()) {
+      QTimer::singleShot(0, this, &PluginList::logMissingStates);
+    }
+    m_missingStates.append(name);
   }
+}
+
+void PluginList::logMissingStates()
+{
+  if (m_missingStates.isEmpty()) {
+    return;  // cov-exclude: the slot is queued when the first name is added, and runs once
+  }
+  const int count = static_cast<int>(m_missingStates.size());
+  QStringList shown = m_missingStates.mid(0, 5);
+  if (count > shown.size()) {
+    shown << QStringLiteral("...");
+  }
+  log::warn("{} plugins in the profile's plugin list weren't found (their mods are "
+            "missing or inactive): {}",
+            count, shown.join(QStringLiteral(", ")));
+  log::debug("plugins not found: {}", m_missingStates.join(QStringLiteral(", ")));
+  m_missingStates.clear();
 }
 
 void PluginList::setLoadOrder(const QStringList& pluginList)
 {
-  for (ESPInfo& info : m_ESPs) {
-    info.priority = -1;
-  }
-  int maxPriority = 0;
-  for (const QString& plugin : pluginList) {
-    auto iter = m_ESPsByName.find(plugin);
-    if (iter != m_ESPsByName.end()) {
-      m_ESPs[iter->second].priority = maxPriority++;
-    }
-  }
-
-  // use old priorities
-  for (ESPInfo& info : m_ESPs) {
-    if (info.priority == -1) {
-      info.priority = maxPriority++;
-    }
-  }
+  // MO2 Revamped: the rules are in pluginorder.h
+  PluginOrder::applyLoadOrder(m_ESPs, m_ESPsByName,
+                              std::vector<QString>(pluginList.begin(), pluginList.end()));
   updateIndices();
 }
 
 int PluginList::priority(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
-    return -1;
-  } else {
-    return m_ESPs[iter->second].priority;
-  }
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  return i < 0 ? -1 : m_ESPs[i].priority;
 }
 
 bool PluginList::setPriority(const QString& name, int newPriority)
@@ -993,22 +1333,24 @@ bool PluginList::setPriority(const QString& name, int newPriority)
 
 int PluginList::loadOrder(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return -1;
   } else {
-    return m_ESPs[iter->second].loadOrder;
+    return m_ESPs[i].loadOrder;
   }
 }
 
 QStringList PluginList::masters(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return QStringList();
   } else {
     QStringList result;
-    for (const QString& master : m_ESPs[iter->second].masters) {
+    for (const QString& master : m_ESPs[i].masters) {
       result.append(master);
     }
     return result;
@@ -1017,71 +1359,78 @@ QStringList PluginList::masters(const QString& name) const
 
 QString PluginList::origin(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return QString();
   } else {
-    return m_ESPs[iter->second].originName;
+    return m_ESPs[i].originName;
   }
 }
 
 bool PluginList::hasMasterExtension(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return false;
   } else {
-    return m_ESPs[iter->second].hasMasterExtension;
+    return m_ESPs[i].hasMasterExtension;
   }
 }
 
 bool PluginList::hasLightExtension(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return false;
   } else {
-    return m_ESPs[iter->second].hasLightExtension;
+    return m_ESPs[i].hasLightExtension;
   }
 }
 
 bool PluginList::isMasterFlagged(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return false;
   } else {
-    return m_ESPs[iter->second].isMasterFlagged;
+    return m_ESPs[i].isMasterFlagged;
   }
 }
 
 bool PluginList::isMediumFlagged(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return false;
   } else {
-    return m_ESPs[iter->second].isMediumFlagged;
+    return m_ESPs[i].isMediumFlagged;
   }
 }
 
 bool PluginList::isLightFlagged(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return false;
   } else {
-    return m_ESPs[iter->second].isLightFlagged;
+    return m_ESPs[i].isLightFlagged;
   }
 }
 
 bool PluginList::hasNoRecords(const QString& name) const
 {
-  auto iter = m_ESPsByName.find(name);
-  if (iter == m_ESPsByName.end()) {
+  const OffThreadRead reading(*this);
+  const int i = indexOfName(name);
+  if (i < 0) {
     return false;
   } else {
-    return m_ESPs[iter->second].hasNoRecords;
+    return m_ESPs[i].hasNoRecords;
   }
 }
 
@@ -1095,7 +1444,7 @@ void PluginList::pluginStatesChanged(QStringList const& pluginNames,
                                      PluginStates state) const
 {
   if (pluginNames.isEmpty()) {
-    return;
+    return;  // cov-exclude: every caller has at least the name it changed
   }
   std::map<QString, IPluginList::PluginStates> infos;
   for (auto& name : pluginNames) {
@@ -1118,10 +1467,23 @@ PluginList::onPluginMoved(const std::function<void(const QString&, int, int)>& f
 
 void PluginList::updateIndices()
 {
+  {
+    const QWriteLocker rows(&m_RowsLock);
+    rebuildNameIndexes();
+  }
+
+  generatePluginIndexes();
+}
+
+void PluginList::rebuildNameIndexes()
+{
   m_ESPsByName.clear();
+  m_ESPsByExactName.clear();
+  m_ESPsByExactName.reserve(static_cast<qsizetype>(m_ESPs.size()));
   m_ESPsByPriority.clear();
   m_ESPsByPriority.resize(m_ESPs.size());
   for (unsigned int i = 0; i < m_ESPs.size(); ++i) {
+    // cov-exclude-begin: the priorities were all set (0..n-1) by fixPriorities() or applyLoadOrder() before this runs
     if (m_ESPs[i].priority < 0) {
       continue;
     }
@@ -1129,57 +1491,36 @@ void PluginList::updateIndices()
       log::error("invalid plugin priority: {}", m_ESPs[i].priority);
       continue;
     }
+    // cov-exclude-end
     m_ESPsByName[m_ESPs[i].name]                                 = i;
     m_ESPsByPriority.at(static_cast<size_t>(m_ESPs[i].priority)) = i;
   }
+  // from the case-insensitive map, so both give the same plugin for a name
+  for (const auto& [name, i] : m_ESPsByName) {
+    m_ESPsByExactName.insert(m_ESPs[i].name, i);
+  }
+}
 
-  generatePluginIndexes();
+int PluginList::indexOfName(const QString& name) const
+{
+  const auto exact = m_ESPsByExactName.constFind(name);
+  if (exact != m_ESPsByExactName.constEnd()) {
+    return exact.value();
+  }
+  const auto iter = m_ESPsByName.find(name);
+  return iter != m_ESPsByName.end() ? iter->second : -1;
 }
 
 void PluginList::generatePluginIndexes()
 {
-  int numESLs    = 0;
-  int numESHs    = 0;
-  int numSkipped = 0;
-
-  auto gamePlugins = m_Organizer.gameFeatures().gameFeature<GamePlugins>();
+  auto gamePlugins = m_Host.gamePlugins();
   const bool lightPluginsSupported =
       gamePlugins ? gamePlugins->lightPluginsAreSupported() : false;
   const bool mediumPluginsSupported =
       gamePlugins ? gamePlugins->mediumPluginsAreSupported() : false;
 
-  std::vector<int> coreLightPlugins;
-  std::vector<int> coreMediumPlugins;
-
-  for (int l = 0; l < m_ESPs.size(); ++l) {
-    int i = m_ESPsByPriority.at(l);
-    if (!m_ESPs[i].enabled) {
-      m_ESPs[i].index = QString();
-      ++numSkipped;
-      continue;
-    }
-    if (mediumPluginsSupported && m_ESPs[i].isMediumFlagged) {
-      int ESHpos      = 253 + (numESHs / 256);
-      m_ESPs[i].index = QString("%1:%2")
-                            .arg(ESHpos, 2, 16, QChar('0'))
-                            .arg(numESHs % 256, 2, 16, QChar('0'))
-                            .toUpper();
-      ++numESHs;
-
-    } else if (lightPluginsSupported &&
-               (m_ESPs[i].hasLightExtension || m_ESPs[i].isLightFlagged)) {
-      int ESLpos      = 254 + (numESLs / 4096);
-      m_ESPs[i].index = QString("%1:%2")
-                            .arg(ESLpos, 2, 16, QChar('0'))
-                            .arg(numESLs % 4096, 3, 16, QChar('0'))
-                            .toUpper();
-      ++numESLs;
-    } else {
-      m_ESPs[i].index = QString("%1")
-                            .arg(l - numESHs - numESLs - numSkipped, 2, 16, QChar('0'))
-                            .toUpper();
-    }
-  }
+  PluginOrder::assignIndexes(m_ESPs, m_ESPsByPriority, lightPluginsSupported,
+                             mediumPluginsSupported);
   emit esplist_changed();
 }
 
@@ -1279,11 +1620,11 @@ QVariant PluginList::foregroundData(const QModelIndex& modelIndex) const
   const int index = modelIndex.row();
 
   if ((modelIndex.column() == COL_NAME) && m_ESPs[index].forceLoaded) {
-    return QBrush(Qt::gray);
+    return QBrush(m_Host.mutedTextColor());
   }
 
   if ((modelIndex.column() == COL_NAME) && m_ESPs[index].forceDisabled) {
-    return QBrush(MOBase::RevampedTheme::criticalText());
+    return QBrush(m_Host.criticalTextColor());
   }
 
   return {};
@@ -1294,7 +1635,7 @@ QVariant PluginList::backgroundData(const QModelIndex& modelIndex) const
   const int index = modelIndex.row();
 
   if (m_ESPs[index].modSelected) {
-    return Settings::instance().colors().pluginListContained();
+    return m_Host.containedHighlightColor();
   }
 
   return {};
@@ -1306,8 +1647,10 @@ QVariant PluginList::fontData(const QModelIndex& modelIndex) const
 
   QFont result;
 
-  if (m_ESPs[index].hasMasterExtension || m_ESPs[index].isMasterFlagged ||
-      m_ESPs[index].hasLightExtension)
+  // the name says it's a master; the numbers beside it stay plain
+  if (modelIndex.column() == COL_NAME &&
+      (m_ESPs[index].hasMasterExtension || m_ESPs[index].isMasterFlagged ||
+       m_ESPs[index].hasLightExtension))
     result.setWeight(QFont::Bold);
   if (m_ESPs[index].isLightFlagged || m_ESPs[index].hasLightExtension)
     result.setItalic(true);
@@ -1321,7 +1664,7 @@ QVariant PluginList::alignmentData(const QModelIndex& modelIndex) const
 {
   const int index = modelIndex.row();
 
-  if (modelIndex.column() == 0) {
+  if (modelIndex.column() != COL_FLAGS) {
     return QVariant(Qt::AlignLeft | Qt::AlignVCenter);
   } else {
     return QVariant(Qt::AlignHCenter | Qt::AlignVCenter);
@@ -1335,7 +1678,8 @@ QVariant PluginList::tooltipData(const QModelIndex& modelIndex) const
 
   QString toolTip;
 
-  toolTip += "<b>" + tr("Origin") + "</b>: " + esp.originName;
+  // names, author and description come from files: escape them for rich text
+  toolTip += "<b>" + tr("Origin") + "</b>: " + esp.originName.toHtmlEscaped();
 
   if (esp.forceLoaded) {
     toolTip += "<br><b><i>" +
@@ -1349,19 +1693,21 @@ QVariant PluginList::tooltipData(const QModelIndex& modelIndex) const
   }
 
   if (!esp.author.isEmpty()) {
-    toolTip += "<br><b>" + tr("Author") + "</b>: " + TruncateString(esp.author);
+    toolTip += "<br><b>" + tr("Author") + "</b>: " + TruncateString(esp.author).toHtmlEscaped();
   }
 
   if (esp.description.size() > 0) {
     toolTip +=
-        "<br><b>" + tr("Description") + "</b>: " + TruncateString(esp.description);
+        "<br><b>" + tr("Description") + "</b>: " +
+        TruncateString(esp.description).toHtmlEscaped();
   }
 
   if (esp.masterUnset.size() > 0) {
     toolTip +=
         "<br><b>" + tr("Missing Masters") + "</b>: " + "<b>" +
         TruncateString(
-            QStringList(esp.masterUnset.begin(), esp.masterUnset.end()).join(", ")) +
+            QStringList(esp.masterUnset.begin(), esp.masterUnset.end()).join(", "))
+            .toHtmlEscaped() +
         "</b>";
   }
 
@@ -1372,14 +1718,16 @@ QVariant PluginList::tooltipData(const QModelIndex& modelIndex) const
 
   if (!enabledMasters.empty()) {
     toolTip += "<br><b>" + tr("Enabled Masters") +
-               "</b>: " + TruncateString(SetJoin(enabledMasters, ", "));
+               "</b>: " +
+               TruncateString(SetJoin(enabledMasters, ", ")).toHtmlEscaped();
   }
 
   if (!esp.archives.empty()) {
     QString archiveString =
         esp.archives.size() < 6
             ? TruncateString(
-                  QStringList(esp.archives.begin(), esp.archives.end()).join(", ")) +
+                  QStringList(esp.archives.begin(), esp.archives.end()).join(", "))
+                      .toHtmlEscaped() +
                   "<br>"
             : "";
     toolTip += "<br><b>" + tr("Loads Archives") + "</b>: " + archiveString +
@@ -1426,13 +1774,34 @@ QVariant PluginList::tooltipData(const QModelIndex& modelIndex) const
                                "typically used to load a paired archive file.");
   }
 
+  if (esp.overIndexLimit) {
+    auto limits = m_Host.gamePlugins();
+    const bool light =
+        limits && limits->lightPluginsAreSupported() &&
+        (esp.hasLightExtension || esp.isLightFlagged);
+    const bool medium =
+        limits && limits->mediumPluginsAreSupported() && esp.isMediumFlagged;
+    toolTip += "<br><br><b>" +
+               (medium ? tr("This plugin is past the game's limit of 256 medium plugins, "
+                            "so the game won't load it. Turn off some medium plugins.")
+                : light
+                    ? tr("This plugin is past the game's limit of 4096 light plugins, "
+                         "so the game won't load it. Turn off some light plugins.")
+                    : tr("This plugin is past the game's limit of regular plugins, so "
+                         "the game won't load it. Turn off some plugins, or use light "
+                         "(ESL) versions where a mod has them.")) +
+               "</b>";
+  }
+
   if (esp.forceDisabled) {
-    auto feature = m_Organizer.gameFeatures().gameFeature<GamePlugins>();
-    if (feature && esp.hasLightExtension && feature->lightPluginsAreSupported()) {
+    auto feature = m_Host.gamePlugins();
+    // MO2 Revamped: the condition was inverted
+    if (esp.hasLightExtension && !(feature && feature->lightPluginsAreSupported())) {
       toolTip += "<br><br>" + tr("Light plugins (ESL) are not supported by this game.");
     } else {
-      toolTip += "<br><br>" + tr("This game does not currently permit custom plugin "
-                                 "loading. There may be manual workarounds.");
+      toolTip += "<br><br>" +
+                 tr("This game doesn't let MO2 choose which plugins load, so this one can't be "
+                    "turned on.");
     }
   }
 
@@ -1440,16 +1809,6 @@ QVariant PluginList::tooltipData(const QModelIndex& modelIndex) const
   auto itor = m_AdditionalInfo.find(esp.name);
 
   if (itor != m_AdditionalInfo.end()) {
-    if (!itor->second.messages.isEmpty()) {
-      toolTip += "<hr><ul style=\"margin-left:15px; -qt-list-indent: 0;\">";
-
-      for (auto&& message : itor->second.messages) {
-        toolTip += "<li>" + message + "</li>";
-      }
-
-      toolTip += "</ul>";
-    }
-
     // loot
     toolTip += makeLootTooltip(itor->second.loot);
   }
@@ -1575,6 +1934,10 @@ bool PluginList::isProblematic(const ESPInfo& esp, const AdditionalInfo* info) c
     return true;
   }
 
+  if (esp.overIndexLimit) {
+    return true;
+  }
+
   if (info) {
     if (!info->loot.incompatibilities.empty()) {
       return true;
@@ -1591,10 +1954,6 @@ bool PluginList::isProblematic(const ESPInfo& esp, const AdditionalInfo* info) c
 bool PluginList::hasInfo(const ESPInfo& esp, const AdditionalInfo* info) const
 {
   if (info) {
-    if (!info->messages.empty()) {
-      return true;
-    }
-
     if (!info->loot.messages.empty()) {
       return true;
     }
@@ -1611,11 +1970,15 @@ bool PluginList::setData(const QModelIndex& modIndex, const QVariant& value, int
   bool result = false;
 
   if (role == Qt::CheckStateRole) {
-    m_ESPs[modIndex.row()].enabled = value.toInt() == Qt::Checked ||
+    // MO2 Revamped: a plugin the game can't load stays off here too
+    m_ESPs[modIndex.row()].enabled = (value.toInt() == Qt::Checked &&
+                                      !m_ESPs[modIndex.row()].forceDisabled) ||
                                      m_ESPs[modIndex.row()].forceLoaded ||
                                      m_ESPs[modIndex.row()].forceEnabled;
     m_LastCheck.restart();
     emit dataChanged(modIndex, modIndex);
+    emit userToggledPlugins({m_ESPs[modIndex.row()].name},
+                            m_ESPs[modIndex.row()].enabled);
 
     refreshLoadOrder();
     emit writePluginsList();
@@ -1640,7 +2003,7 @@ bool PluginList::setData(const QModelIndex& modIndex, const QVariant& value, int
       pluginStatesChanged({modName}, newState);
       testMasters();
       emit dataChanged(this->index(0, 0),
-                       this->index(static_cast<int>(m_ESPs.size()), columnCount()));
+                       this->index(rowCount() - 1, columnCount() - 1));
     } catch (const std::exception& e) {
       log::error("failed to invoke state changed notification: {}", e.what());
     } catch (...) {
@@ -1685,135 +2048,64 @@ Qt::ItemFlags PluginList::flags(const QModelIndex& modelIndex) const
   return result;
 }
 
-void PluginList::setPluginPriority(int row, int& newPriority, bool isForced)
+void PluginList::setPluginPriority(int row, int& newPriority, bool isForced,
+                                   bool deferIndices)
 {
-  int newPriorityTemp = newPriority;
-
-  // enforce valid range
-  if (newPriorityTemp < 0)
-    newPriorityTemp = 0;
-  else if (newPriorityTemp >= static_cast<int>(m_ESPsByPriority.size()))
-    newPriorityTemp = static_cast<int>(m_ESPsByPriority.size()) - 1;
-
-  if (!m_ESPs[row].isMasterFlagged && !m_ESPs[row].hasLightExtension &&
-      !m_ESPs[row].hasMasterExtension) {
-    // don't allow esps to be moved above esms
-    while ((newPriorityTemp < static_cast<int>(m_ESPsByPriority.size() - 1)) &&
-           (m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).isMasterFlagged ||
-            m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasLightExtension ||
-            m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasMasterExtension)) {
-      ++newPriorityTemp;
-    }
-  } else {
-    // don't allow esms to be moved below esps
-    while ((newPriorityTemp > 0) &&
-           !m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).isMasterFlagged &&
-           !m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasLightExtension &&
-           !m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).hasMasterExtension) {
-      --newPriorityTemp;
-    }
-    // also don't allow "regular" esms to be moved above primary plugins
-    while ((newPriorityTemp < static_cast<int>(m_ESPsByPriority.size() - 1)) &&
-           (m_ESPs.at(m_ESPsByPriority.at(newPriorityTemp)).forceLoaded)) {
-      ++newPriorityTemp;
-    }
-  }
-
-  int oldPriority = m_ESPs.at(row).priority;
-  if (newPriorityTemp < oldPriority) {  // moving up
-    // don't allow plugins to be moved above their masters
-    for (auto master : m_ESPs[row].masters) {
-      auto iter = m_ESPsByName.find(master);
-      if (iter != m_ESPsByName.end()) {
-        int masterPriority = m_ESPs[iter->second].priority;
-        if (masterPriority >= newPriorityTemp) {
-          newPriorityTemp = masterPriority + 1;
-        }
-      }
-    }
-  } else if (newPriorityTemp > oldPriority) {  // moving down
-    // don't allow masters to be moved below their children
-    for (int i = oldPriority + 1; i <= newPriorityTemp; i++) {
-      PluginList::ESPInfo* otherInfo = &m_ESPs.at(m_ESPsByPriority[i]);
-      for (auto master : otherInfo->masters) {
-        if (master.compare(m_ESPs[row].name, Qt::CaseInsensitive) == 0) {
-          newPriorityTemp = otherInfo->priority - 1;
-          break;
-        }
-      }
-    }
-  }
+  // MO2 Revamped: the rules are in pluginorder.h
+  const int oldPriority = m_ESPs.at(row).priority;
+  const int newPriorityTemp =
+      PluginOrder::settledPriority(m_ESPs, m_ESPsByPriority, m_ESPsByName, row, newPriority);
 
   try {
-    if (newPriorityTemp != oldPriority) {
-      if (newPriorityTemp > oldPriority) {
-        // priority is higher than the old, so the gap we left is in lower priorities
-        for (int i = oldPriority + 1; i <= newPriorityTemp; ++i) {
-          --m_ESPs.at(m_ESPsByPriority.at(i)).priority;
-        }
-        emit dataChanged(index(oldPriority + 1, 0),
-                         index(newPriorityTemp, columnCount()));
-      } else {
-        for (int i = newPriorityTemp; i < oldPriority; ++i) {
-          ++m_ESPs.at(m_ESPsByPriority.at(i)).priority;
-        }
-        emit dataChanged(index(newPriorityTemp, 0),
-                         index(oldPriority - 1, columnCount()));
+    if (PluginOrder::applyMove(m_ESPs, m_ESPsByPriority, row, newPriorityTemp)) {
+      if (newPriorityTemp < oldPriority) {
         ++newPriority;
       }
 
-      m_ESPs.at(row).priority = newPriorityTemp;
-      emit dataChanged(index(row, 0), index(row, columnCount()));
+      // rows don't move, only priorities change, and the shifted rows can be
+      // anywhere in the list; a batch notifies once when it ends
+      if (!deferIndices && !m_ResettingModel) {
+        emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+      }
       m_PluginMoved(m_ESPs[row].name, oldPriority, newPriorityTemp);
     }
-  } catch (const std::out_of_range&) {
-    reportError(tr("failed to restore load order for %1").arg(m_ESPs[row].name));
   }
+  // cov-exclude-begin: the rows by priority always match the priorities, so .at() has nothing to refuse
+  catch (const std::out_of_range&) {
+    m_Host.reportError(tr("failed to restore load order for %1").arg(m_ESPs[row].name));
+  }
+  // cov-exclude-end
 
-  updateIndices();
+  if (!deferIndices) {
+    updateIndices();
+  }
 }
 
 void PluginList::changePluginPriority(std::vector<int> rows, int newPriority)
 {
   ChangeBracket<PluginList> layoutChange(this);
-  const std::vector<ESPInfo>& esp = m_ESPs;
 
-  int minPriority = INT_MAX;
-  int maxPriority = INT_MIN;
+  // past the force-enabled plugins, inside the list (see pluginorder.h)
+  newPriority = PluginOrder::batchTarget(m_ESPs, rows, newPriority);
 
-  // don't try to move plugins before force-enabled plugins
-  for (std::vector<ESPInfo>::const_iterator iter = m_ESPs.begin(); iter != m_ESPs.end();
-       ++iter) {
-    if (iter->forceLoaded) {
-      newPriority = std::max(newPriority, iter->priority + 1);
-    }
-    maxPriority = std::max(maxPriority, iter->priority + 1);
-    minPriority = std::min(minPriority, iter->priority);
-  }
-
-  // limit the new priority to existing priorities
-  newPriority = std::min(newPriority, maxPriority);
-  newPriority = std::max(newPriority, minPriority);
-
-  // sort the moving plugins by ascending priorities
-  std::sort(rows.begin(), rows.end(), [&esp](const int& LHS, const int& RHS) {
-    return esp[LHS].priority < esp[RHS].priority;
+  // MO2 Revamped: the plugins keep their order among themselves, whatever order
+  // the selection gives them in. They move by ascending priority (batchTarget
+  // sorts only its copy): those above the target go down to it one after another,
+  // each pushing the earlier ones up by one; the others go up behind them, each
+  // right after where the one before it settled (its masters or the masters'
+  // block can hold it lower than asked)
+  std::sort(rows.begin(), rows.end(), [this](int a, int b) {
+    return m_ESPs[a].priority < m_ESPs[b].priority;
   });
-
-  // if at least on plugin is increasing in priority, the target index is
-  // that of the row BELOW the dropped location, otherwise it's the one above
-  for (std::vector<int>::const_iterator iter = rows.begin(); iter != rows.end();
-       ++iter) {
-    if (m_ESPs[*iter].priority < newPriority) {
-      --newPriority;
-      break;
-    }
+  int upTarget = newPriority;
+  for (int row : rows) {
+    const bool down = m_ESPs[row].priority < newPriority;
+    int request     = down ? newPriority : upTarget;
+    // the indices are rebuilt once for the whole batch
+    setPluginPriority(row, request, false, true);
+    upTarget = down ? std::max(upTarget, newPriority + 1) : m_ESPs[row].priority + 1;
   }
-
-  for (std::vector<int>::const_iterator iter = rows.begin(); iter != rows.end();
-       ++iter) {
-    setPluginPriority(*iter, newPriority);
-  }
+  updateIndices();
 
   layoutChange.finish();
   refreshLoadOrder();
@@ -1874,30 +2166,25 @@ PluginList::ESPInfo::ESPInfo(const QString& name, bool forceLoaded, bool forceEn
                              bool forceDisabled, const QString& originName,
                              const QString& fullPath, bool hasIni,
                              std::set<QString> archives, bool lightSupported,
-                             bool mediumSupported)
+                             bool mediumSupported, const PluginHeader& header)
     : name(name), fullPath(fullPath), enabled(forceLoaded), forceLoaded(forceLoaded),
       forceEnabled(forceEnabled), forceDisabled(forceDisabled), priority(0),
       loadOrder(-1), originName(originName), hasIni(hasIni),
       archives(archives.begin(), archives.end()), modSelected(false)
 {
-  try {
-    ESP::File file(ToWString(fullPath));
+  if (header.parsed) {
     auto extension     = name.right(3).toLower();
     hasMasterExtension = (extension == "esm");
     hasLightExtension  = (extension == "esl");
-    isMasterFlagged    = file.isMaster();
-    isLightFlagged     = lightSupported && file.isLight(mediumSupported);
-    isMediumFlagged    = mediumSupported && file.isMedium();
-    hasNoRecords       = file.isDummy();
-
-    author      = QString::fromLatin1(file.author().c_str());
-    description = QString::fromLatin1(file.description().c_str());
-
-    for (auto&& m : file.masters()) {
-      masters.insert(QString::fromStdString(m));
-    }
-  } catch (const std::exception& e) {
-    log::error("failed to parse plugin file {}: {}", fullPath, e.what());
+    isMasterFlagged    = header.isMaster;
+    isLightFlagged     = lightSupported && header.isLight;
+    isMediumFlagged    = mediumSupported && header.isMedium;
+    hasNoRecords       = header.isDummy;
+    author             = header.author;
+    description        = header.description;
+    masters            = header.masters;
+  } else {
+    // the parse error is logged by the caller
     hasMasterExtension = false;
     hasLightExtension  = false;
     isMasterFlagged    = false;
@@ -1905,5 +2192,48 @@ PluginList::ESPInfo::ESPInfo(const QString& name, bool forceLoaded, bool forceEn
     isLightFlagged     = false;
     hasNoRecords       = false;
   }
+}
+
+// MO2 Revamped: a text of a plugin's header (its author, its description) as UTF-8,
+// or, when it isn't valid UTF-8, in Windows' Western code page (1252). Read as
+// Latin-1, accents written in UTF-8 and other alphabets came out garbled, and so did
+// the quotes and dashes of 0x80-0x9F (upstream PR 2444)
+static QString headerText(const std::string& text)
+{
+  const QByteArray bytes(text.c_str());
+  QStringDecoder utf8(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+  const QString decoded = utf8.decode(bytes);
+  if (!utf8.hasError()) {
+    return decoded;
+  }
+  const int size = ::MultiByteToWideChar(1252, 0, bytes.constData(),
+                                         static_cast<int>(bytes.size()), nullptr, 0);
+  std::wstring wide(static_cast<std::size_t>(size), L'\0');
+  ::MultiByteToWideChar(1252, 0, bytes.constData(), static_cast<int>(bytes.size()),
+                        wide.data(), size);
+  return QString::fromStdWString(wide);
+}
+
+// MO2 Revamped: runs on worker threads; touches nothing but the file
+PluginList::PluginHeader PluginList::readPluginHeader(const QString& fullPath,
+                                                      bool mediumSupported)
+{
+  PluginHeader header;
+  try {
+    ESP::File file(ToWString(fullPath));
+    header.isMaster    = file.isMaster();
+    header.isLight     = file.isLight(mediumSupported);
+    header.isMedium    = file.isMedium();
+    header.isDummy     = file.isDummy();
+    header.author      = headerText(file.author());
+    header.description = headerText(file.description());
+    for (auto&& m : file.masters()) {
+      header.masters.insert(QString::fromStdString(m));
+    }
+    header.parsed = true;
+  } catch (const std::exception& e) {
+    header.error = e.what();
+  }
+  return header;
 }
 

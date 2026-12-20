@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import codecs
+import locale
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,13 +10,58 @@ from typing import cast
 from wizard.tweaks import WizardINISetting, WizardINISettingEdit
 
 
+def _ini_encoding(raw: bytes) -> str:
+    # MO2 Revamped: a UTF-8 file stays UTF-8 (the local code page cannot even
+    # read some of its bytes); anything else is the local code page, as before
+    if raw.startswith(codecs.BOM_UTF8):
+        return "utf-8-sig"
+    # these keep the byte order mark as the text's first character
+    if raw.startswith(codecs.BOM_UTF16_LE):
+        return "utf-16-le"
+    if raw.startswith(codecs.BOM_UTF16_BE):
+        return "utf-16-be"
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return locale.getpreferredencoding(False)
+    return "utf-8"
+
+
+def read_ini(file: Path) -> str:
+    raw = file.read_bytes()
+    # surrogateescape keeps bytes the code page has no letter for, to the byte
+    return raw.decode(_ini_encoding(raw), errors="surrogateescape")
+
+
+def write_ini(file: Path | str, data: str, original: Path | str | None = None) -> None:
+    """Writes INI tweaks in the encoding of the file they were merged into, with
+    the line ends of data; or for a new file in the local code page with Windows
+    line ends (UTF-8 when the code page cannot hold the text)."""
+    encoding = locale.getpreferredencoding(False)
+    if original is not None:
+        try:
+            encoding = _ini_encoding(Path(original).read_bytes())
+        except OSError:
+            original = None
+    text = data
+    if original is None:
+        text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    try:
+        payload = text.encode(encoding, errors="surrogateescape")
+    except UnicodeEncodeError:
+        payload = text.encode("utf-8", errors="surrogateescape")
+    Path(file).write_bytes(payload)
+
+
 def make_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting]) -> str:
     lines: list[str] = []
 
     for tweak in tweaks:
         if not isinstance(tweak, WizardINISettingEdit):
             continue
-        line = f"{tweak.section} {tweak.setting} to {tweak.value}"
+        # only "set" has the word "to": setGS and SetNumericGameSetting do not
+        joiner = " to " if tweak.section.lower() == "set" else " "
+        line = f"{tweak.section} {tweak.setting}{joiner}{tweak.value}"
         if tweak.comment:
             line += f" ; {tweak.comment}"
 
@@ -47,11 +94,98 @@ def make_standard_ini_tweaks(tweaks: Sequence[WizardINISetting]) -> str:
     return "\n".join(lines[:-1])
 
 
-def merge_standard_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) -> str:
-    import sys
+def _line_end(text: str) -> str:
+    return "\n" if "\n" in text and "\r\n" not in text else "\r\n"
 
-    print(f"Cannot merge INI Tweaks for {file.name}.", file=sys.stderr)
-    return make_standard_ini_tweaks(tweaks)
+
+_SECTION = re.compile(r"[ \t]*\[([^\]]*)\]")
+# indent, name, "=" with its spaces, value, line end
+_KEY = re.compile(r"([ \t]*)([^=;#\[\s][^=]*?)([ \t]*=[ \t]*)(.*?)(\s*)$", re.S)
+# a value's comment: after a space, and after the quotes of a quoted value
+_COMMENT = re.compile(
+    r"(?:\"[^\"]*\"|[^\";].*?)([ \t]+(?:;|//[ \t]|#[ \t]).*)$|(;.*)$"
+)
+
+
+def merge_standard_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) -> str:
+    """MO2 Revamped: the file with the tweaks in it. Every other line, comments
+    and the order stay as they were; a key that appears more than once changes in
+    every copy (the games read the first one)."""
+    text = read_ini(file)
+    newline = _line_end(text)
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    lines: list[str] = re.findall(r"[^\n]*\n|[^\n]+", text[len(bom) :])
+
+    def key_of(line: str) -> re.Match[str] | None:
+        # only with an "=": the name backtracks for long without one
+        return _KEY.match(line) if "=" in line else None
+
+    def name_of(tweak: WizardINISetting) -> tuple[str, str]:
+        return tweak.section.strip().lower(), tweak.setting.strip().lower()
+
+    def find(section: str, name: str) -> tuple[list[int], int]:
+        """The lines of the key, and where a new one goes: after the last key of
+        the section's first block (-1 without the section)."""
+        current = ""
+        found: list[int] = []
+        # the lines before any section
+        end = 0 if not section else -1
+        in_first = not section
+        for index, line in enumerate(lines):
+            if header := _SECTION.match(line):
+                current = header.group(1).strip().lower()
+                in_first = current == section and end < 0
+                if in_first:
+                    end = index + 1
+            elif current == section and (key := key_of(line)):
+                if in_first:
+                    end = index + 1
+                if key.group(2).lower() == name:
+                    found.append(index)
+        return found, end
+
+    def close_line(index: int) -> None:
+        if 0 <= index < len(lines) and not lines[index].endswith("\n"):
+            lines[index] += newline
+
+    # as the file writes its keys
+    separator = next((key.group(3) for line in lines if (key := key_of(line))), " = ")
+    edited = {name_of(t) for t in tweaks if isinstance(t, WizardINISettingEdit)}
+
+    for tweak in tweaks:
+        section, name = name_of(tweak)
+        found, end = find(section, name)
+
+        if not isinstance(tweak, WizardINISettingEdit):
+            if (section, name) not in edited:
+                for index in found:
+                    lines[index] = f";-{lines[index]}"
+            continue
+
+        comment = f" # {tweak.comment}" if tweak.comment else ""
+        for index in found:
+            key = cast("re.Match[str]", key_of(lines[index]))
+            tail = comment
+            if not tail and (kept := _COMMENT.match(key.group(4))):
+                tail = kept.group(1) or f" {kept.group(2)}"
+            lines[index] = (
+                f"{key.group(1)}{key.group(2)}{key.group(3)}{tweak.value}"
+                f"{tail}{key.group(5)}"
+            )
+        if found:
+            continue
+
+        line = f"{tweak.setting}{separator}{tweak.value}{comment}{newline}"
+        if end < 0:
+            close_line(len(lines) - 1)
+            if lines and lines[-1].strip():
+                lines.append(newline)
+            lines.append(f"[{tweak.section}]{newline}")
+            end = len(lines)
+        close_line(end - 1)
+        lines.insert(end, line)
+
+    return bom + "".join(lines)
 
 
 def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) -> str:
@@ -76,21 +210,25 @@ def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) ->
         return None, None, None
 
     # read the original file
-    with open(file, "r") as fp:
-        olines = fp.readlines()
+    text = read_ini(file)
+    newline = _line_end(text)
+    olines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if olines[-1] == "":
+        olines.pop()
 
     # map setting name to value
     settings: dict[str, dict[str, WizardINISettingEdit]] = {}
     deleted: dict[str, dict[str, WizardINISetting]] = {}
     for tweak in tweaks:
         if isinstance(tweak, WizardINISettingEdit):
-            if tweak.section not in settings:
+            if tweak.section.lower() not in settings:
                 settings[tweak.section.lower()] = {}
-            settings[tweak.section.lower()][tweak.setting] = tweak
+            # MO2 Revamped: script names are not case-sensitive in the game
+            settings[tweak.section.lower()][tweak.setting.lower()] = tweak
         else:
-            if tweak.section not in deleted:
+            if tweak.section.lower() not in deleted:
                 deleted[tweak.section.lower()] = {}
-            deleted[tweak.section.lower()][tweak.setting] = tweak
+            deleted[tweak.section.lower()][tweak.setting.lower()] = tweak
 
     # create the lines
     lines: list[str] = []
@@ -107,10 +245,10 @@ def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) ->
 
         if match:
             assert format_string is not None
-            setting = match.group(1)
+            setting = match.group(1).lower()
             if section_key in settings and setting in settings[section_key]:
                 value = settings[section_key][setting].value
-                line = format_string.format(setting, value)
+                line = format_string.format(settings[section_key][setting].setting, value)
                 comment = ""
                 if settings[section_key][setting].comment:
                     comment = cast(str, settings[section_key][setting].comment)
@@ -127,8 +265,8 @@ def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) ->
 
         lines.append(line)
 
+    # every setting the file did not have, not only the last of each section
     for section in settings.values():
-        line = ""
         for setting in section.values():
             if setting.section.lower() == "set":
                 line = f"{setting.section} {setting.setting} to {setting.value}"
@@ -141,9 +279,9 @@ def merge_obscript_ini_tweaks(tweaks: Sequence[WizardINISetting], file: Path) ->
                 comment = "(set by MO2 via Wizard)"
             line = f"{line}  ; {comment}"
 
-        lines.append(line)
+            lines.append(line)
 
-    return "\n".join(lines)
+    return newline.join(lines)
 
 
 def make_ini_tweaks(tweaks: Sequence[WizardINISetting]) -> str:

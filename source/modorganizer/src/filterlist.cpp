@@ -4,10 +4,14 @@
 #include "categoriesdialog.h"
 #include "organizercore.h"
 #include "plugincontainer.h"
+#include "game_features.h"
+#include <unmanagedmods.h>
 #include "settings.h"
 #include "ui_mainwindow.h"
 #include <QHeaderView>
 #include <utility.h>
+#include <algorithm>
+#include <vector>
 
 using namespace MOBase;
 using CriteriaType = ModListSortProxy::CriteriaType;
@@ -206,7 +210,9 @@ FilterList::FilterList(Ui::MainWindow* ui, OrganizerCore& core,
   ui->filters->installEventFilter(eventFilter);
   ui->filters->viewport()->installEventFilter(eventFilter);
 
+  // the same as the button under the mod list
   connect(ui->filtersClear, &QPushButton::clicked, [&] {
+    this->ui->modFilterEdit->clear();
     clearSelection();
   });
   connect(ui->filtersEdit, &QPushButton::clicked, [&] {
@@ -220,7 +226,7 @@ FilterList::FilterList(Ui::MainWindow* ui, OrganizerCore& core,
   });
 
   ui->filtersClear->setText(tr("Clear filters"));
-  ui->filtersClear->setToolTip(tr("Remove every active filter."));
+  ui->filtersClear->setToolTip(tr("Remove every active filter and clear the search."));
   ui->filtersEdit->setText(tr("Manage categories"));
   ui->filtersEdit->setToolTip(
       tr("Create, rename, organize, and map categories for this game."));
@@ -295,9 +301,7 @@ void FilterList::addContentCriteria()
   m_core.modDataContents().forEachContent(
       [this](auto const& content) {
         addCriteriaItem(nullptr,
-                        FluentIcons::active()
-                            ? tr("Contains %1").arg(content.name())
-                            : QString("<%1>").arg(tr("Contains %1").arg(content.name())),
+                        tr("Contains %1").arg(content.name()),
                         content.id(), ModListSortProxy::TypeContent);
       },
       true);
@@ -306,9 +310,24 @@ void FilterList::addContentCriteria()
 void FilterList::addCategoryCriteria(QTreeWidgetItem* root,
                                      const std::set<int>& categoriesUsed, int targetID)
 {
+  // MO2 Revamped: in alphabetical order, not in the order of categories.dat
   const auto count = static_cast<unsigned int>(m_factory.numCategories());
+  std::vector<unsigned int> indices;
   for (unsigned int i = 1; i < count; ++i) {
-    if (m_factory.getParentID(i) == targetID) {
+    indices.push_back(i);
+  }
+  std::stable_sort(indices.begin(), indices.end(), [this](unsigned int a, unsigned int b) {
+    return QString::localeAwareCompare(m_factory.getCategoryName(a),
+                                       m_factory.getCategoryName(b)) < 0;
+  });
+  for (unsigned int i : indices) {
+    int parentID = m_factory.getParentID(i);
+    // MO2 Revamped: as in the Categories window, a category whose parent is
+    // gone is a top one
+    if (parentID != 0 && !m_factory.categoryExists(parentID)) {
+      parentID = 0;
+    }
+    if (parentID == targetID) {
       int categoryID = m_factory.getCategoryID(i);
       if (categoriesUsed.find(categoryID) != categoriesUsed.end()) {
         QTreeWidgetItem* item =
@@ -340,7 +359,11 @@ void FilterList::refresh()
   addSpecialCriteria(F::Checked);
   addSpecialCriteria(F::UpdateAvailable);
   addSpecialCriteria(F::Backup);
-  addSpecialCriteria(F::Managed);
+  // tells managed mods from unmanaged ones (DLCs, loose plugins), which a game
+  // without that feature doesn't have
+  if (m_core.pluginContainer().gameFeatures().gameFeature<MOBase::UnmanagedMods>()) {
+    addSpecialCriteria(F::Managed);
+  }
   addSpecialCriteria(F::HasCategory);
   addSpecialCriteria(F::Conflict);
   addSpecialCriteria(F::HasHiddenFiles);
@@ -358,7 +381,9 @@ void FilterList::refresh()
       int currentID = categoryID;
       std::set<int> cycleTest;
       // also add parents so they show up in the tree
-      while (currentID != 0) {
+      // MO2 Revamped: up to one that is gone (categories.dat can still name it);
+      // asking for its parent threw, and no category was listed at all
+      while (currentID != 0 && m_factory.categoryExists(currentID)) {
         categoriesUsed.insert(currentID);
         if (!cycleTest.insert(currentID).second) {
           log::warn("cycle in categories: {}", SetJoin(cycleTest, ", "));
@@ -371,6 +396,11 @@ void FilterList::refresh()
 
   addCategoryCriteria(nullptr, categoriesUsed, 0);
   setSelection(oldSelection);
+
+  // a ticked filter can be gone, as its category was removed
+  if (selectedCriteria() != oldSelection) {
+    checkCriteria();
+  }
 }
 
 void FilterList::setSelection(const std::vector<Criteria>& criteria)
@@ -429,7 +459,7 @@ bool FilterList::cycleItem(QTreeWidgetItem* item, int direction)
   } else if (direction < 0) {
     ci->previousState();
   } else {
-    return false;
+    return false;  // cov-exclude: the event filter only passes 1 or -1
   }
 
   checkCriteria();

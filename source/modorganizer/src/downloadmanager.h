@@ -20,11 +20,13 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef DOWNLOADMANAGER_H
 #define DOWNLOADMANAGER_H
 
+#include "downloadmeta.h"
 #include "serverinfo.h"
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileSystemWatcher>
 #include <QMap>
+#include <QSet>
 #include <QNetworkReply>
 #include <QObject>
 #include <QQueue>
@@ -41,6 +43,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <idownloadmanager.h>
 #include <modrepositoryfileinfo.h>
 #include <set>
+#include <utility>
+#include <vector>
 using namespace boost::accumulators;
 
 namespace MOBase
@@ -48,9 +52,8 @@ namespace MOBase
 class IPluginGame;
 }
 
-class NexusInterface;
+class IDownloadHost;
 class PluginContainer;
-class OrganizerCore;
 
 /*!
  * \brief manages downloading of files and provides progress information for gui
@@ -89,9 +92,18 @@ private:
     qint64 m_DownloadTimeLast;
     unsigned int m_DownloadID;
     QString m_FileName;
+    // MO2 Revamped: m_FileName is the "unknown" stand-in (neither the link nor
+    // the server named the file yet): the answer's Content-Disposition replaces it
+    bool m_NameIsFallback = false;
     QFile m_Output;
     QNetworkReply* m_Reply;
     QElapsedTimer m_StartTime;
+    // when the row last showed new progress (ms since m_StartTime)
+    qint64 m_ProgressShownAt = -1000;
+    // MO2 Revamped: when data last came (ms since m_StartTime), and whether the
+    // reply was stopped for sending none for too long (see checkStalledDownloads())
+    qint64 m_LastDataAt = 0;
+    bool m_Stalled      = false;
     qint64 m_PreResumeSize;
     std::pair<int, QString> m_Progress;
     bool m_HasData;
@@ -105,6 +117,8 @@ private:
     QByteArray m_Hash;
     QStringList m_GamesToQuery;
     QString m_RemoteFileName;
+    // MO2 Revamped: why it last failed, shown on an "Error" row
+    QString m_LastError;
 
     int m_Tries;
     bool m_ReQueried;
@@ -115,11 +129,30 @@ private:
 
     bool m_Hidden;
 
+    // MO2 Revamped: the list (a Wabbajack list, a collection) this archive was
+    // downloaded for, when its .meta names one ("sourceList")
+    QString m_SourceList;
+
+    // MO2 Revamped: an archive of a read-only source (the Nolvus archives):
+    // listed and installable, but nothing is written, renamed or deleted
+    // beside it
+    bool m_ReadOnly = false;
+
+    // MO2 Revamped: an empty entry with its id, filled by the caller
+    static DownloadInfo* createBlank();
+
     static DownloadInfo* createNew(const MOBase::ModRepositoryFileInfo* fileInfo,
                                    const QStringList& URLs);
+    // MO2 Revamped: what an archive's .meta holds and when the archive was
+    // made (downloadlogic.cpp)
+    using MetaData = DownloadLogic::MetaData;
+    static MetaData readMeta(const QString& filePath);
+
+    // meta: what readMeta() read for this file already, if it did
     static DownloadInfo* createFromMeta(const QString& filePath, bool showHidden,
                                         const QString outputDirectory,
-                                        std::optional<uint64_t> fileSize = {});
+                                        std::optional<uint64_t> fileSize = {},
+                                        const MetaData* meta = nullptr);
 
     /**
      * @brief rename the file
@@ -130,8 +163,6 @@ private:
      *does not yet exist, set this to false
      **/
     void setName(QString newName, bool renameFile);
-
-    unsigned int downloadID() { return m_DownloadID; }
 
     bool isPausedState();
 
@@ -157,11 +188,11 @@ public:
   /**
    * @brief constructor
    *
-   * @param nexusInterface interface to use to retrieve information from the relevant
-   *nexus page
+   * @param host what the manager asks of the rest of the program: the network, Nexus,
+   *the games, the questions to the user (see downloadhost.h)
    * @param parent parent object
    **/
-  explicit DownloadManager(NexusInterface* nexusInterface, QObject* parent);
+  explicit DownloadManager(IDownloadHost* host, QObject* parent);
 
   ~DownloadManager();
 
@@ -190,16 +221,23 @@ public:
    **/
   void setOutputDirectory(const QString& outputDirectory, const bool refresh = true);
 
+  // MO2 Revamped: folders whose archives are listed too, read-only, each in
+  // the group named with it (Nolvus' archives); applied at the next refresh
+  void setReadOnlySources(std::vector<std::pair<QString, QString>> sources);
+
+  // whether the download comes from a read-only source
+  bool isReadOnly(int index) const;
+
   /**
-   * @brief disables feedback from the downlods fileSystemWhatcher untill
-   *disableDownloadsWatcherEnd() is called
+   * @brief disables feedback from the downloads file system watcher until
+   *endDisableDirWatcher() is called
    *
    **/
   static void startDisableDirWatcher();
 
   /**
-   * @brief re-enables feedback from the downlods fileSystemWhatcher after
-   *disableDownloadsWatcherStart() was called
+   * @brief re-enables feedback from the downloads file system watcher after
+   *startDisableDirWatcher() was called
    **/
   static void endDisableDirWatcher();
 
@@ -212,18 +250,10 @@ public:
    * @brief sets whether hidden files are to be shown after all
    */
   void setShowHidden(bool showHidden);
+  // whether the hidden downloads are listed (they aren't loaded otherwise)
+  bool showsHidden() const { return m_ShowHidden; }
 
   void setPluginContainer(PluginContainer* pluginContainer);
-
-  /**
-   * @brief download from an already open network connection
-   *
-   * @param reply the network reply to download from
-   * @param fileInfo information about the file, like mod id, file id, version, ...
-   * @return true if the download was started, false if it wasn't. The latter currently
-   *only happens if there is a duplicate and the user decides not to download again
-   **/
-  bool addDownload(QNetworkReply* reply, const MOBase::ModRepositoryFileInfo* fileInfo);
 
   /**
    * @brief download from an already open network connection
@@ -249,7 +279,9 @@ public:
    * @todo the game name encoded into the link is currently ignored, all downloads are
    *incorrectly assumed to be for the identified game
    **/
-  void addNXMDownload(const QString& url);
+  // MO2 Revamped: announce shows "Download started" once the link is accepted
+  // (right game, not already queued or running); off for plugin requests
+  void addNXMDownload(const QString& url, bool announce = true);
 
   /**
    * @brief retrieve the total number of downloads, both finished and unfinished
@@ -273,6 +305,10 @@ public:
    * @return pair of modid, fileid
    */
   std::tuple<QString, int, int> getPendingDownload(int index);
+
+  // MO2 Revamped: takes a pending download off the list; the Nexus answers
+  // still on their way for it are dropped
+  void removePendingDownload(const std::tuple<QString, int, int>& pending);
 
   /**
    * @brief retrieve the full path to the download specified by index
@@ -334,6 +370,9 @@ public:
    **/
   DownloadState getState(int index) const;
 
+  // MO2 Revamped: why the download last failed; empty when unknown
+  QString getLastError(int index) const;
+
   /**
    * @param index index of the file to look up
    * @return true if the nexus information for this download is not complete
@@ -370,6 +409,12 @@ public:
    * @return true if the specified file is supposed to be hidden
    */
   bool isHidden(int index) const;
+
+  /**
+   * @brief the list (a Wabbajack list or a collection) the download was made
+   *        for, as its .meta names it ("sourceList"), or empty
+   */
+  QString getSourceList(int index) const;
 
   /**
    * @brief retrieve all nexus info of the download specified by index
@@ -422,6 +467,12 @@ public:  // IDownloadManager interface:
    * @return index of that download or -1 if it wasn't found
    */
   int indexByName(const QString& fileName) const;
+  // MO2 Revamped: the archive's own file (with ".unfinished" while it isn't
+  // done, and its folder): unlike the name it tells apart two downloads of
+  // the same name, and unlike the id it outlives a refresh of the list
+  QString getArchivePath(int index) const;
+  // the download whose archive is exactly that file, or -1
+  int indexByArchive(const QString& archivePath) const;
   int indexByInfo(const DownloadInfo* info) const;
 
   void pauseAll();
@@ -462,6 +513,9 @@ Q_SIGNALS:
    */
   void downloadAdded();
 
+  // MO2 Revamped: a download's file went to the Recycle Bin (not when hidden)
+  void downloadDeleted(const QString& fileName);
+
 public slots:
 
   /**
@@ -472,6 +526,11 @@ public slots:
    *only marked as hidden.
    **/
   void removeDownload(int index, bool deleteFile);
+
+  // MO2 Revamped: several downloads, by their archives (getArchivePath()), with
+  // one refresh of the list at the end instead of one per download; read-only
+  // sources' archives and unfinished downloads are left alone
+  void removeDownloads(const QStringList& archivePaths, bool deleteFile);
 
   /**
    * @brief restores the specified download to view (which was previously hidden
@@ -527,12 +586,12 @@ private slots:
 
   void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
   void downloadReadyRead();
-  void downloadFinished(int index = 0);
+  // the finished() of a download's reply
+  void replyFinished();
+  void downloadFinished(int index);
   void downloadError(QNetworkReply::NetworkError error);
   void metaDataChanged();
   void directoryChanged(const QString& dirctory);
-  void checkDownloadTimeout();
-
 private:
   void createMetaFile(DownloadInfo* info);
   DownloadManager::DownloadInfo* getDownloadInfo(QString fileName);
@@ -550,8 +609,15 @@ public:
   QString getDownloadFileName(const QString& baseName, bool rename = false) const;
 
 private:
+  // MO2 Revamped: false when its file couldn't be opened (a new download is
+  // gone then, a resumed one paused)
   bool startDownload(QNetworkReply* reply, DownloadInfo* newDownload, bool resume);
   void resumeDownloadInt(int index);
+  // stops a pausing or canceling download's reply once the caller is done
+  void stopReplySoon(DownloadInfo* info);
+  // stops downloads whose server sent nothing for a while: they fail and are
+  // retried from where they are, instead of "downloading" for good
+  void checkStalledDownloads();
 
   /**
    * @brief start a download from a url
@@ -568,38 +634,72 @@ private:
   // DownloadInfo-pointer might get invalidated at any time
   DownloadInfo* findDownload(QObject* reply, int* index = nullptr) const;
 
-  void removeFile(int index, bool deleteFile);
+  bool removeFile(int index, bool deleteFile);
+
+  // removes a download that is still listed, with its file if deleteFile;
+  // false if it is gone or removeFile() failed
+  bool removeListed(unsigned int downloadID, bool deleteFile);
+  QStringList m_RemovalFailures;
 
   void refreshAlphabeticalTranslation();
 
-  bool ByName(int LHS, int RHS);
-
   QString getFileNameFromNetworkReply(QNetworkReply* reply);
+  // for a download still without a name: the server's (Content-Disposition), else the
+  // file name of the address the reply ended at after its redirects
+  QString nameForUnnamed(QNetworkReply* reply);
 
   void setState(DownloadInfo* info, DownloadManager::DownloadState state);
 
   DownloadInfo* downloadInfoByID(unsigned int id);
 
   void removePending(QString gameName, int modID, int fileID);
+  bool isPending(QString gameName, int modID, int fileID) const;
+
+  // MO2 Revamped: a name is taken by a finished file (unless inProgressOnly),
+  // by a download's .unfinished file, or by a download still in the list
+  bool isDownloadNameTaken(const QString& fileName, bool inProgressOnly) const;
 
   static QString getFileTypeString(int fileType);
 
   void writeData(DownloadInfo* info);
 
+  // MO2 Revamped: whether the reply's bytes belong in the file (its HTTP status
+  // is 200 or 206); a server that ignored the Range of a resume empties it first
+  bool acceptReplyData(DownloadInfo* info, QNetworkReply* reply);
+
+  // MO2 Revamped: a resume answered 200 with a text/* page (a captive portal,
+  // a block page): not the file; the partial stays and the download pauses
+  static bool isWebPageOnResume(const DownloadInfo* info, QNetworkReply* reply);
+
+  // MO2 Revamped: the listed download of an archive path: by its full path
+  // when it is in the downloads folder (by name after that), none outside it;
+  // a bare name is looked up by name
+  int indexByArchivePath(const QString& path) const;
+
+  // the downloads' files and names, for DownloadLogic's searches
+  std::vector<DownloadLogic::ArchiveEntry> archiveEntries() const;
+
 private:
   static const int AUTOMATIC_RETRIES = 3;
 
 private:
-  NexusInterface* m_NexusInterface;
-
-  OrganizerCore* m_OrganizerCore;
+  IDownloadHost* m_Host;
   QWidget* m_ParentWidget;
 
   QVector<std::tuple<QString, int, int>> m_PendingDownloads;
 
   QVector<DownloadInfo*> m_ActiveDownloads;
+  // MO2 Revamped: names (lower case) of downloads between addDownload() and
+  // their place in m_ActiveDownloads: events run in between, and a second
+  // download started then took the same name and wrote into the same file
+  QSet<QString> m_StartingNames;
+
+  // lists the archives of m_ReadOnlySources not seen yet (refreshList())
+  void addReadOnlySources(std::set<std::wstring>& seen,
+                          const std::vector<std::wstring>& extensions);
 
   QString m_OutputDirectory;
+  std::vector<std::pair<QString, QString>> m_ReadOnlySources;
   std::set<int> m_RequestIDs;
   QVector<int> m_AlphabeticalTranslation;
 
@@ -617,7 +717,6 @@ private:
   // the Watcher to trigger multiple listRefreshes freezing the ui.
   static int m_DirWatcherDisabler;
 
-  std::map<QString, int> m_DownloadFails;
 
   bool m_ShowHidden;
 

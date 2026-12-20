@@ -8,6 +8,8 @@
 #include <QKeySequenceEdit>
 #include <QLineEdit>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QSplitter>
 #include <QBoxLayout>
 #include <QCheckBox>
 #include <QEvent>
@@ -27,15 +29,15 @@ constexpr int DescriptionLimit = 180;
 
 // the first sentence of a (possibly rich text) tooltip, or nothing when the
 // tooltip only repeats the label
-QString describe(const QCheckBox* box)
+QString describe(const QString& toolTip, const QString& title)
 {
-  QString text = QTextDocumentFragment::fromHtml(box->toolTip()).toPlainText();
+  QString text = QTextDocumentFragment::fromHtml(toolTip).toPlainText();
   text         = text.simplified();
   if (text.isEmpty()) {
     return {};
   }
 
-  const QString label = box->text().remove(QLatin1Char('&')).simplified();
+  const QString label = QString(title).remove(QLatin1Char('&')).simplified();
   if (text.compare(label, Qt::CaseInsensitive) == 0) {
     return {};
   }
@@ -51,13 +53,17 @@ QString describe(const QCheckBox* box)
   return text;
 }
 
-// toggles the switch when the row or its labels are clicked, and dims the
-// labels with the switch
+// toggles the switch when the row or its labels are clicked, dims the labels
+// with the switch, and keeps a description taken from the tooltip up to date
 class RowBehavior : public QObject
 {
 public:
-  RowBehavior(QFrame* row, QCheckBox* box, QList<QLabel*> labels)
-      : QObject(row), m_row(row), m_box(box), m_labels(std::move(labels))
+  // description is the label that shows the tooltip, or null where the row
+  // has a text of its own
+  RowBehavior(QFrame* row, QCheckBox* box, QList<QLabel*> labels,
+              QLabel* description, QString title)
+      : QObject(row), m_row(row), m_box(box), m_labels(std::move(labels)),
+        m_description(description), m_title(std::move(title))
   {
     row->installEventFilter(this);
     box->installEventFilter(this);
@@ -72,6 +78,8 @@ protected:
   {
     if (watched == m_box && event->type() == QEvent::EnabledChange) {
       syncEnabled();
+    } else if (watched == m_box && event->type() == QEvent::ToolTipChange) {
+      syncDescription();
     } else if (watched == m_row && event->type() == QEvent::MouseButtonRelease) {
       auto* mouse = static_cast<QMouseEvent*>(event);
       if (mouse->button() == Qt::LeftButton && m_box->isEnabled() &&
@@ -87,6 +95,21 @@ private:
   QFrame* m_row;
   QCheckBox* m_box;
   QList<QLabel*> m_labels;
+  QLabel* m_description;
+  QString m_title;
+
+  // MO2 Revamped: one switch can stand for one thing after another (the
+  // plugins page's): the text of a core plugin stayed under all the others
+  void syncDescription()
+  {
+    if (m_description == nullptr) {
+      return;
+    }
+    const QString text = describe(m_box->toolTip(), m_title);
+    m_description->setText(text);
+    m_description->setVisible(!text.isEmpty());
+    m_box->setAccessibleDescription(text);
+  }
 
   void syncEnabled()
   {
@@ -95,6 +118,31 @@ private:
     }
     m_row->setCursor(m_box->isEnabled() ? Qt::PointingHandCursor : Qt::ArrowCursor);
   }
+};
+
+// a form row's title dims with its field; the original label is hidden
+class EnabledMirror : public QObject
+{
+public:
+  EnabledMirror(QWidget* control, QWidget* title)
+      : QObject(title), m_control(control), m_title(title)
+  {
+    control->installEventFilter(this);
+    m_title->setEnabled(control->isEnabled());
+  }
+
+protected:
+  bool eventFilter(QObject*, QEvent* event) override
+  {
+    if (event->type() == QEvent::EnabledChange) {
+      m_title->setEnabled(m_control->isEnabled());
+    }
+    return false;
+  }
+
+private:
+  QWidget* m_control;
+  QWidget* m_title;
 };
 
 // settings code shows and hides some controls (per game, per option); the
@@ -160,8 +208,22 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
 
   auto* row = new QFrame(parent);
   row->setObjectName(QStringLiteral("fluentSettingRow"));
-  row->setProperty("fluentGridRow", qobject_cast<QGridLayout*>(parent->layout()) != nullptr);
-  if (parent->layout()->replaceWidget(box, row) == nullptr) {
+
+  // a box alone on a form row sat in the label column, which then took the
+  // whole row's width and squeezed the fields above it; the row spans both
+  bool placed = false;
+  if (auto* form = qobject_cast<QFormLayout*>(parent->layout())) {
+    int formRow                 = -1;
+    QFormLayout::ItemRole role  = QFormLayout::LabelRole;
+    form->getWidgetPosition(box, &formRow, &role);
+    if (formRow >= 0 && role == QFormLayout::LabelRole &&
+        form->itemAt(formRow, QFormLayout::FieldRole) == nullptr) {
+      form->removeWidget(box);
+      form->setWidget(formRow, QFormLayout::SpanningRole, row);
+      placed = true;
+    }
+  }
+  if (!placed && parent->layout()->replaceWidget(box, row) == nullptr) {
     delete row;
     return;
   }
@@ -170,7 +232,7 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
   }
 
   const QString title       = box->text();
-  const QString description = describe(box);
+  const QString description = describe(box->toolTip(), title);
 
   auto* layout = new QHBoxLayout(row);
   layout->setContentsMargins(4, 8, 4, 8);
@@ -186,7 +248,8 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
   // did when the text was on the box itself
   titleLabel->setBuddy(box);
   text->addWidget(titleLabel);
-  QList<QLabel*> labels = {titleLabel};
+  QList<QLabel*> labels    = {titleLabel};
+  QLabel* descriptionLabel = nullptr;
   if (detail != nullptr) {
     // the plugin's own label keeps its text and any later updates to it
     detail->setObjectName(QStringLiteral("fluentSettingDescription"));
@@ -195,12 +258,16 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
     detail->style()->polish(detail);
     text->addWidget(detail);
     labels << detail;
-  } else if (!description.isEmpty()) {
-    auto* descriptionLabel = new QLabel(description, row);
+  } else {
+    // there, hidden, without a tooltip too: one may come later
+    descriptionLabel = new QLabel(description, row);
     descriptionLabel->setObjectName(QStringLiteral("fluentSettingDescription"));
     descriptionLabel->setTextFormat(Qt::PlainText);
     descriptionLabel->setWordWrap(true);
     text->addWidget(descriptionLabel);
+    if (description.isEmpty()) {
+      descriptionLabel->hide();
+    }
     labels << descriptionLabel;
   }
   layout->addLayout(text, 1);
@@ -208,6 +275,10 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
 
   // the box keeps its name and tooltip for screen readers and the tutorial
   box->setAccessibleName(QString(title).remove(QLatin1Char('&')));
+  // and its description, which a screen reader reads after the name
+  if (labels.size() > 1 && !labels.last()->text().isEmpty()) {
+    box->setAccessibleDescription(labels.last()->text());
+  }
   box->setText(QString());
   box->setProperty("fluentSwitch", true);
   // the theme hides its still image of the switch; FluentSwitch draws it
@@ -219,8 +290,12 @@ void makeRow(QCheckBox* box, bool takeDetail = false)
   row->setToolTip(box->toolTip());
   layout->addWidget(box, 0, Qt::AlignVCenter | Qt::AlignRight);
 
-  new RowBehavior(row, box, labels);
+  new RowBehavior(row, box, labels, descriptionLabel, title);
   new VisibilityMirror(box, row);
+  // one hidden before it became a row stays out
+  if (box->isHidden()) {
+    row->hide();
+  }
 }
 
 
@@ -241,7 +316,7 @@ void ensureScrolling(QWidget* page)
   scroll->setObjectName(QStringLiteral("fluentPageScroll"));
   scroll->setWidgetResizable(true);
   scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   scroll->setWidget(content);
 
   auto* layout = new QVBoxLayout(page);
@@ -419,6 +494,13 @@ void flattenOptionGrids(QWidget* root)
             box->setDirection(QBoxLayout::TopToBottom);
             box->setSpacing(0);
             box->setContentsMargins(0, 0, 0, 0);
+            // the spacer that pushed the side-by-side rows left would now add
+            // an empty line under them
+            for (int i = box->count() - 1; i >= 0; --i) {
+              if (box->itemAt(i)->spacerItem() != nullptr) {
+                delete box->takeAt(i);
+              }
+            }
           }
         }
         matches = true;
@@ -478,9 +560,6 @@ QWidget* widgetAt(QGridLayout* grid, int row, int column, int* columnSpan = null
   if (columnSpan != nullptr) {
     int r, c, rs;
     grid->getItemPosition(grid->indexOf(item->widget()), &r, &c, &rs, columnSpan);
-    if (c != column) {
-      return nullptr;  // spans into this column from the left
-    }
   }
   return item->widget();
 }
@@ -509,7 +588,11 @@ void makeFormRows(QFormLayout* form)
     if (control == nullptr && fieldLayout != nullptr && fieldLayout->count() > 0) {
       control = fieldLayout->itemAt(0)->widget();
     }
-    if (control == nullptr || !isFieldControl(control)) {
+    // a card can ask for its "label | value" lines as rows too
+    auto* valueLabel = parent->property("fluentValueRows").toBool()
+                           ? qobject_cast<QLabel*>(control)
+                           : nullptr;
+    if (control == nullptr || (valueLabel == nullptr && !isFieldControl(control))) {
       continue;
     }
 
@@ -527,6 +610,11 @@ void makeFormRows(QFormLayout* form)
     title->setTextFormat(label->textFormat());
     title->setToolTip(label->toolTip());
     title->setBuddy(control);
+    new EnabledMirror(control, title);
+    if (valueLabel != nullptr && title->text().endsWith(QLatin1Char(':'))) {
+      // row titles have no colon
+      title->setText(title->text().chopped(1));
+    }
 
     const bool wide = qobject_cast<QLineEdit*>(control) != nullptr;
     if (wide) {
@@ -534,7 +622,11 @@ void makeFormRows(QFormLayout* form)
       layout->addWidget(title);
     } else {
       layout->addWidget(title, 1);
-      if (qobject_cast<QAbstractSpinBox*>(control) != nullptr) {
+      if (valueLabel != nullptr) {
+        // as tall as a one-line switch row, the value at the row's end
+        valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        rowFrame->setMinimumHeight(37);
+      } else if (qobject_cast<QAbstractSpinBox*>(control) != nullptr) {
         control->setFixedWidth(140);
       } else {
         control->setMinimumWidth(260);
@@ -591,6 +683,7 @@ void makeFormRows(QGridLayout* grid)
     title->setTextFormat(label->textFormat());
     title->setToolTip(label->toolTip());
     title->setBuddy(control);
+    new EnabledMirror(control, title);
 
     const bool wide = qobject_cast<QLineEdit*>(control) != nullptr;
     grid->removeWidget(label);
@@ -683,8 +776,428 @@ void switchRows(QWidget* root)
 
 }  // namespace FluentSettings
 
+namespace
+{
+// one geometry for every Settings page: the pages were built at different
+// times and each set its own margins, so headers and cards sat a few pixels
+// apart from page to page
+constexpr int PageMargin    = 9;
+constexpr int HeaderSpacing = 6;
+constexpr int CardGap       = 12;
+constexpr int CardMargin    = 9;
+constexpr int CardSpacing   = 6;
+constexpr int RowInset      = 4;
+constexpr int ButtonGap     = 8;
+constexpr int ControlWidth  = 260;
+
+bool layoutHolds(QLayout* layout, const QWidget* w)
+{
+  for (int i = 0; i < layout->count(); ++i) {
+    QLayoutItem* item = layout->itemAt(i);
+    if (item->widget() == w || (item->layout() != nullptr && layoutHolds(item->layout(), w))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+QLabel* pageLabel(QWidget* page, std::initializer_list<QLatin1String> suffixes)
+{
+  for (QLabel* label : page->findChildren<QLabel*>()) {
+    for (const QLatin1String& suffix : suffixes) {
+      if (label->objectName().endsWith(suffix)) {
+        return label;
+      }
+    }
+  }
+  return nullptr;
+}
+
+// puts the page's title and subtitle in one header, so the gap between them
+// no longer depends on the spacing between the cards; returns the layout the
+// header sits in, or nothing when the page has no such pair
+QBoxLayout* makeHeader(QWidget* page)
+{
+  QLabel* title    = pageLabel(page, {QLatin1String("PageTitle")});
+  QLabel* subtitle = pageLabel(page, {QLatin1String("PageSubtitle"), QLatin1String("PageDescription")});
+  if (title == nullptr || subtitle == nullptr) {
+    return nullptr;
+  }
+
+  QList<QBoxLayout*> layouts = page->findChildren<QBoxLayout*>();
+  if (auto* own = qobject_cast<QBoxLayout*>(page->layout())) {
+    layouts.prepend(own);
+  }
+  for (QBoxLayout* layout : layouts) {
+    int first = -1, last = -1;
+    for (int i = 0; i < layout->count(); ++i) {
+      QLayoutItem* item = layout->itemAt(i);
+      auto holds = [item](const QWidget* w) {
+        return item->widget() == w ||
+               (item->layout() != nullptr && layoutHolds(item->layout(), w));
+      };
+      if (holds(title)) {
+        first = i;
+      } else if (first >= 0 && holds(subtitle)) {
+        last = i;
+        break;
+      }
+    }
+    if (first < 0 || last < 0) {
+      continue;
+    }
+
+    auto* header = new QWidget;
+    header->setObjectName(QStringLiteral("fluentPageHeader"));
+    auto* headerLayout = new QVBoxLayout(header);
+    headerLayout->setContentsMargins(0, 0, 0, 0);
+    headerLayout->setSpacing(HeaderSpacing);
+    for (int i = first; i <= last; ++i) {
+      QLayoutItem* item = layout->takeAt(first);
+      if (QWidget* w = item->widget()) {
+        headerLayout->addWidget(w);
+        delete item;
+      } else if (QLayout* inner = item->layout()) {
+        inner->setParent(nullptr);
+        headerLayout->addLayout(inner);
+      } else {
+        delete item;
+      }
+    }
+    layout->insertWidget(first, header);
+    return layout;
+  }
+  return nullptr;
+}
+
+// the same gap between all cards, however a page nests them; returns whether
+// the layout holds a card
+bool spaceCards(QLayout* layout)
+{
+  bool holds = false;
+  for (int i = 0; i < layout->count(); ++i) {
+    QLayoutItem* item = layout->itemAt(i);
+    QLayout* inner    = item->layout();
+    if (QWidget* w = item->widget()) {
+      if (asCard(w) != nullptr) {
+        holds = true;
+        continue;
+      }
+      if (auto* scroll = qobject_cast<QScrollArea*>(w)) {
+        inner = scroll->widget() != nullptr ? scroll->widget()->layout() : nullptr;
+      } else if (qobject_cast<QSplitter*>(w) == nullptr) {
+        inner = w->layout();
+      }
+    }
+    if (inner != nullptr && spaceCards(inner)) {
+      // a scroll area below the header keeps the page margin on its right,
+      // where the cards of the pages that scroll whole end
+      const bool scrolls = qobject_cast<QScrollArea*>(item->widget()) != nullptr;
+      inner->setContentsMargins(0, 0, scrolls ? PageMargin : 0, 0);
+      holds = true;
+    }
+  }
+  if (holds) {
+    if (auto* grid = qobject_cast<QGridLayout*>(layout)) {
+      grid->setHorizontalSpacing(CardGap);
+      grid->setVerticalSpacing(CardGap);
+    } else {
+      layout->setSpacing(CardGap);
+    }
+  }
+  return holds;
+}
+
+bool isSettingRow(const QWidget* w)
+{
+  return w != nullptr && w->objectName() == QLatin1String("fluentSettingRow");
+}
+
+// the same space between rows however a page laid them out: a row's height is
+// one value per kind of row, and the gap is part of it
+void spaceRows(QWidget* page)
+{
+  const auto countRows = [](QLayout* layout) {
+    int rows = 0;
+    for (int i = 0; i < layout->count(); ++i) {
+      rows += isSettingRow(layout->itemAt(i)->widget()) ? 1 : 0;
+    }
+    return rows;
+  };
+
+  for (QLayout* layout : page->findChildren<QLayout*>()) {
+    if (countRows(layout) < 2) {
+      continue;
+    }
+    if (auto* grid = qobject_cast<QGridLayout*>(layout)) {
+      grid->setVerticalSpacing(CardSpacing);
+    } else if (auto* form = qobject_cast<QFormLayout*>(layout)) {
+      form->setVerticalSpacing(CardSpacing);
+    } else {
+      layout->setSpacing(CardSpacing);
+    }
+  }
+}
+
+void addSideMargins(QLayout* layout, int side)
+{
+  QMargins margins = layout->contentsMargins();
+  margins.setLeft(margins.left() + side);
+  margins.setRight(margins.right() + side);
+  layout->setContentsMargins(margins);
+}
+
+void insetCardContent(QLayout* layout);
+
+// a row keeps a small inset for its hover, so its text and controls start and
+// end RowInset inside the card; the buttons, fields and lists that aren't in a
+// row start and end there too
+void insetBoxContent(QBoxLayout* box)
+{
+  const bool horizontal = box->direction() == QBoxLayout::LeftToRight ||
+                          box->direction() == QBoxLayout::RightToLeft;
+
+  bool columns = false, onlyLabels = true, onlyButtons = true;
+  int buttons = 0;
+  for (int i = 0; i < box->count(); ++i) {
+    QLayoutItem* item = box->itemAt(i);
+    if (item->spacerItem() != nullptr) {
+      continue;
+    }
+    QWidget* w = item->widget();
+    columns    = columns || item->layout() != nullptr || (w != nullptr && w->layout() != nullptr);
+    onlyLabels = onlyLabels && qobject_cast<QLabel*>(w) != nullptr;
+    onlyButtons = onlyButtons && qobject_cast<QAbstractButton*>(w) != nullptr;
+    buttons += qobject_cast<QAbstractButton*>(w) != nullptr ? 1 : 0;
+  }
+
+  if (horizontal && !columns) {
+    // one line of controls moves as a whole; a heading already starts at the
+    // text's edge
+    if (!onlyLabels) {
+      addSideMargins(box, RowInset);
+    }
+    if (onlyButtons && buttons >= 2 && !box->property("fluentKeepSpacing").toBool()) {
+      box->setSpacing(ButtonGap);
+    }
+    return;
+  }
+
+  for (int i = 0; i < box->count(); ++i) {
+    QLayoutItem* item = box->itemAt(i);
+    if (item->layout() != nullptr) {
+      insetCardContent(item->layout());
+      continue;
+    }
+    QWidget* w = item->widget();
+    if (w == nullptr || isSettingRow(w) || qobject_cast<QLabel*>(w) != nullptr) {
+      continue;
+    }
+    if (w->layout() != nullptr) {
+      insetCardContent(w->layout());
+      continue;
+    }
+    if (horizontal) {
+      continue;
+    }
+
+    const int stretch = box->stretch(i);
+    delete box->takeAt(i);
+    auto* inset = new QHBoxLayout;
+    inset->setContentsMargins(RowInset, 0, RowInset, 0);
+    inset->setSpacing(0);
+    inset->addWidget(w);
+    box->insertLayout(i, inset, stretch);
+  }
+}
+
+void insetCardContent(QLayout* layout)
+{
+  if (auto* box = qobject_cast<QBoxLayout*>(layout)) {
+    insetBoxContent(box);
+  } else if (auto* grid = qobject_cast<QGridLayout*>(layout)) {
+    // a grid of rows has its inset already; a bare control gets one of its
+    // own, and a heading that was moved into the grid stays where it is
+    std::vector<QWidget*> controls;
+    for (int i = 0; i < grid->count(); ++i) {
+      QWidget* w = grid->itemAt(i)->widget();
+      if (isSettingRow(w)) {
+        return;
+      }
+      if (w != nullptr && qobject_cast<QLabel*>(w) == nullptr) {
+        controls.push_back(w);
+      }
+    }
+    for (QWidget* w : controls) {
+      int row, column, rowSpan, columnSpan;
+      grid->getItemPosition(grid->indexOf(w), &row, &column, &rowSpan, &columnSpan);
+      grid->removeWidget(w);
+      auto* inset = new QHBoxLayout;
+      inset->setContentsMargins(RowInset, 0, RowInset, 0);
+      inset->setSpacing(0);
+      inset->addWidget(w);
+      grid->addLayout(inset, row, column, rowSpan, columnSpan);
+    }
+  }
+}
+}  // namespace
+
 namespace FluentSettings
 {
+
+void normalizePage(QWidget* page)
+{
+  if (page == nullptr || page->property("fluentNormalized").toBool()) {
+    return;
+  }
+  page->setProperty("fluentNormalized", true);
+
+  // a label's default indent depends on its font: titles and the text under
+  // them started a few pixels apart
+  for (QLabel* label : page->findChildren<QLabel*>()) {
+    label->setIndent(0);
+  }
+
+  QBoxLayout* content = makeHeader(page);
+  if (content == nullptr) {
+    return;
+  }
+
+  // the header's layout alone keeps the page margin; the layouts and scroll
+  // areas holding it add none
+  content->setContentsMargins(PageMargin, PageMargin, PageMargin, PageMargin);
+  QWidget* holder = content->parentWidget();
+  for (QWidget* w = holder; w != nullptr && w != page->parentWidget(); w = w->parentWidget()) {
+    if (w != holder && w->layout() != nullptr) {
+      w->layout()->setContentsMargins(0, 0, 0, 0);
+    }
+    if (w == page) {
+      break;
+    }
+  }
+  spaceCards(content);
+  // the header keeps the cards' gap below it
+  content->setSpacing(CardGap);
+
+  // and the same inner margins in every card; cards inside cards keep theirs
+  for (QGroupBox* group : page->findChildren<QGroupBox*>()) {
+    bool nested = false;
+    for (QWidget* w = group->parentWidget(); w != nullptr && w != page; w = w->parentWidget()) {
+      if (asCard(w) != nullptr) {
+        nested = true;
+        break;
+      }
+    }
+    if (nested || group->layout() == nullptr) {
+      continue;
+    }
+    group->layout()->setContentsMargins(CardMargin, CardMargin, CardMargin, CardMargin);
+    if (qobject_cast<QBoxLayout*>(group->layout()) != nullptr) {
+      group->layout()->setSpacing(CardSpacing);
+    }
+  }
+
+  // headings and notes start where the rows' titles do: a row keeps a small
+  // inset for its hover
+  for (QWidget* card : page->findChildren<QWidget*>()) {
+    if (asCard(card) == nullptr) {
+      continue;
+    }
+    for (QLabel* label : card->findChildren<QLabel*>()) {
+      bool inRow = false;
+      for (QWidget* w = label->parentWidget(); w != nullptr && w != card;
+           w = w->parentWidget()) {
+        inRow = inRow || w->objectName() == QLatin1String("fluentSettingRow");
+      }
+      if (inRow || label->objectName().endsWith(QLatin1String("Icon"))) {
+        continue;
+      }
+      QMargins margins = label->contentsMargins();
+      margins.setLeft(std::max(margins.left(), RowInset));
+      label->setContentsMargins(margins);
+    }
+  }
+
+  spaceRows(page);
+
+  // the top-level cards only: a card inside a card is reached from it
+  for (QWidget* card : page->findChildren<QWidget*>()) {
+    if (asCard(card) == nullptr || card->layout() == nullptr) {
+      continue;
+    }
+    bool nested = false;
+    for (QWidget* w = card->parentWidget(); w != nullptr && w != page; w = w->parentWidget()) {
+      nested = nested || asCard(w) != nullptr;
+    }
+    if (!nested) {
+      insetCardContent(card->layout());
+    }
+  }
+
+  // a spin box shares the column of the combo boxes
+  for (QAbstractSpinBox* spin : page->findChildren<QAbstractSpinBox*>()) {
+    if (isSettingRow(spin->parentWidget())) {
+      spin->setFixedWidth(ControlWidth);
+    }
+  }
+}
+
+}  // namespace FluentSettings
+
+namespace FluentSettings
+{
+
+void scrollAtEdge(QWidget* page, int gap)
+{
+  if (page == nullptr) {
+    return;
+  }
+  for (QScrollArea* scroll : page->findChildren<QScrollArea*>()) {
+    // only the page's own scroll areas, not ones inside its cards
+    bool nested = false;
+    for (QWidget* w = scroll->parentWidget(); w != nullptr && w != page;
+         w = w->parentWidget()) {
+      if (qobject_cast<QScrollArea*>(w) != nullptr) {
+        nested = true;
+        break;
+      }
+    }
+    QWidget* content = scroll->widget();
+    if (nested || content == nullptr || content->layout() == nullptr ||
+        content->property("fluentEdgeGap").toBool()) {
+      continue;
+    }
+    QMargins margins = content->layout()->contentsMargins();
+    margins.setRight(margins.right() + gap);
+    content->layout()->setContentsMargins(margins);
+    content->setProperty("fluentEdgeGap", true);
+
+    // the bar takes its width from the gap: the cards and their switches end at
+    // one place on a page with a bar and on one without
+    QScrollBar* bar = scroll->verticalScrollBar();
+    const auto fit  = [content, bar, margins](int, int maximum) {
+      QMargins now = margins;
+      if (maximum > 0) {
+        now.setRight(qMax(0, margins.right() - bar->sizeHint().width()));
+      }
+      content->layout()->setContentsMargins(now);
+    };
+    QObject::connect(bar, &QScrollBar::rangeChanged, content, fit);
+    fit(bar->minimum(), bar->maximum());
+
+    // and the layouts holding the scroll area leave no gap of their own
+    for (QWidget* w = scroll->parentWidget(); w != nullptr; w = w->parentWidget()) {
+      if (QLayout* holder = w->layout()) {
+        QMargins outer = holder->contentsMargins();
+        outer.setRight(0);
+        holder->setContentsMargins(outer);
+      }
+      if (w == page) {
+        break;
+      }
+    }
+  }
+}
 
 void wrapInScrollArea(QWidget* page)
 {

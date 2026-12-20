@@ -106,8 +106,9 @@ QString makeDetails(const SpawnParameters& sp, DWORD code, const QString& more =
     rights = L"(file not found)";
   }
 
-  const bool cwdExists =
-      (sp.currentDirectory.isEmpty() ? true : sp.currentDirectory.exists());
+  // QDir::isEmpty() asks whether the folder holds no files, so a folder that
+  // isn't there counted as one that is
+  const bool cwdExists = sp.currentDirectory.exists();
 
   const auto appDir = QCoreApplication::applicationDirPath();
   const auto sep    = QDir::separator();
@@ -128,7 +129,7 @@ QString makeDetails(const SpawnParameters& sp, DWORD code, const QString& more =
   if (auto b = env::Environment().windowsInfo().isElevated()) {
     elevated = (*b ? L"yes" : L"no");
   } else {
-    elevated = L"(not available)";
+    elevated = L"(not available)";  // cov-exclude: the process token's elevation is always there to read
   }
 
   auto s = std::format(L"Error {} {}{}: {}\n"
@@ -167,10 +168,8 @@ QString makeContent(const SpawnParameters& sp, DWORD code)
         "installation folder in your antivirus, reinstall Mod Organizer and try "
         "again.");
   } else if (code == ERROR_ACCESS_DENIED) {
-    return QObject::tr(
-        "This error typically happens because an antivirus is preventing Mod "
-        "Organizer from starting programs. Add an exclusion for Mod Organizer's "
-        "installation folder in your antivirus and try again.");
+    return QObject::tr("Windows refused to start this program. An antivirus or the "
+                       "file's permissions can cause this; the details show which.");
   } else if (code == ERROR_FILE_NOT_FOUND) {
     return QObject::tr("The file '%1' does not exist.")
         .arg(QDir::toNativeSeparators(sp.binary.absoluteFilePath()));
@@ -279,7 +278,7 @@ bool confirmRestartAsAdmin(QWidget* parent, const SpawnParameters& sp)
       "This program is requesting to run as administrator but Mod Organizer "
       "itself is not running as administrator. Running programs as administrator "
       "is typically unnecessary as long as the game and Mod Organizer have been "
-      "installed outside \"Program Files\".\r\n\r\n"
+      "installed outside \"Program Files\".\n\n"
       "You can restart Mod Organizer as administrator and try launching the "
       "program again.");
 
@@ -292,8 +291,8 @@ bool confirmRestartAsAdmin(QWidget* parent, const SpawnParameters& sp)
           .details(details)
           .icon(QMessageBox::Question)
           .button({QObject::tr("Restart Mod Organizer as administrator"),
-                   QObject::tr(
-                       "You must allow \"helper.exe\" to make changes to the system."),
+                   QObject::tr("Windows will ask for permission to restart MO2 as "
+                               "administrator."),
                    QMessageBox::Yes})
           .button({QObject::tr("Cancel"), QMessageBox::Cancel})
           .exec();
@@ -307,8 +306,8 @@ confirmStartSteam(QWidget* parent, const SpawnParameters& sp, const QString& det
   const auto title    = QObject::tr("Launch Steam");
   const auto mainText = QObject::tr("This program requires Steam");
   const auto content  = QObject::tr(
-      "Mod Organizer has detected that this program likely requires Steam to be "
-       "running to function properly.");
+      "Steam isn't running. This game is a Steam copy; the game and some tools "
+       "need Steam open to start.");
 
   return MOBase::TaskDialog(parent, title)
       .main(mainText)
@@ -331,7 +330,7 @@ QMessageBox::StandardButton confirmRestartAsAdminForSteam(QWidget* parent,
   const auto content  = QObject::tr(
       "Running Steam as administrator is typically unnecessary and can cause "
        "problems when Mod Organizer itself is not running as administrator."
-       "\r\n\r\n"
+       "\n\n"
        "You can restart Mod Organizer as administrator and try launching the "
        "program again.");
 
@@ -341,38 +340,14 @@ QMessageBox::StandardButton confirmRestartAsAdminForSteam(QWidget* parent,
       .icon(QMessageBox::Question)
       .button(
           {QObject::tr("Restart Mod Organizer as administrator"),
-           QObject::tr("You must allow \"helper.exe\" to make changes to the system."),
+           QObject::tr("Windows will ask for permission to restart MO2 as "
+                       "administrator."),
            QMessageBox::Yes})
       .button({QObject::tr("Continue"), QObject::tr("The program might fail to run."),
                QMessageBox::No})
       .button({QObject::tr("Cancel"), QMessageBox::Cancel})
       .remember("steamAdminQuery", sp.binary.fileName())
       .exec();
-}
-
-bool eventLogNotRunning(QWidget* parent, const env::Service& s,
-                        const SpawnParameters& sp)
-{
-  const auto title    = QObject::tr("Event Log not running");
-  const auto mainText = QObject::tr("The Event Log service is not running");
-  const auto content  = QObject::tr(
-      "The Windows Event Log service is not running. This can prevent USVFS from "
-       "running properly and your mods may not be recognized by the program being "
-       "launched.");
-
-  const auto r =
-      MOBase::TaskDialog(parent, title)
-          .main(mainText)
-          .content(content)
-          .details(s.toString())
-          .icon(QMessageBox::Question)
-          .remember("eventLogService", sp.binary.fileName())
-          .button({QObject::tr("Continue"), QObject::tr("Your mods might not work."),
-                   QMessageBox::Yes})
-          .button({QObject::tr("Cancel"), QMessageBox::Cancel})
-          .exec();
-
-  return (r == QMessageBox::Yes);
 }
 
 QMessageBox::StandardButton
@@ -434,6 +409,64 @@ void logSpawning(const SpawnParameters& sp, const QString& realCmd)
              (sp.stdErr == INVALID_HANDLE_VALUE ? "no" : "yes"), realCmd);
 }
 
+bool isBatchFile(const QFileInfo& target);
+QFileInfo getCmdPath();
+
+// MO2 Revamped: cmd /C removes the first and last quote of the whole line, so
+// a batch file and its arguments are wrapped in one more pair of quotes:
+// /C ""<path>" <args>". Programs added from the Data tab are stored as
+// cmd.exe with /C ""<path>""; arguments added after that went outside the
+// outer quotes and are moved inside here
+QString cmdArguments(const QString& arguments)
+{
+  const QString prefix = "/C \"\"";
+  if (!arguments.startsWith(prefix, Qt::CaseInsensitive)) {
+    return arguments;
+  }
+
+  const auto end = arguments.indexOf("\"\"", prefix.size());
+  if (end < 0) {
+    return arguments;
+  }
+
+  const QString path = arguments.mid(prefix.size(), end - prefix.size());
+  const QString rest = arguments.mid(end + 2);
+  if (rest.trimmed().isEmpty() || !isBatchFile(QFileInfo(path))) {
+    return arguments;
+  }
+
+  return prefix + path + "\"" + rest + "\"";
+}
+
+QString makeCommandLine(const SpawnParameters& sp)
+{
+  const auto bin = QDir::toNativeSeparators(sp.binary.absoluteFilePath());
+
+  // MO2 Revamped: a batch file set as the program runs through cmd, with the
+  // quoting above
+  if (isBatchFile(sp.binary)) {
+    QString commandLine =
+        "\"" + QDir::toNativeSeparators(getCmdPath().absoluteFilePath()) +
+        "\" /C \"\"" + bin + "\"";
+    if (!sp.arguments.isEmpty()) {
+      commandLine += " " + sp.arguments;
+    }
+    return commandLine + "\"";
+  }
+
+  QString arguments = sp.arguments;
+  if (sp.binary.fileName().compare("cmd.exe", Qt::CaseInsensitive) == 0) {
+    arguments = cmdArguments(arguments);
+  }
+
+  QString commandLine = "\"" + bin + "\"";
+  if (!arguments.isEmpty()) {
+    commandLine += " " + arguments;
+  }
+
+  return commandLine;
+}
+
 DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
 {
   BOOL inheritHandles = FALSE;
@@ -454,13 +487,9 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
     si.dwFlags |= STARTF_USESTDHANDLES;
   }
 
-  const auto bin = QDir::toNativeSeparators(sp.binary.absoluteFilePath());
   const auto cwd = QDir::toNativeSeparators(sp.currentDirectory.absolutePath());
 
-  QString commandLine = "\"" + bin + "\"";
-  if (!sp.arguments.isEmpty()) {
-    commandLine += " " + sp.arguments;
-  }
+  const QString commandLine = makeCommandLine(sp);
 
   const QString moPath = QCoreApplication::applicationDirPath();
   const auto oldPath   = env::appendToPath(QDir::toNativeSeparators(moPath));
@@ -473,23 +502,96 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
   const auto wcommandLine = commandLine.toStdWString();
   const auto wcwd         = cwd.toStdWString();
 
-  const DWORD flags = CREATE_BREAKAWAY_FROM_JOB;
+  auto create = [&](DWORD flags) {
+    if (sp.hooked) {
+      return ::usvfsCreateProcessHooked(
+          nullptr, const_cast<wchar_t*>(wcommandLine.c_str()), nullptr, nullptr,
+          inheritHandles, flags, nullptr, wcwd.c_str(), &si, &pi);
+    } else {
+      return ::CreateProcess(nullptr, const_cast<wchar_t*>(wcommandLine.c_str()),
+                             nullptr, nullptr, inheritHandles, flags, nullptr,
+                             wcwd.c_str(), &si, &pi);
+    }
+  };
 
-  if (sp.hooked) {
-    success = ::usvfsCreateProcessHooked(
-        nullptr, const_cast<wchar_t*>(wcommandLine.c_str()), nullptr, nullptr,
-        inheritHandles, flags, nullptr, wcwd.c_str(), &si, &pi);
-  } else {
-    success = ::CreateProcess(nullptr, const_cast<wchar_t*>(wcommandLine.c_str()),
-                              nullptr, nullptr, inheritHandles, flags, nullptr,
-                              wcwd.c_str(), &si, &pi);
+  // MO2 Revamped: a program whose import table loads DLLs from the mods' Root
+  // folders is created suspended (usvfs is injected then too) and patched
+  // before its first instruction
+  const bool patchImports =
+      sp.hooked && (!sp.importRedirects.empty() || !sp.importPreloads.empty());
+  const DWORD suspend = patchImports ? CREATE_SUSPENDED : 0;
+
+  success = create(CREATE_BREAKAWAY_FROM_JOB | suspend);
+  auto e  = GetLastError();
+
+  // MO2 Revamped: when MO2 runs inside a job that doesn't allow breaking away
+  // (some launchers and shells start it in one), Windows refuses the flag
+  if (!success && e == ERROR_ACCESS_DENIED) {
+    log::debug("breaking away from MO2's job was refused, starting the program "
+               "inside it");
+    success = create(suspend);
+    e       = GetLastError();
   }
-
-  const auto e = GetLastError();
   env::setPath(oldPath);
 
   if (!success) {
     return e;
+  }
+
+  if (patchImports) {
+    QString error;
+    if (ImportPatch::patchSuspendedProcess(pi.hProcess, sp.importRedirects,
+                                           sp.importPreloads, &error)) {
+      for (const auto& r : sp.importRedirects) {
+        log::info("root launch: {} imports {} from {}", sp.binary.fileName(), r.dllName,
+                  QDir::toNativeSeparators(r.path));
+      }
+      for (const auto& p : sp.importPreloads) {
+        log::info("root launch: {} imports {} first", sp.binary.fileName(),
+                  QDir::toNativeSeparators(p.path));
+      }
+      if (::ResumeThread(pi.hThread) == DWORD(-1)) {
+        // never left suspended for MO2 to wait on
+        // cov-exclude-begin: ResumeThread() fails on the thread of a process just made only without memory
+        const auto resumeError = ::GetLastError();
+        log::error("root launch: {} can't be resumed after the import patch",
+                   sp.binary.fileName());
+        ::TerminateProcess(pi.hProcess, 1);
+        ::CloseHandle(pi.hThread);
+        ::CloseHandle(pi.hProcess);
+        return resumeError;
+        // cov-exclude-end
+      }
+    } else {
+      // it never ran: ended, the files copied instead, and started again
+      log::warn("root launch: the import table of {} can't be patched ({}), using "
+                "the copy fallback",
+                sp.binary.fileName(), error);
+      const bool ended = ::TerminateProcess(pi.hProcess, 1) &&
+                         ::WaitForSingleObject(pi.hProcess, 5000) == WAIT_OBJECT_0;
+      const auto endError = ::GetLastError();
+      ::CloseHandle(pi.hThread);
+      ::CloseHandle(pi.hProcess);
+      if (!ended) {
+        // a second copy of the game next to a suspended one: no
+        // cov-exclude-begin: a process that was never resumed ends at once; only a hung system keeps it
+        log::error("root launch: the unpatched {} can't be ended, not starting it "
+                   "again",
+                   sp.binary.fileName());
+        return endError != ERROR_SUCCESS ? endError : DWORD(ERROR_TIMEOUT);
+        // cov-exclude-end
+      }
+
+      if (sp.importPatchFailed) {
+        sp.importPatchFailed();
+      }
+
+      SpawnParameters unpatched = sp;
+      unpatched.importRedirects.clear();
+      unpatched.importPreloads.clear();
+      unpatched.importPatchFailed = nullptr;
+      return spawn(unpatched, processHandle);
+    }
   }
 
   processHandle = pi.hProcess;
@@ -502,12 +604,27 @@ bool restartAsAdmin(QWidget* parent)
 {
   WCHAR cwd[MAX_PATH] = {};
   if (!GetCurrentDirectory(MAX_PATH, cwd)) {
-    cwd[0] = L'\0';
+    cwd[0] = L'\0';  // cov-exclude: GetCurrentDirectory() fails only on a broken system
+  }
+
+  // MO2 Revamped: MO2 comes back with the arguments it was started with (a
+  // shortcut, -i instance, -p profile, a program to run)
+  QStringList arguments = QCoreApplication::arguments();
+  if (!arguments.isEmpty()) {
+    arguments.removeFirst();
+  }
+
+  std::wstring parameters;
+  for (const auto& a : arguments) {
+    if (!parameters.empty()) {
+      parameters += L' ';
+    }
+    parameters += helper::quoteForCommandLine(a.toStdWString());
   }
 
   if (!helper::adminLaunch(parent, qApp->applicationDirPath().toStdWString(),
                            qApp->applicationFilePath().toStdWString(),
-                           std::wstring(cwd))) {
+                           std::wstring(cwd), parameters)) {
     log::error("admin launch failed");
     return false;
   }
@@ -518,15 +635,17 @@ bool restartAsAdmin(QWidget* parent)
   return true;
 }
 
-void startBinaryAdmin(QWidget* parent, const SpawnParameters& sp)
+// false when the user said no to restarting as administrator
+bool startBinaryAdmin(QWidget* parent, const SpawnParameters& sp)
 {
   if (!dialogs::confirmRestartAsAdmin(parent, sp)) {
     log::debug("user declined");
-    return;
+    return false;
   }
 
   log::info("restarting MO as administrator");
   restartAsAdmin(parent);
+  return true;
 }
 
 struct SteamStatus
@@ -535,15 +654,23 @@ struct SteamStatus
   bool accessible = false;
 };
 
+TestHooks& testHooks()
+{
+  static TestHooks hooks;
+  return hooks;
+}
+
 SteamStatus getSteamStatus()
 {
   SteamStatus ss;
 
-  const auto ps = env::Environment().runningProcesses();
+  const auto ps = testHooks().runningProcesses ? testHooks().runningProcesses()
+                                               : env::Environment().runningProcesses();
 
   for (const auto& p : ps) {
-    if ((p.name().compare("Steam.exe", Qt::CaseInsensitive) == 0) ||
-        (p.name().compare("SteamService.exe", Qt::CaseInsensitive) == 0)) {
+    // MO2 Revamped: only Steam.exe; SteamService.exe runs as SYSTEM (so it's
+    // never accessible) and runs by itself without Steam
+    if (p.name().compare("Steam.exe", Qt::CaseInsensitive) == 0) {
       ss.running    = true;
       ss.accessible = p.canAccess();
 
@@ -564,8 +691,9 @@ QString makeSteamArguments(const QString& username, const QString& password)
   if (username != "") {
     args += "-login " + username;
 
+    // MO2 Revamped: quoted, a password can have spaces
     if (password != "") {
-      args += " " + password;
+      args += " " + quoteArgument(password);
     }
   }
 
@@ -578,7 +706,9 @@ bool startSteam(QWidget* parent)
   const QString valueName = "SteamExe";
 
   const QSettings steamSettings(keyName, QSettings::NativeFormat);
-  const QString exe = steamSettings.value(valueName, "").toString();
+  const QString exe = testHooks().steamExe
+                          ? testHooks().steamExe()
+                          : steamSettings.value(valueName, "").toString();
 
   if (exe.isEmpty()) {
     return (dialogs::badSteamReg(parent, keyName, valueName) == QMessageBox::Yes);
@@ -621,7 +751,7 @@ bool startSteam(QWidget* parent)
 
   QMessageBox::information(
       parent, QObject::tr("Waiting"),
-      QObject::tr("Please press OK once you're logged into steam."));
+      QObject::tr("Click OK once Steam has finished signing in."));
 
   return true;
 }
@@ -725,7 +855,7 @@ bool checkBlacklist(QWidget* parent, const SpawnParameters& sp, Settings& settin
   }
 }
 
-HANDLE startBinary(QWidget* parent, const SpawnParameters& sp)
+HANDLE startBinary(QWidget* parent, const SpawnParameters& sp, bool* declined)
 {
   HANDLE handle = INVALID_HANDLE_VALUE;
   const auto e  = spawn::spawn(sp, handle);
@@ -736,7 +866,10 @@ HANDLE startBinary(QWidget* parent, const SpawnParameters& sp)
   }
 
   case ERROR_ELEVATION_REQUIRED: {
-    startBinaryAdmin(parent, sp);
+    const bool accepted = startBinaryAdmin(parent, sp);
+    if (declined != nullptr) {
+      *declined = !accepted;
+    }
     return INVALID_HANDLE_VALUE;
   }
 
@@ -788,7 +921,9 @@ QString getExecutableForJarFile(const QString& jarFile)
 QString getJavaHome()
 {
   const QString key =
-      "HKEY_LOCAL_MACHINE\\Software\\JavaSoft\\Java Runtime Environment";
+      testHooks().javaKey.isEmpty()
+          ? QString("HKEY_LOCAL_MACHINE\\Software\\JavaSoft\\Java Runtime Environment")
+          : testHooks().javaKey;
   const QString value = "CurrentVersion";
 
   QSettings reg(key, QSettings::NativeFormat);
@@ -876,7 +1011,7 @@ QFileInfo getCmdPath()
       systemDirectory += "\\";
     }
   } else {
-    systemDirectory = "C:\\Windows\\System32\\";
+    systemDirectory = "C:\\Windows\\System32\\";  // cov-exclude: GetSystemDirectoryW() fails only on a broken system
   }
 
   return QFileInfo(systemDirectory + "cmd.exe");
@@ -898,9 +1033,13 @@ FileExecutionContext getFileExecutionContext(QWidget* parent, const QFileInfo& t
   }
 
   if (isBatchFile(target)) {
+    // MO2 Revamped: cmd removes the first and last quote of what follows /C
+    // when the path has ( ) & ^ or other special characters, so the whole is
+    // quoted once more; arguments added later are moved inside those quotes
+    // by cmdArguments()
     return {
         getCmdPath(),
-        QString("/C \"%1\"").arg(QDir::toNativeSeparators(target.absoluteFilePath())),
+        QString("/C \"\"%1\"\"").arg(QDir::toNativeSeparators(target.absoluteFilePath())),
         FileExecutionTypes::Executable};
   }
 
@@ -908,9 +1047,11 @@ FileExecutionContext getFileExecutionContext(QWidget* parent, const QFileInfo& t
     auto java = findJavaInstallation(target.absoluteFilePath());
 
     if (java.isEmpty()) {
-      java =
-          QFileDialog::getOpenFileName(parent, QObject::tr("Select binary"), QString(),
-                                       QObject::tr("Binary") + " (*.exe)");
+      java = testHooks().selectJava
+                 ? testHooks().selectJava(parent)
+                 : QFileDialog::getOpenFileName(parent, QObject::tr("Select binary"),
+                                                QString(),
+                                                QObject::tr("Binary") + " (*.exe)");
     }
 
     if (!java.isEmpty()) {
@@ -922,6 +1063,26 @@ FileExecutionContext getFileExecutionContext(QWidget* parent, const QFileInfo& t
   }
 
   return {{}, {}, FileExecutionTypes::Other};
+}
+
+QString quoteArgument(const QString& argument)
+{
+  // empty ones are left out of the command line, as before
+  if (argument.isEmpty() || argument.contains('"')) {
+    return argument;
+  }
+
+  if (!argument.contains(' ') && !argument.contains('\t')) {
+    return argument;
+  }
+
+  // backslashes before the closing quote would escape it, they're doubled
+  int backslashes = 0;
+  for (auto i = argument.size() - 1; i >= 0 && argument[i] == '\\'; --i) {
+    ++backslashes;
+  }
+
+  return "\"" + argument + QString(backslashes, '\\') + "\"";
 }
 
 }  // namespace spawn
@@ -945,14 +1106,20 @@ bool helperExec(QWidget* parent, const std::wstring& moDirectory,
 
     execInfo.cbSize       = sizeof(SHELLEXECUTEINFOW);
     execInfo.fMask        = flags;
-    execInfo.hwnd         = 0;
+    // MO2 Revamped: the UAC prompt belongs to MO2's window (with none, it
+    // only flashed in the taskbar)
+    execInfo.hwnd = parent != nullptr ? reinterpret_cast<HWND>(parent->window()->winId())
+                                      : nullptr;
     execInfo.lpVerb       = L"runas";
     execInfo.lpFile       = fileName.c_str();
     execInfo.lpParameters = commandLine.c_str();
     execInfo.lpDirectory  = moDirectory.c_str();
     execInfo.nShow        = SW_SHOW;
 
-    if (!::ShellExecuteExW(&execInfo) && execInfo.hProcess == 0) {
+    const BOOL started = spawn::testHooks().shellExecute
+                             ? spawn::testHooks().shellExecute(&execInfo)
+                             : ::ShellExecuteExW(&execInfo);
+    if (!started && execInfo.hProcess == 0) {
       const auto e = GetLastError();
 
       spawn::dialogs::helperFailed(parent, e, "ShellExecuteExW()", fileName,
@@ -1003,11 +1170,62 @@ bool backdateBSAs(QWidget* parent, const std::wstring& moPath,
   return helperExec(parent, moPath, commandLine, FALSE);
 }
 
-bool adminLaunch(QWidget* parent, const std::wstring& moPath,
-                 const std::wstring& moFile, const std::wstring& workingDir)
+std::wstring quoteForCommandLine(const std::wstring& argument)
 {
-  const std::wstring commandLine = std::format(
-      L"adminLaunch {} \"{}\" \"{}\"", ::GetCurrentProcessId(), moFile, workingDir);
+  if (!argument.empty() && argument.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+    return argument;
+  }
+
+  // backslashes are literal unless they come before a quote; there, and
+  // before the closing quote, they're doubled, and a quote is escaped
+  std::wstring quoted = L"\"";
+
+  for (auto it = argument.begin();; ++it) {
+    std::size_t backslashes = 0;
+    while (it != argument.end() && *it == L'\\') {
+      ++it;
+      ++backslashes;
+    }
+
+    if (it == argument.end()) {
+      quoted.append(backslashes * 2, L'\\');
+      break;
+    }
+
+    if (*it == L'"') {
+      quoted.append(backslashes * 2 + 1, L'\\');
+    } else {
+      quoted.append(backslashes, L'\\');
+    }
+
+    quoted.push_back(*it);
+  }
+
+  quoted.push_back(L'"');
+  return quoted;
+}
+
+bool adminLaunch(QWidget* parent, const std::wstring& moPath,
+                 const std::wstring& moFile, const std::wstring& workingDir,
+                 const std::wstring& parameters)
+{
+  // MO2 Revamped: a folder ending in '\' (a drive's root) escaped the closing
+  // quote; the backslashes before it are doubled, as CommandLineToArgvW() wants
+  std::wstring cwd = workingDir;
+  std::size_t trailing = 0;
+  while (trailing < cwd.size() && cwd[cwd.size() - 1 - trailing] == L'\\') {
+    ++trailing;
+  }
+  cwd.append(trailing, L'\\');
+
+  std::wstring commandLine = std::format(
+      L"adminLaunch {} \"{}\" \"{}\"", ::GetCurrentProcessId(), moFile, cwd);
+
+  // MO2 Revamped: MO2's own command line goes as one more argument; an older
+  // helper.exe ignores it
+  if (!parameters.empty()) {
+    commandLine += L" " + quoteForCommandLine(parameters);
+  }
 
   return helperExec(parent, moPath, commandLine, true);
 }

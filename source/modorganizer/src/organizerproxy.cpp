@@ -77,6 +77,26 @@ void OrganizerProxy::disconnectSignals()
     conn.disconnect();
   }
   m_Connections.clear();
+
+  const std::scoped_lock lock(m_PluginConnectionsMutex);
+  for (auto& conn : m_PluginConnections) {
+    conn.disconnect();
+  }
+  m_PluginConnections.clear();
+}
+
+// MO2 Revamped: a callback connected to the program itself stayed connected when its
+// plugin was unloaded ("reload-plugin"), and the next program started called into the
+// plugin's organizer, which was gone
+bool OrganizerProxy::keepConnection(const boost::signals2::connection& connection)
+{
+  const std::scoped_lock lock(m_PluginConnectionsMutex);
+  // the callbacks of a refresh that has happened are gone already
+  std::erase_if(m_PluginConnections, [](const auto& c) {
+    return !c.connected();
+  });
+  m_PluginConnections.push_back(connection);
+  return connection.connected();
 }
 
 IModRepositoryBridge* OrganizerProxy::createNexusBridge() const
@@ -332,27 +352,26 @@ MOBase::IPluginGame const* OrganizerProxy::managedGame() const
 
 bool OrganizerProxy::onAboutToRun(const std::function<bool(const QString&)>& func)
 {
-  return m_Proxied
-      ->onAboutToRun(MOShared::callIfPluginActive(
-          this,
-          [func](const QString& binary, const QDir&, const QString&) {
-            return func(binary);
-          },
-          true))
-      .connected();
+  return keepConnection(m_Proxied->onAboutToRun(MOShared::callIfPluginActive(
+      this,
+      [func](const QString& binary, const QDir&, const QString&) {
+        return func(binary);
+      },
+      true)));
 }
 
 bool OrganizerProxy::onAboutToRun(
     const std::function<bool(const QString&, const QDir&, const QString&)>& func)
 {
-  return m_Proxied->onAboutToRun(MOShared::callIfPluginActive(this, func, true))
-      .connected();
+  return keepConnection(
+      m_Proxied->onAboutToRun(MOShared::callIfPluginActive(this, func, true)));
 }
 
 bool OrganizerProxy::onFinishedRun(
     const std::function<void(const QString&, unsigned int)>& func)
 {
-  return m_Proxied->onFinishedRun(MOShared::callIfPluginActive(this, func)).connected();
+  return keepConnection(
+      m_Proxied->onFinishedRun(MOShared::callIfPluginActive(this, func)));
 }
 
 bool OrganizerProxy::onUserInterfaceInitialized(
@@ -366,12 +385,10 @@ bool OrganizerProxy::onNextRefresh(const std::function<void()>& func,
                                    bool immediateIfPossible)
 {
   using enum OrganizerCore::RefreshCallbackMode;
-  return m_Proxied
-      ->onNextRefresh(MOShared::callIfPluginActive(this, func),
-                      OrganizerCore::RefreshCallbackGroup::EXTERNAL,
-                      immediateIfPossible ? RUN_NOW_IF_POSSIBLE
-                                          : FORCE_WAIT_FOR_REFRESH)
-      .connected();
+  return keepConnection(m_Proxied->onNextRefresh(
+      MOShared::callIfPluginActive(this, func),
+      OrganizerCore::RefreshCallbackGroup::EXTERNAL,
+      immediateIfPossible ? RUN_NOW_IF_POSSIBLE : FORCE_WAIT_FOR_REFRESH));
 }
 
 bool OrganizerProxy::onProfileCreated(std::function<void(IProfile*)> const& func)

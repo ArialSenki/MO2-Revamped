@@ -85,6 +85,14 @@ public:
   Profile(const QDir& directory, MOBase::IPluginGame const* gamePlugin,
           GameFeatures const& features);
 
+  // MO2 Revamped: opens an existing profile only to look at it (the Profiles
+  // dialog): no repairs, migrations or game plugin set-up, and its mod list is
+  // not written back. What the user changes through it is still saved
+  struct ReadOnly
+  {};
+  Profile(const QDir& directory, MOBase::IPluginGame const* gamePlugin,
+          GameFeatures const& features, ReadOnly);
+
   Profile(const Profile& reference);
 
   ~Profile();
@@ -115,7 +123,7 @@ public:
 
   void writeModlist();
 
-  void writeModlistNow(bool onlyIfPending = false);
+  bool writeModlistNow(bool onlyIfPending = false);
 
   void cancelModlistWrite();
 
@@ -244,6 +252,13 @@ public:
   void createTweakedIniFile();
 
   /**
+   * @brief fill this profile's empty *Prefs.ini files from the game's own
+   *
+   * a profile made before the game's launcher ever ran gets 0-byte prefs, and
+   * New Vegas then quits and opens its launcher instead of starting */
+  void fillEmptyGamePrefs();
+
+  /**
    * @brief re-read the modlist.txt and update the mod status from it
    **/
   void refreshModStatus();
@@ -307,6 +322,11 @@ public:
   //
   bool setModPriority(unsigned int index, int& newPriority);
 
+  // MO2 Revamped: the mods given, in this order, moved to the end of the
+  // order, as setModPriority(index, MaximumPriority) for each in turn would,
+  // with one update of the indexes (a collection orders thousands)
+  void moveModsToEnd(const std::vector<unsigned int>& indexes);
+
   /**
    * @brief determine if a mod is enabled
    *
@@ -323,8 +343,6 @@ public:
    **/
   int getModPriority(unsigned int index) const;
 
-  void dumpModStatus() const;
-
   QVariant setting(const QString& section, const QString& name,
                    const QVariant& fallback = {}) const;
 
@@ -333,9 +351,6 @@ public:
 
   void removeSetting(const QString& section, const QString& name);
 
-  QVariantMap settingsByGroup(const QString& section) const;
-  void storeSettingsByGroup(const QString& section, const QVariantMap& values);
-
   QList<QVariantMap> settingsByArray(const QString& prefix) const;
   void storeSettingsByArray(const QString& prefix, const QList<QVariantMap>& values);
 
@@ -343,8 +358,19 @@ public:
   void setForcedLibrariesEnabled(const QString& executable, bool enabled);
   QList<MOBase::ExecutableForcedLoadSetting>
   determineForcedLibraries(const QString& executable) const;
+  QList<MOBase::ExecutableForcedLoadSetting>
+  determineForcedLibraries(
+      const QString& executable,
+      const QList<MOBase::ExecutableForcedLoadSetting>& forcedLoads) const;
   void storeForcedLibraries(const QString& executable,
                             const QList<MOBase::ExecutableForcedLoadSetting>& values);
+  void storeForcedLibraries(const QString& executable,
+                            const QList<MOBase::ExecutableForcedLoadSetting>& values,
+                            const QList<MOBase::ExecutableForcedLoadSetting>& defaults);
+
+  // what the game plugin wants loaded; it can be slow to answer, so a loop over
+  // the executables asks once and uses the overloads above
+  QList<MOBase::ExecutableForcedLoadSetting> gameForcedLoads() const;
   void removeForcedLibraries(const QString& executable);
 
   void debugDump() const;
@@ -416,7 +442,13 @@ private:
   std::size_t m_NumRegularMods;
 
   mutable QByteArray m_LastModlistHash;
+  // MO2 Revamped: the last write of the mod list failed, so the next forced
+  // write (before a program starts, on close) tries it again
+  bool m_ModListWriteFailed = false;
   MOBase::DelayedFileWriter m_ModListWriter;
+
+  // opened with ReadOnly
+  bool m_ReadOnly = false;
 };
 
 #endif  // PROFILE_H

@@ -59,13 +59,24 @@ MOMultiProcess::MOMultiProcess(bool allowMultiple, QObject* parent)
 {
   const auto id = identity(GetCurrentProcess());
   if (id.isEmpty()) throw MOBase::MyException(tr("Cannot verify this Windows session."));
+#ifdef MO2R_TEST_SUFFIX
+#define MO2R_STR_IMPL(x) #x
+#define MO2R_STR(x) MO2R_STR_IMPL(x)
+  const QString key = QStringLiteral("mo2-v2-") + QString::fromLatin1(id) +
+                      QStringLiteral("-" MO2R_STR(MO2R_TEST_SUFFIX));
+#else
   const QString key = QStringLiteral("mo2-v2-") + QString::fromLatin1(id);
+#endif
   m_SharedMem.setKey(key);
   if (m_SharedMem.create(NonceSize)) {
     // Retain upstream's single-instance lock, without listening on or
     // forwarding to its unauthenticated pipe.
     auto* legacy = new QSharedMemory(
+        #ifdef MO2R_TEST_SUFFIX
+        QStringLiteral("mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5-" MO2R_STR(MO2R_TEST_SUFFIX)), this);
+#else
         QStringLiteral("mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5"), this);
+#endif
     if (!legacy->create(1)) {
       if (allowMultiple && legacy->error() == QSharedMemory::AlreadyExists) {
         m_SharedMem.detach();

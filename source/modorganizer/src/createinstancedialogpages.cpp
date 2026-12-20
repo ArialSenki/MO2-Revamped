@@ -4,6 +4,8 @@
 #include "gameiconutils.h"
 #include "instancemanager.h"
 #include "plugincontainer.h"
+#include "game_features.h"
+#include <bsainvalidation.h>
 #include "settings.h"
 #include "settingsdialognexus.h"
 #include "shared/appconfig.h"
@@ -15,6 +17,8 @@
 #include <utility.h>
 
 #include <QCheckBox>
+#include <QEvent>
+#include <QCommandLinkButton>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFrame>
@@ -58,6 +62,17 @@ using MOBase::TaskDialog;
 namespace
 {
 
+// Windows device names (CON, NUL, COM1...) can't be folders, in any case and
+// with any extension; fixDirectoryName() only catches the exact upper case
+bool isReservedDeviceName(const QString& name)
+{
+  QString stem = name.section(QLatin1Char('.'), 0, 0).trimmed().toUpper();
+  if (stem.isEmpty()) {
+    return false;
+  }
+  return !fixDirectoryName(stem);
+}
+
 // Segoe Fluent Icons code points for the choices
 constexpr char16_t HomeGlyph    = 0xE80F;
 constexpr char16_t DriveGlyph   = 0xE88E;  // USB, a folder that travels
@@ -65,10 +80,139 @@ constexpr char16_t LockGlyph    = 0xE72E;
 constexpr char16_t GameGlyph    = 0xE7FC;
 constexpr char16_t EditionGlyph = 0xE8F1;  // Library
 
-QIcon choiceIcon(char16_t glyph)
+// a command link draws its icon 9 px in; the wizard's other rows put their
+// glyph's centre 32 px in and their text 59 px in (infoRow), so a choice's
+// icon carries the difference as transparent margins
+constexpr int ChoiceIconWidth = 45;
+
+QSize choiceIconSize(int glyph)
 {
-  return FluentIcons::glyph(glyph, FluentIcons::Tone::Accent);
+  return {ChoiceIconWidth, glyph};
 }
+
+QIcon paddedChoiceIcon(const QIcon& source, int size)
+{
+  const int left = 25 - size / 2;
+  QIcon icon;
+  for (const qreal ratio : {1.0, 1.25, 1.5, 2.0}) {
+    QPixmap pixmap((QSizeF(ChoiceIconWidth, size) * ratio).toSize());
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    // the icon's own pixmap: painting a glyph or an executable's icon
+    // straight into another pixmap draws nothing or a placeholder
+    // the largest size the icon has, scaled down: an executable's small one is
+    // a plainer drawing on a white square
+    QSize best(qRound(size * ratio), qRound(size * ratio));
+    for (const QSize& available : source.availableSizes()) {
+      if (available.width() > best.width()) {
+        best = available;
+      }
+    }
+    const QPixmap inner = source.pixmap(best);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.drawPixmap(QRectF(left, 0, size, size), inner, QRectF(inner.rect()));
+    painter.end();
+    icon.addPixmap(pixmap);
+  }
+  return icon;
+}
+
+QIcon choiceIcon(char16_t glyph, int size = 16)
+{
+  // the glyph drawn as text in the icon font, as FluentIcons does: its own
+  // engine gives no pixmap outside a widget
+  const int left = 25 - size / 2;
+  QIcon icon;
+  for (const qreal ratio : {1.0, 1.25, 1.5, 2.0}) {
+    QPixmap pixmap((QSizeF(ChoiceIconWidth, size) * ratio).toSize());
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+    FluentIcons::drawGlyph(painter, QRectF(left, 0, size, size), glyph,
+                           FluentIcons::color(FluentIcons::Tone::Ink), size);
+    painter.end();
+    icon.addPixmap(pixmap);
+  }
+  return icon;
+}
+
+// a command link draws its icon at its top; a choice's icon is kept as tall
+// as its text, with the glyph in the middle, so it sits centred beside a
+// title and a description of any length
+QIcon centredChoiceIcon(const QIcon& source, int glyph, int height)
+{
+  QIcon icon;
+  for (const qreal ratio : {1.0, 1.25, 1.5, 2.0}) {
+    QPixmap pixmap((QSizeF(ChoiceIconWidth, height) * ratio).toSize());
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    const QPixmap inner =
+        source.pixmap(QSize(ChoiceIconWidth, glyph), ratio);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.drawPixmap(QRectF(0, (height - glyph) / 2.0, ChoiceIconWidth, glyph), inner,
+                       QRectF(inner.rect()));
+    painter.end();
+    icon.addPixmap(pixmap);
+  }
+  return icon;
+}
+
+void centreChoiceIcon(QCommandLinkButton* b)
+{
+  const QIcon source = b->property("wizardChoiceIcon").value<QIcon>();
+  const int glyph    = b->property("wizardChoiceGlyph").toInt();
+  if (source.isNull() || glyph <= 0 || b->property("wizardChoiceCentring").toBool()) {
+    return;
+  }
+  b->setProperty("wizardChoiceCentring", true);
+  // the height the text needs: with an icon no taller than the glyph, the
+  // text decides it; the button keeps 10 px above and below its content
+  const int width = b->width() > 0 ? b->width() : b->sizeHint().width();
+  const QSize current = b->iconSize();
+  b->setIconSize(QSize(ChoiceIconWidth, glyph));
+  const int height = qMax(glyph, b->heightForWidth(width) - 20);
+  b->setIconSize(QSize(ChoiceIconWidth, height));
+  if (current.height() != height || b->property("wizardChoiceStale").toBool()) {
+    b->setIcon(centredChoiceIcon(source, glyph, height));
+    b->setProperty("wizardChoiceStale", false);
+  }
+  b->setProperty("wizardChoiceCentring", false);
+}
+
+class ChoiceIconCentring : public QObject
+{
+public:
+  using QObject::QObject;
+
+protected:
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (event->type() == QEvent::Resize) {
+      if (auto* b = qobject_cast<QCommandLinkButton*>(watched)) {
+        centreChoiceIcon(b);
+      }
+    }
+    return false;
+  }
+};
+
+// sets a choice's icon (a glyph or a game's icon, glyph px tall) centred
+// beside its text
+void setChoiceIcon(QCommandLinkButton* b, const QIcon& icon, int glyph)
+{
+  b->setProperty("wizardChoiceIcon", QVariant::fromValue(icon));
+  b->setProperty("wizardChoiceGlyph", glyph);
+  b->setProperty("wizardChoiceStale", true);
+  if (!b->property("wizardChoiceCentred").toBool()) {
+    b->setProperty("wizardChoiceCentred", true);
+    b->installEventFilter(new ChoiceIconCentring(b));
+  }
+  centreChoiceIcon(b);
+}
+
 
 QString decodeSteamPath(QString path)
 {
@@ -111,21 +255,6 @@ bool inOneDrive(const QString& path)
 {
   return underAnyOf(path, {"OneDrive", "OneDriveConsumer", "OneDriveCommercial"});
 }
-
-// launchers that live in a game's folder and that game plugins don't add to
-// the executables themselves; the first path found is used
-struct KnownTool
-{
-  const char* title;
-  const char* paths[4];
-};
-
-const KnownTool KnownTools[] = {
-    {"Seamless Co-op", {"Game/ersc_launcher.exe", "ersc_launcher.exe"}},
-    {"ModEngine 2",
-     {"modengine2_launcher.exe", "Game/modengine2_launcher.exe",
-      "ModEngine2/modengine2_launcher.exe", "Game/ModEngine2/modengine2_launcher.exe"}},
-};
 
 // an instance that exists already, as the wizard shows it
 struct ExistingInstance
@@ -226,18 +355,12 @@ std::vector<QPair<QString, QString>> findEldenRingInstallations(
     MOBase::IPluginGame* game)
 {
   std::vector<QPair<QString, QString>> installations;
-  if (!game ||
-      (game->gameName().compare(QStringLiteral("ELDEN RING"),
-                                Qt::CaseInsensitive) != 0 &&
-       game->steamAPPId() != QStringLiteral("1245620"))) {
+  // Elden Ring and Nightreign
+  if (!game || !EldenRingSaveSettings::supports(game)) {
     return installations;
   }
 
   auto addInstallation = [&](const QString& path, const QString& source) {
-    if (path.isEmpty()) {
-      return;
-    }
-
     const QString normalized = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
     if (!QDir(normalized).exists() || !game->looksValid(normalized)) {
       return;
@@ -272,35 +395,27 @@ std::vector<QPair<QString, QString>> findEldenRingInstallations(
     }
   }
 
-  const QString appId = game->steamAPPId().isEmpty()
-                            ? QStringLiteral("1245620")
-                            : game->steamAPPId();
-  const QStringList names = {game->gameName(), game->displayGameName(),
-                             QStringLiteral("ELDEN RING"),
-                             QStringLiteral("Elden Ring")};
+  const QString appId     = game->steamAPPId();
+  const QStringList names = {game->gameName(), game->displayGameName()};
 
   const QStringList libraries =
       steamRoot.isEmpty() ? QStringList() : steamLibraries(steamRoot);
   for (const QString& library : libraries) {
-    const QString manifestPath = QDir(library).filePath(
-        QStringLiteral("steamapps/appmanifest_%1.acf").arg(appId));
-    QString installDirectory;
-    QFile manifest(manifestPath);
+    QFile manifest(QDir(library).filePath(
+        QStringLiteral("steamapps/appmanifest_%1.acf").arg(appId)));
     if (manifest.open(QIODevice::ReadOnly | QIODevice::Text)) {
       const QString contents = QString::fromUtf8(manifest.readAll());
       const QRegularExpression installDirEntry(
           QStringLiteral(R"rx("installdir"\s*"((?:\\.|[^"\\])*)")rx"));
       const auto match = installDirEntry.match(contents);
-      if (match.hasMatch()) {
-        installDirectory = decodeSteamPath(match.captured(1));
+      const QString installDirectory =
+          match.hasMatch() ? decodeSteamPath(match.captured(1)) : QString();
+      if (!installDirectory.isEmpty()) {
+        addInstallation(
+            QDir(library).filePath(
+                QStringLiteral("steamapps/common/%1").arg(installDirectory)),
+            QObject::tr("Steam library"));
       }
-    }
-
-    if (!installDirectory.isEmpty()) {
-      addInstallation(QDir(library).filePath(
-                          QStringLiteral("steamapps/common/%1")
-                              .arg(installDirectory)),
-                      QObject::tr("Steam library"));
     }
 
     for (const QString& name : names) {
@@ -338,9 +453,6 @@ std::vector<QPair<QString, QString>> findEldenRingInstallations(
 void fitStackedWidgetToCurrentPage(QStackedWidget* stacked)
 {
   // only the page shown counts for the stack's size
-  if (stacked == nullptr) {
-    return;
-  }
   for (int i = 0; i < stacked->count(); ++i) {
     QWidget* page      = stacked->widget(i);
     const bool current = page == stacked->currentWidget();
@@ -548,9 +660,9 @@ TypePage::TypePage(CreateInstanceDialog& dlg)
       InstanceManager::singleton().isEldenRingOnlyPortableMode();
 
   ui->portableExistsLabel->setVisible(false);
-  ui->createGlobal->setIcon(choiceIcon(HomeGlyph));
-  ui->createPortable->setIcon(choiceIcon(DriveGlyph));
-  ui->createIsolated->setIcon(choiceIcon(LockGlyph));
+  setChoiceIcon(ui->createGlobal, choiceIcon(HomeGlyph), 16);
+  setChoiceIcon(ui->createPortable, choiceIcon(DriveGlyph), 16);
+  setChoiceIcon(ui->createIsolated, choiceIcon(LockGlyph), 16);
 
   // each kind with the folder it goes to and the instances already there
   {
@@ -670,74 +782,21 @@ GamePage::GamePage(CreateInstanceDialog& dlg) : Page(dlg), m_selection(nullptr)
 void GamePage::doActivated(bool firstTime)
 {
   if (firstTime) {
-    auto* browseButton =
-        m_dlg.findChild<QPushButton*>(QStringLiteral("browseGameFolderButton"));
-    auto* gamesFilter =
-        m_dlg.findChild<QLineEdit*>(QStringLiteral("gamesFilter"));
-    auto* showAllGames =
-        m_dlg.findChild<QCheckBox*>(QStringLiteral("showAllGames"));
-    auto* games = m_dlg.findChild<QWidget*>(QStringLiteral("games"));
-    auto* selectionHint =
-        m_dlg.findChild<QLabel*>(QStringLiteral("gameSelectionHint"));
-
-    if (browseButton != ui->browseGameFolderButton ||
-        gamesFilter != ui->gamesFilter || showAllGames != ui->showAllGames ||
-        games != ui->games || selectionHint != ui->gameSelectionHint) {
-      log::warn("Create Instance wizard: refreshed game-page widget references from the dialog tree");
-    }
-
-    ui->browseGameFolderButton = browseButton;
-    ui->gamesFilter = gamesFilter;
-    ui->showAllGames = showAllGames;
-    ui->games = games;
-    ui->gameSelectionHint = selectionHint;
-
-    // A new wizard always starts with detected installations only. Keep the
-    // filter state in GamePage so list rebuilding never depends on a stale UI
-    // reference or an implicit Designer default.
-    m_showAllGames = false;
-    if (ui->showAllGames != nullptr) {
-      ui->showAllGames->setChecked(false);
-    }
-
-    if (ui->browseGameFolderButton != nullptr) {
-      ui->browseGameFolderButton->setAutoDefault(false);
-      QObject::connect(ui->browseGameFolderButton, &QPushButton::clicked,
-                       &m_dlg, [this] { selectCustom(); });
-    } else {
-      log::error("Create Instance wizard: game-folder browse button is missing");
-    }
-
-    if (ui->gamesFilter != nullptr) {
-      ui->gamesFilter->setToolTip(
-          QObject::tr("Filter supported games by name."));
-      QObject::connect(ui->gamesFilter, &QLineEdit::textChanged, &m_dlg,
-                       [this] { fillList(); });
-    } else {
-      log::error("Create Instance wizard: game filter is missing");
-    }
-
-    if (ui->showAllGames != nullptr) {
-      ui->showAllGames->setTristate(false);
-      QObject::connect(ui->showAllGames, &QCheckBox::toggled, &m_dlg,
-                       [this](bool showAll) {
-                         m_showAllGames = showAll;
-                         if (!showAll && m_selection != nullptr &&
-                             !m_selection->installed && !m_isolatedModeActive) {
-                           m_selection = nullptr;
-                         }
-                         fillList();
-                         selectButton(m_selection);
-                         updateNavigation();
-                       });
-    } else {
-      log::error("Create Instance wizard: show-all-games option is missing");
-    }
-  }
-
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    log::error("Create Instance wizard: game list container or layout is missing");
-    return;
+    // a new wizard always starts with the installed games only
+    ui->showAllGames->setChecked(false);
+    QObject::connect(ui->browseGameFolderButton, &QPushButton::clicked, &m_dlg,
+                     [this] {
+                       selectCustom();
+                     });
+    ui->gamesFilter->setToolTip(QObject::tr("Filter supported games by name."));
+    QObject::connect(ui->gamesFilter, &QLineEdit::textChanged, &m_dlg, [this] {
+      fillList();
+    });
+    QObject::connect(ui->showAllGames, &QCheckBox::toggled, &m_dlg, [this] {
+      fillList();
+      selectButton(m_selection);
+      updateNavigation();
+    });
   }
 
   const bool isolatedCopy =
@@ -750,17 +809,26 @@ void GamePage::doActivated(bool firstTime)
   // even when no installation has been detected.
   m_isolatedModeActive = isolatedCopy;
 
-  if (ui->showAllGames != nullptr) {
-    ui->showAllGames->setVisible(!isolatedCopy);
+  // with one game (an isolated copy, or an instance that keeps its game) the
+  // search and "show all" have nothing to do
+  ui->showAllGames->setVisible(!isolatedCopy && m_lockedGame == nullptr);
+  ui->gamesFilter->setVisible(!isolatedCopy && m_lockedGame == nullptr);
+  // an isolated copy has its own texts; the others keep the page's
+  const auto setText = [isolatedCopy](QLabel* label, const QString& isolatedText) {
+    if (!label->property("wizardCommonText").isValid()) {
+      label->setProperty("wizardCommonText", label->text());
+    }
+    label->setText(isolatedCopy ? isolatedText
+                                : label->property("wizardCommonText").toString());
+  };
+  setText(ui->gameSelectionHint,
+          QObject::tr("Isolated MO2 copies currently support Elden Ring and Nightreign. Choose the game and its installed folder to continue."));
+  setText(ui->gameMissingHint, QObject::tr("Choose Browse\u2026 and select its folder."));
+  if (!m_lockNote.isEmpty()) {
+    ui->gameSelectionHint->setText(m_lockNote);
   }
-  if (ui->gamesFilter != nullptr) {
-    ui->gamesFilter->setVisible(!isolatedCopy);
-  }
-  if (ui->gameSelectionHint != nullptr) {
-    ui->gameSelectionHint->setText(
-        isolatedCopy
-            ? QObject::tr("Isolated MO2 copies currently support Elden Ring and Nightreign. Choose the game and its installed folder to continue.")
-            : QObject::tr("Choose an installed game, or browse to its folder. The selected game and path are shown on each card."));
+  if (m_lockedGame != nullptr) {
+    ui->gameMissingHint->setText(QObject::tr("Choose Browse… and select its folder."));
   }
 
   // instances that already manage each game, shown on its row
@@ -792,6 +860,20 @@ void GamePage::doActivated(bool firstTime)
       m_selection = previous;
     }
   }
+  // the instance's game, found in another folder (a moved Steam library):
+  // chosen already, the user only confirms it
+  if (m_selection == nullptr && m_lockedGame != nullptr) {
+    // only a folder that really has the game, and not the one that is gone
+    // (a registry key can still name it)
+    Game* locked = findGame(m_lockedGame);
+    const auto key = [](const QString& path) {
+      return QDir::cleanPath(QDir::fromNativeSeparators(path)).toLower();
+    };
+    if (locked != nullptr && locked->installed && !locked->dir.isEmpty() &&
+        key(locked->dir) != key(m_lockGoneFolder) && m_lockedGame->looksValid(locked->dir)) {
+      m_selection = locked;
+    }
+  }
   fillList();
   if (m_selection != nullptr) {
     selectButton(m_selection);
@@ -808,9 +890,7 @@ bool GamePage::action(CreateInstanceDialog::Actions a)
   using Actions = CreateInstanceDialog::Actions;
 
   if (a == Actions::Find) {
-    if (ui->gamesFilter != nullptr) {
-      ui->gamesFilter->setFocus();
-    }
+    ui->gamesFilter->setFocus();
     return true;
   }
 
@@ -833,6 +913,13 @@ QString GamePage::selectedGameLocation() const
   }
 
   return QDir::toNativeSeparators(m_selection->dir);
+}
+
+void GamePage::lockToGame(IPluginGame* game, const QString& note, const QString& goneFolder)
+{
+  m_lockedGame     = game;
+  m_lockNote       = note;
+  m_lockGoneFolder = goneFolder;
 }
 
 void GamePage::select(IPluginGame* game, const QString& dir)
@@ -902,6 +989,13 @@ void GamePage::select(IPluginGame* game, const QString& dir)
                !confirmMicrosoftStore(checked->dir, checked->game)) {
       checked = nullptr;
     }
+  }
+
+  if (checked == nullptr && m_selection != nullptr) {
+    // cancelling the installation picker, the folder browser or a question
+    // keeps the game chosen before, as selectCustom() does
+    selectButton(m_selection);
+    return;
   }
 
   // select this plugin, if any
@@ -999,6 +1093,10 @@ std::vector<IPluginGame*> GamePage::sortedGamePlugins() const
     if (m_isolatedModeActive && !EldenRingSaveSettings::supports(game)) {
       continue;
     }
+    // an existing instance keeps its game
+    if (m_lockedGame != nullptr && game != m_lockedGame) {
+      continue;
+    }
 
     if (game->displayGameName().trimmed().isEmpty() &&
         game->gameName().trimmed().isEmpty() &&
@@ -1045,11 +1143,12 @@ GamePage::Game* GamePage::findGame(IPluginGame* game)
 
 void GamePage::createGameButton(Game* g)
 {
-  g->button = new QCommandLinkButton;
+  g->button = new WizardChoiceButton(QString(), QString(), nullptr);
   g->button->setObjectName(QStringLiteral("gameChoice"));
+  g->button->setProperty("fluentKeepIcon", true);
   g->button->setCheckable(true);
   g->button->setAutoDefault(false);
-  g->button->setIconSize(QSize(28, 28));
+  g->button->setIconSize(choiceIconSize(28));
   g->button->setCursor(Qt::PointingHandCursor);
 
   updateButton(g);
@@ -1061,10 +1160,6 @@ void GamePage::createGameButton(Game* g)
 
 void GamePage::addButton(QAbstractButton* b)
 {
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    return;
-  }
-
   auto* ly = static_cast<QVBoxLayout*>(ui->games->layout());
 
   // insert before the stretch
@@ -1085,13 +1180,15 @@ void GamePage::updateButton(Game* g)
     displayName = g->game->gameShortName().trimmed();
   }
   g->button->setText(displayName.replace("&", "&&"));
+  // the game's own icon, as the main window's bar shows it
   QIcon gameIcon = g->game->gameIcon();
-  if (gameIcon.isNull()) {
-    gameIcon = choiceIcon(GameGlyph);
-  }
-  gameIcon = MOBase::makeRunStyleGameIcon(gameIcon, g->button,
-                                          g->button->iconSize());
-  g->button->setIcon(gameIcon);
+  // round, as in the instance manager
+  setChoiceIcon(g->button,
+                gameIcon.isNull()
+                    ? choiceIcon(GameGlyph)
+                    : paddedChoiceIcon(MOBase::makeRunStyleGameIcon(gameIcon, &m_dlg, QSize(28, 28)),
+                                       28),
+                gameIcon.isNull() ? 16 : 28);
 
   QStringList description;
   if (g->installed) {
@@ -1102,7 +1199,13 @@ void GamePage::updateButton(Game* g)
         break;
       }
     }
-    description << QDir::toNativeSeparators(g->dir);
+    // a drive letter as Windows writes it (a Steam library can list it in
+    // lower case)
+    QString shown = QDir::toNativeSeparators(g->dir);
+    if (shown.size() > 1 && shown[1] == QLatin1Char(':')) {
+      shown[0] = shown[0].toUpper();
+    }
+    description << shown;
     if (inProtectedFolder(g->dir)) {
       description << QObject::tr("In Program Files");
     }
@@ -1159,10 +1262,6 @@ void GamePage::selectButton(Game* g)
 
 void GamePage::clearButtons()
 {
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    return;
-  }
-
   auto* ly = static_cast<QVBoxLayout*>(ui->games->layout());
 
   ui->games->setUpdatesEnabled(false);
@@ -1190,34 +1289,21 @@ void GamePage::clearButtons()
 
 void GamePage::fillList()
 {
-  // GamePage is populated from doActivated(), after the complete dialog has
-  // been constructed. Avoid reading the filter widget during page creation.
-  if (ui->games == nullptr || ui->games->layout() == nullptr) {
-    log::error("Create Instance wizard: skipped game list population because its container is missing");
-    return;
-  }
-
-  // Read the visible control each time the list is rebuilt. This keeps the
-  // rendered list synchronized with the checkbox after keyboard, mouse, and
-  // programmatic state changes, instead of relying only on a cached flag.
-  m_showAllGames = ui->showAllGames != nullptr &&
-                   ui->showAllGames->isChecked();
-  const bool showAll = !m_isolatedModeActive && m_showAllGames;
-  const QString query = m_isolatedModeActive
-                            ? QString{}
-                            : (ui->gamesFilter != nullptr
-                                   ? ui->gamesFilter->text().trimmed()
-                                   : QString{});
+  const bool showAll = !m_isolatedModeActive && ui->showAllGames->isChecked();
+  const QString query =
+      m_isolatedModeActive ? QString{} : ui->gamesFilter->text().trimmed();
 
   clearButtons();
 
   for (auto& g : m_games) {
-    if (!showAll && !m_isolatedModeActive && !g->installed) {
+    if (!showAll && !m_isolatedModeActive && !g->installed && g->game != m_lockedGame) {
       // not installed
       continue;
     }
 
-    if (!query.isEmpty() &&
+    // the chosen game stays, whatever the search says: the next steps read it
+    // from its checked button
+    if (!query.isEmpty() && g.get() != m_selection &&
         !g->game->gameName().contains(query, Qt::CaseInsensitive) &&
         !g->game->displayGameName().contains(query, Qt::CaseInsensitive)) {
       // filtered out
@@ -1226,6 +1312,7 @@ void GamePage::fillList()
 
     createGameButton(g.get());
     addButton(g->button);
+    g->button->setChecked(g.get() == m_selection);
   }
 
   updateProtectedWarning();
@@ -1282,6 +1369,21 @@ GamePage::Game* GamePage::checkInstallation(const QString& path, Game* g)
     return g;
   }
 
+  if (otherGame && m_lockedGame != nullptr) {
+    // an existing instance can't change its game: its mods and profiles are
+    // for this one
+    TaskDialog(&m_dlg)
+        .title(QObject::tr("Another game"))
+        .main(QObject::tr("This folder has another game"))
+        .content(QObject::tr("%1 has %2, but this instance manages %3. Choose the folder "
+                             "where %3 is installed.")
+                     .arg(QDir::toNativeSeparators(path), otherGame->displayGameName(),
+                          g->game->displayGameName()))
+        .button({QObject::tr("OK"), QMessageBox::Ok})
+        .exec();
+    return nullptr;
+  }
+
   if (otherGame) {
     // an alternative was found, ask the user about it
     auto* confirmedGame = confirmOtherGame(path, g->game, otherGame);
@@ -1326,15 +1428,14 @@ bool GamePage::confirmMicrosoftStore(const QString& path, IPluginGame* game)
           .main(QObject::tr("Microsoft Store game"))
           .content(
               QObject::tr(
-                  "The folder %1 seems to be a Microsoft Store game install.  Games"
-                  " installed through the Microsoft Store are not supported by Mod "
-                  "Organizer"
-                  " and will not work properly.")
-                  .arg(path))
+                  "%1 looks like a game installed from the Microsoft Store. Windows "
+                  "protects those folders, so Mod Organizer usually can't load mods "
+                  "into the game.")
+                  .arg(QDir::toNativeSeparators(path)))
           .button(
               {game ? QObject::tr("Use this folder for %1").arg(game->displayGameName())
                     : QObject::tr("Use this folder"),
-               QObject::tr("I know what I'm doing"), QMessageBox::Ignore})
+               QObject::tr("Use it anyway"), QMessageBox::Ignore})
           .button({QObject::tr("Cancel"), QMessageBox::Cancel})
           .exec();
 
@@ -1352,14 +1453,14 @@ bool GamePage::confirmUnknown(const QString& path, IPluginGame* game)
                           "<span style=\"white-space: nowrap; font-weight: "
                           "bold;\">%2</span> or "
                           "for any other game Mod Organizer can manage.")
-                  .arg(path)
-                  .arg(game->displayGameName()))
-          .button({QObject::tr("Use this folder for %1").arg(game->displayGameName()),
-                   QObject::tr("I know what I'm doing"), QMessageBox::Ignore})
+                  .arg(path, game->displayGameName()))
           .button({QObject::tr("Cancel"), QMessageBox::Cancel})
           .exec();
 
-  return (r == QMessageBox::Ignore);
+  // the instance wouldn't open with a folder its plugin rejects, so there is
+  // no way to go on with it
+  Q_UNUSED(r);
+  return false;
 }
 
 IPluginGame* GamePage::confirmOtherGame(const QString& path, IPluginGame* selectedGame,
@@ -1375,23 +1476,18 @@ IPluginGame* GamePage::confirmOtherGame(const QString& path, IPluginGame* select
                   "<span style=\"white-space: nowrap; font-weight: bold;\">%2</span>, "
                   "not "
                   "<span style=\"white-space: nowrap; font-weight: bold;\">%3</span>.")
-                  .arg(path)
-                  .arg(guessedGame->displayGameName())
-                  .arg(selectedGame->displayGameName()))
+                  .arg(path, guessedGame->displayGameName(),
+                       selectedGame->displayGameName()))
           .button({QObject::tr("Manage %1 instead").arg(guessedGame->displayGameName()),
                    QMessageBox::Ok})
-          .button({QObject::tr("Use this folder for %1")
-                       .arg(selectedGame->displayGameName()),
-                   QObject::tr("I know what I'm doing"), QMessageBox::Ignore})
+          // no "use this folder anyway": the selected game's plugin rejects the
+          // folder, so the instance would not open, as in confirmUnknown()
           .button({QObject::tr("Cancel"), QMessageBox::Cancel})
           .exec();
 
   switch (r) {
   case QMessageBox::Ok:
     return guessedGame;
-
-  case QMessageBox::Ignore:
-    return selectedGame;
 
   case QMessageBox::Cancel:
   default:
@@ -1471,6 +1567,7 @@ QString VariantsPage::selectedGameVariant(MOBase::IPluginGame* game) const
 void VariantsPage::fillList()
 {
   ui->editions->clear();
+  ui->editions->setSizePolicy(QSizePolicy::Expanding, ui->editions->sizePolicy().verticalPolicy());
   m_buttons.clear();
 
   auto* g = m_dlg.rawCreationInfo().game;
@@ -1481,14 +1578,15 @@ void VariantsPage::fillList()
 
   // for each variant, create a checkable button and add it
   for (auto& v : g->gameVariants()) {
-    auto* b = new QCommandLinkButton(v);
+    auto* b = new WizardChoiceButton(v, QString(), nullptr);
     b->setCheckable(true);
     b->setAutoDefault(false);
     b->setObjectName(QStringLiteral("editionChoice"));
     b->setProperty("wizardChoice", true);
-    b->setIcon(choiceIcon(EditionGlyph));
-    b->setIconSize(QSize(24, 24));
+    b->setProperty("fluentKeepIcon", true);
+    setChoiceIcon(b, choiceIcon(EditionGlyph), 16);
     b->setCursor(Qt::PointingHandCursor);
+    b->setSizePolicy(QSizePolicy::Expanding, b->sizePolicy().verticalPolicy());
 
     QObject::connect(b, &QAbstractButton::clicked, [v, this] {
       select(v);
@@ -1498,6 +1596,18 @@ void VariantsPage::fillList()
     m_buttons.push_back(b);
   }
 
+}
+
+// the names shown in the wizard's sentences, as its other texts write them
+static QString shownGameName(const QString& name)
+{
+  if (name.compare(QStringLiteral("ELDEN RING"), Qt::CaseInsensitive) == 0) {
+    return QStringLiteral("Elden Ring");
+  }
+  if (name.compare(QStringLiteral("ELDEN RING NIGHTREIGN"), Qt::CaseInsensitive) == 0) {
+    return QStringLiteral("Nightreign");
+  }
+  return name;
 }
 
 NamePage::NamePage(CreateInstanceDialog& dlg)
@@ -1513,9 +1623,8 @@ NamePage::NamePage(CreateInstanceDialog& dlg)
     onChanged();
   });
 
-  QObject::connect(ui->instanceName, &QLineEdit::returnPressed, [&] {
-    next();
-  });
+  // Enter goes on through Next, the dialog's default button: a returnPressed
+  // here as well moved two steps at once
 
   QStringList groups;
   const auto& manager = InstanceManager::singleton();
@@ -1584,7 +1693,7 @@ void NamePage::doActivated(bool)
     ui->instanceNameLabel->setText(plainHeading(
         QCoreApplication::translate("cid::NamePage",
                                     "<h3>Name your isolated MO2 copy for %1.</h3>")
-            .arg(g->gameName())));
+            .arg(shownGameName(g->gameName()))));
   } else {
     const QString typeName =
         type == CreateInstanceDialog::Portable
@@ -1593,7 +1702,7 @@ void NamePage::doActivated(bool)
     ui->instanceNameLabel->setText(plainHeading(
         QCoreApplication::translate("cid::NamePage",
                                     "<h3>Name this %1 instance for %2.</h3>")
-            .arg(typeName, g->gameName())));
+            .arg(typeName, shownGameName(g->gameName()))));
   }
 
   const auto& manager = InstanceManager::singleton();
@@ -1602,7 +1711,7 @@ void NamePage::doActivated(bool)
         QCoreApplication::translate(
             "cid::NamePage",
             "<h3>This setup will create one isolated portable instance for %1.</h3>")
-            .arg(g->gameName())));
+            .arg(shownGameName(g->gameName()))));
     ui->instanceName->setVisible(false);
     ui->instanceNameContext->setVisible(false);
     m_exists.setVisible(false);
@@ -1627,93 +1736,6 @@ void NamePage::doActivated(bool)
 
   updatePathHint();
   verify();
-  fillPrograms();
-}
-
-void NamePage::fillPrograms()
-{
-  const auto ci = m_dlg.rawCreationInfo();
-  auto* layout  = ui->detectedPrograms->layout();
-
-  // the switches keep their state while the same launcher is offered again
-  QSet<QString> off;
-  for (auto* box : ui->detectedPrograms->findChildren<QCheckBox*>()) {
-    if (!box->isChecked()) {
-      off.insert(box->property("toolBinary").toString());
-    }
-  }
-  while (auto* item = layout->takeAt(0)) {
-    delete item->widget();
-    delete item;
-  }
-
-  auto addRow = [&](const QString& title, const QString& description) {
-    auto* row = new QFrame(ui->detectedPrograms);
-    row->setObjectName(QStringLiteral("fluentSettingRow"));
-    auto* rowLayout = new QHBoxLayout(row);
-    rowLayout->setContentsMargins(20, 10, 16, 10);
-    rowLayout->setSpacing(16);
-    auto* text = new QVBoxLayout;
-    text->setSpacing(2);
-    auto* titleLabel = new QLabel(title, row);
-    titleLabel->setObjectName(QStringLiteral("fluentSettingTitle"));
-    auto* descriptionLabel = new QLabel(description, row);
-    descriptionLabel->setObjectName(QStringLiteral("fluentSettingDescription"));
-    descriptionLabel->setWordWrap(true);
-    text->addWidget(titleLabel);
-    text->addWidget(descriptionLabel);
-    rowLayout->addLayout(text, 1);
-    layout->addWidget(row);
-    return rowLayout;
-  };
-
-  bool found = false;
-  if (ci.type != CreateInstanceDialog::Isolated && !ci.gameLocation.isEmpty()) {
-    const QDir dir(ci.gameLocation);
-    for (const auto& tool : KnownTools) {
-      for (const char* path : tool.paths) {
-        if (path == nullptr) {
-          break;
-        }
-        const QString binary = dir.filePath(QString::fromLatin1(path));
-        if (!QFileInfo(binary).isFile()) {
-          continue;
-        }
-        if (!found) {
-          // the section's title and what the switches do
-          QStringList always;
-          if (ci.game != nullptr) {
-            for (const auto& info : ci.game->executables()) {
-              if (info.isValid()) {
-                always.push_back(info.title());
-              }
-            }
-          }
-          addRow(QObject::tr("Programs found"),
-                 always.isEmpty()
-                     ? QObject::tr("The ones turned on are added to Executables.")
-                     : QObject::tr("The ones turned on are added to Executables, after %1.")
-                           .arg(always.join(QStringLiteral(", "))));
-          found = true;
-        }
-        auto* rowLayout = addRow(QString::fromLatin1(tool.title),
-                                 QDir::toNativeSeparators(QString::fromLatin1(path)));
-        auto* box = new QCheckBox(rowLayout->parentWidget());
-        box->setProperty("fluentSwitch", true);
-        box->setProperty("toolBinary", QDir::toNativeSeparators(binary));
-        box->setProperty("toolTitle", QString::fromLatin1(tool.title));
-        box->setAccessibleName(QObject::tr("Add %1").arg(QString::fromLatin1(tool.title)));
-        box->setCursor(Qt::PointingHandCursor);
-        box->setChecked(!off.contains(QDir::toNativeSeparators(binary)));
-        if (FluentIcons::active()) {
-          FluentSwitch::animate(box);
-        }
-        rowLayout->addWidget(box, 0, Qt::AlignVCenter);
-        break;
-      }
-    }
-  }
-  ui->detectedPrograms->setVisible(found);
 }
 
 QString NamePage::selectedInstanceName() const
@@ -1754,7 +1776,7 @@ void NamePage::updatePathHint()
   const QString name = MOBase::sanitizeFileName(ui->instanceName->text().trimmed());
   const QString folder = name.isEmpty()
                              ? QDir(root).filePath(QCoreApplication::translate(
-                                   "cid::NamePage", "<instance name>"))
+                                   "cid::NamePage", "instance name"))
                              : QDir(root).filePath(name);
   ui->instanceNamePath->setText(
       QCoreApplication::translate("cid::NamePage", "Storage folder: %1")
@@ -1772,7 +1794,7 @@ bool NamePage::checkName(QString parentDir, QString name)
   if (name.isEmpty()) {
     empty = true;
   } else {
-    if (MOBase::validFileName(name)) {
+    if (MOBase::validFileName(name) && !isReservedDeviceName(name)) {
       exists = QDir(parentDir).exists(name);
     } else {
       invalid = true;
@@ -1815,7 +1837,7 @@ ProfilePage::ProfilePage(CreateInstanceDialog& dlg)
 
   m_eldenRingSaveScope->setText(QCoreApplication::translate(
       "cid::ProfilePage",
-      "This choice applies only to Elden Ring profiles in the instance being created."));
+      "This choice applies only to the profiles of the instance being created."));
   m_eldenRingSaveScope->setWordWrap(true);
   m_eldenRingSaveScope->setStyleSheet(
       QStringLiteral("QLabel { background-color: transparent; border: none; padding: 0; }"));
@@ -1892,9 +1914,12 @@ CreateInstanceDialog::ProfileSettings ProfilePage::profileSettings() const
     return profileSettings;
   }
 
-  profileSettings.localInis           = ui->profileInisCheckbox->isChecked();
+  // a switch hidden for this game keeps what it had for the one before
+  profileSettings.localInis =
+      ui->profileInisCheckbox->isChecked() && !ui->profileInisCheckbox->isHidden();
   profileSettings.localSaves          = ui->profileSavesCheckbox->isChecked();
-  profileSettings.archiveInvalidation = ui->archiveInvalidationCheckbox->isChecked();
+  profileSettings.archiveInvalidation = ui->archiveInvalidationCheckbox->isChecked() &&
+                                        !ui->archiveInvalidationCheckbox->isHidden();
   return profileSettings;
 }
 
@@ -1904,23 +1929,33 @@ void ProfilePage::doActivated(bool firstTime)
   const bool isEldenRing =
       gamePage != nullptr && EldenRingSaveSettings::supports(gamePage->selectedGame());
 
-  // the plugin's save card (or the native one) sits inside the rows' padding;
-  // the switch rows run edge to edge
-  ui->widget_25->layout()->setContentsMargins(isEldenRing ? 20 : 0, isEldenRing ? 4 : 0,
-                                              isEldenRing ? 20 : 0, isEldenRing ? 12 : 0);
-
   const bool pluginOwnsSaveControls =
       m_eldenRingSaveGroup
           ->property("_eldenRingSaveUiPluginControlsActive")
           .toBool();
+
+  // the native save card sits inside the rows' padding; the plugin's rows,
+  // like the switch rows, run edge to edge with their own
+  const bool padded = isEldenRing && !pluginOwnsSaveControls;
+  ui->widget_25->layout()->setContentsMargins(padded ? 20 : 0, padded ? 4 : 0, padded ? 20 : 0,
+                                              padded ? 12 : 0);
   m_eldenRingSaveGroup->setVisible(isEldenRing && !pluginOwnsSaveControls);
-  ui->profileInisCheckbox->setVisible(!isEldenRing);
+  // by what the game has; a game not chosen yet shows them all
+  const auto* chosen = gamePage != nullptr ? gamePage->selectedGame() : nullptr;
+  const bool hasInis = chosen == nullptr || !chosen->iniFiles().isEmpty();
+  // with no instance open the plugins aren't initialized and register nothing
+  const auto& features       = m_pc.gameFeatures();
+  const bool hasInvalidation = chosen == nullptr ||
+                               (features.featuresKnown()
+                                    ? features.gameHasFeature<MOBase::BSAInvalidation>(chosen)
+                                    : !isEldenRing);
+  ui->profileInisCheckbox->setVisible(hasInis);
   ui->profileSavesCheckbox->setVisible(!isEldenRing);
-  ui->archiveInvalidationCheckbox->setVisible(!isEldenRing);
-  ui->profileInisDescription->setVisible(!isEldenRing);
+  ui->archiveInvalidationCheckbox->setVisible(hasInvalidation);
+  ui->profileInisDescription->setVisible(hasInis);
   ui->profileSavesDescription->setVisible(!isEldenRing);
-  ui->archiveInvalidationDescription->setVisible(!isEldenRing);
-  ui->gameInisPath->parentWidget()->setVisible(!isEldenRing);
+  ui->archiveInvalidationDescription->setVisible(hasInvalidation);
+  ui->gameInisPath->parentWidget()->setVisible(hasInis);
   ui->gameSavesPath->parentWidget()->setVisible(!isEldenRing);
   if (!isEldenRing && gamePage != nullptr && gamePage->selectedGame() != nullptr) {
     const auto* game = gamePage->selectedGame();
@@ -1944,6 +1979,12 @@ void ProfilePage::doActivated(bool firstTime)
       isEldenRing
           ? plainHeading(QCoreApplication::translate(
                 "cid::ProfilePage", "<h3>Choose how Elden Ring saves are handled.</h3>"))
+                .replace(QStringLiteral("Elden Ring"),
+                         gamePage != nullptr && gamePage->selectedGame() != nullptr &&
+                                 gamePage->selectedGame()->gameShortName().compare(
+                                     QStringLiteral("nightreign"), Qt::CaseInsensitive) == 0
+                             ? QStringLiteral("Nightreign")
+                             : QStringLiteral("Elden Ring"))
           : m_defaultHeading);
 
   if (isEldenRing && firstTime) {
@@ -1973,9 +2014,7 @@ PathsPage::PathsPage(CreateInstanceDialog& dlg)
     QObject::connect(e, &QLineEdit::textEdited, [&] {
       onChanged();
     });
-    QObject::connect(e, &QLineEdit::returnPressed, [&] {
-      next();
-    });
+    // Enter goes on through Next, the default button, as on the name page
   };
 
   auto setBrowse = [&](QAbstractButton* b, QLineEdit* e) {
@@ -2060,9 +2099,9 @@ void PathsPage::doActivated(bool firstTime)
   if (type == CreateInstanceDialog::Isolated) {
     ui->pathsLabel->setText(QObject::tr(
         "These folders belong to the separate MO2 copy for %1. Its application files and settings will be kept together in that folder.")
-                                 .arg(m_dlg.rawCreationInfo().game->gameName()));
+                                 .arg(shownGameName(m_dlg.rawCreationInfo().game->gameName())));
   } else {
-    m_label.setText(m_dlg.rawCreationInfo().game->gameName());
+    m_label.setText(shownGameName(m_dlg.rawCreationInfo().game->gameName()));
   }
   m_lastInstanceName = name;
   m_lastType         = type;
@@ -2070,6 +2109,8 @@ void PathsPage::doActivated(bool firstTime)
   if (firstTime) {
     ui->location->setFocus();
   }
+  // a long path shows its drive and first folders, not its end
+  ui->location->setCursorPosition(0);
 }
 
 CreateInstanceDialog::Paths PathsPage::selectedPaths() const
@@ -2108,6 +2149,8 @@ void PathsPage::browse(QLineEdit* e)
   }
 
   e->setText(QDir::toNativeSeparators(s));
+  // setText doesn't count as an edit
+  onChanged();
 }
 
 void PathsPage::updateDiskSpace()
@@ -2145,11 +2188,28 @@ void PathsPage::checkPaths()
 
   if (ui->advancedPathOptions->isChecked()) {
     // checking advanced paths
-    m_okay = checkAdvancedPath(ui->base->text()) &&
-             checkAdvancedPath(resolve(ui->downloads->text())) &&
-             checkAdvancedPath(resolve(ui->mods->text())) &&
-             checkAdvancedPath(resolve(ui->profiles->text())) &&
-             checkAdvancedPath(resolve(ui->overwrite->text()));
+    // MO2 Revamped: the five share one "already exists" warning and each
+    // check set it for its own folder only: an existing base folder lost its
+    // warning to an overwrite folder that isn't there yet. The first folder
+    // that exists keeps it
+    const QStringList paths = {ui->base->text(), resolve(ui->downloads->text()),
+                               resolve(ui->mods->text()), resolve(ui->profiles->text()),
+                               resolve(ui->overwrite->text())};
+    QString existing;
+    m_okay = true;
+    for (const QString& path : paths) {
+      if (!checkAdvancedPath(path)) {
+        m_okay = false;
+        break;
+      }
+      if (existing.isEmpty() && !ui->advancedDirExists->isHidden()) {
+        existing = QDir::toNativeSeparators(path.trimmed());
+      }
+    }
+    if (m_okay && !existing.isEmpty()) {
+      m_advancedExists.setVisible(true);
+      m_advancedExists.setText(existing);
+    }
   } else {
     // checking simple path
     m_okay = checkSimplePath(ui->location->text());
@@ -2254,8 +2314,14 @@ bool PathsPage::checkPath(QString path, PlaceholderLabel& existsLabel,
     empty = true;
   } else {
     const QDir d(path);
+    // a relative path would resolve against MO2's working directory
+    const QString clean = QDir::fromNativeSeparators(path);
+    const bool full     = (clean.size() >= 3 && clean[1] == QLatin1Char(':') &&
+                       clean[2] == QLatin1Char('/')) ||
+                      clean.startsWith(QLatin1String("//"));
 
-    if (MOBase::validFileName(d.dirName())) {
+    if (full && MOBase::validFileName(d.dirName()) &&
+        !isReservedDeviceName(d.dirName())) {
       if (m_dlg.rawCreationInfo().type == CreateInstanceDialog::Portable &&
           m_dlg.rawCreationInfo().instanceName.isEmpty()) {
         // An in-place setup of the legacy portable instance uses the existing
@@ -2307,7 +2373,7 @@ NexusPage::NexusPage(CreateInstanceDialog& dlg) : Page(dlg), m_skip(false)
 
   // just check it once, or connecting and then going back and forth would skip
   // the page, which would be unexpected
-  m_skip = GlobalSettings::hasNexusApiKey();
+  m_skip = GlobalSettings::hasNexusCredentials();
 
   QObject::connect(ui->nexusLog->model(), &QAbstractItemModel::rowsInserted, &m_dlg, [this] {
     if (ui->nexusLog->parentWidget()->isHidden()) {
@@ -2345,7 +2411,18 @@ void ConfirmationPage::doActivated(bool)
     delete item;
   }
 
-  for (const auto& [caption, value, step] : makeReview()) {
+  const auto review = makeReview();
+
+  // the caption column fits the longest caption (translations are longer),
+  // up to a limit past which captions wrap
+  int captionWidth = 120;
+  for (const auto& entry : review) {
+    captionWidth = std::max(
+        captionWidth, ui->review->fontMetrics().horizontalAdvance(entry.caption) + 8);
+  }
+  captionWidth = std::min(captionWidth, 200);
+
+  for (const auto& [caption, value, step] : review) {
     auto* row = new QFrame(ui->review);
     row->setObjectName(QStringLiteral("fluentSettingRow"));
     auto* rowLayout = new QHBoxLayout(row);
@@ -2353,8 +2430,9 @@ void ConfirmationPage::doActivated(bool)
     rowLayout->setSpacing(16);
     auto* captionLabel = new QLabel(caption, row);
     captionLabel->setObjectName(QStringLiteral("wizardReviewKey"));
-    captionLabel->setFixedWidth(120);
-    captionLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    captionLabel->setFixedWidth(captionWidth);
+    captionLabel->setWordWrap(true);
+    captionLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     auto* valueLabel = new QLabel(value, row);
     valueLabel->setObjectName(QStringLiteral("wizardReviewValue"));
     valueLabel->setWordWrap(true);
@@ -2371,7 +2449,7 @@ void ConfirmationPage::doActivated(bool)
       QObject::connect(change, &QToolButton::clicked, &m_dlg, [this, step = step] {
         m_dlg.selectPageOf(step);
       });
-      rowLayout->addWidget(change, 0, Qt::AlignTop);
+      rowLayout->addWidget(change, 0, Qt::AlignVCenter);
     }
     rows->addWidget(row);
   }
@@ -2458,18 +2536,6 @@ std::vector<ConfirmationPage::ReviewRow> ConfirmationPage::makeReview() const
   }
   if (!ui->diskSpace->text().isEmpty()) {
     rows.push_back({QObject::tr("Disk"), ui->diskSpace->text(), pathsPage});
-  }
-  {
-    QStringList programs;
-    for (auto* box : ui->detectedPrograms->findChildren<QCheckBox*>()) {
-      if (box->isChecked() && !ui->detectedPrograms->isHidden()) {
-        programs.push_back(box->property("toolTitle").toString());
-      }
-    }
-    if (!programs.isEmpty()) {
-      rows.push_back({QObject::tr("Programs"), programs.join(QStringLiteral(", ")),
-                      namePage});
-    }
   }
   if (ci.type != CreateInstanceDialog::Isolated && ui->desktopShortcut->isChecked()) {
     rows.push_back({QObject::tr("Shortcut"), QObject::tr("On the desktop"), namePage});

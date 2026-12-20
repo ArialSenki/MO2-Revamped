@@ -31,6 +31,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "ui_editexecutablesdialog.h"
 
 #include <QTimer>
+#include <memory>
 #include <QAbstractButton>
 #include <QAction>
 #include <QBoxLayout>
@@ -67,9 +68,8 @@ void addCircularHeadingIcon(QBoxLayout* layout, QLabel* heading,
                             const QString& iconObjectName, int size)
 {
   // Fluent v4 headings are plain text, like Windows 11 Settings
-  if (layout == nullptr || heading == nullptr || FluentIcons::active()) {
     return;
-  }
+
 
   const int index = layout->indexOf(heading);
   if (index < 0) {
@@ -118,9 +118,8 @@ void addExecutableGroupHeading(QGroupBox* group, const QString& text,
   icon->setAlignment(Qt::AlignCenter);
   icon->setFixedSize(26, 26);
   // Fluent v4 headings are plain text, like Windows 11 Settings
-  if (FluentIcons::active()) {
     icon->hide();
-  }
+
   const QPixmap pixmap = FluentIcons::icon(iconPath).pixmap(14, 14);
   if (!pixmap.isNull()) {
     icon->setPixmap(pixmap);
@@ -138,7 +137,6 @@ void styleExecutablePrompt(QMessageBox& prompt,
                            QMessageBox::StandardButton confirmButton)
 {
   prompt.setObjectName("revampedExecutableActionPrompt");
-  prompt.setWindowTitle("MO2 Revamped");
   prompt.setTextFormat(Qt::PlainText);
 
   if (QLabel* label = prompt.findChild<QLabel*>("qt_msgbox_label")) {
@@ -156,10 +154,10 @@ void styleExecutablePrompt(QMessageBox& prompt,
   }
 }
 
-void showExecutableNotice(QWidget* parent, QMessageBox::Icon icon,
+void showExecutableNotice(QWidget* parent, const QString& title, QMessageBox::Icon icon,
                           const QString& heading, const QString& details)
 {
-  QMessageBox prompt(icon, "MO2 Revamped", heading, QMessageBox::Ok, parent);
+  QMessageBox prompt(icon, title, heading, QMessageBox::Ok, parent);
   prompt.setInformativeText(details);
   styleExecutablePrompt(prompt, QMessageBox::Ok);
   prompt.exec();
@@ -214,8 +212,7 @@ EditExecutablesDialog::EditExecutablesDialog(OrganizerCore& oc, int sel,
     ui->actionsSpacer = nullptr;
   }
   ui->browseBinary->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/files/executable.svg"));
-  ui->browseWorkingDirectory->setIcon(
-      FluentIcons::icon(":/MO/gui/mainwindow/files/folder.svg"));
+  ui->browseWorkingDirectory->setIcon(FluentIcons::glyph(0xE8DA));
   ui->configureLibraries->setIcon(
       FluentIcons::icon(":/MO/gui/mainwindow/files/library.svg"));
   if (auto* button = ui->buttons->button(QDialogButtonBox::Ok)) {
@@ -238,6 +235,10 @@ EditExecutablesDialog::EditExecutablesDialog(OrganizerCore& oc, int sel,
 
   for (auto&& m : m_organizerCore.modList()->allMods()) {
     auto mod = ModInfo::getByName(m);
+    // MO2 Revamped: a name the mod list has but no mod (one just removed)
+    if (mod == nullptr) {
+      continue;
+    }
     if (!mod->hasAnyOfTheseFlags({ModInfo::FLAG_FOREIGN, ModInfo::FLAG_BACKUP,
                                   ModInfo::FLAG_OVERWRITE, ModInfo::FLAG_SEPARATOR})) {
       ui->mods->addItem(m);
@@ -298,9 +299,7 @@ EditExecutablesDialog::EditExecutablesDialog(OrganizerCore& oc, int sel,
     saveOrder();
   });
 
-  if (FluentIcons::active()) {
-    buildFluentLayout();
-  }
+  buildFluentLayout();
 }
 
 EditExecutablesDialog::~EditExecutablesDialog() = default;
@@ -311,7 +310,7 @@ int EditExecutablesDialog::exec()
 
   auto* targetScreen = screen();
   if (!targetScreen) {
-    targetScreen = QGuiApplication::primaryScreen();
+    targetScreen = QGuiApplication::primaryScreen();  // cov-exclude: a widget always has a screen
   }
 
   if (targetScreen) {
@@ -348,9 +347,12 @@ void EditExecutablesDialog::loadForcedLibraries()
 {
   const auto* p = m_organizerCore.currentProfile();
 
+  // the same answer for every executable, and the game plugin may scan for it
+  const auto gameLoads = p->gameForcedLoads();
+
   for (const auto& e : m_executablesList) {
     m_forcedLibraries.set(e.title(), p->forcedLibrariesEnabled(e.title()),
-                          p->determineForcedLibraries(e.title()));
+                          p->determineForcedLibraries(e.title(), gameLoads));
   }
 }
 
@@ -375,18 +377,6 @@ ExecutablesList EditExecutablesDialog::getExecutablesList() const
   return newList;
 }
 
-const EditExecutablesDialog::CustomOverwrites&
-EditExecutablesDialog::getCustomOverwrites() const
-{
-  return m_customOverwrites;
-}
-
-const EditExecutablesDialog::ForcedLibraries&
-EditExecutablesDialog::getForcedLibraries() const
-{
-  return m_forcedLibraries;
-}
-
 bool EditExecutablesDialog::checkOutputMods(const ExecutablesList& exes)
 {
   // make sure the output mods for exes exist since the combobox is editable
@@ -406,14 +396,29 @@ bool EditExecutablesDialog::checkOutputMods(const ExecutablesList& exes)
     if (modName && modName->enabled) {
       if (modName->value.isEmpty()) {
         showExecutableNotice(
-            this, QMessageBox::Warning, tr("Output mod is empty"),
+            this, tr("Save programs"), QMessageBox::Warning, tr("Output mod is empty"),
             tr("Output-mod routing is enabled for \"%1\", but no mod is selected.")
                 .arg(e.title()));
 
         return false;
       } else if (ModInfo::getIndex(modName->value) == UINT_MAX) {
+        // a mod renamed or removed since: this mustn't block every other edit
+        if (m_organizerCore.currentProfile()
+                ->setting("custom_overwrites", e.title())
+                .toString() == modName->value) {
+          showExecutableNotice(
+              this, tr("Save programs"), QMessageBox::Warning, tr("Output mod not found"),
+              tr("The mod \"%1\" assigned to \"%2\" no longer exists, so new files go to "
+                 "Overwrite again.")
+                  .arg(modName->value, e.title()));
+          m_customOverwrites.setEnabled(e.title(), false);
+          // MO2 Revamped: the program on screen still showed the switch on, so
+          // its next change turned it on again and Apply then refused the mod
+          updateUI(selectedItem(), selectedExe());
+          continue;
+        }
         showExecutableNotice(
-            this, QMessageBox::Warning, tr("Output mod not found"),
+            this, tr("Save programs"), QMessageBox::Warning, tr("Output mod not found"),
             tr("The mod \"%1\" assigned to \"%2\" does not exist.")
                 .arg(modName->value, e.title()));
 
@@ -441,6 +446,9 @@ bool EditExecutablesDialog::commitChanges()
     profile->removeForcedLibraries(e.title());
   }
 
+  // the game plugin is asked once, if anything is stored
+  std::optional<QList<MOBase::ExecutableForcedLoadSetting>> gameLoads;
+
   // set the new custom overwrites and forced libraries
   for (const auto& e : newExecutables) {
     if (auto modName = m_customOverwrites.find(e.title())) {
@@ -450,19 +458,146 @@ bool EditExecutablesDialog::commitChanges()
     }
 
     if (auto libraryList = m_forcedLibraries.find(e.title())) {
-      if (libraryList && !libraryList->value.empty()) {
+      if (libraryList) {
+        // also with no libraries: a switch turned off stays off
         profile->setForcedLibrariesEnabled(e.title(), libraryList->enabled);
-        profile->storeForcedLibraries(e.title(), libraryList->value);
+        if (!libraryList->value.empty()) {
+          if (!gameLoads) {
+            gameLoads = profile->gameForcedLoads();
+          }
+          profile->storeForcedLibraries(e.title(), libraryList->value, *gameLoads);
+        }
       }
     }
   }
 
-  // set the new executables list
+  // MO2 Revamped: the other profiles of the instance keep their mod for new
+  // files and forced libraries under a renamed program's new title, and lose
+  // those of a removed one
+  {
+    struct Moved
+    {
+      QString to;
+      QVariant overwrite;
+      QVariant librariesEnabled;
+      QList<QVariantMap> libraries;
+    };
+
+    const QDir profilesDir(m_organizerCore.settings().paths().profiles());
+    const QString currentName = profile->name();
+
+    for (const auto& name : profilesDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      if (m_renamedTitles.empty()) {
+        break;
+      }
+      if (name.compare(currentName, Qt::CaseInsensitive) == 0) {
+        continue;
+      }
+
+      // MO2 Revamped: only real profiles (a plugin keeps its own folder here),
+      // and only their settings: the full constructor repaired, migrated and
+      // rewrote each one, and gave a plugin's folder a modlist.txt
+      const QDir otherDir(profilesDir.absoluteFilePath(name));
+      if (!otherDir.exists(QStringLiteral("modlist.txt"))) {
+        continue;
+      }
+      std::unique_ptr<Profile> other;
+      try {
+        other = std::make_unique<Profile>(otherDir, m_organizerCore.managedGame(),
+                                          m_organizerCore.gameFeatures(),
+                                          Profile::ReadOnly{});
+      } catch (const std::exception& e) {
+        log::warn("can't open profile '{}' to move its program settings: {}", name,
+                  e.what());
+        continue;
+      }
+
+      // read everything first: two titles can trade places
+      std::vector<Moved> moved;
+      for (const auto& [from, to] : m_renamedTitles) {
+        if (from == to) {
+          continue;
+        }
+
+        Moved m{to, other->setting("custom_overwrites", from),
+                other->setting("forced_libraries", from + "/enabled"),
+                other->settingsByArray("forced_libraries/" + from)};
+
+        other->removeSetting("custom_overwrites", from);
+        other->removeForcedLibraries(from);
+        moved.push_back(std::move(m));
+      }
+
+      for (const auto& m : moved) {
+        if (m.to.isEmpty()) {
+          continue;
+        }
+
+        if (m.overwrite.isValid()) {
+          other->storeSetting("custom_overwrites", m.to, m.overwrite);
+        }
+        if (m.librariesEnabled.isValid()) {
+          other->setForcedLibrariesEnabled(m.to, m.librariesEnabled.toBool());
+        }
+        if (!m.libraries.isEmpty()) {
+          other->storeSettingsByArray("forced_libraries/" + m.to, m.libraries);
+        }
+      }
+    }
+
+    m_renamedTitles.clear();
+  }
+
+  // MO2 Revamped: the game plugin's programs the user removed or renamed aren't
+  // added back by the next refresh or start; one in the list again is forgotten
+  if (const auto* game = m_organizerCore.managedGame()) {
+    QStringList removed = m_organizerCore.settings().removedPluginExecutables();
+
+    for (const auto& pe : m_executablesList.getPluginExecutables(game)) {
+      const bool wasThere =
+          m_originalExecutables.find(pe.title()) != m_originalExecutables.end();
+      const bool isThere = newExecutables.find(pe.title()) != newExecutables.end();
+
+      if (isThere) {
+        removed.removeIf([&](const QString& s) {
+          return s.compare(pe.title(), Qt::CaseInsensitive) == 0;
+        });
+      } else if (wasThere && !removed.contains(pe.title(), Qt::CaseInsensitive)) {
+        removed.append(pe.title());
+      }
+    }
+
+    m_organizerCore.settings().setRemovedPluginExecutables(removed);
+  }
+
+  // set the new executables list; saved now, for plugins reading the instance's
+  // list and in case Mod Organizer doesn't get to close normally
   m_organizerCore.setExecutablesList(newExecutables);
+  m_organizerCore.executablesList()->store(m_organizerCore.settings());
+  m_organizerCore.settings().sync();
+  // the next Apply removes what this one stored
+  m_originalExecutables = newExecutables;
 
   setDirty(false);
 
   return true;
+}
+
+void EditExecutablesDialog::trackRename(const QString& from, const QString& to)
+{
+  // a title already renamed once follows on from its original one
+  for (auto& [original, current] : m_renamedTitles) {
+    if (!current.isEmpty() && current == from) {
+      current = to;
+      return;
+    }
+  }
+
+  // only the titles the profiles have settings for
+  if (m_renamedTitles.count(from) == 0 &&
+      m_originalExecutables.find(from, true) != m_originalExecutables.end()) {
+    m_renamedTitles[from] = to;
+  }
 }
 
 void EditExecutablesDialog::setDirty(bool b)
@@ -586,6 +721,10 @@ void EditExecutablesDialog::clearEdits()
   ui->useApplicationIcon->setChecked(false);
   ui->hide->setEnabled(false);
   ui->hide->setChecked(false);
+  if (m_useVfs != nullptr) {
+    m_useVfs->setEnabled(false);
+    m_useVfs->setChecked(false);
+  }
 
   m_lastGoodTitle = "";
 }
@@ -604,6 +743,9 @@ void EditExecutablesDialog::setEdits(const Executable& e)
   ui->steamAppID->setText(e.steamAppID());
   ui->useApplicationIcon->setChecked(e.usesOwnIcon());
   ui->hide->setChecked(e.hide());
+  if (m_useVfs != nullptr) {
+    m_useVfs->setChecked(e.flags().testFlag(Executable::UseVfsWhenDeployed));
+  }
 
   m_lastGoodTitle = e.title();
 
@@ -627,6 +769,11 @@ void EditExecutablesDialog::setEdits(const Executable& e)
     ui->createFilesInMod->setChecked(hasCustomOverwrites);
     ui->mods->setEnabled(hasCustomOverwrites);
     ui->mods->setCurrentIndex(modIndex);
+    // a mod that no longer exists keeps its name in the field: saving another
+    // change to this program must not blank it
+    if (modIndex == -1 && modName && !modName->value.isEmpty()) {
+      ui->mods->setEditText(modName->value);
+    }
   }
 
   {
@@ -649,6 +796,9 @@ void EditExecutablesDialog::setEdits(const Executable& e)
   ui->createFilesInMod->setEnabled(true);
   ui->forceLoadLibraries->setEnabled(true);
   ui->hide->setEnabled(true);
+  if (m_useVfs != nullptr) {
+    m_useVfs->setEnabled(true);
+  }
 }
 
 void EditExecutablesDialog::save()
@@ -687,6 +837,7 @@ void EditExecutablesDialog::save()
     // is being changed
     m_customOverwrites.rename(e->title(), newTitle);
     m_forcedLibraries.rename(e->title(), newTitle);
+    trackRename(e->title(), newTitle);
 
     // save the new title
     e->title(newTitle);
@@ -714,6 +865,14 @@ void EditExecutablesDialog::save()
     e->flags(e->flags() & (~Executable::Hide));
   }
 
+  if (m_useVfs != nullptr) {
+    if (m_useVfs->isChecked()) {
+      e->flags(e->flags() | Executable::UseVfsWhenDeployed);
+    } else {
+      e->flags(e->flags() & (~Executable::UseVfsWhenDeployed));
+    }
+  }
+
   setDirty(true);
 
   // the header checks the shortcut on disk and loads the icon: once after the
@@ -736,6 +895,7 @@ void EditExecutablesDialog::saveOrder()
 bool EditExecutablesDialog::canMove(const QListWidgetItem* item, int direction)
 {
   if (!item) {
+    // cov-exclude: every caller has an item: the buttons, the menu and up and down check it first
     return false;
   }
 
@@ -748,7 +908,7 @@ bool EditExecutablesDialog::canMove(const QListWidgetItem* item, int direction)
     return (ui->list->row(item) < (ui->list->count() - 1));
   }
 
-  return false;
+  return false;  // cov-exclude: only -1 (up) and +1 (down) are asked
 }
 
 void EditExecutablesDialog::move(QListWidgetItem* item, int direction)
@@ -775,7 +935,7 @@ void EditExecutablesDialog::on_list_itemSelectionChanged()
 
 void EditExecutablesDialog::on_reset_clicked()
 {
-  QMessageBox prompt(QMessageBox::Question, "MO2 Revamped",
+  QMessageBox prompt(QMessageBox::Question, tr("Restore the game's programs"),
                      tr("Restore the game-provided executables?"),
                      QMessageBox::Ok | QMessageBox::Cancel, this);
   prompt.setInformativeText(
@@ -792,7 +952,21 @@ void EditExecutablesDialog::on_reset_clicked()
     return;
   }
 
-  m_executablesList.resetFromPlugin(m_organizerCore.managedGame());
+  // the user's entries renamed to make room keep their output mod and forced
+  // libraries; the game's programs come back without any
+  const auto renamed = m_executablesList.resetFromPlugin(m_organizerCore.managedGame());
+  for (const auto& [from, to] : renamed) {
+    m_customOverwrites.rename(from, to);
+    m_forcedLibraries.rename(from, to);
+    trackRename(from, to);
+    // as a profile without settings for it would give: on, the game's libraries
+    const auto restored = m_executablesList.find(from);
+    const auto* p       = m_organizerCore.currentProfile();
+    if (p && restored != m_executablesList.end()) {
+      // under the plugin's title, which may differ from the user's in capitals
+      m_forcedLibraries.set(restored->title(), true, p->gameForcedLoads());
+    }
+  }
   fillList();
 
   setDirty(true);
@@ -822,6 +996,7 @@ void EditExecutablesDialog::on_remove_clicked()
 
   m_customOverwrites.remove(exe->title());
   m_forcedLibraries.remove(exe->title());
+  trackRename(exe->title(), {});
 
   // removing from main list, must be done last because it invalidates the
   // exe pointer
@@ -863,7 +1038,7 @@ void EditExecutablesDialog::on_down_clicked()
 bool EditExecutablesDialog::isTitleConflicting(const QString& s)
 {
   for (const auto& exe : m_executablesList) {
-    if (exe.title() == s) {
+    if (exe.title().compare(s, Qt::CaseInsensitive) == 0) {
       if (&exe != selectedExe()) {
         // found an executable that's not the current one with the same title
         return true;
@@ -980,7 +1155,21 @@ void EditExecutablesDialog::clone()
     return;
   }
 
-  addNew(*e);
+  // a copy works as the original does, without another toolbar button
+  Executable copy(*e);
+  copy.setShownOnToolbar(false);
+  const auto title = m_executablesList.makeNonConflictingTitle(e->title());
+  if (!title) {
+    return;
+  }
+  if (const auto mod = m_customOverwrites.find(e->title())) {
+    m_customOverwrites.set(*title, mod->enabled, mod->value);
+  }
+  if (const auto libraries = m_forcedLibraries.find(e->title())) {
+    m_forcedLibraries.set(*title, libraries->enabled, libraries->value);
+  }
+  copy.title(*title);
+  addNew(copy);
 }
 
 void EditExecutablesDialog::addNew(Executable e)
@@ -1057,6 +1246,31 @@ void EditExecutablesDialog::on_configureLibraries_clicked()
   }
 }
 
+void EditExecutablesDialog::reject()
+{
+  const auto* apply = ui->buttons->button(QDialogButtonBox::Apply);
+  if (apply != nullptr && apply->isEnabled()) {
+    QMessageBox prompt(QMessageBox::Question, tr("Unsaved changes"),
+                       tr("Save the changes to your programs?"),
+                       QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+    styleExecutablePrompt(prompt, QMessageBox::Save);
+    prompt.setDefaultButton(QMessageBox::Save);
+    prompt.setEscapeButton(QMessageBox::Cancel);
+
+    const int answer = prompt.exec();
+    if (answer == QMessageBox::Cancel) {
+      return;
+    }
+    if (answer == QMessageBox::Save) {
+      if (commitChanges()) {
+        accept();
+      }
+      return;
+    }
+  }
+  TutorableDialog::reject();
+}
+
 void EditExecutablesDialog::on_buttons_clicked(QAbstractButton* b)
 {
   if (b == ui->buttons->button(QDialogButtonBox::Ok)) {
@@ -1095,8 +1309,8 @@ void EditExecutablesDialog::setJarBinary(const QFileInfo& binary)
 
   if (java.isEmpty()) {
     showExecutableNotice(
-        this, QMessageBox::Information, tr("Java is required"),
-        tr("MO needs Java to launch this JAR. If Java is already installed, "
+        this, tr("Select an executable"), QMessageBox::Information, tr("Java is required"),
+        tr("Mod Organizer needs Java to launch this JAR. If Java is already installed, "
            "browse to its javaw.exe file and select it as the binary."));
   }
 
@@ -1115,12 +1329,11 @@ void EditExecutablesDialog::setJarBinary(const QFileInfo& binary)
 
 void EditExecutablesDialog::buildFluentLayout()
 {
-  // the Designer layout stays for the classic themes; Fluent moves the same
-  // widgets into the instance manager's list and details cards, so all the
+  // moves the Designer widgets into the instance manager's list and details cards, so all the
   // handlers above keep working on them
   auto* root = qobject_cast<QVBoxLayout*>(layout());
   if (root == nullptr) {
-    return;
+    return;  // cov-exclude: the form's layout is a QVBoxLayout
   }
 
   ui->headerCard->hide();
@@ -1128,7 +1341,7 @@ void EditExecutablesDialog::buildFluentLayout()
   root->removeWidget(ui->headerCard);
   root->removeWidget(ui->splitter);
   root->removeWidget(ui->buttons);
-  root->setContentsMargins(12, 12, 12, 12);
+  root->setContentsMargins(16, 16, 16, 12);
   root->setSpacing(10);
 
   auto* body = new QHBoxLayout;
@@ -1153,11 +1366,13 @@ void EditExecutablesDialog::buildFluentLayout()
   root->addLayout(footer);
   connect(help, &QToolButton::clicked, this, &EditExecutablesDialog::showFluentHelp);
 
+  // the toolbar's name for it, as Profiles shows its own
+  setWindowTitle(tr("Programs"));
   setMinimumSize(900, 600);
   resize(std::max(width(), 1000), std::max(height(), 700));
 
   // only now: the refresh functions need the cards built above
-  m_fluent = true;
+  m_cardsBuilt = true;
   for (int i = 0; i < ui->list->count(); ++i) {
     refreshFluentItem(ui->list->item(i));
   }
@@ -1203,8 +1418,16 @@ QWidget* EditExecutablesDialog::createFluentListCard()
   add->setObjectName(QStringLiteral("executableAddButton"));
   add->setAutoDefault(false);
   if (QMenu* menu = ui->add->menu()) {
+    // the glyphs and names of the list's menu and the Duplicate button
+    const QList<QAction*> actions = menu->actions();
+    if (actions.size() >= 3) {
+      actions[0]->setIcon(FluentIcons::glyph(0xE710));
+      actions[1]->setIcon(FluentIcons::glyph(0xE7C3));
+      actions[2]->setIcon(FluentIcons::glyph(0xE8C8));
+      actions[2]->setText(tr("Duplicate"));
+    }
     menu->addSeparator();
-    menu->addAction(tr("Restore the game's programs..."), this,
+    menu->addAction(FluentIcons::glyph(0xE777), tr("Restore the game's programs…"), this,
                     &EditExecutablesDialog::on_reset_clicked);
     add->setMenu(menu);
   }
@@ -1244,7 +1467,7 @@ QWidget* EditExecutablesDialog::createFluentDetails()
   scroll->setObjectName(QStringLiteral("instanceDetailsScroll"));
   scroll->setFrameShape(QFrame::NoFrame);
   scroll->setWidgetResizable(true);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   auto* rows = new QWidget(scroll);
   rows->setObjectName(QStringLiteral("instanceDetailRows"));
   auto* rowsLayout = new QVBoxLayout(rows);
@@ -1264,6 +1487,13 @@ QWidget* EditExecutablesDialog::createFluentDetails()
     browse->setProperty("fluentKeepIcon", true);
   }
 
+  // one column for the fields: a path and its browse button take the width
+  // of a field alone (the row's spacing is 14)
+  ui->title->setFixedWidth(380);
+  ui->arguments->setFixedWidth(380);
+  ui->binary->setFixedWidth(380 - 14 - 40);
+  ui->workingDirectory->setFixedWidth(380 - 14 - 40);
+
   using FluentPanels::addEditRow;
   addEditRow(rows, 0xE8AC, tr("Title"), tr("The name in the Program list"), {ui->title});
   addEditRow(rows, 0xE756, tr("Program"), tr("The file Mod Organizer starts"),
@@ -1274,26 +1504,40 @@ QWidget* EditExecutablesDialog::createFluentDetails()
              {ui->arguments});
 
   using FluentPanels::addSwitchRow;
-  ui->steamAppIdLabel->hide();
   ui->steamAppID->setFixedWidth(140);
   ui->steamAppID->setPlaceholderText(tr("App ID"));
   addSwitchRow(rows, 0xE7FC, tr("Steam app ID"),
                tr("Starts the program as another Steam app, for tools that need it"),
                ui->overwriteSteamAppID, ui->steamAppID);
-  ui->mods->setMinimumWidth(180);
+  ui->mods->setFixedWidth(380 - 14 - 40);
   addSwitchRow(rows, 0xE74E, tr("Save new files to a mod"),
                tr("New files go here instead of Overwrite"),
                ui->createFilesInMod, ui->mods);
-  ui->configureLibraries->setText(tr("Configure..."));
-  addSwitchRow(rows, 0xE8F1, tr("Force load libraries"),
+  ui->configureLibraries->setText(tr("Configure…"));
+  addSwitchRow(rows, 0xE950, tr("Force load libraries"),
                tr("Loads extra DLLs into the program when it starts"),
                ui->forceLoadLibraries, ui->configureLibraries);
   addSwitchRow(rows, 0xE91B, tr("Use the program's icon"),
-               tr("The Run button and shortcuts show the program's own icon"),
+               tr("Desktop shortcuts show the program's own icon"),
                ui->useApplicationIcon);
   addSwitchRow(rows, 0xED1A, tr("Hide from the Program list"),
                tr("Keeps the program here without listing it in the main window"),
                ui->hide);
+  m_useVfs = new QCheckBox(card);
+  m_useVfs->setObjectName(QStringLiteral("useVfsWhenDeployed"));
+  m_useVfs->setEnabled(false);
+  QFrame* vfsRow = addSwitchRow(
+      rows, 0xE8B7, tr("Keep the virtual file system"),
+      tr("Starts it with the VFS, not on the profile's files put in the game's folders"),
+      m_useVfs);
+  // only for a game that is deployed for real (Baldur's Gate 3)
+  const Profile* shownProfile = m_organizerCore.currentProfile();
+  vfsRow->setVisible(m_organizerCore.settings().game().realDeployment() &&
+                     shownProfile != nullptr &&
+                     m_organizerCore.deploymentSupported(shownProfile->name()));
+  connect(m_useVfs, &QCheckBox::toggled, [&] {
+    save();
+  });
   rowsLayout->addStretch(1);
 
   // duplicate and move on the left, remove on the right
@@ -1308,7 +1552,7 @@ QWidget* EditExecutablesDialog::createFluentDetails()
                                    tr("Remove"), actions);
   m_fluentRemove->setAutoDefault(false);
   m_fluentRemove->setToolTip(tr("Remove the program from the list (Delete)"));
-  m_fluentShortcut = new QPushButton(FluentIcons::glyph(0xE718), tr("Desktop shortcut"), actions);
+  m_fluentShortcut = new QPushButton(FluentIcons::glyph(0xE71B), tr("Desktop shortcut"), actions);
   m_fluentShortcut->setAutoDefault(false);
   actionsLayout->addWidget(m_fluentDuplicate);
   actionsLayout->addWidget(m_fluentShortcut);
@@ -1346,13 +1590,13 @@ QWidget* EditExecutablesDialog::createFluentDetails()
 
 void EditExecutablesDialog::refreshFluentItem(QListWidgetItem* item)
 {
-  if (!m_fluent || item == nullptr) {
+  if (!m_cardsBuilt || item == nullptr) {
     return;
   }
 
   auto itor = m_executablesList.find(item->text());
   if (itor == m_executablesList.end()) {
-    return;
+    return;  // cov-exclude: every caller passes the row of a program of the list
   }
 
   const Executable& exe = *itor;
@@ -1368,7 +1612,7 @@ void EditExecutablesDialog::refreshFluentItem(QListWidgetItem* item)
 
 void EditExecutablesDialog::refreshFluent()
 {
-  if (!m_fluent) {
+  if (!m_cardsBuilt) {
     return;
   }
 
@@ -1416,9 +1660,10 @@ void EditExecutablesDialog::showFluentListMenu(const QPoint& pos)
   if (item == nullptr) {
     menu.addAction(FluentIcons::glyph(0xE710), tr("Add from file..."), this,
                    [this] { addFromFile(); });
-    menu.addAction(tr("Add empty"), this, [this] { addEmpty(); });
+    menu.addAction(FluentIcons::glyph(0xE7C3), tr("Add empty"), this,
+                   [this] { addEmpty(); });
     menu.addSeparator();
-    menu.addAction(FluentIcons::glyph(0xE777), tr("Restore the game's programs..."), this,
+    menu.addAction(FluentIcons::glyph(0xE777), tr("Restore the game's programs…"), this,
                    &EditExecutablesDialog::on_reset_clicked);
     menu.exec(ui->list->viewport()->mapToGlobal(pos));
     return;
@@ -1465,7 +1710,7 @@ void EditExecutablesDialog::showFluentHelp()
          "started from here see the virtual game folder, so they find the mods of "
          "the profile in use.\n\nThe programs that are not hidden appear in the "
          "main window's Program list, next to Run."));
-  auto* ok = dlg.addButton(tr("OK"), true);
+  auto* ok = dlg.addButton(tr("Close"), true);
   connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
   dlg.resize(520, dlg.sizeHint().height());
   dlg.exec();

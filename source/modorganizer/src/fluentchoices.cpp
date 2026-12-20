@@ -1,6 +1,10 @@
 #include "fluentchoices.h"
+#include "quickui.h"
+#include "themechoicequick.h"
+#include "revampedtheme.h"
 #include "fluentdialogs.h"
 #include "fluenticons.h"
+#include "usertheme.h"
 
 #include <QButtonGroup>
 #include <QEvent>
@@ -71,11 +75,12 @@ FluentThemeCard::Colors themeColors(FluentChoices::Theme theme)
   case FluentChoices::Theme::Dark:
     return {QColor(0x202226), QColor(0x2B2B2B), QColor(0x363636), QColor(0xFFFFFF),
             QColor(0xC5C5C5), QColor(0x4CC2FF), QColor(Qt::black)};
-  case FluentChoices::Theme::DarkBlack:
-    return {QColor(0x181818), QColor(0x222222), QColor(0x2E2E2E), QColor(0xEDEDED),
-            QColor(0xBDBDBD), QColor(0xD6D6D6), QColor(Qt::black)};
+  case FluentChoices::Theme::OledBlack:
+    // UserTheme's OLED Black colors
+    return {QColor(0, 0, 0), QColor(0x0B0B0B), QColor(0x262626), QColor(0xE6E6E6),
+            QColor(0xA3A3A3), QColor(0x5AA9D6), QColor(Qt::black)};
   }
-  return {};
+  return {};  // cov-exclude: the tiles are made of the three themes above only
 }
 }  // namespace
 
@@ -111,7 +116,15 @@ void FluentCardButton::paintCard(QPainter& p, bool selected) const
     fill = 15;
   }
   p.setPen(QPen(withAlpha(ink, isEnabled() ? 34 : 20), 1.0));
-  p.setBrush(withAlpha(ink, fill));
+  if (MOBase::RevampedTheme::isDark()) {
+    p.setBrush(withAlpha(ink, fill));
+  } else {
+    // on the Light window a fill of the text color reads darker than it; the
+    // cards are the near-white of the theme's other cards
+    p.setBrush(UserTheme::recolor(!isEnabled() || isDown() ? QColor(0xF5F5F5)
+                                  : underMouse()           ? QColor(0xF2F2F2)
+                                                           : QColor(0xFBFBFB)));
+  }
   p.drawRoundedRect(card, Radius, Radius);
 
   if (selected) {
@@ -199,9 +212,9 @@ QFont FluentOptionCard::descriptionFont() const
 
 int FluentOptionCard::textWidth(int width) const
 {
-  return std::max(80, width - static_cast<int>(2 * FocusRoom) - OptionPadLeft -
-                          OptionGlyph - OptionGap - OptionGap - OptionChevron -
-                          OptionPadRight);
+  const int glyph = m_glyph != 0 ? OptionGlyph + OptionGap : 0;
+  return std::max(80, width - static_cast<int>(2 * FocusRoom) - OptionPadLeft - glyph -
+                          OptionGap - OptionChevron - OptionPadRight);
 }
 
 int FluentOptionCard::heightForWidth(int width) const
@@ -241,18 +254,19 @@ void FluentOptionCard::paintEvent(QPaintEvent*)
   p.setOpacity(fade);
 
   // glyph, in the accent for the recommended choice
-  p.setFont(FluentIcons::font(16));
-  p.setPen(FluentIcons::color(m_recommended ? FluentIcons::Tone::Accent
-                                            : FluentIcons::Tone::Ink));
-  p.drawText(QRectF(card.left() + OptionPadLeft, card.top(), OptionGlyph, card.height()),
-             Qt::AlignCenter, QString(QChar(m_glyph)));
+  if (m_glyph != 0) {
+    FluentIcons::drawGlyph(
+        p, QRectF(card.left() + OptionPadLeft, card.top(), OptionGlyph, card.height()),
+        m_glyph,
+        FluentIcons::color(m_recommended ? FluentIcons::Tone::Accent : FluentIcons::Tone::Ink),
+        16);
+  }
 
   // the chevron that says the card goes on
-  p.setFont(FluentIcons::font(12));
-  p.setPen(FluentIcons::color(FluentIcons::Tone::Muted));
-  p.drawText(QRectF(card.right() - OptionPadRight - OptionChevron, card.top(),
-                    OptionChevron, card.height()),
-             Qt::AlignCenter, QString(QChar(ChevronRightGlyph)));
+  FluentIcons::drawGlyph(p,
+                         QRectF(card.right() - OptionPadRight - OptionChevron, card.top(),
+                                OptionChevron, card.height()),
+                         ChevronRightGlyph, FluentIcons::color(FluentIcons::Tone::Muted), 12);
 
   // title and description, centered as a block
   const int w          = textWidth(width());
@@ -267,7 +281,8 @@ void FluentOptionCard::paintEvent(QPaintEvent*)
                                               m_description)
                                 .height();
   const int blockH = titleH + (detailH > 0 ? 2 + detailH : 0);
-  const qreal left = card.left() + OptionPadLeft + OptionGlyph + OptionGap;
+  const qreal left =
+      card.left() + OptionPadLeft + (m_glyph != 0 ? OptionGlyph + OptionGap : 0);
   qreal top        = card.top() + std::max(0.0, (card.height() - blockH) / 2.0);
 
   p.setFont(font());
@@ -385,9 +400,7 @@ void FluentThemeCard::paintEvent(QPaintEvent*)
     p.setPen(Qt::NoPen);
     p.setBrush(accent);
     p.drawEllipse(circle);
-    p.setFont(FluentIcons::font(11));
-    p.setPen(onAccent(accent));
-    p.drawText(circle, Qt::AlignCenter, QString(QChar(CheckGlyph)));
+    FluentIcons::drawGlyph(p, circle, CheckGlyph, onAccent(accent), 11);
   }
 }
 
@@ -421,9 +434,35 @@ FluentOptionCard* addOption(FluentContentDialog& dialog, char16_t glyph,
 std::optional<Theme> chooseTheme(QWidget* parent, const QString& windowTitle,
                                  const QString& heading, const QString& description,
                                  const QString& lightLabel, const QString& darkLabel,
-                                 const QString& blackLabel, const QString& acceptLabel,
+                                 const QString& oledLabel, const QString& acceptLabel,
                                  Theme current)
 {
+  // MO2 Revamped: the Qt Quick version, when it is on (QuickUi)
+  if (QuickUi::enabled()) {
+    QVariantList themes;
+    for (const auto& [theme, label] :
+         {std::pair{Theme::Light, lightLabel}, std::pair{Theme::Dark, darkLabel},
+          std::pair{Theme::OledBlack, oledLabel}}) {
+      const auto c = themeColors(theme);
+      themes.push_back(QVariantMap{{QStringLiteral("name"), label},
+                                   {QStringLiteral("background"), c.background},
+                                   {QStringLiteral("card"), c.card},
+                                   {QStringLiteral("line"), c.line},
+                                   {QStringLiteral("text"), c.text},
+                                   {QStringLiteral("muted"), c.muted},
+                                   {QStringLiteral("accent"), c.accent},
+                                   {QStringLiteral("onAccent"), c.onAccent}});
+    }
+    std::optional<int> chosen;
+    if (QuickUi::chooseTheme(parent, windowTitle, heading, description, acceptLabel, themes,
+                             static_cast<int>(current), chosen)) {
+      if (!chosen || *chosen < 0 || *chosen > static_cast<int>(Theme::OledBlack)) {
+        return std::nullopt;
+      }
+      return static_cast<Theme>(*chosen);
+    }
+  }
+
   FluentContentDialog dialog(parent, QStringLiteral("ThemeChoiceDialog"), heading,
                              description);
   dialog.setWindowTitle(windowTitle);
@@ -443,7 +482,7 @@ std::optional<Theme> chooseTheme(QWidget* parent, const QString& windowTitle,
   const Entry entries[] = {
       {Theme::Light, lightLabel},
       {Theme::Dark, darkLabel},
-      {Theme::DarkBlack, blackLabel},
+      {Theme::OledBlack, oledLabel},
   };
 
   FluentThemeCard* chosen = nullptr;

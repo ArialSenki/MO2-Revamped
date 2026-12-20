@@ -34,7 +34,7 @@ DWORD spawn_usvfs_hooked_process(
 {
   using namespace usvfs::shared;
 
-  std::wstring command      = app;
+  std::wstring command      = test::quoted_path(app);
   std::filesystem::path cwd = working_directory.value_or(app.parent_path());
   std::vector<wchar_t> env;
 
@@ -177,6 +177,21 @@ void UsvfsGlobalTest::PrepareMapping() const
     }
   }
 
+  // mods that live outside the temporary folder (another drive, for instance)
+  for (const auto& mod : m_extra_mods) {
+    usvfsVirtualLinkDirectoryStatic(mod.c_str(), m_data_folder.c_str(),
+                                    LINKFLAG_RECURSIVE);
+  }
+
+  for (const auto& [source, destination] : m_file_links) {
+    usvfsVirtualLinkFile(source.c_str(), destination.c_str(), 0);
+  }
+
+  for (const auto& [source, destination] : m_folder_links) {
+    usvfsVirtualLinkDirectoryStatic(source.c_str(), destination.c_str(),
+                                    LINKFLAG_RECURSIVE);
+  }
+
   // by default, only create overwrite if present
   SetUpOverwrite(false);
 }
@@ -187,7 +202,8 @@ int UsvfsGlobalTest::Run() const
 
   const auto res = spawn_usvfs_hooked_process(
       path_to_usvfs_global_test(), {std::format(L"--gtest_filter={}.*", m_group),
-                                    L"--gtest_brief=1", m_data_folder.native()});
+                                    L"--gtest_brief=1",
+                                    test::quoted_path(m_data_folder)});
 
   // TODO: try to do this with gtest itself?
   if (m_force_usvfs_logs || res != 0) {

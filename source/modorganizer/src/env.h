@@ -12,22 +12,6 @@ class SecurityProduct;
 class WindowsInfo;
 class Metrics;
 
-// used by DesktopDCPtr, calls ReleaseDC(0, dc) as the deleter
-//
-struct DesktopDCReleaser
-{
-  using pointer = HDC;
-
-  void operator()(HDC dc)
-  {
-    if (dc != 0) {
-      ::ReleaseDC(0, dc);
-    }
-  }
-};
-
-using DesktopDCPtr = std::unique_ptr<HDC, DesktopDCReleaser>;
-
 // used by HMenuPtr, calls DestroyMenu() as the deleter
 //
 struct HMenuFreer
@@ -84,19 +68,6 @@ struct MallocFreer
 
 template <class T>
 using MallocPtr = std::unique_ptr<T, MallocFreer>;
-
-// used by LocalPtr, calls LocalFree() as the deleter
-//
-template <class T>
-struct LocalFreer
-{
-  using pointer = T;
-
-  void operator()(T p) { ::LocalFree(p); }
-};
-
-template <class T>
-using LocalPtr = std::unique_ptr<T, LocalFreer<T>>;
 
 // used by the CoTaskMemPtr, calls CoTaskMemFree() as the deleter
 //
@@ -220,44 +191,6 @@ QString appendToPath(const QString& s);
 QString prependToPath(const QString& s);
 void setPath(const QString& s);
 
-class Service
-{
-public:
-  enum class StartType
-  {
-    None = 0,
-    Disabled,
-    Enabled
-  };
-
-  enum class Status
-  {
-    None = 0,
-    Stopped,
-    Running
-  };
-
-  explicit Service(QString name);
-  Service(QString name, StartType st, Status s);
-
-  bool isValid() const;
-
-  const QString& name() const;
-  StartType startType() const;
-  Status status() const;
-
-  QString toString() const;
-
-private:
-  QString m_name;
-  StartType m_startType;
-  Status m_status;
-};
-
-Service getService(const QString& name);
-QString toString(Service::StartType st);
-QString toString(Service::Status st);
-
 struct Association
 {
   // path to the executable associated with the file
@@ -276,17 +209,25 @@ struct Association
 //
 Association getAssociation(const QFileInfo& file);
 
-// returns whether the given value exists
-//
-bool registryValueExists(const QString& key, const QString& value);
-
-// deletes a registry key if it's empty or only contains empty keys
-//
-void deleteRegistryKeyIfEmpty(const QString& name);
-
 // returns the path to this process
 //
 std::filesystem::path thisProcessPath();
+
+// whether MO2 runs under Wine (Linux, Steam Deck through Proton, macOS); Wine
+// reports whatever Windows version its prefix is set to, so features that need
+// Windows itself (Mica, rounded corners, Chromium's sandbox) check this too
+//
+bool runningUnderWine();
+
+// Wine's version, such as "10.17", empty when not running under Wine
+//
+QString wineVersion();
+
+// under Wine, stands in for system functions that Wine only has as stubs ending
+// the process and that Qt calls (mscms' WcsCreateIccProfile, see
+// revamped/wine/winegaps.h); nothing on Windows. Must run before the QApplication
+//
+void fillWineGaps();
 
 }  // namespace env
 

@@ -6,6 +6,8 @@
 #include "settings.h"
 #include "settingsdialog.h"
 
+class QLabel;
+
 class PluginsSettingsTab : public SettingsTab
 {
 public:
@@ -16,6 +18,9 @@ public:
   void closing() override;
 
 private:
+  QLabel* m_pluginName    = nullptr;
+  QLabel* m_pluginCaption = nullptr;
+
   void on_pluginsList_currentItemChanged(QTreeWidgetItem* current,
                                          QTreeWidgetItem* previous);
   void on_checkboxEnabled_clicked(bool checked);
@@ -40,6 +45,8 @@ private slots:
    *
    */
   MOBase::IPlugin* plugin(QTreeWidgetItem* pluginItem) const;
+  // whether the plugin has anything to do with the managed game
+  bool appliesToGame(MOBase::IPlugin* plugin);
 
   enum
   {
@@ -52,6 +59,20 @@ private:
   PluginContainer* m_pluginContainer;
 
   MOBase::FilterWidget m_filter;
+
+  // MO2 Revamped: plugins turned on or off in this dialog, in order; applied
+  // by update() (OK), forgotten on Cancel
+  struct PendingEnabled
+  {
+    MOBase::IPlugin* plugin;
+    bool enabled;
+    // the plugin whose switching off took this one along, none for its own switch
+    MOBase::IPlugin* cause = nullptr;
+  };
+  std::vector<PendingEnabled> m_pendingEnabled;
+
+  // whether the plugin is enabled, with the changes made in this dialog
+  bool isEnabledHere(MOBase::IPlugin* plugin) const;
 };
 
 #endif  // SETTINGSDIALOGPLUGINS_H

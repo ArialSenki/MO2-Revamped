@@ -1,5 +1,6 @@
 #include "../../revamped/safeinput.h"
 #include "commandline.h"
+#include "deployengine.h"
 #include "env.h"
 #include "instancemanager.h"
 #include "loglist.h"
@@ -8,6 +9,8 @@
 #include "organizercore.h"
 #include "shared/appconfig.h"
 #include "shared/util.h"
+#include "spawn.h"
+#include "wabbajacklist.h"
 #include <log.h>
 #include <report.h>
 
@@ -15,6 +18,23 @@ namespace cl
 {
 
 using namespace MOBase;
+
+// working directory MO was started in; MOApplication changes it to the
+// application directory (from MO2 f80ad04, #2379), so relative paths given to
+// `run` are resolved against this instead
+namespace
+{
+QString g_startupDirectory;
+
+QString resolveStartupPath(const QString& path)
+{
+  if (path.isEmpty() || !QFileInfo(path).isRelative() || g_startupDirectory.isEmpty()) {
+    return path;
+  }
+
+  return QDir(g_startupDirectory).absoluteFilePath(path);
+}
+}  // namespace
 
 std::string pad_right(std::string s, std::size_t n, char c = ' ')
 {
@@ -57,6 +77,11 @@ CommandLine::CommandLine() : m_command(nullptr)
 
 std::optional<int> CommandLine::process(const std::wstring& line)
 {
+  if (g_startupDirectory.isEmpty()) {
+    // first call is at startup, before the working directory is changed
+    g_startupDirectory = QDir::currentPath();
+  }
+
   try {
     auto args = po::split_winmain(line);
     if (!args.empty()) {
@@ -168,6 +193,8 @@ std::optional<int> CommandLine::process(const std::wstring& line)
         if (isNxmLink(qs)) {
           if (!Revamped::downloadLink(qs)) return 1;
           m_nxmLink = qs;
+        } else if (Wabbajack::isListFile(qs)) {
+          m_wabbajackList = QFileInfo(qs).absoluteFilePath();
         } else {
           // assume an executable name/binary
           m_executable = qs;
@@ -182,7 +209,8 @@ std::optional<int> CommandLine::process(const std::wstring& line)
       }
     }
 
-    return {};
+    // the global options (--logs) also without a command
+    return runEarly();
   } catch (po::error& e) {
     env::Console console;
 
@@ -234,11 +262,59 @@ std::optional<int> CommandLine::runPostApplication(MOApplication& a)
     return 0;
   }
 
+  if (m_vm.count("restore-deploy")) {
+    return restoreDeployments();
+  }
+
   if (m_command) {
     return m_command->runPostApplication(a);
   }
 
   return {};
+}
+
+// MO2 Revamped: what a deployment (deployengine.h) left on disk, given back
+// for the instance -i names (or the current one); the window never opens. A
+// deployment whose MO2 or game still runs is left alone
+int CommandLine::restoreDeployments()
+{
+  env::Console console;
+  auto& m = InstanceManager::singleton();
+  if (auto i = instance()) {
+    m.overrideInstance(*i);
+  }
+  const auto current = m.currentInstance();
+  if (!current || !current->readFromIni()) {
+    std::cerr << "no instance configured\n";
+    return 1;
+  }
+  const QString base   = current->baseDirectory() + QStringLiteral("/deploy");
+  const auto states    = Deploy::pendingStates(base);
+  const std::string id = current->displayName().toStdString();
+  if (states.isEmpty()) {
+    std::cout << "nothing is deployed for " << id << "\n";
+    return 0;
+  }
+  int failures = 0;
+  for (const QString& state : states) {
+    const auto r = Deploy::restore(state);
+    std::cout << QDir::toNativeSeparators(state).toStdString() << ": ";
+    if (r.ok) {
+      std::cout << "given back (" << r.returned << " of the user's restored, " << r.removed
+                << " deployed files removed, " << r.captured << " moved to Overwrite, "
+                << r.conflicts.size() << " conflicts)\n";
+      for (const QString& c : r.conflicts) {
+        std::cout << "  kept both: " << QDir::toNativeSeparators(c).toStdString() << "\n";
+      }
+    } else {
+      ++failures;
+      std::cout << "not given back: "
+                << (r.error.isEmpty() ? std::string("files still in use")
+                                      : r.error.toStdString())
+                << "\n";
+    }
+  }
+  return failures == 0 ? 0 : 1;
 }
 
 std::optional<int> CommandLine::runPostMultiProcess(MOMultiProcess& mp)
@@ -271,6 +347,8 @@ std::optional<int> CommandLine::runPostOrganizer(OrganizerCore& core)
   } else if (m_nxmLink) {
     log::debug("starting NXM download from command line");
     core.downloadRequestedNXM(*m_nxmLink);
+  } else if (m_wabbajackList) {
+    core.requestWabbajackList(*m_wabbajackList);
   } else if (m_executable) {
     const QString exeName = *m_executable;
     log::debug("starting {} from command line", exeName);
@@ -280,14 +358,20 @@ std::optional<int> CommandLine::runPostOrganizer(OrganizerCore& core)
       //
       // make sure MO doesn't exit even if locking is disabled, ForceWait and
       // PreventExit will do that
+      // MO2 Revamped: each of these is one argument already split by Windows,
+      // so one with spaces ("C:\My Mods\a.esp") is quoted again
+      QStringList arguments;
+      for (const QString& argument : m_untouched) {
+        arguments.append(spawn::quoteArgument(argument));
+      }
       core.processRunner()
-          .setFromFileOrExecutable(exeName, m_untouched)
+          .setFromFileOrExecutable(exeName, arguments)
           .setWaitForCompletion(ProcessRunner::ForCommandLine, UILocker::PreventExit)
           .run();
 
       return 0;
     } catch (const std::exception& e) {
-      reportError(QObject::tr("failed to start application: %1").arg(e.what()));
+      reportError(QObject::tr("The program couldn't start: %1").arg(e.what()));
       return 1;
     }
   } else if (m_command) {
@@ -301,7 +385,9 @@ void CommandLine::clear()
 {
   m_vm.clear();
   m_shortcut = {};
-  m_nxmLink  = {};
+  // MO2 Revamped: an nxm link or a Wabbajack list that started MO2 is kept
+  // when the instance is picked again (a broken one, a game to choose): it
+  // wasn't handled yet, and dropping it lost it without a word
 }
 
 void CommandLine::createOptions()
@@ -313,6 +399,10 @@ void CommandLine::createOptions()
           ("pick", "show the select instance dialog on startup")
 
               ("logs", "duplicates the logs to stdout")
+
+                  ("restore-deploy",
+                   "gives back the files a deployment left in place (after a "
+                   "crash) and exits, without opening the window")
 
                   ("instance,i", po::value<std::string>()->implicit_value(""),
                    "use the given instance (defaults to last used)")
@@ -412,11 +502,6 @@ std::optional<QString> CommandLine::instance() const
 const MOShortcut& CommandLine::shortcut() const
 {
   return m_shortcut;
-}
-
-std::optional<QString> CommandLine::nxmLink() const
-{
-  return m_nxmLink;
 }
 
 std::optional<QString> CommandLine::executable() const
@@ -553,11 +638,6 @@ std::optional<int> Command::runPostOrganizer(OrganizerCore&)
 bool Command::canForwardToPrimary() const
 {
   return false;
-}
-
-const std::wstring& Command::originalCmd() const
-{
-  return m_original;
 }
 
 const po::variables_map& Command::vm() const
@@ -750,8 +830,8 @@ std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
           // not found
           reportError(
               QObject::tr("Executable '%1' not found in instance '%2'.")
-                  .arg(program)
-                  .arg(InstanceManager::singleton().currentInstance()->displayName()));
+                  .arg(program,
+                       InstanceManager::singleton().currentInstance()->displayName()));
 
           return 1;
         }
@@ -759,7 +839,7 @@ std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
 
       p.setFromExecutable(*itor);
     } else {
-      p.setFromFile(nullptr, QFileInfo(program));
+      p.setFromFile(nullptr, QFileInfo(resolveStartupPath(program)));
     }
 
     if (vm().count("arguments")) {
@@ -767,13 +847,19 @@ std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
     }
 
     if (vm().count("cwd")) {
-      p.setCurrentDirectory(QString::fromStdString(vm()["cwd"].as<std::string>()));
+      p.setCurrentDirectory(
+          resolveStartupPath(QString::fromStdString(vm()["cwd"].as<std::string>())));
     }
 
     p.setWaitForCompletion(ProcessRunner::ForCommandLine, UILocker::PreventExit);
 
     const auto r = p.run();
     if (r == ProcessRunner::Error) {
+      // MO2 Revamped: the runner's own message (the program doesn't exist...)
+      // already said why; a second one for the same failure was noise
+      if (p.errorShown()) {
+        return 1;
+      }
       reportError(
           QObject::tr("Failed to run '%1'. The logs might have more information.")
               .arg(program));
@@ -785,8 +871,7 @@ std::optional<int> RunCommand::runPostOrganizer(OrganizerCore& core)
   } catch (const std::exception& e) {
     reportError(
         QObject::tr("Failed to run '%1'. The logs might have more information. %2")
-            .arg(program)
-            .arg(e.what()));
+            .arg(program, QString::fromUtf8(e.what())));
 
     return 1;
   }
@@ -872,9 +957,11 @@ std::optional<int> DownloadFileCommand::runPostOrganizer(OrganizerCore& core)
   }
 
   log::debug("starting direct download from command line");
-  MessageDialog::showMessage(QObject::tr("Download started"), qApp->activeWindow(),
-                             false);
-  core.downloadManager()->startDownloadURLs(QStringList() << url);
+  // MO2 Revamped: only once the download is really in the list
+  if (core.downloadManager()->startDownloadURLs(QStringList() << url) >= 0) {
+    MessageDialog::showMessage(QObject::tr("Download started"), qApp->activeWindow(),
+                               false);
+  }
 
   return {};
 }

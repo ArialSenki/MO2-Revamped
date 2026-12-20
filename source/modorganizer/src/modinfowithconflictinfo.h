@@ -130,11 +130,6 @@ private:
    */
   EConflictType isLooseArchiveConflicted() const;
 
-  /**
-   * @return true if this mod is completely replaced by others
-   */
-  bool isRedundant() const;
-
   bool hasHiddenFiles() const;
 
 protected:
@@ -147,13 +142,19 @@ protected:
    */
   virtual void prefetch() override;
 
+public:
+  // MO2 Revamped: whether any file or folder of this mod is hidden, read from
+  // the disk. getFlags() only knows it for enabled mods (a disabled one has no
+  // files in the directory structure), so the mod list's menu asks this for a
+  // disabled mod; it stops at the first one
+  bool hasHiddenFilesOnDisk() const;
+
 private:
   struct Conflicts
   {
     EConflictType m_CurrentConflictState      = CONFLICT_NONE;
     EConflictType m_ArchiveConflictState      = CONFLICT_NONE;
     EConflictType m_ArchiveConflictLooseState = CONFLICT_NONE;
-    bool m_HasLooseOverwrite                  = false;
     bool m_HasHiddenFiles                     = false;
 
     std::set<unsigned int> m_OverwriteList;    // indices of mods overritten by this mod

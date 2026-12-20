@@ -92,7 +92,9 @@ struct Result
       DWORD read;
       BOOL res = ReadFile(stdoutPipe, &buffer[0], static_cast<DWORD>(buffer.size()),
                           &read, nullptr);
-      eof      = (res == TRUE) && (read == 0);
+      // the end of a pipe is a failed read once the writing side is closed
+      eof = ((res == TRUE) && (read == 0)) ||
+            ((res == FALSE) && (GetLastError() == ERROR_BROKEN_PIPE));
       return static_cast<size_t>(read);
     } else {
       eof = true;
@@ -198,8 +200,9 @@ public:
                                                          : nullptr,
                          &result.startupInfo, &result.processInfo) == TRUE;
 
-    if (m_Stdout != INVALID_HANDLE_VALUE) {
-      // got to close the write end of pipes
+    if (m_StdoutPipe) {
+      // got to close the write end of pipes (m_Stdout was never set, so this never ran
+      // and the read end never saw the end of the output)
       CloseHandle(result.startupInfo.hStdOutput);
     }
 
@@ -236,7 +239,7 @@ private:
   {
     std::wstring executable;
     if (lpApplicationName != nullptr) {
-      executable = usvfs::shared::string_cast<std::wstring>(lpApplicationName);
+      executable = usvfs::shared::string_cast<std::wstring>(lpApplicationName);  // cov-exclude: the builder never passes an application name, only a command line
     }
 
     std::wstring cmdline;

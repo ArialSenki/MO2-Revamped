@@ -2,7 +2,10 @@
 
 #include "modinfo.h"
 #include "modlist.h"
+#include "modlistview.h"
+#include "nexusinterface.h"
 #include "revampedtheme.h"
+#include "usertheme.h"
 
 #include <QApplication>
 #include <QPainter>
@@ -90,9 +93,16 @@ std::vector<Status> statusesFor(const QModelIndex& index)
     return result;
   }
 
-  if (mod->updateAvailable()) {
+  // a file its author removed counts as an update, but there may be none
+  if (mod->getNexusFileStatus() == NexusInterface::FileStatus::REMOVED) {
+    result.push_back({QObject::tr("Removed from Nexus"), QObject::tr("Removed from Nexus"),
+                      Tone::Caution});
+  } else if (mod->updateAvailable()) {
     result.push_back(
         {QObject::tr("New version"), QObject::tr("New version"), Tone::Accent});
+  } else if (mod->downgradeAvailable()) {
+    result.push_back(
+        {QObject::tr("Older on Nexus"), QObject::tr("Older on Nexus"), Tone::Caution});
   }
 
   const Side side = sideOf(mod);
@@ -141,16 +151,15 @@ std::vector<Status> statusesFor(const QModelIndex& index)
 std::pair<QColor, QColor> colorsFor(Tone tone)
 {
   using namespace MOBase;
-  const bool dark  = RevampedTheme::isDark();
-  const bool black = RevampedTheme::isBlack();
+  const bool dark = RevampedTheme::isDark();
 
   switch (tone) {
-  case Tone::Accent:
-    if (black) {
-      return {QColor("#333333"), QColor("#E6E6E6")};
-    }
-    return dark ? std::pair{QColor("#1F3443"), QColor("#60CDFF")}
-                : std::pair{QColor("#DCE8F5"), QColor("#005FB8")};
+  case Tone::Accent: {
+    // a user theme's accent too
+    const auto [fill, text] = dark ? std::pair{QColor("#1F3443"), QColor("#60CDFF")}
+                                   : std::pair{QColor("#DCE8F5"), QColor("#005FB8")};
+    return {UserTheme::recolor(fill), UserTheme::recolor(text)};
+  }
   case Tone::Success:
     return dark ? std::pair{QColor("#2A3B22"), QColor("#9FD89F")}
                 : std::pair{QColor("#DFF6DD"), QColor("#0E700E")};
@@ -175,6 +184,28 @@ void FluentStatusDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
   opt.icon = QIcon();
   const QWidget* widget = option.widget;
   QStyle* style         = widget ? widget->style() : QApplication::style();
+  // as in the other columns: the theme hides the option's background
+  QColor color;
+  auto* view = qobject_cast<const ModListView*>(widget);
+  if (view != nullptr) {
+    color = view->markerColor(index);
+  }
+  if (!color.isValid()) {
+    color = index.data(Qt::BackgroundRole).value<QColor>();
+  }
+  if (color.isValid()) {
+    const bool selected = opt.state & QStyle::State_Selected;
+    const bool hovered  = opt.state & QStyle::State_MouseOver;
+    if (view != nullptr) {
+      view->paintColorBand(painter, option.rect, index, color, hovered, selected);
+    } else {
+      painter->fillRect(ModListView::colorBand(option.rect),
+                        selected  ? color.lighter(ModListView::SelectedLighter)
+                        : hovered ? color.lighter(ModListView::HoverLighter)
+                                  : color);
+    }
+    opt.state &= ~(QStyle::State_MouseOver | QStyle::State_Selected);
+  }
   style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
 
   const auto statuses = statusesFor(index);
@@ -182,8 +213,7 @@ void FluentStatusDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
     return;
   }
 
-  QFont font = option.font;
-  font.setPointSizeF(std::max(7.0, font.pointSizeF() - 0.5));
+  const QFont font = pillFont(option.font);
   const QFontMetrics metrics(font);
   const int height = std::min(option.rect.height() - 6, metrics.height() + 6);
   const int top    = option.rect.top() + (option.rect.height() - height) / 2;
@@ -227,7 +257,13 @@ quint64 FluentStatusDelegate::sortKey(const ModInfo::Ptr& mod)
   if (!mod || mod->isSeparator() || mod->isOverwrite() || mod->isForeign()) {
     return 0;
   }
-  const quint64 update = mod->updateAvailable() ? 1 : 0;
+  // every Nexus label the column draws sorts with the others: a file removed
+  // from Nexus as well as a newer or older version
+  const quint64 update =
+      mod->getNexusFileStatus() == NexusInterface::FileStatus::REMOVED ||
+              mod->updateAvailable() || mod->downgradeAvailable()
+          ? 1
+          : 0;
   const Side side      = sideOf(mod);
   const quint64 count =
       side == Side::Redundant
@@ -240,6 +276,6 @@ QSize FluentStatusDelegate::sizeHint(const QStyleOptionViewItem& option,
                                      const QModelIndex& index) const
 {
   QSize size = QStyledItemDelegate::sizeHint(option, index);
-  size.setWidth(std::max(size.width(), 140));
+  size.setWidth(std::max({size.width(), 140, widestLabel(option.font)}));
   return size;
 }

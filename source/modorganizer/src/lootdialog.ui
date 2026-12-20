@@ -47,9 +47,7 @@
       <property name="rightMargin"><number>1</number></property>
       <property name="bottomMargin"><number>1</number></property>
       <item>
-       <widget class="QWebEngineView" name="report">
-        <property name="url"><url><string>about:blank</string></url></property>
-       </widget>
+       <widget class="QTextBrowser" name="report"/>
       </item>
      </layout>
     </widget>
@@ -93,9 +91,7 @@
    </item>
   </layout>
  </widget>
- <customwidgets>
-  <customwidget><class>QWebEngineView</class><extends>QWidget</extends><header location="global">QtWebEngineWidgets/QWebEngineView</header></customwidget>
- </customwidgets>
+
  <resources/>
  <connections>
   <connection><sender>buttons</sender><signal>accepted()</signal><receiver>LootDialog</receiver><slot>accept()</slot><hints><hint type="sourcelabel"><x>248</x><y>254</y></hint><hint type="destinationlabel"><x>157</x><y>274</y></hint></hints></connection>

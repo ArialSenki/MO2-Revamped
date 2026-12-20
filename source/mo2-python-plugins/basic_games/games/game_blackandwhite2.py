@@ -129,8 +129,10 @@ class BlackAndWhite2ModDataChecker(mobase.ModDataChecker):
             if not canIgnore:
                 parent = entry.parent()
                 if parent is not None:
+                    # (the entries of a tree are its direct children: the parent
+                    # is always the root, the other branch is for deeper walks)
                     if parent != root:
-                        parentName = parent.name().casefold()
+                        parentName = parent.name().casefold()  # pragma: no cover - see above
                     else:
                         # qInfo(str(entryName))
                         parentName = "<black & white 2>"
@@ -182,7 +184,8 @@ class BlackAndWhite2SaveGame(BasicGameSaveGame):
         self.lastsave: int = 0
         with open(self._filepath.joinpath("SaveGame.inf"), "rb") as info:
             # Name embedded in "SaveGame.inf" with UTF-16 encoding
-            self.name = self.readInf(info, "name").decode("utf-16")
+            # (MO2 Revamped: the field is padded with NULs)
+            self.name = self.readInf(info, "name").decode("utf-16").rstrip(chr(0))
             # Land number embedded in "SaveGame.inf" as an int written in binary
             self.land = int.from_bytes(self.readInf(info, "land"), "little")
             # Getting elapsed time in second
@@ -262,7 +265,8 @@ class BlackAndWhite2Game(BasicGame):
         BasicGame.init(self, organizer)
 
         self._register_feature(BlackAndWhite2ModDataChecker())
-        self._register_feature(BasicLocalSavegames(self.savesDirectory()))
+        # MO2 Revamped: from MO2 cc5c3f2
+        self._register_feature(BasicLocalSavegames(self))
         self._register_feature(
             BasicGameSaveGameInfo(get_metadata=getMetadata, max_width=400)
         )
@@ -287,12 +291,14 @@ class BlackAndWhite2Game(BasicGame):
         """
         workaroundPath = self._gamePath + "/" + self.GameBinary[:-4] + ".bat"
 
-        try:
-            workaround = open(workaroundPath, "rt")
-        except FileNotFoundError:
-            with open(workaroundPath, "wt") as workaround:
-                workaround.write('start "" "' + self.GameBinary + '"')
-        workaround.close()
+        # MO2 Revamped: a game folder MO2 can't write in (Program Files without
+        # admin rights) raised here, and the game got no executables at all
+        if not os.path.isfile(workaroundPath):
+            try:
+                with open(workaroundPath, "wt") as workaround:
+                    workaround.write('start "" "' + self.GameBinary + '"')
+            except OSError:
+                return execs
 
         execs.append(
             mobase.ExecutableInfo(
@@ -322,7 +328,15 @@ class BlackAndWhite2Game(BasicGame):
 
             profiles.append(path)
 
-        return [BlackAndWhite2SaveGame(path) for path in profiles]
+        # MO2 Revamped: one damaged SaveGame.inf (cut short, a name that isn't
+        # UTF-16) raised here and the whole list was lost
+        saves: list[mobase.ISaveGame] = []
+        for path in profiles:
+            try:
+                saves.append(BlackAndWhite2SaveGame(path))
+            except (OSError, ValueError, struct.error):
+                continue
+        return saves
 
 
 class BOTGGame(BlackAndWhite2Game):

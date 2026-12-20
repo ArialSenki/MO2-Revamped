@@ -10,23 +10,18 @@ new tools. Maintained by **ArialSenki**.
 
 ## Download
 
-**[v1.1.0-beta.21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)**
-(newest, beta): `MO2-Revamped-Setup-1.1.0-beta.21.exe` and its
-`SHA256SUMS.txt`. Also on
-[Nexus Mods](https://www.nexusmods.com/site/mods/2612). Back up your saves and
-mods folder.
+**Version 2.0.0 supports Windows only.** Linux support is planned for a future
+update after further testing. If you can test Wine, Steam, Proton or Steam Deck,
+please see the [testing request](docs/GITHUB-RELEASE-2.0.0.md#help-test-linux-support).
 
-[Source for beta 21](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) ·
-[Build instructions for beta 21](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/BUILDING.md)
-
-Last stable release:
-[v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2).
+**[v2.0.0-dev.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1) is an unstable development pre-release.** Use a separate test installation. Back up your profiles, saves, downloads and mods before testing. Verify `MO2-Revamped-Setup-2.0.0-dev.1.exe` with `SHA256SUMS.txt`.
 
 ## What it adds
 
-- **New interface** in Light, Dark and OLED Black, seven languages (English,
-  Spanish, German, French, Italian, Brazilian Portuguese, Russian), interface size and
-  your own `.qss` themes.
+- **New interface** in Light, Dark and OLED Black, 18 languages (English,
+  Spanish, German, French, Italian, Brazilian Portuguese, Russian, Czech, Hungarian,
+  Dutch, Polish, Swedish, Turkish, Ukrainian, Simplified and Traditional Chinese,
+  Japanese and Korean), interface size and your own `.qss` themes.
 - **Nexus collections** and **Wabbajack lists**, installed by MO2 itself.
 - **Nolvus:** open your Nolvus install in MO2 Revamped.
 - **Faster with huge lists.**
@@ -88,23 +83,15 @@ your original Mod Organizer 2; only one of the two can run at a time.
 
 ## Help
 
-- [User guide](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/user-guide/README.md)
-  ([Spanish](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/user-guide/es/README.md))
-- [Beta 21 release notes](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21): changes and known issues for the published build. See [release history](https://github.com/ArialSenki/MO2-Revamped/releases) for other versions.
+- [User guide](docs/user-guide/README.md)
+  ([Spanish](docs/user-guide/es/README.md))
+- [Changelog](CHANGELOG.md): what changed in each version, with known issues in
+  each release's notes.
 - Problems: open an [issue](https://github.com/ArialSenki/MO2-Revamped/issues)
   with the version, the steps and the bug-report ZIP (Ctrl+H). Don't attach
   saves or account data.
 
 ## Source
-
-Use the release tag for the version you downloaded. The
-[beta 21 tag](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) contains the source tree described below. The
-[beta 21 release page](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) also lists the source ZIP
-and tar.gz under **Assets**.
-
-GitHub opens on `main`, which is the project landing page. Ongoing work is
-on [`design/fluent-v4`](https://github.com/ArialSenki/MO2-Revamped/tree/design/fluent-v4) and can differ from
-the published release.
 
 | Path | Contents |
 | --- | --- |
@@ -115,13 +102,12 @@ the published release.
 | `licenses/` | License texts and component notices |
 | `docs/` | Build notes, upstream provenance, release audit and history |
 
-See the [build notes](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/BUILDING.md), [upstream provenance](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/UPSTREAMS.md),
-[release audit](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/RELEASE-AUDIT.md) and [releasing](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/RELEASING.md). The
-installer is produced by [Build-Release.ps1](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/source/revamped/installer/Build-Release.ps1).
+See the [build notes](docs/BUILDING.md), [upstream provenance](docs/UPSTREAMS.md),
+[release audit](docs/RELEASE-AUDIT.md) and [releasing](docs/RELEASING.md). The
+installer is produced by `source/revamped/installer/Build-Release.ps1`.
 
 ## License
 
 Mod Organizer 2 is distributed under GPL-3.0-or-later. USVFS and the bundled
-dependencies keep their own licenses. See [LICENSE](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/LICENSE),
-[THIRD-PARTY-NOTICES.md](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/THIRD-PARTY-NOTICES.md) and
-[licenses/](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21/licenses).
+dependencies keep their own licenses. See [`LICENSE`](LICENSE),
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and [`licenses/`](licenses/).

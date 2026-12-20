@@ -4,8 +4,7 @@
 // Choices as cards, for the questions MO2 asks once (how to set up
 // categories, which theme to use): Windows 11 settings cards with a glyph, a
 // title and a line of description that act on a click, and theme tiles with a
-// small picture of each theme. Both paint themselves in the active theme's
-// colors, so they look right in the classic themes as well.
+// small picture of each theme. Both paint themselves in the active theme's colors.
 
 #include <QAbstractButton>
 #include <QColor>
@@ -38,8 +37,8 @@ private:
   bool m_keyboardFocus = false;
 };
 
-// a settings card that acts when clicked: glyph, title (with its access
-// key), a description below it and a chevron on the right
+// a settings card that acts when clicked: glyph (none if 0), title (with its
+// access key), a description below it and a chevron on the right
 class FluentOptionCard : public FluentCardButton
 {
 public:
@@ -104,14 +103,15 @@ enum class Theme
 {
   Light,
   Dark,
-  DarkBlack,
+  // stored as Dark with InterfaceSettings::oledBackground() set
+  OledBlack,
 };
 
-// asks for a theme with three tiles; nullopt when the window is closed
+// asks for a theme with a tile each; nullopt when the window is closed
 std::optional<Theme> chooseTheme(QWidget* parent, const QString& windowTitle,
                                  const QString& heading, const QString& description,
                                  const QString& lightLabel, const QString& darkLabel,
-                                 const QString& blackLabel, const QString& acceptLabel,
+                                 const QString& oledLabel, const QString& acceptLabel,
                                  Theme current);
 
 }  // namespace FluentChoices

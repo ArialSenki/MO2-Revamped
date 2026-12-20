@@ -2,6 +2,10 @@
 #include "categories.h"
 #include "modinfo.h"
 #include "ui_modinfodialog.h"
+#include <QSignalBlocker>
+
+#include <algorithm>
+#include <vector>
 
 CategoriesTab::CategoriesTab(ModInfoDialogTabContext cx)
     : ModInfoDialogTab(std::move(cx))
@@ -48,15 +52,25 @@ void CategoriesTab::add(const CategoryFactory& factory,
                         const std::set<int>& enabledCategories, QTreeWidgetItem* root,
                         int rootLevel)
 {
+  // MO2 Revamped: from A to Z, not in the order of categories.dat
+  std::vector<int> indices;
   for (int i = 0; i < static_cast<int>(factory.numCategories()); ++i) {
-    if (factory.getParentID(i) != rootLevel) {
-      continue;
+    if (factory.getParentID(i) == rootLevel) {
+      indices.push_back(i);
     }
+  }
+  // "None", the first one, stays first
+  const bool none = !indices.empty() && factory.getCategoryID(indices.front()) == 0;
+  std::stable_sort(indices.begin() + (none ? 1 : 0), indices.end(), [&](int a, int b) {
+    return factory.getCategoryDisplayName(a).localeAwareCompare(
+               factory.getCategoryDisplayName(b)) < 0;
+  });
 
+  for (const int i : indices) {
     int categoryID = factory.getCategoryID(i);
 
     QTreeWidgetItem* newItem =
-        new QTreeWidgetItem(QStringList(factory.getCategoryName(i)));
+        new QTreeWidgetItem(QStringList(factory.getCategoryDisplayName(i)));
 
     newItem->setFlags(newItem->flags() | Qt::ItemIsUserCheckable);
 
@@ -77,17 +91,29 @@ void CategoriesTab::add(const CategoryFactory& factory,
 
 void CategoriesTab::updatePrimary()
 {
-  ui->primaryCategories->clear();
-
   int primaryCategory = mod().primaryCategory();
 
-  addChecked(ui->categories->invisibleRootItem());
+  // MO2 Revamped: filling the box chose its first item as the primary, then put
+  // the real one back: every look at the tab changed and restored meta.ini
+  bool found = false;
+  {
+    QSignalBlocker blocker(ui->primaryCategories);
+    ui->primaryCategories->clear();
+    addChecked(ui->categories->invisibleRootItem());
 
-  for (int i = 0; i < ui->primaryCategories->count(); ++i) {
-    if (ui->primaryCategories->itemData(i).toInt() == primaryCategory) {
-      ui->primaryCategories->setCurrentIndex(i);
-      break;
+    for (int i = 0; i < ui->primaryCategories->count(); ++i) {
+      if (ui->primaryCategories->itemData(i).toInt() == primaryCategory) {
+        ui->primaryCategories->setCurrentIndex(i);
+        found = true;
+        break;
+      }
     }
+  }
+
+  // the primary isn't among the checked ones (none yet, or it was unchecked):
+  // the first one shown becomes it, as before
+  if (!found && ui->primaryCategories->count() > 0) {
+    onPrimaryChanged(ui->primaryCategories->currentIndex());
   }
 
   setHasData(ui->primaryCategories->count() > 0);

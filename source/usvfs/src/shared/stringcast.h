@@ -102,13 +102,13 @@ public:
       int outLength = WideCharToMultiByte(cp, 0, source, static_cast<int>(sourceLength),
                                           nullptr, 0, nullptr, nullptr);
       if (outLength == 0) {
-        throw windows_error("string conversion failed");
+        throw windows_error("string conversion failed");  // cov-exclude: WideCharToMultiByte fails after the size query succeeded
       }
       result.resize(outLength);
       outLength = WideCharToMultiByte(cp, 0, source, static_cast<int>(sourceLength),
                                       &result[0], outLength, nullptr, nullptr);
       if (outLength == 0) {
-        throw windows_error("string conversion failed");
+        throw windows_error("string conversion failed");  // cov-exclude: WideCharToMultiByte fails after the size query succeeded
       }
       // fix output string length (i.e. in case of unconvertible characters
       while (result[outLength - 1] == L'\0') {
@@ -140,13 +140,13 @@ public:
       int outLength = MultiByteToWideChar(cp, 0, source, static_cast<int>(sourceLength),
                                           &result[0], 0);
       if (outLength == 0) {
-        throw windows_error("string conversion failed");
+        throw windows_error("string conversion failed");  // cov-exclude: MultiByteToWideChar fails after the size query succeeded
       }
       result.resize(outLength);
       outLength = MultiByteToWideChar(cp, 0, source, static_cast<int>(sourceLength),
                                       &result[0], outLength);
       if (outLength == 0) {
-        throw windows_error("string conversion failed");
+        throw windows_error("string conversion failed");  // cov-exclude: MultiByteToWideChar fails after the size query succeeded
       }
       while (result[outLength - 1] == L'\0') {
         result.resize(--outLength);

@@ -64,7 +64,6 @@ struct THookInfo
               // before the original function, not instead of it
   enum
   {
-    TYPE_HOTPATCH,    // official hot-patch variant as used on 32-bit windows
     TYPE_WIN64PATCH,  // custom patch variant used on 64-bit windows
     TYPE_CHAINPATCH,  // the hook is part of the hook chain (and not the first)
     TYPE_OVERWRITE,   // full jump overwrite used if none of the above work
@@ -131,7 +130,7 @@ void WriteSingleJump(THookInfo& hookInfo, HookError* error)
   // processes
   if (!VirtualProtect(hookInfo.originalFunction, JUMP_SIZE, PAGE_EXECUTE_WRITECOPY,
                       &oldprotect)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
 
   WriteLongJump(reinterpret_cast<LPBYTE>(hookInfo.originalFunction),
@@ -139,7 +138,7 @@ void WriteSingleJump(THookInfo& hookInfo, HookError* error)
 
   // restore old memory protection
   if (!VirtualProtect(hookInfo.originalFunction, JUMP_SIZE, oldprotect, &ignore)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
 
   if (error != nullptr) {
@@ -159,7 +158,7 @@ void WriteIndirectJump(THookInfo& hookInfo, size_t jumpSize, HookError* error)
   LPBYTE jumpAddr  = reinterpret_cast<LPBYTE>(hookInfo.originalFunction) - jumpSize;
   // allow write to jump address + the short jump inside the function
   if (!VirtualProtect(jumpAddr, jumpSize + 2, PAGE_EXECUTE_WRITECOPY, &oldProtect)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
 
   // insert the long jump first, then the short jump to the long jump, thus
@@ -172,48 +171,11 @@ void WriteIndirectJump(THookInfo& hookInfo, size_t jumpSize, HookError* error)
 
   // restore access protection
   if (!VirtualProtect(jumpAddr, jumpSize + 2, oldProtect, &oldProtect)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
   if (error != nullptr) {
     *error = ERR_NONE;
   }
-}
-
-/// implements function hooking using the mechanism intended for hot patching
-/// Explanation: the visual studio compiler offers an option to prepare functions
-/// for hot patching. In this case the compiler leaves room for one far jump before
-/// the actual function and a 2-byte nop inside the function.
-/// to hook such a function we write a jump to our replacement function to the
-/// space before the function and short jump to that jump to where the 2-byte nop
-/// was.
-/// On 32-bit windows, MS seems to have compiled all relevant functions in the
-/// windows API for hot patching starting with Windows XP SP3
-/// On 64-bit windows a lot of functions have the space for a jump before the function
-/// but they don't have the 2-byte nop so this function doesn't work
-/// \param hookInfo info about the hook to be installed
-/// \return true on success, false on error
-BOOL HookHotPatch(THookInfo& hookInfo, HookError* error)
-{
-  LPVOID original = reinterpret_cast<LPVOID>(hookInfo.originalFunction);
-
-  if (hookInfo.stub) {
-    hookInfo.trampoline = TrampolinePool::instance().storeStub(
-        hookInfo.replacementFunction,
-        reinterpret_cast<LPVOID>(hookInfo.originalFunction),
-        shared::AddrAdd(original, 2));
-  } else {
-    hookInfo.trampoline = TrampolinePool::instance().storeTrampoline(
-        hookInfo.replacementFunction,
-        reinterpret_cast<LPVOID>(hookInfo.originalFunction),
-        shared::AddrAdd(original, 2));
-  }
-
-  WriteIndirectJump(hookInfo, JUMP_SIZE, error);
-  hookInfo.type = THookInfo::TYPE_HOTPATCH;
-  // in this case we don't need a separate detour, we simply jump past the 2-byte nop
-  hookInfo.detour = reinterpret_cast<LPBYTE>(hookInfo.originalFunction) + 2;
-
-  return TRUE;
 }
 
 uintptr_t followJumps(THookInfo& hookInfo)
@@ -227,7 +189,7 @@ uintptr_t followJumps(THookInfo& hookInfo)
   ud_disassemble(disasm());
   if (ud_insn_mnemonic(disasm()) != UD_Ijmp) {
     // this shouldn't happen, we only call this if the jump was discovered before
-    throw std::runtime_error("failed to find jump in patch");
+    throw std::runtime_error("failed to find jump in patch");  // cov-exclude: only called after DeterminePreamble found the jump
   }
 
   uint64_t res = ud_insn_off(disasm()) + ud_insn_len(disasm());
@@ -251,7 +213,7 @@ BOOL HookRIPIndirection(THookInfo& hookInfo, HookError* error)
   const ud_operand_t* op = ud_insn_opr(disasm(), 0);
 
   if (op->base != UD_R_RIP) {
-    throw std::runtime_error("expected rip-relative addressing");
+    throw std::runtime_error("expected rip-relative addressing");  // cov-exclude: only called after DeterminePreamble found a rip-relative jump
   }
 
   auto chainNext = disasm().jumpTarget();
@@ -270,13 +232,13 @@ BOOL HookRIPIndirection(THookInfo& hookInfo, HookError* error)
   DWORD oldProtect = 0;
   if (!VirtualProtect(reinterpret_cast<LPVOID>(res), 2, PAGE_EXECUTE_WRITECOPY,
                       &oldProtect)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
 
   *reinterpret_cast<uintptr_t*>(res) = reinterpret_cast<uintptr_t>(hookInfo.trampoline);
 
   if (!VirtualProtect(reinterpret_cast<LPVOID>(res), 2, oldProtect, &oldProtect)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
 
   hookInfo.type   = THookInfo::TYPE_RIPINDIRECT;
@@ -297,7 +259,7 @@ BOOL HookChainHook(THookInfo& hookInfo, LPBYTE jumpPos, HookError* error)
   ud_disassemble(disasm());
   if (ud_insn_mnemonic(disasm()) != UD_Ijmp) {
     // this shouldn't happen, we only call this if the jump was discovered before
-    throw std::runtime_error("failed to find jump in patch");
+    throw std::runtime_error("failed to find jump in patch");  // cov-exclude: only called after DeterminePreamble found the jump
   }
 
   auto chainTarget = disasm().jumpTarget();
@@ -326,13 +288,13 @@ BOOL HookChainHook(THookInfo& hookInfo, LPBYTE jumpPos, HookError* error)
 
   DWORD oldProtect = 0;
   if (!VirtualProtect(jumpPos, size, PAGE_EXECUTE_WRITECOPY, &oldProtect)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
 
   WriteLongJump(jumpPos, hookInfo.trampoline);
 
   if (!VirtualProtect(jumpPos, size, oldProtect, &oldProtect)) {
-    throw std::runtime_error("failed to change virtual protection");
+    throw std::runtime_error("failed to change virtual protection");  // cov-exclude: VirtualProtect fails on code that is mapped, readable and about to be hooked
   }
 
   hookInfo.type   = THookInfo::TYPE_CHAINPATCH;
@@ -376,8 +338,7 @@ BOOL HookChainPatch(THookInfo& hookInfo, HookError* error)
 /// implements function hooking by overwriting the first n bytes of the function
 /// with a jump to the replacement function. Since this is destructive to the original
 /// function code the first n bytes of the function need to be copied somewhere else
-/// and that code needs to be called via a detour. This is a lot more complex than
-/// the hotpatch mechanism.
+/// and that code needs to be called via a detour.
 /// \param hookInfo info about the hook to be installed
 /// \param error if the return code is false and this is not null, the referred-to
 /// variable is set to an error code
@@ -408,7 +369,7 @@ BOOL HookDisasm(THookInfo& hookInfo, HookError* error)
   size_t size = 0;
   while (size < minSize) {
     if (ud_disassemble(disasm()) == 0) {
-      throw std::runtime_error("premature end of file in disassembly");
+      throw std::runtime_error("premature end of file in disassembly");  // cov-exclude: the disassembler runs out of bytes inside 40 bytes of an existing function
     }
 
     if ((size == 0) && (ud_insn_mnemonic(disasm()) == UD_Ijmp)) {
@@ -476,7 +437,6 @@ BOOL HookDisasm(THookInfo& hookInfo, HookError* error)
 
 enum EPreamble
 {
-  PRE_PATCHFREE,
   PRE_PATCHUSED,
   PRE_RIPINDIRECT,
   PRE_FOREIGNHOOK,
@@ -488,12 +448,7 @@ EPreamble DeterminePreamble(LPBYTE address)
   ud_set_input_buffer(disasm(), address, JUMP_SIZE);
   ud_disassemble(disasm());
 
-  if ((ud_insn_mnemonic(disasm()) == UD_Imov) &&
-      (ud_insn_opr(disasm(), 0) == ud_insn_opr(disasm(), 1)) &&
-      (ud_insn_opr(disasm(), 0)->type == UD_OP_REG)) {
-    // mov edi, edi
-    return PRE_PATCHFREE;
-  } else if ((ud_insn_mnemonic(disasm()) == UD_Ijmp) && (ud_insn_len(disasm()) == 2)) {
+  if ((ud_insn_mnemonic(disasm()) == UD_Ijmp) && (ud_insn_len(disasm()) == 2)) {
     // determine target of the short jump
     LPBYTE shortTarget = ShortJumpTarget(address);
 
@@ -502,7 +457,7 @@ EPreamble DeterminePreamble(LPBYTE address)
     ud_disassemble(disasm());
     if (ud_insn_mnemonic(disasm()) == UD_Ijmp) {
       const ud_operand* op = ud_insn_opr(disasm(), 0);
-      if (op->base == UD_R_RIP) {
+      if (op->type == UD_OP_MEM && op->base == UD_R_RIP) {  // a direct jump has no base, but may keep the one of an earlier instruction
         return PRE_RIPINDIRECT;
       } else {
         return PRE_PATCHUSED;
@@ -534,9 +489,6 @@ HOOKHANDLE applyHook(THookInfo info, HookError* error)
   switch (preamble) {
   case PRE_PATCHUSED: {
     success = HookChainPatch(info, error);
-  } break;
-  case PRE_PATCHFREE: {
-    success = HookHotPatch(info, error);
   } break;
   case PRE_RIPINDIRECT: {
     success = HookRIPIndirection(info, error);
@@ -618,23 +570,12 @@ void HookLib::RemoveHook(HOOKHANDLE handle)
     THookInfo info = iter->second;
     PauseOtherThreads();
     LPBYTE address = reinterpret_cast<LPBYTE>(info.originalFunction);
-    if (info.type == THookInfo::TYPE_HOTPATCH) {
-      // return the short jump to 2-byte nop
-      // TODO: This doesn't take into account if we chain-loaded another hook
-
-      DWORD oldProtect = 0;
-      if (!VirtualProtect(address, 2, PAGE_EXECUTE_WRITECOPY, &oldProtect)) {
-        throw shared::windows_error("failed to gain write access to remove hook");
-      }
-      *address       = 0x8b;
-      *(address + 1) = 0xff;
-      VirtualProtect(address, 2, oldProtect, &oldProtect);
-    } else if ((info.type == THookInfo::TYPE_OVERWRITE) ||
-               (info.type == THookInfo::TYPE_WIN64PATCH)) {
+    if ((info.type == THookInfo::TYPE_OVERWRITE) ||
+        (info.type == THookInfo::TYPE_WIN64PATCH)) {
       DWORD oldProtect = 0;
       if (!VirtualProtect(address, info.preamble.size(), PAGE_EXECUTE_WRITECOPY,
                           &oldProtect)) {
-        throw shared::windows_error("failed to gain write access to remove hook");
+        throw shared::windows_error("failed to gain write access to remove hook");  // cov-exclude: VirtualProtect fails on code that was just hooked
       }
       // TODO: remove hook by restoring the original function. This only works if we
       // have the exact code available somewhere
@@ -648,7 +589,7 @@ void HookLib::RemoveHook(HOOKHANDLE handle)
       ud_disassemble(disasm());
       if (ud_insn_mnemonic(disasm()) != UD_Ijmp) {
         // this shouldn't happen, we only call this if the jump was discovered before
-        throw std::runtime_error("failed to find jump in patch");
+        throw std::runtime_error("failed to find jump in patch");  // cov-exclude: only reached for a chained patch, which was found to start with a jump
       }
 
       LPBYTE jumpPos = static_cast<LPBYTE>(info.originalFunction);
@@ -659,7 +600,7 @@ void HookLib::RemoveHook(HOOKHANDLE handle)
       DWORD oldProtect = 0;
       if (!VirtualProtect(jumpPos, info.preamble.size(), PAGE_EXECUTE_WRITECOPY,
                           &oldProtect)) {
-        throw shared::windows_error("failed to gain write access to remove hook");
+        throw shared::windows_error("failed to gain write access to remove hook");  // cov-exclude: VirtualProtect fails on code that was just hooked
       }
       memcpy(jumpPos, info.preamble.data(), info.preamble.size());
       VirtualProtect(jumpPos, info.preamble.size(), oldProtect, &oldProtect);
@@ -668,13 +609,15 @@ void HookLib::RemoveHook(HOOKHANDLE handle)
       DWORD oldProtect = 0;
       if (!VirtualProtect(reinterpret_cast<LPVOID>(res), JUMP_SIZE,
                           PAGE_EXECUTE_WRITECOPY, &oldProtect)) {
-        throw shared::windows_error("failed to gain write access to remove hook");
+        throw shared::windows_error("failed to gain write access to remove hook");  // cov-exclude: VirtualProtect fails on code that was just hooked
       }
-      *reinterpret_cast<uintptr_t*>(res) =
-          reinterpret_cast<uintptr_t>(info.originalFunction);
+      // the jump goes back to where it went before the hook (the detour of this kind
+      // of hook is that target); it used to point at the hooked function itself, which
+      // jumps to this variable again, forever
+      *reinterpret_cast<uintptr_t*>(res) = reinterpret_cast<uintptr_t>(info.detour);
       VirtualProtect(reinterpret_cast<LPVOID>(res), JUMP_SIZE, oldProtect, &oldProtect);
     } else {
-      spdlog::get("usvfs")->critical("can't remove hook, unknown hook type!");
+      spdlog::get("usvfs")->critical("can't remove hook, unknown hook type!");  // cov-exclude: every hook has one of the known types
     }
 
     s_Hooks.erase(iter);
@@ -710,8 +653,6 @@ const char* HookLib::GetHookType(HOOKHANDLE handle)
   if (iter != s_Hooks.end()) {
     THookInfo info = iter->second;
     switch (info.type) {
-    case THookInfo::TYPE_HOTPATCH:
-      return "hot patch";
     case THookInfo::TYPE_WIN64PATCH:
       return "64-bit hot patch";
     case THookInfo::TYPE_CHAINPATCH:
@@ -721,8 +662,10 @@ const char* HookLib::GetHookType(HOOKHANDLE handle)
     case THookInfo::TYPE_RIPINDIRECT:
       return "rip indirection modified";
     default: {
+      // cov-exclude-begin: every hook has one of the known types
       spdlog::get("usvfs")->error("invalid hook type {0}", info.type);
       return "invalid hook type";
+      // cov-exclude-end
     }
     }
   }

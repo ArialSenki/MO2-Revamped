@@ -39,8 +39,6 @@ public:
 
   operator ud_t*() { return &m_Obj; }
 
-  bool isRelativeJump();
-
   intptr_t jumpOffset();
 
   ///

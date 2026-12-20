@@ -9,7 +9,10 @@
 #include "fluentmotion.h"
 #include "gameiconutils.h"
 #include "instancemanager.h"
+#include "nolvustransfer.h"
 #include "plugincontainer.h"
+#include "instancesquickbridge.h"
+#include "quickui.h"
 #include "settings.h"
 #include "shared/appconfig.h"
 #include "shared/util.h"
@@ -30,10 +33,13 @@
 #include <QLocale>
 #include <QMenu>
 #include <QPointer>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 #include <QDir>
 #include <QDirIterator>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -42,6 +48,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QPlainTextEdit>
+#include <QQuickWidget>
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QShortcut>
@@ -55,9 +62,29 @@ using namespace MOBase;
 
 namespace
 {
+// Windows device names (CON, NUL, COM1...) can't be folders, in any case and
+// with any extension; fixDirectoryName() only catches the exact upper case
+// hidden on purpose: the Qt Quick version never shows the controls, so
+// isHidden() would be true for every one of them there
+bool hiddenOnPurpose(const QWidget* w)
+{
+  return w->testAttribute(Qt::WA_WState_ExplicitShowHide) &&
+         w->testAttribute(Qt::WA_WState_Hidden);
+}
+
+bool isReservedDeviceName(const QString& name)
+{
+  QString stem = name.section(QLatin1Char('.'), 0, 0).trimmed().toUpper();
+  if (stem.isEmpty()) {
+    return false;
+  }
+  return !fixDirectoryName(stem);
+}
+
 // Segoe Fluent Icons code points
 constexpr char16_t AddGlyph      = 0xE710;
 constexpr char16_t RenameGlyph   = 0xE8AC;
+constexpr char16_t EditGlyph     = 0xE70F;  // pencil, for group and notes
 constexpr char16_t OpenGlyph     = 0xE838;  // FolderOpen
 constexpr char16_t DocumentGlyph = 0xE8A5;
 constexpr char16_t DeleteGlyph   = 0xE74D;
@@ -70,7 +97,7 @@ constexpr char16_t HomeGlyph     = 0xE80F;
 constexpr char16_t PeopleGlyph   = 0xE716;
 constexpr char16_t SizeGlyph     = 0xEDA2;  // HardDrive
 constexpr char16_t CopyGlyph     = 0xE8C8;
-constexpr char16_t PinGlyph      = 0xE718;
+constexpr char16_t PinGlyph      = 0xE71B;
 constexpr char16_t PlayGlyph     = 0xE768;
 constexpr char16_t DocumentOpenGlyph = 0xE8E5;  // OpenFile
 constexpr char16_t TagGlyph      = 0xE8EC;
@@ -174,6 +201,7 @@ bool retargetInstancePaths(const QString& ini, const QString& source,
     return false;
   }
 
+  bool byteArrays = false;
   {
     QString contents = QString::fromUtf8(file.readAll());
     file.close();
@@ -201,12 +229,23 @@ bool retargetInstancePaths(const QString& ini, const QString& source,
       result += text.mid(position);
       text = result;
     };
-    for (const auto& [from, to] :
-         {std::pair{forward, QDir::cleanPath(destination)},
-          std::pair{escaped, QDir::toNativeSeparators(QDir::cleanPath(destination))
-                                 .replace(QStringLiteral("\\"), QStringLiteral("\\\\"))}}) {
-      replaceFolder(contents, from, to);
+    // a @ByteArray(...) value (gamePath) keeps its bytes escaped in the file
+    // (\xNN for anything past ASCII): those lines are left out here and
+    // rewritten below through QSettings
+    QStringList lines = contents.split(QLatin1Char('\n'));
+    for (QString& line : lines) {
+      if (line.contains(QStringLiteral("@ByteArray("))) {
+        byteArrays = true;
+        continue;
+      }
+      for (const auto& [from, to] :
+           {std::pair{forward, QDir::cleanPath(destination)},
+            std::pair{escaped, QDir::toNativeSeparators(QDir::cleanPath(destination))
+                                   .replace(QStringLiteral("\\"), QStringLiteral("\\\\"))}}) {
+        replaceFolder(line, from, to);
+      }
     }
+    contents = lines.join(QLatin1Char('\n'));
     // written whole or not at all, and on disk before the list reads the
     // instance back
     QSaveFile out(ini);
@@ -214,6 +253,35 @@ bool retargetInstancePaths(const QString& ini, const QString& source,
     if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() ||
         !out.commit()) {
       log::error("can't write {} to update its paths: {}", ini, out.errorString());
+      return false;
+    }
+  }
+
+  // the byte array values, as the UTF-8 text MO2 stores in them
+  if (byteArrays) {
+    QSettings settings(ini, QSettings::IniFormat);
+    const QString from = QDir::cleanPath(source);
+    const QString to   = QDir::cleanPath(destination);
+    for (const QString& key : settings.allKeys()) {
+      const QVariant v = settings.value(key);
+      if (v.typeId() != QMetaType::QByteArray) {
+        continue;
+      }
+      const QString text  = QString::fromUtf8(v.toByteArray());
+      const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(text));
+      if (clean.compare(from, Qt::CaseInsensitive) != 0 &&
+          !clean.startsWith(from + QLatin1Char('/'), Qt::CaseInsensitive)) {
+        continue;
+      }
+      QString moved = to + clean.mid(from.size());
+      if (text.contains(QLatin1Char('\\'))) {
+        moved = QDir::toNativeSeparators(moved);
+      }
+      settings.setValue(key, moved.toUtf8());
+    }
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+      log::error("can't write {} to update its paths", ini);
       return false;
     }
   }
@@ -301,19 +369,27 @@ QString getInstanceName(QWidget* parent, const QString& title, const QString& mo
   dlg.body()->addWidget(caption);
   dlg.body()->addWidget(text);
   dlg.body()->addWidget(error);
+  // a taller window keeps the label right above its field
+  dlg.body()->addStretch(1);
 
   auto* ok     = dlg.addButton(okText.isEmpty() ? QObject::tr("Rename") : okText, true);
   auto* cancel = dlg.addButton(QObject::tr("Cancel"));
 
+  // spaces around the name are dropped, as in the New instance wizard: a
+  // leading one would become part of the folder's name
+  const auto typed = [text] {
+    return text->text().trimmed();
+  };
+
   auto check = [&] {
     bool okay = false;
 
-    if (text->text().isEmpty()) {
+    if (typed().isEmpty()) {
       error->setText("");
-    } else if (!MOBase::validFileName(text->text())) {
+    } else if (!MOBase::validFileName(typed()) || isReservedDeviceName(typed())) {
       error->setText(QObject::tr("Use a name that's a valid folder name."));
     } else {
-      const auto name = MOBase::sanitizeFileName(text->text());
+      const auto name = MOBase::sanitizeFileName(typed());
       // renaming to a different case of the same name is allowed; the same
       // name is not a rename
       const bool sameFolder =
@@ -343,51 +419,52 @@ QString getInstanceName(QWidget* parent, const QString& title, const QString& mo
     return {};
   }
 
-  return MOBase::sanitizeFileName(text->text());
+  return MOBase::sanitizeFileName(typed());
 }
 
 void showInstanceExample(QWidget* parent)
 {
   FluentContentDialog dlg(
       parent, QStringLiteral("InstanceHelpDialog"), QObject::tr("What is an instance?"),
+      // plain text, as the other windows' help
       QObject::tr("An instance is its own Mod Organizer workspace. It keeps one game's "
                   "profiles, mods, downloads and settings together, so separate setups "
-                  "never mix."));
+                  "never mix.") +
+          QStringLiteral("\n\n%1: %2\n%3: %4\n%5: %6")
+              .arg(QObject::tr("Elden Ring"),
+                   QObject::tr("Its mods, profiles and saves stay in this instance."),
+                   QObject::tr("Skyrim Special Edition"),
+                   QObject::tr("A second instance manages Skyrim without touching Elden Ring."),
+                   QObject::tr("Global or portable"),
+                   QObject::tr("Global instances are stored in your user folder; portable ones "
+                               "live next to Mod Organizer and move with it.")));
 
-  auto addExample = [&](char16_t glyph, const QString& game, const QString& detail) {
-    auto* row = new QFrame(&dlg);
-    row->setObjectName(QStringLiteral("instanceHelpExample"));
-    auto* rowLayout = new QHBoxLayout(row);
-    rowLayout->setContentsMargins(14, 10, 14, 10);
-    rowLayout->setSpacing(14);
-    rowLayout->addWidget(glyphLabel(glyph, row));
-
-    auto* text = new QVBoxLayout;
-    text->setSpacing(1);
-    auto* gameLabel = new QLabel(game, row);
-    gameLabel->setObjectName(QStringLiteral("fluentSettingTitle"));
-    auto* detailLabel = new QLabel(detail, row);
-    detailLabel->setObjectName(QStringLiteral("fluentSettingDescription"));
-    detailLabel->setWordWrap(true);
-    text->addWidget(gameLabel);
-    text->addWidget(detailLabel);
-    rowLayout->addLayout(text, 1);
-    dlg.body()->addWidget(row);
-  };
-
-  addExample(GameGlyph, QObject::tr("Elden Ring"),
-             QObject::tr("Its mods, profiles and saves stay in this instance."));
-  addExample(GameGlyph, QObject::tr("Skyrim Special Edition"),
-             QObject::tr("A second instance manages Skyrim without touching Elden Ring."));
-  addExample(DriveGlyph, QObject::tr("Global or portable"),
-             QObject::tr("Global instances are stored in your user folder; portable ones "
-                         "live next to Mod Organizer and move with it."));
-  dlg.body()->addStretch(1);
 
   auto* close = dlg.addButton(QObject::tr("Close"), true);
   QObject::connect(close, &QPushButton::clicked, &dlg, &QDialog::accept);
-  dlg.resize(520, dlg.sizeHint().height());
+  // the wrapped texts are shorter at the final width than at the size hint's
+  constexpr int width = 520;
+  auto* layout        = dlg.layout();
+  dlg.resize(width, layout != nullptr && layout->hasHeightForWidth()
+                        ? layout->totalHeightForWidth(width)
+                        : dlg.sizeHint().height());
   dlg.exec();
+}
+
+void InstanceManagerDialog::stopSizeScan()
+{
+  if (m_sizeScan) {
+    *m_sizeScan = true;
+  }
+  if (!m_sizeScanDone) {
+    return;
+  }
+  // the scan checks the flag after every file: this is a few milliseconds
+  QElapsedTimer waited;
+  waited.start();
+  while (!*m_sizeScanDone && waited.elapsed() < 2000) {
+    QThread::msleep(10);
+  }
 }
 
 InstanceManagerDialog::~InstanceManagerDialog()
@@ -408,6 +485,9 @@ InstanceManagerDialog::InstanceManagerDialog(PluginContainer& pc, QWidget* paren
                    .toString())
 {
   setupUi();
+  if (m_headless != nullptr) {
+    setupQuick();
+  }
 
   updateInstances();
   updateList();
@@ -425,8 +505,17 @@ void InstanceManagerDialog::setupUi()
   setMinimumSize(880, 560);
   resize(1000, 680);
 
-  auto* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(12, 12, 12, 12);
+  // MO2 Revamped: with Qt Quick on, the controls go in a widget that is never
+  // shown (see setupQuick())
+  QWidget* host = this;
+  if (QuickUi::enabled()) {
+    m_headless = new QWidget(this);
+    m_headless->setObjectName(QStringLiteral("instanceControls"));
+    m_headless->hide();
+    host = m_headless;
+  }
+  auto* layout = new QVBoxLayout(host);
+  layout->setContentsMargins(16, 16, 16, 12);
   layout->setSpacing(10);
 
   auto* body = new QHBoxLayout;
@@ -454,6 +543,7 @@ void InstanceManagerDialog::setupUi()
   m_switch->setAutoDefault(false);
   m_switch->setToolTip(tr("Restart Mod Organizer with this instance"));
   auto* close = new QPushButton(tr("Close"), this);
+  close->setMinimumWidth(102);
   close->setObjectName(QStringLiteral("close"));
   close->setAutoDefault(false);
   footer->addWidget(m_switch);
@@ -475,7 +565,7 @@ void InstanceManagerDialog::setupUi()
   auto when = [](QWidget* button, void (InstanceManagerDialog::*slot)(),
                  InstanceManagerDialog* self) {
     return [button, slot, self] {
-      if (button->isEnabled() && !button->isHidden()) {
+      if (button->isEnabled() && !hiddenOnPurpose(button)) {
         (self->*slot)();
       }
     };
@@ -488,6 +578,10 @@ void InstanceManagerDialog::setupUi()
   shortcut(QKeySequence(Qt::CTRL | Qt::Key_N),
            when(m_new, &InstanceManagerDialog::createNew, this));
   shortcut(QKeySequence::Find, [this] {
+    if (m_quick != nullptr) {
+      m_quick->openSearch();
+      return;
+    }
     m_filter->setVisible(true);
     m_filter->setFocus();
     m_filter->selectAll();
@@ -495,6 +589,38 @@ void InstanceManagerDialog::setupUi()
   connect(m_switch, &QPushButton::clicked, this,
           &InstanceManagerDialog::openSelectedInstance);
   connect(close, &QPushButton::clicked, this, &QDialog::close);
+}
+
+bool InstanceManagerDialog::setupQuick()
+{
+  m_quick    = new InstancesQuickBridge(this);
+  auto* view = m_quick->createView(this);
+  auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(0, 0, 0, 0);
+  if (view == nullptr) {
+    // the Widgets version after all
+    delete m_quick;
+    m_quick = nullptr;
+    layout->addWidget(m_headless);
+    m_headless->show();
+    m_headless = nullptr;
+    return false;
+  }
+  layout->addWidget(view);
+  view->setFocus();
+  // tall enough for every details row, as the Widgets version, unless the
+  // screen is shorter: then they scroll
+  const QScreen* screen = QGuiApplication::primaryScreen();
+  const int available   = screen != nullptr ? screen->availableGeometry().height() : 1000;
+  view->setMinimumHeight(qMin(800, available - 80));
+  return true;
+}
+
+void InstanceManagerDialog::quickChanged()
+{
+  if (m_quick != nullptr) {
+    m_quick->scheduleSync();
+  }
 }
 
 QWidget* InstanceManagerDialog::createListCard()
@@ -514,7 +640,8 @@ QWidget* InstanceManagerDialog::createListCard()
   heading->setObjectName(QStringLiteral("fluentCardTitle"));
   m_listCount = new QLabel(card);
   m_listCount->setObjectName(QStringLiteral("fluentStatCaption"));
-  title->addWidget(heading);
+  // at the top of its row: the group button beside it makes the row taller
+  title->addWidget(heading, 0, Qt::AlignTop);
   title->addStretch(1);
   title->addWidget(m_listCount);
 
@@ -563,6 +690,11 @@ QWidget* InstanceManagerDialog::createListCard()
     addChoices(tr("Sort by"), m_sortBy, "InstanceManager/sortBy",
                {{QStringLiteral("name"), tr("Name")},
                 {QStringLiteral("used"), tr("Last used")}});
+    if (!InstanceManager::singleton().isEldenRingOnlyPortableMode()) {
+      viewMenu->addSeparator();
+      viewMenu->addAction(tr("Find Nolvus instances in a folder…"), this,
+                          &InstanceManagerDialog::findNolvusElsewhere);
+    }
     FluentIcons::apply(viewMenu);
   });
 
@@ -587,6 +719,21 @@ QWidget* InstanceManagerDialog::createListCard()
   layout->addWidget(m_list, 1);
   connect(m_list, &QListView::customContextMenuRequested, this,
           &InstanceManagerDialog::showListMenu);
+
+  // MO2 Revamped: the Nolvus instances found that aren't linked yet
+  m_nolvusCard = new QFrame(card);
+  m_nolvusCard->setObjectName(QStringLiteral("nolvusCard"));
+  auto* nolvusLayout = new QVBoxLayout(m_nolvusCard);
+  nolvusLayout->setContentsMargins(6, 4, 6, 4);
+  nolvusLayout->setSpacing(4);
+  auto* nolvusTitle = new QLabel(tr("Found in Nolvus"), m_nolvusCard);
+  nolvusTitle->setObjectName(QStringLiteral("fluentStatCaption"));
+  nolvusLayout->addWidget(nolvusTitle);
+  m_nolvusRows = new QVBoxLayout;
+  m_nolvusRows->setSpacing(4);
+  nolvusLayout->addLayout(m_nolvusRows);
+  m_nolvusCard->hide();
+  layout->addWidget(m_nolvusCard);
 
   m_new = new QPushButton(FluentIcons::glyph(AddGlyph), tr("New instance"), card);
   m_new->setObjectName(QStringLiteral("createNew"));
@@ -655,7 +802,7 @@ QWidget* InstanceManagerDialog::createDetails()
   scroll->setObjectName(QStringLiteral("instanceDetailsScroll"));
   scroll->setFrameShape(QFrame::NoFrame);
   scroll->setWidgetResizable(true);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   auto* rows = new QWidget(scroll);
   rows->setObjectName(QStringLiteral("instanceDetailRows"));
   auto* rowsLayout = new QVBoxLayout(rows);
@@ -674,8 +821,8 @@ QWidget* InstanceManagerDialog::createDetails()
                                tr("Open ModOrganizer.ini in its editor"), DocumentOpenGlyph);
   m_storageRow  = addDetailRow(rows, HomeGlyph, tr("Storage"), {});
   m_groupRow    = addDetailRow(rows, TagGlyph, tr("Group"), tr("Move to another group"),
-                               RenameGlyph);
-  m_notesRow    = addDetailRow(rows, NoteGlyph, tr("Notes"), tr("Edit the notes"), RenameGlyph);
+                               EditGlyph);
+  m_notesRow    = addDetailRow(rows, NoteGlyph, tr("Notes"), tr("Edit the notes"), EditGlyph);
   rowsLayout->addStretch(1);
 
   // the rows only scroll when the screen is too short for all of them
@@ -739,19 +886,26 @@ InstanceManagerDialog::addDetailRow(QWidget* parent, char16_t glyph, const QStri
   // opens it when there is something to open
   const auto shared = FluentPanels::addDetailRow(parent, glyph, title, tip, actionGlyph);
   DetailRow row;
-  row.value  = shared.value;
-  row.action = shared.action;
+  row.value       = shared.value;
+  row.action      = shared.action;
+  row.title       = title;
+  row.glyph       = glyph;
+  row.actionGlyph = tip.isEmpty() ? 0 : actionGlyph;
   return row;
 }
 
 void InstanceManagerDialog::showListMenu(const QPoint& pos)
 {
-  const QModelIndex index = m_list->indexAt(pos);
+  showRowMenu(m_list->indexAt(pos), m_list->viewport()->mapToGlobal(pos));
+}
+
+void InstanceManagerDialog::showRowMenu(const QModelIndex& index, const QPoint& globalPos)
+{
   if (!index.isValid()) {
     return;
   }
   if (index.data(HeaderRole).toBool()) {
-    showGroupMenu(index.data(GroupRole).toString(), m_list->viewport()->mapToGlobal(pos));
+    showGroupMenu(index.data(GroupRole).toString(), globalPos);
     return;
   }
   select(static_cast<std::size_t>(index.data(IndexRole).toInt()));
@@ -771,7 +925,7 @@ void InstanceManagerDialog::showListMenu(const QPoint& pos)
                        : text + QLatin1Char('	') + keys.toString(QKeySequence::NativeText);
     auto* action = menu.addAction(FluentIcons::glyph(glyph), label, this, slot);
     action->setEnabled(twin == nullptr || twin->isEnabled());
-    action->setVisible(twin == nullptr || !twin->isHidden());
+    action->setVisible(twin == nullptr || !hiddenOnPurpose(twin));
     return action;
   };
   add(PlayGlyph, m_switch->text(), m_switch, &InstanceManagerDialog::openSelectedInstance,
@@ -784,6 +938,16 @@ void InstanceManagerDialog::showListMenu(const QPoint& pos)
   add(PinGlyph, m_shortcut->text(), m_shortcut, &InstanceManagerDialog::toggleShortcut);
   add(TagGlyph, tr("Move to group\u2026"), nullptr, &InstanceManagerDialog::changeGroup);
   add(NoteGlyph, tr("Edit notes\u2026"), nullptr, &InstanceManagerDialog::editNotes);
+  if (Nolvus::isLinked(i->iniPath())) {
+    add(CopyGlyph, tr("Copy Nolvus' profiles again…"), nullptr,
+        &InstanceManagerDialog::copyNolvusProfilesAgain);
+    add(CopyGlyph, tr("Transfer to MO2 Revamped…"), nullptr,
+        &InstanceManagerDialog::transferSelectedNolvus);
+  }
+  if (Nolvus::canUndoTransfer(i->directory())) {
+    add(CopyGlyph, tr("Undo the Nolvus transfer…"), nullptr,
+        &InstanceManagerDialog::undoNolvusTransfer);
+  }
   menu.addSeparator();
 
   // every folder of the instance, as the main window's Open folder lists them
@@ -815,7 +979,7 @@ void InstanceManagerDialog::showListMenu(const QPoint& pos)
       QKeySequence(Qt::Key_Delete));
 
   FluentIcons::apply(&menu);
-  menu.exec(m_list->viewport()->mapToGlobal(pos));
+  menu.exec(globalPos);
 }
 
 void InstanceManagerDialog::showEvent(QShowEvent* e)
@@ -830,25 +994,12 @@ void InstanceManagerDialog::showEvent(QShowEvent* e)
 
   // never shorter than the details need, so their rows don't scroll; a size
   // saved before the rows were added grows to fit
-  const int needed = qMax(560, layout()->minimumSize().height());
-  setMinimumHeight(needed);
-  if (height() < needed) {
-    resize(width(), needed);
-  }
+  // (a minimum height grows a shorter window by itself)
+  setMinimumHeight(qMax(560, layout()->minimumSize().height()));
 
-  // a window that grew stays on its screen; checked once it is shown, when
-  // its frame and its place are final
-  QTimer::singleShot(0, this, [this] {
-    const QScreen* sc = QGuiApplication::screenAt(frameGeometry().center());
-    if (sc == nullptr) {
-      return;
-    }
-    const QRect area  = sc->availableGeometry();
-    const QRect frame = frameGeometry();
-    if (frame.bottom() > area.bottom()) {
-      move(pos().x(), qMax(area.top(), pos().y() - (frame.bottom() - area.bottom())));
-    }
-  });
+  // MO2 Revamped: DialogPlacement keeps the grown window inside its
+  // screen before its first frame; moving it here, a moment later, made it
+  // jump
 
   QDialog::showEvent(e);
 }
@@ -905,8 +1056,314 @@ void InstanceManagerDialog::updateInstances()
   });
 
   // read all inis, ignore errors
+  m_nolvusLabels.clear();
   for (auto&& i : m_instances) {
     i->readFromIni();
+    if (i->isPortable()) {
+      if (const auto link = Nolvus::readLink(i->iniPath()); link.valid) {
+        m_nolvusLabels.insert(i->directory(), Nolvus::label(link.version, link.variant));
+      }
+    }
+  }
+
+  updateNolvus();
+}
+
+void InstanceManagerDialog::updateNolvus()
+{
+  if (!m_nolvusRows || InstanceManager::singleton().isEldenRingOnlyPortableMode()) {
+    return;
+  }
+
+  while (auto* item = m_nolvusRows->takeAt(0)) {
+    if (auto* w = item->widget()) {
+      w->deleteLater();
+    }
+    delete item;
+  }
+
+  QElapsedTimer timer;
+  timer.start();
+  m_nolvus.clear();
+  for (auto& info : Nolvus::findInstances()) {
+    if (info.linkedInstance.isEmpty()) {
+      m_nolvus.push_back(std::move(info));
+    }
+  }
+  log::debug("Nolvus: {} instances to link found in {} ms", m_nolvus.size(),
+             timer.elapsed());
+
+  for (std::size_t k = 0; k < m_nolvus.size(); ++k) {
+    const auto& info = m_nolvus[k];
+    QStringList parts{Nolvus::label(info.version, info.variant)};
+    if (info.modCount > 0) {
+      parts << tr("%n mods", nullptr, info.modCount);
+    }
+
+    auto* caption = new QLabel(QStringLiteral("<b>%1</b><br>%2")
+                                   .arg(info.name.toHtmlEscaped(),
+                                        parts.join(QStringLiteral(" · ")).toHtmlEscaped()),
+                               m_nolvusCard);
+    caption->setWordWrap(true);
+    caption->setToolTip(QDir::toNativeSeparators(info.installPath));
+    m_nolvusRows->addWidget(caption);
+
+    auto* open = new QPushButton(tr("Open in MO2 Revamped…"), m_nolvusCard);
+    open->setObjectName(QStringLiteral("openNolvus"));
+    open->setAutoDefault(false);
+    open->setToolTip(tr("Make an instance for %1 that uses Nolvus' mods and leaves "
+                        "Nolvus' own MO2 as it is")
+                         .arg(info.name));
+    connect(open, &QPushButton::clicked, this, [this, k] {
+      openNolvus(k);
+    });
+    m_nolvusRows->addWidget(open);
+
+    auto* transfer = new QPushButton(tr("Transfer to MO2 Revamped…"), m_nolvusCard);
+    transfer->setObjectName(QStringLiteral("transferNolvus"));
+    transfer->setAutoDefault(false);
+    transfer->setToolTip(tr("Make %1 a normal instance that owns its mods, profiles and "
+                            "stock game: moved, copied or kept in place")
+                             .arg(info.name));
+    connect(transfer, &QPushButton::clicked, this, [this, k] {
+      transferNolvus(k);
+    });
+    m_nolvusRows->addWidget(transfer);
+  }
+
+  // a transfer that was cut off (MO2 closed or crashed during it)
+  const auto interrupted = Nolvus::interruptedTransfers();
+  for (const QString& dir : interrupted) {
+    auto* caption = new QLabel(tr("A Nolvus transfer into %1 didn't finish.")
+                                   .arg(QDir::toNativeSeparators(dir)),
+                               m_nolvusCard);
+    caption->setWordWrap(true);
+    m_nolvusRows->addWidget(caption);
+    auto* back = new QPushButton(tr("Put everything back…"), m_nolvusCard);
+    back->setAutoDefault(false);
+    connect(back, &QPushButton::clicked, this, [this, dir] {
+      if (QMessageBox::question(
+              this, tr("Put everything back"),
+              tr("What the transfer into %1 moved goes back to Nolvus, and what it "
+                 "copied is deleted.")
+                  .arg(QDir::toNativeSeparators(dir)),
+              QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Ok) {
+        return;
+      }
+      // the size scan keeps folders open, and a folder in use can't move back
+      stopSizeScan();
+      QString error;
+      if (!Nolvus::undoTransfer(dir, &error, this)) {
+        QMessageBox::warning(this, tr("Put everything back"), error);
+      }
+      updateInstances();
+      updateList();
+    });
+    m_nolvusRows->addWidget(back);
+  }
+
+  m_nolvusCard->setVisible(!m_nolvus.empty() || !interrupted.empty());
+  quickChanged();
+}
+
+void InstanceManagerDialog::openNolvus(std::size_t index)
+{
+  if (index >= m_nolvus.size()) {
+    return;
+  }
+  const Nolvus::InstanceInfo info = m_nolvus[index];
+
+  if (!Nolvus::confirmLink(this, info)) {
+    return;
+  }
+
+  QString error;
+  const QString dir = Nolvus::createLinkedInstance(info, &error);
+  if (dir.isEmpty()) {
+    QMessageBox::warning(this, tr("Open %1").arg(info.name),
+                         tr("The instance couldn't be made: %1").arg(error));
+    return;
+  }
+
+  updateInstances();
+  updateList();
+  for (std::size_t i = 0; i < m_instances.size(); ++i) {
+    if (QDir::cleanPath(m_instances[i]->directory())
+            .compare(QDir::cleanPath(dir), Qt::CaseInsensitive) == 0) {
+      select(i);
+      m_list->scrollTo(m_model->index(rowOf(i), 0));
+      openSelectedInstance();
+      return;
+    }
+  }  // cov-exclude: the instance just made is in PortableInstances, which the list reads
+}
+
+void InstanceManagerDialog::transferNolvus(std::size_t index)
+{
+  if (index >= m_nolvus.size()) {
+    return;
+  }
+  Nolvus::TransferSource source;
+  source.info = m_nolvus[index];
+
+  const QString dir = Nolvus::runTransferWizard(this, source);
+  if (dir.isEmpty()) {
+    updateNolvus();
+    return;
+  }
+
+  updateInstances();
+  updateList();
+  for (std::size_t i = 0; i < m_instances.size(); ++i) {
+    if (QDir::cleanPath(m_instances[i]->directory())
+            .compare(QDir::cleanPath(dir), Qt::CaseInsensitive) == 0) {
+      select(i);
+      m_list->scrollTo(m_model->index(rowOf(i), 0));
+      openSelectedInstance();
+      return;
+    }
+  }  // cov-exclude: the folder the wizard made is in PortableInstances, which the list reads
+}
+
+void InstanceManagerDialog::transferSelectedNolvus()
+{
+  const auto* i = singleSelection();
+  if (!i) {
+    return;
+  }
+  if (i->isActive()) {
+    QMessageBox::information(this, tr("Transfer to MO2 Revamped"),
+                             tr("The instance in use can't be transferred. Open another "
+                                "instance first, then do this from its Instances window."));
+    return;
+  }
+
+  const auto link = Nolvus::readLink(i->iniPath());
+  if (!link.valid) {
+    return;
+  }
+  Nolvus::TransferSource source;
+  source.linkedInstance   = i->directory();
+  source.info.root        = link.root;
+  source.info.name        = link.name;
+  source.info.version     = link.version;
+  source.info.variant     = link.variant;
+  source.info.enb         = link.enb;
+  source.info.installPath = link.installPath;
+  source.info.archivePath = link.archivePath;
+  source.info.stockGame   = link.stockGame;
+  source.info.mo2Path     = link.mo2Path;
+  source.info.modsPath    = link.modsPath;
+
+  stopSizeScan();
+  if (!Nolvus::runTransferWizard(this, source).isEmpty()) {
+    updateInstances();
+    updateList();
+  }
+}
+
+void InstanceManagerDialog::undoNolvusTransfer()
+{
+  const auto* i = singleSelection();
+  if (!i) {
+    return;
+  }
+  if (i->isActive()) {
+    QMessageBox::information(this, tr("Undo the Nolvus transfer"),
+                             tr("The instance in use can't be changed. Open another "
+                                "instance first, then do this from its Instances window."));
+    return;
+  }
+  if (QMessageBox::question(
+          this, tr("Undo the Nolvus transfer"),
+          tr("The folders the transfer moved (mods, overwrite, profiles, stock game, tools, "
+             "archives) go back to Nolvus, with any changes made since. %1 stops being an "
+             "instance, unless it was linked to Nolvus before: then it is linked again.")
+              .arg(i->displayName()),
+          QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Ok) {
+    return;
+  }
+  stopSizeScan();
+  QString error;
+  QStringList left;
+  if (!Nolvus::undoTransfer(i->directory(), &error, this, &left)) {
+    QMessageBox::warning(this, tr("Undo the Nolvus transfer"),
+                         tr("Some things couldn't be put back:\n%1").arg(error));
+  } else if (!left.isEmpty()) {
+    QMessageBox::information(
+        this, tr("Undo the Nolvus transfer"),
+        tr("The folders the transfer copied are still there, and no instance uses them:\n%1")
+            .arg(left.join(QLatin1Char('\n'))));
+  }
+  updateInstances();
+  updateList();
+}
+
+void InstanceManagerDialog::findNolvusElsewhere()
+{
+  QString dir = QFileDialog::getExistingDirectory(
+      this, tr("Folder the Nolvus Dashboard installed to"), Nolvus::defaultRoot());
+  if (dir.isEmpty()) {
+    return;
+  }
+
+  // the Instances folder or an instance's own folder lead to the same place
+  QDir d(dir);
+  if (QFileInfo(d.filePath(QStringLiteral("MO2/ModOrganizer.ini"))).isFile()) {
+    d.cdUp();
+  }
+  if (d.dirName().compare(QStringLiteral("Instances"), Qt::CaseInsensitive) == 0) {
+    d.cdUp();
+  }
+
+  if (!Nolvus::looksLikeRoot(d.absolutePath())) {
+    QMessageBox::information(
+        this, tr("Nolvus"),
+        tr("No Nolvus instance was found in %1. Choose the folder the Nolvus "
+           "Dashboard installs to: the one with the Instances folder.")
+            .arg(QDir::toNativeSeparators(dir)));
+    return;
+  }
+
+  Nolvus::addRoot(d.absolutePath());
+  updateNolvus();
+  if (m_nolvus.empty()) {
+    QMessageBox::information(this, tr("Nolvus"),
+                             tr("The Nolvus instances in %1 already have an instance "
+                                "here.")
+                                 .arg(QDir::toNativeSeparators(d.absolutePath())));
+  }
+}
+
+void InstanceManagerDialog::copyNolvusProfilesAgain()
+{
+  const auto* i = singleSelection();
+  if (!i || !Nolvus::isLinked(i->iniPath())) {
+    return;
+  }
+  if (i->isActive()) {
+    QMessageBox::information(this, tr("Copy Nolvus' profiles again"),
+                             tr("The profiles of the instance in use can't be replaced. "
+                                "Open another instance first, then do this from its "
+                                "Instances window."));
+    return;
+  }
+
+  const auto answer = QMessageBox::question(
+      this, tr("Copy Nolvus' profiles again"),
+      tr("The profiles of %1 are replaced with a new copy of Nolvus' profiles (after a "
+         "Nolvus update, for instance). The saves made here stay in use; the rest of "
+         "the current copy is kept beside them, in a profiles-backup folder.")
+          .arg(i->displayName()),
+      QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel);
+  if (answer != QMessageBox::Ok) {
+    return;
+  }
+
+  stopSizeScan();
+  QString error;
+  if (!Nolvus::refreshProfiles(i->iniPath(), &error)) {
+    QMessageBox::warning(this, tr("Copy Nolvus' profiles again"), error);
   }
 }
 
@@ -980,9 +1437,10 @@ void InstanceManagerDialog::updateList()
 
     if (headings) {
       auto* heading = new QStandardItem(
+          // one arg() call: a "%1" typed in a group name stays as written
           QStringLiteral("%1 (%2)")
-              .arg(group.isEmpty() ? tr("No group") : group)
-              .arg(members.size()));
+              .arg(group.isEmpty() ? tr("No group") : group,
+                   QString::number(members.size())));
       heading->setData(true, HeaderRole);
       heading->setData(-1, IndexRole);
       heading->setData(group, GroupRole);
@@ -994,6 +1452,10 @@ void InstanceManagerDialog::updateList()
       const auto& ii = *m_instances[i];
 
       QString caption = ii.isPortable() ? tr("Portable") : tr("Global");
+      if (const auto nolvus = m_nolvusLabels.constFind(ii.directory());
+          nolvus != m_nolvusLabels.constEnd()) {
+        caption += QStringLiteral(" · ") + nolvus.value();
+      }
       if (ii.isActive()) {
         caption += QStringLiteral(" · ") + tr("current");
       } else if (!ii.gameName().isEmpty() && m_groupBy != QLatin1String("game")) {
@@ -1025,8 +1487,13 @@ void InstanceManagerDialog::updateList()
   m_view->setText(grouping);
   m_view->setAccessibleName(tr("Grouping: %1").arg(grouping));
 
-  m_filter->setVisible(m_instances.size() > 6);
-  if (!m_filter->isVisible()) {
+  // a short list hides the search, unless Ctrl+F opened it and it is in use
+  m_filter->setVisible(m_instances.size() > 6 || m_filter->hasFocus() ||
+                       !m_filter->text().isEmpty());
+  if (m_quick != nullptr) {
+    m_quick->listRefilled();
+  }
+  if (m_filter->isHidden()) {
     m_filter->clear();
   }
 
@@ -1034,16 +1501,13 @@ void InstanceManagerDialog::updateList()
 
   // keep current selection or select the next one if there was a selection;
   // there's no selection when opening the dialog, that's handled in the ctor
-  if (prevSel) {
+  if (prevSelIndex != NoSelection) {
     if (m_instances.empty()) {
       select(-1);
     } else {
       if (sel == NoSelection) {
-        if (prevSelIndex >= m_instances.size()) {
-          sel = m_instances.size() - 1;
-        } else {
-          sel = prevSelIndex;
-        }
+        // the selection was past the end of what is left: the last one
+        sel = m_instances.size() - 1;
       }
 
       select(sel);
@@ -1058,7 +1522,7 @@ int InstanceManagerDialog::rowOf(std::size_t index) const
       return row;
     }
   }
-  return -1;
+  return -1;  // cov-exclude: every instance has a row, and only indexes of instances are asked for
 }
 
 void InstanceManagerDialog::applyFilter()
@@ -1089,6 +1553,7 @@ void InstanceManagerDialog::applyFilter()
     anyShown |= textMatch;
   }
   closeHeading();
+  quickChanged();
 }
 
 void InstanceManagerDialog::select(std::size_t i)
@@ -1162,6 +1627,11 @@ void InstanceManagerDialog::openSelectedInstance()
 
   if (to.isActive()) {
     accept();
+    return;
+  }
+
+  // Enter and a double click do what the button could: no plugin, no opening
+  if (!m_switch->isEnabled()) {
     return;
   }
 
@@ -1277,6 +1747,38 @@ void InstanceManagerDialog::rename()
 
   // renaming
   const QString src = i->directory();
+
+  // another instance using this folder keeps its old path, with empty folders
+  QStringList usedBy;
+  const QString srcKey = QDir::cleanPath(QDir::fromNativeSeparators(src)).toLower() + "/";
+  for (const auto& other : m_instances) {
+    if (!other || other.get() == i) {
+      continue;
+    }
+    const Settings s(other->iniPath());
+    if (s.iniStatus() != QSettings::NoError) {
+      continue;
+    }
+    for (const QString& used : {s.paths().downloads(), s.paths().mods(), s.paths().profiles(),
+                                s.paths().overwrite()}) {
+      if (!used.isEmpty() &&
+          (QDir::cleanPath(QDir::fromNativeSeparators(used)).toLower() + "/").startsWith(srcKey)) {
+        usedBy.append(other->displayName());
+        break;
+      }
+    }
+  }
+  if (!usedBy.isEmpty()) {
+    const auto answer = QMessageBox::warning(
+        this, tr("Rename instance"),
+        tr("These instances use folders of this one: %1\n\nThey will keep looking in the "
+           "old folder and find nothing until their paths are changed. Rename anyway?")
+            .arg(usedBy.join(QStringLiteral(", "))),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes) {
+      return;
+    }
+  }
   const QString dest =
       QDir::toNativeSeparators(QFileInfo(src).dir().path() + "/" + newName);
 
@@ -1285,20 +1787,28 @@ void InstanceManagerDialog::rename()
   // the desktop shortcut names the instance and opens it by name
   const bool hadShortcut = shortcutExists(*i);
 
+  // MO2 Revamped: the size scan of the selection held folders open inside it
+  stopSizeScan();
   const auto r = shell::Rename(QFileInfo(src), QFileInfo(dest), false);
 
   if (!r) {
     QMessageBox::critical(this, tr("Error"),
                           tr("Failed to rename \"%1\" to \"%2\": %3")
-                              .arg(src)
-                              .arg(dest)
-                              .arg(r.toString()));
+                              .arg(src, dest, r.toString()));
 
     return;
   }
 
-  // its settings still pointed into the old folder
+  // its settings still pointed into the old folder, and so did a Nolvus
+  // transfer's record and the linked settings it keeps for an undo
   const QString newIni = QDir(dest).filePath(QFileInfo(i->iniPath()).fileName());
+  Nolvus::retargetTransfer(QDir::cleanPath(QDir::fromNativeSeparators(src)),
+                           QDir::cleanPath(QDir::fromNativeSeparators(dest)));
+  if (QFileInfo(newIni + QStringLiteral(".linked-backup")).isFile()) {
+    retargetInstancePaths(newIni + QStringLiteral(".linked-backup"),
+                          QDir::cleanPath(QDir::fromNativeSeparators(src)),
+                          QDir::fromNativeSeparators(dest));
+  }
   if (!retargetInstancePaths(newIni, QDir::cleanPath(QDir::fromNativeSeparators(src)),
                              QDir::fromNativeSeparators(dest))) {
     QMessageBox::warning(
@@ -1394,12 +1904,64 @@ void InstanceManagerDialog::deleteInstance()
     return;
   }
 
-  const auto files = i->objectsForDeletion();
+  auto files = i->objectsForDeletion();
+
+  // MO2 Revamped: a Nolvus instance (linked, or kept in place) uses Nolvus'
+  // own mods, overwrite, profiles and stock game: nothing inside the Nolvus
+  // folders is ever offered for deletion
+  const auto link   = Nolvus::readLink(i->iniPath());
+  bool keptNolvus   = false;
+  if (link.valid) {
+    QStringList nolvusFolders;
+    for (const QString& f : {link.root, link.installPath, link.archivePath, link.mo2Path,
+                             link.transferred ? QString() : link.modsPath,
+                             link.transferred ? QString() : link.stockGame}) {
+      if (!f.trimmed().isEmpty()) {
+        nolvusFolders << Nolvus::cleanPath(f);
+      }
+    }
+    const auto inNolvus = [&](const QString& path) {
+      const QString p = Nolvus::cleanPath(path);
+      for (const QString& f : nolvusFolders) {
+        if (p.compare(f, Qt::CaseInsensitive) == 0 ||
+            p.startsWith(f + QLatin1Char('/'), Qt::CaseInsensitive)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const auto before = files.size();
+    files.erase(std::remove_if(files.begin(), files.end(),
+                               [&](const Instance::Object& o) {
+                                 return inNolvus(o.path);
+                               }),
+                files.end());
+    keptNolvus = files.size() != before;
+  }
 
   FluentContentDialog dlg(
       this, QStringLiteral("DeleteInstanceDialog"),
       tr("Delete %1?").arg(i->displayName()),
       tr("Choose what to remove. Items the instance can't do without stay checked."));
+
+  if (keptNolvus) {
+    auto* note = new QLabel(tr("Nolvus' own folders (its mods, profiles, stock game and "
+                               "archives) are not listed: they are never deleted from "
+                               "here."),
+                            &dlg);
+    note->setWordWrap(true);
+    dlg.body()->addWidget(note);
+  }
+  if (Nolvus::canUndoTransfer(i->directory())) {
+    auto* note = new QLabel(tr("<b>This instance holds the list moved out of Nolvus.</b> "
+                               "Deleting its folder deletes those mods and the stock game. "
+                               "To give them back to Nolvus, use \"Undo the Nolvus "
+                               "transfer\" first."),
+                            &dlg);
+    note->setWordWrap(true);
+    note->setTextFormat(Qt::RichText);
+    dlg.body()->addWidget(note);
+  }
 
   // the paths in a card of check box rows
   auto* list = new QFrame(&dlg);
@@ -1439,8 +2001,9 @@ void InstanceManagerDialog::deleteInstance()
   scroll->setObjectName(QStringLiteral("deleteInstanceScroll"));
   scroll->setWidget(list);
   scroll->setWidgetResizable(true);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  scroll->setMinimumHeight(qMin(60 + 40 * static_cast<int>(checks.size()), 260));
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  // as tall as its rows, so one folder leaves no empty well below it
+  scroll->setFixedHeight(qMin(list->sizeHint().height() + 2, 260));
   dlg.body()->addWidget(scroll, 1);
 
   enum Choice
@@ -1453,6 +2016,8 @@ void InstanceManagerDialog::deleteInstance()
   auto* recycle   = dlg.addButton(tr("Move to Recycle Bin"), true);
   auto* permanent = dlg.addButton(tr("Delete permanently"));
   auto* cancel    = dlg.addButton(tr("Cancel"));
+  // Enter must not delete an instance
+  dlg.askFirst(cancel);
   connect(recycle, &QPushButton::clicked, &dlg, [&dlg] {
     dlg.done(Recycle);
   });
@@ -1505,17 +2070,28 @@ void InstanceManagerDialog::deleteInstance()
         continue;
       }
 
+      // MO2 Revamped: also its base and cache folders, and both ways: one of
+      // its folders inside a deleted one, or a deleted one inside its folder
+      // (downloads in D:\Downloads\Skyrim while it uses D:\Downloads)
       const QStringList used = {s.paths().downloads(), s.paths().mods(),
-                                s.paths().profiles(), s.paths().overwrite()};
+                                s.paths().profiles(), s.paths().overwrite(),
+                                s.paths().cache()};
+      // its base only one way: a deleted folder inside another instance's base
+      // (portable instances inside the installation's) doesn't take its files
+      const QString base = s.paths().base();
       for (const auto& path : selected) {
         const QString root = folderKey(path);
         const bool inside  = std::any_of(used.begin(), used.end(), [&](const QString& u) {
-          return !u.isEmpty() && folderKey(u).startsWith(root);
-        });
+          if (u.isEmpty()) {
+            return false;
+          }
+          const QString other = folderKey(u);
+          return other.startsWith(root) || root.startsWith(other);
+        }) || (!base.isEmpty() && folderKey(base).startsWith(root));
         if (inside) {
           usedElsewhere.append(tr("%1 (used by %2)")
-                                   .arg(QDir::toNativeSeparators(path))
-                                   .arg(other->displayName()));
+                                   .arg(QDir::toNativeSeparators(path),
+                                        other->displayName()));
         }
       }
     }
@@ -1535,11 +2111,27 @@ void InstanceManagerDialog::deleteInstance()
 
   // deleting
   const QString identifier = i->instanceIdentifier();
-  if (!doDelete(selected, (r == Recycle))) {
+  const bool hadShortcut   = shortcutExists(*i);
+  stopSizeScan();
+  const QStringList remaining = doDelete(selected, (r == Recycle));
+  if (!remaining.isEmpty()) {
+    QStringList shown;
+    for (const QString& path : remaining) {
+      shown.append(QDir::toNativeSeparators(path));
+    }
+    QMessageBox::warning(
+        this, tr("Delete instance"),
+        tr("These were not removed, so the instance keeps its shortcut, group and "
+           "notes:\n\n%1")
+            .arg(shown.join(QLatin1Char('\n'))));
     // part of it may be gone already: the list shows what is left
     updateInstances();
     updateList();
     return;
+  }
+  // it would open an instance that no longer exists
+  if (hadShortcut) {
+    env::instanceShortcut(*i).remove(env::Shortcut::Desktop);
   }
   setInstanceValue(GroupsSection, identifier, {});
   setInstanceValue(NotesSection, identifier, {});
@@ -1558,7 +2150,7 @@ void InstanceManagerDialog::setRestartOnSelect(bool b)
   }
 }
 
-bool InstanceManagerDialog::doDelete(const QStringList& files, bool recycle)
+QStringList InstanceManagerDialog::doDelete(const QStringList& files, bool recycle)
 {
   // logging
   for (auto&& f : files) {
@@ -1569,18 +2161,12 @@ bool InstanceManagerDialog::doDelete(const QStringList& files, bool recycle)
     }
   }
 
-  if (MOBase::shellDelete(files, recycle, this)) {
-    return true;
+  const auto result = MOShared::shellRemove(files, recycle, this);
+  if (!result.removed()) {
+    log::error("failed to delete {}, error {}", result.remaining.join(", "), result.error);
   }
 
-  const auto e = GetLastError();
-  if (e == ERROR_CANCELLED) {
-    log::debug("deletion cancelled by user");
-  } else {
-    log::error("failed to delete, {}", formatSystemMessage(e));
-  }
-
-  return false;
+  return result.remaining;
 }
 
 void InstanceManagerDialog::onSelection()
@@ -1642,8 +2228,10 @@ std::size_t InstanceManagerDialog::singleSelectionIndex() const
 
 const Instance* InstanceManagerDialog::singleSelection() const
 {
+  // the selection can still be the previous list's while the list is rebuilt:
+  // an index past the instances there are now is no instance
   const auto i = singleSelectionIndex();
-  if (i == NoSelection) {
+  if (i == NoSelection || i >= m_instances.size()) {
     return nullptr;
   }
 
@@ -1672,6 +2260,10 @@ void InstanceManagerDialog::fillData(const Instance& ii)
     caption << ii.gameName();
   }
   caption << (ii.isPortable() ? tr("Portable") : tr("Global"));
+  if (const auto nolvus = m_nolvusLabels.constFind(ii.directory());
+      nolvus != m_nolvusLabels.constEnd()) {
+    caption << nolvus.value();
+  }
   if (active) {
     caption << tr("Current instance");
   } else if (const QString used = lastUsed(ii); !used.isEmpty()) {
@@ -1783,6 +2375,7 @@ void InstanceManagerDialog::fillData(const Instance& ii)
                                 : (m_restartOnSelect ? tr("Switch to this instance")
                                                      : tr("Open")));
   m_switch->setEnabled(!alreadyOpen && hasPlugin);
+  quickChanged();
 }
 
 void InstanceManagerDialog::startSizeScan(const Instance& ii)
@@ -1791,32 +2384,42 @@ void InstanceManagerDialog::startSizeScan(const Instance& ii)
   if (m_sizeScan) {
     *m_sizeScan = true;
   }
-  m_sizeScan = std::make_shared<std::atomic_bool>(false);
+  m_sizeScan     = std::make_shared<std::atomic_bool>(false);
+  m_sizeScanDone = std::make_shared<std::atomic_bool>(false);
   static_cast<ElidedLabel*>(m_sizeRow.value)->setFullText(tr("Calculating…"));
 
   Settings settings(ii.iniPath());
   if (settings.iniStatus() != QSettings::NoError) {
     static_cast<ElidedLabel*>(m_sizeRow.value)->setFullText(tr("Unknown"));
+    *m_sizeScanDone = true;
     return;
   }
 
   const QStringList folders = {settings.paths().mods(), settings.paths().downloads(),
                                settings.paths().overwrite()};
   auto stop                 = m_sizeScan;
+  auto done                 = m_sizeScanDone;
   QPointer<InstanceManagerDialog> self(this);
 
-  QThreadPool::globalInstance()->start([folders, stop, self] {
+  QThreadPool::globalInstance()->start([folders, stop, done, self] {
     std::vector<qint64> sizes;
     for (const QString& folder : folders) {
+      if (*stop) {
+        break;
+      }
       qint64 total = 0;
-      QDirIterator it(folder, QDir::Files | QDir::Hidden | QDir::System,
-                      QDirIterator::Subdirectories);
-      while (it.hasNext() && !*stop) {
-        it.next();
-        total += it.fileInfo().size();
+      {
+        QDirIterator it(folder, QDir::Files | QDir::Hidden | QDir::System,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext() && !*stop) {
+          it.next();
+          total += it.fileInfo().size();
+        }
       }
       sizes.push_back(total);
     }
+    // the folders are let go of here (the iterators are gone)
+    *done = true;
     if (*stop) {
       return;
     }
@@ -1833,6 +2436,7 @@ void InstanceManagerDialog::startSizeScan(const Instance& ii)
                                    .arg(localizedByteSize(sizes[1]))
                                    .arg(localizedByteSize(sizes[2]));
           static_cast<ElidedLabel*>(self->m_sizeRow.value)->setFullText(text);
+          self->quickChanged();
         },
         Qt::QueuedConnection);
   });
@@ -1869,18 +2473,47 @@ void InstanceManagerDialog::duplicateInstance()
   const QString source       = QDir::cleanPath(i->directory());
   const auto parentDirectory = QFileInfo(source).dir().absolutePath();
 
-  const bool sameBase = QDir::cleanPath(QDir::fromNativeSeparators(i->baseDirectory()))
-                            .compare(source, Qt::CaseInsensitive) == 0;
-  const QString text =
-      sameBase ? tr("The copy gets its own folder with this instance's profiles, mods, "
-                    "downloads and settings.")
-               : tr("The copy gets its own folder with this instance's profiles and "
-                    "settings. Its mod data folder is elsewhere and stays shared with "
-                    "the original.");
+  // MO2 Revamped: what is copied and what stays shared, folder by folder: only what
+  // is inside the instance folder comes along (the profiles are copied wherever
+  // they are), so mods or downloads set to a folder elsewhere stay shared even
+  // when the base folder is the instance's own
+  QString text;
+  {
+    const Settings original(i->iniPath());
+    auto inSourceFolder = [&source](const QString& path) {
+      const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+      return (clean + QStringLiteral("/"))
+          .startsWith(source + QStringLiteral("/"), Qt::CaseInsensitive);
+    };
+
+    QStringList copied{tr("Settings"), tr("Profiles")};
+    QStringList shared;
+    const std::pair<QString, QString> folders[] = {
+        {tr("Mods"), original.paths().mods()},
+        {tr("Downloads"), original.paths().downloads()},
+        {tr("Overwrite"), original.paths().overwrite()}};
+    for (const auto& [label, path] : folders) {
+      if (inSourceFolder(path)) {
+        copied.append(label);
+      } else {
+        shared.append(QStringLiteral("%1: %2").arg(label, QDir::toNativeSeparators(path)));
+      }
+    }
+
+    text = tr("The copy gets its own folder with copies of: %1.")
+               .arg(copied.join(QStringLiteral(", ")));
+    if (!shared.isEmpty()) {
+      text += QStringLiteral("\n\n") +
+              tr("These folders are outside the instance folder, so the copy uses the "
+                 "same ones as the original:\n%1")
+                  .arg(shared.join(QLatin1Char('\n')));
+    }
+  }
 
   const auto name = getInstanceName(
       this, tr("Duplicate instance"), text, tr("Name of the copy"), parentDirectory,
-      m.makeUniqueName(i->displayName() + QStringLiteral(" ") + tr("copy"), parentDirectory),
+      m.makeUniqueName(tr("%1 copy").arg(QFileInfo(i->directory()).fileName()),
+                       parentDirectory),
       tr("Duplicate"), false);
   if (name.isEmpty()) {
     return;
@@ -1897,7 +2530,16 @@ void InstanceManagerDialog::duplicateInstance()
                             tr("The instance could not be copied: %1")
                                 .arg(QString::fromStdWString(formatSystemMessage(e))));
     }
+    // what was copied before it stopped may show as an instance
+    updateInstances();
+    updateList();
     return;
+  }
+
+  // a copied Nolvus transfer record would undo the original's transfer
+  for (const QString& f : QDir(destination).entryList(
+           {QStringLiteral("nolvus-transfer*.jsonl")}, QDir::Files)) {
+    QFile::remove(QDir(destination).filePath(f));
   }
 
   // paths in the copied settings that pointed into the original now point
@@ -1910,9 +2552,10 @@ void InstanceManagerDialog::duplicateInstance()
         tr("The instance was copied, but the copy's settings file could not be "
            "updated and may still point to the original's folders:\n%1")
             .arg(QDir::toNativeSeparators(newIni)));
-  } else if (!sameBase) {
-    // with the base folder elsewhere the profiles are usually there too; the
-    // copy gets its own, or both instances would change the same mod lists
+  } else {
+    // with the base folder elsewhere the profiles are usually there too (or they
+    // were set to a folder of their own); the copy gets its own, or both
+    // instances would change the same mod lists
     const Settings original(i->iniPath());
     const QString profiles =
         QDir::cleanPath(QDir::fromNativeSeparators(original.paths().profiles()));
@@ -1921,8 +2564,21 @@ void InstanceManagerDialog::duplicateInstance()
         (profiles + QStringLiteral("/")).startsWith(source + QStringLiteral("/"),
                                                     Qt::CaseInsensitive);
 
-    if (!inSource && QDir(profiles).exists() && !QFileInfo::exists(copied)) {
-      if (shellCopy(QStringList{QDir::toNativeSeparators(profiles)},
+    if (!inSource && QDir(profiles).exists()) {
+      // an old "profiles" folder left in the instance (from before its profiles
+      // were set elsewhere) came along with the copy, which then kept using the
+      // original's profiles without saying so: it is set aside
+      if (QFileInfo::exists(copied)) {
+        QString aside = copied + QStringLiteral("-old");
+        for (int n = 2; QFileInfo::exists(aside); ++n) {
+          aside = copied + QStringLiteral("-old%1").arg(n);
+        }
+        if (!QDir().rename(copied, aside)) {
+          log::error("can't set the old profiles folder {} aside", copied);
+        }
+      }
+      if (!QFileInfo::exists(copied) &&
+          shellCopy(QStringList{QDir::toNativeSeparators(profiles)},
                     QStringList{QDir::toNativeSeparators(copied)}, this)) {
         Settings s(newIni);
         s.paths().setProfiles(copied);
@@ -1931,6 +2587,11 @@ void InstanceManagerDialog::duplicateInstance()
         }
       } else {
         log::error("can't copy the profiles {} to {}", profiles, copied);
+        QMessageBox::warning(
+            this, tr("Duplicate instance"),
+            tr("The copy's profiles could not be created, so it shares its mod lists with "
+               "the original:\n%1")
+                .arg(QDir::toNativeSeparators(profiles)));
       }
     }
   }
@@ -1948,11 +2609,15 @@ void InstanceManagerDialog::clearData()
   if (m_sizeScan) {
     *m_sizeScan = true;
   }
-  m_emptyText->setText(m_instances.empty()
-                           ? tr("No instances yet. Create one with New instance.")
-                           : tr("Select an instance to see its folders."));
+  m_emptyText->setText(
+      !m_instances.empty() ? tr("Select an instance to see its folders.")
+      : !m_nolvus.empty()
+          ? tr("No instances yet. Open the Nolvus list found on the left, or "
+               "create an instance with New instance.")
+          : tr("No instances yet. Create one with New instance."));
   m_detailsStack->setCurrentIndex(0);
   setButtonsEnabled(false);
+  quickChanged();
 }
 
 void InstanceManagerDialog::setButtonsEnabled(bool b)
@@ -2040,7 +2705,7 @@ void InstanceManagerDialog::editNotes()
   auto* edit = new QPlainTextEdit(instanceValue(NotesSection, i->instanceIdentifier()), &dlg);
   edit->setObjectName(QStringLiteral("instanceNotesEdit"));
   edit->setAccessibleName(tr("Notes"));
-  edit->setPlaceholderText(tr("Stable setup with Seamless Co-op, for example"));
+  edit->setPlaceholderText(tr("Main playthrough, for example"));
   edit->setMinimumHeight(130);
   dlg.body()->addWidget(edit, 1);
 

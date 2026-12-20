@@ -1,8 +1,17 @@
 #include "pluginlistview.h"
 
 #include <QMimeData>
+#include <QScrollBar>
+#include <QPainter>
 #include <QStyle>
+#include <QStyledItemDelegate>
+#include <QHeaderView>
+#include <QResizeEvent>
+#include <QTimer>
 #include <QUrl>
+
+#include <algorithm>
+#include <memory>
 
 #include <report.h>
 #include <widgetutility.h>
@@ -19,6 +28,34 @@
 #include "pluginlistsortproxy.h"
 #include "ui_mainwindow.h"
 
+namespace
+{
+// the theme styles every row, and a styled row ignores the option's background:
+// the plugins of the selected mod are tinted here, as the mod list does
+class PluginRowDelegate : public QStyledItemDelegate
+{
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  void paint(QPainter* painter, const QStyleOptionViewItem& option,
+             const QModelIndex& index) const override
+  {
+    QStyleOptionViewItem opt(option);
+    const QColor color = index.data(Qt::BackgroundRole).value<QColor>();
+    if (color.isValid()) {
+      painter->fillRect(opt.rect,
+                        (opt.state & QStyle::State_Selected)
+                            ? color.lighter(ModListView::SelectedLighter)
+                        : (opt.state & QStyle::State_MouseOver)
+                            ? color.lighter(ModListView::HoverLighter)
+                            : color);
+      opt.state &= ~(QStyle::State_MouseOver | QStyle::State_Selected);
+    }
+    QStyledItemDelegate::paint(painter, opt, index);
+  }
+};
+}  // namespace
+
 using namespace MOBase;
 
 PluginListView::PluginListView(QWidget* parent)
@@ -28,6 +65,7 @@ PluginListView::PluginListView(QWidget* parent)
 {
   setVerticalScrollBar(m_Scrollbar);
   MOBase::setCustomizableColumns(this);
+  header()->setTextElideMode(Qt::ElideRight);
   installEventFilter(new CopyEventFilter(this));
 }
 
@@ -98,6 +136,7 @@ void PluginListView::updatePluginCount()
   int totalCount = masterCount + mediumMasterCount + lightMasterCount + regularCount;
 
   ui.counter->display(activeVisibleCount);
+  ui.counter->updateGeometry();
   ui.counter->setToolTip(
       tr("<table cellspacing=\"6\">"
          "<tr><th>Type</th><th>Active      </th><th>Total</th></tr>"
@@ -124,24 +163,106 @@ void PluginListView::updatePluginCount()
           .arg(mediumMasterCount));
 }
 
+void PluginListView::showEvent(QShowEvent* event)
+{
+  QTreeView::showEvent(event);
+  queueFit();
+  // updateFilter() does nothing unless the text or the options changed
+  if (m_sortProxy != nullptr && ui.filter != nullptr) {
+    m_sortProxy->updateFilter(ui.filter->text());
+  }
+}
+
+void PluginListView::resizeEvent(QResizeEvent* event)
+{
+  QTreeView::resizeEvent(event);
+  queueFit();
+}
+
+void PluginListView::queueFit()
+{
+  // after the header has laid itself out (a new width, a restored layout)
+  if (!m_fitQueued) {
+    m_fitQueued = true;
+    QTimer::singleShot(0, this, [this] {
+      m_fitQueued = false;
+      fitColumnsToWidth();
+    });
+  }
+}
+
+void PluginListView::fitColumnsToWidth()
+{
+  QHeaderView* h = header();
+  if (h == nullptr || h->count() < 2 || h->sectionResizeMode(0) != QHeaderView::Stretch) {
+    return;
+  }
+
+  // a saved width from another language can cut a column's title: once per start,
+  // when the list is first seen, such a column gets the room its title needs
+  if (!m_titlesFitted && isVisible()) {
+    m_titlesFitted = true;
+    for (int i = 1; i < h->count(); ++i) {
+      if (!h->isSectionHidden(i) && h->sectionSize(i) < h->sectionSizeHint(i)) {
+        h->resizeSection(i, h->sectionSizeHint(i));
+      }
+    }
+  }
+
+  const int available = viewport()->width();
+  // the names need room for most plugin names, not the whole list
+  const int nameWanted = std::max(160, available * 45 / 100);
+  int others           = 0;
+  for (int i = 1; i < h->count(); ++i) {
+    if (!h->isSectionHidden(i)) {
+      others += h->sectionSize(i);
+    }
+  }
+  int missing = nameWanted - (available - others);
+  if (missing <= 0) {
+    return;
+  }
+
+  // each column gives back what it has beyond its title and its contents
+  for (int i = 1; i < h->count() && missing > 0; ++i) {
+    if (h->isSectionHidden(i)) {
+      continue;
+    }
+    const int least = std::max(h->sectionSizeHint(i), sizeHintForColumn(i)) + 8;
+    const int spare = h->sectionSize(i) - least;
+    if (spare > 0) {
+      const int give = std::min(spare, missing);
+      h->resizeSection(i, h->sectionSize(i) - give);
+      missing -= give;
+    }
+  }
+
+  // still short of names (long titles in some languages): the titles end in "…",
+  // the icons and numbers under them stay whole
+  for (int i = 1; i < h->count() && missing > 0; ++i) {
+    if (h->isSectionHidden(i)) {
+      continue;
+    }
+    const int give =
+        std::min(h->sectionSize(i) - std::max(72, sizeHintForColumn(i) + 8), missing);
+    if (give > 0) {
+      h->resizeSection(i, h->sectionSize(i) - give);
+      missing -= give;
+    }
+  }
+}
+
 void PluginListView::onFilterChanged(const QString& filter)
 {
-  if (FluentIcons::active()) {
     // Fluent: the theme draws an accent edge around a filtered list
-    const bool active = !filter.isEmpty();
-    if (property("filterActive").toBool() != active) {
-      setProperty("filterActive", active);
-      style()->unpolish(this);
-      style()->polish(this);
-      update();
-    }
-  } else if (!filter.isEmpty()) {
-    setStyleSheet("QTreeView { border: 2px ridge #f00; }");
-    ui.counter->setStyleSheet("QLCDNumber { border: 2px ridge #f00; }");
-  } else {
-    setStyleSheet("");
-    ui.counter->setStyleSheet("");
+  const bool active = !filter.isEmpty();
+  if (property("filterActive").toBool() != active) {
+    setProperty("filterActive", active);
+    style()->unpolish(this);
+    style()->polish(this);
+    update();
   }
+
   updatePluginCount();
 }
 
@@ -153,14 +274,16 @@ void PluginListView::onSortButtonClicked()
 
   if (offline) {
     r = QMessageBox::question(topLevelWidget(), tr("Sorting plugins"),
-                              tr("Are you sure you want to sort your plugins list?") +
+                              tr("Sort the plugins with LOOT? The current order will "
+                                 "be replaced.") +
                                   "\r\n\r\n" +
                                   tr("Note: You are currently in offline mode and LOOT "
                                      "will not update the master list."),
                               QMessageBox::Yes | QMessageBox::No);
   } else {
     r = QMessageBox::question(topLevelWidget(), tr("Sorting plugins"),
-                              tr("Are you sure you want to sort your plugins list?"),
+                              tr("Sort the plugins with LOOT? The current order will "
+                                 "be replaced."),
                               QMessageBox::Yes | QMessageBox::No);
   }
 
@@ -199,8 +322,17 @@ void PluginListView::setSelected(const QModelIndex& current,
                                  const QModelIndexList& selected)
 {
   setCurrentIndex(indexModelToView(current));
+  // MO2 Revamped: one selection change for all of them; one per row made the
+  // mod list highlight run once per plugin (quadratic on a big selection)
+  QItemSelection selection;
   for (auto idx : selected) {
-    selectionModel()->select(indexModelToView(idx),
+    const QModelIndex view = indexModelToView(idx);
+    if (view.isValid()) {
+      selection.select(view, view);
+    }
+  }
+  if (!selection.isEmpty()) {
+    selectionModel()->select(selection,
                              QItemSelectionModel::Select | QItemSelectionModel::Rows);
   }
 }
@@ -216,13 +348,16 @@ void PluginListView::setup(OrganizerCore& core, MainWindow* mw, Ui::MainWindow* 
   setModel(m_sortProxy);
 
   sortByColumn(PluginList::COL_PRIORITY, Qt::AscendingOrder);
+  setItemDelegate(new PluginRowDelegate(this));
+  // a restored layout or a column the user widened: the name keeps its room
+  connect(header(), &QHeaderView::sectionResized, this, [this] { queueFit(); });
   setItemDelegateForColumn(PluginList::COL_FLAGS, new GenericIconDelegate(this));
 
   // counter
-  connect(core.pluginList(), &PluginList::writePluginsList, [=] {
+  connect(core.pluginList(), &PluginList::writePluginsList, this, [=] {
     updatePluginCount();
   });
-  connect(core.pluginList(), &PluginList::esplist_changed, [=] {
+  connect(core.pluginList(), &PluginList::esplist_changed, this, [=] {
     updatePluginCount();
   });
 
@@ -235,6 +370,34 @@ void PluginListView::setup(OrganizerCore& core, MainWindow* mw, Ui::MainWindow* 
   connect(ui.filter, &QLineEdit::textChanged, m_sortProxy,
           &PluginListSortProxy::updateFilter);
   connect(ui.filter, &QLineEdit::textChanged, this, &PluginListView::onFilterChanged);
+
+  // a forced refresh resets the model, which drops the selection: keep it by
+  // plugin name across the reset, and the scroll position with it
+  auto* plugins = core.pluginList();
+  auto keptSelection = std::make_shared<std::pair<QString, QStringList>>();
+  auto keptScroll    = std::make_shared<int>(0);
+  connect(plugins, &QAbstractItemModel::modelAboutToBeReset, this,
+          [this, plugins, keptSelection, keptScroll] {
+            keptSelection->first.clear();
+            keptSelection->second.clear();
+            const QModelIndex current = indexViewToModel(currentIndex());
+            if (current.isValid()) {
+              keptSelection->first = plugins->getName(current.row());
+            }
+            for (const auto& idx : indexViewToModel(selectionModel()->selectedRows())) {
+              keptSelection->second.append(plugins->getName(idx.row()));
+            }
+            *keptScroll = verticalScrollBar()->value();
+          });
+  connect(plugins, &QAbstractItemModel::modelReset, this,
+          [this, plugins, keptSelection, keptScroll] {
+            const auto current = plugins->indicesForNames({keptSelection->first});
+            const auto selected = plugins->indicesForNames(keptSelection->second);
+            if (!current.isEmpty() || !selected.isEmpty()) {
+              setSelected(current.isEmpty() ? QModelIndex() : current.front(), selected);
+            }
+            verticalScrollBar()->setValue(*keptScroll);
+          });
 
   // highligth mod list when selected
   connect(selectionModel(), &QItemSelectionModel::selectionChanged,
@@ -277,7 +440,7 @@ void PluginListView::onCustomContextMenuRequested(const QPoint& pos)
       backups->addAction(tr("Create plugin order backup"), this, [this] {
         m_createBackup();
       });
-      backups->addAction(tr("Restore plugin order backup..."), this, [this] {
+      backups->addAction(tr("Restore plugin order backup…"), this, [this] {
         m_restoreBackup();
       });
     }
@@ -303,10 +466,10 @@ void PluginListView::onDoubleClicked(const QModelIndex& index)
   }
 
   try {
-    if (selectionModel()->hasSelection() &&
-        selectionModel()->selectedRows().count() == 1) {
-
-      QModelIndex idx  = selectionModel()->currentIndex();
+    {
+      // the plugin double-clicked, whichever column; MO2 Revamped: not the
+      // selection, which Ctrl's first click had just toggled
+      QModelIndex idx  = index.siblingAtColumn(PluginList::COL_NAME);
       QString fileName = idx.data().toString();
 
       if (ModInfo::getIndex(m_core->pluginList()->origin(fileName)) == UINT_MAX) {
@@ -367,11 +530,12 @@ bool PluginListView::event(QEvent* event)
   if (event->type() == QEvent::KeyPress) {
     QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
 
-    if (keyEvent->modifiers() == Qt::ControlModifier &&
+    if ((keyEvent->modifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier &&
         (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
       if (selectionModel()->hasSelection() &&
           selectionModel()->selectedRows().count() == 1) {
-        QModelIndex idx  = selectionModel()->currentIndex();
+        QModelIndex idx =
+            selectionModel()->currentIndex().siblingAtColumn(PluginList::COL_NAME);
         QString fileName = idx.data().toString();
 
         if (ModInfo::getIndex(m_core->pluginList()->origin(fileName)) == UINT_MAX) {
@@ -387,7 +551,9 @@ bool PluginListView::event(QEvent* event)
                 sortColumn() == PluginList::COL_MODINDEX) &&
                (keyEvent->key() == Qt::Key_Up || keyEvent->key() == Qt::Key_Down)) {
       return moveSelection(keyEvent->key());
-    } else if (keyEvent->key() == Qt::Key_Space) {
+    } else if (keyEvent->key() == Qt::Key_Space &&
+               (keyEvent->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
+      // Alt+Space is the window menu
       return toggleSelectionState();
     }
     return QTreeView::event(event);

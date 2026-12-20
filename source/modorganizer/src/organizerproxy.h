@@ -2,6 +2,7 @@
 #define ORGANIZERPROXY_H
 
 #include <memory>
+#include <mutex>
 
 #include <imoinfo.h>
 #include <iplugin.h>
@@ -118,6 +119,7 @@ public:  // IOrganizer interface
 protected:
   // The container needs access to some callbacks to simulate startup.
   friend class PluginContainer;
+  friend class OrganizerPluginHost;
 
   /**
    * @brief Connect the signals from this proxy and all the child proxies (plugin list,
@@ -150,6 +152,14 @@ private:
   OrganizerCore::SignalPluginEnabled m_PluginDisabled;
 
   std::vector<boost::signals2::connection> m_Connections;
+
+  // MO2 Revamped: what the plugin connected to the program itself (onAboutToRun,
+  // onFinishedRun, onNextRefresh), kept so that disconnectSignals() drops it too
+  std::vector<boost::signals2::connection> m_PluginConnections;
+  std::mutex m_PluginConnectionsMutex;
+
+  // adds to m_PluginConnections; whether the connection was made
+  bool keepConnection(const boost::signals2::connection& connection);
 
   std::unique_ptr<DownloadManagerProxy> m_DownloadManagerProxy;
   std::unique_ptr<ModListProxy> m_ModListProxy;

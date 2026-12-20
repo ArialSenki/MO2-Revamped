@@ -23,11 +23,65 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QObject>
 #include <stdexcept>
 
+#include <optional>
+
 #include "archivefiletree.h"
 
 #include "log.h"
 
 using namespace MOBase;
+
+namespace
+{
+// MO2 Revamped: the parts of a path, without "." parts and empty ones (a
+// leading slash); nothing when it climbs out of the folder it is written to:
+// a ".." part, or a drive ("C:") first
+std::optional<QStringList> pathSegments(const QString& path)
+{
+  QString p = path;
+  p.replace(QLatin1Char('\\'), QLatin1Char('/'));
+  QStringList segments;
+  for (const QString& segment : p.split('/', Qt::SkipEmptyParts)) {
+    if (segment == QLatin1String(".")) {
+      continue;
+    }
+    if (segment == QLatin1String("..") ||
+        (segments.isEmpty() && segment.size() >= 2 && segment[1] == ':')) {
+      return std::nullopt;
+    }
+    segments.append(segment);
+  }
+  return segments;
+}
+
+// MO2 Revamped: a file's place in the mod's folder as it is written, from the
+// name in the archive or the one an installer gave it. A path that would land
+// elsewhere on the PC is not written. Characters Windows doesn't allow in names
+// become "_" (a colon would write a stream of the file), and the spaces and
+// dots Windows drops at the end of a name go: written through a \\?\ path they
+// made folders the game and Explorer can't open
+void addOutputPath(FileData* data, const QString& path)
+{
+  const auto segments = pathSegments(path);
+  if (!segments || segments->isEmpty()) {
+    log::warn("'{}' would be written outside the mod's folder; left out", path);
+    return;
+  }
+  QStringList cleaned;
+  for (QString segment : *segments) {
+    for (QChar& c : segment) {
+      if (c.unicode() < 32 || QStringLiteral("<>:\"|?*").contains(c)) {
+        c = '_';
+      }
+    }
+    while (segment.endsWith(' ') || segment.endsWith('.')) {
+      segment.chop(1);
+    }
+    cleaned.append(segment.isEmpty() ? QStringLiteral("_") : segment);
+  }
+  data->addOutputFilePath(cleaned.join(QLatin1Char('\\')).toStdWString());
+}
+}  // namespace
 
 /**
  * We use custom file entries to store the index.
@@ -105,7 +159,7 @@ public:  // Overrides:
           throw std::runtime_error("Invalid or oversized archive output");
         const auto& file = dynamic_cast<const ArchiveFileEntry&>(*entry);
         if (file.m_Index != -1)
-          data.at(file.m_Index)->addOutputFilePath(output.toStdWString());
+          addOutputPath(data.at(file.m_Index), output);
         if (entry->isDir())
           pending.emplace_back(entry->astree().get(), output + "\\");
       }
@@ -215,6 +269,7 @@ private:
   mutable std::vector<File> m_Files;
 };
 
+
 std::shared_ptr<ArchiveFileTree> ArchiveFileTree::makeTree(Archive const& archive)
 {
   auto const& data = archive.getFileList();
@@ -257,7 +312,7 @@ void ArchiveFileTree::mapToArchive(
     if (!aentry || !budget.admit(entry->path()) || !Revamped::archivePath(entry->path()))
       throw std::runtime_error("Invalid or oversized wizard path");
     if (aentry->m_Index != -1)
-      data.at(aentry->m_Index)->addOutputFilePath(entry->path().toStdWString());
+      addOutputPath(data.at(aentry->m_Index), entry->path());
     if (entry->isDir()) {
       const auto tree = entry->astree();
       for (const auto& child : *tree) {

@@ -77,9 +77,9 @@ private:
   Qt::SortOrder m_sortOrder;
 
   const ConflictItem* itemFromIndex(const QModelIndex& index) const;
-  QModelIndex indexFromItem(const ConflictItem* item, int col);
 
-  void doSort();
+  // the old row now at each row; empty when nothing was moved
+  std::vector<std::size_t> doSort();
 };
 
 class OverwriteConflictListModel : public ConflictListModel

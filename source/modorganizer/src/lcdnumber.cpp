@@ -64,7 +64,10 @@ void LCDNumber::useFrames(QWidget* root)
   }
 
   for (LCDNumber* lcd : root->findChildren<LCDNumber*>()) {
-    lcd->useFrame();
+    // this one is a plain count below the plugin list
+    if (lcd->objectName() != QLatin1String("activePluginsCounter")) {
+      lcd->useFrame();
+    }
   }
 }
 
@@ -88,11 +91,6 @@ void LCDNumber::setDisplayText(const QString& text)
   m_displayText = text;
   updateGeometry();
   update();
-}
-
-QString LCDNumber::displayText() const
-{
-  return m_displayText;
 }
 
 QString LCDNumber::shownText() const
@@ -127,5 +125,14 @@ void LCDNumber::paintEvent(QPaintEvent*)
   f.setWeight(QFont::DemiBold);
   p.setFont(f);
   p.setPen(palette().color(foregroundRole()));
-  p.drawText(rect(), Qt::AlignCenter, shownText());
+  const QString text = shownText();
+  p.drawText(rect(), Qt::AlignCenter, text);
+
+  // MO2 Revamped: display() changes the number without asking for a new
+  // size; the box stayed as wide as the first text and cut a longer one to
+  // its middle (3480 plugins read "48")
+  if (text.size() != m_sizedLength) {
+    m_sizedLength = text.size();
+    updateGeometry();
+  }
 }

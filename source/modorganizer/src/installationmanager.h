@@ -20,6 +20,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef INSTALLATIONMANAGER_H
 #define INSTALLATIONMANAGER_H
 
+#include <atomic>
+#include <optional>
 #include <guessedvalue.h>
 #include <ifiletree.h>
 #include <iinstallationmanager.h>
@@ -31,12 +33,22 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QProgressDialog>
 #include <Windows.h>
 #include <archive.h>
+#include <QSet>
 #include <errorcodes.h>
+#include <condition_variable>
+#include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 
-#include "modinfo.h"
-#include "plugincontainer.h"
+#include "installhost.h"
+#include "installslots.h"
+
+namespace MOBase
+{
+class IModInterface;
+}  // namespace MOBase
 
 // contains installation result from the manager, internal class
 // for MO2 that is not forwarded to plugin
@@ -51,7 +63,6 @@ public:
   // installation
   //
   QString name() const { return m_name; }
-  bool backupCreated() const { return m_backup; }
   bool merged() const { return m_merged; }
   bool replaced() const { return m_replaced; }
   bool hasIniTweaks() const { return m_iniTweaks; }
@@ -89,9 +100,10 @@ public:
   /**
    * @brief constructor
    *
-   * @param parent parent object.
+   * @param host what the manager asks of the rest of the program; it must outlive the
+   * manager
    **/
-  explicit InstallationManager();
+  explicit InstallationManager(IInstallHost* host);
 
   virtual ~InstallationManager();
 
@@ -106,7 +118,7 @@ public:
    * or a null if there is no such mod.
    */
   void notifyInstallationStart(QString const& archive, bool reinstallation,
-                               ModInfo::Ptr currentMod);
+                               MOBase::IModInterface* currentMod);
 
   /**
    * @brief notify all installer plugins that an installation has ended.
@@ -115,7 +127,8 @@ public:
    * @param currentMod The newly install mod, if result is SUCCESS, a null pointer
    * otherwise.
    */
-  void notifyInstallationEnd(const InstallationResult& result, ModInfo::Ptr newMod);
+  void notifyInstallationEnd(const InstallationResult& result,
+                             MOBase::IModInterface* newMod);
 
   /**
    * @brief update the directory where mods are to be installed
@@ -126,11 +139,6 @@ public:
   {
     m_ModsDirectory = modsDirectory;
   }
-
-  /**
-   *
-   */
-  void setPluginContainer(const PluginContainer* pluginContainer);
 
   /**
    * @brief update the directory where downloads are stored
@@ -165,6 +173,16 @@ public:
    * @return true if an installation is currently in progress
    **/
   bool isRunning() const;
+
+  // MO2 Revamped: the folders (names in the mods folder, any case) that are
+  // replaced without asking; a collection asks once for all its mods. Every
+  // other folder that exists is asked about as usual
+  void setApprovedReplacements(const QStringList& folders);
+
+  // MO2 Revamped: stops the extraction under way (the collection window's
+  // cancel, which has no progress window of its own to press)
+  // whether one was under way
+  bool cancelExtraction();
 
   /**
    * @brief retrieve a string describing the specified error code
@@ -261,6 +279,38 @@ public:
    */
   InstallationResult testOverwrite(MOBase::GuessedValue<QString>& modName);
 
+  // the mod that Replace set aside: back in place, or to the Recycle Bin; whoever
+  // called testOverwrite() calls one of them
+  void removeUnfinishedNewMod();
+  void restoreReplacedMod();
+  void discardReplacedMod();
+
+  // whether a cancelled or failed install put the old version back
+  bool replacedModRestored() const { return m_ReplacedRestored; }
+
+  // a new mod's install stopped, and its partial folder is gone
+  bool newModRemoved() const { return m_NewModRemoved; }
+
+  // a Merge stopped before any of its files reached the installed mod, or was
+  // undone: the mod is as it was
+  bool mergedModUntouched() const { return m_MergeUntouched; }
+
+  // a Merge that Mod Organizer didn't live to finish
+  using MergeLeftover = InstallSlots::MergeLeftover;
+  // the merges of this instance that stopped while their files were moving into
+  // the mod. Those that stopped before (the mod is whole, the extracted files
+  // are not) are removed here
+  std::vector<MergeLeftover> mergeLeftovers() const;
+  // the rest of the files go into the mod / the mod goes back to how it was
+  bool finishMerge(const MergeLeftover& leftover);
+  bool undoMerge(const MergeLeftover& leftover);
+
+  // old versions a Replace left behind in this instance, the newest of each mod;
+  // older copies of the same mods go in older
+  QStringList replacedLeftovers(QStringList* older = nullptr) const;
+  bool restoreLeftover(const QString& aside);
+  bool discardLeftover(const QString& aside);
+
   QString generateBackupName(const QString& directoryName) const;
 
 private:
@@ -283,6 +333,31 @@ private:
   bool ensureValidModName(MOBase::GuessedValue<QString>& name) const;
 
   void postInstallCleanup();
+
+  // MO2 Revamped: an archive of the script extender: asks where its files go,
+  // copies the loader and DLLs into the game folder and installs the rest as
+  // a mod. nullopt when it isn't one, or goes through the installers anyway
+  // install() without the Tester mode event (testerevents.h)
+  InstallationResult installNow(const QString& fileName,
+                                MOBase::GuessedValue<QString>& modName, int modID);
+
+  std::optional<InstallationResult>
+  installScriptExtender(std::shared_ptr<MOBase::IFileTree> tree,
+                        MOBase::GuessedValue<QString>& modName, const QString& gameName,
+                        int modID, const QString& version, const QString& newestVersion,
+                        int categoryID, int fileCategoryID, const QString& repository);
+
+  // MO2 Revamped: when 7-Zip can't open the archive, extracts it with the
+  // user's WinRAR (if they agree) and installs from that folder
+  enum class WinRARResult
+  {
+    NotTried,
+    Opened,
+    // cancelled, or failed and already reported
+    Stopped
+  };
+  WinRARResult tryWinRARFallback(const QString& fileName);
+  void endWinRARFallback();
 
 private slots:
 
@@ -308,6 +383,12 @@ signals:
    */
   void modReplaced(const QString fileName);
 
+  /**
+   * MO2 Revamped: where an extraction without its own window is (a
+   * collection's installs show it in the collection's window): percent, 0-100
+   */
+  void extractionProgress(int percent);
+
 private:
   struct CaseInsensitive
   {
@@ -332,10 +413,15 @@ private:
                     bool silent);
 
 private:
-  // The plugin container, mostly to check if installer are enabled or not.
-  const PluginContainer* m_PluginContainer;
+  // what the manager takes from the rest of the program
+  IInstallHost* m_Host;
 
   bool m_IsRunning;
+
+  // MO2 Revamped: the feature id of the installer that handled the archive
+  // ("install.fomod"), and its name, for Tester mode
+  QString m_TesterInstaller;
+  QString m_TesterInstallerName;
 
   QWidget* m_ParentWidget;
 
@@ -344,8 +430,41 @@ private:
 
   // Archive management.
   std::unique_ptr<Archive> m_ArchiveHandler;
+  std::atomic_bool m_Extracting = false;  // m_ArchiveHandler is, on its thread
+  // the 7-Zip handler while m_ArchiveHandler is a WinRAR-extracted folder
+  std::unique_ptr<Archive> m_SevenZipHandler;
+  QString m_WinRARFolder;
   QString m_CurrentFile;
+  QString m_ArchiveDateFallback;
+  int m_ArchiveFileID = 0;
   QString m_Password;
+  bool m_PasswordAsked     = false;
+  bool m_PasswordCancelled = false;
+  bool m_PasswordRejected  = false;
+
+  // MO2 Revamped: a silent extraction waits in the program's thread, so a password
+  // the extraction asks for meanwhile is handed to that thread here: the queued
+  // question waited for it, and it for the extraction, for ever
+  std::mutex m_SilentMutex;
+  std::condition_variable m_SilentWake;
+  bool m_SilentWaiting = false;
+  bool m_SilentAsking  = false;
+  // asks through the waiting thread; false when none waits
+  bool askThroughSilentWait();
+
+  QStringList replacedFolderRoots() const;
+  QString setAsideMod(const QString& modFolder) const;
+  void removeAsideSlot(const QString& aside) const;
+  QString makeMergeSlot(const QString& modFolder) const;
+
+  bool m_MergeUntouched = false;
+  bool m_ReplacedRestored = false;
+  QString m_NewModFolder;
+  QSet<QString> m_ApprovedReplacements;
+  bool m_NewModRemoved = false;
+  QString m_ReplacedFolder;
+  QString m_ReplacedTarget;
+  std::optional<QString> m_ReplacedInstallFile;
 
   // Map from entries in the tree that is used by the installer and absolute
   // paths to temporary files.

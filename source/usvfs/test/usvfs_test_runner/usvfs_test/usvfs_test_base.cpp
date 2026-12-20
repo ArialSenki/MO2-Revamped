@@ -861,7 +861,7 @@ void usvfs_test_base::run_ops(bool should_succeed, const wstring& preargs,
 
   if (!m_o.mount.empty()) {
     commandline += L" -basedir ";
-    commandline += m_o.mount;
+    commandline += test::quoted_path(m_o.mount);
     commandlog += " -basedir ";
     commandlog += m_o.mount.filename().string();
   }
@@ -874,7 +874,7 @@ void usvfs_test_base::run_ops(bool should_succeed, const wstring& preargs,
   }
 
   commandline += L" -cout+ ";
-  commandline += m_o.output;
+  commandline += test::quoted_path(m_o.output);
   commandlog += " -cout+ ";
   commandlog += m_o.output.filename().string();
 
@@ -894,14 +894,14 @@ void usvfs_test_base::run_ops(bool should_succeed, const wstring& preargs,
 
   if (!rel_path.empty()) {
     commandline += L" ";
-    commandline += m_o.mount / rel_path;
+    commandline += test::quoted_path(m_o.mount / rel_path);
     commandlog += " ";
     commandlog += MOUNT_LABEL + rel_path.string();
   }
 
   if (!rel_path2.empty()) {
     commandline += L" ";
-    commandline += m_o.mount / rel_path2;
+    commandline += test::quoted_path(m_o.mount / rel_path2);
     commandlog += " ";
     commandlog += MOUNT_LABEL + rel_path2.string();
   }

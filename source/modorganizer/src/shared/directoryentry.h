@@ -98,8 +98,21 @@ public:
                   const std::wstring& archivePath, int priority, int order,
                   DirectoryStats& stats);
 
-  void addFromList(const std::wstring& originName, const std::wstring& directory,
-                   env::Directory& root, int priority, DirectoryStats& stats);
+  // MO2 Revamped: the files of an archive the game plugin read (gamearchives.h),
+  // given as paths inside the data folder ("/" separated), from the archive
+  // archiveName of the origin; order as in addFromBSA
+  void addFromArchiveList(const std::wstring& originName, const std::wstring& directory,
+                          int priority, const std::wstring& archiveName, int order,
+                          const std::vector<std::wstring>& files, FILETIME fileTime,
+                          DirectoryStats& stats);
+
+  // MO2 Revamped: moves the loose files of the origin originName in the folder
+  // `from` (and below it) to the folder `to`, keeping their paths under it: a
+  // game that puts a mod's top folders elsewhere in the game's folder (Baldur's
+  // Gate 3's mapper: "Public" goes to "Data/Public"). The source folder goes
+  // when nothing else is left in it. Gives the number of files moved
+  std::size_t moveOriginFiles(const std::wstring& originName, const std::wstring& from,
+                              const std::wstring& to, DirectoryStats& stats);
 
   void propagateOrigin(OriginID origin);
 
@@ -112,21 +125,9 @@ public:
   FilesOrigin& getOriginByName(const std::wstring& name) const;
   const FilesOrigin* findOriginByID(OriginID ID) const;
 
-  OriginID anyOrigin() const;
-
   std::vector<FileEntryPtr> getFiles() const;
 
   const SubDirectories& getSubDirectories() const { return m_SubDirectories; }
-
-  template <class F>
-  void forEachDirectory(F&& f) const
-  {
-    for (auto&& d : m_SubDirectories) {
-      if (!f(*d)) {
-        break;
-      }
-    }
-  }
 
   template <class F>
   void forEachFile(F&& f) const
@@ -168,7 +169,6 @@ public:
                               bool alreadyLowerCase = false) const;
   const FileEntryPtr findFile(const DirectoryEntryFileKey& key) const;
 
-  bool hasFile(const std::wstring& name) const;
   bool containsArchive(std::wstring archiveName);
 
   // search through this directory and all subdirectories for a file by the
@@ -194,15 +194,15 @@ public:
 
   bool remove(const std::wstring& fileName, OriginID* origin);
 
-  bool hasContentsFromOrigin(OriginID originID) const;
-
   FilesOrigin& createOrigin(const std::wstring& originName,
                             const std::wstring& directory, int priority,
                             DirectoryStats& stats);
 
   void removeFiles(const std::set<FileIndex>& indices);
 
-  void dump(const std::wstring& file) const;
+  // writes the list of loose files to a text file; false when it can't, with why in
+  // `error`
+  bool dump(const std::wstring& file, std::string* error = nullptr) const;
 
 private:
   using FilesMap             = std::map<std::wstring, FileIndex>;
@@ -230,22 +230,13 @@ private:
                       FILETIME fileTime, std::wstring_view archive, int order,
                       DirectoryStats& stats);
 
-  FileEntryPtr insert(env::File& file, FilesOrigin& origin, std::wstring_view archive,
-                      int order, DirectoryStats& stats);
-
   void addFiles(env::DirectoryWalker& walker, FilesOrigin& origin,
                 const std::wstring& path, DirectoryStats& stats);
 
   void addFiles(FilesOrigin& origin, BSA::Folder::Ptr archiveFolder, FILETIME fileTime,
                 const std::wstring& archiveName, int order, DirectoryStats& stats);
 
-  void addDir(FilesOrigin& origin, env::Directory& d, DirectoryStats& stats);
-
   DirectoryEntry* getSubDirectory(std::wstring_view name, bool create,
-                                  DirectoryStats& stats,
-                                  OriginID originID = InvalidOriginID);
-
-  DirectoryEntry* getSubDirectory(env::Directory& dir, bool create,
                                   DirectoryStats& stats,
                                   OriginID originID = InvalidOriginID);
 

@@ -22,8 +22,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <log.h>
 #include <report.h>
+#include <safewritefile.h>
 #include <utility.h>
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -37,17 +39,45 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 using namespace MOBase;
 
-CategoryFactory* CategoryFactory::s_Instance = nullptr;
+namespace
+{
+// MO2 Revamped: categories.dat and nexuscatmap.dat are one entry per line with
+// '|' between the fields, so a name can't hold either
+QString cleanCategoryName(QString name)
+{
+  name.remove(QLatin1Char('|'));
+  name.replace(QLatin1Char('\r'), QLatin1Char(' '));
+  name.replace(QLatin1Char('\n'), QLatin1Char(' '));
+  return name;
+}
+
+enum class Read
+{
+  Missing,
+  Unreadable,
+  Done
+};
+
+// MO2 Revamped: a file read whole, before anything is taken from it. Line by line, a
+// read that failed (part of the file held by another program, a drive that stopped
+// answering) gave empty lines for ever and MO2 hung
+Read readWhole(const QString& path, QByteArray& content)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return file.exists() ? Read::Unreadable : Read::Missing;
+  }
+  content = file.readAll();
+  return file.error() == QFileDevice::NoError ? Read::Done : Read::Unreadable;
+}
+}  // namespace
 
 QString CategoryFactory::categoriesFilePath()
 {
   return qApp->property("dataPath").toString() + "/categories.dat";
 }
 
-CategoryFactory::CategoryFactory() : QObject()
-{
-  atexit(&cleanup);
-}
+CategoryFactory::CategoryFactory() : QObject() {}
 
 QString CategoryFactory::nexusMappingFilePath()
 {
@@ -57,13 +87,27 @@ QString CategoryFactory::nexusMappingFilePath()
 void CategoryFactory::loadCategories()
 {
   reset();
+  m_Unreadable.clear();
+  m_ToldUnreadable = false;
 
-  QFile categoryFile(categoriesFilePath());
-  bool needLoad = false;
+  // MO2 Revamped: a file that is there and can't be read is never saved over with
+  // what could be read (saveCategories() refuses until it is loaded again)
+  const auto unreadable = [this](const QString& path) {
+    m_Unreadable = path;
+    log::error("{} can't be read; the categories aren't saved over it until it can",
+               QDir::toNativeSeparators(path));
+  };
 
-  if (!categoryFile.open(QIODevice::ReadOnly)) {
-    needLoad = true;
-  } else {
+  QByteArray categoryContent;
+  const Read categories = readWhole(categoriesFilePath(), categoryContent);
+  bool needLoad         = categories != Read::Done;
+  if (categories == Read::Unreadable) {
+    unreadable(categoriesFilePath());
+  }
+
+  if (!needLoad) {
+    QBuffer categoryFile(&categoryContent);
+    categoryFile.open(QIODevice::ReadOnly);
     int lineNum = 0;
     while (!categoryFile.atEnd()) {
       QByteArray line = categoryFile.readLine();
@@ -107,12 +151,17 @@ void CategoryFactory::loadCategories()
                    line.constData(), cells.count());
       }
     }
-    categoryFile.close();
 
-    QFile nexusMapFile(nexusMappingFilePath());
-    if (!nexusMapFile.open(QIODevice::ReadOnly)) {
-      needLoad = true;
-    } else {
+    // MO2 Revamped: no mapping file (an instance from before 2.5, whose mappings
+    // are in categories.dat itself) leaves the user's categories as they are;
+    // upstream added the default list on top of them, with the same ids
+    QByteArray mapContent;
+    const Read mapping = readWhole(nexusMappingFilePath(), mapContent);
+    if (mapping == Read::Unreadable) {
+      unreadable(nexusMappingFilePath());
+    } else if (mapping == Read::Done) {
+      QBuffer nexusMapFile(&mapContent);
+      nexusMapFile.open(QIODevice::ReadOnly);
       int nexLineNum = 0;
       while (!nexusMapFile.atEnd()) {
         QByteArray nexLine = nexusMapFile.readLine();
@@ -139,7 +188,6 @@ void CategoryFactory::loadCategories()
         }
       }
     }
-    nexusMapFile.close();
   }
 
   // Older category drag-and-drop handlers could persist a Nexus name as its
@@ -200,13 +248,16 @@ void CategoryFactory::loadCategories()
   if (!repairedMappings.empty()) {
     log::info("Repaired {} truncated Nexus category mappings from saved category names",
               repairedMappings.size());
-    saveCategories();
+    if (m_Unreadable.isEmpty()) {
+      saveCategories();
+    }
   }
 
   std::sort(m_Categories.begin(), m_Categories.end());
-  setParents();
   if (needLoad)
     loadDefaultCategories();
+  // after the defaults: they have parents too, and none of them showed as having children
+  setParents();
 }
 
 CategoryFactory& CategoryFactory::instance()
@@ -240,67 +291,65 @@ void CategoryFactory::setParents()
   }
 }
 
-void CategoryFactory::cleanup()
-{
-  delete s_Instance;
-  s_Instance = nullptr;
-}
-
 void CategoryFactory::saveCategories()
 {
-  QFile categoryFile(categoriesFilePath());
+  if (!m_Unreadable.isEmpty()) {
+    // said once, not at every change
+    if (!m_ToldUnreadable) {
+      m_ToldUnreadable = true;
+      reportError(tr("The categories can't be read from %1, so changes to them aren't "
+                     "saved. Check that no other program has the file open, then restart "
+                     "Mod Organizer.")
+                      .arg(QDir::toNativeSeparators(m_Unreadable)));
+    }
+    return;
+  }
 
-  if (!categoryFile.open(QIODevice::WriteOnly)) {
+  // MO2 Revamped: through a temporary file, so a failed write doesn't leave the
+  // file empty or cut; names lose any '|' or line break that would split a line
+  try {
+    SafeWriteFile categoryFile(categoriesFilePath());
+    for (const auto& category : m_Categories) {
+      if (category.ID() == 0) {
+        continue;
+      }
+      QByteArray line;
+      line.append(QByteArray::number(category.ID()))
+          .append("|")
+          .append(cleanCategoryName(category.name()).toUtf8())
+          .append("|")
+          .append(QByteArray::number(category.parentID()))
+          .append("\n");
+      if (categoryFile->write(line) != line.size()) {
+        reportError(tr("Failed to save custom categories"));
+        return;
+      }
+    }
+    categoryFile.commit();
+  } catch (const std::exception&) {
     reportError(tr("Failed to save custom categories"));
     return;
   }
 
-  categoryFile.resize(0);
-  for (const auto& category : m_Categories) {
-    if (category.ID() == 0) {
-      continue;
+  try {
+    SafeWriteFile nexusMapFile(nexusMappingFilePath());
+    for (const auto& nexMap : m_NexusMap) {
+      QByteArray line;
+      line.append(QByteArray::number(nexMap.second.categoryID())).append("|");
+      line.append(cleanCategoryName(nexMap.second.name()).toUtf8()).append("|");
+      line.append(QByteArray::number(nexMap.second.ID())).append("\n");
+      if (nexusMapFile->write(line) != line.size()) {
+        reportError(tr("Failed to save nexus category mappings"));
+        return;
+      }
     }
-    QByteArray line;
-    line.append(QByteArray::number(category.ID()))
-        .append("|")
-        .append(category.name().toUtf8())
-        .append("|")
-        .append(QByteArray::number(category.parentID()))
-        .append("\n");
-    categoryFile.write(line);
-  }
-  categoryFile.close();
-
-  QFile nexusMapFile(nexusMappingFilePath());
-
-  if (!nexusMapFile.open(QIODevice::WriteOnly)) {
+    nexusMapFile.commit();
+  } catch (const std::exception&) {
     reportError(tr("Failed to save nexus category mappings"));
     return;
   }
 
-  nexusMapFile.resize(0);
-  for (const auto& nexMap : m_NexusMap) {
-    QByteArray line;
-    line.append(QByteArray::number(nexMap.second.categoryID())).append("|");
-    line.append(nexMap.second.name().toUtf8()).append("|");
-    line.append(QByteArray::number(nexMap.second.ID())).append("\n");
-    nexusMapFile.write(line);
-  }
-  nexusMapFile.close();
-
   emit categoriesSaved();
-}
-
-unsigned int
-CategoryFactory::countCategories(std::function<bool(const Category& category)> filter)
-{
-  unsigned int result = 0;
-  for (const Category& cat : m_Categories) {
-    if (filter(cat)) {
-      ++result;
-    }
-  }
-  return result;
 }
 
 int CategoryFactory::addCategory(const QString& name,
@@ -320,8 +369,8 @@ int CategoryFactory::addCategory(const QString& name,
 void CategoryFactory::addCategory(int id, const QString& name, int parentID)
 {
   int index = static_cast<int>(m_Categories.size());
-  m_Categories.push_back(
-      Category(index, id, name, parentID, std::vector<NexusCategory>()));
+  m_Categories.push_back(Category(index, id, cleanCategoryName(name), parentID,
+                                  std::vector<NexusCategory>()));
   m_IDMap[id] = index;
 }
 
@@ -334,7 +383,8 @@ void CategoryFactory::addCategory(int id, const QString& name,
     m_NexusMap.at(nexusCat.ID()).setCategoryID(id);
   }
   int index = static_cast<int>(m_Categories.size());
-  m_Categories.push_back(Category(index, id, name, parentID, nexusCats));
+  m_Categories.push_back(
+      Category(index, id, cleanCategoryName(name), parentID, nexusCats));
   m_IDMap[id] = index;
 }
 
@@ -467,7 +517,8 @@ void CategoryFactory::loadDefaultCategories()
   addCategory(44, "Equipment", 43);
   addCategory(45, "Home/Settlement", 43);
   addCategory(10, "Body, Face, & Hair", 0);
-  addCategory(39, "Tattoos", 10);
+  // MO2 Revamped: its own number, upstream gave it Voice's (39)
+  addCategory(59, "Tattoos", 10);
   addCategory(40, "Character Presets", 0);
   addCategory(11, "Items", 0);
   addCategory(32, "Mercantile", 0);
@@ -564,6 +615,12 @@ QString CategoryFactory::getCategoryName(unsigned int index) const
   return m_Categories[index].name();
 }
 
+QString CategoryFactory::getCategoryDisplayName(unsigned int index) const
+{
+  const QString name = getCategoryName(index);
+  return m_Categories[index].ID() == 0 ? tr("None") : name;
+}
+
 QString CategoryFactory::getSpecialCategoryName(SpecialCategories type) const
 {
   QString label;
@@ -604,9 +661,7 @@ QString CategoryFactory::getSpecialCategoryName(SpecialCategories type) const
   default:
     return {};
   }
-  // Fluent lists the built-in filters by name; classic themes keep the
-  // angle brackets that set them apart from user categories
-  return FluentIcons::active() ? label : QString("<%1>").arg(label);
+  return label;
 }
 
 QString CategoryFactory::getCategoryNameByID(int id) const
@@ -618,7 +673,7 @@ QString CategoryFactory::getCategoryNameByID(int id) const
   } else {
     const auto index = itor->second;
     if (index >= m_Categories.size()) {
-      return {};
+      return {};  // cov-exclude: m_IDMap only holds indexes of m_Categories
     }
 
     return m_Categories[index].name();

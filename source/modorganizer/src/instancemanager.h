@@ -4,6 +4,8 @@
 #include <QSettings>
 #include <QString>
 
+#include <vector>
+
 namespace MOBase
 {
 class IPluginGame;
@@ -112,6 +114,9 @@ public:
   //
   SetupResults setup(PluginContainer& plugins);
 
+  // the same with the game plugins listed
+  SetupResults setup(const std::vector<MOBase::IPluginGame*>& games);
+
   // overrides the game name and directory
   //
   void setGame(const QString& name, const QString& dir,
@@ -208,13 +213,15 @@ private:
   QString m_dir;
   bool m_portable;
   QString m_gameName, m_gameDir, m_gameVariant, m_baseDir;
+  // the edition was cleared by setGame(): not read back from the ini
+  bool m_variantReset = false;
   MOBase::IPluginGame* m_plugin;
   QString m_profile;
   bool m_profileSelectionMissing = false;
 
   // figures out the game plugin for this instance
   //
-  SetupResults getGamePlugin(PluginContainer& plugins);
+  SetupResults getGamePlugin(const std::vector<MOBase::IPluginGame*>& games);
 
   // figures out the profile name for this instance
   //
@@ -235,9 +242,17 @@ public:
   //
   static InstanceManager& singleton();
 
+  // the folder the program's own instances (portablePath() and what is under it) are
+  // in, instead of the program's folder; only the tests set it
+  static void setApplicationDirectory(const QString& directory);
+
   // overrides instance name found in registry
   //
   void overrideInstance(const QString& instanceName);
+
+  // the instance -i asked for, unless another one was chosen since
+  //
+  std::optional<QString> overriddenInstance() const { return m_overrideInstanceName; }
 
   // overrides profile name from INI for currentInstance()
   //
@@ -264,6 +279,11 @@ public:
 
   MOBase::IPluginGame* gamePluginForDirectory(const QString& dir,
                                               PluginContainer& plugins) const;
+
+  // the same with the game plugins listed
+  const MOBase::IPluginGame*
+  gamePluginForDirectory(const QString& dir,
+                         const std::vector<MOBase::IPluginGame*>& games) const;
 
   // clears the instance name from the registry; on restart, this will make MO
   // either select the portable instance if it exists, or display the instance
@@ -345,10 +365,6 @@ public:
   //
   QString makeUniqueName(const QString& instanceName,
                          const QString& parentDirectory = {}) const;
-
-  // returns whether a global instance with this name already exists
-  //
-  bool instanceExists(const QString& instanceName) const;
 
   // returns the absolute path of a global instance with the given name; this
   // does not check if the name is valid or if exists

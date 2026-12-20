@@ -23,9 +23,19 @@ void restyle(QWidget* root, bool allowScroll = true);
 // label placed right below a check box becomes the row's description.
 void switchRows(QWidget* root);
 
+// gives a Settings page the shared geometry: one header for its title and
+// subtitle, and the same page margin, gap between cards and card margins on
+// every page; call after restyle() and before scrollAtEdge()
+void normalizePage(QWidget* page);
+
 // puts a page without a scroll area into one; restyle() does this too, but
 // pages built lazily need it up front so they do not inflate the dialog
 void wrapInScrollArea(QWidget* page);
+
+// Windows 11 puts a page's scroll bar at the window's edge: the page's own
+// scroll areas keep their gap to the edge inside, with the bar beyond it.
+// The dialog sets its right margin to 0; calling it again is harmless.
+void scrollAtEdge(QWidget* page, int gap = 16);
 
 }  // namespace FluentSettings
 
