@@ -1,6 +1,6 @@
 # MO2 Revamped
 
-**[Download beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · [Game guide](docs/user-guide/games.md) · [Español](README.es.md) · [Release history](HISTORY.md) · [Get help](#help)
+**[Download beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · [Game guide](docs/user-guide/games.md) · [Release history](HISTORY.md) · [Get help](#help)
 
 I maintain this unofficial community edition of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer). It builds on MO2 2.5.2 and keeps its game support. Use one installation for several games, with a separate instance for each. Within an instance you can switch between profiles to try a new mod list without rebuilding your usual one.
 
@@ -8,11 +8,10 @@ I maintain this unofficial community edition of [Mod Organizer 2](https://github
 
 | Version | Download and notes | Source |
 | --- | --- | --- |
-| **1.1.0 beta 21** | [Current beta](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) | [Beta 21](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) |
+| **1.1.0 beta 21** | [Recommended download](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) | [Beta 21](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) |
 | **2.0.0-dev.1** | [Unstable Windows test build](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1) | [Development snapshot](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-dev.1) |
-| **1.0.2** | [Previous stable release](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2) | [1.0.2](https://github.com/ArialSenki/MO2-Revamped/tree/v1.0.2) |
 
-For **beta 21**, download `MO2-Revamped-Setup-1.1.0-beta.21.exe` and `SHA256SUMS.txt`. The **Code** button gives you the source. The installer is under **Assets** on the release page.
+For everyday use, I recommend **beta 21**. Download `MO2-Revamped-Setup-1.1.0-beta.21.exe` and `SHA256SUMS.txt`. The **Code** button gives you the source. The installer is under **Assets** on the release page.
 
 > **Testing 2.0?** Use a separate folder and a fresh profile. Test upgrades on a copy. This build adds optional real deployment for Cyberpunk 2077, per-profile script extender installation and a Steam game file check. [Read the testing notes first](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1).
 

@@ -1,20 +1,16 @@
-# Release history / Historial de versiones
+# Release history
 
-[All projects / Todos los proyectos](https://github.com/ArialSenki/ArialSenki/blob/main/HISTORY.md) · 2026-12-20
+[All projects](https://github.com/ArialSenki/ArialSenki/blob/main/HISTORY.md) · 2026-12-20
 
 **Version** opens the source tag or, where marked †, a commit that identifies the build. **Dates** open the Nexus file list or GitHub release. Archived files are for reference. A dash means no matching listing was found.
-
-**Versión** abre la etiqueta del código o, si lleva †, un cambio que identifica esa versión. **Las fechas** abren los archivos de Nexus o la publicación en GitHub. Un guion indica que no consta en esa plataforma. Las variantes de una misma versión se agrupan en una fila.
 
 ## MO2 Revamped
 
 [Files](https://www.nexusmods.com/site/mods/2612?tab=files) · [Nexus changelog](https://www.nexusmods.com/site/mods/2612?tab=logs) · [GitHub Releases](https://github.com/ArialSenki/MO2-Revamped/releases) · [CHANGELOG.md](https://github.com/ArialSenki/MO2-Revamped/blob/main/CHANGELOG.md)
 
-**Beta 21** is the source on `main`. **2.0.0-dev.1** is an unstable Windows test build. Use a separate folder and profile. [Compare the two builds](README.md#which-version-should-i-use).
+**Beta 21** is the recommended download. The source on `main` matches this build. **2.0.0-dev.1** is an unstable Windows test build. Use a separate folder and profile. [Compare the two builds](README.md#which-version-should-i-use).
 
-**La rama `main` contiene el código de la beta 21.** Para probar la versión experimental 2.0 en Windows, usa otra carpeta y un perfil aparte. [Guía en español](README.es.md).
-
-| Version / Versión | Nexus Mods | GitHub Releases |
+| Version | Nexus Mods | GitHub Releases |
 | --- | --- | --- |
 | [`2.0.0-dev.1`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-dev.1) | [2026-12-20](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-20](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1) |
 | [`1.1.0-beta.21`](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) | [2026-12-09](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-08](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) |
@@ -43,15 +39,15 @@
 | [`1.0.1`](https://github.com/ArialSenki/MO2-Revamped/tree/v1.0.1) | — | [2026-10-12](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.1) |
 | [`1.0.0`](https://github.com/ArialSenki/MO2-Revamped/tree/v1.0.0) | — | [2026-10-08](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.0) |
 
-### Reading older snapshots / Cómo leer las versiones anteriores
+### Checking your download
+
+Nexus wraps the installer in a ZIP. GitHub lists the EXE directly under **Assets**. I checked the installers from all 11 releases shared by the two sites on 20 December 2026. Each EXE matched its GitHub counterpart by SHA-256. To compare a download, extract the EXE first and use that release’s `SHA256SUMS.txt`.
+
+### Reading older snapshots
 
 Some README files inside the tags still link to an earlier download. For example, the beta 21 snapshot links to beta 20. Use the row above for the version you want. The version in the installer script matches the tag for all 26 entries. The upstream MO2 file version, 2.5.2, is separate.
 
-Algunos README antiguos todavía enlazan a una descarga anterior. Por ejemplo, el de la etiqueta beta 21 apunta a la beta 20. Usa la fila de la versión que buscas. La versión del script de compilación coincide con la etiqueta en las 26 entradas. El número 2.5.2 corresponde al proyecto original.
-
 **Same number in Windows, different installers.** Windows shows `1.1.0.0` under **Product version** for the 1.1.0 beta 1–6 and beta 8 installers on GitHub. If you have an old copy, open PowerShell in its folder and run `Get-FileHash -Algorithm SHA256 ".\installer.exe"` with your file name. Compare the full result with `SHA256SUMS.txt` on the release page. You can also use the list below to identify a renamed installer.
-
-**Un mismo número en Windows para varias betas.** Los instaladores de las betas 1 a 6 y 8 de la 1.1.0 muestran `1.1.0.0` en **Versión del producto**. Para identificar una copia antigua, abre PowerShell en su carpeta, sustituye `installer.exe` por el nombre del archivo en el comando anterior y compara el resultado completo con `SHA256SUMS.txt` de la publicación o con la lista de abajo.
 
 <details>
 <summary>SHA-256 · Betas 1–6 & 8</summary>
@@ -81,16 +77,12 @@ Algunos README antiguos todavía enlazan a una descarga anterior. Por ejemplo, e
 
 **Installing several files from one Nexus page?** The 25 older GitHub releases look up the suggested name by mod page. In `2.0.0-dev.1` the installer also considers the file ID and title. [How to avoid replacing a different mod](docs/KNOWN-ISSUES.md).
 
-**¿Vas a instalar varios archivos de una misma ficha?** Las 25 versiones anteriores de GitHub proponen el nombre por página de Nexus. La `2.0.0-dev.1` también tiene en cuenta el identificador de archivo y su título. [Cómo evitar una sustitución por error](docs/KNOWN-ISSUES.md#en-español).
-
 **Old Nexus links.** The four game-specific links in the `v1.1.0-dev.3` README no longer lead to downloads. Use the [current Nexus file list](https://www.nexusmods.com/site/mods/2612?tab=files). For code under `source/`, see the [upstream directory](docs/UPSTREAMS.md#links-in-bundled-readmes).
 
-**Enlaces antiguos.** Las cuatro fichas por juego del README de `v1.1.0-dev.3` se retiraron. Consulta la [lista actual de archivos](https://www.nexusmods.com/site/mods/2612?tab=files) y elige una versión disponible.
-
 <details>
-<summary>README links by tag · Enlaces del README por etiqueta</summary>
+<summary>README links by tag</summary>
 
-| Source tag / Etiqueta | First release link / Primer enlace |
+| Source tag | First release link |
 | --- | --- |
 | `v1.1.0-beta.21` | `v1.1.0-beta.20` |
 | `v1.1.0-beta.18` | `v1.1.0-beta.17` |

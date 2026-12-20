@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report this. The more of the fields below you fill in, the faster I can reproduce it.
-        You can write in English or Spanish. Puedes escribir en español.
+        You can write in English or Spanish.
         Remove account details, personal paths, API keys and private links. Please leave out saves and crash dumps.
 
   - type: input

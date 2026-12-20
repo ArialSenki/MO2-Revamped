@@ -1,11 +1,11 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Known reports by build / Incidencias por versión
+  - name: Known reports by build
     url: https://github.com/ArialSenki/MO2-Revamped/blob/main/docs/KNOWN-ISSUES.md
-    about: Check your version and the available workarounds. Consulta los casos conocidos antes de abrir una incidencia.
-  - name: Game setup / Configuración por juego
+    about: Check your version and the available workarounds.
+  - name: Game setup
     url: https://github.com/ArialSenki/MO2-Revamped/blob/main/README.md#games
-    about: Find the guide for your game. Para la guía en español, abre Español en la portada.
-  - name: Help with a specific mod / Ayuda con un mod concreto
+    about: Find the guide for your game.
+  - name: Help with a specific mod
     url: https://www.nexusmods.com/
-    about: For a problem with one mod, check its own support page. Para dudas sobre un mod, consulta su ficha.
+    about: For a problem with one mod, check its own support page.

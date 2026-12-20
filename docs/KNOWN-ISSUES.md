@@ -1,8 +1,10 @@
-# Reports by build / Incidencias por versión
+# Reports by build
 
-[Download beta 21](../README.md#which-version-should-i-use) · [Guía en español](../README.es.md) · [Version history](../HISTORY.md)
+[Download beta 21](../README.md#which-version-should-i-use) · [Version history](../HISTORY.md)
 
 A closed issue can still affect an older build. Here is what to look for in **1.1.0-beta.21** and what changed in **2.0.0-dev.1**. The latter is an unstable Windows test build. Keep it separate from your regular installation.
+
+The [review branch](https://github.com/ArialSenki/MO2-Revamped/blob/review/beta22-nexus-and-notifications/docs/REVIEW-NEXUS.md) tests fixes for reports #2–#6 on the beta 22 work in progress. These changes are still under review. The published beta 21 installer is unchanged.
 
 ### Several files from one Nexus page · [#2](https://github.com/ArialSenki/MO2-Revamped/issues/2) and [#6](https://github.com/ArialSenki/MO2-Revamped/issues/6)
 
@@ -27,15 +29,3 @@ Check the **file** version on Nexus as well as the version at the top of the mod
 ### Source behind the releases · [#1](https://github.com/ArialSenki/MO2-Revamped/issues/1)
 
 The source directory on `main` now matches beta 21. For any other release, follow its version in the [history](../HISTORY.md). Older tags keep their original README and changelog, even where those still mention an earlier release.
-
-## En español
-
-Una incidencia cerrada puede seguir afectando a la beta 21. La versión 2.0.0-dev.1 es experimental y está orientada a pruebas en Windows.
-
-- **Dos archivos de la misma página.** En la beta 21 desactiva la instalación sin confirmación y comprueba el nombre sugerido. Si son mods independientes, ponles nombres distintos. Cancela cualquier sustitución inesperada. La 2.0 tiene en cuenta el identificador de archivo y su título cuando están disponibles.
-- **Campana.** En la beta 21 el punto avisa de que hay mensajes. Abre la lista para verlos. En la 2.0 aparece la cantidad.
-- **Tiempos de espera en Steam Deck.** La 2.0 cambia cómo se cancelan las solicitudes de validación que agotan el tiempo. Falta reproducir el caso en el dispositivo con Proton. [Guía de Wine y Proton](user-guide/es/linux-wine-proton.md).
-- **Versión anterior en Nexus.** Compara la versión del archivo con la de la página antes de instalar una versión más antigua. La 2.0 interpreta `0.0` como un dato desconocido.
-- **Código fuente.** `main` contiene el código de la beta 21. En el [historial](../HISTORY.md) puedes abrir el código de cada versión.
-
-[Report a problem / Informar de un problema](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose) · [What to include](user-guide/troubleshooting.md#report-a-problem) · [Qué incluir](user-guide/es/problemas.md#informar-de-un-problema)
