@@ -1,9 +1,7 @@
 MO2 Revamped 1.1.0 beta 8 is the **newest version**, still a beta. It installs
 the script extenders of Skyrim and Fallout, adds a borderless window option for
 those games, and rewrites the last windows left from Mod Organizer 2. It also
-carries everything of beta 7, which wasn't published on its own. The last stable
-release, [1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2),
-is further down the releases list.
+carries everything of beta 7, which wasn't published on its own.
 
 ## Download
 

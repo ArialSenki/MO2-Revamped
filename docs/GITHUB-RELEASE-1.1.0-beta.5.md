@@ -1,6 +1,6 @@
 MO2 Revamped 1.1.0 beta 5 is a **pre-release**: mods' sounds and a faster start and exit
 reach Nightreign, separators get their colors back, and a long review of the whole
-program fixed a hundred or so smaller problems. 1.0.2 stays the stable release.
+program fixed a hundred or so smaller problems.
 
 ## Download
 

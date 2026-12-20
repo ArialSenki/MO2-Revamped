@@ -1,6 +1,5 @@
 MO2 Revamped 1.1.0 beta 2 is a **pre-release**: the whole program was reviewed
 window by window, and it was played on Elden Ring and Nightreign before release.
-1.0.2 stays the stable release.
 
 ## Download
 
