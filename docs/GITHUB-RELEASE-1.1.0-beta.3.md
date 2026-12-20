@@ -1,6 +1,5 @@
 MO2 Revamped 1.1.0 beta 3 is a **pre-release**: it starts faster and drops what
-was left of the old Mod Organizer 2 that this program no longer uses. 1.0.2 stays
-the stable release.
+was left of the old Mod Organizer 2 that this program no longer uses.
 
 ## Download
 
