@@ -37,3 +37,11 @@ The Elden Ring MO2 support plugins, Revamped installer, native bridge, and
 themes are maintained in `source/revamped/`. Their changes are part of this
 community edition; the upstream projects retain their own authorship and
 licenses.
+
+## Links in bundled READMEs
+
+`source/` retains the README files that shipped with beta 21. If you land on a relative release path, a missing badge or an old contributor link, use these project pages.
+
+- [Fallout 4 VR plugin](https://github.com/ModOrganizer2/modorganizer-game_fallout4vr) · the old `releases` link is relative to the original project.
+- [USVFS builds](https://github.com/ModOrganizer2/usvfs/actions) · the badge image in the bundled README points to a different repository.
+- [MinHook](https://github.com/TsudaKageyu/minhook) · the old contributor fork linked in its change log is no longer available. Credits are preserved in the bundled copy.

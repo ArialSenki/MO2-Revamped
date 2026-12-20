@@ -49,6 +49,10 @@ Some README files inside the tags still link to an earlier download. For example
 
 Algunos README antiguos todavía enlazan a una descarga anterior. Por ejemplo, el de la etiqueta beta 21 apunta a la beta 20. Usa la fila de la versión que buscas. La versión del instalador coincide con su etiqueta en las 26 entradas. El número 2.5.2 corresponde al proyecto original.
 
+**Old Nexus links.** The four game-specific links in the `v1.1.0-dev.3` README no longer lead to downloads. Use the [current Nexus file list](https://www.nexusmods.com/site/mods/2612?tab=files). For code under `source/`, see the [upstream directory](docs/UPSTREAMS.md#links-in-bundled-readmes).
+
+**Enlaces antiguos.** Las cuatro fichas por juego del README de `v1.1.0-dev.3` se retiraron. Consulta la [lista actual de archivos](https://www.nexusmods.com/site/mods/2612?tab=files) y elige una versión disponible.
+
 <details>
 <summary>README links by tag · Enlaces del README por etiqueta</summary>
 
