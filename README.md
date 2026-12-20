@@ -1,8 +1,6 @@
 # MO2 Revamped
 
 > **Review branch · Unreleased** — This branch tests selected fixes for Nexus downloads and notifications against the beta 22 work in progress. [Changes and test results](docs/REVIEW-NEXUS.md) · [Published builds](https://github.com/ArialSenki/MO2-Revamped/blob/main/HISTORY.md)
->
-> **Rama de revisión sin publicar como versión.** Los cambios de esta rama todavía no forman parte del instalador de la beta 21. [Resumen en español](docs/REVIEW-NEXUS.md#en-español) · [Guía de la beta publicada](https://github.com/ArialSenki/MO2-Revamped/blob/main/README.es.md)
 
 An unofficial community edition of
 [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2: the
@@ -20,8 +18,7 @@ new tools. Maintained by **ArialSenki**.
 [Nexus Mods](https://www.nexusmods.com/site/mods/2612). Back up your saves and
 mods folder.
 
-Last stable release:
-[v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2).
+For older installers, see the [release history](https://github.com/ArialSenki/MO2-Revamped/blob/main/HISTORY.md).
 
 ## What it adds
 

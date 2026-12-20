@@ -1,6 +1,6 @@
 # Nexus downloads and notifications
 
-[Base branch snapshot](https://github.com/ArialSenki/MO2-Revamped/tree/07cfd27a3d422b2f412a89eecf586a49e3b615d3) · [Development source](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-dev.1) · [Published builds](https://github.com/ArialSenki/MO2-Revamped/blob/main/HISTORY.md) · [Español](#en-español)
+[Base branch snapshot](https://github.com/ArialSenki/MO2-Revamped/tree/07cfd27a3d422b2f412a89eecf586a49e3b615d3) · [Development source](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-dev.1) · [Published builds](https://github.com/ArialSenki/MO2-Revamped/blob/main/HISTORY.md)
 
 This review brings selected changes from 2.0.0-dev.1 to the beta 22 work in progress. It keeps the existing installer, deployment code and version numbers. The downloads on the release page have not changed.
 
@@ -23,9 +23,3 @@ Focused C++ tests on 20 December 2026 using MSVC, Qt and the repository’s test
 | `modinfo_test` | Metadata, cache, real and placeholder versions | 605 | 0 |
 
 The download tests use a simulated installer. They check proposed names and reinstalls. Both interactive modes still need a full UI pass with real downloads. Steam Deck with Proton Experimental and a live Nexus connection also need separate checks.
-
-## En español
-
-Esta rama aplica a la beta 22 en preparación las correcciones de la 2.0 relacionadas con los informes 2 a 6. Distingue archivos de una misma página de Nexus, conserva nombres personalizados al reinstalar, devuelve el contador a la campana y cancela las solicitudes de validación caducadas. Los datos de versión que solo contienen ceros se tratan como desconocidos.
-
-Pasaron 1.019 comprobaciones en Windows. Las pruebas usan datos locales y un instalador simulado. Falta probar los dos modos de instalación desde la interfaz con descargas reales y comprobar los tiempos de espera en Steam Deck con Proton Experimental. Las versiones publicadas siguen intactas.
