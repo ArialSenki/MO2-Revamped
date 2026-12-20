@@ -1,5 +1,127 @@
 # Release audit
 
+This page records historical test runs. Check [release history](../HISTORY.md), [beta 21 notes](GITHUB-RELEASE-1.1.0-beta.21.md) and [reports by build](KNOWN-ISSUES.md) for later releases.
+
+## Pre-release candidate — November 5, 2026 (v1.1.0-beta.3)
+
+- Installer: `MO2-Revamped-Setup-1.1.0-beta.3.exe`, 378,917,888 bytes, SHA-256
+  `483D5E0ABB47933BDAE1917E953C7BF9E18F6BE8BCA7ECE4CE81498FACFAF137`.
+- Built from commit 28f8c71 (design/fluent-v4) with ModOrganizer.exe compiled
+  from that tree (Release, revision reconfigured) and nxmhandler.exe compiled
+  on November 3 (Release).
+- Complete payload: 1,318 files; Elden Ring Isolated payload: 1,218 files.
+- Installer run through its backend, without administrator rights, in a test
+  folder: fresh portable install, update keeping data, uninstall keeping data,
+  and an update from the 1.1.0-beta.2 installer, which ends with the same files
+  as a fresh install. Form43Checker.py and installer_wizard/dialog.py are in the
+  payload with the source's content. Not Authenticode signed.
+- Setup modes, in test folders, on the build before the last cleanup (3ac9bc7): portable and standard install,
+  update, uninstall keeping data and removing everything; restore after an update from
+  beta.2, back to its files; isolated Elden Ring copy; copy data from another
+  installation; reinstall over kept data. It refused foreign folders and MO2 running
+  from the target, changing nothing. One standard install went through the real window.
+  Not run: erasing MO2 Revamped's AppData, which would remove real instances, and
+  installs on another Windows account.
+- Setup language, on this build: portable installs in German, English and Brazilian
+  Portuguese started in that language and saved it; an update in another language
+  kept the saved one. A standard install with no saved language started in the
+  language of its setup and saved it.
+- Games, installed, on the owner's Steam account. On dd55438: Elden Ring with Reforged offline
+  and AdaptiveBarScaling, and Nightreign with Damage Competition, reached the title screen
+  and the user loaded a save in each. Bridge hook installed in both, 128 loose files served
+  in Elden Ring at the title screen, the Nightreign DLL loaded. Both closed with code 0 and no
+  fault event. Elden Ring wrote only its profile save and the Steam save stayed unchanged;
+  Nightreign uses the Steam save here and wrote it. On f613bf6: both reached the title screen
+  again and closed the same way. Nothing further was played. Not started: Reforged online,
+  Seamless Co-op, Convergence.
+- This installer (28f8c71), on the owner's account: both reached the title screen, bridge hook
+  installed, 128 loose files in Elden Ring, the Nightreign DLL loaded, both closed with code 0
+  and no fault event, and the recorded saves stayed unchanged. No save was loaded on this build.
+  With Steam on the other account it installed the bridge hook, the game closed by itself, the
+  notice appeared and the saves stayed unchanged.
+- Mod information, on this installer: no web engine process when it opens or on Nexus Info; one
+  when Description opens. Close and Next work in Mod information, 0 warnings. The user tried the
+  window on the development build of the same change and found everything smooth at 240 Hz.
+  That the open description follows Next and Previous was not checked separately.
+- Steam closed, on f613bf6: Elden Ring and Nightreign have steam_api64.dll in Game, so MO2's
+  Steam question doesn't appear. The game closed by itself in 7 s, the saves came back, the
+  notice appeared.
+- Setup, on f613bf6: drive root refused in the window; an uninstall keeping an edited file
+  removes the Windows entry; a second uninstall on that folder is refused as not recognized.
+  Enter on a focused Cancel, tested on the categories question, cancels and changes nothing.
+  Known and left: a failed reinstall over kept data can delete its portable markers (the data
+  stays); uninstalling through a folder link is refused; another administrator's elevation.
+- On the previous installer (0c77e73), in the real window: Start menu and desktop shortcuts,
+  which leave another installation's shortcut alone and are removed on uninstall, opening
+  MO2 at the end, and the new question, answered No, leaves no folder.
+- Bridge signatures, read from the files: found once, with one target, in the installed
+  Elden Ring and Nightreign and in Elden Ring 1.17, 1.17.1, 1.17.2 and both JP versions.
+- Small windows, on the development build, Dark on ER Test and Light on NR Test: message
+  boxes, task dialogs, "remember my choice", text and number prompts, progress, and every
+  prompt of the mod list and tools opened and cancelled. Answers checked through a
+  temporary test build: option cards, band buttons, Yes, No, details and check boxes.
+  Accepted for real on ER Test, on the development build: new empty mod and separator,
+  rename, mod backup and its restore, remove, enable and disable all, automatic categories,
+  mod list backup, restore and delete, bug report. Reinstall opened and was cancelled.
+  Nightreign's three tools were checked in Light. Other prompts were opened and cancelled.
+- On this installer, through the backend: standard install, update, uninstall; beta.2 to beta.3, which removes
+  the classic themes, and restore, which brings them back; isolated copy; a foreign
+  folder refused. The installed copy opened ER Test at 28f8c71 with 0 warnings or errors.
+- Windows after the cleanup, on the development build, Dark and Light: main window, About,
+  Mod information, Settings, Profiles, Executables, Overwrite, instances, new instance, CSV,
+  categories, forced libraries, 0 warnings or errors.
+- On the development build, on a test Skyrim folder without the game: Transfer saves opens
+  and looks right, with no real saves to list, so copying and moving were not run. Mod
+  already installed: its dialog opens and Merge adds the files. Forced libraries: add and
+  remove a rule. Categories opens.
+- On the build before the last cleanup (6c1e203): portable and standard install, copy data,
+  reinstall over kept data and the refusals, again, all as expected.
+- On an earlier build (a73ad72): the installed copy, with the portable marker set aside, opened the ER Test instance
+  with 0 warnings or errors in the log: main window in 2.6 s, "..." menu, About, Mod
+  information with the Nexus page, Settings. All windows were checked on
+  the development build of the same changes, in Dark and Light. No game was played
+  on these changes.
+- Startup to the main window, on the development build: 3.73-3.93 s before these
+  changes, 2.54-2.57 s after.
+
+## Pre-release — November 4, 2026 (v1.1.0-beta.2)
+
+- Installer: `MO2-Revamped-Setup-1.1.0-beta.2.exe`, 379,291,136 bytes, SHA-256
+  `46565A591231AEFDEAE3A113B4D2DA671DF589DCE5A62AB9688D1DBB7390ACA9`.
+- Built from commit 8e0e1fc (design/fluent-v4) with ModOrganizer.exe compiled
+  from that tree (Release, revision reconfigured) and nxmhandler.exe compiled
+  on November 3 (Release).
+- Complete payload: 1,354 files; Elden Ring Isolated payload: 1,254 files.
+  Elden Ring game plugin 0.5.0-alpha.84, native bridge 0.5.0-alpha.38.
+- Installer run through its backend, without administrator rights, in a test
+  folder: fresh portable install, update keeping data, uninstall keeping data.
+  The installed copy was started up to the instance wizard on the previous build
+  of this candidate only. Not Authenticode signed.
+- Played on the development build: Elden Ring with Convergence and with Reforged
+  online, and Nightreign. Logs and crash dumps confirm the mods loaded, saves went
+  to their routes, and Native DLL Profile switches take effect.
+- Steam Cloud with Reforged online, Cloud on: the upload of the route's
+  `ER0000.sl2` was reproduced, then gone with this fix.
+- Save swap code tested on temp folders, with a failure forced at each step.
+- Known at release: faults at game exit with Convergence (`ErdTools.dll`, and a
+  null read in the game's code) and Reforged online (game, `me3.exe`), with saves
+  written correctly. The launcher-open notices were not seen running. Other games
+  were not played; Skyrim was only checked on a folder without the game.
+
+## Pre-release — October 27, 2026 (v1.1.0-beta.1)
+
+- Installer: `MO2-Revamped-Setup-1.1.0-beta.1.exe`, 378 MB, SHA-256
+  `475058056B6EFEDE779EECAD98E68514A36C3103F1556D048F906538BDC226B0`.
+- Built from commit 574bc8f (design/fluent-v4 after the October 27 design
+  review) with ModOrganizer.exe compiled from that tree (Release) and the
+  1.0.2 nxmhandler.exe (its source is unchanged).
+- Complete payload: 1,376 files; Elden Ring Isolated payload: 1,276 files.
+  The retired Dark Black theme is left out of both. No personal paths found
+  in the payload's text files.
+- Each window was checked in Light and Dark on the development build; the
+  installer itself was not run (install, update, uninstall) for this
+  pre-release. Not Authenticode signed.
+
 ## Published release — October 23, 2026 (v1.0.2)
 
 - Installer: `MO2-Revamped-Setup-1.0.2.exe`, 377,820,160 bytes, SHA-256
@@ -132,9 +254,9 @@ launch checks.
 | Mod Organizer 2 | 2.5.2 | Retained; it is the current upstream release used by this source snapshot. |
 | USVFS | 0.5.7.2 | Retained; it matches this MO2 integration and current upstream release. |
 | OpenSSL | 3.5.9 | Updated from 3.3.0 by rebuilding the supported [3.5 LTS line](https://openssl-library.org/source/) from verified source and running load/TLS checks. Upstream 3.6.5 is newer, but its support window ends in November 2026; 3.5 LTS is supported through April 2030. Both root and `dlls` copies are staged from the same runtime. |
-| Qt / PyQt | 6.7.1 | Kept with its matching runtime and native extensions. Qt 6.12.0 and PyQt 6.11.0 are newer; moving requires rebuilding Qt WebEngine, PyQt, and MO2's native extensions, then reviewing the UI again. |
+| Qt / PyQt | 6.12.0 / WebEngine 6.140.0 / PyQt6 6.12.0 | Updated from 6.7.1: the official Qt 6.12.0 LTS binaries, PyQt6 built from source, and MO2's native extensions rebuilt against them. See [`UPSTREAMS.md`](UPSTREAMS.md). |
 | Python | 3.12.15 | Rebuilt from the official [security-only source release](https://www.python.org/downloads/release/python-31215/). Its embedded standard-library bytecode and CPython extension set are updated; `_ssl` and `_hashlib` are rebuilt against OpenSSL 3.5.9. MO2/PyQt extensions remain on the CPython 3.12 ABI. |
-| libloot / LOOT CLI | 0.23.0 / 1.6.0 | Kept with the tested MO2 2.5.2 integration. Current libloot 0.29.6 needs API, binary, and sorting validation before replacement. |
+| libloot / LOOT CLI | 0.29.7 / 1.8.0 | Updated from 0.23.0 / 1.6.0, whose `v0.21` masterlist branch LOOT stopped updating in May 2025. lootcli is MO2's current source with the Revamped fixes; libloot is the official release, checked by its hash. Sorting checked with Skyrim SE and Fallout 4. See [`UPSTREAMS.md`](UPSTREAMS.md). |
 | Boost | 1.85.0 | Build dependency only; not shipped as a runtime update. Boost 1.92.0 is available, but changing it requires another native rebuild and regression pass. |
 | Zig | 0.13.0 | Retained for the release bridge. Zig 0.17.0 compiled the current source, but its DLL exported additional MinHook/CRT symbols compared with 0.13.0. The newer compiler is deferred until the export surface is made explicit and checked. |
 | Elden Ring components | game plugin 0.5.0-alpha.75; native bridge 0.5.0-alpha.33; archive installer alpha.72; save isolation alpha.75; startup options 0.5.0.64 | Version labels are preserved as reported by the included components. Product version 1.0.1 does not imply each component has independently reached 1.0.0. |
@@ -472,7 +594,8 @@ and GitHub publication remain pending.
   6.11.0 itself adds Qt 6.11 support, and PyQt-builder 1.20.0 added Qt 6.12
   build support on October 4; the MO2 Qt/WebEngine/PyQt/native stack has not
   been rebuilt or regressed against that pair. The remaining pinned versions
-  are 7-Zip 24.05 (26.04 released October 5), libloot 0.23.0 (upstream 0.29.6),
+  are 7-Zip 24.05 (26.04 released October 5; since updated to 26.06), libloot
+  0.23.0 (upstream 0.29.6; since updated to 0.29.7),
   Boost 1.85.0 (upstream 1.92.0), and Zig 0.13.0 (stable 0.17.0 released
   October 2). Their ABI, API, archive, sorting, native-build, and bridge-export
   checks are still required before adoption. See [`UPSTREAMS.md`](UPSTREAMS.md).

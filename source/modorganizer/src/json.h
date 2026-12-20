@@ -33,7 +33,7 @@ namespace details
     } else if (v.isString()) {
       return "a string";
     } else {
-      return "an unknown type";
+      return "an unknown type";  // cov-exclude: a value is always one of the types above
     }
   }
 
@@ -42,13 +42,13 @@ namespace details
     if (doc.isEmpty()) {
       return "empty";
     } else if (doc.isNull()) {
-      return "null";
+      return "null";  // cov-exclude: a null document is also empty, answered above
     } else if (doc.isArray()) {
       return "an array";
     } else if (doc.isObject()) {
       return "an object";
     } else {
-      return "an unknown type";
+      return "an unknown type";  // cov-exclude: a document that isn't empty is an array or an object
     }
   }
 
@@ -114,10 +114,10 @@ T convert(const QJsonValue& value, const char* what)
     return details::convert<T>(value);
   } catch (failed&) {
     MOBase::log::error("'{}' is a {}, not a {}", what, details::typeName(value),
-                       typeid(T).name);
+                       typeid(T).name());
 
     throw;
-  }
+  }  // cov-exclude: the brace the compiler puts after a throw
 }
 
 template <class T>

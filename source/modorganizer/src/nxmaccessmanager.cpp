@@ -20,9 +20,12 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "nxmaccessmanager.h"
 #include "iplugingame.h"
 #include "nexusinterface.h"
+#include "nexusoauth.h"
+#include "nexusoauthcore.h"
 #include "nxmurl.h"
 #include "persistentcookiejar.h"
 #include "report.h"
+#include "revampedversion.h"
 #include "selfupdater.h"
 #include "settings.h"
 #include "utility.h"
@@ -44,8 +47,43 @@ using namespace std::chrono_literals;
 
 const QString NexusBaseUrl("https://api.nexusmods.com/v1");
 const QString NexusSSO("wss://sso.nexusmods.com");
-const QString
-    NexusSSOPage("https://www.nexusmods.com/sso?id=%1&application=modorganizer2");
+// MO2 Revamped: the application Nexus registered (see revampedversion.h); while
+// there is none, Settings doesn't offer this sign-in
+const QString NexusSSOPage("https://www.nexusmods.com/sso");
+
+namespace
+{
+// the sign-in's addresses and slug, Nexus' own unless a test sets others
+struct SsoEndpoints
+{
+  QString socket = NexusSSO;
+  QString page   = NexusSSOPage;
+  QString slug   = QStringLiteral(MO2R_NEXUS_SSO_SLUG);
+};
+
+SsoEndpoints& ssoEndpoints()
+{
+  static SsoEndpoints endpoints;
+  return endpoints;
+}
+
+// the API's address for the key check: Nexus' own, or the test server's
+QString validateUrl()
+{
+  const QString test = NexusOAuthCore::testServer();
+  return (test.isEmpty() ? NexusBaseUrl : test + QStringLiteral("/v1")) +
+         QStringLiteral("/users/validate");
+}
+}  // namespace
+
+// MO2 Revamped: an SSL error on Nexus' own servers almost always means
+// something in between answered instead of them
+static QString sslInterceptedMessage()
+{
+  return QObject::tr("The secure connection to Nexus was intercepted (a firewall, "
+                     "antivirus or internet provider block). Try again later or use "
+                     "a VPN.");
+}
 
 ValidationProgressDialog::ValidationProgressDialog(Settings* s, NexusKeyValidator& v)
     : m_settings(s), m_validator(v), m_updateTimer(nullptr), m_first(true)
@@ -102,13 +140,12 @@ void ValidationProgressDialog::stop()
 
 void ValidationProgressDialog::showEvent(QShowEvent* e)
 {
-  if (m_first) {
-    if (m_settings) {
-      m_settings->geometry().centerOnMainWindowMonitor(this);
-    }
-
-    m_first = false;
-  }
+  // MO2 Revamped: MOApplication places it over the window in front (the
+  // instance wizard during sign-in) and keeps it above that window; centred
+  // on the main window's monitor without an owner, it opened behind the
+  // wizard
+  m_first = false;
+  QDialog::showEvent(e);
 }
 
 void ValidationProgressDialog::closeEvent(QCloseEvent* e)
@@ -153,7 +190,16 @@ void ValidationProgressDialog::updateProgress()
   }
 }
 
-NexusSSOLogin::NexusSSOLogin() : m_keyReceived(false), m_active(false)
+void NexusSSOLogin::setTestEndpoints(const QString& socketUrl, const QString& pageUrl,
+                                     const QString& slug)
+{
+  auto& e = ssoEndpoints();
+  e.socket = socketUrl.isEmpty() ? NexusSSO : socketUrl;
+  e.page   = pageUrl.isEmpty() ? NexusSSOPage : pageUrl;
+  e.slug   = slug.isEmpty() ? QStringLiteral(MO2R_NEXUS_SSO_SLUG) : slug;
+}
+
+NexusSSOLogin::NexusSSOLogin() : m_active(false)
 {
   m_timeout.setInterval(10s);
   m_timeout.setSingleShot(true);
@@ -162,11 +208,12 @@ NexusSSOLogin::NexusSSOLogin() : m_keyReceived(false), m_active(false)
     onConnected();
   });
 
-  QObject::connect(&m_socket,
-                   qOverload<QAbstractSocket::SocketError>(&QWebSocket::error),
-                   [&](auto&& e) {
-                     onError(e);
-                   });
+  // MO2 Revamped: errorOccurred, the signal Qt 6 sends; QWebSocket::error is
+  // deprecated and isn't sent, so a refused connection showed nothing until the
+  // 10 s wait ended
+  QObject::connect(&m_socket, &QWebSocket::errorOccurred, [&](auto&& e) {
+    onError(e);
+  });
 
   QObject::connect(&m_socket, &QWebSocket::sslErrors, [&](auto&& errors) {
     onSslErrors(errors);
@@ -225,10 +272,18 @@ QString NexusSSOLogin::stateToString(States s, const QString& e)
 
 void NexusSSOLogin::start()
 {
+  // MO2 Revamped: without a slug Nexus registered for MO2 Revamped, its SSO
+  // page would ask in no application's name (or another's): never opened
+  if (ssoEndpoints().slug.isEmpty()) {
+    setState(Error, QObject::tr("This build of MO2 Revamped has no Nexus SSO "
+                                "registration; use the API key or sign in."));
+    return;
+  }
+
   m_active = true;
   setState(ConnectingToSSO);
   m_timeout.start();
-  m_socket.open(NexusSSO);
+  m_socket.open(QUrl(ssoEndpoints().socket));
 }
 
 void NexusSSOLogin::cancel()
@@ -271,8 +326,6 @@ void NexusSSOLogin::onConnected()
 {
   setState(WaitingForToken);
 
-  m_keyReceived = false;
-
   boost::uuids::random_generator generator;
   boost::uuids::uuid sessionId = generator();
   m_guid                       = boost::uuids::to_string(sessionId).c_str();
@@ -293,7 +346,7 @@ void NexusSSOLogin::onMessage(const QString& s)
   if (!root["success"].toBool()) {
     close();
 
-    setState(Error, QString("There was a problem with SSO initialization: %1")
+    setState(Error, QObject::tr("Nexus sign-in couldn't start: %1")
                         .arg(root["error"].toString()));
 
     return;
@@ -305,7 +358,8 @@ void NexusSSOLogin::onMessage(const QString& s)
     // first answer
 
     // open browser
-    const QUrl url = NexusSSOPage.arg(m_guid);
+    const QUrl url(ssoEndpoints().page + QStringLiteral("?id=") + m_guid +
+                   QStringLiteral("&application=") + ssoEndpoints().slug);
     shell::Open(url);
 
     m_timeout.stop();
@@ -325,13 +379,11 @@ void NexusSSOLogin::onMessage(const QString& s)
 
 void NexusSSOLogin::onDisconnected()
 {
+  // the second answer closes it first (close() ends m_active), so an active
+  // sign-in that is disconnected never got a key
   if (m_active) {
-    if (!m_keyReceived) {
-      close();
-      setState(ClosedByRemote);
-    } else {
-      m_active = false;
-    }
+    close();
+    setState(ClosedByRemote);
   }
 }
 
@@ -346,9 +398,13 @@ void NexusSSOLogin::onError(QAbstractSocket::SocketError e)
 void NexusSSOLogin::onSslErrors(const QList<QSslError>& errors)
 {
   if (m_active) {
+    // MO2 Revamped: the connection isn't trusted: it closes, and the user is
+    // told once (it stayed open, the state set again for each error)
     for (const auto& e : errors) {
-      setState(Error, e.errorString());
+      log::error("nexus: sso ssl error: {}", e.errorString());
     }
+    close();
+    setState(Error, sslInterceptedMessage());
   }
 }
 
@@ -369,10 +425,11 @@ ValidationAttempt::ValidationAttempt(std::chrono::seconds timeout)
   });
 }
 
-void ValidationAttempt::start(NXMAccessManager& m, const QString& key)
+void ValidationAttempt::start(NXMAccessManager& m, const QString& key, bool bearer)
 {
+  m_bearer = bearer;
   if (!sendRequest(m, key)) {
-    return;
+    return;  // cov-exclude: sendRequest() fails only when get() gives no reply, which Qt's never does
   }
 
   m_elapsed.start();
@@ -383,24 +440,37 @@ void ValidationAttempt::start(NXMAccessManager& m, const QString& key)
 
 bool ValidationAttempt::sendRequest(NXMAccessManager& m, const QString& key)
 {
-  const QString requestUrl(NexusBaseUrl + "/users/validate");
+  // MO2 Revamped: a Nexus sign-in (OAuth) is checked where Vortex checks it,
+  // at the userinfo endpoint with its access token; an API key at
+  // users/validate, as before
+  const QString requestUrl(m_bearer ? NexusOAuthCore::userInfoUrl() : validateUrl());
   QNetworkRequest request(requestUrl);
 
-  request.setRawHeader("APIKEY", key.toUtf8());
+  if (m_bearer) {
+    request.setRawHeader("Authorization", "Bearer " + key.toUtf8());
+  } else {
+    request.setRawHeader("APIKEY", key.toUtf8());
+  }
+  // MO2 Revamped: a redirect elsewhere would take the key along
+  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                       QNetworkRequest::SameOriginRedirectPolicy);
   request.setHeader(QNetworkRequest::KnownHeaders::UserAgentHeader,
                     m.userAgent().toUtf8());
   request.setHeader(QNetworkRequest::KnownHeaders::ContentTypeHeader,
                     "application/json");
   request.setRawHeader("Protocol-Version", "1.0.0");
-  request.setRawHeader("Application-Name", "MO2");
-  request.setRawHeader("Application-Version", m.MOVersion().toUtf8());
+  request.setRawHeader("Application-Name", "MO2 Revamped");
+  request.setRawHeader("Application-Version",
+                       SelfUpdater::revampedVersionString().toUtf8());
 
   m_reply = m.get(request);
 
+  // cov-exclude-begin: QNetworkAccessManager::get() never returns no reply (it would crash inside Qt)
   if (!m_reply) {
     setFailure(SoftError, QObject::tr("Failed to request %1").arg(requestUrl));
     return false;
   }
+  // cov-exclude-end
 
   QObject::connect(m_reply, &QNetworkReply::finished, [&] {
     onFinished();
@@ -420,18 +490,19 @@ void ValidationAttempt::cancel()
     return;
   }
 
+  // setFailure() drops the reply (disconnects it, deleteLater()), which ends
+  // its request: an abort() after it had no reply left to abort
   setFailure(Cancelled, QObject::tr("Cancelled"));
-
-  if (m_reply) {
-    m_reply->abort();
-  }
-
-  cleanup();
 }
 
 bool ValidationAttempt::done() const
 {
   return (m_result != None);
+}
+
+bool ValidationAttempt::running() const
+{
+  return (m_reply != nullptr) && (m_result == None);
 }
 
 ValidationAttempt::Result ValidationAttempt::result() const
@@ -457,21 +528,20 @@ QElapsedTimer ValidationAttempt::elapsed() const
 
 void ValidationAttempt::onFinished()
 {
-  if (m_result == Cancelled) {
-    return;
-  }
-
   log::debug("nexus: request has finished");
 
+  // cov-exclude-begin: onFinished() is only connected to the reply it is called for, and cleanup() disconnects it first
   if (!m_reply) {
     // shouldn't happen
     log::error("nexus: reply is null");
     setFailure(HardError, QObject::tr("Internal error"));
     return;
   }
+  // cov-exclude-end
 
   const auto code =
       m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  m_httpStatus = code;
 
   if (code == 0) {
     // request wasn't even sent
@@ -485,6 +555,19 @@ void ValidationAttempt::onFinished()
   const auto httpError = m_reply->errorString();
 
   const QJsonObject data = doc.object();
+
+  if (m_bearer) {
+    onBearerFinished(code, doc, headers);
+    return;
+  }
+
+  // the key itself: revoked, changed on Nexus, or mistyped. A 403 that isn't
+  // Nexus' own JSON answer comes from something in between (a firewall or
+  // proxy page) and is retried as any other failed request
+  if (code == 401 || (code == 403 && doc.isObject())) {
+    setFailure(HardError, nexusKeyRefusedMessage() + QString(" (%1)").arg(code));
+    return;
+  }
 
   if (code != 200) {
     // http request failed
@@ -500,9 +583,11 @@ void ValidationAttempt::onFinished()
       s += nexusMessage;
     }
 
+    // cov-exclude-begin: errorString() is never empty (Qt says "Unknown error"), so the first branch isn't taken
     if (s.isEmpty()) {
       s = QObject::tr("HTTP code %1").arg(code);
     } else {
+      // cov-exclude-end
       s += QString(" (%1)").arg(code);
     }
 
@@ -541,6 +626,53 @@ void ValidationAttempt::onFinished()
   setSuccess(user);
 }
 
+void ValidationAttempt::onBearerFinished(int code, const QJsonDocument& doc,
+                                         const QList<QNetworkReply::RawHeaderPair>& headers)
+{
+  // the token expired or was revoked: the validator drops it and the next
+  // attempt renews it first; when Nexus refuses the renewal too, the session
+  // ends there (NexusOAuth::sessionEnded)
+  if (code == 401) {
+    setFailure(SoftError, nexusSignInRefusedMessage() + QString(" (%1)").arg(code));
+    return;
+  }
+  if (code == 403 && doc.isObject()) {
+    setFailure(HardError, nexusSignInRefusedMessage() + QString(" (%1)").arg(code));
+    return;
+  }
+
+  if (code != 200) {
+    QString s = NexusOAuthCore::redactSecrets(m_reply->errorString());
+    // cov-exclude-begin: errorString() is never empty (Qt says "Unknown error"), so the first branch isn't taken
+    if (s.isEmpty()) {
+      s = QObject::tr("HTTP code %1").arg(code);
+    } else {
+      // cov-exclude-end
+      s += QString(" (%1)").arg(code);
+    }
+    setFailure(SoftError, s);
+    return;
+  }
+
+  const auto info = NexusOAuthCore::parseUserInfo(doc.toJson(QJsonDocument::Compact));
+  if (!info) {
+    setFailure(HardError, QObject::tr("Bad response"));
+    return;
+  }
+
+  // userinfo isn't on the API's server, so it carries no request counts: they
+  // come with the first API answer (NexusInterface::parseLimits)
+  const auto user =
+      APIUserAccount()
+          .oauth(true)
+          .id(info->id)
+          .name(info->name)
+          .type(info->premium ? APIUserAccountTypes::Premium : APIUserAccountTypes::Regular)
+          .limits(NexusInterface::parseLimits(headers));
+
+  setSuccess(user);
+}
+
 void ValidationAttempt::onSslErrors(const QList<QSslError>& errors)
 {
   log::error("nexus: ssl errors");
@@ -549,7 +681,7 @@ void ValidationAttempt::onSslErrors(const QList<QSslError>& errors)
     log::error("  . {}", e.errorString());
   }
 
-  setFailure(HardError, QObject::tr("SSL error"));
+  setFailure(HardError, sslInterceptedMessage());
 }
 
 void ValidationAttempt::onTimeout()
@@ -623,7 +755,8 @@ void NexusKeyValidator::start(const QString& key, Behaviour b)
     return;
   }
 
-  m_key = key;
+  m_key    = key;
+  m_bearer = false;
 
   const auto timeouts = getTimeouts();
 
@@ -642,9 +775,28 @@ void NexusKeyValidator::start(const QString& key, Behaviour b)
   nextTry();
 }
 
+void NexusKeyValidator::startOAuth(Behaviour b)
+{
+  if (isActive()) {
+    log::debug("nexus: trying to start while ongoing; ignoring");
+    return;
+  }
+
+  m_key.clear();
+  m_bearer = true;
+
+  const auto timeouts = getTimeouts();
+  createAttempts(b == OneShot ? std::vector<std::chrono::seconds>{timeouts[0]}
+                              : timeouts);
+
+  nextTry();
+}
+
 void NexusKeyValidator::createAttempts(
     const std::vector<std::chrono::seconds>& timeouts)
 {
+  // kept one more check, see m_previousAttempts
+  m_previousAttempts = std::move(m_attempts);
   m_attempts.clear();
 
   for (auto&& t : timeouts) {
@@ -656,6 +808,13 @@ void NexusKeyValidator::cancel()
 {
   log::debug("nexus: connection cancelled");
 
+  // a token still being renewed: its answer is ignored
+  if (m_waitingForToken) {
+    m_waitingForToken = false;
+    m_alive           = std::make_shared<int>(0);
+    setFinished(ValidationAttempt::Cancelled, QObject::tr("Cancelled"), {});
+  }
+
   for (auto&& a : m_attempts) {
     a->cancel();
   }
@@ -663,8 +822,15 @@ void NexusKeyValidator::cancel()
 
 bool NexusKeyValidator::isActive() const
 {
+  // the attempts left over after a cancel or a refused key never start: one
+  // still not done would keep every later check from starting, and
+  // NXMAccessManager::validated() showing a progress that never ends.
+  // The next attempt starts as the one before fails, so there is no gap
+  if (m_waitingForToken) {
+    return true;
+  }
   for (auto&& a : m_attempts) {
-    if (!a->done()) {
+    if (a->running()) {
       return true;
     }
   }
@@ -709,7 +875,29 @@ bool NexusKeyValidator::nextTry()
         onAttemptFailure(*a);
       };
 
-      a->start(m_manager, m_key);
+      if (!m_bearer) {
+        a->start(m_manager, m_key);
+        return true;
+      }
+
+      // MO2 Revamped: a Nexus sign-in: its access token, renewed first when
+      // it has expired. The answer may come at once or later
+      ValidationAttempt* attempt = a.get();
+      std::weak_ptr<int> alive   = m_alive;
+      m_waitingForToken          = true;
+      m_manager.oauth()->ensureFreshToken(
+          [this, attempt, alive](bool ok, const QString& message) {
+            if (alive.expired() || !m_waitingForToken) {
+              return;
+            }
+            m_waitingForToken = false;
+            if (!ok) {
+              cancel();
+              setFinished(ValidationAttempt::HardError, message, {});
+              return;
+            }
+            attempt->start(m_manager, m_manager.oauth()->accessToken(), true);
+          });
       return true;
     }
   }
@@ -732,6 +920,13 @@ void NexusKeyValidator::onAttemptFailure(const ValidationAttempt& a)
 {
   if (attemptFinished) {
     attemptFinished(a);
+  }
+
+  // MO2 Revamped: Nexus refused the sign-in's token (401): the next attempt
+  // renews it before asking again. A timeout or a network error says nothing
+  // about the token, so it is kept
+  if (m_bearer && a.httpStatus() == 401) {
+    m_manager.oauth()->invalidateAccessToken();
   }
 
   switch (a.result()) {
@@ -764,11 +959,35 @@ void NexusKeyValidator::setFinished(ValidationAttempt::Result r, const QString& 
   }
 }
 
+QString nexusKeyRefusedMessage()
+{
+  return QObject::tr("Nexus refused the API key: it may have been revoked or changed. "
+                     "Connect again in Settings, Nexus");
+}
+
+QString nexusSignInRefusedMessage()
+{
+  return QObject::tr("Nexus refused the sign-in: it may have expired or been revoked. "
+                     "Sign in again in Settings, Nexus");
+}
+
 NXMAccessManager::NXMAccessManager(QObject* parent, Settings* s,
                                    const QString& moVersion)
     : QNetworkAccessManager(parent), m_Settings(s), m_MOVersion(moVersion),
-      m_validator(s, *this), m_validationState(NotChecked)
+      m_validator(s, *this), m_validationState(NotChecked),
+      m_oauth(new NexusOAuth(*this, this))
 {
+  // MO2 Revamped: Nexus refused to renew the sign-in: signed out, the status
+  // bar and the window title follow
+  connect(m_oauth, &NexusOAuth::sessionEnded, this, [this](const QString& message) {
+    log::warn("{}", message);
+    clearApiKey();
+    // a stored API key (kept while signed in) takes over again
+    if (GlobalSettings::hasNexusApiKey()) {
+      startStoredCheck(true);
+    }
+  });
+
   m_validator.finished = [&](auto&& r, auto&& m, auto&& u) {
     onValidatorFinished(r, m, u);
   };
@@ -813,15 +1032,6 @@ NXMAccessManager::createRequest(QNetworkAccessManager::Operation operation,
     ;
   } else {
     return QNetworkAccessManager::createRequest(operation, request, device);
-  }
-}
-
-void NXMAccessManager::showCookies() const
-{
-  QUrl url(NexusBaseUrl + "/");
-  for (const QNetworkCookie& cookie : cookieJar()->cookiesForUrl(url)) {
-    log::debug("{} - {} (expires: {})", cookie.name().constData(),
-               cookie.value().constData(), cookie.expirationDate().toString());
   }
 }
 
@@ -939,6 +1149,46 @@ void NXMAccessManager::apiCheck(const QString& apiKey, bool force)
   startValidationCheck(apiKey);
 }
 
+bool NXMAccessManager::startStoredCheck(bool force)
+{
+  if (m_oauth->hasSession()) {
+    if (m_validator.isActive()) {
+      return true;
+    }
+    if (m_Settings && m_Settings->network().offlineMode()) {
+      m_validationState = NotChecked;
+      return true;
+    }
+    if (force) {
+      m_validationState = NotChecked;
+    }
+    if (m_validationState == Valid) {
+      emit validateSuccessful(false);
+      return true;
+    }
+    startOAuthCheck();
+    return true;
+  }
+
+  QString apiKey;
+  if (GlobalSettings::nexusApiKey(apiKey)) {
+    apiCheck(apiKey, force);
+    return true;
+  }
+
+  return false;
+}
+
+void NXMAccessManager::startOAuthCheck()
+{
+  m_validationState = NotChecked;
+  m_validator.startOAuth(NexusKeyValidator::Retry);
+
+  if (m_ProgressDialog) {
+    startProgress();
+  }
+}
+
 const QString& NXMAccessManager::MOVersion() const
 {
   return m_MOVersion;
@@ -951,23 +1201,37 @@ QString NXMAccessManager::userAgent(const QString& subModule) const
   if (QSysInfo::productType() == "windows")
     comments << ((QSysInfo::kernelType() == "winnt") ? "Windows_NT " : "Windows ") +
                     QSysInfo::kernelVersion();
-  else
+  else  // cov-exclude-begin: Mod Organizer runs on Windows only
     comments << QSysInfo::kernelType().left(1).toUpper() + QSysInfo::kernelType().mid(1)
              << QSysInfo::productType().left(1).toUpper() +
                     QSysInfo::kernelType().mid(1) + " " + QSysInfo::productVersion();
+  // cov-exclude-end
   if (!subModule.isEmpty()) {
     comments << "module: " + subModule;
   }
   comments << ((QSysInfo::buildCpuArchitecture() == "x86_64") ? "x64" : "x86");
 
-  return QString("Mod Organizer/%1 (%2) Qt/%3")
-      .arg(m_MOVersion, comments.join("; "), qVersion());
+  // Nexus asks every app to name itself accurately: say MO2 Revamped and
+  // which Mod Organizer it is based on, not the original MO2
+  comments.prepend("based on Mod Organizer " + m_MOVersion);
+  return QString("MO2-Revamped/%1 (%2) Qt/%3")
+      .arg(SelfUpdater::revampedVersionString(), comments.join("; "), qVersion());
 }
 
 void NXMAccessManager::clearApiKey()
 {
   m_validator.cancel();
+  m_validationState = NotChecked;
   emit credentialsReceived(APIUserAccount());
+}
+
+void NXMAccessManager::setLinkedAccount(const APIUserAccount& user)
+{
+  // a check of the previous key may still be going (the one at startup): its
+  // answer would replace this account or mark it as failed
+  m_validator.cancel();
+  m_validationState = Valid;
+  emit credentialsReceived(user);
 }
 
 void NXMAccessManager::startProgress()

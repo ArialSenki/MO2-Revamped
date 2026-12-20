@@ -37,23 +37,6 @@ namespace ush = usvfs::shared;
 
 HookContext* HookContext::s_Instance = nullptr;
 
-void printBuffer(const char* buffer, size_t size)
-{
-  static const int bufferSize = 16 * 3;
-  char temp[bufferSize + 1];
-  temp[bufferSize] = '\0';
-
-  for (size_t i = 0; i < size; ++i) {
-    size_t offset = i % 16;
-    _snprintf(&temp[offset * 3], 3, "%02x ", (unsigned char)buffer[i]);
-    if (offset == 15) {
-      spdlog::get("hooks")->info("{0:x} - {1}", i - offset, temp);
-    }
-  }
-
-  spdlog::get("hooks")->info(temp);
-}
-
 HookContext::HookContext(const usvfsParameters& params, HMODULE module)
     : m_ConfigurationSHM(bi::open_or_create, params.instanceName, 64 * 1024),
       m_Parameters(retrieveParameters(params)),
@@ -79,8 +62,10 @@ HookContext::HookContext(const usvfsParameters& params, HMODULE module)
   s_Instance = this;
 
   if (m_Tree.get() == nullptr) {
+    // cov-exclude-begin: the shared memory tree was just created or opened, it exists
     USVFS_THROW_EXCEPTION(usage_error()
                           << ex_msg("shm not found") << ex_msg(params.instanceName));
+    // cov-exclude-end
   }
 }
 
@@ -117,7 +102,7 @@ SharedParameters* HookContext::retrieveParameters(const usvfsParameters& params)
         params, VoidAllocatorT(m_ConfigurationSHM.get_segment_manager()));
 
     if (res.first == nullptr) {
-      USVFS_THROW_EXCEPTION(bi::bad_alloc());
+      USVFS_THROW_EXCEPTION(bi::bad_alloc());  // cov-exclude: constructing the shared parameters in memory that was just created fails only when it is full
     }
   } else {
     spdlog::get("usvfs")->info("access existing config in {}", ::GetCurrentProcessId());
@@ -169,9 +154,29 @@ std::wstring HookContext::dllPath() const
   return boost::filesystem::path(path).parent_path().make_preferred().wstring();
 }
 
+uint64_t processStartTime(HANDLE process)
+{
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!::GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+    return 0;  // cov-exclude: the handle comes with the rights to ask
+  }
+  return (static_cast<uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+}
+
 void HookContext::registerProcess(DWORD pid)
 {
-  m_Parameters->registerProcess(pid);
+  // a process registers itself (the hook manager, as it starts)
+  const uint64_t started =
+      pid == ::GetCurrentProcessId() ? processStartTime(::GetCurrentProcess()) : 0;
+  m_Parameters->registerProcess(pid, started);
+}
+
+void HookContext::releaseForProcessExit()
+{
+  unregisterCurrentProcess();
+  const auto userCount = m_Parameters->userDisconnected();
+  spdlog::get("usvfs")->info("process {} exiting, {} users left",
+                             ::GetCurrentProcessId(), userCount);
 }
 
 void HookContext::unregisterCurrentProcess()
@@ -179,9 +184,9 @@ void HookContext::unregisterCurrentProcess()
   m_Parameters->unregisterProcess(::GetCurrentProcessId());
 }
 
-std::vector<DWORD> HookContext::registeredProcesses() const
+std::vector<RegisteredProcess> HookContext::registeredProcessStarts() const
 {
-  return m_Parameters->registeredProcesses();
+  return m_Parameters->registeredProcessStarts();
 }
 
 void HookContext::blacklistExecutable(const std::wstring& wexe)
@@ -292,16 +297,6 @@ HookContext::librariesToForceLoad(const std::wstring& processName)
   }
 
   return wv;
-}
-
-void HookContext::registerDelayed(std::future<int> delayed)
-{
-  m_Futures.push_back(std::move(delayed));
-}
-
-std::vector<std::future<int>>& HookContext::delayed()
-{
-  return m_Futures;
 }
 
 void HookContext::unlock(HookContext* instance)

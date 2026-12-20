@@ -151,8 +151,10 @@ private:
 class ESPListModel : public QAbstractItemModel
 {
 public:
+  // each reset is a pair: Qt 6.8 and later warn about an end without a begin
   void clear()
   {
+    beginResetModel();
     m_esps.clear();
     endResetModel();
   }
@@ -216,6 +218,7 @@ public:
 
   void finished()
   {
+    beginResetModel();
     std::sort(m_esps.begin(), m_esps.end(), [](const auto& a, const auto& b) {
       return (naturalCompare(a.filename(), b.filename()) < 0);
     });
@@ -340,7 +343,7 @@ void ESPsTab::onActivate()
     bool okClicked = false;
 
     newName = QInputDialog::getText(
-        parentWidget(), QObject::tr("File Exists"),
+        parentWidget(), QObject::tr("File exists"),
         QObject::tr("A file with that name exists, please enter a new one"),
         QLineEdit::Normal, file.fileName(), &okClicked);
 
@@ -348,7 +351,12 @@ void ESPsTab::onActivate()
       return;
     }
 
-    if (newName.isEmpty()) {
+    // MO2 Revamped: a name, not a path: "..\x.esp" moved the plugin out of
+    // the mod, "sub/x.esp" into a folder that isn't there
+    newName = newName.trimmed();
+    if (newName.isEmpty() || newName.contains(QLatin1Char('/')) ||
+        newName.contains(QLatin1Char('\\')) || newName == QStringLiteral(".") ||
+        newName == QStringLiteral("..")) {
       newName = file.fileName();
     }
   }
@@ -359,6 +367,9 @@ void ESPsTab::onActivate()
     m_inactiveModel->removeRow(index.row());
     m_activeModel->addOne(std::move(copy));
     selectRow(ui->inactiveESPList, index.row());
+    // MO2 Revamped: the plugin list and the conflicts follow; a mod reached
+    // with Next or "Go to" stayed stale until a manual refresh
+    emitOriginModified();
   } else {
     reportError(QObject::tr("Failed to move file"));
   }
@@ -407,6 +418,7 @@ void ESPsTab::onDeactivate()
     m_activeModel->removeRow(index.row());
     m_inactiveModel->addOne(std::move(copy));
     selectRow(ui->activeESPList, index.row());
+    emitOriginModified();
   } else {
     reportError(QObject::tr("Failed to move file"));
   }

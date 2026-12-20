@@ -14,7 +14,10 @@ class OptionalRegexPattern:
     _pattern: re.Pattern[str] | None
 
     def __init__(self, globs: Iterable[str] | None) -> None:
-        if globs is None:
+        # MO2 Revamped: an empty list is no pattern either; its regex was
+        # empty, which matches every name (delete=[] deleted everything)
+        globs = None if globs is None else list(globs)
+        if not globs:
             self._pattern = None
         else:
             self._pattern = OptionalRegexPattern.regex_from_glob_list(globs)

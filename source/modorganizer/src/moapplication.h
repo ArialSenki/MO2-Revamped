@@ -70,6 +70,9 @@ public:
   //
   bool notify(QObject* receiver, QEvent* event) override;
 
+  // keeps the developer mode the About plugin turns on (a property it sets)
+  bool event(QEvent* event) override;
+
 public slots:
   bool setStyleFile(const QString& style);
 
@@ -80,6 +83,10 @@ private:
   QFileSystemWatcher m_styleWatcher;
   QString m_defaultStyle;
   QString m_activeBaseStyle;
+  QString m_appliedStyleFile;
+  // OLED Black asked for with dark.qss, and whether the applied style has it
+  bool m_oledStyle = false;
+  bool m_appliedOled = false;
   std::unique_ptr<env::ModuleNotification> m_modules;
 
   std::unique_ptr<Instance> m_instance;
@@ -87,6 +94,9 @@ private:
   std::unique_ptr<NexusInterface> m_nexus;
   std::unique_ptr<PluginContainer> m_plugins;
   std::unique_ptr<OrganizerCore> m_core;
+  // nxm links sent while no instance was loaded yet; taken once the main window
+  // is open
+  QStringList m_waitingLinks;
 
   void externalMessage(const QString& message);
   std::unique_ptr<Instance> getCurrentInstance(bool forceSelect);

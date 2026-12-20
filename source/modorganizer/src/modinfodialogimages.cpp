@@ -1,4 +1,5 @@
 #include "modinfodialogimages.h"
+#include "fluenticons.h"
 #include "settings.h"
 #include "ui_modinfodialog.h"
 #include "utility.h"
@@ -9,6 +10,28 @@
 
 using namespace MOBase;
 using namespace ImagesTabHelpers;
+
+namespace
+{
+// MO2 Revamped: a mod's picture read as its extension's format only, never SVG
+// or PDF, never decided again from the content, with a decoding cap. The same
+// rule as uibase's MOBase::restrictImageReader (utility.h), kept here so the
+// organizer builds against any uibase: QImageReader fell back to the content
+// when the extension's reader couldn't read the file, so an SVG named .png
+// reached the SVG reader, whose <image href="\\server\..."> made Windows send
+// the user's password hash to that server
+void restrictPicture(QImageReader& reader)
+{
+  const QByteArray format = QFileInfo(reader.fileName()).suffix().toLower().toLatin1();
+  const bool refused      = format.isEmpty() || format == "svg" || format == "svgz" ||
+                       format == "pdf" ||
+                       !QImageReader::supportedImageFormats().contains(format);
+  reader.setFormat(refused ? QByteArrayLiteral("mo2r-refused") : format);
+  reader.setAutoDetectImageFormat(false);
+  reader.setDecideFormatFromContent(false);
+  reader.setAllocationLimit(128);
+}
+}  // namespace
 
 QSize resizeWithAspectRatio(const QSize& original, const QSize& available)
 {
@@ -90,6 +113,8 @@ ImagesTab::ImagesTab(ModInfoDialogTabContext cx)
   });
 
   ui->imagesShowDDS->setEnabled(m_ddsAvailable);
+  // as wide as the file lists and filters of the other pages
+  ui->widget_8->setMinimumWidth(200);
 
   m_filter.setEdit(ui->imagesFilter);
   connect(&m_filter, &FilterWidget::changed, [&] {
@@ -118,8 +143,8 @@ ImagesTab::ImagesTab(ModInfoDialogTabContext cx)
     auto list = std::make_unique<QListWidget>();
     parentWidget()->style()->polish(list.get());
 
-    m_theme.borderColor     = QColor(Qt::black);
-    m_theme.backgroundColor = QColor(Qt::black);
+    m_theme.borderColor     = list->palette().color(QPalette::Mid);
+    m_theme.backgroundColor = list->palette().color(QPalette::Base);
     m_theme.textColor       = list->palette().color(QPalette::WindowText);
 
     m_theme.highlightBackgroundColor = list->palette().color(QPalette::Highlight);
@@ -205,12 +230,17 @@ void ImagesTab::updateEmptyState()
   const bool noImages = m_files.empty();
   m_image->setVisible(!noImages);
   m_emptyStatePage->setVisible(noImages);
+  // nothing to act on, and the empty state centred in the whole page: the
+  // list and its filter stay while a filter is what hides the images
+  ui->widget_12->setVisible(!noImages);
+
+  const bool noFilterMatches = m_files.isFiltered() && !m_files.allFiles().empty();
+  ui->widget_8->setVisible(!noImages || noFilterMatches);
 
   if (!noImages) {
     return;
   }
 
-  const bool noFilterMatches = m_files.isFiltered() && !m_files.allFiles().empty();
   m_emptyStateTitle->setText(noFilterMatches ? tr("No matching images")
                                              : tr("No images to display"));
   m_emptyStateDescription->setText(
@@ -287,6 +317,12 @@ void ImagesTab::getSupportedFormats()
     if (s.isNull() || s.isEmpty()) {
       continue;
     }
+    // MO2 Revamped: never listed or read (see MOBase::restrictImageReader)
+    if (s.compare("svg", Qt::CaseInsensitive) == 0 ||
+        s.compare("svgz", Qt::CaseInsensitive) == 0 ||
+        s.compare("pdf", Qt::CaseInsensitive) == 0) {
+      continue;
+    }
 
     // used to enable the checkbox
     if (s.compare("dds", Qt::CaseInsensitive) == 0) {
@@ -313,6 +349,7 @@ void ImagesTab::select(std::size_t i, Visibility v)
     f->ensureOriginalLoaded();
 
     ui->imagesPath->setText(QDir::toNativeSeparators(f->path()));
+    ui->imagesPath->setCursorPosition(0);
     ui->imagesExplore->setEnabled(true);
     if (plugin().previewGenerator().previewSupported(
             QFileInfo(f->path()).suffix().toLower(), false))
@@ -327,14 +364,15 @@ void ImagesTab::select(std::size_t i, Visibility v)
       QImage image(300, 100, QImage::Format_RGBA64);
       QPainter paint;
       paint.begin(&image);
-      paint.fillRect(0, 0, 300, 100, QBrush(QColor(0, 0, 0, 255)));
+      paint.fillRect(0, 0, 300, 100, m_theme.backgroundColor);
       paint.setPen(m_theme.textColor);
       paint.setFont(m_theme.font);
-      paint.drawImage(QPoint(150 - 16, 50 - 20 - 16), QImage(":/MO/gui/warning"));
+      paint.drawPixmap(QPoint(150 - 16, 50 - 20 - 16),
+                       FluentIcons::icon(":/MO/gui/warning").pixmap(32, 32));
       const auto flags = Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextWordWrap;
       paint.drawText(0, 46, 300, 54, flags,
-                     "This image format is not supported by Qt, but the preview plugin "
-                     "may be able to display it. Use the button above.");
+                     tr("This image format is not supported by Qt, but the preview plugin "
+                        "may be able to display it. Use the button above."));
       paint.end();
 
       m_image->setImage(image);
@@ -509,10 +547,7 @@ void ImagesTab::paintThumbnailBorder(const PaintContext& cx)
 
 void ImagesTab::paintThumbnailImage(const PaintContext& cx)
 {
-  if (cx.file->failed()) {
-    return;
-  }
-
+  // a file that can't be read has a warning as its thumbnail, drawn every time
   cx.file->loadIfNeeded(cx.geo);
 
   const auto imageRect       = cx.geo.imageRect(cx.thumbIndex);
@@ -624,9 +659,8 @@ void ImagesTab::showTooltip(QHelpEvent* e)
     return;
   }
 
-  const auto s = QString("%1 (%2)")
-                     .arg(QDir::toNativeSeparators(f->path()))
-                     .arg(dimensionString(f->original().size()));
+  const auto s = QString("%1 (%2)").arg(QDir::toNativeSeparators(f->path()),
+                                        dimensionString(f->original().size()));
 
   QToolTip::showText(e->globalPos(), s, ui->imagesThumbnails);
 }
@@ -803,7 +837,10 @@ void ScalableImage::paintEvent(QPaintEvent* e)
       return;
     }
 
-    m_original.load(m_path);
+    // MO2 Revamped: as its extension says, never SVG (see restrictImageReader)
+    QImageReader reader(m_path);
+    restrictPicture(reader);
+    m_original = reader.read();
 
     if (m_original.isNull()) {
       return;
@@ -949,6 +986,8 @@ void File::ensureOriginalLoaded()
   }
 
   QImageReader reader(m_path);
+  // MO2 Revamped: as its extension says, never SVG (see restrictImageReader)
+  restrictPicture(reader);
 
   if (!reader.read(&m_original)) {
     log::error("failed to load '{}'\n{} (error {})", m_path, reader.errorString(),
@@ -997,7 +1036,9 @@ void File::loadIfNeeded(const Geometry& geo)
 bool File::needsLoad(const Geometry& geo) const
 {
   if (m_failed) {
-    return false;
+    // a file that failed before it was ever drawn still gets the warning
+    // thumbnail
+    return m_thumbnail.isNull();
   }
 
   if (m_original.isNull() || m_thumbnail.isNull()) {
@@ -1014,7 +1055,8 @@ void File::load(const Geometry& geo)
   ensureOriginalLoaded();
 
   if (m_failed) {
-    QImage warning(":/MO/gui/warning");
+    const QImage warning =
+        FluentIcons::icon(":/MO/gui/warning").pixmap(128, 128).toImage();
     const auto scaledSize = geo.scaledImageSize(warning.size());
 
     m_thumbnail =

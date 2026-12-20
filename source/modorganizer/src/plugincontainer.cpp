@@ -1,13 +1,23 @@
 #include "plugincontainer.h"
+#include "gamestub.h"
 #include "iuserinterface.h"
-#include "organizercore.h"
-#include "organizerproxy.h"
+#include "pluginhost.h"
 #include "report.h"
+#include "settings.h"
+#include "shared/util.h"
+#include <log.h>
 #include "shared/appconfig.h"
 #include <QAction>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDirIterator>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QCryptographicHash>
+#include <pluginrequirements.h>
 #include <QMessageBox>
+#include <QPointer>
 #include <QToolButton>
 #include <boost/fusion/algorithm/iteration/for_each.hpp>
 #include <boost/fusion/include/at_key.hpp>
@@ -20,6 +30,33 @@ using namespace MOBase;
 using namespace MOShared;
 
 namespace bf = boost::fusion;
+
+namespace
+{
+// MO2 Revamped: the last plugin the load check file names, read whole: line by line,
+// a read that failed (part of the file held by another program) gave empty lines for
+// ever and MO2 hung. False when the file isn't there or can't be read: nothing is
+// asked about a part of it
+bool lastLoadCheckPlugin(QFile& file, QString* name)
+{
+  if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
+    return false;
+  }
+  QByteArray content = file.readAll();
+  const bool read    = file.error() == QFileDevice::NoError;
+  if (!read) {
+    log::warn("the loadcheck file '{}' can't be read: {}",
+              QDir::toNativeSeparators(file.fileName()), file.errorString());
+  }
+  file.close();
+  QBuffer lines(&content);
+  lines.open(QIODevice::ReadOnly);
+  while (read && !lines.atEnd()) {
+    *name = QString::fromUtf8(lines.readLine().constData()).trimmed();
+  }
+  return read;
+}
+}  // namespace
 
 // Welcome to the wonderful world of MO2 plugin management!
 //
@@ -149,10 +186,10 @@ QStringList PluginContainer::pluginInterfaces()
 const std::set<QString> PluginRequirements::s_CorePlugins{"INI Bakery"};
 
 PluginRequirements::PluginRequirements(PluginContainer* pluginContainer,
-                                       MOBase::IPlugin* plugin, OrganizerProxy* proxy,
+                                       MOBase::IPlugin* plugin, MOBase::IOrganizer* organizer,
                                        MOBase::IPluginProxy* pluginProxy)
     : m_PluginContainer(pluginContainer), m_Plugin(plugin), m_PluginProxy(pluginProxy),
-      m_Master(nullptr), m_Organizer(proxy)
+      m_Master(nullptr), m_Organizer(organizer)
 {
   // There are a lots of things we cannot set here (e.g. m_Master) because we do not
   // know the order plugins are loaded.
@@ -245,25 +282,6 @@ bool PluginRequirements::isCorePlugin() const
   return s_CorePlugins.contains(m_Plugin->name());
 }
 
-bool PluginRequirements::hasRequirements() const
-{
-  return !m_Requirements.empty();
-}
-
-QStringList PluginRequirements::requiredGames() const
-{
-  // We look for a "GameDependencyRequirement" - There can be only one since otherwise
-  // it'd mean that the plugin requires two games at once.
-  for (auto& requirement : m_Requirements) {
-    if (auto* gdep =
-            dynamic_cast<const GameDependencyRequirement*>(requirement.get())) {
-      return gdep->gameNames();
-    }
-  }
-
-  return {};
-}
-
 std::vector<MOBase::IPlugin*> PluginRequirements::requiredFor() const
 {
   std::vector<MOBase::IPlugin*> required;
@@ -319,16 +337,32 @@ void PluginRequirements::requiredFor(std::vector<MOBase::IPlugin*>& required,
 
 // PluginContainer
 
-PluginContainer::PluginContainer(OrganizerCore* organizer)
-    : m_Organizer(organizer), m_UserInterface(nullptr),
-      m_GameFeatures(std::make_unique<GameFeatures>(organizer, this)),
-      m_PreviewGenerator(*this)
+// the folder the plugins/ folder is looked for under, unless a test says another
+static QString s_applicationDirectory;
+
+static QString applicationDirectory()
+{
+  return s_applicationDirectory.isEmpty() ? qApp->applicationDirPath()
+                                          : s_applicationDirectory;
+}
+
+void PluginContainer::setApplicationDirectory(const QString& directory)
+{
+  s_applicationDirectory = directory;
+}
+
+
+PluginContainer::PluginContainer(std::unique_ptr<IPluginHost> host)
+    : m_OwnedHost(std::move(host)), m_Host(m_OwnedHost.get()), m_UserInterface(nullptr),
+      m_GameFeatures(std::make_unique<GameFeatures>(this, m_Host)), m_PreviewGenerator(*this)
 {}
 
 PluginContainer::~PluginContainer()
 {
-  m_Organizer = nullptr;
+  m_Host = nullptr;
+  log::debug("exit: unloading plugins");
   unloadPlugins();
+  log::debug("exit: plugins unloaded");
 }
 
 void PluginContainer::startPlugins(IUserInterface* userInterface)
@@ -399,11 +433,14 @@ QStringList PluginContainer::pluginFileNames() const
   for (QPluginLoader* loader : m_PluginLoaders) {
     result.append(loader->fileName());
   }
+  // a stand-in's real plugin may still be loaded: its translations too
+  for (const auto& stub : m_GameStubs) {
+    result.append(filepath(stub.get()));
+  }
   std::vector<IPluginProxy*> proxyList = bf::at_key<IPluginProxy>(m_Plugins);
   for (IPluginProxy* proxy : proxyList) {
     QStringList proxiedPlugins =
-        proxy->pluginList(QCoreApplication::applicationDirPath() + "/" +
-                          ToQString(AppConfig::pluginPath()));
+        proxy->pluginList(applicationDirectory() + "/" + ToQString(AppConfig::pluginPath()));
     result.append(proxiedPlugins);
   }
   return result;
@@ -439,10 +476,12 @@ bool PluginContainer::initPlugin(IPlugin* plugin, IPluginProxy* pluginProxy,
     return false;
   }
 
-  OrganizerProxy* proxy = nullptr;
-  if (m_Organizer) {
-    proxy = new OrganizerProxy(m_Organizer, this, plugin);
-    proxy->setParent(as_qobject(plugin));
+  MOBase::IOrganizer* proxy = nullptr;
+  if (m_Host) {
+    proxy = m_Host->createOrganizer(this, plugin);
+    if (proxy) {
+      proxy->setParent(as_qobject(plugin));
+    }
   }
 
   // Check if it is a proxy plugin:
@@ -451,7 +490,7 @@ bool PluginContainer::initPlugin(IPlugin* plugin, IPluginProxy* pluginProxy,
   auto [it, bl] = m_Requirements.emplace(
       plugin, PluginRequirements(this, plugin, proxy, pluginProxy));
 
-  if (!m_Organizer && !isProxy) {
+  if (!m_Host && !isProxy) {
     return true;
   }
 
@@ -531,8 +570,8 @@ IPlugin* PluginContainer::registerPlugin(QObject* plugin, const QString& filepat
   plugin->setProperty("filepath", QDir::cleanPath(filepath));
   plugin->setParent(this);
 
-  if (m_Organizer) {
-    m_Organizer->settings().plugins().registerPlugin(pluginObj);
+  if (m_Host) {
+    m_Host->registerPluginSettings(pluginObj);
   }
 
   {  // diagnosis plugin
@@ -584,8 +623,8 @@ IPlugin* PluginContainer::registerPlugin(QObject* plugin, const QString& filepat
     IPluginInstaller* installer = qobject_cast<IPluginInstaller*>(plugin);
     if (initPlugin(installer, pluginProxy, skipInit)) {
       bf::at_key<IPluginInstaller>(m_Plugins).push_back(installer);
-      if (m_Organizer) {
-        installer->setInstallationManager(m_Organizer->installationManager());
+      if (m_Host) {
+        m_Host->giveInstallationManager(installer);
       }
       emit pluginRegistered(installer);
       return installer;
@@ -605,9 +644,11 @@ IPlugin* PluginContainer::registerPlugin(QObject* plugin, const QString& filepat
       emit pluginRegistered(proxy);
 
       QStringList filepaths =
-          proxy->pluginList(QCoreApplication::applicationDirPath() + "/" +
-                            ToQString(AppConfig::pluginPath()));
+          proxy->pluginList(applicationDirectory() + "/" + ToQString(AppConfig::pluginPath()));
       for (const QString& filepath : filepaths) {
+        if (skippedForInstanceGame(filepath)) {
+          continue;
+        }
         loadProxied(filepath, proxy);
       }
       return proxy;
@@ -632,14 +673,14 @@ IPluginGame* PluginContainer::managedGame() const
   // TODO: This const_cast is safe but ugly. Most methods require a IPlugin*, so
   // returning a const-version if painful. This should be fixed by making methods accept
   // a const IPlugin* instead, but there are a few tricks with qobject_cast and const.
-  return m_Organizer ? const_cast<IPluginGame*>(m_Organizer->managedGame()) : nullptr;
+  return m_Host ? const_cast<IPluginGame*>(m_Host->managedGame()) : nullptr;
 }
 
 bool PluginContainer::isEnabled(IPlugin* plugin) const
 {
   // Check if it's a game plugin:
   if (implementInterface<IPluginGame>(plugin)) {
-    return plugin == m_Organizer->managedGame();
+    return plugin == m_Host->managedGame();
   }
 
   // Check the master, if any:
@@ -650,8 +691,7 @@ bool PluginContainer::isEnabled(IPlugin* plugin) const
   }
 
   // Check if the plugin is enabled:
-  if (!m_Organizer->persistent(plugin->name(), "enabled", plugin->enabledByDefault())
-           .toBool()) {
+  if (!m_Host->persistent(plugin->name(), "enabled", plugin->enabledByDefault()).toBool()) {
     return false;
   }
 
@@ -676,7 +716,7 @@ void PluginContainer::setEnabled(MOBase::IPlugin* plugin, bool enable,
     setEnabled(p, enable, false);
   }
 
-  m_Organizer->setPersistent(plugin->name(), "enabled", enable, true);
+  m_Host->setPersistent(plugin->name(), "enabled", enable);
 
   if (enable) {
     emit pluginEnabled(plugin);
@@ -736,7 +776,7 @@ const PluginRequirements& PluginContainer::requirements(IPlugin* plugin) const
   return m_Requirements.at(plugin);
 }
 
-OrganizerProxy* PluginContainer::organizerProxy(MOBase::IPlugin* plugin) const
+MOBase::IOrganizer* PluginContainer::organizerProxy(MOBase::IPlugin* plugin) const
 {
   return requirements(plugin).m_Organizer;
 }
@@ -782,16 +822,11 @@ void PluginContainer::startPluginsImpl(const std::vector<QObject*>& plugins) con
   }
 
   // Trigger initial callbacks, e.g. onUserInterfaceInitialized and onProfileChanged.
-  if (m_Organizer) {
+  if (m_Host) {
     for (auto* object : plugins) {
       auto* plugin = qobject_cast<IPlugin*>(object);
-      auto* oproxy = organizerProxy(plugin);
-      oproxy->connectSignals();
-      oproxy->m_ProfileChanged(nullptr, m_Organizer->currentProfile());
-
-      if (m_UserInterface) {
-        oproxy->m_UserInterfaceInitialized(m_UserInterface->mainWindow());
-      }
+      m_Host->startPlugin(organizerProxy(plugin),
+                          m_UserInterface ? m_UserInterface->mainWindow() : nullptr);
     }
   }
 }
@@ -848,7 +883,8 @@ std::vector<QObject*> PluginContainer::loadProxied(const QString& filepath,
     }
   } catch (const std::exception& e) {
     reportError(
-        QObject::tr("failed to initialize plugin %1: %2").arg(filepath).arg(e.what()));
+        QObject::tr("failed to initialize plugin %1: %2")
+                        .arg(filepath, QString::fromUtf8(e.what())));
   }
 
   return proxiedPlugins;
@@ -920,8 +956,8 @@ void PluginContainer::loadPlugin(QString const& filepath)
   } else {
     // We need to check if this can be handled by a proxy.
     for (auto* proxy : this->plugins<IPluginProxy>()) {
-      auto filepaths = proxy->pluginList(QCoreApplication::applicationDirPath() + "/" +
-                                         ToQString(AppConfig::pluginPath()));
+      auto filepaths =
+          proxy->pluginList(applicationDirectory() + "/" + ToQString(AppConfig::pluginPath()));
       if (filepaths.contains(filepath)) {
         plugins = loadProxied(filepath, proxy);
         break;
@@ -977,15 +1013,31 @@ void PluginContainer::unloadPlugin(MOBase::IPlugin* plugin, QObject* object)
     mapNames.erase(plugin->name());
   }
 
-  m_Organizer->settings().plugins().unregisterPlugin(plugin);
+  m_Host->unregisterPluginSettings(plugin);
 
   // Force disconnection of the signals from the proxies. This is a safety
   // operations since those signals should be disconnected when the proxies
   // are destroyed anyway.
-  organizerProxy(plugin)->disconnectSignals();
+  m_Host->stopPlugin(organizerProxy(plugin));
 
   // Is this a proxied plugin?
   auto* proxy = pluginProxy(plugin);
+
+  // a game stand-in has no loader of its own: it goes with its entry
+  if (auto* stub = qobject_cast<GameStub*>(object)) {
+    m_Requirements.erase(plugin);
+    auto it = std::find_if(m_GameStubs.begin(), m_GameStubs.end(), [stub](auto& s) {
+      return s.get() == stub;
+    });
+    if (it != m_GameStubs.end()) {
+      m_GameStubs.erase(it);
+    }
+    return;
+  }
+
+  // MO2 Revamped: unloading can destroy the object (QPluginLoader::unload() deletes a DLL's
+  // plugin, and its code goes with the library); only one still alive is deleted after
+  const QPointer<QObject> alive(object);
 
   if (proxy) {
     proxy->unload(filepath(plugin));
@@ -998,7 +1050,7 @@ void PluginContainer::unloadPlugin(MOBase::IPlugin* plugin, QObject* object)
 
     if (it != m_PluginLoaders.end()) {
       if (!(*it)->unload()) {
-        log::error("failed to unload {}: {}", (*it)->fileName(), (*it)->errorString());
+        log::error("failed to unload {}: {}", (*it)->fileName(), (*it)->errorString());  // cov-exclude: Qt reports it only when Windows can't free the library, which a test can't make happen
       }
       delete *it;
       m_PluginLoaders.erase(it);
@@ -1007,7 +1059,9 @@ void PluginContainer::unloadPlugin(MOBase::IPlugin* plugin, QObject* object)
     }
   }
 
-  object->deleteLater();
+  if (alive) {
+    alive->deleteLater();
+  }
 
   // Do this at the end.
   m_Requirements.erase(plugin);
@@ -1038,14 +1092,14 @@ void PluginContainer::reloadPlugin(QString const& filepath)
 
 void PluginContainer::unloadPlugins()
 {
-  if (m_Organizer) {
+  if (m_Host) {
     // this will clear several structures that can hold on to pointers to
     // plugins, as well as read the plugin blacklist from the ini file, which
     // is used in loadPlugins() below to skip plugins
     //
     // note that the first thing loadPlugins() does is call unloadPlugins(),
     // so this makes sure the blacklist is always available
-    m_Organizer->settings().plugins().clearPlugins();
+    m_Host->clearPluginSettings();
   }
 
   bf::for_each(m_Plugins, [](auto& t) {
@@ -1055,6 +1109,7 @@ void PluginContainer::unloadPlugins()
     t.second.clear();
   });
   m_Requirements.clear();
+  m_GameStubs.clear();
 
   while (!m_PluginLoaders.empty()) {
     QPluginLoader* loader = m_PluginLoaders.back();
@@ -1072,6 +1127,14 @@ void PluginContainer::loadPlugins()
 
   unloadPlugins();
 
+  // MO2 Revamped: the instance's game (set by MOApplication before this);
+  // without one, in developer mode, or in the instance window's own container
+  // (no organizer, before any instance is open), every plugin loads
+  m_InstanceGame = (GlobalSettings::developerMode() || m_Host == nullptr)
+                       ? QString()
+                       : qApp->property("revampedInstanceGame").toString();
+  readPluginGames();
+
   for (QObject* plugin : QPluginLoader::staticInstances()) {
     registerPlugin(plugin, "", nullptr);
   }
@@ -1079,24 +1142,21 @@ void PluginContainer::loadPlugins()
   QFile loadCheck;
   QString skipPlugin;
 
-  if (m_Organizer) {
+  if (m_Host) {
     loadCheck.setFileName(qApp->property("dataPath").toString() +
                           "/plugin_loadcheck.tmp");
 
-    if (loadCheck.exists() && loadCheck.open(QIODevice::ReadOnly)) {
-      // oh, there was a failed plugin load last time. Find out which plugin was loaded
-      // last
-      QString fileName;
-      while (!loadCheck.atEnd()) {
-        fileName = QString::fromUtf8(loadCheck.readLine().constData()).trimmed();
-      }
+    QString fileName;
+    if (lastLoadCheckPlugin(loadCheck, &fileName)) {
+      // oh, there was a failed plugin load last time. fileName is the plugin that
+      // was loaded last
 
       log::warn("loadcheck file found for plugin '{}'", fileName);
 
       MOBase::TaskDialog dlg;
 
       const auto Skip      = QMessageBox::Ignore;
-      const auto Blacklist = QMessageBox::Cancel;
+      const auto Blacklist = QMessageBox::Abort;
       const auto Load      = QMessageBox::Ok;
 
       const auto r =
@@ -1116,28 +1176,26 @@ void PluginContainer::loadPlugins()
 
       switch (r) {
       case Skip:
+      case QMessageBox::Cancel:  // Esc or the X decide nothing lasting
         log::warn("user wants to skip plugin '{}'", fileName);
         skipPlugin = fileName;
         break;
 
       case Blacklist:
         log::warn("user wants to blacklist plugin '{}'", fileName);
-        m_Organizer->settings().plugins().addBlacklist(fileName);
+        m_Host->blacklistPlugin(fileName);
         break;
 
       case Load:
         log::warn("user wants to load plugin '{}' anyway", fileName);
         break;
       }
-
-      loadCheck.close();
     }
 
     loadCheck.open(QIODevice::WriteOnly);
   }
 
-  QString pluginPath =
-      qApp->applicationDirPath() + "/" + ToQString(AppConfig::pluginPath());
+  QString pluginPath = applicationDirectory() + "/" + ToQString(AppConfig::pluginPath());
   log::debug("looking for plugins in {}", QDir::toNativeSeparators(pluginPath));
   QDirIterator iter(pluginPath, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
 
@@ -1149,8 +1207,8 @@ void PluginContainer::loadPlugins()
       continue;
     }
 
-    if (m_Organizer) {
-      if (m_Organizer->settings().plugins().blacklisted(iter.fileName())) {
+    if (m_Host) {
+      if (m_Host->isBlacklisted(iter.fileName())) {
         log::debug("plugin \"{}\" blacklisted", iter.fileName());
         continue;
       }
@@ -1164,9 +1222,14 @@ void PluginContainer::loadPlugins()
 
     QString filepath = iter.filePath();
     if (QLibrary::isLibrary(filepath)) {
-      loadQtPlugin(filepath);
+      if (!skippedForInstanceGame(filepath) && !registeredAsGameStub(filepath)) {
+        loadQtPlugin(filepath);
+      }
     } else if (auto p = isQtPluginFolder(filepath)) {
-      loadQtPlugin(*p);
+      // by its DLL, the name it is registered with (installer_omod.dll)
+      if (!skippedForInstanceGame(*p) && !registeredAsGameStub(*p)) {
+        loadQtPlugin(*p);
+      }
     }
   }
 
@@ -1188,12 +1251,248 @@ void PluginContainer::loadPlugins()
     loadCheck.flush();
   }
 
+  writePluginGames();
+
   bf::at_key<IPluginDiagnose>(m_Plugins).push_back(this);
 
-  if (m_Organizer) {
-    bf::at_key<IPluginDiagnose>(m_Plugins).push_back(m_Organizer);
-    m_Organizer->connectPlugins(this);
+  if (m_Host) {
+    bf::at_key<IPluginDiagnose>(m_Plugins).push_back(m_Host->diagnose());
+    m_Host->connectPlugins(this);
   }
+}
+
+// MO2 Revamped: plugin-games.json, beside the plugins, or in the global
+// settings' folder (keyed by this installation) when that folder can't be
+// written. MO2 writes it itself after loading the plugins, from each file's
+// requirements(), so it can't go out of step with them: an entry holds the
+// game names of the file's GameDependencyRequirement (an empty list when the
+// file serves every game: a game plugin, a proxy, any other requirement or
+// none) and the file's size and time, which must still match for the entry
+// to count.
+QString PluginContainer::pluginGamesPath(bool fallback) const
+{
+  const QString plugins =
+      QDir::cleanPath(applicationDirectory() + "/" + ToQString(AppConfig::pluginPath()));
+  if (!fallback) {
+    return plugins + "/plugin-games.json";
+  }
+  const QByteArray key =
+      QCryptographicHash::hash(plugins.toLower().toUtf8(), QCryptographicHash::Sha1).toHex();
+  return GlobalSettings::directory() + "/plugin-games-" + QString::fromLatin1(key.left(12)) +
+         ".json";
+}
+
+namespace
+{
+QJsonObject fileStamp(const QString& filepath)
+{
+  QFileInfo info(filepath);
+  if (info.isDir()) {
+    // a Python package: its __init__.py says what it is
+    info = QFileInfo(QDir(filepath).filePath("__init__.py"));
+  }
+  QJsonObject stamp;
+  stamp["size"]     = static_cast<qint64>(info.size());
+  stamp["modified"] = info.lastModified().toMSecsSinceEpoch();
+  return stamp;
+}
+}  // namespace
+
+void PluginContainer::readPluginGames()
+{
+  m_PluginGames = {};
+  for (bool fallback : {false, true}) {
+    QFile file(pluginGamesPath(fallback));
+    if (file.open(QIODevice::ReadOnly)) {
+      const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+      if (doc.isObject() && doc.object().value("format").toInt() == 1) {
+        m_PluginGames = doc.object().value("files").toObject();
+        return;
+      }
+    }
+  }
+}
+
+bool PluginContainer::skippedForInstanceGame(const QString& filepath) const
+{
+  if (m_InstanceGame.isEmpty()) {
+    return false;
+  }
+  const QString name  = QFileInfo(filepath).fileName();
+  const QJsonObject e = m_PluginGames.value(name).toObject();
+  const QJsonArray games = e.value("games").toArray();
+  if (games.isEmpty()) {
+    return false;  // unknown, or for every game
+  }
+  const QJsonObject stamp = fileStamp(filepath);
+  if (e.value("size") != stamp.value("size") || e.value("modified") != stamp.value("modified")) {
+    return false;  // changed since: load it and look again
+  }
+  QStringList names;
+  for (const auto& g : games) {
+    if (g.toString().compare(m_InstanceGame, Qt::CaseInsensitive) == 0) {
+      return false;
+    }
+    names.append(g.toString());
+  }
+  log::debug("plugin \"{}\" not loaded: only for {}", name, names.join(", "));
+  return true;
+}
+
+bool PluginContainer::registeredAsGameStub(const QString& filepath)
+{
+  if (m_InstanceGame.isEmpty()) {
+    return false;
+  }
+  const QString name     = QFileInfo(filepath).fileName();
+  const QJsonObject e    = m_PluginGames.value(name).toObject();
+  const QJsonObject game = e.value("game").toObject();
+  const QString gameName = game.value("gameName").toString();
+  if (gameName.isEmpty() || gameName.compare(m_InstanceGame, Qt::CaseInsensitive) == 0) {
+    return false;  // not known as a game plugin, or the instance's own
+  }
+  const QJsonObject stamp = fileStamp(filepath);
+  if (e.value("size") != stamp.value("size") || e.value("modified") != stamp.value("modified")) {
+    return false;  // changed since: load it and describe it again
+  }
+  auto stub = std::make_unique<GameStub>(game, filepath);
+  if (registerPlugin(stub.get(), filepath, nullptr) == nullptr) {
+    return false;
+  }
+  log::debug("game plugin \"{}\" for {} not loaded: its DLL loads on first use", name,
+             gameName);
+  m_GameStubs.push_back(std::move(stub));
+  return true;
+}
+
+void PluginContainer::writePluginGames()
+{
+  // what each loaded file serves; a file that wasn't loaded keeps its entry
+  // while it is still there
+  std::map<QString, QSet<QString>> games;
+  std::set<QString> everyGame;
+  std::map<QString, QString> paths;
+  std::map<QString, QString> masterFile;
+  std::map<QString, QJsonObject> gameInfo;
+  // game DLLs this container can't describe (no organizer: their init() didn't run)
+  std::set<QString> undescribed;
+
+  for (const auto& [plugin, requirements] : m_Requirements) {
+    const QString path = filepath(plugin);
+    if (path.isEmpty()) {
+      continue;
+    }
+    const QString name = QFileInfo(path).fileName();
+    QObject* object    = as_qobject(plugin);
+    if (qobject_cast<GameStub*>(object) != nullptr) {
+      continue;  // not loaded: its entry stays as it is
+    }
+    paths[name] = path;
+    if (auto* game = qobject_cast<IPluginGame*>(object)) {
+      everyGame.insert(name);
+      // one game per DLL (a proxy's games are its own business); only once
+      // its init() ran, which a container without an organizer doesn't do
+      if (!pluginProxy(plugin) && m_Host != nullptr) {
+        const QJsonObject description = GameStub::describe(game);
+        if (!description.isEmpty() && !gameInfo.count(name)) {
+          gameInfo[name] = description;
+        } else {
+          gameInfo[name] = QJsonObject();  // two games, or not one MO2 can stand in for
+        }
+      } else if (!pluginProxy(plugin)) {
+        undescribed.insert(name);
+      }
+      continue;
+    }
+    if (qobject_cast<IPluginProxy*>(object)) {
+      everyGame.insert(name);
+      continue;
+    }
+    if (IPlugin* master = requirements.master(); master && master != plugin) {
+      // a master's children go where it goes
+      masterFile[name] = QFileInfo(filepath(master)).fileName();
+      continue;
+    }
+    const auto reqs = plugin->requirements();
+    bool forAll     = reqs.empty();
+    for (const auto& r : reqs) {
+      if (auto* game = dynamic_cast<const GameDependencyRequirement*>(r.get())) {
+        for (const QString& g : game->gameNames()) {
+          games[name].insert(g);
+        }
+      } else {
+        forAll = true;
+      }
+    }
+    if (forAll) {
+      everyGame.insert(name);
+    }
+  }
+  for (const auto& [child, master] : masterFile) {
+    if (everyGame.count(master) || !games.count(master)) {
+      everyGame.insert(child);
+    } else {
+      games[child].unite(games[master]);
+    }
+  }
+
+  const QDir pluginsDir(
+      QDir::cleanPath(applicationDirectory() + "/" + ToQString(AppConfig::pluginPath())));
+  QJsonObject files;
+  for (auto it = m_PluginGames.begin(); it != m_PluginGames.end(); ++it) {
+    const QString relative = it.value().toObject().value("path").toString();
+    if (!paths.count(it.key()) && !relative.isEmpty() &&
+        QFileInfo::exists(pluginsDir.filePath(relative))) {
+      files[it.key()] = it.value();
+    }
+  }
+  for (const auto& [name, path] : paths) {
+    QJsonObject entry = fileStamp(path);
+    // where it is (installer_omod.dll is in its own folder)
+    entry["path"] = pluginsDir.relativeFilePath(path);
+    QJsonArray list;
+    if (!everyGame.count(name) && games.count(name)) {
+      QStringList sorted = games[name].values();
+      sorted.sort(Qt::CaseInsensitive);
+      for (const QString& g : sorted) {
+        list.append(g);
+      }
+    }
+    entry["games"] = list;
+    if (gameInfo.count(name) && !gameInfo[name].isEmpty()) {
+      entry["game"] = gameInfo[name];
+    } else if (undescribed.count(name) && !gameInfo.count(name)) {
+      // MO2 Revamped: the instance selector has no organizer, so its game plugins
+      // say nothing about themselves; what an earlier start found stays while the
+      // file is the same (dropped, every start through the selector loaded each
+      // game's DLL)
+      const QJsonObject old = m_PluginGames.value(name).toObject();
+      if (old.contains("game") && old.value("size") == entry.value("size") &&
+          old.value("modified") == entry.value("modified")) {
+        entry["game"] = old.value("game");
+      }
+    }
+    files[name] = entry;
+  }
+  if (files == m_PluginGames) {
+    return;
+  }
+  m_PluginGames = files;
+
+  QJsonObject root;
+  root["format"] = 1;
+  root["files"]  = files;
+  const QByteArray data = QJsonDocument(root).toJson(QJsonDocument::Indented);
+  for (bool fallback : {false, true}) {
+    QSaveFile file(pluginGamesPath(fallback));
+    if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit()) {
+      if (!fallback) {
+        QFile::remove(pluginGamesPath(true));
+      }
+      return;
+    }
+  }
+  log::debug("plugin-games.json could not be written");
 }
 
 std::vector<unsigned int> PluginContainer::activeProblems() const

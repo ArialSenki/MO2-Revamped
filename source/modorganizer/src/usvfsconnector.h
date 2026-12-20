@@ -48,7 +48,6 @@ public slots:
 
 signals:
 
-  void outputLog(const QString& message);
   void finished();
 
 private:
@@ -82,6 +81,11 @@ public:
 
   void updateMapping(const MappingType& mapping);
 
+  // MO2 Revamped: true while updateMapping() runs. Its progress window keeps
+  // the event loop going, so a second start (a click, a shortcut) could come in
+  // and clear the mappings the first one is making; it is turned away
+  bool isUpdatingMapping() const { return m_UpdatingMapping; }
+
   void updateParams(MOBase::log::Levels logLevel, env::CoreDumpTypes coreDumpType,
                     const QString& crashDumpsPath, std::chrono::seconds spawnDelay,
                     QString executableBlacklist, const QStringList& skipFileSuffixes,
@@ -93,9 +97,8 @@ public:
 private:
   LogWorker m_LogWorker;
   QThread m_WorkerThread;
+  bool m_UpdatingMapping = false;
 };
-
-CrashDumpsType crashDumpsType(int type);
 
 std::vector<HANDLE> getRunningUSVFSProcesses();
 

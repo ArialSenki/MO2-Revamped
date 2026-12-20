@@ -18,12 +18,13 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "mainwindow.h"
+#include "nolvus.h"
+#include "eldenringsavesettings.h"
 #include "fluenticons.h"
 #include "menuutils.h"
 #include "ui_mainwindow.h"
 
 #include "aboutdialog.h"
-#include "browserdialog.h"
 #include "categories.h"
 #include "categoriesdialog.h"
 #include "datatab.h"
@@ -51,11 +52,17 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "listdialog.h"
 #include "localsavegames.h"
 #include "messagedialog.h"
+#include "drophint.h"
 #include "modlist.h"
 #include "modlistcontextmenu.h"
 #include "modlistviewactions.h"
 #include "nexusinterface.h"
 #include "nxmaccessmanager.h"
+#include "collectionbrowser.h"
+#include "collectiondialog.h"
+#include "wabbajackbrowser.h"
+#include "wabbajackinstance.h"
+#include "wabbajackdialog.h"
 #include "organizercore.h"
 #include "overwriteinfodialog.h"
 #include "pluginlist.h"
@@ -72,6 +79,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "fluentchoices.h"
 #include "fluentdashboard.h"
 #include "fluentdialogs.h"
+#include "revampedguide.h"
+#include "scriptextendersetup.h"
+#include "borderlesswindow.h"
+#include <scriptextender.h>
 #include "selectiondialog.h"
 #include "serverinfo.h"
 #include "settingsdialog.h"
@@ -79,7 +90,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "startupdiagnostics.h"
 #include "spawn.h"
 #include "statusbar.h"
-#include "tutorialmanager.h"
 #include "versioninfo.h"
 #include <memory>
 #include <bsainvalidation.h>
@@ -100,6 +110,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QAbstractItemDelegate>
 #include <QAction>
 #include <QApplication>
+#include <QThread>
+#include <QTextDocument>
 #include <QBuffer>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -132,6 +144,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QHBoxLayout>
 #include <QIODevice>
 #include <QIcon>
+#include <QHeaderView>
+#include <QImage>
 #include <QInputDialog>
 #include <QItemSelection>
 #include <QItemSelectionModel>
@@ -172,7 +186,13 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QTemporaryDir>
 #include <QTime>
 #include <QScreen>
+#include <QScrollBar>
 #include <QTimer>
+#include <QSaveFile>
+#include <QDateTime>
+#include <QElapsedTimer>
+#include <QRegularExpression>
+#include <QLocale>
 #include <QToolButton>
 #include <QToolTip>
 #include <QTranslator>
@@ -200,6 +220,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #endif
 
 #include <shlobj.h>
+#include <dwmapi.h>
 
 #include <exception>
 #include <algorithm>
@@ -218,6 +239,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "modeltest.h"
 #endif  // TEST_MODELS
 
+#include "revampedversion.h"
+#include "selfupdater.h"
+#include "updatenoticedialog.h"
+#include "usertheme.h"
+
 #pragma warning(disable : 4428)
 
 using namespace MOBase;
@@ -227,21 +253,17 @@ const QSize SmallToolbarSize(24, 24);
 const QSize MediumToolbarSize(32, 32);
 const QSize LargeToolbarSize(42, 36);
 
-// Fluent command bars use the smaller Windows 11 icon sizes. None of them
-// equals a classic size, so a size saved by either kind of theme can be told
-// apart and mapped on startup.
-static QSize toolbarIconSize(const QSize& classic)
+// Command bars use the smaller Windows 11 icon sizes. A size saved by an older
+// version is mapped to them on startup.
+static QSize toolbarIconSize(const QSize& saved)
 {
-  if (!FluentIcons::active()) {
-    return classic;
+  if (saved == QSize(16, 16) || saved == QSize(20, 20) || saved == QSize(28, 28)) {
+    return saved;
   }
-  if (classic == QSize(16, 16) || classic == QSize(20, 20) || classic == QSize(28, 28)) {
-    return classic;
-  }
-  if (classic.height() <= SmallToolbarSize.height()) {
+  if (saved.height() <= SmallToolbarSize.height()) {
     return {16, 16};
   }
-  if (classic.height() <= MediumToolbarSize.height()) {
+  if (saved.height() <= MediumToolbarSize.height()) {
     return {20, 20};
   }
   return {28, 28};
@@ -256,7 +278,151 @@ bool runLoot(QWidget* parent, OrganizerCore& core, bool didUpdateMasterList);
 
 namespace {
 
-constexpr int kRevampedNexusModId = 11290;
+constexpr int kRevampedNexusModId = MO2R_NEXUS_MOD_ID;
+
+// MO2 Revamped: Nexus doesn't let an author endorse their own mod (it answers
+// 403, IS_OWN_MOD). Whether the signed-in account uploaded the MO2 Revamped
+// page is asked at most once a day per account and kept in the global
+// settings; for its author the endorse button doesn't show
+const QString OwnListingUser    = QStringLiteral("revamped_listing/user");
+const QString OwnListingIsOwn   = QStringLiteral("revamped_listing/own");
+const QString OwnListingChecked = QStringLiteral("revamped_listing/checked");
+int s_ownerCheckRequest         = -1;
+// what waits for that check's answer or failure; dropped once the check ends,
+// answered or not
+QMetaObject::Connection s_ownerCheckAnswer, s_ownerCheckFailure;
+// the endorsement request in flight (-1: none), and when the last press was:
+// the button and menu wait for its answer, and a second press within a moment
+// of the first is ignored
+int s_endorseRequest = -1;
+QElapsedTimer s_lastEndorsePress;
+
+bool ownsRevampedListing()
+{
+  const auto user = NexusInterface::instance().getAPIUserAccount();
+  return user.isValid() && !user.id().isEmpty() &&
+         GlobalSettings::value(OwnListingUser).toString() == user.id() &&
+         GlobalSettings::value(OwnListingIsOwn, false).toBool();
+}
+
+void rememberListingOwner(const QString& userId, bool own)
+{
+  GlobalSettings::setValue(OwnListingUser, userId);
+  GlobalSettings::setValue(OwnListingIsOwn, own);
+  GlobalSettings::setValue(OwnListingChecked, QDateTime::currentDateTimeUtc());
+}
+
+// the check of who uploaded the page is over: answered, failed or never sent.
+// What waited for its answer goes too, or it would take the next check's
+// answer for the account it was asked for
+void endListingOwnerCheck()
+{
+  s_ownerCheckRequest = -1;
+  QObject::disconnect(s_ownerCheckAnswer);
+  QObject::disconnect(s_ownerCheckFailure);
+}
+
+// asks Nexus who uploaded the page unless this account was checked within a
+// day; changed() runs once the answer is kept
+void checkListingOwner(const APIUserAccount& user, QObject* context,
+                       std::function<void()> changed)
+{
+  // a check still waits for its answer unless the window that waited went
+  // (an earlier window, before a restart)
+  const bool waiting = s_ownerCheckRequest >= 0 && s_ownerCheckAnswer;
+  if (!user.isValid() || user.id().isEmpty() || waiting ||
+      !Settings::instance().nexus().endorsementIntegration()) {
+    return;
+  }
+  const QDateTime checked = GlobalSettings::value(OwnListingChecked).toDateTime();
+  if (GlobalSettings::value(OwnListingUser).toString() == user.id() &&
+      checked.isValid() && checked.secsTo(QDateTime::currentDateTimeUtc()) < 24 * 3600) {
+    return;
+  }
+
+  auto& nexus        = NexusInterface::instance();
+  s_ownerCheckAnswer = QObject::connect(
+      &nexus, &NexusInterface::nxmApiV2Available, context,
+      [user, changed](QVariant, QVariant result, int requestID) {
+        if (requestID != s_ownerCheckRequest) {
+          return;
+        }
+        endListingOwnerCheck();
+        const QVariantMap mod      = result.toMap();
+        const QVariantMap uploader = mod.value(QStringLiteral("user")).toMap();
+        const bool own =
+            uploader.value(QStringLiteral("member_id")).toString() == user.id() ||
+            (!user.name().isEmpty() &&
+             mod.value(QStringLiteral("uploaded_by")).toString().compare(
+                 user.name(), Qt::CaseInsensitive) == 0);
+        rememberListingOwner(user.id(), own);
+        // the same answer says what this account decided about the page
+        // (Endorsed, Abstained or Undecided): pressing Endorse again then
+        // needs no request
+        const QString status = mod.value(QStringLiteral("endorsement"))
+                                   .toMap()
+                                   .value(QStringLiteral("endorse_status"))
+                                   .toString();
+        if (!status.isEmpty()) {
+          Settings::instance().nexus().setEndorsementState(
+              endorsementStateFromString(status));
+        }
+        changed();
+      });
+  // MO2 Revamped: a request of this kind connects nothing for its failure; the
+  // window heard of it only after another request of its own, and without one
+  // no other account was asked about
+  s_ownerCheckFailure = QObject::connect(
+      &nexus, &NexusInterface::nxmRequestFailed, context,
+      [context](QString, int, int, QVariant, int requestID, int,
+                const QString& errorString) {
+        if (requestID != s_ownerCheckRequest) {
+          return;
+        }
+        // on the next turn: the window's own slot, when it is connected too,
+        // still knows the request as this check's and shows nothing
+        QTimer::singleShot(0, context, [requestID, errorString] {
+          if (requestID == s_ownerCheckRequest) {
+            endListingOwnerCheck();
+            log::debug("couldn't ask Nexus who uploaded the MO2 Revamped page: {}",
+                       errorString);
+          }
+        });
+      });
+  s_ownerCheckRequest = nexus.requestApiPath(
+      QStringLiteral("/v1/games/%1/mods/%2.json")
+          .arg(QStringLiteral(MO2R_NEXUS_DOMAIN))
+          .arg(kRevampedNexusModId),
+      QVariant(), QStringLiteral("listing"));
+  if (s_ownerCheckRequest < 0) {
+    endListingOwnerCheck();
+  }
+}
+
+// MO2 Revamped: the game a Nexus answer about a domain concerns: the managed
+// game or one it takes mods from (as downloads resolve it), else the first
+// plugin with that domain; several games may share one (the GTA trilogy)
+QString gameOfNexusDomain(const PluginContainer& plugins, const IPluginGame* managed,
+                          const QString& domain)
+{
+  if (managed->gameNexusName().compare(domain, Qt::CaseInsensitive) == 0) {
+    return managed->gameShortName();
+  }
+  const QStringList takesModsFrom = managed->validShortNames();
+  QString first;
+  for (IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    if (game->gameNexusName().compare(domain, Qt::CaseInsensitive) != 0) {
+      continue;
+    }
+    if (takesModsFrom.contains(game->gameShortName(), Qt::CaseInsensitive)) {
+      return game->gameShortName();
+    }
+    if (first.isEmpty()) {
+      first = game->gameShortName();
+    }
+  }
+  return first;
+}
 
 // the category setup choices (Segoe Fluent Icons)
 constexpr char16_t ImportNexusGlyph      = 0xE896;  // Download
@@ -275,6 +441,8 @@ constexpr char16_t DisableMappingsGlyph  = 0xE711;  // Cancel
 // Qt reads QTWEBENGINEPROCESS_PATH once, when the default profile creates the
 // web engine; the variable is removed afterwards so the game and tools started
 // by MO don't inherit it.
+static bool s_webEnginePrepared = false;
+
 class WebEngineProcessPath
 {
 public:
@@ -323,7 +491,8 @@ public:
                       : QStringLiteral("logDockFloatButton"));
     setFixedSize(24, 24);
     setAutoRaise(false);
-    setFocusPolicy(Qt::NoFocus);
+    // reachable with Tab and pressed with Space, like any other button
+    setFocusPolicy(Qt::TabFocus);
     setMouseTracking(true);
   }
 
@@ -345,19 +514,22 @@ protected:
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QColor accent = palette().color(QPalette::ButtonText);
-    const QColor hoverSurface = RevampedTheme::isBlack()
-                                    ? QColor(51, 51, 51)
-                                    : (accent.lightness() > 128
-                                           ? QColor(48, 58, 65)
-                                           : QColor(237, 244, 249));
     if (underMouse() || isDown()) {
-      QColor fill = isDown() ? accent : hoverSurface;
-      fill.setAlpha(isDown() ? 42 : 255);
+      // Fluent's subtle fill: the glyph's own color, faint, so it follows the
+      // theme
+      QColor fill = accent;
+      fill.setAlpha(isDown() ? 42 : 22);
       QColor outline = accent;
       outline.setAlpha(isDown() ? 105 : 25);
       painter.setPen(QPen(outline, 0.9));
       painter.setBrush(fill);
       painter.drawEllipse(QRectF(rect()).adjusted(3.0, 3.0, -3.0, -3.0));
+    }
+    if (hasFocus()) {
+      // the accent and thick enough to find at a glance while tabbing
+      painter.setPen(QPen(FluentIcons::color(FluentIcons::Tone::Accent), 2.0));
+      painter.setBrush(Qt::NoBrush);
+      painter.drawEllipse(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5));
     }
 
     QPen pen(accent);
@@ -409,8 +581,7 @@ private:
 };
 
 // Fluent v4 expander row for the log: a chevron, the title, and the latest
-// message; clicking the row folds the log list away with an animation. Classic
-// themes get the plain title row with the float and close buttons.
+// message; clicking the row folds the log list away with an animation.
 class LogDockTitleBar final : public QWidget
 {
 public:
@@ -420,10 +591,17 @@ public:
         m_FloatButton(new LogDockControlButton(
             LogDockControlButton::Glyph::Float, this)),
         m_Animation(FluentMotion::createAnimation(this)),
-        m_Foldable(FluentIcons::active())
+        m_Foldable(true)
   {
     setObjectName(QStringLiteral("logDockTitleBar"));
     setAttribute(Qt::WA_StyledBackground, true);
+    // folding resizes the dock vertically: on a side it would do nothing yet be
+    // saved as folded, so the log docks at the bottom (or floats)
+    dock->setAllowedAreas(Qt::BottomDockWidgetArea);
+    // MO2 Revamped: it floats with the float button (or a double-click) into
+    // a window of its own; dragging the row folds it rather than tearing it
+    // out as a frameless strip
+    dock->setFeatures(dock->features() & ~QDockWidget::DockWidgetMovable);
     if (m_Foldable) {
       setCursor(Qt::PointingHandCursor);
     }
@@ -435,6 +613,8 @@ public:
 
     m_Summary->setObjectName(QStringLiteral("logDockSummaryLabel"));
     m_Summary->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    // log lines are never markup: "<data>" in one must show as written
+    m_Summary->setTextFormat(Qt::PlainText);
     m_Summary->setAttribute(Qt::WA_TransparentForMouseEvents, true);
     m_Summary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
@@ -445,7 +625,7 @@ public:
     m_Chevron->setObjectName(QStringLiteral("logDockExpandButton"));
     m_Chevron->setFont(glyphs);
     m_Chevron->setFixedSize(24, 24);
-    m_Chevron->setFocusPolicy(Qt::NoFocus);
+    m_Chevron->setFocusPolicy(Qt::TabFocus);
 
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(6, 0, 8, 0);
@@ -454,6 +634,24 @@ public:
     layout->addWidget(m_Title, 0);
     layout->addWidget(m_Summary, 1);
     layout->addWidget(m_FloatButton, 0, Qt::AlignVCenter);
+
+    // floating, the window's title bar says "Log" and the list is open: the
+    // row names the list's columns instead, over the columns themselves
+    for (QLabel** heading : {&m_TimeHeading, &m_MessageHeading}) {
+      *heading = new QLabel(this);
+      (*heading)->setObjectName(QStringLiteral("logDockColumnLabel"));
+      (*heading)->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+      (*heading)->hide();
+    }
+    if (auto* list = logList()) {
+      m_List     = list;
+      m_Viewport = list->viewport();
+      connect(list->header(), &QHeaderView::sectionResized, this,
+              [this] { placeHeadings(); });
+      connect(list->horizontalScrollBar(), &QScrollBar::valueChanged, this,
+              [this] { placeHeadings(); });
+      m_Viewport->installEventFilter(this);
+    }
     m_Chevron->setVisible(m_Foldable);
     m_Summary->setVisible(m_Foldable);
 
@@ -476,7 +674,18 @@ public:
       }
     });
 
+    // a burst of lines updates the summary once
+    m_SummaryTimer.setSingleShot(true);
+    m_SummaryTimer.setInterval(40);
+    connect(&m_SummaryTimer, &QTimer::timeout, this, [this] { updateSummary(); });
     connect(&LogModel::instance(), &QAbstractItemModel::rowsInserted, this,
+            [this] {
+              if (!m_SummaryTimer.isActive()) {
+                m_SummaryTimer.start();
+              }
+            });
+    // Clear all resets the log at once, which inserts nothing
+    connect(&LogModel::instance(), &QAbstractItemModel::modelReset, this,
             [this] { updateSummary(); });
 
     updateChevron();
@@ -484,37 +693,171 @@ public:
 
     auto* closeButton =
         new LogDockControlButton(LogDockControlButton::Glyph::Close, this);
+    m_CloseButton = closeButton;
     layout->addWidget(closeButton, 0, Qt::AlignVCenter);
 
-    closeButton->setToolTip(QObject::tr("Close log panel"));
-    closeButton->setAccessibleName(QObject::tr("Close log panel"));
-    m_FloatButton->setToolTip(QObject::tr("Float log panel"));
-    m_FloatButton->setAccessibleName(QObject::tr("Float log panel"));
+    retranslate();
 
     connect(closeButton, &QToolButton::clicked, dock,
             [dock] { dock->hide(); });
-    connect(m_FloatButton, &QToolButton::clicked, dock, [dock] {
-      dock->setFloating(!dock->isFloating());
+    connect(m_FloatButton, &QToolButton::clicked, this, [this] { toggleFloating(); });
+    connect(dock, &QDockWidget::windowTitleChanged, this, [this](const QString& title) {
+      m_Title->setText(title);
+      updateSummary();
     });
-    connect(dock, &QDockWidget::windowTitleChanged, m_Title,
-            &QLabel::setText);
-    connect(dock, &QDockWidget::topLevelChanged, this, [this](bool floating) {
-      updateFloatControl(floating);
-      // a folded log that leaves the window (float button or a drag) opens
-      // again; a floating window only one row tall would hide the list
-      if (floating) {
-        unfoldNow();
-        // Qt floats the log where it was docked, which can leave the bottom
-        // of the window under the taskbar
-        QTimer::singleShot(0, m_Dock, [this] { keepFloatingOnScreen(); });
+    // a log closed while folded folds once it is shown again
+    connect(dock, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+      if (visible && m_FoldWhenShown) {
+        m_FoldWhenShown = false;
+        QTimer::singleShot(0, this, [this] { setExpanded(false); });
       }
     });
+    connect(dock, &QDockWidget::topLevelChanged, this, [this](bool floating) {
+      markFloating(floating);
+      updateFloatControl(floating);
+      if (floating) {
+        // shown: the user floated it now; hidden: Qt restores it floating at
+        // start, at the place it was left
+        const bool byUser = !m_Dock->isHidden();
+        // the docked height and fold come back when it docks again (the
+        // float button notes them; a log floating at start never had them)
+        if (!byUser) {
+          m_DockedHeight      = 0;
+          m_FoldedBeforeFloat = false;
+        } else if (!m_PlaceFloating) {
+          m_FoldedBeforeFloat = !m_Expanded;
+          m_DockedHeight      = m_Expanded ? m_Dock->height() : m_ExpandedHeight;
+        }
+        m_PlaceFloating = false;
+        // a folded log that leaves the window opens again; a floating
+        // window only one row tall would hide the list
+        unfoldNow();
+        makeFloatingWindow(byUser);
+        QTimer::singleShot(0, m_Dock, [this] { keepFloatingOnScreen(); });
+      } else {
+        // docked, a window state left from a maximized float would come back
+        // the next time it floats
+        if (m_Dock->windowState() & Qt::WindowMaximized) {
+          m_Dock->setWindowState(m_Dock->windowState() & ~Qt::WindowMaximized);  // cov-exclude: Qt drops the maximized state itself before it reports the dock docked
+        }
+        // after the main window has laid the dock out again
+        QTimer::singleShot(0, this, [this] { restoreDockedSize(); });
+      }
+    });
+    markFloating(dock->isFloating());
     updateFloatControl(dock->isFloating());
   }
 
   // the folded state is remembered between sessions (see MainWindow)
   bool isExpanded() const { return m_Expanded; }
   std::function<void(bool)> expandedChanged;
+
+  // the height the log opens to, remembered while it is folded
+  int expandedHeight() const { return m_ExpandedHeight; }
+
+  // folds the log as it was left, opening later to the height it had then; a
+  // hidden log (closed last time) folds once it is shown
+  void foldAtStart(int expandedHeight)
+  {
+    if (expandedHeight > sizeHint().height()) {
+      m_ExpandedHeight = qMax(expandedHeight, m_ExpandedMinimum);
+      // kept for the fold below; a floating log doesn't fold, so it would be
+      // left over for a later fold of the docked log
+      m_KeepHeight = !m_Dock->isFloating();
+    }
+    if (m_Dock->isFloating()) {
+      return;
+    }
+    if (m_Dock->isVisible()) {
+      setExpanded(false);
+    } else {
+      m_FoldWhenShown = true;
+    }
+  }
+
+  // the floating log is maximized, kept between sessions too
+  bool floatMaximized() const { return m_Dock->isFloating() && m_Dock->isMaximized(); }
+
+  // where Windows keeps the floating log's window when it is not maximized,
+  // in the screen's own pixels: Qt places a window it restores floating by
+  // its frame at the place of the window itself, so a place in Qt's terms
+  // comes back a little smaller and further down each session
+  QString floatPlacement() const
+  {
+#ifdef Q_OS_WIN
+    if (m_Dock->isFloating() && m_Dock->testAttribute(Qt::WA_WState_Created)) {
+      WINDOWPLACEMENT placement{};
+      placement.length = sizeof(placement);
+      if (GetWindowPlacement(reinterpret_cast<HWND>(m_Dock->winId()), &placement)) {
+        const RECT& r = placement.rcNormalPosition;
+        if (r.right > r.left && r.bottom > r.top) {
+          return QStringLiteral("%1 %2 %3 %4").arg(r.left).arg(r.top).arg(r.right).arg(r.bottom);
+        }
+      }
+    }
+#endif
+    return {};
+  }
+  void setFloatPlacement(const QString& placement) { m_FloatPlacement = placement; }
+
+  // a log left floating and open last time: Qt restores it floating, but
+  // hidden once it is a window of its own (see makeFloatingWindow()). Left
+  // maximized, Qt kept the whole screen as its place: it opens maximized
+  // again, over its own place, which restoring it goes back to
+  void showFloating(bool maximized)
+  {
+    if (!m_Dock->isFloating()) {
+      return;
+    }
+    m_Dock->show();
+#ifdef Q_OS_WIN
+    // its window frame was set while it was hidden: Windows applies it once
+    // told (see makeFloatingWindow()), before the window is placed inside it
+    SetWindowPos(reinterpret_cast<HWND>(m_Dock->winId()), nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE);
+#endif
+    bool placed = false;
+#ifdef Q_OS_WIN
+    // where Windows had the window last session (see floatPlacement())
+    const QStringList corners = m_FloatPlacement.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    m_FloatPlacement.clear();
+    if (corners.size() == 4) {
+      const HWND handle = reinterpret_cast<HWND>(m_Dock->winId());
+      WINDOWPLACEMENT placement{};
+      placement.length = sizeof(placement);
+      if (GetWindowPlacement(handle, &placement)) {
+        placement.rcNormalPosition = {corners[0].toInt(), corners[1].toInt(),
+                                      corners[2].toInt(), corners[3].toInt()};
+        placement.showCmd = SW_SHOWNOACTIVATE;
+        placement.flags   = 0;
+        // Windows' normal place is never a maximized one
+        placed = SetWindowPlacement(handle, &placement) != FALSE;
+      }
+    }
+#endif
+    // no place kept (older versions also left a maximized log at the whole
+    // screen): its usual place
+    if (!placed) {
+      placeFloating();
+    }
+    matchFloatingTitleBar();
+    QTimer::singleShot(0, m_Dock, [this, maximized] {
+      matchFloatingTitleBar();
+      keepFloatingOnScreen();
+      if (maximized) {
+        m_Dock->showMaximized();
+      }
+    });
+  }
+
+  // the native title bar of the floating log follows a theme change
+  void themeChanged()
+  {
+    if (m_Dock->isFloating()) {
+      matchFloatingTitleBar();
+    }
+  }
 
   QSize sizeHint() const override { return QSize(180, 34); }
   QSize minimumSizeHint() const override { return QSize(82, 34); }
@@ -527,6 +870,17 @@ public:
 
     m_Expanded            = expanded;
     const int titleHeight = sizeHint().height();
+    if (!expanded) {
+      // the height it was open at, unless it was just restored from the
+      // settings (the dock itself comes back at its folded height)
+      if (m_KeepHeight) {
+        m_KeepHeight = false;
+      } else if (m_Animation->state() != QAbstractAnimation::Running) {
+        // folded again while it was still opening: the height it was opening
+        // to stays
+        m_ExpandedHeight = qMax(m_Dock->height(), m_ExpandedMinimum);
+      }
+    }
     if (expandedChanged) {
       expandedChanged(expanded);
     }
@@ -540,18 +894,33 @@ public:
       FluentMotion::start(m_Animation, titleHeight, m_ExpandedHeight,
                           FluentMotion::Normal);
     } else {
-      m_ExpandedHeight = m_Dock->height();
-      FluentMotion::start(m_Animation, m_ExpandedHeight, titleHeight,
+      FluentMotion::start(m_Animation, m_Dock->height(), titleHeight,
                           FluentMotion::Normal);
     }
 
+    setListFocusable(expanded);
     updateChevron();
   }
 
 protected:
+  void changeEvent(QEvent* e) override
+  {
+    // built before the window's language is set, and it can change later too
+    if (e->type() == QEvent::LanguageChange && m_CloseButton != nullptr) {
+      retranslate();
+    }
+    // new font metrics: the summary is elided again
+    if ((e->type() == QEvent::StyleChange || e->type() == QEvent::FontChange) &&
+        !m_SummaryTimer.isActive()) {
+      m_SummaryTimer.start();
+    }
+    QWidget::changeEvent(e);
+  }
+
   void mousePressEvent(QMouseEvent* e) override
   {
     m_PressPosition = e->position().toPoint();
+    m_PressFloating = m_Dock->isFloating();
     QWidget::mousePressEvent(e);
   }
 
@@ -561,7 +930,11 @@ protected:
     // right handle their own clicks, and dragging the row moves the dock
     const QPoint moved = e->position().toPoint() - m_PressPosition;
     if (m_Foldable && e->button() == Qt::LeftButton && moved.manhattanLength() < 4) {
-      if (m_SkipRelease) {
+      // a double-click that docked the log ends here: it was not a click on
+      // the row
+      if (m_PressFloating != m_Dock->isFloating()) {
+        m_SkipRelease = false;
+      } else if (m_SkipRelease) {
         m_SkipRelease = false;
       } else {
         setExpanded(!m_Expanded);
@@ -576,7 +949,8 @@ protected:
     // QDockWidget floats on a title bar double-click; the expander row already
     // toggled on the first click, so a double-click counts as that one click
     // (the float button floats the log)
-    if (m_Foldable) {
+    // a floating log can't fold: a double-click docks it, as in any window
+    if (m_Foldable && !m_Dock->isFloating()) {
       m_SkipRelease = e->button() == Qt::LeftButton;
       e->accept();
       return;
@@ -589,9 +963,210 @@ protected:
   {
     QWidget::resizeEvent(e);
     updateSummary();
+    placeHeadings();
+  }
+
+  bool eventFilter(QObject* watched, QEvent* e) override
+  {
+    // by the pointer only: when the window closes the list goes before this
+    // row, and asking it (or the dock) for anything then would crash
+    if ((e->type() == QEvent::Resize || e->type() == QEvent::Move) &&
+        watched == m_Viewport.data()) {
+      placeHeadings();
+    }
+    return QWidget::eventFilter(watched, e);
   }
 
 private:
+  // the theme squares the log's corners and fills it while it is a window of
+  // its own (Windows draws that window's frame and corners), and rounds it
+  // docked in the main window
+  void markFloating(bool floating)
+  {
+    if (m_Dock->property("fluentFloating").toBool() == floating) {
+      return;
+    }
+    m_Dock->setProperty("fluentFloating", floating);
+    const auto repolish = [](QWidget* widget) {
+      widget->style()->unpolish(widget);
+      widget->style()->polish(widget);
+      widget->update();
+    };
+    repolish(m_Dock);
+    for (QWidget* child : m_Dock->findChildren<QWidget*>()) {
+      repolish(child);
+    }
+  }
+
+  void toggleFloating()
+  {
+    if (m_Dock->isFloating()) {
+      m_Dock->setFloating(false);
+      return;
+    }
+
+    // what it docks back to
+    m_FoldedBeforeFloat = !m_Expanded;
+    m_DockedHeight      = m_Expanded ? m_Dock->height() : m_ExpandedHeight;
+    m_PlaceFloating     = true;
+    m_Dock->setFloating(true);
+  }
+
+  // Qt floats a dock with a custom title bar as a frameless strip: no border,
+  // shadow or resizing, laid over the window where it was docked. The log
+  // becomes a window of the main window's own instead, with Windows' frame;
+  // setFloating(false) gives the dock back its usual flags when it docks
+  void makeFloatingWindow(bool place)
+  {
+    // new window flags leave a widget hidden; a log restored floating at start
+    // is hidden here already and is shown by showFloating()
+    const bool shown     = !m_Dock->isHidden();
+    const QRect geometry = m_Dock->geometry();
+    m_Dock->setWindowFlags(Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint |
+                           Qt::WindowSystemMenuHint | Qt::WindowMaximizeButtonHint |
+                           Qt::WindowCloseButtonHint);
+    // docked, the main window's surface is behind the log; as a window it
+    // paints the theme's background itself
+    m_Dock->setAttribute(Qt::WA_StyledBackground, true);
+    // shown first: the geometry is for the window inside its new frame
+    if (shown) {
+      m_Dock->show();
+#ifdef Q_OS_WIN
+      // Qt changes the styles of the window it already had; Windows keeps the
+      // frameless frame (no title bar) until it is told the frame changed
+      SetWindowPos(reinterpret_cast<HWND>(m_Dock->winId()), nullptr, 0, 0, 0, 0,
+                   SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                       SWP_NOACTIVATE);
+#endif
+    }
+    // floated now: its own place; restored: where Qt put it. Qt's geometry
+    // for a float now is the docked strip, which may not fit with a frame
+    if (place) {
+      placeFloating();
+    } else {
+      m_Dock->setGeometry(geometry);
+    }
+    matchFloatingTitleBar();
+    // Qt sets the frame mode again while the window settles
+    QTimer::singleShot(0, m_Dock, [this] { matchFloatingTitleBar(); });
+  }
+
+  void matchFloatingTitleBar()
+  {
+#ifdef Q_OS_WIN
+    if (!m_Dock->isFloating() || !m_Dock->testAttribute(Qt::WA_WState_Created)) {
+      return;
+    }
+    const HWND handle = reinterpret_cast<HWND>(m_Dock->winId());
+    const BOOL dark   = MOBase::RevampedTheme::isDark() ? TRUE : FALSE;
+    // DWMWA_USE_IMMERSIVE_DARK_MODE
+    DwmSetWindowAttribute(handle, 20, &dark, sizeof(dark));
+
+    // the caption in the color of the row under it, so the two read as one
+    // Fluent title area; the theme sets that color in its style sheet only,
+    // so it is read from the row as drawn (between the headings and the
+    // button, where nothing else is)
+    if (width() > 80 && height() > 4) {
+      const QImage row = grab(QRect(m_FloatButton->x() - 8, 0, 4, height() / 2)).toImage();
+      if (!row.isNull()) {
+        const QColor back = row.pixelColor(row.width() / 2, row.height() - 1);
+        const QColor text = back.lightness() < 128 ? QColor(0xF0, 0xF0, 0xF0)
+                                                    : QColor(0x1A, 0x1A, 0x1A);
+        const auto ref = [](const QColor& c) {
+          return static_cast<COLORREF>(c.red() | (c.green() << 8) | (c.blue() << 16));
+        };
+        const COLORREF caption = ref(back);
+        const COLORREF ink     = ref(text);
+        // DWMWA_CAPTION_COLOR and DWMWA_TEXT_COLOR (Windows 11)
+        DwmSetWindowAttribute(handle, 35, &caption, sizeof(caption));
+        DwmSetWindowAttribute(handle, 36, &ink, sizeof(ink));
+      }
+    }
+#endif
+  }
+
+  // MO2 Revamped: the dock's content, or nullptr once the dock is being taken
+  // apart: QDockWidget::widget() reads its layout without checking it, and as
+  // the window closes the list's viewport still sends a resize or a move after
+  // the dock's layout is gone (a crash in QDockWidget::widget while MO2 closed)
+  QWidget* dockContent() const
+  {
+    return m_Dock->layout() != nullptr ? m_Dock->widget() : nullptr;
+  }
+
+  QTreeView* logList() const
+  {
+    return dockContent() != nullptr
+               ? dockContent()->findChild<QTreeView*>(QStringLiteral("logList"))
+               : nullptr;
+  }
+
+  // the headings start where the time and the message start in the rows
+  void placeHeadings()
+  {
+    QTreeView* list = m_List.data();
+    if (m_TimeHeading == nullptr || list == nullptr || m_Viewport.isNull() ||
+        !m_TimeHeading->isVisible()) {
+      return;
+    }
+    // where the text of a cell starts: the theme pads each cell by 8 px,
+    // plus the view's own frame and margin
+    constexpr int CellPadding = 11;
+    // the list is in the dock's contents, not under this row: through the
+    // screen
+    const auto columnX = [&](int column) {
+      return mapFromGlobal(m_Viewport->mapToGlobal(
+                               QPoint(list->header()->sectionViewportPosition(column), 0)))
+          .x();
+    };
+    const auto place = [&](QLabel* heading, int column, int right) {
+      const int x = columnX(column) + CellPadding;
+      heading->setGeometry(x, 0, qMax(0, right - x), height());
+    };
+    const int timeEnd = columnX(1);
+    place(m_TimeHeading, 0, timeEnd);
+    place(m_MessageHeading, 2, m_FloatButton->x() - 8);
+  }
+
+  // each time the log floats: a window at the main window's lower right, wide
+  // enough for a log line and as tall as the opened log. A size the user gives
+  // it while it floats lasts until it docks (and between sessions while it
+  // stays floating), not to the next float
+  void placeFloating()
+  {
+    const QWidget* window = m_Dock->parentWidget();
+    if (window == nullptr) {
+      return;  // cov-exclude: the log always docks in the main window
+    }
+    const QRect area = window->geometry();
+    const int width  = std::clamp(area.width() * 55 / 100, 640, 1100);
+    const int height = std::clamp(qMax(m_ExpandedHeight, 360), 240, qMax(240, area.height() / 2));
+    m_Dock->setGeometry(QRect(area.right() - width - 40, area.bottom() - height - 64, width,
+                              height));
+  }
+
+  // back in the window: the height it had before it floated, folded again if
+  // it was folded then
+  void restoreDockedSize()
+  {
+    if (m_Dock->isFloating()) {
+      return;
+    }
+    m_Dock->setAttribute(Qt::WA_StyledBackground, false);
+    const int height =
+        qMax(m_DockedHeight > 0 ? m_DockedHeight : m_ExpandedHeight, m_ExpandedMinimum);
+    if (auto* window = qobject_cast<QMainWindow*>(m_Dock->parentWidget())) {
+      window->resizeDocks({m_Dock}, {height}, Qt::Vertical);
+    }
+    if (m_FoldedBeforeFloat) {
+      m_FoldedBeforeFloat = false;
+      m_ExpandedHeight    = height;
+      m_KeepHeight        = true;
+      setExpanded(false);
+    }
+    m_DockedHeight = 0;
+  }
+
   void keepFloatingOnScreen()
   {
     if (!m_Dock->isFloating() || m_Dock->screen() == nullptr) {
@@ -619,21 +1194,38 @@ private:
     }
 
     m_Animation->stop();
-    m_Expanded = true;
+    m_Expanded   = true;
+    m_KeepHeight = false;
     relaxContentMinimum(false);
     m_Dock->setMinimumHeight(m_ExpandedMinimum);
     m_Dock->resize(m_Dock->width(), qMax(m_ExpandedHeight, m_ExpandedMinimum));
+    setListFocusable(true);
     updateChevron();
     if (expandedChanged) {
       expandedChanged(true);
     }
   }
 
+  // folded, the list is still there at one pixel: Tab must not land in it
+  void setListFocusable(bool focusable)
+  {
+    if (dockContent() == nullptr) {
+      return;  // cov-exclude: no content only while the window is being taken apart
+    }
+    for (auto* view : dockContent()->findChildren<QAbstractItemView*>()) {
+      // keys must not keep going to a list that was folded away
+      if (!focusable && view->hasFocus()) {
+        m_Chevron->setFocus();
+      }
+      view->setFocusPolicy(focusable ? Qt::StrongFocus : Qt::NoFocus);
+    }
+  }
+
   void relaxContentMinimum(bool relax)
   {
-    QWidget* content = m_Dock->widget();
+    QWidget* content = dockContent();
     if (content == nullptr) {
-      return;
+      return;  // cov-exclude: no content only while the window is being taken apart
     }
 
     if (relax) {
@@ -666,7 +1258,9 @@ private:
   void updateChevron()
   {
     // ChevronUp folds, ChevronDown unfolds
-    m_Chevron->setText(QString(QChar(m_Expanded ? 0xE70E : 0xE70D)));
+    // 8 pt in the style sheet, about 11 px
+    FluentIcons::setGlyph(m_Chevron, m_Expanded ? 0xE70E : 0xE70D, 11,
+                          FluentIcons::Tone::Muted);
     const QString action = m_Expanded ? QObject::tr("Collapse log")
                                       : QObject::tr("Expand log");
     m_Chevron->setToolTip(action);
@@ -676,26 +1270,69 @@ private:
   void updateSummary()
   {
     const auto& entries = LogModel::instance().entries();
-    if (entries.empty()) {
+    // floating, the list under the row shows the last line already
+    if (entries.empty() || m_Dock->isFloating()) {
       m_Summary->clear();
+      m_Summary->setToolTip({});
       return;
     }
 
-    QString text = QString::fromStdString(entries.back().message);
-    text         = text.section(QLatin1Char('\n'), 0, 0).trimmed();
+    // the first line with text: a message can start with a line break; a
+    // very long one (a dumped response) is cut before it is measured
+    const QString message = QString::fromStdString(entries.back().message);
+    QString text;
+    for (const QStringView line : QStringView(message).split(QLatin1Char('\n'))) {
+      text = line.trimmed().toString();
+      if (!text.isEmpty()) {
+        break;
+      }
+    }
+    text.truncate(512);
 
-    const int width = qMax(0, m_Summary->width());
+    // a little under the label's width: at the exact width its last dot is cut
+    const int width = qMax(0, m_Summary->contentsRect().width() - 4);
     m_Summary->setText(m_Summary->fontMetrics().elidedText(text, Qt::ElideRight, width));
-    m_Summary->setToolTip(text);
+    // as rich text, so a "<data>" in the line shows as written; it wraps
+    m_Summary->setToolTip(Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal));
+  }
+
+  void retranslate()
+  {
+    if (m_TimeHeading != nullptr) {
+      m_TimeHeading->setText(QObject::tr("Time"));
+      m_MessageHeading->setText(QObject::tr("Message"));
+    }
+    m_CloseButton->setToolTip(QObject::tr("Close log panel"));
+    m_CloseButton->setAccessibleName(QObject::tr("Close log panel"));
+    updateFloatControl(m_Dock->isFloating());
+    updateChevron();
   }
 
   void updateFloatControl(bool floating)
   {
     if (m_FloatButton == nullptr) {
-      return;
+      return;  // cov-exclude: the float button is made in the constructor, before any call
     }
 
     m_FloatButton->setFloating(floating);
+    // a floating log can't fold: no chevron, and the row isn't a button; its
+    // window frame has the close button
+    m_Chevron->setVisible(m_Foldable && !floating);
+    if (m_CloseButton != nullptr) {
+      m_CloseButton->setVisible(!floating);
+    }
+    // floating: no second "Log" and no last line (the list shows it), the
+    // columns' names instead
+    m_Title->setVisible(!floating);
+    // the summary stays as the row's stretch (it keeps the button at the
+    // right), empty while floating
+    updateSummary();
+    if (m_TimeHeading != nullptr) {
+      m_TimeHeading->setVisible(floating);
+      m_MessageHeading->setVisible(floating);
+      placeHeadings();
+    }
+    setCursor(m_Foldable && !floating ? Qt::PointingHandCursor : Qt::ArrowCursor);
     const QString action = floating ? QObject::tr("Dock log panel")
                                     : QObject::tr("Float log panel");
     m_FloatButton->setToolTip(action);
@@ -704,12 +1341,25 @@ private:
 
   QDockWidget* m_Dock;
   QLabel* m_Title;
+  QToolButton* m_CloseButton = nullptr;
   QLabel* m_Summary;
   QToolButton* m_Chevron;
   LogDockControlButton* m_FloatButton;
+  QLabel* m_TimeHeading    = nullptr;
+  QPointer<QTreeView> m_List;
+  QPointer<QWidget> m_Viewport;
+  QLabel* m_MessageHeading = nullptr;
   QVariantAnimation* m_Animation;
   bool m_Foldable;
   bool m_SkipRelease    = false;
+  bool m_KeepHeight     = false;
+  bool m_FoldWhenShown  = false;
+  bool m_PressFloating  = false;
+  bool m_PlaceFloating     = false;
+  bool m_FoldedBeforeFloat = false;
+  int m_DockedHeight       = 0;
+  QString m_FloatPlacement;
+  QTimer m_SummaryTimer;
   bool m_Expanded       = true;
   int m_ExpandedHeight  = 175;
   int m_ExpandedMinimum = 175;
@@ -793,9 +1443,11 @@ private:
 
     const QString objectName = m_view->objectName();
     if (objectName == QStringLiteral("modList")) {
-      // Keep the mod name and status columns readable when the window narrows;
-      // the remaining width is distributed proportionally by resizeColumns().
-      constexpr int widths[] = {120, 150, 130, 105, 160, 90,
+      // Keep the mod name and status columns readable when the window narrows
+      // or many columns are shown (the list then scrolls sideways); the
+      // remaining width is distributed proportionally by resizeColumns(). The
+      // name's cell also holds the switch.
+      constexpr int widths[] = {180, 150, 130, 105, 160, 90,
                                 105, 120, 130, 52, 140};
       if (column == ModList::COL_PRIORITY) {
         // the "#" column only holds short numbers
@@ -805,7 +1457,9 @@ private:
         return std::max(widths[column], naturalMinimum);
       }
     } else if (objectName == QStringLiteral("dataTree")) {
-      constexpr int widths[] = {220, 120, 90, 90, 145};
+      // name and origin fit the side panel at its usual width without a
+      // horizontal scroll bar
+      constexpr int widths[] = {130, 110, 90, 90, 145};
       if (column >= 0 && column < static_cast<int>(std::size(widths))) {
         return std::max(widths[column], naturalMinimum);
       }
@@ -815,7 +1469,8 @@ private:
         return std::max(widths[column], naturalMinimum);
       }
     } else if (objectName == QStringLiteral("downloadView")) {
-      constexpr int widths[] = {240, 115, 90, 150, 130, 95, 80, 125};
+      // name and status fit the side panel; more columns scroll
+      constexpr int widths[] = {130, 84, 72, 124, 130, 95, 80, 125};
       if (column >= 0 && column < static_cast<int>(std::size(widths))) {
         return std::max(widths[column], naturalMinimum);
       }
@@ -827,7 +1482,7 @@ private:
   void captureWidths()
   {
     if (m_header == nullptr || m_adjusting) {
-      return;
+      return;  // cov-exclude: only resizeColumns() sets m_adjusting, and nothing captures widths while it runs
     }
 
     m_weights.resize(m_header->count());
@@ -930,7 +1585,7 @@ private:
         totalWeight += m_weights[column];
       }
       if (totalWeight <= 0.0) {
-        totalWeight = static_cast<double>(active.size());
+        totalWeight = static_cast<double>(active.size());  // cov-exclude: every weight is at least 1 (captureWidths)
       }
 
       bool fixedMinimum = false;
@@ -986,114 +1641,23 @@ private:
 QIcon makeEndorsementMenuIcon(const QString& resourcePath)
 {
   // Fluent menus show plain glyphs, like every other menu
-  if (FluentIcons::active()) {
-    return FluentIcons::icon(resourcePath);
-  }
-
-  const QString styleName =
-      Settings::instance().interface().styleName().value_or(QString{});
-  const bool darkTheme = styleName.contains(QStringLiteral("dark"),
-                                            Qt::CaseInsensitive);
-  const QColor badgeColor = RevampedTheme::accent(
-      darkTheme ? QColor("#293F50") : QColor("#DCEAF4"));
-  const QColor borderColor = RevampedTheme::accent(
-      darkTheme ? QColor("#4D697E") : QColor("#C7D9E6"));
-
-  QPixmap badge(48, 48);
-  badge.fill(Qt::transparent);
-
-  QPainter painter(&badge);
-  painter.setRenderHint(QPainter::Antialiasing);
-  painter.setRenderHint(QPainter::SmoothPixmapTransform);
-  painter.setPen(QPen(borderColor, 2.0));
-  painter.setBrush(badgeColor);
-  painter.drawEllipse(QRectF(2.0, 2.0, 44.0, 44.0));
-
-  const QPixmap glyph = QIcon(resourcePath).pixmap(QSize(28, 28));
-  painter.setPen(Qt::NoPen);
-  painter.setBrush(Qt::NoBrush);
-  painter.drawPixmap(QRect(10, 10, 28, 28), glyph);
-  return QIcon(badge);
+  return FluentIcons::icon(resourcePath);
 }
 
 bool askNexusEndorsement(QWidget* parent, const QString& windowTitle,
                          const QString& headingText,
                          const QString& descriptionText,
-                         const QString& confirmText, const QString& cancelText,
-                         const QIcon& promptIcon)
+                         const QString& confirmText, const QString& cancelText)
 {
-  QDialog dialog(parent);
-  dialog.setObjectName(QStringLiteral("revampedEndorsementDialog"));
+  FluentContentDialog dialog(parent, QStringLiteral("revampedEndorsementDialog"), headingText,
+                             descriptionText);
   dialog.setWindowTitle(windowTitle);
-  if (parent != nullptr) {
-    dialog.setWindowIcon(parent->windowIcon());
-  }
-  dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-  dialog.setMinimumWidth(440);
-  dialog.resize(520, 205);
 
-  auto* layout = new QVBoxLayout(&dialog);
-  layout->setContentsMargins(16, 16, 16, 14);
-  layout->setSpacing(7);
-
-  auto* header = new QWidget(&dialog);
-  header->setObjectName(QStringLiteral("revampedEndorsementHeader"));
-  auto* headerLayout = new QHBoxLayout(header);
-  headerLayout->setContentsMargins(0, 0, 0, 0);
-  headerLayout->setSpacing(10);
-
-  auto* icon = new QLabel(header);
-  icon->setObjectName(QStringLiteral("revampedEndorsementIcon"));
-  icon->setFixedSize(42, 42);
-  icon->setAlignment(Qt::AlignCenter);
-  icon->setPixmap(promptIcon.pixmap(QSize(22, 22)));
-  headerLayout->addWidget(icon);
-
-  auto* heading = new QLabel(headingText, header);
-  heading->setObjectName(QStringLiteral("revampedEndorsementTitle"));
-  QFont headingFont = heading->font();
-  if (headingFont.pointSize() > 0) {
-    headingFont.setPointSize(headingFont.pointSize() + 2);
-  }
-  headingFont.setBold(true);
-  heading->setFont(headingFont);
-  heading->setWordWrap(true);
-  headerLayout->addWidget(heading, 1);
-  layout->addWidget(header);
-
-  auto* card = new QFrame(&dialog);
-  card->setObjectName(QStringLiteral("revampedEndorsementCard"));
-  card->setFrameShape(QFrame::StyledPanel);
-  auto* cardLayout = new QVBoxLayout(card);
-  cardLayout->setContentsMargins(10, 7, 10, 7);
-  auto* description = new QLabel(descriptionText, card);
-  description->setObjectName(QStringLiteral("revampedEndorsementDescription"));
-  description->setWordWrap(true);
-  cardLayout->addWidget(description);
-  layout->addWidget(card);
-
-  auto* divider = new QFrame(&dialog);
-  divider->setObjectName(QStringLiteral("revampedEndorsementDivider"));
-  divider->setFrameShape(QFrame::HLine);
-  divider->setFrameShadow(QFrame::Plain);
-  layout->addWidget(divider);
-
-  auto* buttons = new QDialogButtonBox(&dialog);
-  buttons->setObjectName(QStringLiteral("revampedEndorsementButtons"));
-  auto* confirmButton = buttons->addButton(
-      confirmText, QDialogButtonBox::AcceptRole);
-  confirmButton->setObjectName(QStringLiteral("revampedEndorsementConfirmButton"));
-  confirmButton->setAutoDefault(false);
-  auto* cancelButton =
-      buttons->addButton(cancelText, QDialogButtonBox::RejectRole);
-  cancelButton->setAutoDefault(false);
-  cancelButton->setDefault(true);
-  layout->addWidget(buttons);
-
-  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
-                   &QDialog::accept);
-  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
-                   &QDialog::reject);
+  auto* confirmButton = dialog.addButton(confirmText, true);
+  auto* cancelButton  = dialog.addButton(cancelText);
+  dialog.askFirst(cancelButton);
+  QObject::connect(confirmButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+  QObject::connect(cancelButton, &QPushButton::clicked, &dialog, &QDialog::reject);
   return dialog.exec() == QDialog::Accepted;
 }
 
@@ -1110,68 +1674,18 @@ bool showProfileBackupPrompt(QWidget* parent, const QString& windowTitle,
                              const QString& primaryButtonText,
                              const QString& cancelButtonText = QString())
 {
-  QDialog dialog(parent);
-  dialog.setObjectName(QStringLiteral("profileBackupPromptDialog"));
+  FluentContentDialog dialog(parent, QStringLiteral("profileBackupPromptDialog"), headingText,
+                             descriptionText);
   dialog.setWindowTitle(windowTitle);
-  if (parent != nullptr) {
-    dialog.setWindowIcon(parent->windowIcon());
+
+  auto* primaryButton = dialog.addButton(primaryButtonText, true);
+  QObject::connect(primaryButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+  if (!cancelButtonText.isEmpty()) {
+    auto* cancelButton = dialog.addButton(cancelButtonText);
+    QObject::connect(cancelButton, &QPushButton::clicked, &dialog, &QDialog::reject);
+    dialog.askFirst(cancelButton);
   }
-  dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-  dialog.setMinimumWidth(460);
-  dialog.resize(540, cancelButtonText.isEmpty() ? 170 : 200);
-
-  auto* layout = new QVBoxLayout(&dialog);
-  layout->setContentsMargins(16, 16, 16, 14);
-  layout->setSpacing(5);
-
-  auto* heading = new QLabel(headingText, &dialog);
-  heading->setObjectName(QStringLiteral("profileBackupPromptTitle"));
-  QFont headingFont = heading->font();
-  if (headingFont.pointSize() > 0) {
-    headingFont.setPointSize(headingFont.pointSize() + 2);
-  }
-  headingFont.setBold(true);
-  heading->setFont(headingFont);
-  heading->setWordWrap(true);
-  layout->addWidget(heading);
-
-  auto* card = new QFrame(&dialog);
-  card->setObjectName(QStringLiteral("profileBackupPromptCard"));
-  card->setFrameShape(QFrame::StyledPanel);
-  auto* cardLayout = new QVBoxLayout(card);
-  cardLayout->setContentsMargins(10, 5, 10, 5);
-  cardLayout->setSpacing(0);
-
-  auto* description = new QLabel(descriptionText, card);
-  description->setObjectName(QStringLiteral("profileBackupPromptDescription"));
-  description->setWordWrap(true);
-  cardLayout->addWidget(description);
-  layout->addWidget(card);
-
-  auto* divider = new QFrame(&dialog);
-  divider->setObjectName(QStringLiteral("profileBackupPromptDivider"));
-  divider->setFrameShape(QFrame::HLine);
-  divider->setFrameShadow(QFrame::Plain);
-  layout->addWidget(divider);
-
-  auto* buttons = new QDialogButtonBox(&dialog);
-  buttons->setObjectName(QStringLiteral("profileBackupPromptButtons"));
-  auto* primaryButton =
-      buttons->addButton(primaryButtonText, QDialogButtonBox::AcceptRole);
-  primaryButton->setAutoDefault(false);
-  if (cancelButtonText.isEmpty()) {
-    primaryButton->setDefault(true);
-  } else {
-    auto* cancelButton =
-        buttons->addButton(cancelButtonText, QDialogButtonBox::RejectRole);
-    cancelButton->setDefault(true);
-  }
-  layout->addWidget(buttons);
-
-  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
-                   &QDialog::accept);
-  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
-                   &QDialog::reject);
+  dialog.resize(540, dialog.sizeHint().height());
   return dialog.exec() == QDialog::Accepted;
 }
 
@@ -1186,34 +1700,12 @@ ProfileBackupSelection chooseProfileBackupContents(QWidget* parent,
                                                     bool includePluginOrder,
                                                     bool pluginOrderAvailable)
 {
-  QDialog dialog(parent);
-  dialog.setObjectName(QStringLiteral("profileBackupDialog"));
-  dialog.setWindowTitle(QObject::tr("Create profile backup"));
-  dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-  dialog.setMinimumWidth(500);
-  dialog.resize(540, 320);
-
-  auto* layout = new QVBoxLayout(&dialog);
-  layout->setContentsMargins(16, 16, 16, 14);
-  layout->setSpacing(7);
-
-  auto* heading = new QLabel(QObject::tr("Back up this profile"), &dialog);
-  heading->setObjectName(QStringLiteral("profileBackupTitle"));
-  QFont headingFont = heading->font();
-  if (headingFont.pointSize() > 0) {
-    headingFont.setPointSize(headingFont.pointSize() + 2);
-  }
-  headingFont.setBold(true);
-  heading->setFont(headingFont);
-  layout->addWidget(heading);
-
-  auto* description = new QLabel(
+  FluentContentDialog dialog(
+      parent, QStringLiteral("profileBackupDialog"), QObject::tr("Back up this profile"),
       QObject::tr("Choose which parts of the active profile to save. "
-                  "Each selected part gets a timestamped backup."),
-      &dialog);
-  description->setObjectName(QStringLiteral("profileBackupDescription"));
-  description->setWordWrap(true);
-  layout->addWidget(description);
+                  "Each selected part gets a timestamped backup."));
+  dialog.setWindowTitle(QObject::tr("Create profile backup"));
+  auto* layout = dialog.body();
 
   auto* contentsHeading = new QLabel(QObject::tr("Backup contents"), &dialog);
   contentsHeading->setObjectName(QStringLiteral("backupContentsHeading"));
@@ -1266,18 +1758,11 @@ ProfileBackupSelection chooseProfileBackupContents(QWidget* parent,
   pluginOrderCardLayout->addWidget(pluginOrderDetails);
   layout->addWidget(pluginOrderCard);
 
-  auto* buttons = new QDialogButtonBox(&dialog);
-  buttons->addButton(QDialogButtonBox::Cancel);
-  auto* createButton =
-      buttons->addButton(QObject::tr("Create backup"), QDialogButtonBox::AcceptRole);
-  createButton->setAutoDefault(false);
-  if (auto* cancelButton = buttons->button(QDialogButtonBox::Cancel)) {
-    cancelButton->setDefault(true);
-  }
+  auto* createButton = dialog.addButton(QObject::tr("Create backup"), true);
+  auto* rejectButton =
+      dialog.addButton(QCoreApplication::translate("QPlatformTheme", "Cancel"));
   createButton->setEnabled(modList->isChecked() ||
                            (pluginOrderAvailable && pluginOrder->isChecked()));
-  layout->addSpacing(2);
-  layout->addWidget(buttons);
 
   const auto updateCreateButton = [createButton, modList, pluginOrder,
                                    pluginOrderAvailable] {
@@ -1287,10 +1772,8 @@ ProfileBackupSelection chooseProfileBackupContents(QWidget* parent,
   QObject::connect(modList, &QCheckBox::toggled, &dialog, updateCreateButton);
   QObject::connect(pluginOrder, &QCheckBox::toggled, &dialog,
                    updateCreateButton);
-  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
-                   &QDialog::accept);
-  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
-                   &QDialog::reject);
+  QObject::connect(createButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+  QObject::connect(rejectButton, &QPushButton::clicked, &dialog, &QDialog::reject);
 
   ProfileBackupSelection selection;
   selection.accepted = dialog.exec() == QDialog::Accepted;
@@ -1315,7 +1798,8 @@ void resizeBackupSelectionDialog(SelectionDialog& dialog)
       std::min(dialog.numChoices(), maximumVisibleChoices);
 
   dialog.setMinimumSize(520, 250);
-  dialog.resize(600, std::min(maximumHeight,
+  // wide enough for the two-sentence description to end its line
+  dialog.resize(700, std::min(maximumHeight,
                               baseHeight + visibleChoices * rowHeight));
 }
 
@@ -1354,22 +1838,16 @@ void setFilterShortcuts(QWidget* widget, QLineEdit* edit)
   hookReset(edit);
 }
 
-MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
-                       PluginContainer& pluginContainer, QWidget* parent)
-    : QMainWindow(parent), ui(new Ui::MainWindow), m_WasVisible(false),
-      m_FirstPaint(true), m_ToolMenuDirty(true), m_linksSeparator(nullptr),
-      m_Tutorial(this, "MainWindow"),
-      m_OldProfileIndex(-1), m_OldExecutableIndex(-1),
-      m_CategoryFactory(CategoryFactory::instance()), m_OrganizerCore(organizerCore),
-      m_PluginContainer(pluginContainer),
-      m_ArchiveListWriter(std::bind(&MainWindow::saveArchiveList, this)),
-      m_LinkToolbar(nullptr), m_LinkDesktop(nullptr), m_LinkStartMenu(nullptr),
-      m_NumberOfProblems(0), m_ProblemsCheckRequired(false)
+void MainWindow::prepareWebEngine()
 {
-  setStartupDiagnosticPhase("mainwindow.construct.begin");
-  writeStartupDiagnosticEvent("mainwindow.construct.begin");
+  // starting it takes a noticeable part of MO2's startup, and only Mod information's
+  // Nexus tab and LOOT's report show web pages: the first of them starts it
+  if (s_webEnginePrepared) {
+    return;
+  }
+  s_webEnginePrepared = true;
 
-  setStartupDiagnosticPhase("mainwindow.webengine.configure");
+  const Settings& settings = Settings::instance();
   {
     WebEngineProcessPath processPath;
     QWebEngineProfile::defaultProfile()->setPersistentCookiesPolicy(
@@ -1383,6 +1861,35 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   // qt resets the thread name somewhere within the QWebEngineProfile calls
   // above
   MOShared::SetThisThreadName("main");
+}
+
+MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
+                       PluginContainer& pluginContainer, QWidget* parent)
+    : QMainWindow(parent), ui(new Ui::MainWindow), m_WasVisible(false),
+      m_FirstPaint(true), m_ToolMenuDirty(true), m_linksSeparator(nullptr),
+      m_OldProfileIndex(-1), m_OldExecutableIndex(-1),
+      m_CategoryFactory(CategoryFactory::instance()), m_OrganizerCore(organizerCore),
+      m_PluginContainer(pluginContainer),
+      m_ArchiveListWriter(std::bind(&MainWindow::saveArchiveList, this)),
+      m_LinkToolbar(nullptr), m_LinkDesktop(nullptr), m_LinkStartMenu(nullptr),
+      m_NumberOfProblems(0), m_ProblemsCheckRequired(false)
+{
+  setStartupDiagnosticPhase("mainwindow.construct.begin");
+  writeStartupDiagnosticEvent("mainwindow.construct.begin");
+  // MO2 Revamped: where building the window spends its time, in one debug line
+  QElapsedTimer setupStage;
+  setupStage.start();
+  QStringList setupTimes;
+  const auto setupMark = [&](const char* what) {
+    setupTimes.append(QStringLiteral("%1 %2 ms").arg(QLatin1String(what)).arg(setupStage.restart()));
+  };
+
+  // the theme styles the window's surfaces by this property; set before any of
+  // them is polished, MOApplication doesn't have to polish them all again.
+  // OLED Black has none (see applyMica())
+  if (usesFluentMica() && !qApp->property("revampedOled").toBool()) {
+    setProperty("fluentMica", true);
+  }
 
   setStartupDiagnosticPhase("mainwindow.setup_ui");
   ui->setupUi(this);
@@ -1394,6 +1901,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   connect(ui->startButton, &QToolButton::clicked, this,
           &MainWindow::launchSelectedExecutable);
   writeStartupDiagnosticEvent("mainwindow.setup_ui.complete");
+  setupMark("ui");
   // Revamped keeps the legacy menu commands on the toolbar buttons. Do not
   // restore or show the upstream top menubar for new or existing profiles.
   ui->menuBar->hide();
@@ -1404,7 +1912,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   m_FilterOptionsDialog->setWindowTitle(tr("Filter options"));
   m_FilterOptionsDialog->setMinimumSize(700, 560);
   m_FilterOptionsDialog->resize(780, 740);
-  m_FilterOptionsDialog->setSizeGripEnabled(true);
+  m_FilterOptionsDialog->setSizeGripEnabled(false);
 
   auto* filterDialogLayout = new QVBoxLayout(m_FilterOptionsDialog);
   filterDialogLayout->setContentsMargins(16, 16, 16, 14);
@@ -1413,7 +1921,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   auto* filterDialogHeader = new QFrame(m_FilterOptionsDialog);
   filterDialogHeader->setObjectName(QStringLiteral("filterDialogHeaderPanel"));
   auto* filterDialogHeaderLayout = new QHBoxLayout(filterDialogHeader);
-  filterDialogHeaderLayout->setContentsMargins(12, 11, 14, 11);
+  filterDialogHeaderLayout->setContentsMargins(0, 11, 14, 11);
   filterDialogHeaderLayout->setSpacing(12);
 
   auto* filterDialogIcon = new QLabel(filterDialogHeader);
@@ -1480,6 +1988,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
       new QLabel(tr("Available criteria"), filterCriteriaCard);
   filterCriteriaHeading->setObjectName(
       QStringLiteral("filterCriteriaHeading"));
+  filterCriteriaHeading->setIndent(0);
   filterCriteriaLayout->addWidget(filterCriteriaHeading);
   ui->filters->setParent(filterCriteriaCard);
   filterCriteriaLayout->addWidget(ui->filters, 1);
@@ -1498,10 +2007,13 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   filterActionsLayout->setSpacing(7);
   auto* filterActionsHeading = new QLabel(tr("Filter actions"), filterActionsCard);
   filterActionsHeading->setObjectName(QStringLiteral("filterActionsHeading"));
+  filterActionsHeading->setIndent(0);
   filterActionsLayout->addWidget(filterActionsHeading);
   ui->widget_2->setObjectName(QStringLiteral("filterActionButtonsContainer"));
   if (auto* actionButtonsLayout =
           qobject_cast<QHBoxLayout*>(ui->widget_2->layout())) {
+    // one above the other, level with the two rows of the card beside it
+    actionButtonsLayout->setDirection(QBoxLayout::TopToBottom);
     actionButtonsLayout->setContentsMargins(0, 0, 0, 0);
     actionButtonsLayout->setSpacing(8);
   }
@@ -1523,6 +2035,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
       new QLabel(tr("Filter behavior"), filterBehaviorCard);
   filterBehaviorHeading->setObjectName(
       QStringLiteral("filterBehaviorHeading"));
+  filterBehaviorHeading->setIndent(0);
   filterBehaviorLayout->addWidget(filterBehaviorHeading);
 
   ui->widget->setObjectName(QStringLiteral("filterBehaviorControls"));
@@ -1534,10 +2047,11 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   }
   auto* behaviorControlsLayout = new QVBoxLayout(ui->widget);
   behaviorControlsLayout->setContentsMargins(0, 0, 0, 0);
-  behaviorControlsLayout->setSpacing(6);
+  behaviorControlsLayout->setSpacing(8);
 
   auto* matchRow = new QWidget(ui->widget);
   matchRow->setObjectName(QStringLiteral("filterMatchRow"));
+  matchRow->setMinimumHeight(32);
   auto* matchLayout = new QHBoxLayout(matchRow);
   matchLayout->setContentsMargins(0, 0, 0, 0);
   matchLayout->setSpacing(8);
@@ -1605,6 +2119,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
           .arg(RunMenuToolButton::menuButtonWidth()));
   configureEldenRingHelp();
   languageChange(settings.interface().language());
+  setupMark("custom ui");
   ui->statusBar->setup(ui, settings);
 
   {
@@ -1639,19 +2154,28 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   setupToolbar();
   toggleRevampedEndorseState();
   setupFluentLayout();
+  setupMark("toolbar and layout");
 
   TaskProgressManager::instance().tryCreateTaskbar();
 
   setStartupDiagnosticPhase("mainwindow.setup_mod_lists");
   setupModList();
+  setupMark("mod list");
   ui->espList->setup(m_OrganizerCore, this, ui);
   ui->espList->setBackupActions([this] { createPluginOrderBackup(); },
                                 [this] { restorePluginOrderBackup(); });
+  setupMark("plugin list");
   ui->bsaList->setLocalMoveOnly(true);
-  ui->bsaList->setHeaderHidden(true);
+  ui->bsaList->setHeaderLabels({tr("Name")});
 
-  const bool pluginListAdjusted =
-      settings.geometry().restoreState(ui->espList->header());
+  bool pluginListAdjusted = settings.geometry().restoreState(ui->espList->header());
+
+  // the 1.1.0 betas widened every plugin column a little at each start; a
+  // layout they saved is measured again from the contents, once
+  // (marked done when the new layout is saved, see storeSettings())
+  if (!settings.geometry().pluginColumnsRemeasured()) {
+    pluginListAdjusted = false;
+  }
 
   // data tab
   setStartupDiagnosticPhase("mainwindow.create_tabs");
@@ -1692,23 +2216,35 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   auto& features = m_OrganizerCore.gameFeatures();
   if (!features.gameFeature<GamePlugins>()) {
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->espTab));
+  } else {
+    // room for the plugin table's names and every tab; small enough for the
+    // window to fit a 1920 px screen at 175 %
+    ui->tabWidget->setMinimumWidth(440);
   }
   if (!features.gameFeature<DataArchives>()) {
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->bsaTab));
+    // nothing in archives to show in the Data tab either
+    ui->dataTabShowFromArchives->hide();
   }
 
   settings.geometry().restoreState(ui->downloadView->header());
-  qobject_cast<DownloadListHeader*>(ui->downloadView->header())
-      ->ensureReadableSections();
+  auto* downloadHeader = qobject_cast<DownloadListHeader*>(ui->downloadView->header());
+  if (!settings.geometry().downloadColumnsCompacted()) {
+    downloadHeader->compactSections();
+    settings.geometry().setDownloadColumnsCompacted(true);
+  }
+  downloadHeader->ensureReadableSections();
   settings.geometry().restoreState(ui->savegameList->header());
 
   ui->splitter->setStretchFactor(0, 3);
   ui->splitter->setStretchFactor(1, 2);
 
   resizeLists(pluginListAdjusted);
+  setupMark("tabs and columns");
 
   new ResponsiveColumnSizer(ui->dataTree, this);
-  new ResponsiveColumnSizer(ui->savegameList, this);
+  // the saves list sizes itself: the name stretches, the date fits (see
+  // SavesTab::refreshSaveListNow()); a second sizer cut the date off
   new ResponsiveColumnSizer(ui->downloadView, this);
 
   m_LinkToolbar = new QAction(FluentIcons::icon(":/MO/gui/mainwindow/shortcut-add.svg"),
@@ -1742,8 +2278,48 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   connect(&m_PluginContainer, SIGNAL(diagnosisUpdate()), this,
           SLOT(scheduleCheckForProblems()));
 
+  // MO2 Revamped: "Deployed" while a real deployment is in place, next to
+  // Run (the status bar without the dashboard); a click gives it back now
+  auto showDeployed = [this](bool inPlace) {
+    if (m_fluentDashboard != nullptr) {
+      m_fluentDashboard->setDeployed(inPlace);
+      ui->statusBar->setDeployed(false);
+    } else {
+      ui->statusBar->setDeployed(inPlace);
+    }
+  };
+  connect(&m_OrganizerCore, &OrganizerCore::deploymentStateChanged, this,
+          [this, showDeployed](bool inPlace) {
+            showDeployed(inPlace);
+            scheduleCheckForProblems();
+          });
+  if (QAction* giveBack = ui->statusBar->giveBackAction()) {
+    connect(giveBack, &QAction::triggered, this, [this] {
+      QString why;
+      if (!m_OrganizerCore.giveBackDeploymentNow(&why)) {
+        QMessageBox::information(this, tr("Not given back yet"), why);
+      }
+    });
+    if (m_fluentDashboard != nullptr && m_fluentDashboard->deployedButton() != nullptr) {
+      connect(m_fluentDashboard->deployedButton(), &QPushButton::clicked, giveBack,
+              &QAction::trigger);
+    }
+  }
+  showDeployed(m_OrganizerCore.deploymentInPlace());
+
   connect(&m_OrganizerCore, &OrganizerCore::directoryStructureReady, this,
           &MainWindow::onDirectoryStructureChanged);
+  // switching mods on or off updates the files in place without a new
+  // structure: the Data tab (origins, conflict marks) follows them too, once
+  // it is shown, with one refresh for a burst of switches
+  m_DataTabFollowTimer.setSingleShot(true);
+  m_DataTabFollowTimer.setInterval(0);
+  connect(&m_DataTabFollowTimer, &QTimer::timeout, this, [this] {
+    m_DataTab->updateTree();
+  });
+  connect(m_OrganizerCore.modList(), &ModList::modStatesChanged, this, [this] {
+    m_DataTabFollowTimer.start();
+  });
   connect(m_OrganizerCore.directoryRefresher(),
           SIGNAL(progress(const DirectoryRefreshProgress*)), this,
           SLOT(refresherProgress(const DirectoryRefreshProgress*)));
@@ -1769,23 +2345,66 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   connect(&NexusInterface::instance(), SIGNAL(needLogin()), &m_OrganizerCore,
           SLOT(nexusApi()));
 
+  // MO2 Revamped: collection links open the collection's window
+  m_OrganizerCore.setCollectionHandler([this](const QString& url) {
+    QTimer::singleShot(0, this, [this, url] {
+      openCollection(url);
+    });
+  });
+  // MO2 Revamped: a .wabbajack from the command line opens its window
+  m_OrganizerCore.setWabbajackHandler([this](const QString& path) {
+    QTimer::singleShot(0, this, [this, path] {
+      openWabbajackList(path);
+    });
+  });
+  // the Nexus files a Wabbajack list waits for (free accounts click them)
+  m_OrganizerCore.setWabbajackClaims([this](const QString& url) {
+    return m_WabbajackDialog && m_WabbajackDialog->claimNxm(url);
+  });
+  // a list whose downloads ran when MO2 closed opens again
+  QTimer::singleShot(0, this, [this] {
+    const QString resume = WabbajackDialog::resumeList();
+    if (!resume.isEmpty() && !m_WabbajackDialog) {
+      openWabbajackList(resume);
+    }
+  });
+  // the file links a collection waits for start without a notice each
+  m_OrganizerCore.setCollectionClaims([this](const QString& url) {
+    return m_CollectionDialog && m_CollectionDialog->claims(url);
+  });
+  // an instance made for a collection opens it at its first start, and goes on
+  QTimer::singleShot(0, this, [this] {
+    openPendingCollection();
+  });
+
   connect(NexusInterface::instance().getAccessManager(),
           &NXMAccessManager::credentialsReceived, this, &MainWindow::updateWindowTitle);
+  connect(NexusInterface::instance().getAccessManager(),
+          &NXMAccessManager::credentialsReceived, this, [this](const APIUserAccount& user) {
+            checkListingOwner(user, this, [this] {
+              toggleRevampedEndorseState();
+            });
+            toggleRevampedEndorseState();
+          });
   connect(&NexusInterface::instance(), &NexusInterface::requestsChanged, ui->statusBar,
           &StatusBar::setAPI);
+  // MO2 Revamped: one calm notice when Nexus' limit pauses the requests (a
+  // running collection says it in its own window instead)
+  connect(&NexusInterface::instance(), &NexusInterface::requestsPaused, this,
+          [this](const QDateTime& until) {
+            MessageDialog::showMessage(
+                tr("Nexus request limit reached: downloads continue by themselves at "
+                   "%1.")
+                    .arg((QDateTime::currentDateTimeUtc().secsTo(until) < 120
+                         ? QLocale().toString(until.toLocalTime().time(),
+                                              QStringLiteral("HH:mm:ss"))
+                         : QLocale().toString(until.toLocalTime().time(),
+                                              QLocale::ShortFormat))),
+                this);
+          });
 
-  connect(&TutorialManager::instance(), SIGNAL(windowTutorialFinished(QString)), this,
-          SLOT(windowTutorialFinished(QString)));
-  connect(ui->tabWidget, SIGNAL(currentChanged(int)), &TutorialManager::instance(),
-          SIGNAL(tabChanged(int)));
   connect(ui->toolBar, SIGNAL(customContextMenuRequested(QPoint)), this,
           SLOT(toolBar_customContextMenuRequested(QPoint)));
-  connect(ui->menuToolbars, &QMenu::aboutToShow, [&] {
-    updateToolbarMenu();
-  });
-  connect(ui->menuView, &QMenu::aboutToShow, [&] {
-    updateViewMenu();
-  });
   connect(ui->actionTool->menu(), &QMenu::aboutToShow, [&] {
     updateToolMenu();
   });
@@ -1821,6 +2440,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   setFilterShortcuts(ui->modList, ui->modFilterEdit);
   setFilterShortcuts(ui->espList, ui->espFilterEdit);
   setFilterShortcuts(ui->downloadView, ui->downloadFilterEdit);
+  setFilterShortcuts(ui->dataTree, ui->dataTabFilter);
 
   m_UpdateProblemsTimer.setSingleShot(true);
   connect(&m_UpdateProblemsTimer, &QTimer::timeout, this,
@@ -1835,9 +2455,7 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   FileDialogMemory::restore(settings);
 
   fixCategories();
-
-  m_Tutorial.expose("modList", m_OrganizerCore.modList());
-  m_Tutorial.expose("espList", m_OrganizerCore.pluginList());
+  setupMark("connections");
 
   m_OrganizerCore.setUserInterface(this);
   connect(m_OrganizerCore.modList(), &ModList::showMessage, [=](auto&& message) {
@@ -1866,14 +2484,17 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   }
 
   updateModPageMenu();
+  setupMark("translators");
 
   // refresh profiles so the current profile can be activated
   refreshProfiles(false);
+  setupMark("profiles");
 
   ui->profileBox->setCurrentText(m_OrganizerCore.currentProfile()->name());
 
+  // with archive parsing on, the toggle keeps the state the Data tab restored;
+  // it is only switched on when parsing is turned on in Settings
   if (settings.archiveParsing()) {
-    ui->dataTabShowFromArchives->setCheckState(Qt::Checked);
     ui->dataTabShowFromArchives->setEnabled(true);
   } else {
     ui->dataTabShowFromArchives->setCheckState(Qt::Unchecked);
@@ -1884,14 +2505,18 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
 
   scheduleCheckForProblems();
   refreshExecutablesList();
+  setupMark("executables");
   updatePinnedExecutables();
   resetActionIcons();
   processUpdates();
+  setupMark("icons and updates");
 
   ui->modList->updateModCount();
   ui->espList->updatePluginCount();
   ui->statusBar->updateNormalMessage(m_OrganizerCore);
   setStartupDiagnosticPhase("mainwindow.construct.complete");
+  setupMark("counts");
+  log::debug("main window built: {}", setupTimes.join(QStringLiteral(", ")));
   writeStartupDiagnosticEvent("mainwindow.construct.complete");
 }
 
@@ -1904,8 +2529,6 @@ void MainWindow::setupModList()
   });
   connect(&ui->modList->actions(), &ModListViewActions::originModified, this,
           &MainWindow::originModified);
-  connect(&ui->modList->actions(), &ModListViewActions::modInfoDisplayed, this,
-          &MainWindow::modInfoDisplayed);
 
   connect(m_OrganizerCore.modList(), &ModList::modPrioritiesChanged, [&]() {
     m_ArchiveListWriter.write();
@@ -1933,10 +2556,6 @@ void MainWindow::resetActionIcons()
   // that icon is then given to the widget used by the QAction (if it's some
   // sort of button, which typically happens on the toolbar) _and_ to the
   // QAction itself, which is used in the menu bar
-
-  // clearing the notification, will be set below if the stylesheet has set
-  // anything for it
-  m_originalNotificationIcon = {};
 
   // QActions created from the .ui file are children of the main window
   for (QAction* action : findChildren<QAction*>()) {
@@ -1967,12 +2586,6 @@ void MainWindow::resetActionIcons()
 
     // the action's icon is used by the menu bar
     action->setIcon(icon);
-
-    if (action == ui->actionNotifications) {
-      // if the stylesheet has set a notification icon, remember it here so it
-      // can be used in updateProblemsButton()
-      m_originalNotificationIcon = icon;
-    }
   }
 
   applyFluentActionIcons();
@@ -1984,31 +2597,45 @@ void MainWindow::resetActionIcons()
 MainWindow::~MainWindow()
 {
   try {
+    m_OrganizerCore.setCollectionHandler({});
+    m_OrganizerCore.setCollectionClaims({});
+    // a window of its own, not a child of this one
+    delete m_CollectionDialog.data();
+    m_OrganizerCore.setWabbajackHandler({});
+    m_OrganizerCore.setWabbajackClaims({});
+    // closed first: a list still downloading is remembered for the next start
+    if (m_WabbajackDialog) {
+      m_WabbajackDialog->close();
+    }
+    delete m_WabbajackDialog.data();
     cleanup();
+    // the answer to an endorsement on its way comes to this window: after a
+    // restart in the same process the buttons waited for it for good
+    s_endorseRequest = -1;
 
     m_OrganizerCore.setUserInterface(nullptr);
 
-    if (m_IntegratedBrowser) {
-      m_IntegratedBrowser->close();
-      m_IntegratedBrowser.reset();
-    }
-
     delete ui;
+    // this still filters the application's events while the children go
+    ui = nullptr;
+    // cov-exclude-begin: only for what the teardown above doesn't catch itself
   } catch (std::exception& e) {
     QMessageBox::critical(
         nullptr, tr("Crash on exit"),
-        tr("MO crashed while exiting.  Some settings may not be saved.\n\nError: %1")
+        tr("MO2 crashed while exiting.  Some settings may not be saved.\n\nError: %1")
             .arg(e.what()),
         QMessageBox::Ok);
   }
+  // cov-exclude-end
 }
 
 void MainWindow::updateWindowTitle(const APIUserAccount& user)
 {
   //"\xe2\x80\x93" is an "em dash", a longer "-"
+  // the MO2 Revamped release, not the 2.5.2 of the MO2 it is based on
   QString title = QString("%1 \xe2\x80\x93 Mod Organizer 2: Revamped v%2")
                       .arg(m_OrganizerCore.managedGame()->displayGameName(),
-                           m_OrganizerCore.getVersion().displayString(3));
+                           SelfUpdater::revampedVersionString());
 
   if (!user.name().isEmpty()) {
     const QString premium = (user.type() == APIUserAccountTypes::Premium ? "*" : "");
@@ -2047,18 +2674,33 @@ void MainWindow::allowListResize()
   const bool nameStretches =
       header->count() > 0 && header->sectionResizeMode(0) == QHeaderView::Stretch;
 
-  for (int i = nameStretches ? 1 : 0; i < header->count(); ++i) {
-    header->setSectionResizeMode(i, QHeaderView::Interactive);
+  // a layout saved before the switches: the name still takes what's left, and
+  // the numbers keep just the room they need
+  if (!nameStretches && header->count() > 0) {
+    header->setSectionResizeMode(0, QHeaderView::Stretch);
+    for (int i = 1; i < header->count(); ++i) {
+      header->resizeSection(i, header->sectionSizeHint(i) + 14);
+    }
   }
-  header->setStretchLastSection(!nameStretches);
+
+  for (int i = 1; i < header->count(); ++i) {
+    // room for the sort arrow, which the contents' width leaves out: only for
+    // a column measured from its contents, since a saved width already has it
+    // and adding it again grew the columns at every start
+    const bool measured = header->sectionResizeMode(i) == QHeaderView::ResizeToContents;
+    header->setSectionResizeMode(i, QHeaderView::Interactive);
+    if (measured && !header->isSectionHidden(i)) {
+      header->resizeSection(i, header->sectionSize(i) + 14);
+    }
+  }
+  header->setStretchLastSection(false);
 }
 
-void MainWindow::updateStyle(const QString& fileName)
+void MainWindow::updateStyle(const QString&)
 {
-  const QString styleFile = QFileInfo(fileName).fileName();
-  qApp->setProperty("revampedDarkBlack",
-                    styleFile.compare("dark-black.qss", Qt::CaseInsensitive) == 0 ||
-                        styleFile.compare("fluent-v4-black.qss", Qt::CaseInsensitive) == 0);
+  if (auto* logBar = dynamic_cast<LogDockTitleBar*>(ui->logDock->titleBarWidget())) {
+    logBar->themeChanged();
+  }
   refreshExecutablesList();
   resetActionIcons();
   createEndorseMenu();
@@ -2066,12 +2708,6 @@ void MainWindow::updateStyle(const QString& fileName)
   if (m_toolbarButtonGeometryInitialized) {
     stabilizeToolbarButtonGeometry(false);
   }
-}
-
-void MainWindow::resizeEvent(QResizeEvent* event)
-{
-  m_Tutorial.resize(event->size());
-  QMainWindow::resizeEvent(event);
 }
 
 void MainWindow::setupToolbar()
@@ -2083,6 +2719,21 @@ void MainWindow::setupToolbar()
 
   createHelpMenu();
   createEndorseMenu();
+
+  // Ctrl+N stays usable when the Nexus button leaves the command bar for the
+  // mod page menu: the menu bar it is left in is hidden
+  addAction(ui->actionNexus);
+  // Ctrl+I opens the Tools menu, as Ctrl+H opens Help
+  connect(ui->actionTool, &QAction::triggered, this, [this] {
+    auto* button =
+        qobject_cast<QToolButton*>(ui->toolBar->widgetForAction(ui->actionTool));
+    if (button != nullptr && button->isVisible()) {
+      button->showMenu();
+    } else if (QMenu* menu = ui->actionTool->menu()) {
+      // the button sits in the bar's overflow: open the menu under the bar
+      menu->popup(ui->toolBar->mapToGlobal(QPoint(0, ui->toolBar->height())));
+    }
+  });
 
   // find last separator, add a spacer just before it so the icons are
   // right-aligned
@@ -2099,7 +2750,7 @@ void MainWindow::setupToolbar()
     ui->toolBar->insertWidget(m_linksSeparator, spacer);
 
   } else {
-    log::warn("no separator found on the toolbar, icons won't be right-aligned");
+    log::warn("no separator found on the toolbar, icons won't be right-aligned");  // cov-exclude: the form's command bar has a separator
   }
 
   if (!InstanceManager::singleton().allowedToChangeInstance()) {
@@ -2114,6 +2765,20 @@ void MainWindow::setupActionMenu(QAction* a)
   auto* w = ui->toolBar->widgetForAction(a);
   if (auto* tb = dynamic_cast<QToolButton*>(w))
     tb->setPopupMode(QToolButton::InstantPopup);
+}
+
+// a narrow window must not push the command bar's right buttons (notifications,
+// More) into its hidden overflow, nor cut the grouping choice: both ask for the
+// room they take now. Called again whenever the bar's buttons change (pinned
+// programs, the Nexus action, language, icon size); never wider than the screen
+static void reserveRoomForControls(QWidget* window, QToolBar* bar, QComboBox* group)
+{
+  int barWidth = bar->sizeHint().width();
+  if (QScreen* screen = window->screen()) {
+    barWidth = std::min(barWidth, screen->availableGeometry().width() - 40);
+  }
+  bar->setMinimumWidth(barWidth);
+  group->setMinimumWidth(group->sizeHint().width());
 }
 
 void MainWindow::updatePinnedExecutables()
@@ -2133,21 +2798,23 @@ void MainWindow::updatePinnedExecutables()
     if (!exe.hide() && exe.isShownOnToolbar()) {
       hasLinks = true;
 
+      // "&" in a title would turn the next letter into a mnemonic
       QAction* exeAction =
-          new QAction(iconForExecutable(exe.binaryInfo().filePath()), exe.title());
+          new QAction(iconForExecutable(exe.binaryInfo().filePath()),
+                      QString(exe.title()).replace(QLatin1Char('&'), QStringLiteral("&&")));
 
       exeAction->setObjectName(QString("custom__") + exe.title());
       exeAction->setStatusTip(exe.binaryInfo().filePath());
 
       if (!connect(exeAction, SIGNAL(triggered()), this, SLOT(startExeAction()))) {
-        log::debug("failed to connect trigger?");
+        log::debug("failed to connect trigger?");  // cov-exclude: the signal and the slot are this program's own
       }
 
       if (m_linksSeparator) {
         ui->toolBar->insertAction(m_linksSeparator, exeAction);
       } else {
         // separator wasn't found, add it to the end
-        ui->toolBar->addAction(exeAction);
+        ui->toolBar->addAction(exeAction);  // cov-exclude: the form's command bar has a separator
       }
 
       ui->menuRun->addAction(exeAction);
@@ -2157,13 +2824,25 @@ void MainWindow::updatePinnedExecutables()
   if (hasLinks) {
     ui->menuRun->addSeparator();
   }
+
+  // MO2 Revamped: the games that can start in a borderless window
+  if (BorderlessWindow::supported(m_OrganizerCore.managedGame())) {
+    auto* borderless = new QAction(tr("&Borderless window"), ui->menuRun);
+    borderless->setCheckable(true);
+    borderless->setChecked(BorderlessWindow::enabled(m_OrganizerCore));
+    borderless->setToolTip(
+        tr("The game starts in a window without a border that covers the screen, at "
+           "its resolution. Turned off, the game gets back its display settings."));
+    connect(borderless, &QAction::toggled, this, [this](bool checked) {
+      BorderlessWindow::setEnabled(m_OrganizerCore, checked);
+    });
+    ui->menuRun->addAction(borderless);
+    ui->menuRun->addSeparator();
+  }
   ui->menuRun->addAction(m_LinkToolbar);
   ui->menuRun->addAction(m_LinkDesktop);
   ui->menuRun->addAction(m_LinkStartMenu);
 
-  // The arrow remains useful for shortcut options even when no executable is
-  // pinned to the toolbar.
-  ui->menuRun->menuAction()->setVisible(hasLinks || getSelectedExecutable());
   updateShortcutActionIcons();
   if (m_toolbarButtonGeometryInitialized) {
     stabilizeToolbarButtonGeometry(false);
@@ -2172,7 +2851,6 @@ void MainWindow::updatePinnedExecutables()
 
 void MainWindow::updateToolbarMenu()
 {
-  ui->actionToolBarMainToggle->setChecked(ui->toolBar->isVisible());
   ui->actionStatusBarToggle->setChecked(ui->statusBar->isVisible());
 
   const QSize iconSize = ui->toolBar->iconSize();
@@ -2220,11 +2898,6 @@ QMenu* MainWindow::createPopupMenu()
   updateViewMenu();
 
   return m;
-}
-
-void MainWindow::on_actionToolBarMainToggle_triggered()
-{
-  ui->toolBar->setVisible(!ui->toolBar->isVisible());
 }
 
 void MainWindow::on_actionStatusBarToggle_triggered()
@@ -2340,13 +3013,15 @@ void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
       button->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
       stableSize = button->sizeHint();
       if (!stableSize.isValid()) {
-        continue;
+        continue;  // cov-exclude: a tool button always has a size hint
       }
       button->setProperty(SizeProperty, stableSize);
     }
 
     button->setFixedSize(stableSize);
   }
+
+  reserveRoomForControls(this, ui->toolBar, ui->groupCombo);
 }
 
 void MainWindow::on_centralWidget_customContextMenuRequested(const QPoint& pos)
@@ -2361,8 +3036,10 @@ void MainWindow::on_centralWidget_customContextMenuRequested(const QPoint& pos)
   //
   // only show the context menu when right-clicking on the central widget
   // itself, which is basically just the outer edges of the main window
-  auto* w = childAt(pos);
-  if (w != ui->centralWidget) {
+  //
+  // MO2 Revamped: pos is in the central widget's coordinates; asked of the
+  // window, it named what is a command bar higher and the menu didn't open
+  if (ui->centralWidget->childAt(pos) != nullptr) {
     return;
   }
 
@@ -2380,100 +3057,24 @@ void MainWindow::scheduleCheckForProblems()
 
 void MainWindow::updateProblemsButton()
 {
-  // if the current stylesheet doesn't provide an icon, this is used instead
-  const char* DefaultIconName = ":/MO/gui/mainwindow/notifications.svg";
-
   const std::size_t numProblems = m_NumberOfProblems;
 
   if (numProblems > 0) {
     ui->actionNotifications->setToolTip(tr("There are notifications to read"));
   } else {
-    ui->actionNotifications->setToolTip(tr("There are no notifications"));
+    ui->actionNotifications->setToolTip(
+        tr("There are no notifications. Open it to see what is checked."));
   }
 
-  if (FluentIcons::active()) {
-    const QIcon icon = fluentNotificationIcon(numProblems);
-    ui->actionNotifications->setEnabled(numProblems > 0);
-    ui->actionNotifications->setIcon(icon);
-    if (auto* button = qobject_cast<QAbstractButton*>(
-            ui->toolBar->widgetForAction(ui->actionNotifications))) {
-      button->setIcon(icon);
-    }
-    if (ui->statusBar) {
-      ui->statusBar->setNotifications(numProblems > 0);
-    }
-    return;
+  const QIcon icon = fluentNotificationIcon(numProblems);
+  // MO2 Revamped: opens with nothing to read too, and says what is checked
+  ui->actionNotifications->setEnabled(true);
+  ui->actionNotifications->setIcon(icon);
+  if (auto* button = qobject_cast<QAbstractButton*>(
+          ui->toolBar->widgetForAction(ui->actionNotifications))) {
+    button->setIcon(icon);
   }
-
-  // original icon without a count painted on it
-  const QIcon original = m_originalNotificationIcon.isNull()
-                             ? QIcon(DefaultIconName)
-                             : m_originalNotificationIcon;
-
-  // Keep the toolbar icon canvas identical with and without a badge. Swapping
-  // between the theme icon and a composed pixmap can change the button's size
-  // hint and make Notifications jump vertically when the last item is cleared.
-  const QSize iconCanvasSize = ui->toolBar->iconSize();
-  const int iconExtent = qMax(1, qMin(iconCanvasSize.width(),
-                                      iconCanvasSize.height()));
-  const qreal iconScale = static_cast<qreal>(iconExtent) / 64.0;
-  const int iconOffsetX = (iconCanvasSize.width() - iconExtent) / 2;
-  const int iconOffsetY = (iconCanvasSize.height() - iconExtent) / 2;
-  const int bellSize = qMax(1, qRound(54.0 * iconScale));
-
-  QPixmap merged(iconCanvasSize);
-  merged.fill(Qt::transparent);
-  const QPixmap bell = original.pixmap(QSize(bellSize, bellSize)).scaled(
-      bellSize, bellSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-
-  {
-    QPainter painter(&merged);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::TextAntialiasing);
-    painter.drawPixmap(iconOffsetX + qRound(5.0 * iconScale),
-                       iconOffsetY + qRound(5.0 * iconScale), bell);
-
-    if (numProblems > 0) {
-      const QString badgeText =
-          QString::number(static_cast<qulonglong>(numProblems));
-      const qreal badgeWidth =
-          qMax<qreal>(22.0, 12.0 + 6.0 * badgeText.size()) * iconScale;
-      const qreal badgeHeight = 22.0 * iconScale;
-      const qreal badgeRightInset = 4.0 * iconScale;
-      const qreal badgeBottom = iconOffsetY + iconExtent * 0.80;
-      const QRectF badgeRect(
-          iconOffsetX + iconExtent - badgeRightInset - badgeWidth,
-          badgeBottom - badgeHeight, badgeWidth, badgeHeight);
-
-      painter.setPen(QPen(QColor("#FFFFFF"), 1.5 * iconScale));
-      painter.setBrush(QColor("#F2C84B"));
-      painter.drawEllipse(badgeRect);
-
-      QFont badgeFont = painter.font();
-      badgeFont.setBold(true);
-      badgeFont.setPixelSize(
-          qMax(5, qRound((badgeText.size() > 2 ? 12.0 : 14.0) * iconScale)));
-      painter.setFont(badgeFont);
-      painter.setPen(QColor("#342B16"));
-      painter.drawText(badgeRect, Qt::AlignCenter, badgeText);
-    }
-  }
-
-  const QIcon final(merged);
-
-  ui->actionNotifications->setEnabled(numProblems > 0);
-
-  // setting the icon on the action (shown on the menu)
-  ui->actionNotifications->setIcon(final);
-
-  // setting the icon on the toolbar button
-  if (auto* actionWidget = ui->toolBar->widgetForAction(ui->actionNotifications)) {
-    if (auto* button = dynamic_cast<QAbstractButton*>(actionWidget)) {
-      button->setIcon(final);
-    }
-  }
-
-  // updating the status bar, may be null very early when MO is starting
+  // may be null very early when MO is starting
   if (ui->statusBar) {
     ui->statusBar->setNotifications(numProblems > 0);
   }
@@ -2481,9 +3082,48 @@ void MainWindow::updateProblemsButton()
 
 QFuture<void> MainWindow::checkForProblemsAsync()
 {
-  return QtConcurrent::run([this]() {
+  // MO2 Revamped: kept, so the window isn't deleted under a running check
+  m_ProblemChecks.removeIf([](const QFuture<void>& f) {
+    return f.isFinished();
+  });
+  // MO2 Revamped: the Python plugins' checks run here, on the interface thread.
+  // On the worker one held the GIL while it asked for the mod list
+  // (ModInfo's lock), while this thread held that lock refreshing a mod just
+  // installed and waited for the GIL: a collection stopped for good after a
+  // few dozen mods
+  std::size_t proxied = 0;
+  for (QObject* pluginObj : m_PluginContainer.plugins<QObject>()) {
+    IPlugin* plugin = qobject_cast<IPlugin*>(pluginObj);
+    if (plugin == nullptr || m_PluginContainer.requirements(plugin).proxy() == nullptr ||
+        !m_PluginContainer.isEnabled(plugin)) {
+      continue;
+    }
+    if (auto* diagnose = qobject_cast<IPluginDiagnose*>(pluginObj)) {
+      QElapsedTimer took;
+      took.start();
+      try {
+        proxied += diagnose->activeProblems().size();
+      } catch (const std::exception& e) {
+        log::warn("problem check of {} failed: {}", plugin->name(), e.what());
+      }
+      // they hold the interface thread: name the slow ones
+      if (took.elapsed() >= 20) {
+        log::debug("problem check of {}: {} ms", plugin->name(), took.elapsed());
+      }
+    }
+  }
+  // MO2 Revamped: the organizer's own notification for the files of a
+  // Wabbajack list's manual steps, read here too (the instance's ini and the
+  // game's folder, not from the worker)
+  if (Wabbajack::manualFilesReminder(m_OrganizerCore) > 0) {
+    ++proxied;
+  }
+  m_ProxiedProblems = proxied;
+  auto future = QtConcurrent::run([this]() {
     checkForProblemsImpl();
   });
+  m_ProblemChecks.append(future);
+  return future;
 }
 
 void MainWindow::checkForProblemsImpl()
@@ -2496,9 +3136,13 @@ void MainWindow::checkForProblemsImpl()
   if (m_ProblemsCheckRequired) {
     m_ProblemsCheckRequired = false;
     TimeThis tt("MainWindow::checkForProblemsImpl()");
-    size_t numProblems = 0;
+    // the Python plugins' count, made on the interface thread
+    size_t numProblems = m_ProxiedProblems;
     for (QObject* pluginObj : m_PluginContainer.plugins<QObject>()) {
       IPlugin* plugin = qobject_cast<IPlugin*>(pluginObj);
+      if (plugin != nullptr && m_PluginContainer.requirements(plugin).proxy() != nullptr) {
+        continue;
+      }
       if (plugin == nullptr || m_PluginContainer.isEnabled(plugin)) {
         IPluginDiagnose* diagnose = qobject_cast<IPluginDiagnose*>(pluginObj);
         if (diagnose != nullptr)
@@ -2537,8 +3181,12 @@ void MainWindow::about()
   const auto* game = m_OrganizerCore.managedGame();
   const bool eldenRingEdition =
       game && game->gameShortName().compare("eldenring", Qt::CaseInsensitive) == 0;
-  AboutDialog(m_OrganizerCore.getVersion().displayString(3), this,
-              eldenRingEdition)
+  // both versions: the release, and the MO2 it is based on, also in the text
+  // copied for a bug report
+  AboutDialog(QStringLiteral("%1 (MO2 %2)")
+                  .arg(SelfUpdater::revampedVersionString(),
+                       m_OrganizerCore.getVersion().displayString(3)),
+              this, eldenRingEdition)
       .exec();
 }
 
@@ -2547,7 +3195,7 @@ void MainWindow::createEndorseMenu()
   auto* menu = ui->actionEndorseMO->menu();
   if (!menu) {
     // shouldn't happen
-    return;
+    return;  // cov-exclude: setupToolbar() makes the menu before the first call
   }
 
   menu->setObjectName(QStringLiteral("revampedEndorseMenu"));
@@ -2578,12 +3226,6 @@ void MainWindow::createEndorseMenu()
 
 void MainWindow::createHelpMenu()
 {
-  //: Translation strings for tutorial names
-  static std::map<QString, const char*> translate = {
-      {"First Steps", QT_TR_NOOP("Getting Started")},
-      {"Conflict Resolution", QT_TR_NOOP("Understanding Mod Conflicts")},
-      {"Overview", QT_TR_NOOP("Interface Overview")}};
-
   auto* menu = ui->actionHelp->menu();
   if (!menu) {
     // this happens on startup because languageChanged() (which calls this) is
@@ -2596,13 +3238,70 @@ void MainWindow::createHelpMenu()
   menu->clear();
 
   const auto* game = m_OrganizerCore.managedGame();
-  const bool isEldenRing =
-      game && game->gameShortName().compare("eldenring", Qt::CaseInsensitive) == 0;
+  const bool isEldenRing = EldenRingSaveSettings::supports(game);
+
+  // the guide to every part of MO2 Revamped, for every game
+  QAction* revampedGuideAction = new QAction(tr("MO2 Revamped guide"), menu);
+  revampedGuideAction->setObjectName(QStringLiteral("revampedGuideAction"));
+  revampedGuideAction->setIcon(FluentIcons::glyph(0xE897));
+  revampedGuideAction->setToolTip(
+      tr("First steps, and short help on every part of MO2 Revamped and on this "
+         "game."));
+  // the page about this game's own plugin, when MO2 Revamped has one
+  const QString gameTopic = RevampedGuide::gameTopic(game);
+  // what the guide's buttons ask for, once it has closed
+  const auto guideHandler = [this](const QString& id) {
+    if (id.startsWith(QLatin1String("settings:"))) {
+      // SettingsDialog::exec() starts on that page
+      qApp->setProperty("revampedSettingsStartPage", id.mid(9));
+      on_actionSettings_triggered();
+    } else if (id == QLatin1String("instances")) {
+      on_actionChange_Game_triggered();
+    } else if (id == QLatin1String("install")) {
+      ui->actionInstallMod->trigger();
+    } else if (id == QLatin1String("profiles")) {
+      on_actionAdd_Profile_triggered();
+    } else if (id == QLatin1String("executables")) {
+      on_actionModify_Executables_triggered();
+    } else if (id == QLatin1String("collections")) {
+      browseCollections();
+    } else if (id == QLatin1String("wabbajack")) {
+      browseWabbajackLists();
+    } else if (id == QLatin1String("game-guide")) {
+      showEldenRingGuide();
+    } else if (id == QLatin1String("bugreport")) {
+      if (auto* report = findChild<QAction*>(QStringLiteral("mo2RevampedDiagnosticsAction"))) {
+        report->trigger();
+      } else {
+        // the report is made by the MO2 Revamped Information plugin
+        QMessageBox::information(
+            this, tr("Create bug report"),
+            tr("The bug report comes from the MO2 Revamped Information plugin, which "
+               "is turned off. Turn it on in Settings > Plugins and restart MO2."));
+      }
+    }
+  };
+  connect(revampedGuideAction, &QAction::triggered, this, [this, guideHandler, gameTopic] {
+    RevampedGuide::show(this, {}, guideHandler, gameTopic);
+  });
+  menu->addAction(revampedGuideAction);
+
+  if (!gameTopic.isEmpty()) {
+    QAction* gameHelpAction = new QAction(tr("Help for %1").arg(game->gameName()), menu);
+    gameHelpAction->setObjectName(QStringLiteral("revampedGameHelpAction"));
+    gameHelpAction->setIcon(FluentIcons::glyph(0xE7FC));
+    gameHelpAction->setToolTip(
+        tr("What MO2 Revamped does for this game, and its usual problems."));
+    connect(gameHelpAction, &QAction::triggered, this, [this, gameTopic, guideHandler] {
+      RevampedGuide::show(this, gameTopic, guideHandler, gameTopic);
+    });
+    menu->addAction(gameHelpAction);
+  }
 
   if (isEldenRing) {
-    QAction* guideAction = new QAction(tr("Elden Ring Guide"), menu);
+    QAction* guideAction = new QAction(gameGuideTitle(game), menu);
     guideAction->setObjectName(QStringLiteral("eldenRingGuideAction"));
-    guideAction->setIcon(FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/help.svg")));
+    guideAction->setIcon(FluentIcons::glyph(0xE82D));  // a book
     guideAction->setToolTip(
         tr("Learn about profiles, archive layouts, native DLLs, and save profiles."));
     connect(guideAction, &QAction::triggered, this,
@@ -2610,84 +3309,12 @@ void MainWindow::createHelpMenu()
     menu->addAction(guideAction);
   }
 
-  typedef std::vector<std::pair<int, QAction*>> ActionList;
-  ActionList tutorials;
-  QDirIterator dirIter(QApplication::applicationDirPath() + "/tutorials",
-                       QStringList("*.js"), QDir::Files);
-  while (dirIter.hasNext()) {
-    dirIter.next();
-    const QString fileName = dirIter.fileName();
-
-    // The generic tours include Bethesda-specific plugin and record-conflict
-    // guidance, while the Elden Ring tour is no longer offered from Help.
-    if (isEldenRing || fileName == "tutorial_eldenring_overview.js") {
-      continue;
-    }
-
-    QFile file(dirIter.filePath());
-    if (!file.open(QIODevice::ReadOnly)) {
-      log::error("Failed to open {}", fileName);
-      continue;
-    }
-    const QString firstLine = QString::fromUtf8(file.readLine());
-    if (!firstLine.startsWith("//TL")) {
-      continue;
-    }
-
-    const QStringList params = firstLine.mid(4).trimmed().split('#');
-    if (params.size() != 2) {
-      log::error("invalid header line for tutorial {}, expected 2 parameters",
-                 fileName);
-      continue;
-    }
-
-    const auto translatedTitle = translate.find(params.at(0));
-    if (translatedTitle == translate.end()) {
-      continue;
-    }
-
-    QAction* tutorialAction =
-        new QAction(tr(translatedTitle->second), menu);
-    tutorialAction->setData(fileName);
-    tutorials.push_back(
-        std::make_pair(params.at(1).toInt(), tutorialAction));
-  }
-
-  std::sort(tutorials.begin(), tutorials.end(),
-            [](const ActionList::value_type& lhs,
-               const ActionList::value_type& rhs) {
-              return lhs.first < rhs.first;
-            });
-
-  if (!tutorials.empty()) {
-    QMenu* tutorialMenu = new QMenu(tr("Guided Tours"), menu);
-    tutorialMenu->setObjectName(QStringLiteral("revampedGuidedToursMenu"));
-    tutorialMenu->setIcon(FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/help.svg")));
-    for (const auto& tutorial : tutorials) {
-      connect(tutorial.second, SIGNAL(triggered()), this,
-              SLOT(tutorialTriggered()));
-      tutorialMenu->addAction(tutorial.second);
-    }
-    menu->addMenu(tutorialMenu);
-  }
-
   addMenuSection(menu, tr("Resources"));
 
-  QAction* repositoryAction = new QAction(tr("MO2 Revamped on GitHub"), menu);
-  repositoryAction->setObjectName(QStringLiteral("revampedRepositoryAction"));
-  repositoryAction->setIcon(
-      FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/github-updates.svg")));
-  repositoryAction->setToolTip(
-      tr("Open the project repository, source notes, and third-party notices."));
-  connect(repositoryAction, SIGNAL(triggered()), this,
-          SLOT(revampedRepositoryTriggered()));
-  menu->addAction(repositoryAction);
-
   // the original MO2 documentation still covers everything Revamped keeps
-  QAction* documentationAction = new QAction(tr("Mod Organizer 2 Documentation"), menu);
+  QAction* documentationAction = new QAction(tr("Mod Organizer 2 documentation"), menu);
   documentationAction->setObjectName(QStringLiteral("mo2DocumentationAction"));
-  documentationAction->setIcon(
-      FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/help.svg")));
+  documentationAction->setIcon(FluentIcons::glyph(MenuGlyphs::Document));
   documentationAction->setToolTip(
       tr("Open the Mod Organizer 2 documentation and guides."));
   connect(documentationAction, &QAction::triggered, this, [] {
@@ -2695,7 +3322,17 @@ void MainWindow::createHelpMenu()
   });
   menu->addAction(documentationAction);
 
-  QAction* whatsThisAction = new QAction(tr("Help on the Interface"), menu);
+  QAction* mo2GitHubAction = new QAction(tr("Mod Organizer 2 on GitHub"), menu);
+  mo2GitHubAction->setObjectName(QStringLiteral("mo2GitHubAction"));
+  // the same as MO2 Revamped's entry
+  mo2GitHubAction->setIcon(FluentIcons::glyph(0xE8A7));
+  mo2GitHubAction->setToolTip(tr("Open the original Mod Organizer 2 project on GitHub."));
+  connect(mo2GitHubAction, &QAction::triggered, this, [] {
+    shell::Open(QUrl("https://github.com/ModOrganizer2/modorganizer"));
+  });
+  menu->addAction(mo2GitHubAction);
+
+  QAction* whatsThisAction = new QAction(tr("Help on the interface"), menu);
   whatsThisAction->setObjectName(QStringLiteral("whatsThisAction"));
   whatsThisAction->setIcon(
       FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/help.svg")));
@@ -2706,8 +3343,17 @@ void MainWindow::createHelpMenu()
   });
   menu->addAction(whatsThisAction);
 
+  // the way back after closing the log: the window has no menu bar
+  ui->actionViewLog->setText(tr("Log panel"));
+  ui->actionViewLog->setIcon(FluentIcons::glyph(0xE9D9));
+  menu->addAction(ui->actionViewLog);
+  // whatsThisAction belongs to the menu: the next rebuild drops this connection
+  connect(menu, &QMenu::aboutToShow, whatsThisAction, [this] {
+    ui->actionViewLog->setChecked(ui->logDock->isVisible());
+  });
+
   if (game && !game->getSupportURL().isEmpty()) {
-    QAction* gameSupportAction = new QAction(tr("Game Support Wiki"), menu);
+    QAction* gameSupportAction = new QAction(tr("Game support wiki"), menu);
     gameSupportAction->setObjectName(QStringLiteral("gameSupportWikiAction"));
     gameSupportAction->setIcon(
         FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/mod-page.svg")));
@@ -2719,7 +3365,7 @@ void MainWindow::createHelpMenu()
 
   addMenuSection(menu, tr("Support"));
 
-  QAction* issueAction = new QAction(tr("Report a Problem"), menu);
+  QAction* issueAction = new QAction(tr("Report a problem"), menu);
   issueAction->setObjectName(QStringLiteral("revampedIssueAction"));
   issueAction->setIcon(
       FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/status/warning.svg")));
@@ -2727,6 +3373,51 @@ void MainWindow::createHelpMenu()
       tr("Open the MO2 Revamped issue tracker on GitHub."));
   connect(issueAction, SIGNAL(triggered()), this, SLOT(issueTriggered()));
   menu->addAction(issueAction);
+
+  // the report is made by the MO2 Revamped Information plugin
+  QAction* reportAction = new QAction(tr("Create bug report"), menu);
+  reportAction->setObjectName(QStringLiteral("revampedBugReportAction"));
+  reportAction->setIcon(FluentIcons::glyph(0xEBE8));
+  reportAction->setToolTip(
+      tr("Preview a report with the logs and versions, without your private data, "
+         "then save or copy it."));
+  const auto diagnosticsAction = [this] {
+    return findChild<QAction*>(QStringLiteral("mo2RevampedDiagnosticsAction"));
+  };
+  connect(reportAction, &QAction::triggered, this, [diagnosticsAction] {
+    if (QAction* action = diagnosticsAction()) {
+      action->trigger();
+    }
+  });
+  connect(menu, &QMenu::aboutToShow, reportAction, [reportAction, diagnosticsAction] {
+    reportAction->setVisible(diagnosticsAction() != nullptr);
+  });
+  menu->addAction(reportAction);
+
+  // MO2 Revamped: Tester mode, made by the Tester mode plugin
+  // (plugins/mo2_revamped_tester)
+  QAction* testerAction = new QAction(tr("Help test MO2 Revamped…"), menu);
+  testerAction->setObjectName(QStringLiteral("revampedTesterModeAction"));
+  testerAction->setIcon(FluentIcons::glyph(0xE9D9));
+  testerAction->setToolTip(
+      tr("Record a test session, see what to try in each game and create a test "
+         "report."));
+  const auto testerPluginAction = [this] {
+    return findChild<QAction*>(QStringLiteral("mo2RevampedTesterAction"));
+  };
+  connect(testerAction, &QAction::triggered, this, [testerPluginAction] {
+    if (QAction* action = testerPluginAction()) {
+      action->trigger();
+    }
+  });
+  connect(menu, &QMenu::aboutToShow, testerAction, [testerAction, testerPluginAction] {
+    testerAction->setVisible(testerPluginAction() != nullptr);
+  });
+  menu->addAction(testerAction);
+
+  menu->addSeparator();
+  menu->addAction(ui->actionUpdate);
+  menu->addAction(ui->actionEndorseMO);
 
   addMenuSection(menu, tr("About"));
   QAction* revampedAboutAction =
@@ -2737,52 +3428,16 @@ void MainWindow::createHelpMenu()
   revampedAboutAction->setToolTip(
       tr("Show MO2 Revamped information, components, and credits."));
 
-  QAction* aboutQtAction = menu->addAction(tr("About Qt"), qApp, &QApplication::aboutQt);
+  QAction* aboutQtAction = menu->addAction(tr("About Qt"), this, [this] {
+    AboutDialog::showAboutQt(this);
+  });
   aboutQtAction->setObjectName(QStringLiteral("aboutQtAction"));
+    aboutQtAction->setIcon(FluentIcons::glyph(0xE946));
+
   aboutQtAction->setToolTip(tr("Show the version and license of the Qt framework."));
-}
 
-bool MainWindow::addProfile()
-{
-  QComboBox* profileBox = findChild<QComboBox*>("profileBox");
-  bool okClicked        = false;
-
-  QString name = QInputDialog::getText(this, tr("Name"),
-                                       tr("Please enter a name for the new profile"),
-                                       QLineEdit::Normal, QString(), &okClicked);
-  if (okClicked && (name.size() > 0)) {
-    try {
-      profileBox->addItem(name);
-      profileBox->setCurrentIndex(profileBox->count() - 1);
-      return true;
-    } catch (const std::exception& e) {
-      reportError(tr("failed to create profile: %1").arg(e.what()));
-      return false;
-    }
-  } else {
-    return false;
-  }
-}
-
-void MainWindow::hookUpWindowTutorials()
-{
-  QDirIterator dirIter(QApplication::applicationDirPath() + "/tutorials",
-                       QStringList("*.js"), QDir::Files);
-  while (dirIter.hasNext()) {
-    dirIter.next();
-    QString fileName = dirIter.fileName();
-    QFile file(dirIter.filePath());
-    if (!file.open(QIODevice::ReadOnly)) {
-      log::error("Failed to open {}", fileName);
-      continue;
-    }
-    QString firstLine = QString::fromUtf8(file.readLine());
-    if (firstLine.startsWith("//WIN")) {
-      QString windowName = firstLine.mid(6).trimmed();
-      if (!m_OrganizerCore.settings().interface().isTutorialCompleted(windowName)) {
-        TutorialManager::instance().activateTutorial(windowName, fileName);
-      }
-    }
+  if (m_fluentOverflowAction != nullptr) {
+    m_fluentOverflowAction->setMenu(menu);
   }
 }
 
@@ -2791,36 +3446,65 @@ void MainWindow::showEvent(QShowEvent* event)
   QMainWindow::showEvent(event);
 
   if (!m_WasVisible) {
+    // no control looks focused on opening; Tab still reaches the first one
+    setFocus(Qt::OtherFocusReason);
+
+    logDragDropState();
+
     ui->modList->refreshFilters();
+    // the floating log's window opens where it was left: known before
+    // readSettings() shows a log left floating
+    if (auto* logBar = dynamic_cast<LogDockTitleBar*>(ui->logDock->titleBarWidget())) {
+      const QSettings saved(m_OrganizerCore.settings().filename(), QSettings::IniFormat);
+      logBar->setFloatPlacement(saved.value("Settings/fluent_v4_log_float_placement").toString());
+    }
     readSettings();
     // readSettings() restores the mod-list header state. Install its
     // responsive sizing after that restore so the saved state cannot put the
     // Mod Name section back into a non-interactive resize mode.
     new ResponsiveColumnSizer(ui->modList, this);
 
+    // the command bar and the grouping choice keep their room once the
+    // theme has sized them (see reserveRoomForControls())
+    QTimer::singleShot(0, this, [this] {
+      reserveRoomForControls(this, ui->toolBar, ui->groupCombo);
+    });
+
     // Fluent v4 keeps the log folded to its one-line summary unless it was
     // left open last time
     if (auto* logBar = dynamic_cast<LogDockTitleBar*>(ui->logDock->titleBarWidget());
-        logBar != nullptr && FluentIcons::active()) {
+        logBar != nullptr) {
       const QString file = m_OrganizerCore.settings().filename();
       constexpr auto logExpandedKey = "Settings/fluent_v4_log_expanded";
-      if (!QSettings(file, QSettings::IniFormat).value(logExpandedKey, false).toBool()) {
-        QTimer::singleShot(0, logBar, [logBar] { logBar->setExpanded(false); });
+      constexpr auto logHeightKey   = "Settings/fluent_v4_log_height";
+      const QSettings saved(file, QSettings::IniFormat);
+      if (!saved.value(logExpandedKey, false).toBool()) {
+        const int height = saved.value(logHeightKey, 0).toInt();
+        QTimer::singleShot(0, logBar, [logBar, height] { logBar->foldAtStart(height); });
       }
-      logBar->expandedChanged = [file](bool expanded) {
-        QSettings(file, QSettings::IniFormat).setValue("Settings/fluent_v4_log_expanded", expanded);
+      // folded, the dock is saved at its folded height: the height it opens
+      // to is kept here
+      logBar->expandedChanged = [file, logBar](bool expanded) {
+        QSettings settings(file, QSettings::IniFormat);
+        settings.setValue("Settings/fluent_v4_log_expanded", expanded);
+        if (!expanded) {
+          settings.setValue("Settings/fluent_v4_log_height", logBar->expandedHeight());
+        }
       };
     }
 
-    // this needs to be connected here instead of in the constructor because the
-    // actual changing of the stylesheet is done by MOApplication, which
-    // connects its signal in runApplication() (in main.cpp), and that happens
-    // _after_ the MainWindow is constructed, but _before_ it is shown
+    // connected once the window is shown: the themes MOApplication applies
+    // before that (the instance's own, the first start's question) are in
+    // place for the first show's resetActionIcons() below
     //
-    // by connecting the event here, changing the style setting will first be
-    // handled by MOApplication, and then in updateStyle(), at which point the
-    // stylesheet has already been set correctly
-    connect(this, SIGNAL(styleChanged(QString)), this, SLOT(updateStyle(QString)));
+    // MO2 Revamped: MOApplication applies a new style from a queued
+    // connection, so styleChanged reached updateStyle() first and the action
+    // icons, the executables' icons and the floating log's title bar were
+    // redone in the old theme. updateStyle() now runs once the theme is in
+    // place, edits to the theme's file included
+    UserTheme::whenApplied(this, [this] {
+      updateStyle({});
+    });
 
     // Let the first stylesheet/layout pass finish before capturing geometry.
     // The application stylesheet is selected after construction, and Qt may
@@ -2834,126 +3518,46 @@ void MainWindow::showEvent(QShowEvent* event)
       m_toolbarButtonGeometryInitialized = true;
     });
 
-    // only the first time the window becomes visible
-    m_Tutorial.registerControl();
+    // the first start's questions once the window is on screen and the
+    // splash is gone: asked from here, they opened over a window that wasn't
+    // there yet, and could end up behind it
+    QTimer::singleShot(0, this, [this] {
+      askFirstStartQuestions();
+    });
 
-    hookUpWindowTutorials();
-
-    if (m_OrganizerCore.settings().firstStart()) {
-      if (!m_OrganizerCore.managedGame()->getSupportURL().isEmpty()) {
-        // Let the user decline instead of always opening a browser on first start.
-        if (QMessageBox::question(
-                this, tr("Game Support Wiki"),
-                tr("A game support wiki is available for this game. Open it now? "
-                   "You can also open it later from the \"Help\" menu."),
-                QMessageBox::Yes | QMessageBox::No,
-                QMessageBox::Yes) == QMessageBox::Yes) {
-          gameSupportTriggered();
-        }
-      }
-
-      // first start: how the categories begin
-      enum
-      {
-        ImportNexus = 101,
-        OldDefaults,
-        DoNothing
-      };
-      FluentContentDialog setup(
-          this, QStringLiteral("CategorySetupDialog"), tr("Category Setup"),
-          tr("If you've already connected to Nexus, you can automatically import Nexus "
-             "categories for this game (if applicable). Otherwise, use the old Mod "
-             "Organizer default category structure, or leave the categories blank (for "
-             "manual setup)."));
-      const bool nexus = NexusInterface::instance().getAccessManager()->validated();
-      if (nexus) {
-        FluentChoices::addOption(setup, ImportNexusGlyph, tr("&Import Nexus Categories"),
-                                 tr("Map this game's Nexus categories to yours "
-                                    "automatically."),
-                                 ImportNexus)
-            ->setRecommended(true);
-      }
-      FluentChoices::addOption(setup, OldDefaultsGlyph, tr("Use &Old Category Defaults"),
-                               tr("Start with the categories Mod Organizer has always "
-                                  "come with."),
-                               OldDefaults)
-          ->setRecommended(!nexus);
-      FluentChoices::addOption(setup, ManualCategoriesGlyph, tr("Do &Nothing"),
-                               tr("Start without categories and set them up yourself."),
-                               DoNothing);
-      auto* later = setup.addButton(tr("&Close"));
-      connect(later, &QPushButton::clicked, &setup, &QDialog::reject);
-      setup.resize(560, setup.sizeHint().height());
-
-      const int categoryChoice = setup.exec();
-      if (categoryChoice == ImportNexus) {
-        importCategories(false);
-      } else if (categoryChoice == DoNothing) {
-        m_CategoryFactory.reset();
-      } else if (categoryChoice == OldDefaults) {
-        m_CategoryFactory.loadCategories();
-      }
-      m_CategoryFactory.saveCategories();
-
-      m_OrganizerCore.settings().setFirstStart(false);
-    } else {
-      if (m_LastVersion < QVersionNumber(2, 5) &&
-          !GlobalSettings::hideCategoryReminder()) {
-        // an instance from before 2.5: categories now follow Nexus through
-        // mappings, which it doesn't have yet
-        enum
-        {
-          ImportNexus = 101,
-          OpenEditor,
-          DisableMappings
-        };
-        FluentContentDialog migrate(
-            this, QStringLiteral("CategoryMigrationDialog"), tr("Set up category mappings"),
-            tr("Since version 2.5, Mod Organizer gives mods their category by mapping the "
-               "Nexus categories to yours. This instance was made with an older version "
-               "and has no mappings yet."));
-        if (NexusInterface::instance().getAccessManager()->validated()) {
-          FluentChoices::addOption(migrate, ImportNexusGlyph,
-                                   tr("&Import Nexus Categories"),
-                                   tr("Map this game's Nexus categories to yours "
-                                      "automatically."),
-                                   ImportNexus)
-              ->setRecommended(true);
-        }
-        FluentChoices::addOption(migrate, CategoryEditorGlyph, tr("&Open Categories Dialog"),
-                                 tr("Set up the mappings yourself in the category editor."),
-                                 OpenEditor);
-        FluentChoices::addOption(migrate, DisableMappingsGlyph,
-                                 tr("&Disable Nexus Mappings"),
-                                 tr("Keep categories as they are. You can turn mappings "
-                                    "back on in Settings."),
-                                 DisableMappings);
-        auto* dontShow = new QCheckBox(tr("&Don't show this again"), &migrate);
-        migrate.body()->addSpacing(4);
-        migrate.body()->addWidget(dontShow);
-        auto* close = migrate.addButton(tr("&Close"));
-        connect(close, &QPushButton::clicked, &migrate, &QDialog::reject);
-        migrate.resize(560, migrate.sizeHint().height());
-
-        const int choice = migrate.exec();
-        if (choice == ImportNexus) {
-          importCategories(dontShow->isChecked());
-        } else if (choice == OpenEditor) {
-          this->ui->filtersEdit->click();
-        } else if (choice == DisableMappings) {
-          Settings::instance().nexus().setCategoryMappings(false);
-        }
-        if (dontShow->isChecked()) {
-          GlobalSettings::setHideCategoryReminder(true);
-        }
-      }
-    }
+    QTimer::singleShot(0, this, [this] {
+      offerReplacedModsRecovery();
+    });
+    QTimer::singleShot(0, this, [this] {
+      offerScriptExtenderLaunch();
+    });
+    // an instance made from a Wabbajack list: what its guide still asks of
+    // you, once, before the first Run
+    QTimer::singleShot(0, this, [this] {
+      Wabbajack::showListNotice(this, m_OrganizerCore);
+      scheduleCheckForProblems();
+    });
 
     m_OrganizerCore.settings().widgets().restoreIndex(ui->groupCombo);
 
-    m_OrganizerCore.settings().nexus().registerAsNXMHandler(false);
+    // starts a helper program; nothing here waits for it, so not while the
+    // window is coming up
+    QTimer::singleShot(250, this, [this] {
+      // MO2 Revamped: a Nolvus instance leaves the nxm:// handler as it is;
+      // Settings > Nexus still registers it on request
+      if (Nolvus::skipsNxmRegistration(m_OrganizerCore.settings().filename())) {
+        log::debug("Nolvus instance: not registering for nxm:// links");
+        return;
+      }
+      m_OrganizerCore.settings().nexus().registerAsNXMHandler(false);
+    });
     m_WasVisible = true;
     updateProblemsButton();
+
+    QTimer::singleShot(3000, this, [this] {
+      noticeLastCrash();
+    });
+    offerFirstSteps();
 
     // notify plugins that the MO2 is ready
     m_PluginContainer.startPlugins(this);
@@ -2994,8 +3598,39 @@ void MainWindow::requestRestartFromPlugin()
     QMessageBox::information(
         this, tr("Restart not started"),
         tr("The save route remains saved, but Mod Organizer could not restart "
-           "right now. Restart Mod Organizer manually before launching Elden Ring."));
+           "right now. Restart Mod Organizer manually before launching the game."));
   }
+}
+
+bool MainWindow::reloadProfileFromPlugin()
+{
+  Profile* profile = m_OrganizerCore.currentProfile();
+  if (profile == nullptr) {
+    return false;
+  }
+
+  log::info("reloading profile '{}' for a plugin", profile->name());
+  if (profile->exists()) {
+    m_OrganizerCore.saveCurrentLists();
+  }
+
+  // the same steps as choosing a profile in the profile box; MO2's lock keeps
+  // plugins' windows closed while a program it started runs
+  m_OrganizerCore.setCurrentProfile(profile->name(), true);
+  m_SavesTab->refreshSaveList();
+  m_OrganizerCore.refresh();
+  ui->modList->updateModCount();
+  ui->espList->updatePluginCount();
+  ui->statusBar->updateNormalMessage(m_OrganizerCore);
+
+  auto saveGames = m_OrganizerCore.gameFeatures().gameFeature<LocalSavegames>();
+  if (saveGames != nullptr) {
+    if (saveGames->prepareProfile(m_OrganizerCore.currentProfile())) {
+      m_SavesTab->refreshSaveList();
+    }
+  }
+
+  return true;
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -3056,6 +3691,29 @@ void MainWindow::closeEvent(QCloseEvent* event)
 
 bool MainWindow::canExit()
 {
+  // MO2 Revamped: a Wabbajack list being installed stops, when the user says, and
+  // only once nothing below refuses the quit: it goes on until then
+  if (m_WabbajackDialog && m_WabbajackDialog->isInstalling()) {
+    if (QMessageBox::question(this, tr("Wabbajack list"),
+                              tr("A Wabbajack list is being installed. Stop it and quit? "
+                                 "Installing it again into the same folder starts over."),
+                              QMessageBox::Yes | QMessageBox::Cancel) != QMessageBox::Yes) {
+      return false;
+    }
+  }
+
+  // MO2 Revamped: a collection's install extracts with no window of its own
+  // in front, so the main window can be closed in the middle of it
+  // a collection's step on a worker (a bundled mod extracted, files hashed)
+  // too: quitting then ended its wait loop and froze the window on the join
+  if (m_OrganizerCore.installationManager()->isRunning() ||
+      (m_CollectionDialog && m_CollectionDialog->isWaiting())) {
+    QMessageBox::information(this, tr("Installation in progress"),
+                             tr("A mod is being installed. Close Mod Organizer once "
+                                "it has finished."));
+    return false;
+  }
+
   if (m_OrganizerCore.downloadManager()->downloadsInProgressNoPause()) {
     if (QMessageBox::question(
             this, tr("Downloads in progress"),
@@ -3072,25 +3730,74 @@ bool MainWindow::canExit()
     return false;
   }
 
+  // MO2 Revamped: quitting for certain (an install still going was agreed above)
+  if (m_WabbajackDialog && m_WabbajackDialog->isInstalling()) {
+    m_WabbajackDialog->stopInstallAndWait();
+  }
+
   setCursor(Qt::WaitCursor);
   return true;
 }
 
 void MainWindow::cleanup()
 {
-  QWebEngineProfile::defaultProfile()->clearAllVisitedLinks();
-
-  if (m_IntegratedBrowser) {
-    m_IntegratedBrowser->close();
-    m_IntegratedBrowser = {};
+  // starting the engine just to clear it would cost a moment at every close
+  if (s_webEnginePrepared) {
+    QWebEngineProfile::defaultProfile()->clearAllVisitedLinks();
   }
 
   m_SaveMetaTimer.stop();
-  m_MetaSave.waitForFinished();
+  try {
+    m_MetaSave.waitForFinished();
+    // cov-exclude-begin: the save catches each mod's own errors (saveModMetas())
+  } catch (const std::exception& e) {
+    log::error("saving the mods' meta.ini failed: {}", e.what());
+  }
+  // cov-exclude-end
+
+  m_UpdateProblemsTimer.stop();
+  for (auto& f : m_ProblemChecks) {
+    try {
+      f.waitForFinished();
+    } catch (const std::exception& e) {
+      log::error("the problems check failed: {}", e.what());
+    }
+  }
+  m_ProblemChecks.clear();
 }
 
 bool MainWindow::eventFilter(QObject* object, QEvent* event)
 {
+  // MO2 Revamped: the downloads list's drags, only watched (this filters the
+  // whole application): the hint shows as soon as one with archives from
+  // Explorer is over the list, whichever widget the drag is routed to, and
+  // goes with the drag
+  const QEvent::Type type = event->type();
+  if ((type == QEvent::DragEnter || type == QEvent::DragMove ||
+       type == QEvent::DragLeave || type == QEvent::Drop) &&
+      ui != nullptr &&
+      (object == ui->downloadView || object == ui->downloadView->viewport())) {
+    switch (type) {
+    case QEvent::DragEnter:
+    case QEvent::DragMove: {
+      auto* drag   = static_cast<QDragMoveEvent*>(event);
+      bool anyLocal = false;
+      m_dragHasArchives = droppableArchives(drag->mimeData(), &anyLocal) && anyLocal;
+      updateDownloadsDropHint(static_cast<QWidget*>(object)->mapToGlobal(
+          drag->position().toPoint()));
+      break;
+    }
+    case QEvent::DragLeave:
+    case QEvent::Drop:
+      if (m_downloadsDropHint != nullptr) {
+        m_downloadsDropHint->hideHint();
+      }
+      break;
+    default:
+      break;
+    }
+  }
+
   if (event->type() == QEvent::StatusTip && object != this) {
     QMainWindow::event(event);
     return true;
@@ -3108,7 +3815,12 @@ void MainWindow::registerPluginTool(IPluginTool* tool, QString name, QMenu* menu
   if (name.isEmpty())
     name = tool->displayName();
 
-  const QIcon icon = tool->icon().isNull() ? fluentToolIcon(name) : tool->icon();
+  // the internal name: the shown one is translated ("Opciones de inicio"
+  // read as an INI tool)
+  // the INI Editor's own icon is the original's raster one
+  const bool ownIcon =
+      !tool->icon().isNull() && !tool->name().contains("ini editor", Qt::CaseInsensitive);
+  const QIcon icon = ownIcon ? tool->icon() : fluentToolIcon(tool->name());
   QAction* action  = new QAction(icon, name, menu);
   action->setToolTip(tool->tooltip());
   tool->setParentWidget(this);
@@ -3135,7 +3847,12 @@ void MainWindow::updateToolMenu()
     return;
   }
 
-  // Clear the menu:
+  // Clear the menu, with the submenus of the last build: clear() only deletes
+  // the actions the menu owns
+  for (auto* submenu :
+       ui->actionTool->menu()->findChildren<QMenu*>(Qt::FindDirectChildrenOnly)) {
+    submenu->deleteLater();
+  }
   ui->actionTool->menu()->clear();
 
   std::vector<IPluginTool*> toolPlugins = m_PluginContainer.plugins<IPluginTool>();
@@ -3159,16 +3876,22 @@ void MainWindow::updateToolMenu()
 
                                      const auto* game =
                                          m_OrganizerCore.managedGame();
-                                     if (!game ||
-                                         game->gameShortName().compare(
-                                             "eldenring", Qt::CaseInsensitive) != 0) {
-                                       return false;
+                                     if (!game) {
+                                       return false;  // cov-exclude: the window is only made for an instance's game
                                      }
 
+                                     // nothing to pack or edit in a game
+                                     // without archives or INI files
                                      const QString name =
                                          tool->name().toCaseFolded();
-                                     return name.contains("bsa packer") ||
-                                            name.contains("ini editor");
+                                     if (name.contains("bsa packer")) {
+                                       return !m_PluginContainer.gameFeatures()
+                                                   .gameFeature<DataArchives>();
+                                     }
+                                     return name.contains("ini editor") &&
+                                            game->iniFiles()
+                                                .filter(".ini", Qt::CaseInsensitive)
+                                                .isEmpty();
                                    }),
                     toolPlugins.end());
 
@@ -3185,7 +3908,8 @@ void MainWindow::updateToolMenu()
   // Start registering plugins
   for (auto submenuKey : submenuMap.keys()) {
     if (submenuMap[submenuKey].length() > 1) {
-      QMenu* submenu = new QMenu(submenuKey, this);
+      QMenu* submenu = new QMenu(submenuKey, ui->actionTool->menu());
+      submenu->setIcon(fluentToolIcon(submenuKey));
       for (auto info : submenuMap[submenuKey]) {
         registerPluginTool(info.second, info.first, submenu);
       }
@@ -3195,30 +3919,72 @@ void MainWindow::updateToolMenu()
     }
   }
 
+  // MO2 Revamped: a game whose tools all belong to other games (Cyberpunk,
+  // BG3) left the menu empty, as if it were broken
+  QMenu* toolMenu = ui->actionTool->menu();
+  if (toolMenu->isEmpty()) {
+    QAction* none = toolMenu->addAction(tr("No tools for this game"));
+    none->setEnabled(false);
+  }
+  toolMenu->addSeparator();
+  // MO2 Revamped: lists of mods to install whole, each kind under its own
+  // heading: Nexus collections and Wabbajack lists
+  QMenu* collections = toolMenu->addMenu(FluentIcons::glyph(0xE896), tr("Nexus collections"));
+  QAction* collection =
+      new QAction(FluentIcons::glyph(0xE896), tr("Download a Nexus collection…"), collections);
+  connect(collection, &QAction::triggered, this, &MainWindow::askForCollection,
+          Qt::QueuedConnection);
+  collections->addAction(collection);
+  QAction* browse = new QAction(FluentIcons::glyph(0xE721), tr("Browse collections…"),
+                                collections);
+  connect(browse, &QAction::triggered, this, &MainWindow::browseCollections,
+          Qt::QueuedConnection);
+  collections->addAction(browse);
+
+  QMenu* wabbajack = toolMenu->addMenu(FluentIcons::glyph(0xE8F1), tr("Wabbajack lists"));
+  QAction* openList =
+      new QAction(FluentIcons::glyph(0xE8E5), tr("Open a Wabbajack list…"), wabbajack);
+  openList->setToolTip(tr("Shows what a .wabbajack file needs and which of its archives "
+                          "are already downloaded."));
+  connect(openList, &QAction::triggered, this, &MainWindow::askForWabbajackList,
+          Qt::QueuedConnection);
+  QAction* browseLists = new QAction(FluentIcons::glyph(0xE721), tr("Browse Wabbajack lists…"),
+                                     wabbajack);
+  browseLists->setToolTip(tr("Wabbajack's gallery of lists: choose one and it downloads and "
+                             "opens, without the .wabbajack file at hand."));
+  connect(browseLists, &QAction::triggered, this, &MainWindow::browseWabbajackLists,
+          Qt::QueuedConnection);
+  wabbajack->addAction(browseLists);
+  wabbajack->addAction(openList);
+  // an instance installed from a list: the folders its guide has you install
+  // by hand ("__Files Requiring Manual Install")
+  if (Wabbajack::hasManualSteps(m_OrganizerCore)) {
+    QAction* steps = new QAction(FluentIcons::glyph(0xE9D5), tr("Manual steps of this list…"),
+                                 wabbajack);
+    steps->setToolTip(tr("Copies the files the list leaves for the game's folder, backing up "
+                         "what they replace, and runs its patchers when you ask."));
+    connect(
+        steps, &QAction::triggered, this,
+        [this] {
+          Wabbajack::showManualSteps(this, m_OrganizerCore);
+          scheduleCheckForProblems();
+        },
+        Qt::QueuedConnection);
+    wabbajack->addAction(steps);
+  }
+
   m_ToolMenuDirty = false;
 }
 
 void MainWindow::registerModPage(IPluginModPage* modPage)
 {
-  QAction* action = new QAction(modPage->icon(), modPage->displayName(), this);
+  // owned by the menu, which deletes it on the next clear()
+  QAction* action = new QAction(modPage->icon(), modPage->displayName(),
+                                ui->actionModPage->menu());
   connect(
       action, &QAction::triggered, this,
-      [this, modPage]() {
-        if (modPage->useIntegratedBrowser()) {
-
-          if (!m_IntegratedBrowser) {
-            m_IntegratedBrowser.reset(new BrowserDialog);
-
-            connect(m_IntegratedBrowser.get(),
-                    SIGNAL(requestDownload(QUrl, QNetworkReply*)), &m_OrganizerCore,
-                    SLOT(requestDownload(QUrl, QNetworkReply*)));
-          }
-
-          m_IntegratedBrowser->setWindowTitle(modPage->displayName());
-          m_IntegratedBrowser->openUrl(modPage->pageURL());
-        } else {
-          shell::Open(QUrl(modPage->pageURL()));
-        }
+      [modPage]() {
+        shell::Open(QUrl(modPage->pageURL()));
       },
       Qt::QueuedConnection);
 
@@ -3238,9 +4004,12 @@ bool MainWindow::registerNexusPage(const QString& gameName)
     return false;
 
   // Create an action
+  // the game's own name ("Skyrim Special Edition"), not the Nexus short name
+  // ("SkyrimSE") the page is looked up by
   QAction* action = new QAction(
       plugin->gameIcon(),
-      QObject::tr("Visit %1 on Nexus").arg(gameName), this);
+      QObject::tr("Visit %1 on Nexus").arg(plugin->displayGameName()),
+      ui->actionModPage->menu());
 
   // Bind the action
   connect(
@@ -3308,7 +4077,22 @@ void MainWindow::updateModPageMenu()
       registeredSources << gameName;
   }
 
-  // No mod page plugin and the menu was visible
+  // MO2 Revamped: Nexus collections, from a pasted address
+  ui->actionModPage->menu()->addSeparator();
+  QAction* collection = new QAction(FluentIcons::glyph(0xE896),
+                                    tr("Download a Nexus collection…"),
+                                    ui->actionModPage->menu());
+  connect(collection, &QAction::triggered, this, &MainWindow::askForCollection,
+          Qt::QueuedConnection);
+  ui->actionModPage->menu()->addAction(collection);
+  QAction* browse = new QAction(FluentIcons::glyph(0xE721), tr("Browse collections…"),
+                                ui->actionModPage->menu());
+  connect(browse, &QAction::triggered, this, &MainWindow::browseCollections,
+          Qt::QueuedConnection);
+  ui->actionModPage->menu()->addAction(browse);
+
+  // with no mod page plugin and one source, the Nexus button opens Nexus in
+  // one click, as in MO2; the collection entries are then in Tools
   bool keepOriginalAction =
       modPagePlugins.size() == 0 && registeredSources.length() <= 1;
   if (keepOriginalAction) {
@@ -3317,6 +4101,16 @@ void MainWindow::updateModPageMenu()
     ui->toolBar->removeAction(ui->actionNexus);
   }
   ui->actionModPage->setVisible(!keepOriginalAction);
+  reserveRoomForControls(this, ui->toolBar, ui->groupCombo);
+}
+
+// a pinned program's title: the object name keeps it as it is, the text
+// doubles any "&" so it isn't read as a mnemonic
+static QString pinnedTitle(const QAction* action)
+{
+  const QString prefix = QStringLiteral("custom__");
+  return action->objectName().startsWith(prefix) ? action->objectName().mid(prefix.size())
+                                                 : action->text();
 }
 
 void MainWindow::startExeAction()
@@ -3330,11 +4124,16 @@ void MainWindow::startExeAction()
 
   const auto& list = *m_OrganizerCore.executablesList();
 
-  const auto title = action->text();
+  const auto title = pinnedTitle(action);
   auto itor        = list.find(title);
 
   if (itor == list.end()) {
     log::warn("startExeAction(): executable '{}' not found", title);
+    return;
+  }
+
+  // MO2 Revamped: the collection's files aren't in the virtual folder yet
+  if (m_CollectionDialog && !m_CollectionDialog->askToPause(this, tr("Running a program"))) {
     return;
   }
 
@@ -3354,7 +4153,11 @@ void MainWindow::activateSelectedProfile()
   m_OrganizerCore.setCurrentProfile(ui->profileBox->currentText());
 
   m_SavesTab->refreshSaveList();
-  m_OrganizerCore.refresh();
+  // MO2 Revamped: choosing the profile already refreshed the files for it; the
+  // mods folder is the same for every profile, so the full refresh read all
+  // of them again on this thread (1 s on a Nolvus list), while the refresh just
+  // started was still running with the mods as they were
+  updateSortButton();
   ui->modList->updateModCount();
   ui->espList->updatePluginCount();
   ui->statusBar->updateNormalMessage(m_OrganizerCore);
@@ -3363,6 +4166,25 @@ void MainWindow::activateSelectedProfile()
 void MainWindow::on_profileBox_currentIndexChanged(int index)
 {
   if (!ui->profileBox->isEnabled()) {
+    return;
+  }
+
+  // MO2 Revamped: a running collection activates its mods in the current
+  // profile; another one would get them
+  if (m_CollectionDialog && m_OldProfileIndex > 0 && index != m_OldProfileIndex &&
+      !m_CollectionDialog->askToPause(this, tr("Switching profiles"))) {
+    QSignalBlocker block(ui->profileBox);
+    ui->profileBox->setCurrentIndex(m_OldProfileIndex);
+    return;
+  }
+  // nor in the middle of one mod's install (paused, the one under way ends)
+  if (m_OldProfileIndex > 0 && index != m_OldProfileIndex &&
+      m_OrganizerCore.installationManager()->isRunning()) {
+    QSignalBlocker block(ui->profileBox);
+    ui->profileBox->setCurrentIndex(m_OldProfileIndex);
+    MessageDialog::showMessage(
+        tr("A mod is being installed. Switch profiles once it has finished."), this,
+        true);
     return;
   }
 
@@ -3397,12 +4219,18 @@ void MainWindow::on_profileBox_currentIndexChanged(int index)
     // in the list
     const QString previousName = ui->profileBox->itemText(previousIndex);
 
-    // show the dialog
-    ProfilesDialog dlg(previousName, m_OrganizerCore, this);
-    dlg.exec();
-
-    // check if the user clicked 'select' to select another profile
-    std::optional<QString> newSelection = dlg.selectedProfile();
+    // show the dialog; MO2 Revamped: without the saves folder watch, which
+    // locks the active profile's folder, as the Profiles button does
+    m_SavesTab->stopMonitorSaves();
+    std::optional<QString> newSelection;
+    bool activeChanged = false;
+    {
+      ProfilesDialog dlg(previousName, m_OrganizerCore, this);
+      dlg.exec();
+      // check if the user clicked 'select' to select another profile
+      newSelection  = dlg.selectedProfile();
+      activeChanged = dlg.activeProfileChanged();
+    }
 
     // refresh the profile box; this loops until there is at least one profile
     // available, which shouldn't really happen because the dialog won't allow
@@ -3414,15 +4242,14 @@ void MainWindow::on_profileBox_currentIndexChanged(int index)
     while (!refreshProfiles(false)) {
       ProfilesDialog dlg(previousName, m_OrganizerCore, this);
       dlg.exec();
-      newSelection = dlg.selectedProfile();
+      newSelection  = dlg.selectedProfile();
+      activeChanged = activeChanged || dlg.activeProfileChanged();
     }
+    m_SavesTab->refreshSaveList();
 
-    // note that setCurrentText() is recursive, it will re-execute this function
-    if (newSelection) {
-      ui->profileBox->setCurrentText(*newSelection);
-    } else {
-      ui->profileBox->setCurrentText(previousName);
-    }
+    // note that selecting another entry is recursive, it re-executes this
+    // function
+    selectProfileAfterDialog(newSelection.value_or(previousName), activeChanged);
 
     // nothing else to do because setCurrentText() is recursive and will
     // have re-executed on_profileBox_currentIndexChanged() again, doing all
@@ -3442,22 +4269,25 @@ void MainWindow::on_profileBox_currentIndexChanged(int index)
   auto invalidation = m_OrganizerCore.gameFeatures().gameFeature<BSAInvalidation>();
   if (invalidation != nullptr) {
     if (invalidation->prepareProfile(m_OrganizerCore.currentProfile())) {
-      QTimer::singleShot(5, [this] {
+      QTimer::singleShot(5, this, [this] {
         m_OrganizerCore.refresh();
       });
     }
   }
 }
 
-bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
+bool MainWindow::refreshProfiles(bool selectProfile)
 {
   QComboBox* profileBox = findChild<QComboBox*>("profileBox");
 
   QString currentProfileName = profileBox->currentText();
+  // the profile of the row the box was last switched to (0 is "Manage profiles…")
+  const QString shownProfile =
+      m_OldProfileIndex > 0 ? profileBox->itemText(m_OldProfileIndex) : QString();
 
   profileBox->blockSignals(true);
   profileBox->clear();
-  profileBox->addItem(QObject::tr("<Manage...>"));
+  profileBox->addItem(QObject::tr("Manage profiles…"));
 
   QDir profilesDir(Settings::instance().paths().profiles());
   profilesDir.setFilter(QDir::AllDirs | QDir::NoDotAndDotDot);
@@ -3466,31 +4296,78 @@ bool MainWindow::refreshProfiles(bool selectProfile, QString newProfile)
 
   while (profileIter.hasNext()) {
     profileIter.next();
+    // MO2 Revamped: only folders that are profiles (plugins keep their own
+    // folders here); the one in use stays even with its list missing
+    if (!QFileInfo::exists(profileIter.filePath() + QStringLiteral("/modlist.txt")) &&
+        currentProfileName.compare(profileIter.fileName(), Qt::CaseInsensitive) != 0) {
+      continue;
+    }
     try {
       profileBox->addItem(profileIter.fileName());
+    // cov-exclude-begin: adding a name to the box throws nothing (a profile was parsed here once)
     } catch (const std::runtime_error& error) {
       reportError(QObject::tr("failed to parse profile %1: %2")
-                      .arg(profileIter.fileName())
-                      .arg(error.what()));
+                      .arg(profileIter.fileName(), QString::fromUtf8(error.what())));
     }
+    // cov-exclude-end
   }
 
   // now select one of the profiles, preferably the one that was selected before
   profileBox->blockSignals(false);
 
+  // MO2 Revamped: a profile made meanwhile moves the rows. The questions asked
+  // before a switch, and the way back from a refused one, go by the row of the
+  // profile in use
+  if (!shownProfile.isEmpty()) {
+    const int row = profileBox->findText(shownProfile, Qt::MatchFixedString);
+    if (row > 0) {
+      m_OldProfileIndex = row;
+    }
+  }
+
   if (selectProfile) {
     if (profileBox->count() > 1) {
-      if (newProfile.isEmpty()) {
-        profileBox->setCurrentText(currentProfileName);
-      } else {
-        profileBox->setCurrentText(newProfile);
-      }
+      profileBox->setCurrentText(currentProfileName);
       if (profileBox->currentIndex() == 0) {
         profileBox->setCurrentIndex(1);
       }
     }
   }
   return profileBox->count() > 1;
+}
+
+void MainWindow::selectProfileAfterDialog(const QString& target, bool activeChanged)
+{
+  QComboBox* box               = ui->profileBox;
+  const Profile* current       = m_OrganizerCore.currentProfile();
+  const QString currentName    = current != nullptr ? current->name() : QString();
+  const bool sameProfile =
+      !currentName.isEmpty() && target.compare(currentName, Qt::CaseInsensitive) == 0;
+
+  if (sameProfile && !activeChanged) {
+    const int index = box->findText(currentName, Qt::MatchFixedString);
+    if (index > 0) {
+      // MO2 Revamped: the box was rebuilt; showing the same profile again
+      // needs no refresh (closing the dialog reloaded every mod and plugin,
+      // which takes a while on big lists)
+      QSignalBlocker blocker(box);
+      box->setCurrentIndex(index);
+      m_OldProfileIndex = index;
+      return;
+    }
+  }
+
+  if (sameProfile && activeChanged) {
+    // the dialog wrote those settings through its own copy of the profile:
+    // read them again before the refresh below
+    m_OrganizerCore.setCurrentProfile(currentName, true);
+  }
+
+  // re-runs on_profileBox_currentIndexChanged(), which activates the profile
+  box->setCurrentText(target);
+  if (box->currentIndex() == 0 && box->count() > 1) {
+    box->setCurrentIndex(1);
+  }
 }
 
 void MainWindow::refreshExecutablesList()
@@ -3529,10 +4406,14 @@ void MainWindow::refreshExecutablesList()
                    Qt::SizeHintRole);
   };
 
+  // a rebuilt list keeps the program: Run must not start another one because the
+  // theme changed or a program was added
+  const QString selected = ui->executablesListBox->currentText();
+
   ui->executablesListBox->setEnabled(false);
   ui->executablesListBox->clear();
 
-  add(tr("<Edit...>"), {});
+  add(tr("Edit programs…"), {});
 
   for (const auto& exe : *m_OrganizerCore.executablesList()) {
     if (!exe.hide()) {
@@ -3543,10 +4424,11 @@ void MainWindow::refreshExecutablesList()
   if (ui->executablesListBox->count() == 1) {
     // all executables are hidden, add an empty one to at least be able to
     // switch to edit
-    add(tr("(no executables)"), QFileInfo(":badfile"));
+    add(tr("No programs"), QFileInfo(":badfile"));
   }
 
-  ui->executablesListBox->setCurrentIndex(1);
+  const int selectedIndex = ui->executablesListBox->findText(selected);
+  ui->executablesListBox->setCurrentIndex(selectedIndex > 0 ? selectedIndex : 1);
   // Keep the executable popup readable and within the screen even when many
   // programs are configured. Remaining entries stay accessible by scrolling.
   ui->executablesListBox->setMaxVisibleItems(8);
@@ -3555,6 +4437,13 @@ void MainWindow::refreshExecutablesList()
   ui->executablesListBox->view()->setVerticalScrollBarPolicy(
       Qt::ScrollBarAsNeeded);
   ui->executablesListBox->setEnabled(true);
+  m_OldExecutableIndex = ui->executablesListBox->currentIndex();
+  updateRunButton();
+}
+
+void MainWindow::updateRunButton()
+{
+  ui->startButton->setEnabled(getSelectedExecutable() != nullptr);
 }
 
 static bool BySortValue(const std::pair<UINT32, QTreeWidgetItem*>& LHS,
@@ -3563,19 +4452,10 @@ static bool BySortValue(const std::pair<UINT32, QTreeWidgetItem*>& LHS,
   return LHS.first < RHS.first;
 }
 
-template <typename InputIterator>
-static QStringList toStringList(InputIterator current, InputIterator end)
-{
-  QStringList result;
-  for (; current != end; ++current) {
-    result.append(*current);
-  }
-  return result;
-}
-
 void MainWindow::updateBSAList(const QStringList& defaultArchives,
                                const QStringList& activeArchives)
 {
+  TimeThis tt("MainWindow::updateBSAList()");
   m_DefaultArchives = defaultArchives;
   ui->bsaList->clear();
   ui->bsaList->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -3591,13 +4471,40 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
                fileName.endsWith(".esl", Qt::CaseInsensitive);
       });
 
+  // the base names of the active plugins, worked out once: this list is built
+  // again on every mod switch, and testing each archive against every plugin
+  // with file infos and state lookups was archives x plugins of both
+  // MO2 Revamped: in a set, lower case: an archive goes with a plugin whose
+  // base name starts its name, found by looking up each start of the name
+  // instead of testing every plugin (archives x plugins, thousands each with
+  // a big list, on every mod switch)
+  QSet<QString> activePluginBases;
+  int longestBase = 0;
+  for (const QString& pluginName : plugins) {
+    const QFileInfo pluginInfo(pluginName);
+    if (m_OrganizerCore.pluginList()->state(pluginInfo.fileName()) ==
+        IPluginList::STATE_ACTIVE) {
+      const QString base = pluginInfo.completeBaseName().toLower();
+      activePluginBases.insert(base);
+      longestBase = std::max(longestBase, static_cast<int>(base.size()));
+    }
+  }
+  // where each active archive is in the load order, by name (indexOf() was a
+  // search through the whole list for every archive)
+  QHash<QString, int> activeIndex;
+  activeIndex.reserve(activeArchives.size());
+  for (int i = activeArchives.size() - 1; i >= 0; --i) {
+    activeIndex.insert(activeArchives[i], i);
+  }
   auto hasAssociatedPlugin = [&](const QString& bsaName) -> bool {
-    for (const QString& pluginName : plugins) {
-      QFileInfo pluginInfo(pluginName);
-      if (bsaName.startsWith(QFileInfo(pluginName).completeBaseName(),
-                             Qt::CaseInsensitive) &&
-          (m_OrganizerCore.pluginList()->state(pluginInfo.fileName()) ==
-           IPluginList::STATE_ACTIVE)) {
+    // an empty base name matched every archive before
+    if (activePluginBases.contains(QString())) {
+      return true;
+    }
+    const QString lower = bsaName.toLower();
+    const int longest   = std::min(longestBase, static_cast<int>(lower.size()));
+    for (int length = 1; length <= longest; ++length) {
+      if (activePluginBases.contains(lower.left(length))) {
         return true;
       }
     }
@@ -3607,8 +4514,11 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
   for (FileEntryPtr current : files) {
     QFileInfo fileInfo(ToQString(current->getName().c_str()));
 
-    if (fileInfo.suffix().toLower() == "bsa" || fileInfo.suffix().toLower() == "ba2") {
-      int index = activeArchives.indexOf(fileInfo.fileName());
+    const QString suffix = fileInfo.suffix();
+    if (suffix.compare(QLatin1String("bsa"), Qt::CaseInsensitive) == 0 ||
+        suffix.compare(QLatin1String("ba2"), Qt::CaseInsensitive) == 0) {
+      const auto found = activeIndex.constFind(fileInfo.fileName());
+      int index        = found != activeIndex.constEnd() ? found.value() : -1;
       if (index == -1) {
         index = 0xFFFF;
       } else {
@@ -3648,7 +4558,7 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
         newItem->setDisabled(true);
       }
       if (index < 0)
-        index = 0;
+        index = 0;  // cov-exclude: index is 1, 0xFFFF or a load order position + 2 here, never negative
 
       UINT32 sortValue = ((origin.getPriority() & 0xFFFF) << 16) | (index & 0xFFFF);
       items.push_back(std::make_pair(sortValue, newItem));
@@ -3656,6 +4566,9 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
   }
   std::sort(items.begin(), items.end(), BySortValue);
 
+  // one group per mod, found by name as findItems did (case-insensitive)
+  // without searching the whole list for every archive
+  QHash<QString, QTreeWidgetItem*> groups;
   for (auto iter = items.begin(); iter != items.end(); ++iter) {
     int originID = iter->second->data(1, Qt::UserRole).toInt();
 
@@ -3672,12 +4585,8 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
       modName              = modInfo->name();
     }
 
-    QList<QTreeWidgetItem*> items =
-        ui->bsaList->findItems(modName, Qt::MatchFixedString);
-    QTreeWidgetItem* subItem = nullptr;
-    if (items.length() > 0) {
-      subItem = items.at(0);
-    } else {
+    QTreeWidgetItem*& subItem = groups[modName.toCaseFolded()];
+    if (subItem == nullptr) {
       subItem = new QTreeWidgetItem(QStringList(modName));
       subItem->setFlags(subItem->flags() & ~Qt::ItemIsDragEnabled);
       ui->bsaList->addTopLevelItem(subItem);
@@ -3725,10 +4634,12 @@ void MainWindow::checkBSAList()
         warning = true;
       }
     }
-    if (warning) {
-      ui->tabWidget->setTabIcon(1, FluentIcons::icon(":/MO/gui/mainwindow/status/warning.svg"));
-    } else {
-      ui->tabWidget->setTabIcon(1, QIcon());
+    // by widget: without plugins the Plugins tab is removed and index 1 is Data
+    const int archivesTab = ui->tabWidget->indexOf(ui->bsaTab);
+    if (archivesTab >= 0) {
+      ui->tabWidget->setTabIcon(
+          archivesTab, warning ? FluentIcons::icon(":/MO/gui/mainwindow/status/warning.svg")
+                               : QIcon());
     }
   }
 }
@@ -3736,10 +4647,26 @@ void MainWindow::checkBSAList()
 void MainWindow::saveModMetas()
 {
   if (m_MetaSave.isFinished()) {
-    m_MetaSave = QtConcurrent::run([this]() {
-      for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
-        ModInfo::Ptr modInfo = ModInfo::getByIndex(i);
-        modInfo->saveMeta();
+    // MO2 Revamped: the list is taken here, on the UI thread. Walking it by
+    // index on the worker read the collection while a refresh or a removal
+    // changed it: an index past the end threw, and the exception came back out
+    // of waitForFinished() when MO2 closed
+    std::vector<ModInfo::Ptr> mods;
+    mods.reserve(ModInfo::getNumMods());
+    for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
+      mods.push_back(ModInfo::getByIndex(i));
+    }
+    m_MetaSave = QtConcurrent::run([mods = std::move(mods)]() {
+      for (const ModInfo::Ptr& modInfo : mods) {
+        try {
+          if (modInfo) {
+            modInfo->saveMeta();
+          }
+        // cov-exclude-begin: saveMeta() writes through QSettings, which throws nothing; only running out of memory gets here
+        } catch (const std::exception& e) {
+          log::error("couldn't save meta.ini of '{}': {}", modInfo->name(), e.what());
+        }
+        // cov-exclude-end
       }
     });
   }
@@ -3766,8 +4693,9 @@ void MainWindow::setupNetworkProxy(bool activate)
 
 void MainWindow::activateProxy(bool activate)
 {
-  QProgressDialog busyDialog(tr("Activating Network Proxy"), QString(), 0, 0,
-                             parentWidget());
+  QProgressDialog busyDialog(tr("Activating network proxy"), QString(), 0, 0, this);
+  busyDialog.setWindowTitle(tr("Network proxy"));
+  busyDialog.setMinimumWidth(420);
   busyDialog.setWindowFlags(busyDialog.windowFlags() &
                             ~Qt::WindowContextHelpButtonHint);
   busyDialog.setWindowModality(Qt::WindowModal);
@@ -3793,15 +4721,33 @@ void MainWindow::readSettings()
   if (!s.geometry().restoreGeometry(this)) {
     resize(1300, 800);
   }
+  // MO2 Revamped: on the monitor MO2 was last used on, also after switching to
+  // an instance that remembers another one
+  GeometrySettings::moveToLastScreen(this);
 
   s.geometry().restoreState(this);
   s.geometry().restoreDocks(this);
+  // the log folds vertically and docks at the bottom only (see
+  // LogDockTitleBar); a layout saved before that can have it on a side
+  if (!ui->logDock->isFloating() &&
+      dockWidgetArea(ui->logDock) != Qt::BottomDockWidgetArea) {
+    addDockWidget(Qt::BottomDockWidgetArea, ui->logDock);
+  }
+  if (auto* logBar = dynamic_cast<LogDockTitleBar*>(ui->logDock->titleBarWidget());
+      logBar != nullptr && ui->logDock->isFloating() &&
+      QSettings(s.filename(), QSettings::IniFormat)
+          .value("Settings/fluent_v4_log_floating_open", false)
+          .toBool()) {
+    logBar->showFloating(QSettings(s.filename(), QSettings::IniFormat)
+                             .value("Settings/fluent_v4_log_float_maximized", false)
+                             .toBool());
+  }
   s.geometry().restoreToolbars(this);
   // the command bar holds every main command now that the menu bar is gone, so
   // it can't stay hidden from an older session
   ui->toolBar->show();
   applyFluentToolbarDefaults(SmallToolbarSize);
-  if (FluentIcons::active() && ui->toolBar->iconSize() != toolbarIconSize(ui->toolBar->iconSize())) {
+  if (ui->toolBar->iconSize() != toolbarIconSize(ui->toolBar->iconSize())) {
     setToolbarSize(ui->toolBar->iconSize());
   }
   s.geometry().restoreState(ui->splitter);
@@ -3812,9 +4758,21 @@ void MainWindow::readSettings()
   FilterWidget::setOptions(s.interface().filterOptions());
 
   {
-    // special case in case someone puts 0 in the INI
+    // special case in case someone puts 0 in the INI; without a beta entry
+    // that was there the saved position may point to another program, so the
+    // game is picked again
     auto v = s.widgets().index(ui->executablesListBox);
-    if (!v || v == 0) {
+    if (!v || v == 0 || m_OrganizerCore.removedBetaLaunchers()) {
+      v = 1;
+    }
+
+    // by its name: the list can change between sessions. A position is only
+    // for an INI from before this, and one that went away picks the first
+    if (const auto program = s.widgets().selectedProgram();
+        program && !m_OrganizerCore.removedBetaLaunchers()) {
+      v = qMax(ui->executablesListBox->findText(*program), 1);
+    }
+    if (*v >= ui->executablesListBox->count()) {
       v = 1;
     }
 
@@ -3824,9 +4782,7 @@ void MainWindow::readSettings()
   s.widgets().restoreIndex(ui->tabWidget);
 
   const auto* managedGame = m_OrganizerCore.managedGame();
-  if (managedGame &&
-      managedGame->gameShortName().compare("eldenring", Qt::CaseInsensitive) ==
-          0) {
+  if (EldenRingSaveSettings::supports(managedGame)) {
     ui->tabWidget->setCurrentWidget(ui->dataTab);
   }
 
@@ -3875,7 +4831,7 @@ void MainWindow::processUpdates()
 
   if (currentVersion < lastVersion) {
     const auto text =
-        tr("Notice: Your current MO version (%1) is lower than the previously used one "
+        tr("Notice: Your current MO2 version (%1) is lower than the previously used one "
            "(%2). "
            "The GUI may not downgrade gracefully, so you may experience oddities. "
            "However, there should be no serious issues.")
@@ -3893,6 +4849,20 @@ void MainWindow::storeSettings()
   s.geometry().saveState(this);
   s.geometry().saveGeometry(this);
   s.geometry().saveDocks(this);
+  // MO2 Revamped: a log left floating opens floating next time, where it was
+  // left and maximized if it was
+  if (auto* logBar = dynamic_cast<LogDockTitleBar*>(ui->logDock->titleBarWidget())) {
+    QSettings saved(s.filename(), QSettings::IniFormat);
+    // the place of an earlier float is not kept: each float starts at the
+    // log's usual place
+    saved.remove("Settings/fluent_v4_log_float_geometry");
+    saved.setValue("Settings/fluent_v4_log_floating_open",
+                   ui->logDock->isFloating() && ui->logDock->isVisible());
+    saved.setValue("Settings/fluent_v4_log_float_maximized", logBar->floatMaximized());
+    if (const QString placement = logBar->floatPlacement(); !placement.isEmpty()) {
+      saved.setValue("Settings/fluent_v4_log_float_placement", placement);
+    }
+  }
 
   s.geometry().saveVisibility(ui->statusBar);
   s.geometry().saveToolbars(this);
@@ -3901,10 +4871,14 @@ void MainWindow::storeSettings()
   s.geometry().saveMainWindowMonitor(this);
 
   s.geometry().saveState(ui->espList->header());
+  s.geometry().setPluginColumnsRemeasured(true);
   s.geometry().saveState(ui->downloadView->header());
   s.geometry().saveState(ui->savegameList->header());
 
   s.widgets().saveIndex(ui->executablesListBox);
+  if (getSelectedExecutable() != nullptr) {
+    s.widgets().setSelectedProgram(ui->executablesListBox->currentText());
+  }
   s.widgets().saveIndex(ui->tabWidget);
 
   m_DataTab->saveState(s);
@@ -3939,11 +4913,16 @@ void MainWindow::launchSelectedExecutable()
     return;
   }
 
+  // MO2 Revamped: the collection's files aren't in the virtual folder yet
+  if (m_CollectionDialog && !m_CollectionDialog->askToPause(this, tr("Running a program"))) {
+    return;
+  }
+
   ui->startButton->setEnabled(false);
   setRunState(RunState::Mounting);
   Guard g([&] {
     setRunState(RunState::Idle);
-    ui->startButton->setEnabled(true);
+    updateRunButton();
   });
 
   m_OrganizerCore.processRunner()
@@ -3956,13 +4935,30 @@ bool MainWindow::modifyExecutablesDialog(int selection)
 {
   bool result = false;
 
+  // the program in the list stays selected whatever else changed; the list skips
+  // hidden programs, so its row isn't the dialog's
+  const QString title = ui->executablesListBox->itemText(selection + 1);
+  int dialogRow       = 0;
+  int row             = 0;
+  for (const auto& exe : *m_OrganizerCore.executablesList()) {
+    if (exe.title() == title) {
+      dialogRow = row;
+      break;
+    }
+    ++row;
+  }
+
   try {
-    EditExecutablesDialog dialog(m_OrganizerCore, selection, this);
+    EditExecutablesDialog dialog(m_OrganizerCore, dialogRow, this);
 
     result = (dialog.exec() == QDialog::Accepted);
 
     refreshExecutablesList();
     updatePinnedExecutables();
+
+    const int index = ui->executablesListBox->findText(title);
+    ui->executablesListBox->setCurrentIndex(
+        index > 0 ? index : qMin(1, ui->executablesListBox->count() - 1));
   } catch (const std::exception& e) {
     reportError(e.what());
   }
@@ -3982,20 +4978,45 @@ void MainWindow::on_executablesListBox_currentIndexChanged(int index)
 
   if (index == 0) {
     modifyExecutablesDialog(previousIndex - 1);
-    const auto newCount = ui->executablesListBox->count();
-
-    if (previousIndex >= 0 && previousIndex < newCount) {
-      ui->executablesListBox->setCurrentIndex(previousIndex);
-    } else {
-      ui->executablesListBox->setCurrentIndex(newCount - 1);
-    }
   }
+
+  updateRunButton();
 }
 
 void MainWindow::configureEldenRingHelp()
 {
+  // every game's What's This texts first; the Elden Ring ones replace some
+  RevampedGuide::applyWhatsThis(ui);
+
   const auto* game = m_OrganizerCore.managedGame();
-  if (!game || game->gameShortName().compare("eldenring", Qt::CaseInsensitive) != 0) {
+  if (!EldenRingSaveSettings::supports(game)) {
+    return;
+  }
+
+  ui->profileBox->setWhatsThis(tr(
+      "Choose a profile to switch its enabled mods. Each profile keeps its own list, "
+      "for different mod setups or playthroughs."));
+  ui->executablesListBox->setWhatsThis(tr(
+      "Choose the game or another configured program to start through MO2's virtual "
+      "file system."));
+  ui->startButton->setWhatsThis(tr(
+      "Start the selected program with the active profile. The small arrow on the "
+      "right has the shortcut options."));
+
+  ui->dataTree->setWhatsThis(tr(
+      "Shows the game's folder as the game sees it, with the active mods applied. "
+      "The Origin column says which mod supplies each file."));
+  ui->savegameList->setWhatsThis(tr(
+      "Browse the save files available to this profile. Configure "
+      "its route in Tools > Save isolation to keep saves separate "
+      "per MO2 profile, share a named save profile in this instance, or use "
+      "the global Steam save folder."));
+  ui->downloadView->setWhatsThis(tr(
+      "Downloaded archives for this instance appear here. Double-click an "
+      "archive to install it. To choose its priority, drag it from this list "
+      "onto the mod list while sorting by Priority."));
+
+  if (game->gameShortName().compare("eldenring", Qt::CaseInsensitive) != 0) {
     return;
   }
 
@@ -4003,35 +5024,10 @@ void MainWindow::configureEldenRingHelp()
       "Installed Elden Ring mods appear here. Checked mods are active in this "
       "profile and can provide virtual game files or native DLLs. Keep only one "
       "version of a mutually exclusive mod active."));
-  ui->profileBox->setWhatsThis(tr(
-      "Choose a profile to switch its enabled mod list, plugin selection, and "
-      "plugin load order. Each profile keeps these lists separate for different mod setups or playthroughs."));
   ui->activeModsCounter->setWhatsThis(tr(
       "Shows how many active mods are visible in the mod list. Filtering the "
       "list changes this count; hover over the counter to see the total and "
       "visible counts by mod type."));
-  ui->modFilterEdit->setWhatsThis(tr(
-      "Filter the installed Elden Ring mods by name."));
-  ui->dataTree->setWhatsThis(tr(
-      "Shows the virtual Elden Ring Data directory after MO2 combines the game "
-      "files with the active mods. The Mod column identifies which mod supplies "
-      "a file. Standard archive layout keeps top-level DLLs at the game root and "
-      "organizes DLLs from recognized native-mod folders under Game/DLLs."));
-  ui->savegameList->setWhatsThis(tr(
-      "Browse the save files available to this Elden Ring profile. Configure "
-      "its route in Tools > Save Isolation to keep saves separate "
-      "per MO2 profile, share a named save profile in this instance, or use "
-      "the global Steam save folder."));
-  ui->downloadView->setWhatsThis(tr(
-      "Downloaded archives for this instance appear here. Double-click an "
-      "archive to install it. To choose its priority, drag it from this list "
-      "onto the mod list while sorting by Priority."));
-  ui->executablesListBox->setWhatsThis(tr(
-      "Choose Elden Ring or another configured executable to launch through "
-      "MO2's virtual file system."));
-  ui->startButton->setWhatsThis(tr(
-      "Launch the selected program with the active Elden Ring profile. Use the "
-      "small arrow on the right for shortcut options."));
   ui->actionChange_Game->setWhatsThis(tr(
       "Open the instance manager to switch between this Elden Ring setup and "
       "other independent MO2 instances."));
@@ -4045,27 +5041,33 @@ void MainWindow::configureEldenRingHelp()
       "Save Isolation for save routes and named saves, Startup Options for "
       "launch and cleanup settings, and Native DLL Profile for native DLL "
       "load order and optional initializers."));
-  ui->actionHelp->setWhatsThis(tr(
-      "Open interface help, the Elden Ring guide and tour, MO2 Revamped "
-      "project resources, and support links."));
   ui->actionInstallMod->setWhatsThis(tr(
       "Install a mod archive. For Elden Ring, keep the original archive paths "
       "when the mod relies on its packaged folders; use standard MO2 layout "
       "when the archive follows common MO2 or game-data paths."));
 }
 
+QString MainWindow::gameGuideTitle(const MOBase::IPluginGame* game) const
+{
+  return game != nullptr &&
+                 game->gameShortName().compare("nightreign", Qt::CaseInsensitive) == 0
+             ? tr("Nightreign guide")
+             : tr("Elden Ring guide");
+}
+
 void MainWindow::showEldenRingGuide()
 {
   QDialog guide(this);
   guide.setObjectName(QStringLiteral("EldenRingGuideDialog"));
-  guide.setWindowTitle(tr("Elden Ring Guide"));
+  const QString guideTitle = gameGuideTitle(m_OrganizerCore.managedGame());
+  guide.setWindowTitle(guideTitle);
   guide.setWindowIcon(windowIcon());
-  guide.setMinimumSize(760, 520);
-  guide.resize(900, 660);
+  guide.setMinimumSize(760, 480);
+  guide.resize(900, 560);
   guide.setWindowFlag(Qt::WindowType::WindowContextHelpButtonHint, false);
 
   auto* layout = new QVBoxLayout(&guide);
-  layout->setContentsMargins(14, 12, 14, 12);
+  layout->setContentsMargins(16, 16, 16, 14);
   layout->setSpacing(10);
 
   auto* headerPanel = new QFrame(&guide);
@@ -4102,7 +5104,7 @@ void MainWindow::showEldenRingGuide()
   auto* headingLayout = new QVBoxLayout(headingText);
   headingLayout->setContentsMargins(0, 0, 0, 0);
   headingLayout->setSpacing(3);
-  auto* heading = new QLabel(tr("Elden Ring Guide"), headingText);
+  auto* heading = new QLabel(guideTitle, headingText);
   heading->setObjectName(QStringLiteral("eldenRingGuideTitle"));
   auto* subtitle = new QLabel(
       tr("Profiles, archives, native DLLs, saves, and launching the game."),
@@ -4143,6 +5145,7 @@ void MainWindow::showEldenRingGuide()
     text->setMargin(0);
     cardLayout->addWidget(titleLabel);
     cardLayout->addWidget(text);
+    cardLayout->addStretch(1);
     return card;
   };
 
@@ -4175,15 +5178,14 @@ void MainWindow::showEldenRingGuide()
     grid->setVerticalSpacing(8);
     grid->setColumnStretch(0, 1);
     grid->setColumnStretch(1, 1);
-    grid->setRowStretch(0, 1);
-    grid->setRowStretch(1, 1);
     for (int index = 0; index < static_cast<int>(cards.size()); ++index) {
       const int row = index / 2;
       const int column = index % 2;
       grid->addWidget(makeCard(page, cards[index].first, cards[index].second),
                       row, column);
     }
-    pageLayout->addLayout(grid, 1);
+    pageLayout->addLayout(grid);
+    pageLayout->addStretch(1);
     tabs->addTab(page, tabTitle);
   };
 
@@ -4192,9 +5194,9 @@ void MainWindow::showEldenRingGuide()
       tr("Choose the active profile and understand how MO2 resolves files and "
          "archive layouts."),
       {{tr("Profiles"),
-        tr("<p>Enable mods with their checkboxes. Each profile keeps its own "
-           "enabled mod list. Configure Elden Ring save routes in "
-           "<b>Tools &gt; Save Isolation</b>.</p>")},
+        tr("<p>Enable mods with their switches. Each profile keeps its own "
+           "enabled mod list. Configure save routes in "
+           "<b>Tools &gt; Save isolation</b>.</p>")},
        {tr("Mod priority"),
         tr("<p>The left list controls file priority when mods provide the same "
            "file. The <b>Data</b> tab shows which mod wins. Avoid enabling two "
@@ -4226,12 +5228,12 @@ void MainWindow::showEldenRingGuide()
         tr("<p>Save Isolation can keep saves per MO2 profile, share them among "
            "profiles in this instance, or use the global Steam save folder. "
            "The first two modes also support named save profiles while the "
-           "game still receives <code>ER0000.sl2</code>.</p>")},
+           "game still finds its usual save file.</p>")},
        {tr("Restart and online safety"),
         tr("<p>Changes between profile-isolated and instance-shared saves "
-           "take effect on the next game launch without restarting MO2. "
-           "Restart MO2 only when switching to or from the global Steam save. "
-           "Routing only changes save files; it does not change Easy Anti-Cheat "
+           "take effect on the next game launch. Switching to or from the "
+           "global Steam save applies when the Save Isolation window closes; "
+           "MO2 never needs a restart for it. Routing only changes save files; it does not change Easy Anti-Cheat "
            "or network mode, and does not make modded saves safe for online "
            "play.</p>")}});
 
@@ -4245,14 +5247,14 @@ void MainWindow::showEldenRingGuide()
            "folder.</p>")},
        {tr("Downloads"),
         tr("<p><b>Downloads</b> lists archives ready to install. Choose an "
-           "archive there or use <b>Install Mod</b> to browse for one.</p>")},
+           "archive there or use <b>Install</b> to browse for one.</p>")},
        {tr("Run"),
         tr("<p>The <b>Run</b> button starts the selected program with the "
            "active profile. Its arrow opens shortcut options.</p>")},
        {tr("More help"),
-        tr("<p>The <b>Help</b> menu offers this guide, the project repository, "
-           "a game support wiki when its MO2 plugin provides one, <i>Report a Problem</i>, and <i>About MO2 "
-           "Revamped</i>.</p>")}});
+        tr("<p>The <b>…</b> menu offers this guide, the Mod Organizer 2 documentation, "
+           "a game support wiki when its MO2 plugin provides one, <i>Report a problem</i>, "
+           "<i>Create bug report</i>, and <i>About MO2 Revamped</i>.</p>")}});
 
   layout->addWidget(tabs, 1);
 
@@ -4283,15 +5285,6 @@ void MainWindow::issueTriggered()
   shell::Open(QUrl("https://github.com/ArialSenki/MO2-Revamped/issues"));
 }
 
-void MainWindow::tutorialTriggered()
-{
-  QAction* tutorialAction = qobject_cast<QAction*>(sender());
-  if (tutorialAction != nullptr) {
-    TutorialManager::instance().activateTutorial("MainWindow",
-                                                 tutorialAction->data().toString());
-  }
-}
-
 void MainWindow::on_actionInstallMod_triggered()
 {
   ui->modList->actions().installMod();
@@ -4304,25 +5297,30 @@ void MainWindow::on_action_Refresh_triggered()
 
 void MainWindow::on_actionAdd_Profile_triggered()
 {
+  const QString previousName = m_OrganizerCore.currentProfile()->name();
+  bool activeChanged          = false;
   for (;;) {
     QString selectedProfile;
-    bool profileDialogFailed = false;
     {
-      ProfilesDialog profilesDialog(m_OrganizerCore.currentProfile()->name(),
-                                    m_OrganizerCore, this);
+      ProfilesDialog profilesDialog(previousName, m_OrganizerCore, this);
 
       // workaround: need to disable monitoring of the saves directory, otherwise the
       // active profile directory is locked
       m_SavesTab->stopMonitorSaves();
       profilesDialog.exec();
       selectedProfile = profilesDialog.selectedProfile().value_or("");
-      profileDialogFailed = profilesDialog.failed();
+      activeChanged   = activeChanged || profilesDialog.activeProfileChanged();
     }
 
     m_SavesTab->refreshSaveList();  // since the save list may now be outdated we have
                                     // to refresh it completely
 
-    if (refreshProfiles(true, selectedProfile) && !profileDialogFailed) {
+    // the dialog opens again only while no profile is left: a profile that
+    // could not be created, with others there, no longer keeps it coming back
+    if (refreshProfiles(false)) {
+      selectProfileAfterDialog(selectedProfile.isEmpty() ? previousName
+                                                         : selectedProfile,
+                               activeChanged);
       break;
     }
   }
@@ -4337,7 +5335,7 @@ void MainWindow::on_actionAdd_Profile_triggered()
   auto invalidation = m_OrganizerCore.gameFeatures().gameFeature<BSAInvalidation>();
   if (invalidation != nullptr) {
     if (invalidation->prepareProfile(m_OrganizerCore.currentProfile())) {
-      QTimer::singleShot(5, [this] {
+      QTimer::singleShot(5, this, [this] {
         m_OrganizerCore.refresh();
       });
     }
@@ -4348,14 +5346,7 @@ void MainWindow::on_actionModify_Executables_triggered()
 {
   const auto sel = (m_OldExecutableIndex > 0 ? m_OldExecutableIndex - 1 : 0);
 
-  if (modifyExecutablesDialog(sel)) {
-    const auto newCount = ui->executablesListBox->count();
-    if (m_OldExecutableIndex >= 0 && m_OldExecutableIndex < newCount) {
-      ui->executablesListBox->setCurrentIndex(m_OldExecutableIndex);
-    } else {
-      ui->executablesListBox->setCurrentIndex(newCount - 1);
-    }
-  }
+  modifyExecutablesDialog(sel);
 }
 
 void MainWindow::refresherProgress(const DirectoryRefreshProgress* p)
@@ -4375,11 +5366,63 @@ void MainWindow::onDirectoryStructureChanged()
   // updated now
   scheduleCheckForProblems();
   m_DataTab->updateTree();
+
+  // a mod just installed can bring a launcher the game plugin offers as an
+  // executable (ELDEN RING Reforged's online mode): it is listed now instead
+  // of on the next start, and saved so plugins reading the instance's
+  // executables see it too
+  if (const auto* game = m_OrganizerCore.managedGame()) {
+    // MO2 Revamped: a program from a mod's Root folder only from a mod enabled
+    // in this profile
+    // (the list belongs to the core, which outlives this window)
+    m_OrganizerCore.executablesList()->setRootModFilter(
+        [core = &m_OrganizerCore](const QString& mod) {
+          const Profile* profile   = core->currentProfile();
+          const unsigned int index = ModInfo::getIndex(mod);
+          if (profile == nullptr || index == UINT_MAX || index >= profile->numMods()) {
+            return false;
+          }
+          try {
+            return profile->modEnabled(index);
+            // cov-exclude-begin: the index is below numMods(), the only thing modEnabled() throws for
+          } catch (const std::exception&) {
+            return false;
+          }
+          // cov-exclude-end
+        });
+    // MO2 Revamped: not the ones the user removed or renamed in Edit programs
+    if (m_OrganizerCore.executablesList()->addMissingFromPlugin(
+            game, m_OrganizerCore.settings().removedPluginExecutables(),
+            m_OrganizerCore.settings().paths().mods())) {
+      const QString selected = ui->executablesListBox->currentText();
+      m_OrganizerCore.executablesList()->store(m_OrganizerCore.settings());
+      m_OrganizerCore.settings().sync();
+      refreshExecutablesList();
+      const int index = ui->executablesListBox->findText(selected);
+      if (index > 0) {
+        ui->executablesListBox->setCurrentIndex(index);
+      }
+    }
+  }
+
+  // the script extender MO2 just copied into the game folder
+  if (m_WasVisible && !m_ScriptExtenderOffered) {
+    QTimer::singleShot(0, this, [this] {
+      offerScriptExtenderLaunch();
+    });
+  }
 }
 
 void MainWindow::modInstalled(const QString& modName)
 {
   if (!m_OrganizerCore.settings().interface().checkUpdateAfterInstallation()) {
+    return;
+  }
+  // MO2 Revamped: not for a collection's mods: the collection names the exact
+  // file, and one update check per mod (a list of all its files) is what ran
+  // into Nexus' request limit with hundreds of mods
+  if (qApp->property("mo2r.collectionInstall").toBool() ||
+      qApp->property("mo2r.collectionQuiet").toBool()) {
     return;
   }
 
@@ -4403,12 +5446,28 @@ void MainWindow::modInstalled(const QString& modName)
       {m_OrganizerCore.modList()->index(index, 0)});
 }
 
+// MO2 Revamped: the game whose Nexus page stands for this one. A game without a
+// page of its own (Skyrim VR, TTW, Fallout 4 VR) has its first source's, else
+// that of the first game it takes mods from
+static QString nexusPageGame(const IPluginGame* game)
+{
+  if (game->gameNexusName().isEmpty()) {
+    const QStringList others = game->primarySources() + game->validShortNames();
+    if (!others.isEmpty()) {
+      return others.first();
+    }
+  }
+  return game->gameShortName();
+}
+
 void MainWindow::importCategories(bool)
 {
   NexusInterface& nexus = NexusInterface::instance();
   nexus.setPluginContainer(&m_OrganizerCore.pluginContainer());
-  nexus.requestGameInfo(Settings::instance().game().plugin()->gameShortName(), this,
-                        QVariant(), QString());
+  // MO2 Revamped: the id, so a later request (the categories dialog's) doesn't
+  // replace the categories again
+  m_categoryImportRequest = nexus.requestGameInfo(
+      nexusPageGame(Settings::instance().game().plugin()), this, QVariant(), QString());
 }
 
 void MainWindow::showMessage(const QString& message)
@@ -4436,9 +5495,11 @@ void MainWindow::modRenamed(const QString& oldName, const QString& newName)
       origin.setName(ToWString(newName));
     } else {
     }
+    // cov-exclude-begin: originExists() was just true and setName() throws nothing; only running out of memory gets here
   } catch (const std::exception& e) {
     reportError(tr("failed to change origin name: %1").arg(e.what()));
   }
+  // cov-exclude-end
 }
 
 void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName,
@@ -4466,13 +5527,13 @@ void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName
             ToWString(oldOriginName));
         filePtr->removeOrigin(oldOrigin.getID());
       }
+      // cov-exclude-begin: both origins were just found and the file's own calls throw nothing; only running out of memory gets here
     } catch (const std::exception& e) {
       reportError(tr("failed to move \"%1\" from mod \"%2\" to \"%3\": %4")
-                      .arg(filePath)
-                      .arg(oldOriginName)
-                      .arg(newOriginName)
-                      .arg(e.what()));
+                      .arg(filePath, oldOriginName, newOriginName,
+                           QString::fromUtf8(e.what())));
     }
+    // cov-exclude-end
   } else {
     // this is probably not an error, the specified path is likely a directory
   }
@@ -4483,11 +5544,6 @@ void MainWindow::modRemoved(const QString& fileName)
   if (!fileName.isEmpty() && !QFileInfo(fileName).isAbsolute()) {
     m_OrganizerCore.downloadManager()->markUninstalled(fileName);
   }
-}
-
-void MainWindow::windowTutorialFinished(const QString& windowName)
-{
-  m_OrganizerCore.settings().interface().setTutorialCompleted(windowName);
 }
 
 void MainWindow::displayModInformation(ModInfo::Ptr modInfo, unsigned int modIndex,
@@ -4514,17 +5570,23 @@ void MainWindow::refreshProfile_activated()
 void MainWindow::saveArchiveList()
 {
   if (m_OrganizerCore.isArchivesInit()) {
-    SafeWriteFile archiveFile(m_OrganizerCore.currentProfile()->getArchivesFileName());
-    for (int i = 0; i < ui->bsaList->topLevelItemCount(); ++i) {
-      QTreeWidgetItem* tlItem = ui->bsaList->topLevelItem(i);
-      for (int j = 0; j < tlItem->childCount(); ++j) {
-        QTreeWidgetItem* item = tlItem->child(j);
-        if (item->checkState(0) == Qt::Checked) {
-          archiveFile->write(item->text(0).toUtf8().append("\r\n"));
+    // MO2 Revamped: a list that can't be saved throws (the old file stays and
+    // the next save writes it again); that reached the event loop
+    try {
+      SafeWriteFile archiveFile(m_OrganizerCore.currentProfile()->getArchivesFileName());
+      for (int i = 0; i < ui->bsaList->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* tlItem = ui->bsaList->topLevelItem(i);
+        for (int j = 0; j < tlItem->childCount(); ++j) {
+          QTreeWidgetItem* item = tlItem->child(j);
+          if (item->checkState(0) == Qt::Checked) {
+            archiveFile->write(item->text(0).toUtf8().append("\r\n"));
+          }
         }
       }
+      archiveFile.commitIfDifferent(m_ArchiveListHash);
+    } catch (const std::exception& e) {
+      reportError(tr("Failed to save the archive list: %1").arg(e.what()));
     }
-    archiveFile.commitIfDifferent(m_ArchiveListHash);
   } else {
     log::debug("archive list not initialised");
   }
@@ -4584,9 +5646,18 @@ void MainWindow::openGameFolder()
   shell::Explore(m_OrganizerCore.managedGame()->gameDirectory());
 }
 
+QDir MainWindow::myGamesFolder() const
+{
+  // where the documents are the saves, the profile's route can be elsewhere
+  const IPluginGame* game = m_OrganizerCore.managedGame();
+  return game->documentsDirectory() == game->savesDirectory()
+             ? m_SavesTab->currentSavesDir()
+             : game->documentsDirectory();
+}
+
 void MainWindow::openMyGamesFolder()
 {
-  shell::Explore(m_OrganizerCore.managedGame()->documentsDirectory());
+  shell::Explore(myGamesFolder());
 }
 
 QMenu* MainWindow::createModListOptionsMenu()
@@ -4632,12 +5703,18 @@ QMenu* MainWindow::openFolderMenu()
 
   addFolderAction(tr("Game"), ":/MO/gui/mainwindow/files/game-data.svg",
                   SLOT(openGameFolder()), QStringLiteral("game"));
+  FolderMenu->actions().constLast()->setIcon(FluentIcons::glyph(0xE7FC));
   if (documentsAreSaves) {
     addFolderAction(tr("Saves"), ":/MO/gui/mainwindow/files/save.svg",
                     SLOT(openMyGamesFolder()), QStringLiteral("myGames"));
   } else {
-    addFolderAction(tr("My Games"), ":/MO/gui/mainwindow/files/folder.svg",
-                    SLOT(openMyGamesFolder()), QStringLiteral("myGames"));
+    // MO2 Revamped: "My Games" only where the game's folder is there (the
+    // Bethesda games); Cyberpunk's or Baldur's Gate 3's is elsewhere
+    const bool inMyGames = QDir::fromNativeSeparators(game->documentsDirectory().absolutePath())
+                               .contains(QStringLiteral("/My Games/"), Qt::CaseInsensitive);
+    addFolderAction(inMyGames ? tr("My Games") : tr("Documents"),
+                    ":/MO/gui/mainwindow/files/folder.svg", SLOT(openMyGamesFolder()),
+                    QStringLiteral("myGames"));
   }
   if (!game->iniFiles().isEmpty()) {
     addFolderAction(tr("INI files"), ":/MO/gui/mainwindow/files/config.svg",
@@ -4664,7 +5741,7 @@ QMenu* MainWindow::openFolderMenu()
   QAction* logsAction = FolderMenu->addAction(tr("Logs"), [=] {
     ui->logList->openLogsFolder();
   });
-  logsAction->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/status/debug.svg"));
+  logsAction->setIcon(FluentIcons::glyph(0xE9F9));
   logsAction->setProperty("folderRoute", QStringLiteral("logs"));
 
   connect(FolderMenu, &QMenu::aboutToShow, this, [this, FolderMenu] {
@@ -4683,10 +5760,10 @@ QMenu* MainWindow::openFolderMenu()
         path = m_OrganizerCore.managedGame()->gameDirectory().absolutePath();
         description = tr("Open the active game's installation folder.");
       } else if (route == QLatin1String("myGames")) {
-        path = m_OrganizerCore.managedGame()->documentsDirectory().absolutePath();
+        path = myGamesFolder().absolutePath();
         description = m_OrganizerCore.managedGame()->documentsDirectory() ==
                               m_OrganizerCore.managedGame()->savesDirectory()
-                          ? tr("Open the game's save folder.")
+                          ? tr("Open the saves folder this profile uses.")
                           : tr("Open the game's documents folder.");
       } else if (route == QLatin1String("ini")) {
         const auto* profile = m_OrganizerCore.currentProfile();
@@ -4774,13 +5851,20 @@ void MainWindow::updateShortcutActionIcons()
 
   env::Shortcut shortcut(*exe);
 
-  m_LinkToolbar->setIcon(exe->isShownOnToolbar() ? removeIcon : addIcon);
-
-  m_LinkDesktop->setIcon(shortcut.exists(env::Shortcut::Desktop) ? removeIcon
-                                                                 : addIcon);
-
-  m_LinkStartMenu->setIcon(shortcut.exists(env::Shortcut::StartMenu) ? removeIcon
-                                                                     : addIcon);
+  // the icon alone told adding from removing apart; the tooltip says it
+  const bool onToolbar = exe->isShownOnToolbar();
+  const bool onDesktop = shortcut.exists(env::Shortcut::Desktop);
+  const bool inStartMenu = shortcut.exists(env::Shortcut::StartMenu);
+  m_LinkToolbar->setIcon(onToolbar ? removeIcon : addIcon);
+  m_LinkToolbar->setToolTip(onToolbar ? tr("Remove this program from the command bar")
+                                      : tr("Add this program to the command bar"));
+  m_LinkDesktop->setIcon(onDesktop ? removeIcon : addIcon);
+  m_LinkDesktop->setToolTip(onDesktop ? tr("Remove the desktop shortcut")
+                                      : tr("Create a desktop shortcut"));
+  m_LinkStartMenu->setIcon(inStartMenu ? removeIcon : addIcon);
+  m_LinkStartMenu->setToolTip(inStartMenu ? tr("Remove the Start menu shortcut")
+                                          : tr("Create a Start menu shortcut"));
+  ui->menuRun->setToolTipsVisible(true);
 }
 
 void MainWindow::on_actionSettings_triggered()
@@ -4790,21 +5874,31 @@ void MainWindow::on_actionSettings_triggered()
   QString oldModDirectory(settings.paths().mods());
   QString oldCacheDirectory(settings.paths().cache());
   QString oldProfilesDirectory(settings.paths().profiles());
+  const QString oldOverwriteDirectory(settings.paths().overwrite());
+  const QString oldDownloadsSetting(settings.paths().downloads(false));
   QString oldManagedGameDirectory(settings.game().directory().value_or(""));
   bool oldDisplayForeign(settings.interface().displayForeign());
   bool oldArchiveParsing(settings.archiveParsing());
   bool proxy                    = settings.network().useProxy();
   DownloadManager* dlManager    = m_OrganizerCore.downloadManager();
   const bool oldCheckForUpdates = settings.checkForUpdates();
+  const auto oldChannel         = settings.updateChannel();
   const int oldMaxDumps         = settings.diagnostics().maxCoreDumps();
   const QString oldLanguage     = settings.interface().language();
 
   SettingsDialog dialog(&m_PluginContainer, settings, this);
-  dialog.exec();
+  const int settingsResult = dialog.exec();
+  // Reset window geometries, only if Settings really saved and closes for it
+  if (dialog.restartConfirmed() && settingsResult == QDialog::Accepted) {
+    settings.geometry().requestReset();
+  }
 
   auto e = dialog.exitNeeded();
 
-  if (oldManagedGameDirectory != settings.game().directory()) {
+  // the current profile and Overwrite stay open at the old paths until then
+  if (oldManagedGameDirectory != settings.game().directory().value_or("") ||
+      oldProfilesDirectory != settings.paths().profiles() ||
+      oldOverwriteDirectory != settings.paths().overwrite()) {
     e |= Exit::Restart;
   }
 
@@ -4828,25 +5922,43 @@ void MainWindow::on_actionSettings_triggered()
   }
 
   if (e.testFlag(Exit::Restart)) {
+    // a restart already agreed to in Settings (Reset window geometries) isn't
+    // asked again, unless Settings refused to save and was then cancelled
     const auto r =
-        MOBase::TaskDialog(this)
-            .title(tr("Restart Mod Organizer"))
-            .main(tr("Restart Mod Organizer"))
-            .content(tr("Mod Organizer must restart to finish configuration changes"))
-            .icon(QMessageBox::Question)
-            .button({tr("Restart"), QMessageBox::Yes})
-            .button(
-                {tr("Continue"), tr("Some things might be weird."), QMessageBox::No})
-            .exec();
+        dialog.restartConfirmed() && settingsResult == QDialog::Accepted
+            ? QMessageBox::Yes
+            : MOBase::TaskDialog(this)
+                  .title(tr("Restart Mod Organizer"))
+                  .main(tr("Restart Mod Organizer"))
+                  .content(
+                      tr("Mod Organizer must restart to finish configuration changes"))
+                  .icon(QMessageBox::Question)
+                  .button({tr("Restart"), QMessageBox::Yes})
+                  .button({tr("Continue"),
+                           tr("Some changes won't apply until you restart."),
+                           QMessageBox::No})
+                  .exec();
 
     if (r == QMessageBox::Yes) {
       ExitModOrganizer(e);
     }
   }
 
+  // a download in progress keeps the folder: the setting doesn't change either
+  if (dlManager->getOutputDirectory() != settings.paths().downloads() &&
+      dlManager->downloadsInProgress()) {
+    settings.paths().setDownloads(oldDownloadsSetting);
+    MessageDialog::showMessage(tr("Can't change download directory while "
+                                  "downloads are in progress!"),
+                               this, true);
+  }
+
   InstallationManager* instManager = m_OrganizerCore.installationManager();
   instManager->setModsDirectory(settings.paths().mods());
-  instManager->setDownloadDirectory(settings.paths().downloads());
+  // the folder the downloads really are in, which stays during a download
+  instManager->setDownloadDirectory(dlManager->downloadsInProgress()
+                                        ? dlManager->getOutputDirectory()
+                                        : settings.paths().downloads());
 
   // Schedule a problem check since diagnose plugins may have been enabled / disabled.
   scheduleCheckForProblems();
@@ -4863,14 +5975,11 @@ void MainWindow::on_actionSettings_triggered()
     refreshProfiles();
   }
 
-  if (dlManager->getOutputDirectory() != settings.paths().downloads()) {
-    if (dlManager->downloadsInProgress()) {
-      MessageDialog::showMessage(tr("Can't change download directory while "
-                                    "downloads are in progress!"),
-                                 this);
-    } else {
-      dlManager->setOutputDirectory(settings.paths().downloads());
-    }
+  // while a download runs the folder stays, as the message above said; a Base
+  // Directory change reaches the downloads path without the setting changing
+  if (dlManager->getOutputDirectory() != settings.paths().downloads() &&
+      !dlManager->downloadsInProgress()) {
+    dlManager->setOutputDirectory(settings.paths().downloads());
   }
 
   if ((settings.paths().mods() != oldModDirectory) ||
@@ -4909,10 +6018,13 @@ void MainWindow::on_actionSettings_triggered()
 
   toggleRevampedEndorseState();
 
-  if (oldCheckForUpdates != settings.checkForUpdates()) {
-    if (settings.checkForUpdates()) {
-      m_OrganizerCore.checkForUpdates();
-    }
+  // switching the check on or changing the channel looks again right away;
+  // switched off, nothing says there is an update any more
+  if (!settings.checkForUpdates()) {
+    clearUpdateAvailable();
+  } else if (
+      (!oldCheckForUpdates || oldChannel != settings.updateChannel())) {
+    m_OrganizerCore.checkForUpdates();
   }
 }
 
@@ -4928,34 +6040,481 @@ void MainWindow::refreshNexusCategories(CategoriesDialog* dialog)
 {
   NexusInterface& nexus = NexusInterface::instance();
   nexus.setPluginContainer(&m_PluginContainer);
-  if (!Settings::instance().game().plugin()->primarySources().isEmpty()) {
-    nexus.requestGameInfo(
-        Settings::instance().game().plugin()->primarySources().first(), dialog,
-        QVariant(), QString());
-  } else {
-    nexus.requestGameInfo(Settings::instance().game().plugin()->gameShortName(), dialog,
-                          QVariant(), QString());
-  }
+  const IPluginGame* game   = Settings::instance().game().plugin();
+  const QStringList sources = game->primarySources();
+  dialog->setNexusRequest(nexus.requestGameInfo(
+      sources.isEmpty() ? nexusPageGame(game) : sources.first(), dialog, QVariant(),
+      QString()));
 }
 
 void MainWindow::categoriesSaved()
 {
   for (auto modName : m_OrganizerCore.modList()->allMods()) {
     auto mod = ModInfo::getByName(modName);
-    for (auto category : mod->getCategories()) {
+    // MO2 Revamped: a name the mod list has but no mod (one just removed)
+    if (mod == nullptr) {
+      continue;
+    }
+    // setCategory() changes the mod's set
+    const std::set<int> categories = mod->getCategories();
+    for (int category : categories) {
       if (!m_CategoryFactory.categoryExists(category))
         mod->setCategory(category, false);
     }
   }
 }
 
+void MainWindow::openPendingCollection(int idleChecks)
+{
+  // after the new instance's own first start: the theme question, the
+  // categories and game wiki questions, and whatever dialog is open. Checked
+  // twice in a row, a second apart, so a question that follows another one
+  // isn't overtaken
+  const auto& settings = m_OrganizerCore.settings();
+  const bool busy = QApplication::activeModalWidget() != nullptr || !isVisible() ||
+                    isMinimized() || settings.firstStart() ||
+                    !settings.interface().themeChoicePromptCompleted();
+  if (busy || idleChecks < 2) {
+    QTimer::singleShot(1000, this, [this, busy, idleChecks] {
+      openPendingCollection(busy ? 0 : idleChecks + 1);
+    });
+    return;
+  }
+
+  const QString pending = CollectionSession::takePendingCollection();
+  if (!pending.isEmpty()) {
+    openCollection(pending, true);
+    return;
+  }
+
+  // MO2 Revamped: a collection left midway (MO2 closed or crashed)
+  if (m_CollectionDialog) {
+    return;
+  }
+  const auto unfinished = CollectionSession::findUnfinished();
+  if (!unfinished) {
+    return;
+  }
+  const QString text =
+      unfinished->total > 0
+          ? tr("The collection \"%1\" wasn't finished the last time (%2 of %3 mods "
+               "done). Continue installing it?")
+                .arg(unfinished->name, QString::number(unfinished->done),
+                     QString::number(unfinished->total))
+          : tr("The collection \"%1\" wasn't finished the last time. Continue "
+               "installing it?")
+                .arg(unfinished->name);
+  FluentContentDialog dialog(this, QStringLiteral("CollectionResumeDialog"),
+                             tr("Unfinished collection"), text);
+  auto* resume = dialog.addButton(tr("Continue"), true);
+  auto* later  = dialog.addButton(tr("Not now"));
+  auto* never  = dialog.addButton(tr("Don't ask again"));
+  QPushButton* clicked = nullptr;
+  for (auto* b : {resume, later, never}) {
+    connect(b, &QPushButton::clicked, &dialog, [&dialog, &clicked, b] {
+      clicked = b;
+      dialog.accept();
+    });
+  }
+  dialog.askFirst(later);
+  dialog.exec();
+  if (clicked == resume) {
+    openCollection(unfinished->link, true);
+  } else if (clicked == never) {
+    CollectionSession::stopOfferingResume(unfinished->statePath);
+  }
+}
+
+void MainWindow::noticeLastCrash(int tries)
+{
+  const QString path = QString::fromStdWString(OrganizerCore::getGlobalCoreDumpPath());
+  if (path.isEmpty()) {
+    return;
+  }
+  // the dumps go here; without the folder they land in MO2's folder or %TEMP%
+  QDir dir(path);
+  if (!dir.exists() && !QDir().mkpath(path)) {
+    log::warn("the crash dumps folder couldn't be created: {}", path);
+    return;
+  }
+
+  // MO2's own dumps: the newest one, from the last week, not told about yet
+  const QFileInfoList dumps = dir.entryInfoList({QStringLiteral("ModOrganizer-*.dmp")},
+                                                QDir::Files, QDir::Time);
+  if (dumps.isEmpty() ||
+      dumps.first().lastModified().daysTo(QDateTime::currentDateTime()) > 7) {
+    return;
+  }
+  const QFileInfo newest = dumps.first();
+  const QString marker   = dir.filePath(QStringLiteral("last-noticed.txt"));
+  {
+    QFile f(marker);
+    if (f.open(QIODevice::ReadOnly) &&
+        QString::fromUtf8(f.readAll()).trimmed() == newest.fileName()) {
+      return;
+    }
+  }
+
+  // not over a question or the first-start dialogs
+  if (QApplication::activeModalWidget() != nullptr || !isVisible() || isMinimized()) {
+    if (tries < 60) {
+      QTimer::singleShot(2000, this, [this, tries] {
+        noticeLastCrash(tries + 1);
+      });
+    }
+    return;
+  }
+
+  {
+    QSaveFile f(marker);
+    if (!f.open(QIODevice::WriteOnly) || f.write(newest.fileName().toUtf8()) < 0 ||
+        !f.commit()) {
+      log::warn("couldn't write {}", marker);
+    }
+  }
+
+  log::warn("the last run left a crash dump: {}", newest.absoluteFilePath());
+  FluentContentDialog dialog(
+      this, QStringLiteral("CrashDumpNoticeDialog"), tr("Mod Organizer crashed"),
+      tr("Mod Organizer closed unexpectedly on %1 and saved a crash report:\n%2\n\n"
+         "If it happens again, create a bug report and attach it, together with "
+         "this file, when you report the problem.")
+          .arg(QLocale().toString(newest.lastModified(), QLocale::ShortFormat),
+               QDir::toNativeSeparators(newest.absoluteFilePath())));
+  // the report is made by the MO2 Revamped Information plugin, when it's on
+  QAction* reportAction =
+      findChild<QAction*>(QStringLiteral("mo2RevampedDiagnosticsAction"));
+  bool report = false;
+  if (reportAction != nullptr) {
+    auto* create = dialog.addButton(tr("Create bug report"), true);
+    connect(create, &QPushButton::clicked, &dialog, [&dialog, &report] {
+      report = true;
+      dialog.accept();
+    });
+  }
+  auto* open  = dialog.addButton(tr("Open the folder"), reportAction == nullptr);
+  auto* close = dialog.addButton(tr("Close"));
+  connect(open, &QPushButton::clicked, &dialog, &QDialog::accept);
+  connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  if (report) {
+    reportAction->trigger();
+  } else {
+    shell::Explore(newest.absoluteFilePath());
+  }
+}
+
+void MainWindow::offerFirstSteps(int ticks, int idle)
+{
+  const QString file = m_OrganizerCore.settings().filename();
+  constexpr auto offeredKey = "Settings/revamped_first_steps_offered";
+  if (file.isEmpty() || QSettings(file, QSettings::IniFormat).value(offeredKey, false).toBool()) {
+    return;
+  }
+  // only an instance nothing was installed in yet
+  if (!QDir(m_OrganizerCore.settings().paths().mods())
+           .entryList(QDir::Dirs | QDir::NoDotAndDotDot)
+           .isEmpty()) {
+    QSettings(file, QSettings::IniFormat).setValue(offeredKey, true);
+    return;
+  }
+  // a new instance made for a collection or a list is already on its way:
+  // its window is open (openPendingCollection opens it after two idle seconds)
+  if (m_CollectionDialog || m_WabbajackDialog || m_WabbajackBrowser) {
+    QSettings(file, QSettings::IniFormat).setValue(offeredKey, true);
+    return;
+  }
+  // after the first-start questions, the pending collection and the crash
+  // notice, never over a question: idle twice in a row, as
+  // openPendingCollection checks, so a question that follows another one
+  // isn't overtaken. The first check waits for the crash notice's 3 seconds;
+  // after four minutes of questions it gives up until the next start
+  const auto& settings = m_OrganizerCore.settings();
+  const bool busy = ticks == 0 || QApplication::activeModalWidget() != nullptr ||
+                    !isVisible() || isMinimized() || settings.firstStart() ||
+                    !settings.interface().themeChoicePromptCompleted();
+  const int nowIdle = busy ? 0 : idle + 1;
+  if (nowIdle < 2) {
+    if (ticks < 120) {
+      QTimer::singleShot(ticks == 0 ? 4000 : 2000, this, [this, ticks, nowIdle] {
+        offerFirstSteps(ticks + 1, nowIdle);
+      });
+    }
+    return;
+  }
+  QSettings(file, QSettings::IniFormat).setValue(offeredKey, true);
+
+  FluentContentDialog dialog(
+      this, QStringLiteral("FirstStepsOfferDialog"), tr("New to MO2 Revamped?"),
+      tr("This instance has no mods yet. The first steps show how to connect your "
+         "Nexus account, install mods or a whole collection, and start the game.\n\n"
+         "The guide is always in the … menu."));
+  auto* show  = dialog.addButton(tr("Show the first steps"), true);
+  auto* later = dialog.addButton(tr("Not now"));
+  connect(show, &QPushButton::clicked, &dialog, &QDialog::accept);
+  connect(later, &QPushButton::clicked, &dialog, &QDialog::reject);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  // the guide opens at the first steps, with its buttons working
+  if (auto* guide = findChild<QAction*>(QStringLiteral("revampedGuideAction"))) {
+    guide->trigger();
+  }
+}
+
+void MainWindow::browseCollections()
+{
+  // every game MO2 Revamped has a plugin for, as the Wabbajack gallery; the
+  // instance's own game (and those it takes links for) install from here
+  std::vector<CollectionBrowser::Game> games;
+  QSet<QString> seen;
+  for (IPluginGame* g : m_PluginContainer.plugins<IPluginGame>()) {
+    const QString domain = g != nullptr ? g->gameNexusName().trimmed().toLower() : QString();
+    if (!domain.isEmpty() && !seen.contains(domain)) {
+      seen.insert(domain);
+      games.push_back({domain, g->displayGameName()});
+    }
+  }
+  QStringList instanceDomains;
+  if (const IPluginGame* game = m_OrganizerCore.managedGame(); game != nullptr) {
+    if (!game->gameNexusName().isEmpty()) {
+      instanceDomains << game->gameNexusName().trimmed().toLower();
+    }
+    for (const QString& name : game->validShortNames()) {
+      if (const IPluginGame* other = m_OrganizerCore.getGame(name);
+          other != nullptr && !other->gameNexusName().isEmpty() &&
+          !instanceDomains.contains(other->gameNexusName(), Qt::CaseInsensitive)) {
+        instanceDomains << other->gameNexusName().trimmed().toLower();
+      }
+    }
+  }
+  if (games.empty()) {
+    QMessageBox::information(this, tr("Nexus collections"),
+                             tr("This game has no collections on Nexus Mods."));
+    return;
+  }
+  auto* browser = new CollectionBrowser(
+      std::move(games), instanceDomains,
+      [this](const QString& url) {
+        openCollection(url);
+      },
+      this);
+  browser->show();
+}
+
+void MainWindow::browseWabbajackLists()
+{
+  // the lists' files go next to the lists' downloads
+  QString downloads = m_OrganizerCore.settings()
+                          .instanceValue(QStringLiteral("Settings/wabbajack_downloads_folder"),
+                                         QStringLiteral("Wabbajack/downloadsFolder"))
+                          .toString();
+  if (downloads.isEmpty() && m_OrganizerCore.downloadManager() != nullptr) {
+    downloads = m_OrganizerCore.downloadManager()->getOutputDirectory();
+  }
+  // one gallery: two would download the same list file into one part file
+  if (m_WabbajackBrowser) {
+    m_WabbajackBrowser->showNormal();
+    m_WabbajackBrowser->raise();
+    m_WabbajackBrowser->activateWindow();
+    return;
+  }
+  auto* browser = new Wabbajack::ListBrowser(
+      m_PluginContainer.plugins<IPluginGame>(), m_OrganizerCore.managedGame(), downloads,
+      [this](const QString& path) {
+        openWabbajackList(path);
+      },
+      [this](const QString& path) {
+        // the list an open window or a paused install of this instance reads
+        const QFileInfo file(path);
+        if (m_WabbajackDialog && QFileInfo(m_WabbajackDialog->path()) == file) {
+          return true;
+        }
+        // it reads the instance's ini: once
+        const QString resume = WabbajackDialog::resumeList();
+        return !resume.isEmpty() && QFileInfo(resume) == file;
+      },
+      this);
+  m_WabbajackBrowser = browser;
+  browser->show();
+}
+
+void MainWindow::askForWabbajackList()
+{
+  const QString file = WabbajackDialog::askFile(this);
+  if (!file.isEmpty()) {
+    openWabbajackList(file);
+  }
+}
+
+void MainWindow::openWabbajackList(const QString& path)
+{
+  if (m_WabbajackDialog) {
+    if (QFileInfo(m_WabbajackDialog->path()) == QFileInfo(path)) {
+      m_WabbajackDialog->showNormal();
+      m_WabbajackDialog->raise();
+      m_WabbajackDialog->activateWindow();
+      return;
+    }
+    if (m_WabbajackDialog->isRunning()) {
+      QMessageBox::information(this, tr("Wabbajack list"),
+                               tr("Another list is downloading or checking its files. Pause "
+                                  "it and close its window first."));
+      m_WabbajackDialog->showNormal();
+      m_WabbajackDialog->raise();
+      m_WabbajackDialog->activateWindow();
+      return;
+    }
+    if (m_WabbajackDialog->hasModalOpen() || QApplication::activeModalWidget() != nullptr) {
+      // closing it now would delete it under its own question or menu: the
+      // new list waits, and opens once that is answered
+      const bool waiting = !m_WabbajackPending.isEmpty();
+      m_WabbajackPending = path;
+      m_WabbajackDialog->raise();
+      if (!waiting) {
+        openPendingWabbajackList();
+      }
+      return;
+    }
+    m_WabbajackDialog->close();
+  }
+  m_WabbajackDialog = new WabbajackDialog(m_OrganizerCore, path, this);
+  m_WabbajackDialog->show();
+  m_WabbajackDialog->raise();
+  m_WabbajackDialog->activateWindow();
+}
+
+void MainWindow::openPendingWabbajackList()
+{
+  QTimer::singleShot(300, this, [this] {
+    if (m_WabbajackPending.isEmpty()) {
+      return;
+    }
+    if (m_WabbajackDialog &&
+        (m_WabbajackDialog->hasModalOpen() || QApplication::activeModalWidget() != nullptr)) {
+      openPendingWabbajackList();
+      return;
+    }
+    // as if asked now: the open window may have started an install meanwhile
+    openWabbajackList(std::exchange(m_WabbajackPending, QString()));
+  });
+}
+
+void MainWindow::askForCollection()
+{
+  if (auto link = CollectionDialog::askLink(this)) {
+    openCollection(link->game.isEmpty()
+                       ? link->slug
+                       : QStringLiteral("https://www.nexusmods.com/games/%1/collections/%2%3")
+                             .arg(link->game)
+                             .arg(link->slug)
+                             .arg(link->revision > 0
+                                      ? QStringLiteral("/revisions/%1").arg(link->revision)
+                                      : QString()));
+  }
+}
+
+void MainWindow::openCollection(const QString& text, bool autoStart, int updateFrom)
+{
+  const auto link = Collections::parseCollectionLink(text);
+  if (!link) {
+    QMessageBox::warning(this, tr("Nexus collection"),
+                         tr("This isn't the address of a Nexus collection."));
+    return;
+  }
+
+  if (m_CollectionDialog) {
+    const auto& open = m_CollectionDialog->link();
+    if (open.slug.compare(link->slug, Qt::CaseInsensitive) == 0 &&
+        (link->revision < 0 || open.revision < 0 || open.revision == link->revision)) {
+      m_CollectionDialog->showNormal();
+      m_CollectionDialog->raise();
+      m_CollectionDialog->activateWindow();
+      return;
+    }
+    if (m_CollectionDialog->isRunning()) {
+      QMessageBox::information(this, tr("Nexus collection"),
+                               tr("Another collection is being installed. Pause it and "
+                                  "close its window first."));
+      m_CollectionDialog->raise();
+      m_CollectionDialog->activateWindow();
+      return;
+    }
+    // a question, menu or file dialog of the window (or of its session) is up:
+    // closing it now would delete it under that question. The link waits
+    // until no modal loop runs, as a Wabbajack list does
+    if (QApplication::activeModalWidget() != nullptr || QThread::currentThread()->loopLevel() > 1) {
+      m_CollectionDialog->raise();
+      QTimer::singleShot(300, this, [this, text, autoStart, updateFrom] {
+        openCollection(text, autoStart, updateFrom);
+      });
+      return;
+    }
+    m_CollectionDialog->close();
+  }
+
+  auto* dlg = new CollectionDialog(m_OrganizerCore, *link, this);
+  dlg->setAutoStart(autoStart);
+  if (updateFrom > 0) {
+    dlg->setUpdateFrom(updateFrom);
+  }
+  dlg->setOpenUpdate([this](const QString& link, int from) {
+    QTimer::singleShot(0, this, [this, link, from] {
+      openCollection(link, false, from);
+    });
+  });
+  dlg->setSwitchProfile([this](const QString& name) {
+    return selectProfileByName(name);
+  });
+  dlg->setRunLoot([this] {
+    QMetaObject::invokeMethod(ui->espList, "onSortButtonClicked");
+  });
+  m_CollectionDialog = dlg;
+  dlg->show();
+  // never over a dialog the user is answering
+  if (QApplication::activeModalWidget() == nullptr) {
+    dlg->raise();
+    dlg->activateWindow();
+  }
+}
+
+bool MainWindow::selectProfileByName(const QString& name)
+{
+  const Profile* current = m_OrganizerCore.currentProfile();
+  if (current != nullptr && current->name().compare(name, Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+
+  // the list as the profiles folder has it; a profile's name is its folder's,
+  // which Windows matches without case. Never another profile
+  refreshProfiles(false);
+  QComboBox* box = ui->profileBox;
+  const int index = box->findText(name, Qt::MatchFixedString);
+  if (index <= 0) {
+    // index 0 is "Manage profiles...": the box goes back to the current one
+    QSignalBlocker block(box);
+    if (current != nullptr) {
+      box->setCurrentIndex(box->findText(current->name(), Qt::MatchFixedString));
+    }
+    return false;
+  }
+
+  box->setCurrentIndex(index);
+  current = m_OrganizerCore.currentProfile();
+  return current != nullptr &&
+         current->name().compare(box->itemText(index), Qt::CaseInsensitive) == 0;
+}
+
 void MainWindow::on_actionNexus_triggered()
 {
-  const IPluginGame* game = m_OrganizerCore.managedGame();
-  QString gameName        = game->gameShortName();
-  if (game->gameNexusName().isEmpty() && game->primarySources().count())
-    gameName = game->primarySources()[0];
-  shell::Open(QUrl(NexusInterface::instance().getGameURL(gameName)));
+  // Ctrl+N lives on the window, which the lock while a program runs leaves on
+  if (UILocker::instance().locked()) {
+    return;
+  }
+  shell::Open(QUrl(NexusInterface::instance().getGameURL(
+      nexusPageGame(m_OrganizerCore.managedGame()))));
 }
 
 void MainWindow::installTranslator(const QString& name)
@@ -4966,18 +6525,51 @@ void MainWindow::installTranslator(const QString& name)
 void MainWindow::languageChange(const QString& newLanguage)
 {
   m_ToolMenuDirty = true;
-  m_CurrentLanguage = newLanguage;
 
-  // Also remembered globally so the instance dialogs shown before an
-  // instance is loaded use the same language.
-  GlobalSettings::setLanguage(newLanguage);
+  // MO2 Revamped: not written globally here. This also runs on every start
+  // with the instance's language, so the last instance opened set the global
+  // language, and instances without their own (a linked Nolvus one) followed
+  // it. The Settings dialog stores the user's choice globally instead.
   InstallLanguageTranslators(newLanguage);
   for (const QString& fileName : m_PluginContainer.pluginFileNames()) {
     installTranslator(QFileInfo(fileName).baseName());
   }
   ui->retranslateUi(this);
+  // the Data tree's column titles come from its model
+  ui->dataTree->header()->viewport()->update();
+  // that also put back the original help on the interface
+  configureEldenRingHelp();
+  // not in the .ui, so retranslateUi() left it; its short label is rebuilt below
+  if (m_fluentOverflowAction != nullptr) {
+    m_fluentOverflowAction->setText(tr("More"));
+    m_fluentOverflowAction->setIconText(QString());
+    m_fluentOverflowAction->setToolTip(tr("Links, updates and help"));
+  }
   // the command bar labels carry a leading gap; rebuild them in the new language
   applyFluentActionIcons();
+  // a change while the window is up: the buttons were sized for the old
+  // labels, and retranslateUi() put back the texts the dashboard replaces
+  if (m_toolbarButtonGeometryInitialized) {
+    // the texts retranslateUi() knows nothing about or put back: Run, the
+    // "more" button and a waiting update's command
+    setRunState(m_runState);
+    if (m_moreActionsButton != nullptr) {
+      m_moreActionsButton->setToolTip(tr("Mod list actions, backups, and folders"));
+      m_moreActionsButton->setAccessibleName(tr("More actions"));
+    }
+    m_UpdateActionText.clear();
+    m_UpdateActionTip.clear();
+    if (m_UpdateShown) {
+      applyUpdateActionTexts();
+    }
+    createEndorseMenu();
+    toggleRevampedEndorseState();
+
+    setToolbarButtonStyle(ui->toolBar->toolButtonStyle());
+    if (m_fluentDashboard != nullptr) {
+      m_fluentDashboard->retranslate();
+    }
+  }
   if (m_FilterOptionsDialog) {
     m_FilterOptionsDialog->setWindowTitle(tr("Filter options"));
     m_FilterDialogTitle->setText(tr("Filter options"));
@@ -5018,7 +6610,7 @@ void MainWindow::languageChange(const QString& newLanguage)
   }
   log::debug("loaded language {}", newLanguage);
 
-  ui->profileBox->setItemText(0, QObject::tr("<Manage...>"));
+  ui->profileBox->setItemText(0, QObject::tr("Manage profiles…"));
 
   createHelpMenu();
 
@@ -5039,86 +6631,202 @@ void MainWindow::languageChange(const QString& newLanguage)
 
 void MainWindow::originModified(int originID)
 {
-  FilesOrigin& origin = m_OrganizerCore.directoryStructure()->getOriginByID(originID);
-  origin.enable(false);
-
-  DirectoryStats dummy;
-  m_OrganizerCore.directoryStructure()->addFromOrigin(
-      origin.getName(), origin.getPath(), origin.getPriority(), dummy);
-
-  DirectoryRefresher::cleanStructure(m_OrganizerCore.directoryStructure());
+  DirectoryRefresher::reloadOrigin(m_OrganizerCore.directoryStructure(), originID);
 }
 
 void MainWindow::updateAvailable()
 {
+  const auto& releases = m_OrganizerCore.updater()->newerReleases();
+  if (releases.empty()) {
+    clearUpdateAvailable();
+    return;
+  }
+
   ui->actionUpdate->setEnabled(true);
+  m_UpdateShown = true;
+  applyUpdateActionTexts();
+  ui->statusBar->setUpdateAvailable(true);
+
+  // a new answer (another channel) replaces a notice that is open
+  if (!m_UpdateNotice.isNull()) {
+    m_UpdateNotice->close();
+    m_UpdateNotice = nullptr;
+  }
+  showUpdateNotice(true);
+}
+
+void MainWindow::applyUpdateActionTexts()
+{
+  const auto& releases = m_OrganizerCore.updater()->newerReleases();
+  if (releases.empty()) {
+    return;
+  }
+
+  if (m_UpdateActionText.isEmpty()) {
+    m_UpdateActionText = ui->actionUpdate->text();
+    m_UpdateActionTip  = ui->actionUpdate->toolTip();
+  }
+
+  QString version = releases.front().tag;
+  if (version.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) {
+    version.remove(0, 1);
+  }
+
+  // the command opens the notice from now on, in the menu and the status bar
+  ui->actionUpdate->setText(tr("MO2 Revamped %1 is out").arg(version));
   const QString updateHint =
-      tr("A newer MO2 Revamped release is available. Check MO2 Revamped on "
-         "GitHub for release details.");
+      tr("MO2 Revamped %1 is out. Click to see what it changes.").arg(version);
   ui->actionUpdate->setToolTip(updateHint);
   ui->actionUpdate->setStatusTip(updateHint);
-  ui->statusBar->setUpdateAvailable(true);
+}
+
+void MainWindow::clearUpdateAvailable()
+{
+  m_UpdateShown = false;
+  if (!m_UpdateNotice.isNull()) {
+    m_UpdateNotice->close();
+    m_UpdateNotice = nullptr;
+  }
+  if (m_UpdateActionText.isEmpty()) {
+    return;
+  }
+  ui->actionUpdate->setText(m_UpdateActionText);
+  ui->actionUpdate->setToolTip(m_UpdateActionTip);
+  ui->actionUpdate->setStatusTip(m_UpdateActionTip);
+  ui->statusBar->setUpdateAvailable(false);
+}
+
+void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
+{
+  const auto& releases = m_OrganizerCore.updater()->newerReleases();
+  if (releases.empty()) {
+    revampedRepositoryTriggered();
+    return;
+  }
+
+  if (onlyIfNotSkipped &&
+      m_OrganizerCore.settings().skippedUpdate() == releases.front().tag) {
+    log::debug("update notice: {} was skipped, only the status bar shows it",
+               releases.front().tag);
+    return;
+  }
+
+  if (!m_UpdateNotice.isNull()) {
+    m_UpdateNotice->raise();
+    m_UpdateNotice->activateWindow();
+    return;
+  }
+
+  // the check answers while the window is still starting, or while a question
+  // or the instance setup is open: the notice waits its turn
+  if (!isVisible() || QApplication::activeModalWidget() != nullptr) {
+    // one wait at a time: a second check while waiting needs no other
+    if (!m_UpdateNoticeWaiting) {
+      m_UpdateNoticeWaiting = true;
+      QTimer::singleShot(1000, this, [this, onlyIfNotSkipped] {
+        m_UpdateNoticeWaiting = false;
+        // MO2 Revamped: the update may be gone by now (the check switched off,
+        // or a channel with nothing newer, which opened the browser instead)
+        if (m_UpdateShown) {
+          showUpdateNotice(onlyIfNotSkipped);
+        }
+      });
+    }
+    return;
+  }
+
+  auto* notice = new UpdateNoticeDialog(
+      this, m_OrganizerCore.settings(), SelfUpdater::revampedVersionString(), releases);
+  notice->setAttribute(Qt::WA_DeleteOnClose);
+  m_UpdateNotice = notice;
+  notice->show();
 }
 
 void MainWindow::on_actionUpdate_triggered()
 {
-  revampedRepositoryTriggered();
+  showUpdateNotice(false);
 }
 
-void MainWindow::on_actionExit_triggered()
+// MO2 Revamped: one endorsement request at a time, and none that Nexus would
+// refuse or that changes nothing
+bool MainWindow::revampedEndorsementBlocked(bool endorse)
 {
-  ExitModOrganizer();
-}
-
-// the listing lives under Elden Ring on Nexus; without the Elden Ring plugin the
-// request would go to the same mod id of the managed game
-
-static bool revampedListingReachable(PluginContainer& plugins)
-{
-  const auto games = plugins.plugins<IPluginGame>();
-  const bool found = std::any_of(games.begin(), games.end(), [](IPluginGame* game) {
-    return game != nullptr && game->gameShortName().compare(QStringLiteral("eldenring"),
-                                                            Qt::CaseInsensitive) == 0;
-  });
-  if (!found) {
-    log::warn("the Elden Ring game plugin isn't loaded, the MO2 Revamped listing "
-              "can't be reached");
-    return false;
+  if (s_endorseRequest >= 0) {
+    return true;  // the answer to the last press is on its way
   }
-  return true;
+  if (s_lastEndorsePress.isValid() && s_lastEndorsePress.elapsed() < 1500) {
+    return true;  // a double click
+  }
+  s_lastEndorsePress.start();
+
+  if (ownsRevampedListing()) {
+    MessageDialog::showMessage(NexusInterface::knownProblem(QStringLiteral("IS_OWN_MOD")),
+                               this);
+    return true;
+  }
+  if (!NexusInterface::instance().getAccessManager()->validated()) {
+    MessageDialog::showMessage(NexusInterface::knownProblem(QStringLiteral("UNAUTHORIZED")),
+                               this);
+    return true;
+  }
+  if (endorse &&
+      m_OrganizerCore.settings().nexus().endorsementState() == EndorsementState::Accepted) {
+    MessageDialog::showMessage(tr("You've already endorsed MO2 Revamped. Thank you!"), this);
+    return true;
+  }
+  return false;
+}
+
+void MainWindow::sendRevampedEndorsement(bool endorse)
+{
+  // the Modding Tools page has no game plugin
+  s_endorseRequest = NexusInterface::instance().requestToggleEndorsement(
+      QStringLiteral(MO2R_NEXUS_DOMAIN), kRevampedNexusModId,
+      SelfUpdater::revampedVersionString(), endorse, this, QVariant(), QString(), nullptr);
+  toggleRevampedEndorseState();
 }
 
 void MainWindow::actionEndorseMO()
 {
+  if (revampedEndorsementBlocked(true)) {
+    return;
+  }
   if (askNexusEndorsement(
           this, tr("Endorse MO2 Revamped"), tr("Support MO2 Revamped"),
           tr("This will submit your endorsement to the MO2 Revamped listing on Nexus Mods."),
-          tr("Endorse"), tr("Cancel"),
-          FluentIcons::icon(QStringLiteral(":/MO/gui/contextmenu/endorse.svg")))) {
-    if (!revampedListingReachable(m_PluginContainer)) {
-      return;
-    }
-    NexusInterface::instance().requestToggleEndorsement(
-        QStringLiteral("eldenring"), kRevampedNexusModId,
-        m_OrganizerCore.getVersion().canonicalString(), true, this, QVariant(),
-        QString());
+          tr("Endorse"), tr("Cancel"))) {
+    sendRevampedEndorsement(true);
   }
 }
 
 void MainWindow::actionWontEndorseMO()
 {
-  if (askNexusEndorsement(
-          this, tr("Endorsement preference"), tr("Don't endorse MO2 Revamped"),
-          tr("This will record your choice not to endorse the listing on Nexus Mods."),
-          tr("Won't Endorse"), tr("Cancel"),
-          FluentIcons::icon(QStringLiteral(":/MO/gui/contextmenu/wont-endorse.svg")))) {
-    if (!revampedListingReachable(m_PluginContainer)) {
-      return;
-    }
-    NexusInterface::instance().requestToggleEndorsement(
-        QStringLiteral("eldenring"), kRevampedNexusModId,
-        m_OrganizerCore.getVersion().canonicalString(), false, this, QVariant(),
-        QString());
+  if (revampedEndorsementBlocked(false)) {
+    return;
+  }
+  const auto state = m_OrganizerCore.settings().nexus().endorsementState();
+  if (state == EndorsementState::Refused) {
+    MessageDialog::showMessage(
+        tr("You already chose not to endorse MO2 Revamped. You can still endorse it "
+           "from this menu."),
+        this);
+    return;
+  }
+  // after an endorsement this entry withdraws it (Nexus' "abstain")
+  const bool withdraw = state == EndorsementState::Accepted;
+  const bool confirmed =
+      withdraw ? askNexusEndorsement(
+                     this, tr("Withdraw endorsement"), tr("Withdraw your endorsement"),
+                     tr("This will take back your endorsement of MO2 Revamped on Nexus "
+                        "Mods."),
+                     tr("Withdraw"), tr("Cancel"))
+               : askNexusEndorsement(
+                     this, tr("Endorsement preference"), tr("Don't endorse MO2 Revamped"),
+                     tr("This will record your choice not to endorse the listing on "
+                        "Nexus Mods."),
+                     tr("Won't Endorse"), tr("Cancel"));
+  if (confirmed) {
+    sendRevampedEndorsement(false);
   }
 }
 
@@ -5126,17 +6834,25 @@ void MainWindow::toggleRevampedEndorseState()
 {
   const auto& s = m_OrganizerCore.settings();
 
-  if (!s.nexus().endorsementIntegration()) {
+  // the command bar's button: only while there is a decision to make
+  // (never for the page's own author: Nexus refuses it)
+  const bool own = ownsRevampedListing();
+  if (m_endorseBarAction != nullptr) {
+    m_endorseBarAction->setVisible(s.nexus().endorsementIntegration() && !own &&
+                                   s.nexus().endorsementState() ==
+                                       EndorsementState::NoDecision);
+  }
+
+  if (!s.nexus().endorsementIntegration() || own) {
     ui->actionEndorseMO->setVisible(false);
     return;
   }
 
   ui->actionEndorseMO->setVisible(true);
 
-  bool enabled = false;
   QString text;
-
-  switch (s.nexus().endorsementState()) {
+  const auto state = s.nexus().endorsementState();
+  switch (state) {
   case EndorsementState::Accepted: {
     text = tr("Thank you for endorsing MO2 Revamped! :)");
     break;
@@ -5148,12 +6864,27 @@ void MainWindow::toggleRevampedEndorseState()
   }
 
   case EndorsementState::NoDecision: {
-    enabled = true;
     break;
   }
   }
 
-  ui->actionEndorseMO->menu()->setEnabled(enabled);
+  // MO2 Revamped: the menu stays usable after a decision. Endorse says when it
+  // is done already, and after an endorsement the second entry withdraws it;
+  // both wait while a request is on its way
+  const bool waiting = s_endorseRequest >= 0;
+  if (m_endorseBarAction != nullptr) {
+    m_endorseBarAction->setEnabled(!waiting);
+  }
+  if (auto* menu = ui->actionEndorseMO->menu()) {
+    menu->setEnabled(!waiting);
+    if (auto* second =
+            menu->findChild<QAction*>(QStringLiteral("revampedWontEndorseAction"))) {
+      const bool withdraw = state == EndorsementState::Accepted;
+      second->setText(withdraw ? tr("Withdraw endorsement") : tr("Won't Endorse"));
+      second->setToolTip(withdraw ? tr("Take back your endorsement of MO2 Revamped.")
+                                  : tr("Record that you do not endorse this listing."));
+    }
+  }
   ui->actionEndorseMO->setToolTip(text);
   ui->actionEndorseMO->setStatusTip(text);
 }
@@ -5183,20 +6914,30 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
     m_OrganizerCore.settings().nexus().setEndorsementState(
         EndorsementState::NoDecision);
   }
+  QString revampedStatus, oldPageStatus;
 
   for (auto endorsementData : data) {
     QVariantMap endorsement      = endorsementData.toMap();
     const QString domainName     = endorsement["domain_name"].toString();
     const int modId              = endorsement["mod_id"].toInt();
     const QString status         = endorsement["status"].toString();
-    sorted.emplace(domainName, std::make_pair(modId, status));
+    sorted.emplace(domainName.toLower(), std::make_pair(modId, status));
 
-    if (endorsementIntegration &&
-        domainName.compare(QStringLiteral("eldenring"), Qt::CaseInsensitive) == 0 &&
+    if (domainName.compare(QStringLiteral(MO2R_NEXUS_DOMAIN), Qt::CaseInsensitive) == 0 &&
         modId == kRevampedNexusModId) {
-      m_OrganizerCore.settings().nexus().setEndorsementState(
-          endorsementStateFromString(status));
+      revampedStatus = status;
+    } else if (domainName.compare(QStringLiteral(MO2R_NEXUS_OLD_DOMAIN),
+                                  Qt::CaseInsensitive) == 0 &&
+               modId == MO2R_NEXUS_OLD_MOD_ID) {
+      oldPageStatus = status;
     }
+  }
+
+  // the Modding Tools page decides; a decision made on the old Elden Ring page
+  // still counts, so the button doesn't ask again
+  if (endorsementIntegration && (!revampedStatus.isEmpty() || !oldPageStatus.isEmpty())) {
+    m_OrganizerCore.settings().nexus().setEndorsementState(endorsementStateFromString(
+        !revampedStatus.isEmpty() ? revampedStatus : oldPageStatus));
   }
 
   for (auto game : games) {
@@ -5204,10 +6945,13 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
     if (gamePlugin == nullptr) {
       continue;
     }
-    auto iter = sorted.equal_range(gamePlugin->gameNexusName());
+    // MO2 Revamped: Nexus writes domains in lower case, some plugins don't
+    // (Oblivion, Morrowind); the mods name their game by its short name, not by
+    // its domain (Skyrim Special Edition's mods got no endorsement state)
+    auto iter = sorted.equal_range(gamePlugin->gameNexusName().toLower());
     for (auto result = iter.first; result != iter.second; ++result) {
       std::vector<ModInfo::Ptr> modsList =
-          ModInfo::getByModID(result->first, result->second.first);
+          ModInfo::getByModID(gamePlugin->gameShortName(), result->second.first);
 
       for (auto mod : modsList) {
         if (result->second.second == "Endorsed")
@@ -5227,17 +6971,14 @@ void MainWindow::nxmEndorsementsAvailable(QVariant userData, QVariant resultData
 void MainWindow::nxmUpdateInfoAvailable(QString gameName, QVariant userData,
                                         QVariant resultData, int)
 {
-  QString gameNameReal;
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
   QVariantList resultList = resultData.toList();
 
-  auto* watcher = new QFutureWatcher<NxmUpdateInfoData>();
-  QObject::connect(watcher, &QFutureWatcher<NxmUpdateInfoData>::finished,
+  // MO2 Revamped: owned by the window, so a close before the worker ends
+  // doesn't call into a deleted one
+  auto* watcher = new QFutureWatcher<NxmUpdateInfoData>(this);
+  QObject::connect(watcher, &QFutureWatcher<NxmUpdateInfoData>::finished, this,
                    [this, watcher]() {
                      finishUpdateInfo(watcher->result());
                      watcher->deleteLater();
@@ -5282,14 +7023,8 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
   QVariantMap resultInfo = resultData.toMap();
   QList files            = resultInfo["files"].toList();
   QList fileUpdates      = resultInfo["file_updates"].toList();
-  QString gameNameReal;
-
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
@@ -5350,9 +7085,12 @@ void MainWindow::nxmUpdatesAvailable(QString gameName, int modID, QVariant userD
       // there is at least one update
       if (currentUpdateId > 0) {
         bool lookForMoreUpdates = true;
+        std::set<int> followed;
 
         // follow the update chain until there are no more updates
-        while (lookForMoreUpdates) {
+        // MO2 Revamped: or it comes back to a file already followed, which hung
+        // MO2 for good
+        while (lookForMoreUpdates && followed.insert(currentUpdateId).second) {
           lookForMoreUpdates = false;
 
           for (auto& updateEntry : fileUpdates) {
@@ -5424,15 +7162,9 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
                                      QVariant resultData, int requestID)
 {
   QVariantMap result = resultData.toMap();
-  QString gameNameReal;
+  const QString gameNameReal = gameOfNexusDomain(
+      m_PluginContainer, m_OrganizerCore.managedGame(), gameName);
   bool foundUpdate = false;
-
-  for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-    if (game->gameNexusName() == gameName) {
-      gameNameReal = game->gameShortName();
-      break;
-    }
-  }
 
   std::vector<ModInfo::Ptr> modsList = ModInfo::getByModID(gameNameReal, modID);
 
@@ -5446,7 +7178,18 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
         mod->getNexusFileStatus() != NexusInterface::FileStatus::OPTIONAL_FILE &&
         mod->getNexusFileStatus() != NexusInterface::FileStatus::MISCELLANEOUS) {
 
-      mod->setNewestVersion(result["version"].toString());
+      // MO2 Revamped: authors often leave the page's version behind their files
+      // (a page at 5.0.0 with its main file at 5.0.1). The installed file's own
+      // version came from Nexus too, so a page below it is not a newer version:
+      // the mod no longer shows as newer than Nexus, nor asks to change its
+      // version scheme
+      const VersionInfo pageVersion(result["version"].toString());
+      if (pageVersion.isValid() && mod->version().isValid() &&
+          pageVersion < mod->version()) {
+        mod->setNewestVersion(mod->version());
+      } else {
+        mod->setNewestVersion(result["version"].toString());
+      }
       foundUpdate = true;
     }
 
@@ -5483,26 +7226,52 @@ void MainWindow::nxmModInfoAvailable(QString gameName, int modID, QVariant userD
   }
 }
 
-void MainWindow::nxmEndorsementToggled(QString, int, QVariant, QVariant resultData, int)
+void MainWindow::nxmEndorsementToggled(QString gameName, int modID, QVariant,
+                                       QVariant resultData, int)
 {
+  // the signal is shared by every endorsement: after a failed one for MO2
+  // Revamped this slot stays connected, and endorsing any other mod must not
+  // count as endorsing MO2 Revamped
+  if (gameName.compare(QStringLiteral(MO2R_NEXUS_DOMAIN), Qt::CaseInsensitive) != 0 ||
+      modID != kRevampedNexusModId) {
+    return;
+  }
+
+  const bool ours    = s_endorseRequest >= 0;
+  s_endorseRequest   = -1;
+  const auto before  = m_OrganizerCore.settings().nexus().endorsementState();
   const QMap results = resultData.toMap();
 
   auto itor = results.find("status");
   if (itor == results.end()) {
     log::error("endorsement response has no status");
+    toggleRevampedEndorseState();
     return;
   }
 
   const auto s = endorsementStateFromString(itor->toString());
+  // an answer that changes nothing ("already endorsed") isn't thanked twice
+  const bool already = results.value(QStringLiteral("message"))
+                           .toString()
+                           .startsWith(QLatin1String("ALREADY"), Qt::CaseInsensitive);
 
   switch (s) {
   case EndorsementState::Accepted: {
-    QMessageBox::information(this, tr("Thank you!"),
-                             tr("Thank you for your endorsement!"));
+    if (already || before == EndorsementState::Accepted) {
+      MessageDialog::showMessage(tr("You've already endorsed MO2 Revamped. Thank you!"),
+                                 this);
+    } else {
+      QMessageBox::information(this, tr("Thank you!"),
+                               tr("Thank you for your endorsement!"));
+    }
     break;
   }
 
   case EndorsementState::Refused: {
+    if (ours && before == EndorsementState::Accepted) {
+      MessageDialog::showMessage(tr("Your endorsement of MO2 Revamped was withdrawn."),
+                                 this);
+    }
     // don't spam message boxes if the user doesn't want to endorse
     log::info(
         "MO2 Revamped will not be endorsed and will no longer ask you to endorse.");
@@ -5511,6 +7280,7 @@ void MainWindow::nxmEndorsementToggled(QString, int, QVariant, QVariant resultDa
 
   case EndorsementState::NoDecision: {
     log::error("bad status '{}' in endorsement response", itor->toString());
+    toggleRevampedEndorseState();
     return;
   }
   }
@@ -5528,9 +7298,22 @@ void MainWindow::nxmEndorsementToggled(QString, int, QVariant, QVariant resultDa
 
 void MainWindow::nxmTrackedModsAvailable(QVariant userData, QVariant resultData, int)
 {
-  QMap<QString, QString> gameNames;
+  // MO2 Revamped: Nexus writes domains in lower case, some plugins don't
+  // (Oblivion, Morrowind), and several games may share one (the GTA trilogy)
+  QMultiHash<QString, QString> gameNames;
   for (auto game : m_PluginContainer.plugins<IPluginGame>()) {
-    gameNames[game->gameNexusName()] = game->gameShortName();
+    gameNames.insert(game->gameNexusName().toLower(), game->gameShortName().toLower());
+  }
+
+  // MO2 Revamped: the tracked mods in a set, read once, not the whole reply
+  // converted again for each mod
+  std::set<std::pair<QString, int>> tracked;
+  for (const auto& item : resultData.toList()) {
+    const auto results = item.toMap();
+    for (const QString& game :
+         gameNames.values(results["domain_name"].toString().toLower())) {
+      tracked.emplace(game, results["mod_id"].toInt());
+    }
   }
 
   for (unsigned int i = 0; i < ModInfo::getNumMods(); i++) {
@@ -5538,17 +7321,8 @@ void MainWindow::nxmTrackedModsAvailable(QVariant userData, QVariant resultData,
     if (modInfo->nexusId() <= 0)
       continue;
 
-    bool found       = false;
-    auto resultsList = resultData.toList();
-    for (auto item : resultsList) {
-      auto results = item.toMap();
-      if ((gameNames[results["domain_name"].toString()].compare(
-               modInfo->gameName(), Qt::CaseInsensitive) == 0) &&
-          (results["mod_id"].toInt() == modInfo->nexusId())) {
-        found = true;
-        break;
-      }
-    }
+    const bool found =
+        tracked.count({modInfo->gameName().toLower(), modInfo->nexusId()}) > 0;
 
     modInfo->setIsTracked(found);
     modInfo->saveMeta();
@@ -5591,8 +7365,15 @@ void MainWindow::nxmDownloadURLs(QString, int, int, QVariant, QVariant resultDat
 }
 
 void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resultData,
-                                      int)
+                                      int requestID)
 {
+  // MO2 Revamped: only the import's own reply; the connection also brings the
+  // categories dialog's "Load from Nexus", which must not reset the categories
+  // behind the dialog's Cancel
+  if (requestID != m_categoryImportRequest || m_categoryImportRequest < 0) {
+    return;
+  }
+  m_categoryImportRequest = -1;
   QVariantMap result          = resultData.toMap();
   QVariantList categories     = result["categories"].toList();
   CategoryFactory& catFactory = CategoryFactory::instance();
@@ -5601,15 +7382,27 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
     gameNames << game->gameName() << game->gameShortName() << game->gameNexusName();
   }
 
+  categories.removeIf([&gameNames](const QVariant& category) {
+    const QVariantMap catMap = category.toMap();
+    return CategoryFactory::isNexusGameRootCategory(
+        catMap["name"].toString(), catMap["category_id"].toInt(), gameNames);
+  });
+  // MO2 Revamped: an answer with nothing to import emptied the categories; they
+  // are kept, as the categories window does
+  if (categories.isEmpty()) {
+    log::warn("Nexus returned no categories to import for {}", gameName);
+    MessageDialog::showMessage(
+        tr("Nexus returned no valid categories. The current list and mappings were "
+           "kept."),
+        this);
+    return;
+  }
+
   catFactory.reset();
   for (auto category : categories) {
     auto catMap = category.toMap();
     const QString categoryName = catMap["name"].toString();
     const int categoryID       = catMap["category_id"].toInt();
-    if (CategoryFactory::isNexusGameRootCategory(categoryName, categoryID,
-                                                 gameNames)) {
-      continue;
-    }
 
     std::vector<CategoryFactory::NexusCategory> nexusCat;
     nexusCat.push_back(CategoryFactory::NexusCategory(categoryName, categoryID));
@@ -5617,77 +7410,82 @@ void MainWindow::nxmGameInfoAvailable(QString gameName, QVariant, QVariant resul
   }
 }
 
-void MainWindow::nxmRequestFailed(QString gameName, int modID, int, QVariant, int,
-                                  int errorCode, const QString& errorString)
+void MainWindow::nxmRequestFailed(QString gameName, int modID, int fileID, QVariant,
+                                  int requestID, int errorCode,
+                                  const QString& errorString)
 {
-  if (errorCode == QNetworkReply::ContentAccessDenied ||
-      errorCode == QNetworkReply::ContentNotFoundError) {
+  // MO2 Revamped: the check of who uploaded the MO2 Revamped page fails quietly
+  if (requestID >= 0 && requestID == s_ownerCheckRequest) {
+    endListingOwnerCheck();
+    log::debug("couldn't ask Nexus who uploaded the MO2 Revamped page: {}", errorString);
+    return;
+  }
+  // MO2 Revamped's own endorsement: one sentence for each refusal Nexus
+  // explains, its answer for anything else, never the bare error code
+  if (requestID >= 0 && requestID == s_endorseRequest) {
+    s_endorseRequest   = -1;
+    const QString code = errorCode == 401 ? QStringLiteral("UNAUTHORIZED")
+                                          : NexusInterface::problemCode(errorString);
+    QString text;
+    if (code == QLatin1String("IS_OWN_MOD")) {
+      rememberListingOwner(NexusInterface::instance().getAPIUserAccount().id(), true);
+      text = NexusInterface::knownProblem(code);
+    } else if (code == QLatin1String("ALREADY_ENDORSED")) {
+      m_OrganizerCore.settings().nexus().setEndorsementState(EndorsementState::Accepted);
+      text = tr("You've already endorsed MO2 Revamped. Thank you!");
+    } else if (code == QLatin1String("ALREADY_ABSTAINED")) {
+      m_OrganizerCore.settings().nexus().setEndorsementState(EndorsementState::Refused);
+      text = tr("You already chose not to endorse MO2 Revamped. You can still endorse it "
+                "from this menu.");
+    } else if (!code.isEmpty()) {
+      text = NexusInterface::knownProblem(code);
+    } else {
+      // what the server said, not Qt's "Error transferring <address> - server
+      // replied: ..." around it
+      static const QRegularExpression replied(QStringLiteral("server replied: (.+)$"));
+      const auto m = replied.match(errorString);
+      text = tr("Nexus didn't accept the endorsement: %1")
+                 .arg(m.hasMatch() ? m.captured(1).trimmed() : errorString);
+    }
+    log::warn("MO2 Revamped endorsement: {} ({})", text, errorCode);
+    toggleRevampedEndorseState();
+    MessageDialog::showMessage(text, this);
+    return;
+  }
+  // a refusal Nexus explains for any other mod: its sentence, without the
+  // error code and address
+  if (!NexusInterface::problemCode(errorString).isEmpty()) {
+    log::info("{}", errorString);
+    MessageDialog::showMessage(errorString, this);
+    return;
+  }
+  // MO2 Revamped: the code is Nexus' HTTP status (403 hidden, 404 removed);
+  // compared with Qt's error numbers, every removed mod showed an error. Only
+  // about a mod itself: a refused download link names a file too
+  if (modID > 0 && fileID <= 0 && (errorCode == 403 || errorCode == 404)) {
     log::debug("{}",
                tr("Mod ID %1 no longer seems to be available on Nexus.").arg(modID));
 
     // update last checked timestamp on orphaned mods as well to avoid repeating
     // requests
-    QString gameNameReal;
-    for (IPluginGame* game : m_PluginContainer.plugins<IPluginGame>()) {
-      if (game->gameNexusName() == gameName) {
-        gameNameReal = game->gameShortName();
-        break;
-      }
-    }
-    auto orphanedMods = ModInfo::getByModID(gameNameReal, modID);
+    auto orphanedMods = ModInfo::getByModID(
+        gameOfNexusDomain(m_PluginContainer, m_OrganizerCore.managedGame(), gameName),
+        modID);
     for (auto mod : orphanedMods) {
       mod->setLastNexusUpdate(QDateTime::currentDateTimeUtc());
       mod->setLastNexusQuery(QDateTime::currentDateTimeUtc());
     }
+  } else if (errorCode == 429) {
+    // MO2 Revamped: the limit was hit again after waiting several times; the
+    // pause already had its one notice
+    log::warn("{}", tr("Error %1: Request to Nexus failed: %2")
+                        .arg(errorCode)
+                        .arg(errorString));
   } else {
     MessageDialog::showMessage(
         tr("Error %1: Request to Nexus failed: %2").arg(errorCode).arg(errorString),
-        this);
+        this, true);
   }
-}
-
-BSA::EErrorCode MainWindow::extractBSA(BSA::Archive& archive, BSA::Folder::Ptr folder,
-                                       const QString& destination,
-                                       QProgressDialog& progress)
-{
-  QDir().mkdir(destination);
-  BSA::EErrorCode result = BSA::ERROR_NONE;
-  QString errorFile;
-
-  for (unsigned int i = 0; i < folder->getNumFiles(); ++i) {
-    BSA::File::Ptr file = folder->getFile(i);
-    BSA::EErrorCode res = archive.extract(file, qUtf8Printable(destination));
-    if (res != BSA::ERROR_NONE) {
-      reportError(tr("failed to read %1: %2").arg(file->getName().c_str()).arg(res));
-      result = res;
-    }
-    progress.setLabelText(file->getName().c_str());
-    progress.setValue(progress.value() + 1);
-    QCoreApplication::processEvents();
-    if (progress.wasCanceled()) {
-      result = BSA::ERROR_CANCELED;
-    }
-  }
-
-  if (result != BSA::ERROR_NONE) {
-    if (QMessageBox::critical(
-            this, tr("Error"),
-            tr("failed to extract %1 (errorcode %2)").arg(errorFile).arg(result),
-            QMessageBox::Ok | QMessageBox::Cancel) == QMessageBox::Cancel) {
-      return result;
-    }
-  }
-
-  for (unsigned int i = 0; i < folder->getNumSubFolders(); ++i) {
-    BSA::Folder::Ptr subFolder = folder->getSubFolder(i);
-    BSA::EErrorCode res        = extractBSA(
-        archive, subFolder,
-        destination.mid(0).append("/").append(subFolder->getName().c_str()), progress);
-    if (res != BSA::ERROR_NONE) {
-      return res;
-    }
-  }
-  return BSA::ERROR_NONE;
 }
 
 bool MainWindow::extractProgress(QProgressDialog& progress, int percentage,
@@ -5699,65 +7497,112 @@ bool MainWindow::extractProgress(QProgressDialog& progress, int percentage,
   return !progress.wasCanceled();
 }
 
-void MainWindow::extractBSATriggered(QTreeWidgetItem* item)
+QStringList MainWindow::archivePaths(const QTreeWidgetItem* item) const
+{
+  // each archive row keeps its origin's ID; a group's title is a display name
+  // ("Base game"), not an origin
+  QStringList paths;
+  const auto addArchive = [&](const QTreeWidgetItem* archiveItem) {
+    const QVariant originID = archiveItem->data(1, Qt::UserRole);
+    if (!originID.isValid()) {
+      return;
+    }
+    const FilesOrigin& origin =
+        m_OrganizerCore.directoryStructure()->getOriginByID(originID.toInt());
+    paths.append(QDir::fromNativeSeparators(ToQString(origin.getPath())) + "/" +
+                 archiveItem->text(0));
+  };
+  if (!item->parent()) {
+    for (int i = 0; i < item->childCount(); ++i) {
+      addArchive(item->child(i));
+    }
+  } else {
+    addArchive(item);
+  }
+  return paths;
+}
+
+void MainWindow::extractBSATriggered(const QStringList& archivePaths)
 {
   using namespace boost::placeholders;
 
-  QString origin;
+  if (archivePaths.isEmpty()) {
+    return;
+  }
 
   QString targetFolder =
       FileDialogMemory::getExistingDirectory("extractBSA", this, tr("Extract BSA"));
-  QStringList archives = {};
   if (!targetFolder.isEmpty()) {
-    if (!item->parent()) {
-      for (int i = 0; i < item->childCount(); ++i) {
-        archives.append(item->child(i)->text(0));
-      }
-      origin = QDir::fromNativeSeparators(
-          ToQString(m_OrganizerCore.directoryStructure()
-                        ->getOriginByName(ToWString(item->text(0)))
-                        .getPath()));
-    } else {
-      origin = QDir::fromNativeSeparators(
-          ToQString(m_OrganizerCore.directoryStructure()
-                        ->getOriginByName(ToWString(item->text(1)))
-                        .getPath()));
-      archives = QStringList({item->text(0)});
-    }
-
-    for (auto archiveName : archives) {
+    for (const auto& archivePath : archivePaths) {
       BSA::Archive archive;
-      QString archivePath = QString("%1\\%2").arg(origin).arg(archiveName);
-      BSA::EErrorCode result =
-          archive.read(archivePath.toLocal8Bit().constData(), true);
+      // the archive library takes wide paths, so names outside the system code
+      // page work; the short 8.3 form used before is missing on volumes without
+      // short names
+      BSA::EErrorCode result = BSA::ERROR_INVALIDDATA;
+      try {
+        result = archive.read(
+            std::filesystem::path(QDir::toNativeSeparators(archivePath).toStdWString()),
+            true);
+      } catch (const std::exception& e) {
+        // MO2 Revamped: a damaged or crafted archive is refused with an
+        // exception (bsatk); out of this slot it closed MO2
+        log::error("failed to read archive {}: {}", archivePath, e.what());
+        reportError(tr("failed to read %1: %2").arg(archivePath).arg(e.what()));
+        return;
+      }
       if ((result != BSA::ERROR_NONE) && (result != BSA::ERROR_INVALIDHASHES)) {
-        reportError(tr("failed to read %1: %2").arg(archivePath).arg(result));
+        reportError(
+            tr("failed to read %1: %2").arg(archivePath, QString::number(result)));
         return;
       }
 
       QProgressDialog progress(this);
+      progress.setWindowTitle(tr("Extract BSA"));
+      progress.setFixedWidth(600);
       progress.setMaximum(100);
       progress.setValue(0);
       progress.show();
-      archive.extractAll(
-          QDir::toNativeSeparators(targetFolder).toLocal8Bit().constData(),
+      const BSA::EErrorCode extracted = archive.extractAll(
+          std::filesystem::path(QDir::toNativeSeparators(targetFolder).toStdWString()),
           boost::bind(&MainWindow::extractProgress, this, boost::ref(progress), _1,
                       _2));
+      // MO2 Revamped: files that couldn't be written (a full disk, a folder that
+      // can't be written to) went unsaid, as if the archive had been extracted
+      if (extracted != BSA::ERROR_NONE) {
+        archive.close();
+        reportError(tr("Some files of %1 couldn't be extracted to %2. Check that the "
+                       "folder can be written to and that the disk has room.")
+                        .arg(QDir::toNativeSeparators(archivePath),
+                             QDir::toNativeSeparators(targetFolder)));
+        return;
+      }
       if (result == BSA::ERROR_INVALIDHASHES) {
         reportError(
             tr("This archive contains invalid hashes. Some files may be broken."));
       }
       archive.close();
+      if (progress.wasCanceled()) {
+        return;
+      }
     }
   }
 }
 
 void MainWindow::on_bsaList_customContextMenuRequested(const QPoint& pos)
 {
+  QTreeWidgetItem* item = ui->bsaList->itemAt(pos);
+  if (item == nullptr) {
+    return;
+  }
+
+  // MO2 Revamped: the archives are taken now. The menu runs events while it is
+  // open, and a refresh then rebuilt the list and deleted the item: Extract read
+  // the deleted item and could crash
+  const QStringList archives = archivePaths(item);
   QMenu menu;
   QAction* extractAction = menu.addAction(
-      tr("Extract..."), [=, item = ui->bsaList->itemAt(pos)]() {
-    extractBSATriggered(item);
+      tr("Extract..."), [this, archives]() {
+    extractBSATriggered(archives);
   });
   extractAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/export.svg"));
 
@@ -5795,10 +7640,16 @@ void MainWindow::on_actionChange_Game_triggered()
 void MainWindow::on_displayCategoriesBtn_toggled(bool checked)
 {
   if (!m_FilterOptionsDialog) {
-    return;
+    return;  // cov-exclude: the dialog is made in the constructor, before the button can be toggled
   }
 
   if (checked) {
+    // the dialog itself takes the focus: given to the list, Qt marks its first
+    // row as if it were selected. Tab still goes to the list
+    if (ui->filters->currentIndex().isValid()) {
+      ui->filters->setCurrentIndex({});
+    }
+    m_FilterOptionsDialog->setFocus();
     m_FilterOptionsDialog->show();
     m_FilterOptionsDialog->raise();
     m_FilterOptionsDialog->activateWindow();
@@ -5809,7 +7660,7 @@ void MainWindow::on_displayCategoriesBtn_toggled(bool checked)
 
 void MainWindow::removeFromToolbar(QAction* action)
 {
-  const auto& title = action->text();
+  const auto title = pinnedTitle(action);
   auto& list        = *m_OrganizerCore.executablesList();
 
   auto itor = list.find(title);
@@ -5840,6 +7691,8 @@ void MainWindow::toolBar_customContextMenuRequested(const QPoint& point)
 
   // did not click a link button, show the default context menu
   std::unique_ptr<QMenu> m(createPopupMenu());
+  // with no menu bar, nothing would bring a hidden command bar back
+  m->removeAction(ui->toolBar->toggleViewAction());
   m->exec(ui->toolBar->mapToGlobal(point));
 }
 
@@ -5865,17 +7718,388 @@ const char* MainWindow::PATTERN_BACKUP_REGEX =
     "\\.(\\d\\d\\d\\d_\\d\\d_\\d\\d_\\d\\d_\\d\\d_\\d\\d)";
 const char* MainWindow::PATTERN_BACKUP_DATE = "yyyy_MM_dd_hh_mm_ss";
 
-bool MainWindow::createBackup(const QString& filePath, const QDateTime& time)
+namespace
+{
+// MO2 Revamped: keeps the newest ten backups of a set of files saved together (the
+// plugin order's), counted by the first file's; each older one goes with all its files
+void removeOldBackupSets(const QStringList& files, const QString& glob)
+{
+  constexpr int keep = 10;
+  const QFileInfo first(files.front());
+  const QStringList backups =
+      first.absoluteDir().entryList({first.fileName() + glob}, QDir::Files, QDir::Name);
+  QStringList old;
+  for (int i = 0; i < backups.size() - keep; ++i) {
+    const QString suffix = backups.at(i).mid(first.fileName().size());
+    for (const QString& file : files) {
+      if (QFileInfo::exists(file + suffix)) {
+        old.append(file + suffix);
+      }
+    }
+  }
+  if (!old.isEmpty() && !shellDelete(old)) {
+    const auto e = ::GetLastError();
+    log::warn("failed to remove old backups: {}", formatSystemMessage(e));
+  }
+}
+}  // namespace
+
+bool MainWindow::createBackup(const QString& filePath, const QDateTime& time,
+                              bool removeOld)
 {
   QString outPath = filePath + "." + time.toString(PATTERN_BACKUP_DATE);
   if (shellCopy(QStringList(filePath), QStringList(outPath), this)) {
-    QFileInfo fileInfo(filePath);
-    removeOldFiles(fileInfo.absolutePath(), fileInfo.fileName() + PATTERN_BACKUP_GLOB,
-                   10, QDir::Name);
+    if (removeOld) {
+      QFileInfo fileInfo(filePath);
+      removeOldFiles(fileInfo.absolutePath(), fileInfo.fileName() + PATTERN_BACKUP_GLOB,
+                     10, QDir::Name);
+    }
     return true;
   } else {
     return false;
   }
+}
+
+void MainWindow::offerScriptExtenderLaunch()
+{
+  if (m_ScriptExtenderOffered || m_ScriptExtenderOfferPending) {
+    return;
+  }
+  // not over another question (the first start's category setup, an install):
+  // one retry waits for it, however many refreshes come meanwhile
+  if (QApplication::activeModalWidget() != nullptr) {
+    m_ScriptExtenderOfferPending = true;
+    QTimer::singleShot(1000, this, [this] {
+      m_ScriptExtenderOfferPending = false;
+      offerScriptExtenderLaunch();
+    });
+    return;
+  }
+  const auto extender = m_OrganizerCore.gameFeatures().gameFeature<ScriptExtender>();
+  if (extender == nullptr || !extender->isInstalled()) {
+    return;
+  }
+
+  const QString file = m_OrganizerCore.settings().filename();
+  constexpr auto offeredKey = "Settings/script_extender_launch_offered";
+  if (QSettings(file, QSettings::IniFormat).value(offeredKey, false).toBool()) {
+    m_ScriptExtenderOffered = true;
+    return;
+  }
+
+  // the program in the list that starts the loader
+  QString title;
+  for (const auto& exe : *m_OrganizerCore.executablesList()) {
+    if (!exe.hide() &&
+        ScriptExtenderSetup::isLoader(exe.binaryInfo().absoluteFilePath(), *extender)) {
+      title = exe.title();
+      break;
+    }
+  }
+  const int index = title.isEmpty() ? -1 : ui->executablesListBox->findText(title);
+  if (index <= 0) {
+    return;
+  }
+
+  m_ScriptExtenderOffered = true;
+  QSettings(file, QSettings::IniFormat).setValue(offeredKey, true);
+  if (ui->executablesListBox->currentIndex() == index) {
+    return;
+  }
+
+  const QString name = ScriptExtenderSetup::displayName(*extender);
+  FluentContentDialog dialog(
+      this, QStringLiteral("ScriptExtenderLaunchDialog"),
+      tr("Start the game with %1?").arg(name),
+      tr("%1 is installed. Mods that need it work only when the game starts through it: "
+         "the Run button can start \"%2\" instead of \"%3\". You can change it later in "
+         "the list next to Run.")
+          .arg(name, title, ui->executablesListBox->currentText()));
+  auto* use   = dialog.addButton(tr("Use %1").arg(name), true);
+  auto* later = dialog.addButton(tr("Not now"));
+  connect(use, &QPushButton::clicked, &dialog, &QDialog::accept);
+  connect(later, &QPushButton::clicked, &dialog, &QDialog::reject);
+  ScriptExtenderSetup::fitHeight(dialog, 500);
+  if (dialog.exec() == QDialog::Accepted) {
+    ui->executablesListBox->setCurrentIndex(index);
+  }
+}
+
+void MainWindow::askFirstStartQuestions()
+{
+  // one question at a time
+  if (QApplication::activeModalWidget() != nullptr) {
+    QTimer::singleShot(1000, this, [this] {
+      askFirstStartQuestions();
+    });
+    return;
+  }
+  if (m_OrganizerCore.settings().firstStart()) {
+    // MO2 Revamped: no game wiki question here. It came right after creating
+    // an instance, between the theme and category questions, as a plain
+    // message box that looked like one of the notices; the wiki stays one
+    // click away under "..." > "Game support wiki".
+
+    // first start: how the categories begin
+    enum
+    {
+      ImportNexus = 101,
+      OldDefaults,
+      DoNothing
+    };
+    FluentContentDialog setup(
+        this, QStringLiteral("CategorySetupDialog"), tr("Category setup"),
+        tr("If you've already connected to Nexus, you can automatically import Nexus "
+           "categories for this game (if applicable). Otherwise, use the old Mod "
+           "Organizer default category structure, or leave the categories blank (for "
+           "manual setup)."));
+    const bool nexus = NexusInterface::instance().getAccessManager()->validated();
+    if (nexus) {
+      FluentChoices::addOption(setup, ImportNexusGlyph, tr("&Import Nexus categories"),
+                               tr("Map this game's Nexus categories to yours "
+                                  "automatically."),
+                               ImportNexus)
+          ->setRecommended(true);
+    }
+    FluentChoices::addOption(setup, OldDefaultsGlyph, tr("Use &old category defaults"),
+                             tr("Start with the categories Mod Organizer has always "
+                                "come with."),
+                             OldDefaults)
+        ->setRecommended(!nexus);
+    FluentChoices::addOption(setup, ManualCategoriesGlyph, tr("Do &nothing"),
+                             tr("Start without categories and set them up yourself."),
+                             DoNothing);
+    auto* later = setup.addButton(tr("&Close"));
+    connect(later, &QPushButton::clicked, &setup, &QDialog::reject);
+    setup.resize(560, setup.sizeHint().height());
+
+    const int categoryChoice = setup.exec();
+    if (categoryChoice == ImportNexus) {
+      importCategories(false);
+    } else if (categoryChoice == DoNothing) {
+      m_CategoryFactory.reset();
+    } else if (categoryChoice == OldDefaults) {
+      m_CategoryFactory.loadCategories();
+    }
+    m_CategoryFactory.saveCategories();
+
+    m_OrganizerCore.settings().setFirstStart(false);
+  } else {
+    if (m_LastVersion < QVersionNumber(2, 5) &&
+        !GlobalSettings::hideCategoryReminder()) {
+      // an instance from before 2.5: categories now follow Nexus through
+      // mappings, which it doesn't have yet
+      enum
+      {
+        ImportNexus = 101,
+        OpenEditor,
+        DisableMappings
+      };
+      FluentContentDialog migrate(
+          this, QStringLiteral("CategoryMigrationDialog"), tr("Set up category mappings"),
+          tr("Since version 2.5, Mod Organizer gives mods their category by mapping the "
+             "Nexus categories to yours. This instance was made with an older version "
+             "and has no mappings yet."));
+      if (NexusInterface::instance().getAccessManager()->validated()) {
+        FluentChoices::addOption(migrate, ImportNexusGlyph,
+                                 tr("&Import Nexus categories"),
+                                 tr("Map this game's Nexus categories to yours "
+                                    "automatically."),
+                                 ImportNexus)
+            ->setRecommended(true);
+      }
+      FluentChoices::addOption(migrate, CategoryEditorGlyph, tr("&Open categories dialog"),
+                               tr("Set up the mappings yourself in the category editor."),
+                               OpenEditor);
+      FluentChoices::addOption(migrate, DisableMappingsGlyph,
+                               tr("&Disable Nexus mappings"),
+                               tr("Keep categories as they are. You can turn mappings "
+                                  "back on in Settings."),
+                               DisableMappings);
+      auto* dontShow = new QCheckBox(tr("&Don't show this again"), &migrate);
+      migrate.body()->addSpacing(4);
+      migrate.body()->addWidget(dontShow);
+      auto* close = migrate.addButton(tr("&Close"));
+      connect(close, &QPushButton::clicked, &migrate, &QDialog::reject);
+      migrate.resize(560, migrate.sizeHint().height());
+
+      const int choice = migrate.exec();
+      if (choice == ImportNexus) {
+        importCategories(dontShow->isChecked());
+      } else if (choice == OpenEditor) {
+        this->ui->filtersEdit->click();
+      } else if (choice == DisableMappings) {
+        Settings::instance().nexus().setCategoryMappings(false);
+      }
+      if (dontShow->isChecked()) {
+        GlobalSettings::setHideCategoryReminder(true);
+      }
+    }
+  }
+}
+
+void MainWindow::offerMergeRecovery()
+{
+  // not over another question (the replaced mods' one)
+  if (QApplication::activeModalWidget() != nullptr) {
+    QTimer::singleShot(1000, this, [this] {
+      offerMergeRecovery();
+    });
+    return;
+  }
+  auto* installer      = m_OrganizerCore.installationManager();
+  // also removes what a merge had extracted when it stopped before touching the mod
+  const auto leftovers = installer->mergeLeftovers();
+  if (leftovers.empty()) {
+    return;
+  }
+  QStringList names;
+  for (const auto& leftover : leftovers) {
+    names.append(leftover.mod);
+  }
+
+  enum
+  {
+    Later = 0,
+    Finish,
+    Undo
+  };
+  FluentContentDialog dialog(
+      this, QStringLiteral("UnfinishedMergeDialog"), tr("Finish merging mods"),
+      tr("Mod Organizer stopped while it was adding an archive's files to these "
+         "installed mods, so each has only part of them:\n\n%1\n\nFinish adds the rest "
+         "of the files. Undo takes out the ones already added and puts back the files "
+         "they replaced, so the mods are as they were before. Later changes nothing, "
+         "and Mod Organizer asks again at the next start.")
+          .arg(names.join(QLatin1Char('\n'))));
+  auto* finish = dialog.addButton(tr("Finish"), true);
+  auto* undo   = dialog.addButton(tr("Undo"));
+  auto* later  = dialog.addButton(tr("Later"));
+  connect(finish, &QPushButton::clicked, &dialog, [&dialog] {
+    dialog.done(Finish);
+  });
+  connect(undo, &QPushButton::clicked, &dialog, [&dialog] {
+    dialog.done(Undo);
+  });
+  connect(later, &QPushButton::clicked, &dialog, &QDialog::reject);
+  dialog.resize(560, dialog.sizeHint().height());
+
+  const int choice = dialog.exec();
+  if (choice != Finish && choice != Undo) {
+    return;
+  }
+  QStringList failed;
+  for (const auto& leftover : leftovers) {
+    if (!(choice == Finish ? installer->finishMerge(leftover)
+                           : installer->undoMerge(leftover))) {
+      failed.append(QStringLiteral("%1: %2").arg(leftover.mod,
+                                                 QDir::toNativeSeparators(leftover.slot)));
+    }
+  }
+  if (!failed.isEmpty()) {
+    QMessageBox::warning(this, tr("Finish merging mods"),
+                         tr("These could not be completed; close any program using the "
+                            "mods' files. Their files stay in these folders, and Mod "
+                            "Organizer asks again at the next start:\n\n%1")
+                             .arg(failed.join(QLatin1Char('\n'))));
+  }
+  m_OrganizerCore.refresh();
+}
+
+void MainWindow::offerReplacedModsRecovery()
+{
+  // not over another question (the first start's category setup)
+  if (QApplication::activeModalWidget() != nullptr) {
+    QTimer::singleShot(1000, this, [this] {
+      offerReplacedModsRecovery();
+    });
+    return;
+  }
+  // after this one's question, or at once when it has none
+  QTimer::singleShot(0, this, [this] {
+    offerMergeRecovery();
+  });
+  auto* installer            = m_OrganizerCore.installationManager();
+  QStringList older;
+  const QStringList leftovers = installer->replacedLeftovers(&older);
+  if (leftovers.isEmpty()) {
+    return;
+  }
+
+  QStringList names;
+  for (const QString& path : leftovers) {
+    names.append(QFileInfo(path).fileName());
+  }
+
+  enum
+  {
+    Later = 0,
+    Restore,
+    Discard
+  };
+  QString text =
+      tr("These mods still have a previous version from a Replace that did not finish: "
+         "Mod Organizer stopped partway, or the previous version could not go to the "
+         "Recycle Bin.\n\n%1\n\nRestore puts each previous version back and sends the "
+         "version in its place, if there is one, to the Recycle Bin. Discard sends the "
+         "previous versions to the Recycle Bin and keeps the versions in place. Later "
+         "changes nothing, and Mod Organizer asks again at the next start.")
+          .arg(names.join(QLatin1Char('\n')));
+  if (!older.isEmpty()) {
+    QStringList shown;
+    for (const QString& path : older) {
+      shown.append(QDir::toNativeSeparators(path));
+    }
+    text += QStringLiteral("\n\n") +
+            tr("Older copies of these mods stay where they are, and Mod Organizer offers "
+               "them at a later start:\n%1")
+                .arg(shown.join(QLatin1Char('\n')));
+  }
+  FluentContentDialog dialog(this, QStringLiteral("ReplacedModsDialog"),
+                             tr("Finish replacing mods"), text);
+  auto* restore = dialog.addButton(tr("Restore"), true);
+  auto* discard = dialog.addButton(tr("Discard"));
+  auto* later   = dialog.addButton(tr("Later"));
+  connect(restore, &QPushButton::clicked, &dialog, [&dialog] {
+    dialog.done(Restore);
+  });
+  connect(discard, &QPushButton::clicked, &dialog, [&dialog] {
+    dialog.done(Discard);
+  });
+  connect(later, &QPushButton::clicked, &dialog, &QDialog::reject);
+  dialog.resize(560, dialog.sizeHint().height());
+
+  const int choice = dialog.exec();
+  if (choice != Restore && choice != Discard) {
+    return;
+  }
+
+  QStringList failed;
+  for (const QString& path : leftovers) {
+    if (!(choice == Restore ? installer->restoreLeftover(path)
+                            : installer->discardLeftover(path))) {
+      failed.append(QDir::toNativeSeparators(path));
+    }
+  }
+  if (!failed.isEmpty()) {
+    QMessageBox::warning(this, tr("Finish replacing mods"),
+                         tr("These stay where they are, and Mod Organizer asks again at "
+                            "the next start:\n\n%1")
+                             .arg(failed.join(QLatin1Char('\n'))));
+  }
+  m_OrganizerCore.refresh();
+}
+
+bool MainWindow::backUpBeforeRestore(const QStringList& files)
+{
+  const QDateTime now = QDateTime::currentDateTime();
+  for (const QString& file : files) {
+    // keeps the older ones: the backup being restored can be the oldest
+    if (QFileInfo::exists(file) && !createBackup(file, now, false)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrder)
@@ -5913,14 +8137,26 @@ void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrde
     const QStringList pluginOrderFiles{
         profile->getPluginsFileName(), profile->getLoadOrderFileName(),
         profile->getLockedOrderFileName()};
+    // MO2 Revamped: the older backups are trimmed once the whole set is saved, and as
+    // sets. File by file, a backup that failed half way had already deleted an older
+    // complete set's plugin list, which then couldn't be restored
     bool pluginOrderCreated = true;
+    QStringList made;
     for (const QString& filePath : pluginOrderFiles) {
-      if (!createBackup(filePath, now)) {
+      if (!createBackup(filePath, now, false)) {
         pluginOrderCreated = false;
         break;
       }
+      made.append(filePath + "." + now.toString(PATTERN_BACKUP_DATE));
     }
-    if (!pluginOrderCreated) {
+    if (pluginOrderCreated) {
+      removeOldBackupSets(pluginOrderFiles, PATTERN_BACKUP_GLOB);
+    } else {
+      // the files of this set already made go: it can't be restored without all of them,
+      // and kept, it would count as one of the ten and push out a complete one
+      for (const QString& file : made) {
+        QFile::remove(file);
+      }
       failedParts.append(tr("plugin order"));
     }
   }
@@ -6007,16 +8243,15 @@ QString MainWindow::queryRestore(const QString& filePath)
   const QString dialogDescription =
       isModListBackup
           ? tr("Choose a saved mod list for this profile. Restoring it replaces "
-               "the current mod list; MO2 does not back up the current version "
-               "automatically.")
+               "the current mod list; MO2 backs up the current one first.")
           : tr("Choose a saved plugin load order for this profile. Restoring it "
-               "replaces the current plugin load order; MO2 does not back up the "
-               "current version automatically.");
+               "replaces the current plugin load order; MO2 backs up the current "
+               "one first.");
   const QString choiceDescription =
       isModListBackup ? tr("Restore this saved mod list.")
                       : tr("Restore this saved plugin load order.");
   SelectionDialog dialog(
-      dialogDescription, this, QSize(28, 28));
+      dialogDescription, this);
   dialog.setWindowTitle(dialogTitle);
   if (auto* titleLabel = dialog.findChild<QLabel*>(QStringLiteral("titleLabel"))) {
     titleLabel->setText(dialogTitle);
@@ -6032,7 +8267,7 @@ QString MainWindow::queryRestore(const QString& filePath)
       incompleteLoadOrderBackupFound = true;
       return;
     }
-    dialog.addChoice(FluentIcons::icon(":/MO/gui/mainwindow/restore.svg"), displayName,
+    dialog.addChoice(displayName,
                      choiceDescription, suffix);
   };
   for (const QFileInfo& info : boost::adaptors::reverse(files)) {
@@ -6041,7 +8276,7 @@ QString MainWindow::queryRestore(const QString& filePath)
     if (match.hasMatch()) {
       QDateTime time = QDateTime::fromString(match.captured(1), PATTERN_BACKUP_DATE);
       addBackupChoice(match.captured(1),
-                      tr("Backup from %1").arg(time.toString()));
+                      tr("Backup from %1").arg(QLocale().toString(time, QLocale::ShortFormat)));
     } else if (match2.hasMatch()) {
       addBackupChoice(match2.captured(1), match2.captured(1));
     }
@@ -6053,12 +8288,18 @@ QString MainWindow::queryRestore(const QString& filePath)
             ? tr("No complete plugin order backup is available. The saved "
                  "plugin list, load order, and locked order must all be present.")
             : tr("There are no backups to restore");
+    // the body says what is missing; the heading already says there are none
+    const bool modList =
+        QFileInfo(filePath).fileName().compare("modlist.txt", Qt::CaseInsensitive) == 0;
     showProfileBackupPrompt(
-        this, tr("No Backups"),
+        this, tr("No backups"),
         incompleteLoadOrderBackupFound
             ? tr("No complete plugin-order backup is available.")
             : tr("There are no backups to restore."),
-        message, tr("OK"));
+        incompleteLoadOrderBackupFound ? message
+        : modList ? tr("This profile has no saved mod list backups.")
+                  : tr("This profile has no saved plugin order backups."),
+        tr("OK"));
     return QString();
   }
 
@@ -6100,10 +8341,22 @@ void MainWindow::restorePluginOrderBackup()
     const QString backupName = QFileInfo(pluginName).fileName() + "." + choice;
     if (!showProfileBackupPrompt(
             this, tr("Confirm restore"), tr("Restore this plugin order?"),
-            tr("This replaces the current plugin list and load order. MO2 does "
-               "not back up the current version automatically.\n\n%1")
+            tr("This replaces the current plugin list and load order. MO2 backs "
+               "up the current ones first.\n\n%1")
                 .arg(backupName),
             tr("Restore backup"), tr("Cancel"))) {
+      return;
+    }
+
+    // MO2 Revamped: a refresh under way ends first. A save asked for during it
+    // waited for its end, and then wrote the list in memory over the restored
+    // files (MO 2448); now it is written here, before the files are kept
+    m_OrganizerCore.waitForDirectoryRefresh();
+    m_OrganizerCore.savePluginList();
+    if (!backUpBeforeRestore(destinationFiles)) {
+      showProfileBackupPrompt(
+          this, tr("Restore failed"), tr("The current plugin order could not be backed up."),
+          tr("No files were restored."), tr("OK"));
       return;
     }
 
@@ -6245,10 +8498,17 @@ void MainWindow::restoreModListBackup()
     }
     if (!showProfileBackupPrompt(
             this, tr("Confirm restore"), tr("Restore this mod list?"),
-            tr("This replaces the current mod list and does not create a "
-               "backup of it automatically.\n\n%1")
+            tr("This replaces the current mod list. MO2 backs up the current "
+               "one first.\n\n%1")
                 .arg(backupName),
             tr("Restore backup"), tr("Cancel"))) {
+      return;
+    }
+    m_OrganizerCore.currentProfile()->writeModlistNow(true);
+    if (!backUpBeforeRestore({modlistName})) {
+      showProfileBackupPrompt(this, tr("Restore failed"),
+                              tr("The current mod list could not be backed up."),
+                              tr("No files were restored."), tr("OK"));
       return;
     }
     if (!shellCopy(modlistName + "." + choice, modlistName, true, this)) {
@@ -6294,20 +8554,18 @@ void MainWindow::deleteProfileModListBackup()
     if (timestampMatch.hasMatch()) {
       const QDateTime time = QDateTime::fromString(
           timestampMatch.captured(1), PATTERN_BACKUP_DATE);
-      dialog.addChoice(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                       tr("Backup from %1").arg(time.toString()),
-                       tr("Permanently delete this saved mod list backup."),
+      dialog.addChoice(tr("Backup from %1").arg(QLocale().toString(time, QLocale::ShortFormat)),
+                       tr("Send this saved mod list backup to the Recycle Bin."),
                        info.absoluteFilePath());
     } else if (legacyMatch.hasMatch()) {
-      dialog.addChoice(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                       legacyMatch.captured(1),
-                       tr("Permanently delete this saved mod list backup."),
+      dialog.addChoice(legacyMatch.captured(1),
+                       tr("Send this saved mod list backup to the Recycle Bin."),
                        info.absoluteFilePath());
     }
   }
 
   if (dialog.numChoices() == 0) {
-    showProfileBackupPrompt(this, tr("No Backups"),
+    showProfileBackupPrompt(this, tr("No backups"),
                             tr("There are no mod list backups to delete."),
                             tr("This profile has no saved mod list backups."),
                             tr("OK"));
@@ -6325,25 +8583,25 @@ void MainWindow::deleteProfileModListBackup()
   if (selectedPath.isEmpty() ||
       selectedInfo.absolutePath() != modlistInfo.absolutePath() ||
       !selectedInfo.fileName().startsWith(modlistInfo.fileName() + ".")) {
-    return;
+    return;  // cov-exclude: the dialog accepts only its choices, files of this folder with this name listed above
   }
 
   if (!showProfileBackupPrompt(
           this, tr("Delete mod list backup"), tr("Delete this backup?"),
-          tr("Permanently delete this saved mod list backup?\n\n%1")
+          tr("Send this saved mod list backup to the Recycle Bin?\n\n%1")
               .arg(selectedInfo.fileName()),
           tr("Delete backup"), tr("Cancel"))) {
     return;
   }
 
-  if (!QFile::remove(selectedInfo.absoluteFilePath())) {
+  if (!shellRemove({selectedInfo.absoluteFilePath()}, true, this).removed()) {
     showProfileBackupPrompt(
         this, tr("Delete failed"), tr("The backup could not be deleted."),
         tr("Could not delete the selected mod list backup."), tr("OK"));
   } else {
     showProfileBackupPrompt(
         this, tr("Mod list backup deleted"), tr("Backup deleted"),
-        tr("The mod list backup was permanently deleted."), tr("OK"));
+        tr("The mod list backup went to the Recycle Bin."), tr("OK"));
   }
 }
 
@@ -6379,21 +8637,19 @@ void MainWindow::deleteProfileLoadOrderBackup()
     if (timestampMatch.hasMatch()) {
       const QDateTime time = QDateTime::fromString(
           timestampMatch.captured(1), PATTERN_BACKUP_DATE);
-      dialog.addChoice(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                       tr("Backup from %1").arg(time.toString()),
-                       tr("Permanently delete this saved plugin load order."),
+      dialog.addChoice(tr("Backup from %1").arg(QLocale().toString(time, QLocale::ShortFormat)),
+                       tr("Send this saved plugin load order to the Recycle Bin."),
                        info.absoluteFilePath());
     } else if (legacyMatch.hasMatch()) {
-      dialog.addChoice(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                       legacyMatch.captured(1),
-                       tr("Permanently delete this saved plugin load order."),
+      dialog.addChoice(legacyMatch.captured(1),
+                       tr("Send this saved plugin load order to the Recycle Bin."),
                        info.absoluteFilePath());
     }
   }
 
   if (dialog.numChoices() == 0) {
     showProfileBackupPrompt(
-        this, tr("No Backups"),
+        this, tr("No backups"),
         tr("There are no plugin-order backups to delete."),
         tr("This profile has no saved plugin-order backups."), tr("OK"));
     return;
@@ -6410,7 +8666,7 @@ void MainWindow::deleteProfileLoadOrderBackup()
   if (selectedPath.isEmpty() ||
       selectedInfo.absolutePath() != pluginInfo.absolutePath() ||
       !selectedInfo.fileName().startsWith(pluginInfo.fileName() + ".")) {
-    return;
+    return;  // cov-exclude: the dialog accepts only its choices, files of this folder with this name listed above
   }
 
   const QString suffix = selectedInfo.fileName().mid(pluginInfo.fileName().size());
@@ -6420,24 +8676,23 @@ void MainWindow::deleteProfileLoadOrderBackup()
       m_OrganizerCore.currentProfile()->getLockedOrderFileName() + suffix};
   if (!showProfileBackupPrompt(
           this, tr("Delete plugin order backup"), tr("Delete this backup?"),
-          tr("Permanently delete this saved plugin-order backup?\n\n%1")
+          tr("Send this saved plugin-order backup to the Recycle Bin?\n\n%1")
               .arg(selectedInfo.fileName()),
           tr("Delete backup"), tr("Cancel"))) {
     return;
   }
 
-  QStringList failedFiles;
-  bool removedAny = false;
+  QStringList existing;
   for (const QString& path : backupPaths) {
-    if (!QFileInfo::exists(path)) {
-      continue;
-    }
-    if (QFile::remove(path)) {
-      removedAny = true;
-    } else {
-      failedFiles.append(QFileInfo(path).fileName());
+    if (QFileInfo::exists(path)) {
+      existing.append(path);
     }
   }
+  QStringList failedFiles;
+  for (const QString& path : shellRemove(existing, true, this).remaining) {
+    failedFiles.append(QFileInfo(path).fileName());
+  }
+  const bool removedAny = failedFiles.size() < existing.size();
 
   if (!failedFiles.isEmpty()) {
     showProfileBackupPrompt(
@@ -6449,7 +8704,7 @@ void MainWindow::deleteProfileLoadOrderBackup()
   } else if (removedAny) {
     showProfileBackupPrompt(
         this, tr("Plugin order backup deleted"), tr("Backup deleted"),
-        tr("The plugin-order backup was permanently deleted."), tr("OK"));
+        tr("The plugin-order backup went to the Recycle Bin."), tr("OK"));
   }
 }
 
@@ -6460,47 +8715,83 @@ void MainWindow::on_managedArchiveLabel_linkHovered(const QString&)
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 {
-  // Accept copy or move drags to the download window. Link drags are not
-  // meaningful (Well, they are - we could drop a link in the download folder,
-  // but you need privileges to do that).
-  if (ui->downloadTab->isVisible() &&
-      (event->proposedAction() == Qt::CopyAction ||
-       event->proposedAction() == Qt::MoveAction) &&
-      event->answerRect().intersects(ui->downloadTab->rect())) {
+  // Accept copy or move drags. Link drags are not meaningful (Well, they are -
+  // we could drop a link in the download folder, but you need privileges to do
+  // that).
+  // MO2 Revamped: archives dropped anywhere in the window install (the mod
+  // list's own drop says where); on the downloads they are only copied there
+  log::info("window: drag entered, action {}, {} url(s)",
+            static_cast<int>(event->proposedAction()),
+            event->mimeData() != nullptr ? event->mimeData()->urls().size() : 0);
+  if (event->proposedAction() != Qt::CopyAction &&
+      event->proposedAction() != Qt::MoveAction) {
+    return;
+  }
 
-    // If I read the documentation right, this won't work under a motif windows
-    // manager and the check needs to be done at the drop. However, that means
-    // the user might be allowed to drop things which we can't sanely process
-    QMimeData const* data = event->mimeData();
+  bool anyLocal = false;
+  if (!droppableArchives(event->mimeData(), &anyLocal)) {
+    return;
+  }
+  // a web link only means something to the downloads (it starts a download)
+  if (anyLocal || ui->downloadView->isVisible()) {
+    event->accept();
+    m_dragHasArchives = anyLocal;
+    updateDownloadsDropHint(mapToGlobal(event->position().toPoint()));
+  }
+}
 
-    if (data->hasUrls()) {
-      QStringList extensions =
-          m_OrganizerCore.installationManager()->getSupportedExtensions();
-
-      // This is probably OK - scan to see if these are moderately sane archive
-      // types
-      QList<QUrl> urls = data->urls();
-      bool ok          = true;
-      for (const QUrl& url : urls) {
-        if (url.isLocalFile()) {
-          QString local = url.toLocalFile();
-          bool fok      = false;
-          for (auto ext : extensions) {
-            if (local.endsWith(ext, Qt::CaseInsensitive)) {
-              fok = true;
-              break;
-            }
-          }
-          if (!fok) {
-            ok = false;
-            break;
-          }
-        }
-      }
-      if (ok) {
-        event->accept();
-      }
+bool MainWindow::droppableArchives(const QMimeData* data, bool* anyLocal) const
+{
+  *anyLocal = false;
+  if (data == nullptr || !data->hasUrls()) {
+    return false;
+  }
+  const QStringList extensions =
+      m_OrganizerCore.installationManager()->getSupportedExtensions();
+  for (const QUrl& url : data->urls()) {
+    if (!url.isLocalFile()) {
+      continue;
     }
+    *anyLocal = true;
+    const QFileInfo info(url.toLocalFile());
+    if (!info.isFile() || !extensions.contains(info.suffix(), Qt::CaseInsensitive)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void MainWindow::dragMoveEvent(QDragMoveEvent* event)
+{
+  updateDownloadsDropHint(mapToGlobal(event->position().toPoint()));
+  QMainWindow::dragMoveEvent(event);
+}
+
+void MainWindow::dragLeaveEvent(QDragLeaveEvent* event)
+{
+  // also when the drag is cancelled (Escape), or the mod list takes it
+  m_dragHasArchives = false;
+  if (m_downloadsDropHint != nullptr) {
+    m_downloadsDropHint->hideHint();
+  }
+  QMainWindow::dragLeaveEvent(event);
+}
+
+void MainWindow::updateDownloadsDropHint(const QPoint& globalPos)
+{
+  // by where the list is, not by the widget under the point: that depends on
+  // which widget the drag went to, and the hints over the lists are widgets too
+  const QPoint local = ui->downloadView->mapFromGlobal(globalPos);
+  const bool over    = m_dragHasArchives && ui->downloadView->isVisible() &&
+                    ui->downloadView->rect().contains(local);
+  if (over) {
+    if (auto* hint = DropHintOverlay::forView(m_downloadsDropHint, ui->downloadView,
+                                              tr("Drop to add to Downloads"),
+            FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/files/archive.svg")))) {
+      hint->showHint();
+    }
+  } else if (m_downloadsDropHint != nullptr) {
+    m_downloadsDropHint->hideHint();
   }
 }
 
@@ -6528,7 +8819,9 @@ void MainWindow::dropLocalFile(const QUrl& url, const QString& outputDir, bool m
       break;
     default:
     case QMessageBox::YesRole:
-      target = m_OrganizerCore.downloadManager()->getDownloadFileName(file.fileName());
+      // MO2 Revamped: a free name; without rename the same path came back and
+      // the copy (told yes to all) replaced the archive already there
+      target = m_OrganizerCore.downloadManager()->getDownloadFileName(file.fileName(), true);
       break;
     }
   }
@@ -6545,20 +8838,145 @@ void MainWindow::dropLocalFile(const QUrl& url, const QString& outputDir, bool m
   }
 }
 
+void MainWindow::logDragDropState()
+{
+  // OLE needs a single-threaded apartment: in a multithreaded one Qt can't
+  // register the windows as drop targets and every drag ends at once
+  APTTYPE type          = APTTYPE_CURRENT;
+  APTTYPEQUALIFIER qual = APTTYPEQUALIFIER_NONE;
+  const HRESULT apt     = CoGetApartmentType(&type, &qual);
+  // S_FALSE: already initialized here (as Qt does); RPC_E_CHANGED_MODE: the
+  // thread is multithreaded
+  const HRESULT ole = OleInitialize(nullptr);
+  if (SUCCEEDED(ole)) {
+    OleUninitialize();
+  }
+
+  // drops from Explorer are refused by a process running elevated
+  bool elevated = false;
+  HANDLE token  = nullptr;
+  if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    TOKEN_ELEVATION elevation{};
+    DWORD size = 0;
+    if (GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation),
+                            &size)) {
+      elevated = elevation.TokenIsElevated != 0;
+    }
+    CloseHandle(token);
+  }
+
+  const bool sta = SUCCEEDED(apt) &&
+                   (type == APTTYPE_STA || type == APTTYPE_MAINSTA);
+  // the log panel shows warnings to everyone: say it in words, keep the codes
+  // for the debug level
+  if (elevated) {
+    log::warn("Dragging files from Explorer into MO2 won't work while MO2 runs as "
+              "administrator.");
+  } else if (!sta || ole == RPC_E_CHANGED_MODE) {
+    log::warn("Dragging files from other programs into MO2 may not work.");
+  }
+  log::debug("drag and drop: apartment {} (hr 0x{:x}), OleInitialize 0x{:x}, "
+             "elevated {}",
+             static_cast<int>(type), static_cast<unsigned>(apt),
+             static_cast<unsigned>(ole), elevated);
+}
+
 void MainWindow::dropEvent(QDropEvent* event)
 {
-  Qt::DropAction action = event->proposedAction();
-  QString outputDir     = m_OrganizerCore.downloadManager()->getOutputDirectory();
-  if (action == Qt::MoveAction) {
-    // Tell windows I'm taking control and will delete the source of a move.
-    event->setDropAction(Qt::TargetMoveAction);
+  m_dragHasArchives = false;
+  if (m_downloadsDropHint != nullptr) {
+    m_downloadsDropHint->hideHint();
   }
-  for (const QUrl& url : event->mimeData()->urls()) {
-    if (url.isLocalFile()) {
-      dropLocalFile(url, outputDir, action == Qt::MoveAction);
-    } else {
-      m_OrganizerCore.downloadManager()->startDownloadURLs(QStringList() << url.url());
+  const QList<QUrl> urls = event->mimeData()->urls();
+
+  // MO2 Revamped: onto the downloads, they are copied (or moved) into the
+  // downloads folder; anywhere else, the archives install one after another
+  QWidget* at = childAt(event->position().toPoint());
+  const bool onDownloads =
+      ui->downloadView->isVisible() && at != nullptr &&
+      (at == ui->downloadView || ui->downloadView->isAncestorOf(at));
+
+  // the mod list's own drops (archives, downloads, a folder) are its own;
+  // only its rows take them: on its header or scroll bars the drop comes
+  // here and installs like anywhere else in the window
+  QWidget* modRows = ui->modList->viewport();
+  if (at != nullptr && (at == modRows || modRows->isAncestorOf(at))) {
+    event->ignore();
+    return;
+  }
+
+  if (!onDownloads) {
+    QStringList archives;
+    QStringList links;
+    for (const QUrl& url : urls) {
+      if (url.isLocalFile()) {
+        archives << url.toLocalFile();
+      } else {
+        links << url.url();
+      }
     }
+    if (archives.isEmpty()) {
+      event->ignore();
+      return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    log::info("{} archive(s) dropped on the window", archives.size());
+    // web links that came along start their downloads, as on the downloads
+    for (const QString& link : links) {
+      log::info("link dropped with the archives, downloading: {}", link);
+      m_OrganizerCore.downloadManager()->startDownloadURLs(QStringList() << link);
+    }
+    // after the drop has ended: Explorer waits for it, and the installers open
+    // their own windows
+    QTimer::singleShot(0, this, [this, archives] {
+      activateWindow();
+      m_OrganizerCore.installArchives(archives);
+    });
+    return;
+  }
+
+  const QString outputDir = m_OrganizerCore.downloadManager()->getOutputDirectory();
+  bool anyLocal           = false;
+  for (const QUrl& url : urls) {
+    anyLocal = anyLocal || url.isLocalFile();
+  }
+
+  if (anyLocal) {
+    // asked after the drop, so Explorer isn't held while the question is open
+    // (a move is told to Explorer as a copy: the shell move removes them)
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    QTimer::singleShot(0, this, [this, urls, outputDir] {
+      const auto answer =
+          MOBase::TaskDialog(this, tr("Add to downloads"))
+              .main(tr("Copy or move the dropped files into the downloads folder?"))
+              .content(tr("They aren't installed: install them from the downloads "
+                          "when you want. To install them now, drop them on the mod "
+                          "list instead."))
+              .icon(QMessageBox::Question)
+              .button({tr("Copy"), QMessageBox::Yes})
+              .button({tr("Move"), QMessageBox::No})
+              .button({tr("Cancel"), QMessageBox::Cancel})
+              .exec();
+      if (answer == QMessageBox::Cancel) {
+        return;
+      }
+      const bool moveFiles = answer == QMessageBox::No;
+      for (const QUrl& url : urls) {
+        if (url.isLocalFile()) {
+          dropLocalFile(url, outputDir, moveFiles);
+        } else {
+          m_OrganizerCore.downloadManager()->startDownloadURLs(QStringList()
+                                                               << url.url());
+        }
+      }
+    });
+    return;
+  }
+
+  for (const QUrl& url : urls) {
+    m_OrganizerCore.downloadManager()->startDownloadURLs(QStringList() << url.url());
   }
   event->accept();
 }

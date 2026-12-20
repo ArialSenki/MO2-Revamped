@@ -7,7 +7,31 @@ mo2_configure_executable(organizer
 	EXTRA_TRANSLATIONS ${MO2_SUPER_PATH}/game_gamebryo/src ${MO2_UIBASE_PATH}/src
 	PRIVATE_DEPENDS
 		uibase githubpp bsatk esptk archive usvfs lootcli boost::program_options
-		DirectXTex libbsarch Qt::WebEngineWidgets Qt::WebSockets)
+		DirectXTex libbsarch zlib Qt::WebEngineWidgets Qt::WebSockets
+		Qt::Qml Qt::Quick Qt::QuickWidgets)
+
+# MO2 Revamped: the Qt Quick versions of some windows (quickui.h). The QML is
+# compiled into the executable by qmlcachegen; it imports only QtQuick, which
+# the release already ships (uibase and the web view need it)
+find_package(Qt6 REQUIRED COMPONENTS Qml Quick QuickWidgets)
+qt_policy(SET QTP0001 NEW)
+qt_add_qml_module(organizer
+	URI MO2Revamped
+	VERSION 1.0
+	RESOURCE_PREFIX /qt/qml
+	NO_PLUGIN
+	QML_FILES
+		qml/FluentText.qml
+		qml/FluentGlyph.qml
+		qml/FluentButton.qml
+		qml/FluentIconButton.qml
+		qml/FluentSearchField.qml
+		qml/FluentScrollBar.qml
+		qml/FluentToolTipArea.qml
+		qml/InstancePicker.qml
+		qml/ThemeChoice.qml
+		qml/SummaryTiles.qml
+)
 
 # Keep user-specific source paths out of Release binaries. MSVC 19.30+ requires
 # deterministic compilation for /pathmap to affect __FILE__ strings.
@@ -18,6 +42,12 @@ if(MSVC AND MSVC_VERSION GREATER_EQUAL 1930)
 	if(NOT MO2_PROJECT_SOURCE_PATH STREQUAL "")
 		target_compile_options(organizer PRIVATE
 			"$<$<CONFIG:Release>:/pathmap:${MO2_PROJECT_SOURCE_PATH}=MO2_SOURCE>")
+	endif()
+	# uibase and the other libraries' headers, from source/upstream
+	if(MO2_SUPER_PATH)
+		file(TO_CMAKE_PATH "${MO2_SUPER_PATH}" MO2_UPSTREAM_SOURCE_PATH)
+		target_compile_options(organizer PRIVATE
+			"$<$<CONFIG:Release>:/pathmap:${MO2_UPSTREAM_SOURCE_PATH}=MO2_UPSTREAM>")
 	endif()
 	# Third-party headers are compiled into organizer too. Map the shared
 	# dependency checkout before the broader user-profile mapping below.
@@ -53,6 +83,10 @@ if(NOT MO2_USVFS_OVERRIDE_ROOT STREQUAL "")
 		INTERFACE_INCLUDE_DIRECTORIES "${MO2_USVFS_OVERRIDE_ROOT}/include/usvfs")
 endif()
 
+# paths longer than MAX_PATH where Windows allows them (LongPathsEnabled); merged
+# into the manifest the linker writes (upstream 0c95bf2)
+target_sources(organizer PRIVATE app.manifest)
+
 target_link_libraries(organizer PUBLIC Shlwapi)
 if(WIN32)
 	target_link_libraries(organizer PRIVATE Dwmapi)
@@ -69,7 +103,7 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/dlls.manifest.debug.qt6"
 		CONFIGURATIONS Debug
 		RENAME dlls.manifest)
 
-# MO offers Light.qss, dark.qss and dark-black.qss: the Fluent themes are the
+# MO offers Light.qss and dark.qss: the Fluent themes are the
 # default under those names (see Build-Release.ps1)
 install(FILES
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../revamped/themes/stylesheets/MO2 Fluent v4 - Light.qss"
@@ -79,18 +113,10 @@ install(FILES
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../revamped/themes/stylesheets/MO2 Fluent v4 - Dark.qss"
 	DESTINATION bin/stylesheets
 	RENAME dark.qss)
-install(FILES
-	"${CMAKE_CURRENT_SOURCE_DIR}/../../revamped/themes/stylesheets/MO2 Fluent v4 - Dark Black.qss"
-	DESTINATION bin/stylesheets
-	RENAME dark-black.qss)
 install(DIRECTORY
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../revamped/themes/stylesheets/mo2-fluent-v4-light"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../revamped/themes/stylesheets/mo2-fluent-v4-dark"
-	"${CMAKE_CURRENT_SOURCE_DIR}/../../revamped/themes/stylesheets/mo2-fluent-v4-black"
 	DESTINATION bin/stylesheets)
-install(DIRECTORY
-	"${CMAKE_CURRENT_SOURCE_DIR}/tutorials"
-	DESTINATION bin)
 
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/markdown.html"
 	DESTINATION bin/resources)
@@ -119,11 +145,7 @@ mo2_add_filter(NAME src/application GROUPS
 	multiprocess
 	sanitychecks
 	selfupdater
-)
-
-mo2_add_filter(NAME src/browser GROUPS
-	browserdialog
-	browserview
+	updatenoticedialog
 )
 
 mo2_add_filter(NAME src/categories GROUPS
@@ -133,14 +155,53 @@ mo2_add_filter(NAME src/categories GROUPS
 	categoryimportdialog
 )
 
+mo2_add_filter(NAME src/collections GROUPS
+	collectionbrowser
+	collectiondialog
+	collectionfiles
+	collectionhost
+	collectionmanifest
+	collectionnames
+	collectionsession
+	organizercollectionhost
+	screenfitter
+	wabbajackbrowser
+	wabbajackdialog
+	wabbajackdownloads
+	wabbajackfiles
+	wabbajackhash
+	wabbajackinstaller
+	wabbajackinstance
+	wabbajacklist
+)
+
 mo2_add_filter(NAME src/core GROUPS
 	archivefiletree
 	installationmanager
+	installhost
+	organizerinstallhost
+	organizerprocesshost
+	organizerpluginhost
+	pluginhost
+	processhost
+	organizerwabbajackinstancehost
+	wabbajackinstancehost
+	organizerwabbajackdownloadhost
+	wabbajackdownloadhost
+	installationdecisions
+	installslots
+	scriptextendersetup
+	borderlesswindow
+	dialogplacement
+	winrarfallback
 	nexusinterface
+	nexusoauth
+	nexusoauthcore
 	nxmaccessmanager
 	organizercore
 	game_features
 	plugincontainer
+	gamestub
 	apiuseraccount
 	processrunner
 	qdirfiletree
@@ -163,13 +224,19 @@ mo2_add_filter(NAME src/dialogs GROUPS
 	selectiondialog
 	syncoverwritedialog
 	transfersavesdialog
-	waitingonclosedialog
 )
 
 mo2_add_filter(NAME src/downloads GROUPS
+	downloaddrop
+	downloadgroups
 	downloadlist
 	downloadlistview
+	downloadrules
 	downloadmanager
+	downloadlogic
+	downloadhost
+	organizerdownloadhost
+	downloadurl
 )
 
 mo2_add_filter(NAME src/env GROUPS
@@ -194,11 +261,18 @@ mo2_add_filter(NAME src/instances GROUPS
 	createinstancedialogpages
 	createinstancedialogui
 	instancemanager
+	instancesetup
 	instancemanagerdialog
+	nolvus
+	nolvustransfer
 )
 
 mo2_add_filter(NAME src/loot GROUPS
 	loot
+	loothost
+	organizerloothost
+	lootrun
+	lootreport
 	lootdialog
 )
 
@@ -214,9 +288,12 @@ mo2_add_filter(NAME src/mainwindow GROUPS
 	fluentsettings
 	fluentstatusdelegate
 	fluentswitch
+	fluentscrollbar
+	drophint
 	fluentmotion
 	fluenttabwidget
-	iconfetcher
+	revampedguide
+	usertheme
 	filetree
 	filetreeitem
 	filetreemodel
@@ -256,6 +333,9 @@ mo2_add_filter(NAME src/modinfo/dialog/widgets GROUPS
 mo2_add_filter(NAME src/modlist GROUPS
 	modlist
 	modlistdropinfo
+	modlisthost
+	organizermodlisthost
+	modrules
 	modlistsortproxy
 	modlistbypriorityproxy
 )
@@ -273,6 +353,9 @@ mo2_add_filter(NAME src/modlist/view GROUPS
 
 mo2_add_filter(NAME src/plugins GROUPS
 	pluginlist
+	pluginlisthost
+	organizerpluginlisthost
+	pluginorder
 	pluginlistsortproxy
 	pluginlistview
 	pluginlistcontextmenu
@@ -286,6 +369,7 @@ mo2_add_filter(NAME src/previews GROUPS
 mo2_add_filter(NAME src/profiles GROUPS
 	eldenringsavesettings
 	profile
+	profilehost
 	profileinputdialog
 	profilesdialog
 )
@@ -316,6 +400,7 @@ mo2_add_filter(NAME src/settings GROUPS
 
 mo2_add_filter(NAME src/settingsdialog GROUPS
 	settingsdialog
+	settingsdialogdeveloper
 	settingsdialogdiagnostics
 	settingsdialoggeneral
 	settingsdialognexus
@@ -349,7 +434,6 @@ mo2_add_filter(NAME src/widgets GROUPS
 	icondelegate
 	lcdnumber
 	loglist
-	loghighlighter
 	noeditdelegate
 	qtgroupingproxy
 	texteditor

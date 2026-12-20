@@ -15,6 +15,8 @@ void ModInfoDialogTab::activated()
     m_firstActivation = false;
     firstActivation();
   }
+
+  selected();
 }
 
 void ModInfoDialogTab::resetFirstActivation()
@@ -34,6 +36,11 @@ bool ModInfoDialogTab::feedFile(const QString&, const QString&)
 }
 
 void ModInfoDialogTab::firstActivation()
+{
+  // no-op
+}
+
+void ModInfoDialogTab::selected()
 {
   // no-op
 }
@@ -124,9 +131,8 @@ QWidget* ModInfoDialogTab::parentWidget()
 
 void ModInfoDialogTab::emitOriginModified()
 {
-  if (m_origin) {
-    emit originModified(m_origin->getID());
-  }
+  // -1 is a mod that's not active: only the dialog's tabs have to follow
+  emit originModified(m_origin ? m_origin->getID() : -1);
 }
 
 void ModInfoDialogTab::emitModOpen(QString name)

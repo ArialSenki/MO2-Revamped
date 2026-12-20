@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "modinfo.h"
+#include "modrules.h"
 
 #include "modinfobackup.h"
 #include "modinfoforeign.h"
@@ -34,6 +35,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "versioninfo.h"
 
 #include "shared/appconfig.h"
+#include "shared/util.h"
+#include <filesystemutilities.h>
 #include <iplugingame.h>
 #include <log.h>
 #include <report.h>
@@ -43,7 +46,13 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <QApplication>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QMutexLocker>
+#include <QSettings>
+#include <algorithm>
+#include <execution>
+#include <memory>
+#include <numeric>
 
 using namespace MOBase;
 using namespace MOShared;
@@ -58,6 +67,17 @@ QRecursiveMutex ModInfo::s_Mutex;
 
 QString ModInfo::s_HiddenExt(".mohidden");
 
+namespace
+{
+// the tests' stand-in for MOShared::shellRemove(); null in the program
+ModInfo::Remover g_remover = nullptr;
+}  // namespace
+
+void ModInfo::setRemoveForTest(Remover remover)
+{
+  g_remover = remover;
+}
+
 bool ModInfo::ByName(const ModInfo::Ptr& LHS, const ModInfo::Ptr& RHS)
 {
   return QString::compare(LHS->name(), RHS->name(), Qt::CaseInsensitive) < 0;
@@ -65,21 +85,34 @@ bool ModInfo::ByName(const ModInfo::Ptr& LHS, const ModInfo::Ptr& RHS)
 
 bool ModInfo::isSeparatorName(const QString& name)
 {
-  static QRegularExpression separatorExp(
-      QRegularExpression::anchoredPattern(".*_separator"));
-  return separatorExp.match(name).hasMatch();
+  return ModRules::isSeparatorName(name);
 }
 
 bool ModInfo::isBackupName(const QString& name)
 {
-  static QRegularExpression backupExp(
-      QRegularExpression::anchoredPattern(".*backup[0-9]*"));
-  return backupExp.match(name).hasMatch();
+  return ModRules::isBackupName(name);
 }
 
-bool ModInfo::isRegularName(const QString& name)
+bool ModInfo::isReservedDeviceName(const QString& name)
 {
-  return !isSeparatorName(name) && !isBackupName(name);
+  return ModRules::isReservedDeviceName(name);
+}
+
+bool ModInfo::isReservedModName(const QString& name)
+{
+  QStringList folders;
+  const auto* game = qApp->property("managed_game").value<IPluginGame*>();
+  if (game != nullptr) {
+    folders = game->secondaryDataDirectories().keys();
+  }
+  return ModRules::isReservedModName(name, folders);
+}
+
+QString ModInfo::reservedModNameMessage(const QString& name)
+{
+  return tr("Mod Organizer uses the name \"%1\" for the game's own files or for "
+            "Overwrite, so a mod can't have it. Choose another name.")
+      .arg(name.trimmed());
 }
 
 ModInfo::Ptr ModInfo::createFrom(const QDir& dir, OrganizerCore& core)
@@ -133,8 +166,14 @@ ModInfo::Ptr ModInfo::getByIndex(unsigned int index)
   if (index >= s_Collection.size() && index != ULONG_MAX) {
     throw MyException(tr("invalid mod index: %1").arg(index));
   }
-  if (index == ULONG_MAX)
-    return s_Collection[ModInfo::getIndex("Overwrite")];
+  if (index == ULONG_MAX) {
+    // MO2 Revamped: before Overwrite is in the list this read past its end
+    const unsigned int overwrite = ModInfo::getIndex("Overwrite");
+    if (overwrite >= s_Collection.size()) {
+      throw MyException(tr("invalid mod index: %1").arg(index));
+    }
+    return s_Collection[overwrite];
+  }
   return s_Collection[index];
 }
 
@@ -142,8 +181,10 @@ std::vector<ModInfo::Ptr> ModInfo::getByModID(QString game, int modID)
 {
   QMutexLocker locker(&s_Mutex);
 
+  // MO2 Revamped: by reference; a copy of every entry's name and indices
+  // per call made an update check of thousands of mods take seconds
   std::vector<unsigned int> match;
-  for (auto iter : s_ModsByModID) {
+  for (const auto& iter : s_ModsByModID) {
     if (iter.first.second == modID) {
       if (iter.first.first.compare(game, Qt::CaseInsensitive) == 0) {
         match.insert(match.end(), iter.second.begin(), iter.second.end());
@@ -166,10 +207,16 @@ ModInfo::Ptr ModInfo::getByName(const QString& name)
 {
   QMutexLocker locker(&s_Mutex);
 
-  return s_Collection[ModInfo::getIndex(name)];
+  // MO2 Revamped: a missing name gave UINT_MAX and indexed past the end
+  const unsigned int index = ModInfo::getIndex(name);
+  if (index >= s_Collection.size()) {
+    return nullptr;
+  }
+
+  return s_Collection[index];
 }
 
-bool ModInfo::removeMod(unsigned int index)
+bool ModInfo::deleteFolder(unsigned int index)
 {
   QMutexLocker locker(&s_Mutex);
 
@@ -178,34 +225,56 @@ bool ModInfo::removeMod(unsigned int index)
   }
 
   ModInfo::Ptr modInfo = s_Collection[index];
+  if (!modInfo->isRegular()) {
+    return true;
+  }
 
-  // remove the actual mod (this is the most likely to fail so we do this first)
-  if (modInfo->isRegular()) {
-    if (!shellDelete(QStringList(modInfo->absolutePath()), true)) {
+  // Windows reports success when a file in use is skipped, and uibase's
+  // shellDelete() deletes for good where there is no Recycle Bin; a mod half
+  // gone would come back at the next refresh with part of its files
+  const auto remove = g_remover != nullptr ? g_remover : &MOShared::shellRemove;
+  const auto removal =
+      remove({modInfo->absolutePath()}, true, QApplication::activeWindow());
+  if (!removal.removed()) {
+    // not when the user said no to Windows' "delete for good?"
+    if (!removal.aborted) {
       reportError(
-          tr("remove: failed to delete mod '%1' directory").arg(modInfo->name()));
-      return false;
+          tr("\"%1\" couldn't be removed. Close programs using its files and try again.")
+              .arg(modInfo->name()));
     }
+    return false;
+  }
+  return true;
+}
+
+void ModInfo::forgetMod(unsigned int index)
+{
+  QMutexLocker locker(&s_Mutex);
+
+  if (index >= s_Collection.size()) {
+    throw Exception(tr("remove: invalid mod index %1").arg(index));
   }
 
-  // update the indices
-  s_ModsByName.erase(s_ModsByName.find(modInfo->name()));
-
-  auto iter = s_ModsByModID.find(
-      std::pair<QString, int>(modInfo->gameName(), modInfo->nexusId()));
-  if (iter != s_ModsByModID.end()) {
-    std::vector<unsigned int> indices = iter->second;
-    indices.erase(std::remove(indices.begin(), indices.end(), index), indices.end());
-    s_ModsByModID[std::pair<QString, int>(modInfo->gameName(), modInfo->nexusId())] =
-        indices;
-  }
-
-  // finally, remove the mod from the collection
   s_Collection.erase(s_Collection.begin() + index);
 
-  // and update the indices
+  // the name and Nexus id maps are rebuilt from the collection
   updateIndices();
-  return true;
+}
+
+void ModInfo::forgetMods(const QStringList& names)
+{
+  QMutexLocker locker(&s_Mutex);
+
+  std::set<QString, MOBase::FileNameComparator> gone(names.begin(), names.end());
+  const auto first = std::remove_if(s_Collection.begin(), s_Collection.end(),
+                                    [&gone](const ModInfo::Ptr& mod) {
+                                      return mod->isRegular() &&
+                                             gone.contains(mod->name());
+                                    });
+  s_Collection.erase(first, s_Collection.end());
+
+  // the name and Nexus id maps are rebuilt from the collection
+  updateIndices();
 }
 
 unsigned int ModInfo::getIndex(const QString& name)
@@ -220,20 +289,14 @@ unsigned int ModInfo::getIndex(const QString& name)
   return iter->second;
 }
 
-unsigned int ModInfo::findMod(const boost::function<bool(ModInfo::Ptr)>& filter)
-{
-  for (unsigned int i = 0U; i < s_Collection.size(); ++i) {
-    if (filter(s_Collection[i])) {
-      return i;
-    }
-  }
-  return UINT_MAX;
-}
-
 void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
                              bool displayForeign, std::size_t refreshThreadCount)
 {
   TimeThis tt("ModInfo::updateFromDisc()");
+  // MO2 Revamped: where the time goes, in one debug line
+  QElapsedTimer stage;
+  stage.start();
+  qint64 tList = 0, tParse = 0, tCreate = 0, tUnmanaged = 0;
 
   QMutexLocker lock(&s_Mutex);
   s_Collection.clear();
@@ -244,9 +307,49 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
     QDir mods(QDir::fromNativeSeparators(modsDirectory));
     mods.setFilter(QDir::Dirs | QDir::NoDotAndDotDot);
     QDirIterator modIter(mods);
+    std::vector<QString> modPaths;
+    // MO2 Revamped: the listing already carries each folder's creation time
+    // (Windows hands it over with the name), so the mods take it from here
+    // rather than each asking the disk again; ~300 ms on ~3600 mods cold
+    QHash<QString, QDateTime> creationTimes;
     while (modIter.hasNext()) {
-      createFrom(QDir(modIter.next()), core);
+      const QFileInfo info = modIter.nextFileInfo();
+      if (info.fileName() != QLatin1String(MOShared::ReplacedModsFolder) &&
+          info.fileName() != QLatin1String(MOShared::MergingModsFolder)) {
+        modPaths.push_back(info.filePath());
+        creationTimes.insert(QDir(info.filePath()).absolutePath(), info.birthTime());
+      }
     }
+
+    // MO2 Revamped: the meta.ini files are parsed in parallel first. Qt keeps
+    // one parsed copy per file while a QSettings has it open and doesn't read
+    // an unchanged file again, so the mods made one by one below only look
+    // the values up; parsing ~3600 of them on the interface thread took about
+    // a second of every refresh and profile switch on a Nolvus list
+    tList = stage.restart();
+    std::vector<std::unique_ptr<QSettings>> parsed(modPaths.size());
+    std::vector<std::size_t> order(modPaths.size());
+    std::iota(order.begin(), order.end(), std::size_t(0));
+    std::for_each(std::execution::par, order.begin(), order.end(), [&](std::size_t i) {
+      parsed[i] = std::make_unique<QSettings>(modPaths[i] + QStringLiteral("/meta.ini"),
+                                              QSettings::IniFormat);
+      // Qt turns a section's text into values the first time it's read, and
+      // reading the mod lists the groups, which does every section: do it here
+      parsed[i]->childGroups();
+    });
+
+    tParse = stage.restart();
+    ModInfoRegular::setKnownCreationTimes(std::move(creationTimes));
+    for (const QString& modPath : modPaths) {
+      createFrom(QDir(modPath), core);
+    }
+    ModInfoRegular::setKnownCreationTimes({});
+    tCreate = stage.restart();
+    ModInfoRegular::logCreateTimes(static_cast<qsizetype>(modPaths.size()));
+
+    std::for_each(std::execution::par, parsed.begin(), parsed.end(), [](auto& settings) {
+      settings.reset();
+    });
   }
 
   auto* game     = core.managedGame();
@@ -270,6 +373,7 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
   }
 
   s_Overwrite = createFromOverwrite(core);
+  tUnmanaged  = stage.restart();
 
   std::sort(s_Collection.begin(), s_Collection.end(), ModInfo::ByName);
 
@@ -277,6 +381,63 @@ void ModInfo::updateFromDisc(const QString& modsDirectory, OrganizerCore& core,
               refreshThreadCount);
 
   updateIndices();
+  log::debug("mods read: folders {} ms, meta.ini {} ms, mods {} ms, unmanaged {} ms, "
+             "prefetch {} ms ({} mods)",
+             tList, tParse, tCreate, tUnmanaged, stage.elapsed(), s_Collection.size());
+}
+
+bool ModInfo::updateOneFromDisc(const QString& modsDirectory, const QString& name,
+                                OrganizerCore& core)
+{
+  TimeThis tt("ModInfo::updateOneFromDisc()");
+
+  if (name.isEmpty() || name == QLatin1String(MOShared::ReplacedModsFolder) ||
+      name == QLatin1String(MOShared::MergingModsFolder) ||
+      isBackupName(name) || isSeparatorName(name)) {
+    return false;
+  }
+  const QDir dir(QDir::fromNativeSeparators(modsDirectory) + "/" + name);
+  if (!dir.exists()) {
+    return false;
+  }
+
+  QMutexLocker lock(&s_Mutex);
+
+  // the same folder read before: the new object takes its place; a new one
+  // goes where a full read would put it
+  auto it = s_ModsByName.find(name);
+  // createFrom() adds an object without indexing it: a mod made through
+  // createMod() is in the collection under this name but not in the index yet,
+  // and a second object for the same folder listed the mod twice
+  std::size_t unindexed = s_Collection.size();
+  if (it == s_ModsByName.end()) {
+    for (std::size_t i = 0; i < s_Collection.size(); ++i) {
+      if (s_Collection[i] && s_Collection[i]->isRegular() &&
+          s_Collection[i]->internalName() == name) {
+        unindexed = i;
+        break;
+      }
+    }
+  }
+  const std::size_t at = it != s_ModsByName.end() ? it->second : unindexed;
+  ModInfo::Ptr fresh;
+  if (at < s_Collection.size() && s_Collection[at]->isRegular()) {
+    // the old object goes first, as in a full read: what it still had to save
+    // is written before the folder is read again, not over it afterwards
+    s_Collection[at].reset();
+    fresh.reset(new ModInfoRegular(dir, core));
+    s_Collection[at] = fresh;
+    std::sort(s_Collection.begin(), s_Collection.end(), ModInfo::ByName);
+  } else if (it != s_ModsByName.end()) {
+    return false;
+  } else {
+    fresh.reset(new ModInfoRegular(dir, core));
+    s_Collection.push_back(fresh);
+    std::sort(s_Collection.begin(), s_Collection.end(), ModInfo::ByName);
+  }
+  fresh->prefetch();
+  updateIndices();
+  return true;
 }
 
 void ModInfo::updateIndices()
@@ -391,6 +552,8 @@ std::set<QSharedPointer<ModInfo>> ModInfo::filteredMods(QString gameName,
                                                         bool addOldMods,
                                                         bool markUpdated)
 {
+  // MO2 Revamped: runs on a worker thread; a refresh clears the collection
+  QMutexLocker locker(&s_Mutex);
   std::set<QSharedPointer<ModInfo>> finalMods;
   for (QVariant result : updateData) {
     QVariantMap update = result.toMap();
@@ -438,17 +601,14 @@ void ModInfo::manualUpdateCheck(QObject* receiver, std::multimap<QString, int> I
   std::vector<QSharedPointer<ModInfo>> mods;
   std::set<std::pair<QString, int>> organizedGames;
 
-  for (auto ID : IDs) {
-    for (auto matchedMod : getByModID(ID.first, ID.second)) {
-      bool alreadyMatched = false;
-      for (auto mod : mods) {
-        if (mod == matchedMod) {
-          alreadyMatched = true;
-          break;
-        }
-      }
-      if (!alreadyMatched)
+  // MO2 Revamped: the mods already taken in a set, not a scan of the list
+  // for each one
+  std::set<const ModInfo*> matched;
+  for (const auto& ID : IDs) {
+    for (const auto& matchedMod : getByModID(ID.first, ID.second)) {
+      if (matched.insert(matchedMod.data()).second) {
         mods.push_back(matchedMod);
+      }
     }
   }
   mods.erase(std::remove_if(mods.begin(), mods.end(),
@@ -485,11 +645,6 @@ void ModInfo::manualUpdateCheck(QObject* receiver, std::multimap<QString, int> I
 void ModInfo::setVersion(const VersionInfo& version)
 {
   m_Version = version;
-}
-
-void ModInfo::setPluginSelected(const bool& isSelected)
-{
-  m_PluginSelected = isSelected;
 }
 
 void ModInfo::addCategory(const QString& categoryName)
@@ -572,6 +727,11 @@ bool ModInfo::categorySet(int categoryID) const
   return false;
 }
 
+bool ModInfo::updatePageOutsideNexus() const
+{
+  return nexusId() <= 0 && parseCustomURL().isValid();
+}
+
 QUrl ModInfo::parseCustomURL() const
 {
   if (!hasCustomURL() || url().isEmpty()) {
@@ -582,6 +742,17 @@ QUrl ModInfo::parseCustomURL() const
 
   if (!url.isValid()) {
     log::error("mod '{}' has an invalid custom url '{}'", name(), this->url());
+    return {};
+  }
+
+  // MO2 Revamped: a web page only. meta.ini can come from a Wabbajack list or
+  // a mod archive, and "Visit web page" hands the address to the shell: a
+  // file path or \\server\share ran a program or sent the Windows password
+  // hash with one click
+  const QString scheme = url.scheme().toLower();
+  if ((scheme != "http" && scheme != "https") || url.host().isEmpty()) {
+    log::warn("mod '{}': custom url '{}' is not a web page, ignored", name(),
+              this->url());
     return {};
   }
 

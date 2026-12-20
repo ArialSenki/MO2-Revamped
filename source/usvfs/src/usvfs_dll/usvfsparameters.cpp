@@ -130,7 +130,7 @@ extern "C"
 
     auto* dupe = usvfsCreateParameters();
     if (!dupe) {
-      return nullptr;
+      return nullptr;  // cov-exclude: operator new with nothrow returns null only when out of memory
     }
 
     *dupe = *p;

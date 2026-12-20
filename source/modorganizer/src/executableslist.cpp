@@ -20,7 +20,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "executableslist.h"
 
 #include "iplugingame.h"
-#include "settings.h"
 #include "utility.h"
 #include <log.h>
 
@@ -63,7 +62,9 @@ bool ExecutablesList::empty() const
   return m_Executables.empty();
 }
 
-void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
+void ExecutablesList::loadFrom(const MOBase::IPluginGame* game,
+                               const std::vector<std::map<QString, QVariant>>& saved,
+                               const QStringList& removed, const QString& modsPath)
 {
   log::debug("loading executables");
 
@@ -73,17 +74,26 @@ void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
   // executables from 2.2.0, see upgradeFromCustom()
   bool needsUpgrade = false;
 
-  for (auto& map : s.executables()) {
+  for (auto& map : saved) {
     Executable::Flags flags;
 
-    if (map["toolbar"].toBool())
+    // a key that isn't saved reads as nothing, as a map's operator[] gives
+    auto value = [&](const char* key) {
+      const auto itor = map.find(key);
+      return itor == map.end() ? QVariant() : itor->second;
+    };
+
+    if (value("toolbar").toBool())
       flags |= Executable::ShowInToolbar;
 
-    if (map["ownicon"].toBool())
+    if (value("ownicon").toBool())
       flags |= Executable::UseApplicationIcon;
 
-    if (map["hide"].toBool())
+    if (value("hide").toBool())
       flags |= Executable::Hide;
+
+    if (value("usevfs").toBool())
+      flags |= Executable::UseVfsWhenDeployed;
 
     if (map.contains("custom")) {
       // the "custom" setting only exists in older versions
@@ -91,15 +101,22 @@ void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
     }
 
     setExecutable(Executable()
-                      .title(map["title"].toString())
-                      .binaryInfo(QFileInfo(map["binary"].toString()))
-                      .arguments(map["arguments"].toString())
-                      .steamAppID(map["steamAppID"].toString())
-                      .workingDirectory(map["workingDirectory"].toString())
+                      .title(value("title").toString())
+                      .binaryInfo(QFileInfo(value("binary").toString()))
+                      .arguments(value("arguments").toString())
+                      .steamAppID(value("steamAppID").toString())
+                      .workingDirectory(value("workingDirectory").toString())
                       .flags(flags));
   }
 
-  addFromPlugin(game, IgnoreExisting);
+  // MO2 Revamped: the plugin's executables the user removed or renamed in Edit
+  // programs aren't added back
+  for (const auto& exe : getPluginExecutables(game)) {
+    if (!removed.contains(exe.title(), Qt::CaseInsensitive)) {
+      setExecutable(exe, IgnoreExisting);
+    }
+  }
+  addFromModRoots(game, removed, modsPath);
 
   if (needsUpgrade)
     upgradeFromCustom(game);
@@ -107,7 +124,7 @@ void ExecutablesList::load(const MOBase::IPluginGame* game, const Settings& s)
   dump();
 }
 
-void ExecutablesList::store(Settings& s)
+std::vector<std::map<QString, QVariant>> ExecutablesList::toSaved() const
 {
   std::vector<std::map<QString, QVariant>> v;
 
@@ -118,6 +135,10 @@ void ExecutablesList::store(Settings& s)
     map["toolbar"]          = item.isShownOnToolbar();
     map["ownicon"]          = item.usesOwnIcon();
     map["hide"]             = item.hide();
+    // only when set: the entries of every other instance stay as they were
+    if (item.flags().testFlag(Executable::UseVfsWhenDeployed)) {
+      map["usevfs"] = true;
+    }
     map["binary"]           = item.binaryInfo().filePath();
     map["arguments"]        = item.arguments();
     map["workingDirectory"] = item.workingDirectory();
@@ -126,7 +147,7 @@ void ExecutablesList::store(Settings& s)
     v.push_back(std::move(map));
   }
 
-  s.setExecutables(v);
+  return v;
 }
 
 std::vector<Executable>
@@ -164,24 +185,159 @@ ExecutablesList::getPluginExecutables(MOBase::IPluginGame const* game) const
   return v;
 }
 
-void ExecutablesList::resetFromPlugin(MOBase::IPluginGame const* game)
+std::vector<std::pair<QString, QString>>
+ExecutablesList::resetFromPlugin(MOBase::IPluginGame const* game)
 {
   log::debug("resetting plugin executables");
 
   Q_ASSERT(game != nullptr);
 
+  std::vector<std::pair<QString, QString>> renamed;
   for (const auto& exe : getPluginExecutables(game)) {
-    setExecutable(exe, MoveExisting);
+    setExecutable(exe, MoveExisting, &renamed);
   }
+  return renamed;
 }
 
-void ExecutablesList::addFromPlugin(IPluginGame const* game, SetFlags flags)
+// MO2 Revamped: whether `before` and `after` are the same file inside a mod
+// that was renamed: mods\<old name>\x\y.exe and mods\<new name>\x\y.exe
+static bool sameFileInRenamedMod(const QString& before, const QString& after,
+                                 const QString& modsPath)
+{
+  if (modsPath.isEmpty()) {
+    return false;
+  }
+
+  const QDir mods(modsPath);
+  const QString a = QDir::fromNativeSeparators(mods.relativeFilePath(before));
+  const QString b = QDir::fromNativeSeparators(mods.relativeFilePath(after));
+
+  if (a.startsWith("..") || b.startsWith("..") || QDir::isAbsolutePath(a) ||
+      QDir::isAbsolutePath(b)) {
+    return false;
+  }
+
+  const auto aSlash = a.indexOf('/');
+  const auto bSlash = b.indexOf('/');
+  if (aSlash <= 0 || bSlash <= 0) {
+    return false;
+  }
+
+  return a.mid(aSlash).compare(b.mid(bSlash), Qt::CaseInsensitive) == 0;
+}
+
+// MO2 Revamped: a program of the game plugin's that isn't in the game folder
+// but in a mod's Root folder (a collection puts the script extender there,
+// as Vortex does): that file, which a root launch runs as the game folder's;
+// empty when no mod has it. Only mods enabled in the profile in use count, and
+// only when exactly one of them has it: a disabled mod (one the user turned
+// off because it looked wrong) or two mods disagreeing never give the toolbar
+// a program to run
+static QString rootCopyOf(const MOBase::IPluginGame* game, const QFileInfo& binary,
+                          const QString& modsPath,
+                          const std::function<bool(const QString&)>& enabled)
+{
+  if (modsPath.isEmpty() || binary.fileName().isEmpty() || !enabled) {
+    return {};
+  }
+  const QDir gameDir = game->gameDirectory();
+  const QString rel  = gameDir.relativeFilePath(binary.absoluteFilePath());
+  if (rel.isEmpty() || rel.startsWith(QStringLiteral(".."))) {
+    return {};
+  }
+  const QDir mods(modsPath);
+  QString found;
+  for (const QString& mod : mods.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    if (!enabled(mod)) {
+      continue;
+    }
+    const QString candidate = mods.absoluteFilePath(mod + QStringLiteral("/Root/") + rel);
+    if (QFileInfo(candidate).isFile()) {
+      if (!found.isEmpty()) {
+        return {};
+      }
+      found = candidate;
+    }
+  }
+  return found;
+}
+
+void ExecutablesList::setRootModFilter(std::function<bool(const QString& mod)> enabled)
+{
+  m_RootModEnabled = std::move(enabled);
+}
+
+bool ExecutablesList::addFromModRoots(MOBase::IPluginGame const* game,
+                                      const QStringList& skippedTitles,
+                                      const QString& modsPath)
+{
+  bool added = false;
+
+  for (const ExecutableInfo& info : game->executables()) {
+    if (info.isValid() || skippedTitles.contains(info.title(), Qt::CaseInsensitive) ||
+        find(info.title()) != end()) {
+      continue;
+    }
+    const QString root = rootCopyOf(game, info.binary(), modsPath, m_RootModEnabled);
+    if (root.isEmpty()) {
+      continue;
+    }
+    log::debug("adding plugin executable '{}' from a mod's Root folder: {}",
+               info.title(), QDir::toNativeSeparators(root));
+    ExecutableInfo fromRoot(info.title(), QFileInfo(root));
+    for (const QString& arg : info.arguments()) {
+      fromRoot.withArgument(arg);
+    }
+    if (!info.steamAppID().isEmpty()) {
+      fromRoot.withSteamAppId(info.steamAppID());
+    }
+    Executable exe(fromRoot, Executable::UseApplicationIcon);
+    // the game folder is where it runs from
+    exe.workingDirectory(game->gameDirectory().absolutePath());
+    setExecutable(exe, IgnoreExisting);
+    added = true;
+  }
+
+  return added;
+}
+
+bool ExecutablesList::addMissingFromPlugin(MOBase::IPluginGame const* game,
+                                           const QStringList& skippedTitles,
+                                           const QString& modsPath)
 {
   Q_ASSERT(game != nullptr);
 
+  bool added = addFromModRoots(game, skippedTitles, modsPath);
+
   for (const auto& exe : getPluginExecutables(game)) {
-    setExecutable(exe, flags);
+    // MO2 Revamped: one the user removed or renamed stays that way
+    if (skippedTitles.contains(exe.title(), Qt::CaseInsensitive)) {
+      continue;
+    }
+
+    auto existing = find(exe.title());
+    if (existing == end()) {
+      log::debug("adding new plugin executable '{}'", exe.title());
+      setExecutable(exe, IgnoreExisting);
+      added = true;
+    } else if (!existing->binaryInfo().exists() && exe.binaryInfo().exists() &&
+               (sameFileInRenamedMod(existing->binaryInfo().absoluteFilePath(),
+                                     exe.binaryInfo().absoluteFilePath(), modsPath) ||
+                // or the plugin's file in the game folder was renamed (F4SEVR's
+                // loader): a missing file in the folder of the plugin's own
+                existing->binaryInfo().absolutePath().compare(
+                    exe.binaryInfo().absolutePath(), Qt::CaseInsensitive) == 0)) {
+      // MO2 Revamped: only the plugin's own path in a renamed mod; a path the
+      // user chose that's missing for now (a drive not plugged in) stays
+      // its mod was renamed: the program moved with it
+      log::debug("updating the path of plugin executable '{}'", exe.title());
+      existing->binaryInfo(exe.binaryInfo());
+      existing->workingDirectory(exe.workingDirectory());
+      added = true;
+    }
   }
+
+  return added;
 }
 
 const Executable& ExecutablesList::get(const QString& title) const
@@ -201,19 +357,34 @@ Executable& ExecutablesList::get(const QString& title)
   return const_cast<Executable&>(std::as_const(*this).get(title));
 }
 
+// MO2 Revamped: whether two paths are the same program. QFileInfo's == calls any
+// two files that don't exist the same one, so one deleted tool took another's
+// settings
+static bool sameProgram(const QFileInfo& a, const QFileInfo& b)
+{
+  const QString canonicalA = a.canonicalFilePath();
+  const QString canonicalB = b.canonicalFilePath();
+  if (!canonicalA.isEmpty() && !canonicalB.isEmpty()) {
+    return canonicalA.compare(canonicalB, Qt::CaseInsensitive) == 0;
+  }
+  return QDir::cleanPath(a.absoluteFilePath())
+             .compare(QDir::cleanPath(b.absoluteFilePath()), Qt::CaseInsensitive) == 0;
+}
+
 Executable& ExecutablesList::getByBinary(const QFileInfo& info)
 {
   for (Executable& exe : m_Executables) {
-    if (exe.binaryInfo() == info) {
+    if (sameProgram(exe.binaryInfo(), info)) {
       return exe;
     }
   }
   throw std::runtime_error("invalid info");
 }
 
-ExecutablesList::iterator ExecutablesList::find(const QString& title, bool ci)
+ExecutablesList::iterator ExecutablesList::find(const QString& title,
+                                                bool caseSensitive)
 {
-  const auto cif = ci ? Qt::CaseInsensitive : Qt::CaseSensitive;
+  const auto cif = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
 
   return std::find_if(begin(), end(), [&](auto&& e) {
     return (e.title().compare(title, cif) == 0);
@@ -221,9 +392,9 @@ ExecutablesList::iterator ExecutablesList::find(const QString& title, bool ci)
 }
 
 ExecutablesList::const_iterator ExecutablesList::find(const QString& title,
-                                                      bool ci) const
+                                                      bool caseSensitive) const
 {
-  const auto cif = ci ? Qt::CaseInsensitive : Qt::CaseSensitive;
+  const auto cif = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
 
   return std::find_if(begin(), end(), [&](auto&& e) {
     return (e.title().compare(title, cif) == 0);
@@ -232,8 +403,9 @@ ExecutablesList::const_iterator ExecutablesList::find(const QString& title,
 
 bool ExecutablesList::titleExists(const QString& title) const
 {
+  // as find() does: titles differing only in case would become one program
   auto test = [&](const Executable& exe) {
-    return exe.title() == title;
+    return exe.title().compare(title, Qt::CaseInsensitive) == 0;
   };
   return std::find_if(m_Executables.begin(), m_Executables.end(), test) !=
          m_Executables.end();
@@ -244,7 +416,8 @@ void ExecutablesList::setExecutable(const Executable& exe)
   setExecutable(exe, MergeExisting);
 }
 
-void ExecutablesList::setExecutable(const Executable& exe, SetFlags flags)
+void ExecutablesList::setExecutable(const Executable& exe, SetFlags flags,
+                                    std::vector<std::pair<QString, QString>>* renamed)
 {
   auto itor = find(exe.title());
 
@@ -265,6 +438,9 @@ void ExecutablesList::setExecutable(const Executable& exe, SetFlags flags)
       log::warn("executable '{}' was in the way and was renamed to '{}'", itor->title(),
                 *newTitle);
 
+      if (renamed != nullptr) {
+        renamed->emplace_back(itor->title(), *newTitle);
+      }
       itor->title(*newTitle);
       itor = end();
     }
@@ -360,6 +536,10 @@ void ExecutablesList::dump() const
       flags.push_back("hide");
     }
 
+    if (e.flags() & Executable::UseVfsWhenDeployed) {
+      flags.push_back("usevfs");
+    }
+
     log::debug(" . executable '{}'\n"
                "    binary: {}\n"
                "    arguments: {}\n"
@@ -375,7 +555,9 @@ Executable::Executable(QString title) : m_title(title) {}
 
 Executable::Executable(const MOBase::ExecutableInfo& info, Flags flags)
     : m_title(info.title()), m_binaryInfo(info.binary()),
-      m_arguments(info.arguments().join(" ")), m_steamAppID(info.steamAppID()),
+      // plugins give whole option strings ("-HmdEnable 1") as one item
+      m_arguments(info.arguments().join(" ")),
+      m_steamAppID(info.steamAppID()),
       m_workingDirectory(info.workingDirectory().path()), m_flags(flags)
 {}
 

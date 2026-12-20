@@ -41,6 +41,11 @@ public:
                        bool eldenRingEdition = false);
   ~AboutDialog();
 
+  // MO2 Revamped: Qt's version and license as a Fluent content dialog; Qt's
+  // own About box is laid out again by the Fluent polish once it is shown,
+  // which made it jump in size as it opened
+  static void showAboutQt(QWidget* parent);
+
 private:
   enum Licenses
   {
@@ -64,10 +69,15 @@ private:
     LICENSE_ANTLR,
     LICENSE_DXTEX,
     LICENSE_VDF,
+    LICENSE_REVAMPED,
+    LICENSE_YAFSML,
+    LICENSE_MINHOOK,
+    LICENSE_FLUENTICONS,
   };
 
 private:
   void addLicense(const QString& name, Licenses license);
+  void buildFluentLayout(const QString& applicationName, const QString& version);
 
 private slots:
   void on_creditsList_currentItemChanged(QListWidgetItem* current,

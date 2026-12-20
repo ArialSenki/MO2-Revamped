@@ -23,16 +23,84 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "settings.h"
 #include "shared/util.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
 #include <QDateTime>
+#include <QEventLoop>
 #include <QProgressDialog>
+#include <QScopeGuard>
 #include <QTemporaryFile>
+#include <QTimer>
+#include <algorithm>
+#include <atomic>
 #include <iomanip>
 #include <memory>
 #include <qstandardpaths.h>
 #include <sstream>
+#include <thread>
+#include <vector>
 #include <usvfs.h>
 
-static const char SHMID[] = "mod_organizer_instance";
+// The name of usvfs's shared memory. Upstream uses one fixed name for every
+// instance, so a game still running from another instance (or from upstream MO2,
+// with its own usvfs build) kept that memory alive and the next MO2 opened it
+// instead of making its own, starting from the other instance's files and
+// settings. The name now comes from the instance's settings file: each instance
+// has its own, while a game left running from the same instance is still found
+// by the next MO2 of that instance, as before.
+// usvfs appends "_1", "_2"... to the tree's name unless it already ends in
+// "_<number>", and reads that number back as an int when the tree grows: the name
+// must not end in digits. 25 characters, well under usvfs's limits.
+// MO2 Revamped: the build goes into the hash too (its git id, and the loaded
+// usvfs's version): a game left running from another build of MO2 (C:\MO2
+// Revamped-Dev and the release on the same global instance) has a memory laid
+// out by that build's usvfs, which this one mustn't open. A game started by an
+// earlier build is then not seen as running after an update.
+// the exports only MO2 Revamped's usvfs has; a third-party usvfs_x64.dll (Faster
+// USVFS, Parallel USVFS) may replace it and lack them, so they are looked up in
+// the loaded dll instead of imported
+struct UsvfsBatchExports
+{
+  decltype(&usvfsReserveVirtualMappings) reserve               = nullptr;
+  decltype(&usvfsVirtualLinkDirectoriesStatic) linkDirectories = nullptr;
+};
+
+static UsvfsBatchExports usvfsBatchExports();
+
+#ifndef USVFSCONNECTOR_TEST_EXPORTS
+static UsvfsBatchExports usvfsBatchExports()
+{
+#ifdef _WIN64
+  const HMODULE module = GetModuleHandleW(L"usvfs_x64.dll");
+#else
+  const HMODULE module = GetModuleHandleW(L"usvfs_x86.dll");
+#endif
+  UsvfsBatchExports exports;
+  if (module != nullptr) {
+    exports.reserve = reinterpret_cast<decltype(exports.reserve)>(
+        GetProcAddress(module, "usvfsReserveVirtualMappings"));
+    exports.linkDirectories = reinterpret_cast<decltype(exports.linkDirectories)>(
+        GetProcAddress(module, "usvfsVirtualLinkDirectoriesStatic"));
+  }
+  return exports;
+}
+#endif
+
+static std::string makeShmId(const QString& settingsFile)
+{
+  QByteArray key = QDir::cleanPath(settingsFile).toCaseFolded().toUtf8();
+  key += '|';
+  if (qApp != nullptr) {
+    key += qApp->property("revampedBuild").toString().toUtf8();
+  }
+  key += '|';
+  if (const char* v = usvfsVersionString()) {
+    key += v;
+  }
+  const QByteArray hash =
+      QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(16);
+  return "mo2r_" + hash.toStdString() + "_vfs";
+}
 using namespace MOBase;
 
 std::string to_hex(void* bufferIn, size_t bufferSize)
@@ -135,7 +203,8 @@ UsvfsConnector::UsvfsConnector()
 
   usvfsParameters* params = usvfsCreateParameters();
 
-  usvfsSetInstanceName(params, SHMID);
+  const std::string shmId = makeShmId(s.filename());
+  usvfsSetInstanceName(params, shmId.c_str());
   usvfsSetDebugMode(params, false);
   usvfsSetLogLevel(params, logLevel);
   usvfsSetCrashDumpType(params, dumpType);
@@ -148,7 +217,7 @@ UsvfsConnector::UsvfsConnector()
              " . instance: {}\n"
              " . log: {}\n"
              " . dump: {} ({})",
-             SHMID, usvfsLogLevelToString(logLevel), dumpPath.c_str(),
+             shmId, usvfsLogLevelToString(logLevel), dumpPath.c_str(),
              usvfsCrashDumpTypeToString(dumpType));
 
   usvfsCreateVFS(params);
@@ -156,6 +225,12 @@ UsvfsConnector::UsvfsConnector()
 
   usvfsClearExecutableBlacklist();
   for (auto exec : s.executablesBlacklist().split(";")) {
+    // MO2 Revamped: an empty entry becomes "\" in usvfs and matches every
+    // program, so every program would run without the VFS
+    exec = exec.trimmed();
+    if (exec.isEmpty()) {
+      continue;
+    }
     std::wstring buf = exec.toStdWString();
     usvfsBlacklistExecutable(buf.data());
   }
@@ -195,47 +270,172 @@ UsvfsConnector::~UsvfsConnector()
 
 void UsvfsConnector::updateMapping(const MappingType& mapping)
 {
+  // MO2 Revamped: one preparation at a time; the one under way stays as it is
+  if (m_UpdatingMapping) {
+    log::warn("not preparing the mods again while they are being prepared");
+    throw UsvfsConnectorException("VFS mapping already in progress");
+  }
+  m_UpdatingMapping = true;
+  const auto done = qScopeGuard([this] {
+    m_UpdatingMapping = false;
+  });
+
   const auto start = std::chrono::high_resolution_clock::now();
 
   QProgressDialog progress(qApp->activeWindow());
-  progress.setLabelText(tr("Preparing vfs"));
+  progress.setWindowTitle(tr("Starting the program"));
+  progress.setLabelText(tr("Preparing the mods for the program"));
+  progress.setMinimumWidth(420);
   progress.setMaximum(static_cast<int>(mapping.size()));
+  // MO2 Revamped: modal, for every MO2 window. The loop below keeps the events
+  // going, and the mod list, the profile or the settings could be changed while
+  // the mods were being linked from them. Messages from a second instance (a
+  // shortcut's start) still come in and are turned away above; the window goes,
+  // and the block with it, however this function ends
+  progress.setWindowModality(Qt::ApplicationModal);
   progress.show();
 
-  int value = 0;
-  int files = 0;
-  int dirs  = 0;
+  std::atomic<int> value{0};
+  std::atomic<int> files{0};
+  std::atomic<int> dirs{0};
+  std::atomic<bool> cancel{false};
+  std::atomic<bool> finished{false};
 
   log::debug("Updating VFS mappings...");
 
   usvfsClearVirtualMappings();
 
-  for (auto map : mapping) {
-    if (progress.wasCanceled()) {
-      usvfsClearVirtualMappings();
-      throw UsvfsConnectorException("VFS mapping canceled by user");
+  // MO2 Revamped: size the virtual tree for the list up front, so a long list
+  // doesn't make it grow and copy itself several times while linking
+  //
+  // MO2 Revamped: the reserve and the batch call are ours, so they are looked up
+  // in the loaded usvfs: a third-party usvfs_x64.dll (Faster USVFS, Parallel
+  // USVFS) lacks them, and a static import kept MO2 from starting at all. Without
+  // them the directories are linked one by one, as before
+  const UsvfsBatchExports batch = usvfsBatchExports();
+  const auto reserveMappings    = batch.reserve;
+  const auto linkDirectories    = batch.linkDirectories;
+  if (linkDirectories == nullptr) {
+    static bool warned = false;
+    if (!warned) {
+      warned = true;
+      log::warn("the usvfs in use has no batch linking (a third-party usvfs_x64.dll?); "
+                "linking the mods one by one");
     }
-    progress.setValue(value++);
-    if (value % 10 == 0) {
-      QCoreApplication::processEvents();
-    }
+  }
 
-    if (map.isDirectory) {
-      usvfsVirtualLinkDirectoryStatic(
-          map.source.toStdWString().c_str(), map.destination.toStdWString().c_str(),
-          (map.createTarget ? LINKFLAG_CREATETARGET : 0) | LINKFLAG_RECURSIVE);
-      ++dirs;
-    } else {
-      usvfsVirtualLinkFile(map.source.toStdWString().c_str(),
-                           map.destination.toStdWString().c_str(), 0);
-      ++files;
+  if (reserveMappings != nullptr) {
+    reserveMappings(static_cast<size_t>(
+        std::count_if(mapping.begin(), mapping.end(), [](const auto& map) {
+          return map.isDirectory;
+        })));
+  }
+
+  // MO2 Revamped: the links are made on a worker thread, in the list's order as
+  // before. usvfs reads every file of each folder it links, which takes
+  // seconds for one big mod on a large list (Nolvus: ~25 s for 3600 mods), and
+  // the window stayed frozen in between; now it keeps painting and Cancel
+  // answers at once
+  //
+  // MO2 Revamped: each run of directory mappings goes to usvfs in one batch call,
+  // which lists the folders of the next mods while the current one goes into the
+  // tree; the tree and the priorities are the same as linking one by one. File
+  // mappings are linked between the batches, in the list's order
+  std::thread worker([&] {
+    std::vector<std::wstring> sources;
+    std::vector<std::wstring> destinations;
+    std::vector<usvfsDirectoryLink> links;
+
+    // usvfs calls this after each link of a batch, on this thread; returning
+    // FALSE on Cancel stops the batch there, as the old loop stopped
+    struct Progress
+    {
+      std::atomic<int>* value;
+      std::atomic<int>* dirs;
+      std::atomic<bool>* cancel;
+    } progressData{&value, &dirs, &cancel};
+    const usvfsLinkProgressCallback onDirectoryLinked = [](size_t, void* data) -> BOOL {
+      auto& p = *static_cast<Progress*>(data);
+      ++*p.dirs;
+      ++*p.value;
+      return *p.cancel ? FALSE : TRUE;
+    };
+
+    for (auto it = mapping.begin(); it != mapping.end() && !cancel;) {
+      if (!it->isDirectory) {
+        const std::wstring source      = it->source.toStdWString();
+        const std::wstring destination = it->destination.toStdWString();
+        usvfsVirtualLinkFile(source.c_str(), destination.c_str(), 0);
+        ++files;
+        ++value;
+        ++it;
+        continue;
+      }
+
+      // the run of directory mappings starting here; the strings are all made
+      // before any pointer to them is taken
+      auto end = it;
+      while (end != mapping.end() && end->isDirectory) {
+        ++end;
+      }
+
+      sources.clear();
+      destinations.clear();
+      links.clear();
+      for (auto m = it; m != end; ++m) {
+        sources.push_back(m->source.toStdWString());
+        destinations.push_back(m->destination.toStdWString());
+      }
+      size_t i = 0;
+      for (auto m = it; m != end; ++m, ++i) {
+        links.push_back({sources[i].c_str(), destinations[i].c_str(),
+                         (m->createTarget ? LINKFLAG_CREATETARGET : 0u) |
+                             LINKFLAG_RECURSIVE});
+      }
+
+      if (linkDirectories != nullptr) {
+        linkDirectories(links.data(), links.size(), nullptr, onDirectoryLinked,
+                        &progressData);
+      } else {
+        for (const auto& link : links) {
+          if (cancel) {
+            break;
+          }
+          usvfsVirtualLinkDirectoryStatic(link.source, link.destination, link.flags);
+          onDirectoryLinked(0, &progressData);
+        }
+      }
+      it = end;
     }
+    finished = true;
+  });
+
+  QEventLoop loop;
+  QTimer poll;
+  poll.setInterval(30);
+  QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+    progress.setValue(value);
+    if (progress.wasCanceled()) {
+      cancel = true;
+    }
+    if (finished) {
+      loop.quit();
+    }
+  });
+  poll.start();
+  loop.exec();
+  worker.join();
+
+  if (cancel) {
+    usvfsClearVirtualMappings();
+    throw UsvfsConnectorException("VFS mapping canceled by user");
   }
 
   const auto end  = std::chrono::high_resolution_clock::now();
   const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
-  log::debug("VFS mappings updated, linked {} dirs and {} files in {}ms", dirs, files,
+  // MO2 Revamped: at info, so a slow start can be traced from a user's log
+  log::info("VFS mappings updated, linked {} dirs and {} files in {}ms", dirs.load(), files.load(),
              time.count());
 }
 
@@ -262,6 +462,11 @@ void UsvfsConnector::updateParams(MOBase::log::Levels logLevel,
 
   usvfsClearExecutableBlacklist();
   for (auto exec : executableBlacklist.split(";")) {
+    // MO2 Revamped: skip empty entries, see the constructor
+    exec = exec.trimmed();
+    if (exec.isEmpty()) {
+      continue;
+    }
     std::wstring buf = exec.toStdWString();
     usvfsBlacklistExecutable(buf.data());
   }
@@ -286,7 +491,12 @@ void UsvfsConnector::updateForcedLibraries(
     const QList<MOBase::ExecutableForcedLoadSetting>& forcedLibraries)
 {
   usvfsClearLibraryForceLoads();
-  for (auto setting : forcedLibraries) {
+  // usvfs puts each library at the front of its list and loads that list in
+  // order (SharedParameters::addForcedLibrary uses push_front), so handing
+  // them over from the last one makes them load in the order listed, as the
+  // Executables dialog shows them
+  for (auto it = forcedLibraries.crbegin(); it != forcedLibraries.crend(); ++it) {
+    const auto& setting = *it;
     if (setting.enabled()) {
       usvfsForceLoadLibrary(setting.process().toStdWString().data(),
                             setting.library().toStdWString().data());
@@ -327,7 +537,8 @@ std::vector<HANDLE> getRunningUSVFSProcesses()
 
     HANDLE handle = ::OpenProcess(rights, FALSE, pid);
 
-    if (handle == INVALID_HANDLE_VALUE) {
+    // OpenProcess() returns null on failure, not INVALID_HANDLE_VALUE
+    if (handle == nullptr) {
       const auto e = GetLastError();
 
       log::warn("failed to open usvfs process {}: {}", pid, formatSystemMessage(e));

@@ -100,6 +100,20 @@ void FilesOrigin::removeFile(FileIndex index)
   if (iter != m_Files.end()) {
     m_Files.erase(iter);
   }
+  m_Sources.erase(index);
+}
+
+void FilesOrigin::setSourcePath(FileIndex index, std::wstring relativePath)
+{
+  std::scoped_lock lock(m_Mutex);
+  m_Sources[index] = std::move(relativePath);
+}
+
+std::wstring FilesOrigin::sourcePath(FileIndex index) const
+{
+  std::scoped_lock lock(m_Mutex);
+  const auto it = m_Sources.find(index);
+  return it == m_Sources.end() ? std::wstring() : it->second;
 }
 
 bool FilesOrigin::containsArchive(std::wstring archiveName)

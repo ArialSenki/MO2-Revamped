@@ -1,5 +1,7 @@
 #include "settingsdialogworkarounds.h"
 #include "circularuihelpers.h"
+#include "eldenringsavesettings.h"
+#include "fluenticons.h"
 #include "settings.h"
 #include "spawn.h"
 #include "ui_settingsdialog.h"
@@ -8,11 +10,62 @@
 #include <report.h>
 
 #include <QCheckBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QSizePolicy>
+#include <QTextDocument>
+#include <QTimer>
+#include <QtMath>
 #include <QVBoxLayout>
+
+namespace
+{
+// QInputDialog::getMultiLineText() without its whole text selected on opening,
+// which painted a band behind every line, and tall enough for several entries
+QString askLines(QWidget* parent, const QString& title, const QString& label,
+                 const QString& text, bool* ok)
+{
+  QInputDialog dialog(parent);
+  dialog.setOptions(QInputDialog::UsePlainTextEditForTextInput);
+  dialog.setWindowTitle(title);
+  dialog.setLabelText(label);
+  dialog.setTextValue(text);
+  if (auto* edit = dialog.findChild<QPlainTextEdit*>()) {
+    edit->setMinimumHeight(170);
+  }
+
+  // showing the dialog selects the whole text; undone once it is up
+  QTimer::singleShot(0, &dialog, [&dialog] {
+    if (auto* edit = dialog.findChild<QPlainTextEdit*>()) {
+      QTextCursor cursor = edit->textCursor();
+      cursor.clearSelection();
+      cursor.movePosition(QTextCursor::Start);
+      edit->setTextCursor(cursor);
+
+      // whole lines: a height that fits a part of one cut the last entry
+      const int line = edit->fontMetrics().lineSpacing();
+      if (line > 0) {
+        const int chrome =
+            edit->height() - edit->viewport()->height() +
+            2 * qCeil(edit->document()->documentMargin());
+        const int lines = qCeil(double(edit->height() - chrome) / line);
+        edit->setFixedHeight(chrome + lines * line);
+      }
+    }
+  });
+
+  const bool accepted = dialog.exec() == QDialog::Accepted;
+  if (ok != nullptr) {
+    *ok = accepted;
+  }
+  return accepted ? dialog.textValue() : QString();
+}
+}  // namespace
 
 WorkaroundsSettingsTab::WorkaroundsSettingsTab(Settings& s, SettingsDialog& d)
     : SettingsTab(s, d)
@@ -90,6 +143,11 @@ WorkaroundsSettingsTab::WorkaroundsSettingsTab(Settings& s, SettingsDialog& d)
   ui->verticalLayout_23->setSpacing(4);
 
   ui->customBrowserLayout->setSpacing(4);
+  // the same button as the Paths page's
+  ui->browseCustomBrowser->setMinimumWidth(108);
+  ui->browseCustomBrowser->setAccessibleName(QObject::tr("Browse"));
+  ui->browseCustomBrowser->setIcon(FluentIcons::glyph(0xE8DA));
+  ui->browseCustomBrowser->setIconSize(QSize(16, 16));
   ui->browserCommandLayout->setSpacing(8);
   ui->maintenanceToolsLayout->setContentsMargins(9, 8, 9, 9);
   ui->maintenanceToolsLayout->setSpacing(6);
@@ -111,7 +169,18 @@ WorkaroundsSettingsTab::WorkaroundsSettingsTab(Settings& s, SettingsDialog& d)
 
   ui->appIDEdit->setText(settings().steam().appID());
   ui->steamUserEdit->setText(username);
-  ui->steamPassEdit->setText(password);
+  // the password belongs to every instance; without a user here it isn't this one's
+  ui->steamPassEdit->setText(username.isEmpty() ? QString() : password);
+  // and without a user one can't be typed: it would be neither saved nor shown
+  ui->steamPassEdit->setEnabled(!username.isEmpty());
+  QObject::connect(ui->steamUserEdit, &QLineEdit::textChanged, ui->steamPassEdit,
+                   [field = ui->steamPassEdit](const QString& user) {
+                     field->setEnabled(!user.isEmpty());
+                   });
+  // these games' programs carry their own Steam ID and don't start through Steam
+  // here, so nothing on this card has an effect on them
+  ui->steamSettingsGroup->setVisible(
+      !EldenRingSaveSettings::supports(settings().game().plugin()));
 
   // network
   ui->offlineBox->setChecked(settings().network().offlineMode());
@@ -162,7 +231,23 @@ void WorkaroundsSettingsTab::update()
   } else {
     settings().steam().setAppID("");
   }
-  settings().steam().setLogin(ui->steamUserEdit->text(), ui->steamPassEdit->text());
+  // only a real change: an instance without a user must not delete the password
+  // another instance saved
+  {
+    QString oldUser, oldPassword;
+    settings().steam().login(oldUser, oldPassword);
+    const QString shownPassword = oldUser.isEmpty() ? QString() : oldPassword;
+    // no user before and none now: whatever the password field holds, the shared
+    // password is neither saved nor deleted (clearing a saved user removes both)
+    const bool noUser = oldUser.isEmpty() && ui->steamUserEdit->text().isEmpty();
+    const QString typed = ui->steamPassEdit->text();
+    if (!noUser && (ui->steamUserEdit->text() != oldUser || typed != shownPassword)) {
+      // a password field left as shown keeps the saved one: a user typed where
+      // there was none, with the field left empty, deleted the shared password
+      settings().steam().setLogin(ui->steamUserEdit->text(),
+                                  typed == shownPassword ? oldPassword : typed);
+    }
+  }
 
   // network
   settings().network().setOfflineMode(ui->offlineBox->isChecked());
@@ -193,16 +278,16 @@ WorkaroundsSettingsTab::changeBlacklistLater(QWidget* parent, const QString& cur
 {
   bool ok = false;
 
-  QString result = QInputDialog::getMultiLineText(
-      parent, QObject::tr("Executables Blacklist"),
+  QString result = askLines(
+      parent, QObject::tr("Executables blacklist"),
       QObject::tr("Enter one executable per line to be blacklisted from the virtual "
                   "file system.\n"
                   "Mods and other virtualized files will not be visible to these "
                   "executables and\n"
                   "any executables launched by them.\n\n"
                   "Example:\n"
-                  "    Chrome.exe\n"
-                  "    Firefox.exe"),
+                  "  Chrome.exe\n"
+                  "  Firefox.exe"),
       current.split(";").join("\n"), &ok);
 
   if (!ok) {
@@ -225,8 +310,8 @@ WorkaroundsSettingsTab::changeSkipFileSuffixes(QWidget* parent,
 {
   bool ok = false;
 
-  QString result = QInputDialog::getMultiLineText(
-      parent, QObject::tr("Skip File Suffixes"),
+  QString result = askLines(
+      parent, QObject::tr("Skip file suffixes"),
       QObject::tr(
           "Enter one file suffix per line to be skipped / ignored from the virtual "
           "file system.\n"
@@ -259,8 +344,8 @@ WorkaroundsSettingsTab::changeSkipDirectories(QWidget* parent,
 {
   bool ok = false;
 
-  QString result = QInputDialog::getMultiLineText(
-      parent, QObject::tr("Skip Directories"),
+  QString result = askLines(
+      parent, QObject::tr("Skip directories"),
       QObject::tr(
           "Enter one directory per line to be skipped / ignored from the virtual "
           "file system.\n\n"
@@ -334,24 +419,30 @@ void WorkaroundsSettingsTab::browseCustomBrowser()
     return;
   }
 
-  ui->browserCommand->setText(file + " \"%1\"");
+  // quoted, or a path with spaces (C:\Program Files\...) splits at the first one
+  ui->browserCommand->setText("\"" + QDir::toNativeSeparators(file) + "\" \"%1\"");
 }
 
 void WorkaroundsSettingsTab::on_resetGeometryBtn_clicked()
 {
-  const auto r =
-      MOBase::TaskDialog(parentWidget())
-          .title(QObject::tr("Restart Mod Organizer"))
-          .main(QObject::tr("Restart Mod Organizer"))
-          .content(QObject::tr("Geometries will be reset to their default values."))
-          .icon(QMessageBox::Question)
-          .button({QObject::tr("Restart Mod Organizer"), QMessageBox::Ok})
-          .button({QObject::tr("Cancel"), QMessageBox::Cancel})
-          .exec();
+  // a message box, as Settings' other questions: the same heading and body
+  QMessageBox question(QMessageBox::Question, QObject::tr("Restart Mod Organizer"),
+                       QObject::tr("Window sizes and positions will be reset to "
+                                   "their defaults."),
+                       QMessageBox::NoButton, parentWidget());
+  auto* restart =
+      question.addButton(QObject::tr("Restart Mod Organizer"), QMessageBox::AcceptRole);
+  auto* cancel = question.addButton(QObject::tr("Cancel"), QMessageBox::RejectRole);
+  question.setDefaultButton(restart);
+  question.setEscapeButton(cancel);
+  question.exec();
 
-  if (r == QMessageBox::Ok) {
-    settings().geometry().requestReset();
-    ExitModOrganizer(Exit::Restart);
-    dialog().close();
+  if (question.clickedButton() == restart) {
+    // the main window asks for the reset and restarts once Settings has
+    // saved: closing the dialog threw the other changes made in it away, and
+    // quitting from here would skip the questions accepting it can still ask
+    dialog().setExitNeeded(dialog().exitNeeded() | Exit::Restart);
+    dialog().setRestartConfirmed(true);
+    dialog().accept();
   }
 }

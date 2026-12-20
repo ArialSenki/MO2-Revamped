@@ -1,19 +1,25 @@
 #include "fluentdialogs.h"
 
+#include "fluentchoices.h"
 #include "fluenticons.h"
 #include "fluentsettings.h"
 #include "revampedtheme.h"
 #include "settings.h"
 
 #include <QAbstractItemView>
+#include <QCommandLinkButton>
+#include <functional>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHeaderView>
+#include <QInputDialog>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QToolBar>
 #include <QToolButton>
@@ -46,14 +52,30 @@ bool insideItemView(const QWidget* w, const QWidget* root)
 
 bool isPrimary(QPushButton* button)
 {
-  if (button->isDefault()) {
-    return true;
+  // a list of choices: none of them stands out over the others
+  if (qobject_cast<QCommandLinkButton*>(button) != nullptr) {
+    return false;
   }
-  if (auto* box = qobject_cast<QDialogButtonBox*>(button->parentWidget())) {
+  auto* box = qobject_cast<QDialogButtonBox*>(button->parentWidget());
+  if (box != nullptr) {
     const auto role = box->buttonRole(button);
-    return role == QDialogButtonBox::AcceptRole || role == QDialogButtonBox::YesRole;
+    if (role == QDialogButtonBox::AcceptRole || role == QDialogButtonBox::YesRole) {
+      return true;
+    }
+    // Cancel can be what Enter presses, but the accent stays on the action
+    if (role == QDialogButtonBox::RejectRole || role == QDialogButtonBox::NoRole) {
+      const auto buttons = box->buttons();
+      const bool hasAction =
+          std::any_of(buttons.begin(), buttons.end(), [box](QAbstractButton* other) {
+            const auto r = box->buttonRole(other);
+            return r == QDialogButtonBox::AcceptRole || r == QDialogButtonBox::YesRole;
+          });
+      if (hasAction) {
+        return false;
+      }
+    }
   }
-  return false;
+  return button->isDefault();
 }
 
 // gives a widget a dynamic property the theme styles it by; only the widget
@@ -66,6 +88,179 @@ void setRole(QWidget* widget, const char* name)
   widget->setProperty(name, true);
   widget->style()->unpolish(widget);
   widget->style()->polish(widget);
+}
+
+// the shape of FluentContentDialog for the dialogs Qt and uibase build
+// themselves: the dialog's layout is emptied (their widgets stay its children)
+// and filled with a title, a body for the dialog's own widgets and the band of
+// buttons. The layout object stays when it is a QVBoxLayout, which is what
+// QInputDialog and uibase's size constraint rely on.
+struct ContentShape
+{
+  QVBoxLayout* body;
+  QHBoxLayout* footer;
+};
+
+ContentShape toContentShape(QDialog* dialog, const QString& title,
+                            const QPixmap& titleIcon = {}, int minimumWidth = 440)
+{
+  auto* root = qobject_cast<QVBoxLayout*>(dialog->layout());
+  if (root != nullptr) {
+    while (QLayoutItem* item = root->takeAt(0)) {
+      // a nested layout is its own item
+      if (QLayout* nested = item->layout()) {
+        delete nested;
+      } else {
+        delete item;
+      }
+    }
+  } else {
+    delete dialog->layout();
+    root = new QVBoxLayout(dialog);
+  }
+  root->setContentsMargins(0, 0, 0, 0);
+  root->setSpacing(0);
+  setRole(dialog, "fluentContentDialog");
+
+  // a layout rather than a widget: QMessageBox measures its layout while it
+  // changes a label's word wrap, which a widget in between would hide from it
+  auto* body = new QVBoxLayout;
+  root->addLayout(body, 1);
+  body->setContentsMargins(24, 20, 24, 24);
+  body->setSpacing(8);
+  body->addSpacerItem(new QSpacerItem(minimumWidth, 0, QSizePolicy::Fixed, QSizePolicy::Fixed));
+
+  if (!title.trimmed().isEmpty() || !titleIcon.isNull()) {
+    auto* head = new QHBoxLayout;
+    head->setContentsMargins(0, 0, 0, 0);
+    head->setSpacing(12);
+    if (!titleIcon.isNull()) {
+      auto* icon = new QLabel(dialog);
+      icon->setObjectName(QStringLiteral("fluentDialogIcon"));
+      icon->setPixmap(titleIcon);
+      icon->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+      head->addWidget(icon, 0, Qt::AlignTop);
+    }
+    auto* label = new QLabel(title, dialog);
+    label->setObjectName(QStringLiteral("fluentDialogTitle"));
+    label->setWordWrap(true);
+    head->addWidget(label, 1, Qt::AlignVCenter);
+    body->addLayout(head);
+  }
+
+  auto* band = new QFrame(dialog);
+  band->setObjectName(QStringLiteral("fluentDialogFooter"));
+  auto* footer = new QHBoxLayout(band);
+  footer->setContentsMargins(24, 24, 24, 24);
+  footer->setSpacing(8);
+  root->addWidget(band);
+
+  return {body, footer};
+}
+
+// a button box's buttons share the band's width, as in FluentContentDialog; a
+// box lays itself out again when its style changes, so this runs after the
+// show as well
+// Enter on a band button presses that button. These buttons have autoDefault off,
+// which keeps the accent on the action, and Qt would press the default one instead
+class EnterPressesFocused : public QObject
+{
+public:
+  using QObject::QObject;
+
+protected:
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (event->type() == QEvent::KeyPress) {
+      const int key = static_cast<QKeyEvent*>(event)->key();
+      if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+        if (auto* button = qobject_cast<QAbstractButton*>(watched);
+            button != nullptr && button->isEnabled()) {
+          button->click();
+          return true;
+        }
+      }
+    }
+    return QObject::eventFilter(watched, event);
+  }
+};
+
+void enterPressesItself(QAbstractButton* button)
+{
+  button->installEventFilter(new EnterPressesFocused(button));
+}
+
+void equalButtons(QDialogButtonBox* box)
+{
+  const auto apply = [box] {
+    for (int i = 0; i < box->layout()->count(); ++i) {
+      if (QSpacerItem* spacer = box->layout()->itemAt(i)->spacerItem()) {
+        spacer->changeSize(0, 0, QSizePolicy::Fixed, QSizePolicy::Fixed);
+      }
+    }
+    for (QAbstractButton* button : box->buttons()) {
+      button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+      button->setMinimumWidth(110);
+    }
+    box->layout()->invalidate();
+  };
+  apply();
+  QTimer::singleShot(0, box, apply);
+}
+
+// a button in the band or a card in the body that presses a hidden original,
+// which keeps whatever its dialog connected to it
+void pressesOriginal(QAbstractButton* copy, QAbstractButton* original)
+{
+  copy->setEnabled(original->isEnabled());
+  QObject::connect(copy, &QAbstractButton::clicked, original, &QAbstractButton::click);
+}
+
+// QInputDialog: the caption and the field under a title
+void shapeInputDialog(QInputDialog* dialog)
+{
+  auto* box = dialog->findChild<QDialogButtonBox*>();
+  if (box == nullptr || qobject_cast<QVBoxLayout*>(dialog->layout()) == nullptr) {
+    return;
+  }
+  QList<QWidget*> widgets;
+  for (int i = 0; i < dialog->layout()->count(); ++i) {
+    QWidget* widget = dialog->layout()->itemAt(i)->widget();
+    if (widget != nullptr && widget != box) {
+      widgets.append(widget);
+    }
+  }
+  const ContentShape shape = toContentShape(dialog, dialog->windowTitle());
+  for (QWidget* widget : widgets) {
+    shape.body->addWidget(widget);
+    widget->show();
+  }
+  box->setParent(shape.footer->parentWidget());
+  shape.footer->addWidget(box);
+  box->show();
+  equalButtons(box);
+}
+
+// choices as option cards
+void shapeSelectionDialog(QDialog* dialog)
+{
+  auto* box = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  if (box == nullptr ||
+      qobject_cast<QVBoxLayout*>(box->parentWidget()->layout()) == nullptr) {
+    return;
+  }
+  const auto originals = box->findChildren<QCommandLinkButton*>();
+  auto* layout = static_cast<QVBoxLayout*>(box->parentWidget()->layout());
+  const int at = layout->indexOf(box);
+  int row      = 0;
+  for (QCommandLinkButton* original : originals) {
+    auto* card = new FluentOptionCard(0, original->text(), original->description(),
+                                      box->parentWidget());
+    pressesOriginal(card, original);
+    layout->insertWidget(at + row++, card);
+  }
+  layout->addStretch(1);
+  box->hide();
 }
 
 // banner cards at the top of dialogs become a flat page title, like the
@@ -94,6 +289,7 @@ void flattenHeaders(QDialog* dialog)
         label->setIndent(0);
       }
       if (label->text().isEmpty() && label->pixmap().isNull() == false &&
+          !label->property("fluentKeepIcon").toBool() &&
           !label->objectName().contains(QLatin1String("Logo"), Qt::CaseInsensitive)) {
         label->hide();
       }
@@ -175,6 +371,9 @@ protected:
 private:
   QLabel* m_label;
   bool m_applying = false;
+  // what apply() last wrote, so a theme change can give it the new tone
+  QString m_written;
+  bool m_bad = false;
 
   void apply()
   {
@@ -183,18 +382,27 @@ private:
         QRegularExpression::CaseInsensitiveOption);
     const QString sheet = m_label->styleSheet();
     const auto match    = plain.match(sheet);
-    if (!match.hasMatch()) {
+    qsizetype start = -1, length = 0;
+    if (match.hasMatch()) {
+      m_bad  = match.captured(1).contains(QLatin1String("red"), Qt::CaseInsensitive);
+      start  = match.capturedStart();
+      length = match.capturedLength();
+    } else if (!m_written.isEmpty() && sheet.contains(m_written)) {
+      start  = sheet.indexOf(m_written);
+      length = m_written.size();
+    } else {
       return;
     }
-    const bool bad = match.captured(1).contains(QLatin1String("red"), Qt::CaseInsensitive);
     const QColor ink =
-        FluentIcons::color(bad ? FluentIcons::Tone::Critical : FluentIcons::Tone::Success);
-    m_applying = true;
+        FluentIcons::color(m_bad ? FluentIcons::Tone::Critical : FluentIcons::Tone::Success);
+    m_written     = QStringLiteral("color: %1;").arg(ink.name());
     QString fixed = sheet;
-    fixed.replace(match.capturedStart(), match.capturedLength(),
-                  QStringLiteral("color: %1;").arg(ink.name()));
-    m_label->setStyleSheet(fixed);
-    m_applying = false;
+    fixed.replace(start, length, m_written);
+    if (fixed != sheet) {
+      m_applying = true;
+      m_label->setStyleSheet(fixed);
+      m_applying = false;
+    }
   }
 };
 
@@ -202,7 +410,6 @@ private:
 bool isOptionsDialog(const QDialog* dialog)
 {
   static const QStringList names = {
-      QStringLiteral("TransferSavesDialog"),
       QStringLiteral("LootDialog"),
   };
   return names.contains(dialog->objectName());
@@ -230,6 +437,65 @@ void polish(QDialog* dialog)
     return;
   }
   dialog->setProperty("fluentPolished", true);
+
+  // the small dialogs Qt and uibase build themselves take the content dialog's shape
+  // uibase's TaskDialog marks its choices with a description: option cards
+  FluentOptionCard* firstCard = nullptr;
+  for (QCommandLinkButton* original : dialog->findChildren<QCommandLinkButton*>()) {
+    if (!original->property("revampedOptionCard").toBool()) {
+      continue;
+    }
+    auto* layout = original->parentWidget() != nullptr
+                       ? qobject_cast<QBoxLayout*>(original->parentWidget()->layout())
+                       : nullptr;
+    QBoxLayout* owner = nullptr;
+    int at            = -1;
+    // the card goes where the command link is, in whichever layout holds it
+    const std::function<bool(QLayout*)> find = [&](QLayout* l) {
+      for (int i = 0; l != nullptr && i < l->count(); ++i) {
+        QLayoutItem* item = l->itemAt(i);
+        if (item->widget() == original) {
+          owner = qobject_cast<QBoxLayout*>(l);
+          at    = i;
+          return true;
+        }
+        if (item->layout() != nullptr && find(item->layout())) {
+          return true;
+        }
+      }
+      return false;
+    };
+    find(layout);
+    if (owner == nullptr || at < 0) {
+      continue;
+    }
+    auto* card = new FluentOptionCard(0, original->text(), original->description(),
+                                      original->parentWidget());
+    pressesOriginal(card, original);
+    owner->insertWidget(at, card);
+    QWidget::setTabOrder(original, card);
+    original->hide();
+    if (firstCard == nullptr) {
+      firstCard = card;
+    }
+  }
+  if (firstCard != nullptr) {
+    auto* band = dialog->findChild<QWidget*>(QStringLiteral("fluentDialogFooter"));
+    if (band == nullptr || band->isHidden()) {
+      firstCard->setFocus();
+    }
+  }
+
+  if (dialog->objectName() == QLatin1String("SelectionDialog")) {
+    shapeSelectionDialog(dialog);
+  } else if (auto* input = qobject_cast<QInputDialog*>(dialog)) {
+    shapeInputDialog(input);
+  } else if (auto* progress = qobject_cast<QProgressDialog*>(dialog)) {
+    progress->setMinimumWidth(440);
+    if (auto* label = progress->findChild<QLabel*>()) {
+      label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    }
+  }
 
   flattenHeaders(dialog);
 
@@ -291,10 +557,8 @@ void polish(QDialog* dialog)
 
   matchTitleBar(dialog);
 
-  // once the layouts have settled, a short scroll becomes a taller window
-  QTimer::singleShot(0, dialog, [dialog] {
-    growForShortScroll(dialog);
-  });
+  // a short scroll becomes a taller window in DialogPlacement::place(),
+  // before the dialog is centred
 }
 
 void growForShortScroll(QDialog* dialog)
@@ -316,13 +580,13 @@ void growForShortScroll(QDialog* dialog)
   if (dialog->objectName().isEmpty() || GlobalSettings::value(grownKey, false).toBool()) {
     return;
   }
-  // the screen fitDialogToAvailableScreen() used for the same dialog
+  // the screen DialogPlacement::place() used for the same dialog
   const QScreen* screen = QGuiApplication::screenAt(dialog->geometry().center());
   if (screen == nullptr) {
     screen = dialog->screen();
   }
   if (screen == nullptr) {
-    return;
+    return;  // cov-exclude: QWidget::screen() is never null while the application runs
   }
 
   int extra = 0;
@@ -404,39 +668,81 @@ void polishMessageBox(QMessageBox* box)
         FluentIcons::glyph(glyph, tone).pixmap(QSize(28, 28), box->devicePixelRatioF()));
   }
 
-  // the roomy padding of a Windows 11 dialog, and a width that does not wrap
-  // a short question onto a cramped line
-  if (auto* grid = qobject_cast<QGridLayout*>(box->layout())) {
-    grid->setContentsMargins(24, 20, 24, 20);
-    grid->setVerticalSpacing(16);
-    // Qt indents the text with a spacer column (15 px without an icon, 7 px
-    // after one) that the button row spans, so the grid's spacing comes on
-    // top of it; Windows 11 starts the text at the margin, or 16 px past the
-    // icon
-    grid->setHorizontalSpacing(0);
-    const bool hasIcon = !box->iconPixmap().isNull();
-    for (int i = 0; i < grid->count(); ++i) {
-      QSpacerItem* spacer = grid->itemAt(i)->spacerItem();
-      if (spacer != nullptr && spacer->sizeHint().height() <= 1) {
-        spacer->changeSize(hasIcon ? 16 : 0, 1, QSizePolicy::Fixed, QSizePolicy::Fixed);
+  // the shape of a content dialog; Qt keeps sizing the box itself when it shows
+  auto* buttons     = box->findChild<QDialogButtonBox*>(QStringLiteral("qt_msgbox_buttonbox"));
+  auto* text        = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_label"));
+  auto* informative = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel"));
+  auto* iconLabel   = box->findChild<QLabel*>(QStringLiteral("qt_msgboxex_icon_label"));
+  if (buttons != nullptr && text != nullptr) {
+    QList<QWidget*> others;
+    for (auto* child : box->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+      if (child != buttons && child != text && child != informative && child != iconLabel &&
+          !child->isWindow()) {
+        others.append(child);
       }
     }
-    grid->invalidate();
-  }
-  // a short question gets a comfortable width; a long text keeps no
-  // minimum, since QMessageBox measures it on one line to decide that it
-  // wraps (a minimum would stop the wrap and cut the text at the edge)
-  if (auto* text = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_label"))) {
+    const QPixmap icon = iconLabel != nullptr ? iconLabel->pixmap() : QPixmap();
+    if (iconLabel != nullptr) {
+      iconLabel->hide();
+    }
+    // moving the buttons to the band drops their focus: a window activated while it
+    // shows would give it to the first button, which Enter would then press instead
+    // of the default one
+    QWidget* const focus = box->focusWidget();
+    // Qt wraps a long text only when the layout's minimum width is past its
+    // limit, so only a short text gets the dialog's minimum width
+    const ContentShape shape = toContentShape(box, box->windowTitle(), icon, 0);
     const bool wrap = text->wordWrap();
     text->setWordWrap(false);
-    const int oneLine = text->sizeHint().width();
+    if (text->sizeHint().width() < 392) {
+      text->setMinimumWidth(392);
+    }
     text->setWordWrap(wrap);
-    if (oneLine < 320) {
-      text->setMinimumWidth(320);
+    // a plugin's help box, as wide as the other help dialogs
+    if (const int width = box->property("fluentTextWidth").toInt(); width > 0) {
+      text->setWordWrap(true);
+      text->setFixedWidth(width);
+    }
+    shape.body->addWidget(text);
+    text->show();
+    if (informative != nullptr) {
+      shape.body->addWidget(informative);
+      informative->show();
+    }
+    for (QWidget* other : others) {
+      // the check box a plugin added, the details hidden until asked for
+      const bool hidden = other->isHidden();
+      shape.body->addWidget(other);
+      other->setHidden(hidden);
+    }
+    buttons->setParent(shape.footer->parentWidget());
+    shape.footer->addWidget(buttons);
+    buttons->show();
+    equalButtons(buttons);
+    // the band is a widget of its own, whose minimum QMessageBox would not see yet
+    shape.footer->parentWidget()->setMinimumWidth(
+        48 + static_cast<int>(std::max<qsizetype>(1, buttons->buttons().size())) * 118);
+    if (focus != nullptr) {
+      focus->setFocus();
     }
   }
 
   matchTitleBar(box);
+}
+
+void keepRhiContentInside(QWidget* window)
+{
+  if (window == nullptr || window->testAttribute(Qt::WA_NativeWindow)) {
+    return;
+  }
+
+  // a native widget makes its parent's other widgets native too, unless this
+  // is set; for a window that would be every widget of the main window
+  const bool siblings =
+      QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+  QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+  window->setAttribute(Qt::WA_NativeWindow);
+  QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, siblings);
 }
 
 }  // namespace FluentDialogs
@@ -460,13 +766,19 @@ FluentContentDialog::FluentContentDialog(QWidget* parent, const QString& objectN
   contentLayout->setContentsMargins(24, 20, 24, 24);
   contentLayout->setSpacing(8);
 
+  // title and text are plain: they often carry names from lists, collections
+  // and archives, and a guessed rich-text label would load an <img src> from a
+  // network share without asking (and leak the user's NTLM hash); rich content
+  // goes into body() as its own label
   auto* titleLabel = new QLabel(title, content);
   titleLabel->setObjectName(QStringLiteral("fluentDialogTitle"));
+  titleLabel->setTextFormat(Qt::PlainText);
   titleLabel->setWordWrap(true);
   contentLayout->addWidget(titleLabel);
 
   m_text = new QLabel(text, content);
   m_text->setObjectName(QStringLiteral("fluentDialogText"));
+  m_text->setTextFormat(Qt::PlainText);
   m_text->setWordWrap(true);
   m_text->setVisible(!text.isEmpty());
   contentLayout->addWidget(m_text);
@@ -491,6 +803,7 @@ QPushButton* FluentContentDialog::addButton(const QString& text, bool primary)
   button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   button->setMinimumWidth(110);
   button->setAutoDefault(false);
+  enterPressesItself(button);
   if (primary && !m_hasDefault) {
     m_hasDefault = true;
     button->setDefault(true);
@@ -500,4 +813,20 @@ QPushButton* FluentContentDialog::addButton(const QString& text, bool primary)
   }
   m_buttons->addWidget(button);
   return button;
+}
+
+QSize FluentContentDialog::sizeHint() const
+{
+  QSize size = QDialog::sizeHint();
+  size.setWidth(qMax(size.width(), minimumWidth()));
+  return size;
+}
+
+void FluentContentDialog::askFirst(QPushButton* cancel)
+{
+  for (auto* button : findChildren<QPushButton*>()) {
+    button->setDefault(false);
+  }
+  m_hasDefault = true;
+  cancel->setFocus();
 }

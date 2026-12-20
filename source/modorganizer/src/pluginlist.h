@@ -31,7 +31,9 @@ class IPluginGame;
 }
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QListWidget>
+#include <QReadWriteLock>
 #include <QString>
 #include <QTemporaryFile>
 #include <QTime>
@@ -45,9 +47,11 @@ class IPluginGame;
 #endif
 
 #include <map>
+#include <memory>
+#include <unordered_map>
 #include <vector>
 
-class OrganizerCore;
+class IPluginListHost;
 
 template <class C>
 class ChangeBracket
@@ -112,7 +116,7 @@ public:
    *
    * @param parent parent object
    **/
-  PluginList(OrganizerCore& organizer);
+  PluginList(IPluginListHost& host, QObject* parent);
 
   ~PluginList();
 
@@ -151,19 +155,6 @@ public:
   void clearAdditionalInformation();
 
   /**
-   * @brief reset additional information on a mod
-   * @param name name of the plugin to clear the information of
-   */
-  void clearInformation(const QString& name);
-
-  /**
-   * @brief add additional information on a mod (i.e. from loot)
-   * @param name name of the plugin to add information about
-   * @param message the message to add to the plugin
-   */
-  void addInformation(const QString& name, const QString& message);
-
-  /**
    * adds information from a loot report
    */
   void addLootReport(const QString& name, Loot::Plugin plugin);
@@ -181,8 +172,9 @@ public:
    * @brief save the plugin status to the specified file
    *
    * @param lockedOrderFileName path of the lockedorder.txt to write to
+   * @return false when a list couldn't be written (it has been reported)
    **/
-  void saveTo(const QString& lockedOrderFileName) const;
+  bool saveTo(const QString& lockedOrderFileName) const;
 
   /**
    * @brief save the current load order
@@ -194,17 +186,15 @@ public:
    *data directory
    * @return true on success or if there was nothing to save, false if the load order
    *can't be saved, i.e. because files are locked
+   * @param locked if not null, receives the plugins that were open in another
+   *program, so they couldn't be dated (the others still are)
    * @todo since this works on actual files the load order can't be configured
    *per-profile. Files of the same name in different mods can also have different load
    *orders which makes this very intransparent
    * @note also stores to disk the list of locked esps
    **/
-  bool saveLoadOrder(MOShared::DirectoryEntry& directoryStructure);
-
-  /**
-   * @return number of enabled plugins in the list
-   */
-  int enabledCount() const;
+  bool saveLoadOrder(MOShared::DirectoryEntry& directoryStructure,
+                     QStringList* locked = nullptr);
 
   int timeElapsedSinceLastChecked() const;
 
@@ -212,6 +202,8 @@ public:
   int getPriority(int index) const { return m_ESPs.at(index).priority; }
   QString getIndexPriority(int index) const;
   bool isESPLocked(int index) const;
+  // a plugin the game always loads, which keeps its place
+  bool isForceLoaded(int index) const;
   void lockESPIndex(int index, bool lock);
 
   static QString getColumnName(int column);
@@ -224,10 +216,19 @@ public:
 
   void refreshLoadOrder();
 
+  // MO2 Revamped: what a rebuild tells the view and the plugins after plugin
+  // states changed with the list's signals blocked: masters, indexes, the
+  // rows and the refreshed callbacks
+  void notifyStatesChanged();
+
   void disconnectSlots();
 
 public:
   QStringList pluginNames() const;
+
+  // model indices of the given plugins, skipping names no longer in the list
+  QModelIndexList indicesForNames(const QStringList& names) const;
+
   PluginStates state(const QString& name) const;
   void setState(const QString& name, PluginStates state);
   int priority(const QString& name) const;
@@ -276,9 +277,11 @@ public slots:
   //
   void setEnabled(const QModelIndexList& indices, bool enabled);
 
-  // send plugins to the given priority
+  // send plugins to the given priority; with finalPriority the number is where the
+  // first of them ends up (the priority dialog), otherwise a drop position
   //
-  void sendToPriority(const QModelIndexList& indices, int priority);
+  void sendToPriority(const QModelIndexList& indices, int priority,
+                      bool finalPriority = false);
 
   // shift the priority of mods at the given indices by the given offset
   //
@@ -305,13 +308,48 @@ signals:
 
   void writePluginsList();
 
+  // MO2 Revamped: plugins the user ticked or unticked in the list (not changes
+  // made by MO2 itself or by plugins)
+  void userToggledPlugins(const QStringList& names, bool enabled);
+
 private:
+  // MO2 Revamped: what a plugin file's header says, read once per version of
+  // the file (its path and last write time) instead of at every rebuild
+  struct PluginHeader
+  {
+    bool parsed = false;  // false: the file could not be read, see error
+    std::string error;
+    bool isMaster = false;
+    bool isLight  = false;
+    bool isMedium = false;
+    bool isDummy  = false;
+    QString author;
+    QString description;
+    std::set<QString, MOBase::FileNameComparator> masters;
+  };
+
+  struct CachedHeader
+  {
+    FILETIME time;
+    // with the time: a tool that rewrites a plugin keeping its date (as MO2
+    // sets dates for the load order in older games) still changes its size
+    uint64_t size;
+    // the NTFS change time of a loose plugin in games ordered by file dates:
+    // a tool can keep a file's write time and size (Wrye Bash keeps dates),
+    // never this one. 0 where it isn't read
+    int64_t changed;
+    bool mediumSupported;
+    std::shared_ptr<const PluginHeader> header;
+  };
+
+  static PluginHeader readPluginHeader(const QString& fullPath, bool mediumSupported);
+
   struct ESPInfo
   {
     ESPInfo(const QString& name, bool forceLoaded, bool forceEnabled,
             bool forceDisabled, const QString& originName, const QString& fullPath,
             bool hasIni, std::set<QString> archives, bool lightSupported,
-            bool mediumSupported);
+            bool mediumSupported, const PluginHeader& header);
 
     QString name;
     QString fullPath;
@@ -321,6 +359,8 @@ private:
     bool forceDisabled;
     int priority;
     QString index;
+    // MO2 Revamped: its index is past the game's limit of regular plugins
+    bool overIndexLimit = false;
     int loadOrder;
     FILETIME time;
     QString originName;
@@ -343,19 +383,50 @@ private:
 
   struct AdditionalInfo
   {
-    QStringList messages;
     Loot::Plugin loot;
   };
 
 private:
   void syncLoadOrder();
   void updateIndices();
+  // rebuilds the indexes by name and by priority from m_ESPs; the caller holds
+  // m_RowsLock for writing
+  void rebuildNameIndexes();
+  // the plugin's index in m_ESPs, or -1: by its exact name first, then without
+  // case
+  int indexOfName(const QString& name) const;
+
+  // MO2 Revamped: the problems check runs the plugins' checks on a worker
+  // thread, and they ask this list by name (state(), masters()...) while the
+  // interface thread may be rebuilding it after mods were switched: a lookup
+  // in the half-built name index crashed MO2. The rows and their indexes
+  // (m_ESPs, m_ESPsByName, m_ESPsByExactName, m_ESPsByPriority) only change
+  // shape under this lock, taken for writing; the by-name getters take it for
+  // reading when another thread calls them. The interface thread, the only
+  // one that writes, reads without it. Nothing is called back or signalled
+  // while it is held for writing
+  mutable QReadWriteLock m_RowsLock;
+  class OffThreadRead;
+
+  // MO2 Revamped: plugins a profile names that no mod has (a list's optional
+  // mods left off); logged as one line once the profile is read
+  QStringList m_missingStates;
+  void logMissingStates();
 
   void writeLockedOrder(const QString& fileName) const;
 
   void readLockedOrderFrom(const QString& fileName);
-  void setPluginPriority(int row, int& newPriority, bool isForced = false);
+  // with deferIndices, the caller runs updateIndices() and notifies the view
+  // once after a batch of moves
+  void setPluginPriority(int row, int& newPriority, bool isForced = false,
+                         bool deferIndices = false);
   void changePluginPriority(std::vector<int> rows, int newPriority);
+
+  bool isValidRow(const QModelIndex& idx) const;
+
+  // refreshes the load order, masters and view after plugins were
+  // enabled or disabled
+  void enabledStatesChanged(const QStringList& dirty, bool enabled);
 
   void testMasters();
 
@@ -376,31 +447,39 @@ private:
   void pluginStatesChanged(QStringList const& pluginNames, PluginStates state) const;
 
 private:
-  OrganizerCore& m_Organizer;
+  IPluginListHost& m_Host;
 
   std::vector<ESPInfo> m_ESPs;
   // Reuse per-mod plugin file scans between selection changes.
   std::map<unsigned int, QStringList> m_ModPluginNameCache;
-  mutable std::map<QString, QByteArray> m_LastSaveHash;
+  // headers by full path; an entry is used only while the file time matches
+  std::unordered_map<QString, CachedHeader> m_HeaderCache;
 
   std::map<QString, int, MOBase::FileNameComparator> m_ESPsByName;
+  // MO2 Revamped: the same, by the name exactly as the list has it: what game
+  // plugins look up comes from pluginNames(), and their writers sort the whole
+  // list by priority(name), tens of thousands of lookups per save
+  QHash<QString, int> m_ESPsByExactName;
   std::vector<int> m_ESPsByPriority;
 
   std::map<QString, int, MOBase::FileNameComparator> m_LockedOrder;
+  // MO2 Revamped: the locked order file couldn't be read: it isn't written over
+  bool m_LockedOrderUnreadable = false;
 
   std::map<QString, AdditionalInfo, MOBase::FileNameComparator>
       m_AdditionalInfo;  // maps esp names to boss information
 
   QString m_CurrentProfile;
-  QFontMetrics m_FontMetrics;
 
   SignalRefreshed m_Refreshed;
   SignalPluginMoved m_PluginMoved;
   SignalPluginStateChanged m_PluginStateChanged;
 
-  QTemporaryFile m_TempFile;
 
   QElapsedTimer m_LastCheck;
+
+  // true between beginResetModel() and endResetModel() of a forced refresh
+  bool m_ResettingModel = false;
 
   QVariant displayData(const QModelIndex& modelIndex) const;
   QVariant checkstateData(const QModelIndex& modelIndex) const;

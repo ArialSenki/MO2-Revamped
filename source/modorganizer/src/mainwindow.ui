@@ -125,10 +125,10 @@
           </column>
           <column>
            <property name="text">
-           <string notr="true">Filter criteria</string>
+           <string>Filter criteria</string>
            </property>
            <property name="toolTip">
-            <string>Click a filter to cycle between off, included, and excluded. Use AND or OR below to combine active filters.</string>
+            <string>Click a filter to cycle between off, included, and excluded. Choose below whether mods must match all of them or any.</string>
            </property>
           </column>
          </widget>
@@ -268,23 +268,7 @@
           <number>12</number>
          </property>
          <item>
-          <layout class="QHBoxLayout" name="horizontalLayout_6" stretch="0,1,0,0,0,0,0,0,0">
-           <item>
-            <widget class="QLabel" name="label_3">
-             <property name="sizePolicy">
-              <sizepolicy hsizetype="Fixed" vsizetype="Preferred">
-               <horstretch>0</horstretch>
-               <verstretch>0</verstretch>
-              </sizepolicy>
-             </property>
-             <property name="text">
-              <string>Profile</string>
-             </property>
-             <property name="buddy">
-              <cstring>profileBox</cstring>
-             </property>
-            </widget>
-           </item>
+          <layout class="QHBoxLayout" name="horizontalLayout_6" stretch="1,0,0,0,0">
            <item>
             <widget class="QComboBox" name="profileBox">
              <property name="toolTip">
@@ -359,13 +343,6 @@
             </widget>
            </item>
            <item>
-            <widget class="QLabel" name="activeModslabel">
-             <property name="text">
-              <string>Active:</string>
-             </property>
-            </widget>
-           </item>
-           <item>
             <widget class="LCDNumber" name="activeModsCounter">
              <property name="minimumSize">
               <size>
@@ -394,7 +371,7 @@
            <property name="minimumSize">
             <size>
              <width>330</width>
-             <height>400</height>
+             <height>160</height>
             </size>
            </property>
            <property name="contextMenuPolicy">
@@ -531,9 +508,6 @@
              </property>
              <property name="visible">
               <bool>false</bool>
-             </property>
-             <property name="layoutDirection">
-              <enum>Qt::RightToLeft</enum>
              </property>
              <property name="text">
               <string>Clear filters</string>
@@ -790,10 +764,16 @@
             </attribute>
             <layout class="QVBoxLayout" name="verticalLayout_4">
              <property name="spacing">
-              <number>2</number>
+              <number>8</number>
              </property>
              <property name="topMargin">
-              <number>6</number>
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
              </property>
              <property name="bottomMargin">
               <number>0</number>
@@ -966,10 +946,16 @@
             </attribute>
             <layout class="QVBoxLayout" name="verticalLayout_9">
              <property name="spacing">
-              <number>2</number>
+              <number>8</number>
              </property>
              <property name="topMargin">
-              <number>6</number>
+              <number>8</number>
+             </property>
+             <property name="leftMargin">
+              <number>0</number>
+             </property>
+             <property name="rightMargin">
+              <number>0</number>
              </property>
              <property name="bottomMargin">
               <number>0</number>
@@ -997,7 +983,7 @@
                 <enum>Qt::CustomContextMenu</enum>
                </property>
                <property name="toolTip">
-                <string>List of available BS Archives. Archives not checked here are not managed by MO and ignore installation order.</string>
+                <string>List of available BS Archives. Archives not checked here are not managed by MO2 and ignore installation order.</string>
                </property>
                <property name="whatsThis">
                 <string>
@@ -1196,7 +1182,7 @@
                                   &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:'MS Shell Dlg 2'; font-size:8.25pt; font-weight:400; font-style:normal;&quot;&gt;
                                   &lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;This list shows save files in the folder routed to the active MO2 profile. Hover over a save for additional details when the game plugin provides them.&lt;/span&gt;&lt;/p&gt;
                                   &lt;p style=&quot;-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px; font-size:8pt;&quot;&gt;&lt;/p&gt;
-                                  &lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;For one selected save with missing required plugins, use Restore required plugins... to activate installed mods that provide them. You can also delete the save or open its folder. For Elden Ring, choose the save route and named save profile in Tools &amp;gt; Save Isolation.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+                                  &lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;For one selected save with missing required plugins, use Restore required plugins... to activate installed mods that provide them. You can also delete the save or open its folder.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
                                 </string>
                </property>
                <property name="sizeAdjustPolicy">
@@ -1394,7 +1380,7 @@
                   <string>Show downloads marked as hidden.</string>
                  </property>
                  <property name="text">
-                  <string>Hidden files</string>
+                  <string>Show hidden downloads</string>
                  </property>
                 </widget>
                </item>
@@ -1491,8 +1477,6 @@
     <addaction name="actionChange_Game"/>
     <addaction name="actionInstallMod"/>
     <addaction name="actionNexus"/>
-    <addaction name="separator"/>
-    <addaction name="actionExit"/>
    </widget>
    <widget class="QMenu" name="menuTools">
     <property name="title">
@@ -1522,7 +1506,6 @@
      <property name="title">
       <string>&amp;Toolbars</string>
      </property>
-     <addaction name="actionToolBarMainToggle"/>
      <addaction name="actionStatusBarToggle"/>
      <addaction name="separator"/>
      <addaction name="actionToolBarSmallIcons"/>
@@ -1566,16 +1549,16 @@
    <widget class="QWidget" name="dockWidgetContents">
     <layout class="QVBoxLayout" name="verticalLayout_6">
      <property name="leftMargin">
-      <number>4</number>
+      <number>0</number>
      </property>
      <property name="topMargin">
-      <number>4</number>
+      <number>0</number>
      </property>
      <property name="rightMargin">
-      <number>4</number>
+      <number>0</number>
      </property>
      <property name="bottomMargin">
-      <number>4</number>
+      <number>0</number>
      </property>
      <item>
       <widget class="LogList" name="logList">
@@ -1746,7 +1729,7 @@
     <string>Browse Mod Page</string>
    </property>
    <property name="iconText">
-    <string>Browse Mod Page</string>
+    <string>Nexus</string>
    </property>
    <property name="toolTip">
     <string>Browse Mod Page</string>
@@ -1797,7 +1780,7 @@
     <string>Open the notifications dialog</string>
    </property>
    <property name="whatsThis">
-    <string>This button will be highlighted on the toolbar if MO discovered potential problems in your setup and provide tips on how to fix them.</string>
+    <string>This button will be highlighted on the toolbar if MO2 discovered potential problems in your setup and provide tips on how to fix them.</string>
    </property>
   </action>
   <action name="actionHelp">
@@ -1848,35 +1831,13 @@
     <string>Manage Instan&amp;ces...</string>
    </property>
    <property name="iconText">
-    <string>Manage Instances...</string>
+    <string>Manage instances…</string>
    </property>
    <property name="toolTip">
     <string>Open the instance manager window to manage a different instance</string>
    </property>
    <property name="statusTip">
     <string>Open the instance manager window to manage a different instance</string>
-   </property>
-  </action>
-  <action name="actionExit">
-   <property name="text">
-    <string>E&amp;xit</string>
-   </property>
-   <property name="iconText">
-    <string>Exit</string>
-   </property>
-   <property name="toolTip">
-    <string>Exits Mod Organizer</string>
-   </property>
-   <property name="statusTip">
-    <string>Exits Mod Organizer</string>
-   </property>
-  </action>
-  <action name="actionToolBarMainToggle">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>M&amp;ain toolbar</string>
    </property>
   </action>
   <action name="actionToolBarSmallIcons">

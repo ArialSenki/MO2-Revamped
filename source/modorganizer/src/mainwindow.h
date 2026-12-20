@@ -31,7 +31,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "modlistsortproxy.h"
 #include "plugincontainer.h"  //class PluginContainer;
 #include "shared/fileregisterfwd.h"
-#include "tutorialcontrol.h"
 #include <log.h>
 
 class Executable;
@@ -42,7 +41,6 @@ class FluentDashboard;
 class DataTab;
 class DownloadsTab;
 class SavesTab;
-class BrowserDialog;
 class QDialog;
 class QLabel;
 
@@ -76,6 +74,7 @@ class DirectoryEntry;
 #include <QMainWindow>
 #include <QMargins>
 #include <QObject>
+#include <QPointer>
 #include <QPersistentModelIndex>
 #include <QProcess>
 #include <QString>
@@ -100,6 +99,12 @@ class QProgressDialog;
 class QTranslator;
 class QTreeWidgetItem;
 class QUrl;
+class CollectionDialog;
+class WabbajackDialog;
+namespace Wabbajack
+{
+class ListBrowser;
+}
 class QWidget;
 
 #ifndef Q_MOC_RUN
@@ -129,6 +134,9 @@ class MainWindow : public QMainWindow, public IUserInterface
   friend class OrganizerProxy;
 
 public:
+  // before the first web view: Mod information's Nexus page, LOOT's report
+  static void prepareWebEngine();
+
   explicit MainWindow(Settings& settings, OrganizerCore& organizerCore,
                       PluginContainer& pluginContainer, QWidget* parent = 0);
   ~MainWindow();
@@ -137,7 +145,6 @@ public:
 
   QMainWindow* mainWindow() override;
 
-  bool addProfile();
   void updateBSAList(const QStringList& defaultArchives,
                      const QStringList& activeArchives);
 
@@ -162,12 +169,10 @@ public:
 public slots:
   void refresherProgress(const DirectoryRefreshProgress* p);
   void requestRestartFromPlugin();
+  // loads the current profile again, as switching to another and back does
+  bool reloadProfileFromPlugin();
 
 signals:
-  // emitted after the information dialog has been closed, used by tutorials
-  //
-  void modInfoDisplayed();
-
   /**
    * @brief emitted when the selected style changes
    */
@@ -180,9 +185,10 @@ protected:
   void paintEvent(QPaintEvent* event) override;
   void closeEvent(QCloseEvent* event) override;
   bool eventFilter(QObject* obj, QEvent* event) override;
-  void resizeEvent(QResizeEvent* event) override;
   void dragEnterEvent(QDragEnterEvent* event) override;
   void dropEvent(QDropEvent* event) override;
+  void dragMoveEvent(QDragMoveEvent* event) override;
+  void dragLeaveEvent(QDragLeaveEvent* event) override;
 
 private slots:
   void on_actionChange_Game_triggered();
@@ -200,6 +206,8 @@ private:
   void createHelpMenu();
   void configureEldenRingHelp();
   void showEldenRingGuide();
+  void updateRunButton();
+  QString gameGuideTitle(const MOBase::IPluginGame* game) const;
   void createEndorseMenu();
   void updateShortcutActionIcons();
 
@@ -219,6 +227,7 @@ private:
     Running
   };
 
+  static bool usesFluentMica();
   void setupFluentLayout();
   void updateMoreActionsMenu();
   void setRunState(RunState state);
@@ -233,7 +242,11 @@ private:
   QToolButton* m_moreActionsButton = nullptr;
   FluentDashboard* m_fluentDashboard = nullptr;
   QAction* m_fluentOverflowAction     = nullptr;
+  // the command bar's Endorse button, shown until the user decides
+  QAction* m_endorseBarAction         = nullptr;
   RunState m_runState              = RunState::Idle;
+  // the core outlives the window: the run state callback goes with it
+  boost::signals2::scoped_connection m_aboutToRunConnection;
 
   bool m_toolbarButtonGeometryInitialized = false;
   QMargins m_toolbarContentsMargins;
@@ -249,10 +262,32 @@ private:
   void updateModPageMenu();
   void updateViewMenu();
 
+  // MO2 Revamped: Nexus collections; a link (nxm:// or the website's) opens
+  // the collection's window, one at a time
+  void openCollection(const QString& link, bool autoStart = false, int updateFrom = -1);
+  void askForCollection();
+  void askForWabbajackList();
+  void browseWabbajackLists();
+  void openWabbajackList(const QString& path);
+  // opens m_WabbajackPending once no question of the list's window is up
+  void openPendingWabbajackList();
+  void browseCollections();
+  // the collection a new instance was made for, once its first start is done
+  void openPendingCollection(int idleChecks = 0);
+  // MO2 Revamped: tells the user once about a crash dump the last run left
+  void noticeLastCrash(int tries = 0);
+  // a new instance without mods: offers the guide's first steps, once
+  void offerFirstSteps(int ticks = 0, int idle = 0);
+  bool selectProfileByName(const QString& name);
+
   QMenu* createPopupMenu() override;
   void activateSelectedProfile();
 
-  bool refreshProfiles(bool selectProfile = true, QString newProfile = QString());
+  bool refreshProfiles(bool selectProfile = true);
+  // after the Profiles dialog: shows `target` in the rebuilt profile box; the
+  // profile in use is only reloaded when another one was chosen or the dialog
+  // changed its settings
+  void selectProfileAfterDialog(const QString& target, bool activeChanged);
   void refreshExecutablesList();
 
   bool modifyExecutablesDialog(int selection);
@@ -262,15 +297,30 @@ private:
 
   bool extractProgress(QProgressDialog& extractProgress, int percentage,
                        std::string fileName);
+  // the paths of the archives of a row of the archives list: a mod's row
+  // stands for all of its archives
+  QStringList archivePaths(const QTreeWidgetItem* item) const;
 
   // Performs checks, sets the m_NumberOfProblems and signals checkForProblemsDone().
   void checkForProblemsImpl();
 
-
   static void setupNetworkProxy(bool activate);
   void activateProxy(bool activate);
 
-  bool createBackup(const QString& filePath, const QDateTime& time);
+  bool createBackup(const QString& filePath, const QDateTime& time, bool removeOld = true);
+  bool backUpBeforeRestore(const QStringList& files);
+  // MO2 Revamped: the first start's wiki and category questions, and the
+  // category mapping reminder, after the window shows
+  void askFirstStartQuestions();
+
+  void offerReplacedModsRecovery();
+  void offerMergeRecovery();
+
+  // MO2 Revamped: once per instance, when the script extender is installed
+  // and Run starts something else: offers to start the game through it
+  void offerScriptExtenderLaunch();
+  bool m_ScriptExtenderOffered      = false;
+  bool m_ScriptExtenderOfferPending = false;
   QString queryRestore(const QString& filePath);
   void createProfileBackup(bool includeModList, bool includePluginOrder);
   void createPluginOrderBackup();
@@ -284,6 +334,17 @@ private:
   QMenu* openFolderMenu();
 
   void dropLocalFile(const QUrl& url, const QString& outputDir, bool move);
+  // MO2 Revamped: whether Windows drag and drop can work in this thread (OLE
+  // in a single-threaded apartment, same integrity as Explorer), in the log
+  void logDragDropState();
+  // MO2 Revamped: "Drop to add to Downloads" over the downloads while
+  // archives from Explorer are dragged there (see drophint.h)
+  QPointer<class DropHintOverlay> m_downloadsDropHint;
+  bool m_dragHasArchives = false;
+  void updateDownloadsDropHint(const QPoint& globalPos);
+  // all the dragged local files are archives an installer takes; anyLocal
+  // says whether there is one (web links aren't)
+  bool droppableArchives(const class QMimeData* data, bool* anyLocal) const;
 
   void toggleRevampedEndorseState();
 
@@ -306,9 +367,30 @@ private:
   Ui::MainWindow* ui;
 
   bool m_WasVisible;
-  bool m_FirstPaint;
-  bool m_ToolMenuDirty;
+  bool m_FirstPaint;  bool m_ToolMenuDirty;
   QDialog* m_FilterOptionsDialog = nullptr;
+
+  // the update notice while it is open, see showUpdateNotice()
+  QPointer<QDialog> m_UpdateNotice;
+  QPointer<CollectionDialog> m_CollectionDialog;
+  QPointer<WabbajackDialog> m_WabbajackDialog;
+  // the list to open once the open list's window has no question up, see
+  // openWabbajackList()
+  QString m_WabbajackPending;
+  QPointer<Wabbajack::ListBrowser> m_WabbajackBrowser;
+  // a notice waits for its turn, see showUpdateNotice()
+  bool m_UpdateNoticeWaiting = false;
+  // the Update command as it is without an update, to put back
+  QString m_UpdateActionText, m_UpdateActionTip;
+  bool m_UpdateShown = false;
+  void applyUpdateActionTexts();
+
+  // the status bar and the Update command no longer show an update
+  void clearUpdateAvailable();
+
+  // opens the update notice once no other window waits for an answer; with
+  // onlyIfNotSkipped, not for the release the user skipped
+  void showUpdateNotice(bool onlyIfNotSkipped);
   QLabel* m_FilterDialogTitle = nullptr;
   QLabel* m_FilterDialogDescription = nullptr;
 
@@ -316,38 +398,30 @@ private:
   // as an insert point for executables
   QAction* m_linksSeparator;
 
-  MOBase::TutorialControl m_Tutorial;
-
   std::unique_ptr<DataTab> m_DataTab;
   std::unique_ptr<DownloadsTab> m_DownloadsTab;
   std::unique_ptr<SavesTab> m_SavesTab;
 
   int m_OldProfileIndex;
-
-  std::vector<QString>
-      m_ModNameList;  // the mod-list to go with the directory structure
+  // the Nexus game info request of importCategories(), -1 when none waits
+  int m_categoryImportRequest = -1;
 
   QStringList m_DefaultArchives;
 
   int m_OldExecutableIndex;
-
-  QAction* m_ContextAction;
 
   CategoryFactory& m_CategoryFactory;
 
   QTimer m_CheckBSATimer;
   QTimer m_SaveMetaTimer;
   QTimer m_UpdateProblemsTimer;
+  // one Data tab refresh for a burst of mods switched on or off
+  QTimer m_DataTabFollowTimer;
 
   QFuture<void> m_MetaSave;
 
   OrganizerCore& m_OrganizerCore;
   PluginContainer& m_PluginContainer;
-
-  QString m_CurrentLanguage;
-  std::vector<QTranslator*> m_Translators;
-
-  std::unique_ptr<BrowserDialog> m_IntegratedBrowser;
 
   QByteArray m_ArchiveListHash;
 
@@ -357,13 +431,14 @@ private:
   QAction* m_LinkDesktop;
   QAction* m_LinkStartMenu;
 
-  // icon set by the stylesheet, used to remember its original appearance
-  // when painting the count
-  QIcon m_originalNotificationIcon;
-
   std::atomic<std::size_t> m_NumberOfProblems;
+  // MO2 Revamped: the problems of the Python plugins, counted on the interface
+  // thread before the worker counts the others
+  std::atomic<std::size_t> m_ProxiedProblems{0};
   std::atomic<bool> m_ProblemsCheckRequired;
   std::mutex m_CheckForProblemsMutex;
+  // MO2 Revamped: the checks still running, waited for in cleanup()
+  QList<QFuture<void>> m_ProblemChecks;
 
   QVersionNumber m_LastVersion;
 
@@ -378,8 +453,7 @@ private slots:
   void issueTriggered();
   void revampedRepositoryTriggered();
   void gameSupportTriggered();
-  void tutorialTriggered();
-  void extractBSATriggered(QTreeWidgetItem* item);
+  void extractBSATriggered(const QStringList& archivePaths);
 
   void refreshProfile_activated();
 
@@ -389,17 +463,14 @@ private slots:
 
   void languageChange(const QString& newLanguage);
 
-  void windowTutorialFinished(const QString& windowName);
-
-  BSA::EErrorCode extractBSA(BSA::Archive& archive, BSA::Folder::Ptr folder,
-                             const QString& destination,
-                             QProgressDialog& extractProgress);
-
   // nexus related
   void updateAvailable();
 
   void actionEndorseMO();
   void actionWontEndorseMO();
+  // MO2 Revamped: the checks before an endorsement request, and the request
+  bool revampedEndorsementBlocked(bool endorse);
+  void sendRevampedEndorsement(bool endorse);
 
   void originModified(int originID);
 
@@ -430,8 +501,6 @@ private slots:
   void modRenamed(const QString& oldName, const QString& newName);
   void modRemoved(const QString& fileName);
 
-  void hookUpWindowTutorials();
-
   void openInstanceFolder();
   void openInstallFolder();
   void openPluginsFolder();
@@ -442,6 +511,7 @@ private slots:
   void openIniFolder();
   void openGameFolder();
   void openMyGamesFolder();
+  QDir myGamesFolder() const;
   void startExeAction();
 
   void checkBSAList();
@@ -487,8 +557,6 @@ private slots:  // ui slots
   void on_actionNotifications_triggered();
   void on_actionSettings_triggered();
   void on_actionUpdate_triggered();
-  void on_actionExit_triggered();
-  void on_actionToolBarMainToggle_triggered();
   void on_actionStatusBarToggle_triggered();
   void on_actionToolBarSmallIcons_triggered();
   void on_actionToolBarMediumIcons_triggered();

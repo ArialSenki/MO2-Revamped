@@ -18,12 +18,14 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "loglist.h"
+#include "testerevents.h"
 #include "menuutils.h"
 #include "fluenticons.h"
 #include "copyeventfilter.h"
 #include "env.h"
 #include "organizercore.h"
 
+#include <QScrollBar>
 #include <QStyle>
 #include <QIcon>
 
@@ -173,6 +175,18 @@ LogList::LogList(QWidget* parent)
         return LogModel::instance().formattedMessage(index);
       })
 {
+  // a full log drops its oldest line for each new one; someone reading further
+  // up keeps the same line in view instead of watching the text creep up (the
+  // rows are moved back below). Connected before setModel(): the tree forgets
+  // its rows when one is about to go, and then it has no line at the top
+  connect(&LogModel::instance(), &LogModel::rowsAboutToBeRemoved, this,
+          [&](const QModelIndex&, int first) {
+            m_keepRow = -1;
+            if (first == 0 && !m_atEnd) {
+              m_keepRow = indexAt(QPoint(1, 1)).row();
+            }
+          });
+
   setModel(&LogModel::instance());
 
   header()->setMinimumSectionSize(0);
@@ -196,6 +210,38 @@ LogList::LogList(QWidget* parent)
     onNewEntry();
   });
 
+  connect(model(), &LogModel::rowsRemoved, this, [&](const QModelIndex&, int first, int last) {
+    if (m_keepRow < 0) {
+      return;
+    }
+    const int row = m_keepRow - (last - first + 1);
+    m_keepRow     = -1;
+    if (row >= 0) {
+      scrollTo(model()->index(row, 0), QAbstractItemView::PositionAtTop);
+    }
+  });
+
+  // a range that changes keeps a list at its end there: new lines, and a
+  // panel that folds or unfolds
+  connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+    // per item, one step up is one line: only the very end counts as the end
+    const int slack = verticalScrollMode() == QAbstractItemView::ScrollPerPixel ? 2 : 0;
+    m_atEnd         = value >= verticalScrollBar()->maximum() - slack;
+  });
+  connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this](int, int max) {
+    // emptied or enlarged, the list can end up at its last line without the
+    // scroll bar moving; a range that grows never clears this
+    const int slack = verticalScrollMode() == QAbstractItemView::ScrollPerPixel ? 2 : 0;
+    if (verticalScrollBar()->value() >= max - slack) {
+      m_atEnd = true;
+    }
+    // started once per burst: restarting it on every line would hold the
+    // scroll back for as long as lines keep coming
+    if (m_atEnd && !m_timer.isActive()) {
+      m_timer.start(std::chrono::milliseconds(10));
+    }
+  });
+
   m_timer.setSingleShot(true);
   connect(&m_timer, &QTimer::timeout, [&] {
     scrollToBottom();
@@ -206,7 +252,11 @@ LogList::LogList(QWidget* parent)
 
 void LogList::onNewEntry()
 {
-  m_timer.start(std::chrono::milliseconds(10));
+  // follow new lines only while the list is at its end: someone who scrolled
+  // up to read keeps their place
+  if (m_atEnd && !m_timer.isActive()) {
+    m_timer.start(std::chrono::milliseconds(10));
+  }
 }
 
 void LogList::setCore(OrganizerCore& core)
@@ -324,6 +374,14 @@ log::Levels convertQtLevel(QtMsgType t)
 void qtLogCallback(QtMsgType type, const QMessageLogContext& context,
                    const QString& message)
 {
+  // Windows' old bitmap fonts (Fixedsys, Modern, MS Sans Serif...) cannot be
+  // opened by DirectWrite; Qt warns about each one the first time it looks for
+  // a fallback font, which is harmless
+  if (type == QtWarningMsg &&
+      message.startsWith(QLatin1String("DirectWrite: CreateFontFaceFromHDC() failed"))) {
+    type = QtDebugMsg;
+  }
+
   std::string_view file = "";
 
   if (type != QtDebugMsg) {
@@ -372,6 +430,10 @@ void initLogging()
   log::createDefault(conf);
 
   log::getDefault().setCallback([](log::Entry e) {
+    // MO2 Revamped: Tester mode keeps the errors (and Python's exceptions)
+    if (e.level == log::Error && TesterEvents::active()) {
+      TesterEvents::recordLogError(e.message);
+    }
     LogModel::instance().add(e);
   });
 

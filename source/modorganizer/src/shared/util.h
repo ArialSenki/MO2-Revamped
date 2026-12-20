@@ -25,7 +25,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <string>
 #include <versioninfo.h>
 
+#include <QStringList>
+
 class Executable;
+class QWidget;
 
 namespace MOShared
 {
@@ -48,12 +51,36 @@ std::wstring ToLowerCopy(std::wstring_view text);
 
 bool CaseInsensitiveEqual(const std::wstring& lhs, const std::wstring& rhs);
 
+// the fixed version block and the "ProductVersion" string of a file's resources;
+// both throw windows_error when the file has none
+VS_FIXEDFILEINFO GetFileVersion(const std::wstring& fileName);
+std::wstring GetFileVersionString(const std::wstring& fileName);
+
 MOBase::VersionInfo createVersionInfo();
 QString getUsvfsVersionString();
 
-void SetThisThreadName(const QString& s);
-void checkDuplicateShortcuts(const QMenu& m);
+// where Replace keeps a mod's old version until the install has finished
+inline constexpr char ReplacedModsFolder[] = ".mo2-replaced";
 
+// where Merge extracts an archive before its files go into the installed mod
+inline constexpr char MergingModsFolder[] = ".mo2-merging";
+
+struct ShellRemoveResult
+{
+  int error    = 0;
+  bool aborted = false;
+  QStringList remaining;
+
+  bool removed() const { return remaining.isEmpty(); }
+};
+
+// deletes files and folders through Windows and tells what is still there, as a
+// skipped file reports success. With recycle, Windows asks first when something
+// can't go to the Recycle Bin (no bin on that drive, too large for it) instead of
+// deleting it for good without a word, as uibase's shellDelete() does.
+ShellRemoveResult shellRemove(const QStringList& paths, bool recycle, QWidget* parent);
+
+void SetThisThreadName(const QString& s);
 inline FILETIME ToFILETIME(std::filesystem::file_time_type t)
 {
   FILETIME ft;

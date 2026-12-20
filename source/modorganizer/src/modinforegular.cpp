@@ -2,15 +2,20 @@
 
 #include "categories.h"
 #include "messagedialog.h"
+#include "nexusinterface.h"
 #include "moddatacontent.h"
 #include "organizercore.h"
 #include "plugincontainer.h"
+#include "game_features.h"
+#include <gameplugins.h>
 #include "report.h"
 #include "settings.h"
 #include <iplugingame.h>
 
 #include <QApplication>
 #include <QDirIterator>
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QSettings>
 
 #include <sstream>
@@ -37,18 +42,36 @@ ModInfoRegular::ModInfoRegular(const QDir& path, OrganizerCore& core)
       m_TrackedState(TrackedState::TRACKED_UNKNOWN),
       m_NexusBridge(&core.pluginContainer())
 {
-  m_CreationTime = QFileInfo(path.absolutePath()).birthTime();
+  QElapsedTimer stage;
+  stage.start();
+  if (const auto known = s_KnownCreationTimes.constFind(m_Path);
+      known != s_KnownCreationTimes.cend()) {
+    m_CreationTime = *known;
+  } else {
+    m_CreationTime = QFileInfo(m_Path).birthTime();
+  }
+  s_CreateTimes[0] += stage.nsecsElapsed();
+  stage.restart();
   // read out the meta-file for information
   readMeta();
-  if (m_GameName.compare(core.managedGame()->gameShortName(), Qt::CaseInsensitive) != 0)
-    if (!core.managedGame()->primarySources().contains(m_GameName, Qt::CaseInsensitive))
-      m_IsAlternate = true;
+  s_CreateTimes[1] += stage.nsecsElapsed();
+  stage.restart();
+  // Some installs wrote the game's display name ("ELDEN RING") instead of its
+  // short name ("eldenring"): both mean the managed game, not another one.
+  if (!m_GameName.isEmpty() &&
+      m_GameName.compare(core.managedGame()->gameShortName(), Qt::CaseInsensitive) != 0 &&
+      m_GameName.compare(core.managedGame()->gameName(), Qt::CaseInsensitive) != 0 &&
+      m_GameName.compare(core.managedGame()->gameNexusName(), Qt::CaseInsensitive) != 0 &&
+      !core.managedGame()->primarySources().contains(m_GameName, Qt::CaseInsensitive))
+    m_IsAlternate = true;
 
   // populate m_Archives
   m_Archives = QStringList();
   if (Settings::instance().archiveParsing()) {
     archives(true);
   }
+  s_CreateTimes[2] += stage.nsecsElapsed();
+  stage.restart();
 
   connect(&m_NexusBridge,
           SIGNAL(descriptionAvailable(QString, int, QVariant, QVariant)), this,
@@ -60,15 +83,35 @@ ModInfoRegular::ModInfoRegular(const QDir& path, OrganizerCore& core)
   connect(&m_NexusBridge,
           SIGNAL(requestFailed(QString, int, int, QVariant, int, QString)), this,
           SLOT(nxmRequestFailed(QString, int, int, QVariant, int, QString)));
+  s_CreateTimes[3] += stage.nsecsElapsed();
+}
+
+std::array<qint64, 4> ModInfoRegular::s_CreateTimes{};
+QHash<QString, QDateTime> ModInfoRegular::s_KnownCreationTimes;
+
+void ModInfoRegular::setKnownCreationTimes(QHash<QString, QDateTime> times)
+{
+  s_KnownCreationTimes = std::move(times);
+}
+
+void ModInfoRegular::logCreateTimes(qsizetype mods)
+{
+  log::debug("mods made: creation times {} ms, meta.ini values {} ms, archive lists {} "
+             "ms, the rest {} ms ({} mods)",
+             s_CreateTimes[0] / 1000000, s_CreateTimes[1] / 1000000,
+             s_CreateTimes[2] / 1000000, s_CreateTimes[3] / 1000000, mods);
+  s_CreateTimes = {};
 }
 
 ModInfoRegular::~ModInfoRegular()
 {
   try {
     saveMeta();
+    // cov-exclude-begin: saveMeta() throws only when memory runs out
   } catch (const std::exception& e) {
     log::error("failed to save meta information for \"{}\": {}", m_Name, e.what());
   }
+  // cov-exclude-end
 }
 
 bool ModInfoRegular::isEmpty() const
@@ -101,6 +144,12 @@ void ModInfoRegular::readMeta()
   m_Repository       = metaFile.value("repository", "Nexus").toString();
   m_Converted        = metaFile.value("converted", false).toBool();
   m_Validated        = metaFile.value("validated", false).toBool();
+  // MO2 Revamped: a script extender's mod holds only its scripts, or nothing
+  // (NVSE, OBSE): its loader and DLLs are in the game folder, so the data
+  // checker would flag it for no fault of its own
+  if (metaFile.childGroups().contains(QStringLiteral("scriptExtender"))) {
+    m_Validated = true;
+  }
 
   // this handles changes to how the URL works after 2.2.0
   //
@@ -154,15 +203,14 @@ void ModInfoRegular::readMeta()
   if (metaFile.contains("hasCustomURL")) {
     m_HasCustomURL = metaFile.value("hasCustomURL").toBool();
   } else {
-    if (m_NexusID > 0) {
-      // the mod id is valid, disable the custom url
-      m_HasCustomURL = false;
-    } else {
-      if (!m_CustomURL.isEmpty()) {
-        // the mod id is invalid and the url is not empty, enable it
-        m_HasCustomURL = true;
-      }
-    }
+    // with a valid mod id or no url, there's no custom url to use; the flag was
+    // left unset here, and whatever it held got saved with the mod
+    m_HasCustomURL = m_NexusID <= 0 && !m_CustomURL.isEmpty();
+  }
+
+  // repairs mods saved that way: on with nothing to open is never a choice to keep
+  if (m_CustomURL.isEmpty()) {
+    m_HasCustomURL = false;
   }
 
   m_LastNexusQuery = QDateTime::fromString(
@@ -178,9 +226,13 @@ void ModInfoRegular::readMeta()
                         ? TrackedState::TRACKED_TRUE
                         : TrackedState::TRACKED_FALSE;
   if (metaFile.contains("endorsed")) {
-    if (metaFile.value("endorsed").canConvert<int>()) {
+    // MO2 Revamped: any text "can convert" to a number, so the true or false of
+    // an old meta.ini read as 0, not endorsed
+    bool isNumber    = false;
+    const int number = metaFile.value("endorsed").toInt(&isNumber);
+    if (isNumber) {
       using ut = std::underlying_type_t<EndorsedState>;
-      switch (metaFile.value("endorsed").toInt()) {
+      switch (number) {
       case static_cast<ut>(EndorsedState::ENDORSED_FALSE):
         m_EndorsedState = EndorsedState::ENDORSED_FALSE;
         break;
@@ -229,6 +281,18 @@ void ModInfoRegular::readMeta()
   }
   metaFile.endArray();
 
+  // MO2 Revamped: kept for getIniTweaks(). It opened meta.ini again for every
+  // enabled mod each time the tweaked INI was made (before every program run
+  // and at exit): ~0.5 s with a Nolvus list. Nothing in MO2 writes the list;
+  // a full refresh reads it again
+  m_IniTweakNames.clear();
+  const int numTweaks = metaFile.beginReadArray("INI Tweaks");
+  for (int i = 0; i < numTweaks; ++i) {
+    metaFile.setArrayIndex(i);
+    m_IniTweakNames.append(metaFile.value("name").toString());
+  }
+  metaFile.endArray();
+
   // Plugin settings:
   metaFile.beginGroup("Plugins");
   for (auto pluginName : metaFile.childGroups()) {
@@ -241,6 +305,38 @@ void ModInfoRegular::readMeta()
   metaFile.endGroup();
 
   m_MetaInfoChanged = false;
+
+  // MO2 read the month in Nexus's current file names as the mod id, so these mods
+  // point at an unrelated one: everything Nexus said about it goes too. An id the
+  // user set is another number, unless it's exactly this mistake
+  QString nameInFile, versionInFile;
+  int idInFile = -1, monthInFile = -1;
+  if (m_NexusID > 0 &&
+      NexusInterface::parseCurrentNexusFileName(QFileInfo(m_InstallationFile).fileName(),
+                                                nameInFile, idInFile, versionInFile,
+                                                &monthInFile) &&
+      m_NexusID == monthInFile && idInFile != m_NexusID) {
+    log::info("mod '{}': Nexus id {} was the month in its file name, using {}", name(),
+              m_NexusID, idInFile);
+    for (auto file = m_InstalledFileIDs.begin(); file != m_InstalledFileIDs.end();) {
+      file = file->first == m_NexusID ? m_InstalledFileIDs.erase(file) : std::next(file);
+    }
+    m_NexusID          = idInFile;
+    m_NewestVersion    = VersionInfo();
+    m_IgnoredVersion   = VersionInfo();
+    m_NexusDescription.clear();
+    m_NexusFileStatus  = 1;
+    m_NexusCategory    = 0;
+    m_LastNexusQuery   = QDateTime();
+    m_LastNexusUpdate  = QDateTime();
+    m_TrackedState     = TrackedState::TRACKED_FALSE;
+    m_EndorsedState    = EndorsedState::ENDORSED_UNKNOWN;
+    // only a version MO2 made up from the file's date
+    if (metaFile.value("version").toString().startsWith('d')) {
+      m_Version.parse(versionInFile);
+    }
+    m_MetaInfoChanged = true;
+  }
 }
 
 void ModInfoRegular::saveMeta()
@@ -326,7 +422,9 @@ bool ModInfoRegular::updateAvailable() const
   if (m_IgnoredVersion.isValid() && (m_IgnoredVersion == m_NewestVersion)) {
     return false;
   }
-  if (m_NexusFileStatus == 4 || m_NexusFileStatus == 6) {
+  // old (4), removed (6) and, MO2 Revamped (upstream ca7a149), archived by its author
+  // (7): NexusInterface::FileStatus
+  if (m_NexusFileStatus == 4 || m_NexusFileStatus == 6 || m_NexusFileStatus == 7) {
     return true;
   }
   return m_NewestVersion.isValid() && (m_Version < m_NewestVersion);
@@ -340,9 +438,19 @@ bool ModInfoRegular::downgradeAvailable() const
   return m_NewestVersion.isValid() && (m_NewestVersion < m_Version);
 }
 
-void ModInfoRegular::nxmDescriptionAvailable(QString, int, QVariant,
+void ModInfoRegular::nxmDescriptionAvailable(QString, int modID, QVariant userData,
                                              QVariant resultData)
 {
+  // MO2 Revamped: a late answer to a question asked before the source game or the id
+  // changed is about another mod (the question carries the game as the mod names it;
+  // the answer names it as Nexus does)
+  const QString askedFor = userData.toString();
+  if (modID != m_NexusID ||
+      (!askedFor.isEmpty() && askedFor.compare(m_GameName, Qt::CaseInsensitive) != 0)) {
+    log::debug("description for {} {} left out: the mod is now {} {}", askedFor, modID,
+               m_GameName, m_NexusID);
+    return;
+  }
   QVariantMap result = resultData.toMap();
   setNexusDescription(result["description"].toString());
 
@@ -409,7 +517,7 @@ void ModInfoRegular::nxmRequestFailed(QString, int, int, QVariant userData,
 bool ModInfoRegular::updateNXMInfo()
 {
   if (needsDescriptionUpdate()) {
-    m_NexusBridge.requestDescription(m_GameName, m_NexusID, QVariant());
+    m_NexusBridge.requestDescription(m_GameName, m_NexusID, QVariant(m_GameName));
     return true;
   }
 
@@ -474,6 +582,7 @@ bool ModInfoRegular::setName(const QString& name)
       return false;
     }
     if (!modDir.rename(tempName, name)) {
+      // something took the folder or the name between the two renames
       log::error(
           "rename to final name failed after successful rename to intermediate name");
       modDir.rename(tempName, m_Name);
@@ -528,6 +637,21 @@ void ModInfoRegular::setGameName(const QString& gameName)
 
 void ModInfoRegular::setNexusID(int modID)
 {
+  // what the old page said doesn't describe the new one
+  if (modID != m_NexusID) {
+    for (auto file = m_InstalledFileIDs.begin(); file != m_InstalledFileIDs.end();) {
+      file = file->first == m_NexusID ? m_InstalledFileIDs.erase(file) : std::next(file);
+    }
+    m_NewestVersion   = VersionInfo();
+    m_IgnoredVersion  = VersionInfo();
+    m_NexusDescription.clear();
+    m_NexusFileStatus = 1;
+    m_LastNexusUpdate = QDateTime();
+    m_LastNexusQuery  = QDateTime();
+    m_TrackedState    = TrackedState::TRACKED_FALSE;
+    m_EndorsedState   = EndorsedState::ENDORSED_UNKNOWN;
+  }
+
   m_NexusID         = modID;
   m_MetaInfoChanged = true;
 }
@@ -562,14 +686,6 @@ void ModInfoRegular::setEndorsedState(EndorsedState endorsedState)
   }
 }
 
-void ModInfoRegular::setTrackedState(TrackedState trackedState)
-{
-  if (trackedState != m_TrackedState) {
-    m_TrackedState    = trackedState;
-    m_MetaInfoChanged = true;
-  }
-}
-
 void ModInfoRegular::setInstallationFile(const QString& fileName)
 {
   m_InstallationFile = fileName;
@@ -578,7 +694,15 @@ void ModInfoRegular::setInstallationFile(const QString& fileName)
 
 void ModInfoRegular::addNexusCategory(int categoryID)
 {
-  m_Categories.insert(CategoryFactory::instance().resolveNexusID(categoryID));
+  // MO2 Revamped: resolveNexusID() gives the category's position, not its id;
+  // that number was added as the id (another category, or one that doesn't
+  // exist and made categories() throw), 0 ("None") for an unmapped one, and
+  // nothing marked the change to be saved
+  CategoryFactory& categories = CategoryFactory::instance();
+  const unsigned int index    = categories.resolveNexusID(categoryID);
+  if (index != 0) {
+    setCategory(categories.getCategoryID(index), true);
+  }
 }
 
 void ModInfoRegular::setIsEndorsed(bool endorsed)
@@ -728,11 +852,17 @@ int ModInfoRegular::getHighlight() const
 QString ModInfoRegular::getDescription() const
 {
   if (!isValid() && !m_Validated) {
+    if (!m_Core.pluginContainer().gameFeatures().gameFeature<GamePlugins>()) {
+      return tr("%1 has no files this game can use").arg(name());
+    }
     return tr("%1 contains no esp/esm/esl and no asset (textures, meshes, interface, "
               "...) directory")
         .arg(name());
   } else {
     const std::set<int>& categories = getCategories();
+    if (categories.empty()) {
+      return {};
+    }
     std::wostringstream categoryString;
     categoryString << ToWString(tr("Categories: <br>"));
     CategoryFactory& categoryFactory = CategoryFactory::instance();
@@ -741,10 +871,11 @@ QString ModInfoRegular::getDescription() const
       if (catIter != categories.begin()) {
         categoryString << " , ";
       }
+      // MO2 Revamped: <i> was closed with </font>
       categoryString << "<span style=\"white-space: nowrap;\"><i>"
                      << ToWString(categoryFactory.getCategoryName(
                             categoryFactory.getCategoryIndex(*catIter)))
-                     << "</font></span>";
+                     << "</i></span>";
     }
 
     return ToQString(categoryString.str());
@@ -894,25 +1025,16 @@ void ModInfoRegular::addInstalledFile(int modId, int fileId)
 
 std::vector<QString> ModInfoRegular::getIniTweaks() const
 {
-  QString metaFileName = absolutePath().append("/meta.ini");
-  QSettings metaFile(metaFileName, QSettings::IniFormat);
-
   std::vector<QString> result;
 
-  int numTweaks = metaFile.beginReadArray("INI Tweaks");
-
-  if (numTweaks != 0) {
-    log::debug("{} active ini tweaks in {}", numTweaks,
-               QDir::toNativeSeparators(metaFileName));
+  if (!m_IniTweakNames.isEmpty()) {
+    log::debug("{} active ini tweaks in {}", m_IniTweakNames.size(),
+               QDir::toNativeSeparators(absolutePath().append("/meta.ini")));
   }
 
-  for (int i = 0; i < numTweaks; ++i) {
-    metaFile.setArrayIndex(i);
-    QString filename =
-        absolutePath().append("/INI Tweaks/").append(metaFile.value("name").toString());
-    result.push_back(filename);
+  for (const QString& name : m_IniTweakNames) {
+    result.push_back(absolutePath().append("/INI Tweaks/").append(name));
   }
-  metaFile.endArray();
   return result;
 }
 
@@ -960,6 +1082,9 @@ ModInfoRegular::clearPluginSettings(const QString& pluginName)
   }
   auto settings = itp->second;
   m_PluginSettings.erase(itp);
+  // MO2 Revamped: without this saveMeta() wrote nothing and the cleared
+  // settings were back after a restart
+  m_MetaInfoChanged = true;
   saveMeta();
   return settings;
 }

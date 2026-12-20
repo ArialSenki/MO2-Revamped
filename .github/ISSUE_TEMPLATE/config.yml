@@ -1,5 +1,11 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Problems with a specific mod
-    url: https://www.nexusmods.com/eldenring
-    about: If a mod itself misbehaves, its author's Nexus page is usually the best place to ask.
+  - name: Known reports by build / Incidencias por versión
+    url: https://github.com/ArialSenki/MO2-Revamped/blob/main/docs/KNOWN-ISSUES.md
+    about: Check your version and the available workarounds. Consulta los casos conocidos antes de abrir una incidencia.
+  - name: Game setup / Configuración por juego
+    url: https://github.com/ArialSenki/MO2-Revamped/blob/main/README.md#games
+    about: Find the guide for your game. Para la guía en español, abre Español en la portada.
+  - name: Help with a specific mod / Ayuda con un mod concreto
+    url: https://www.nexusmods.com/
+    about: For a problem with one mod, check its own support page. Para dudas sobre un mod, consulta su ficha.

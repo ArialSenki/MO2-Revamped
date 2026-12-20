@@ -5,8 +5,10 @@
 
 class OrganizerCore;
 class IUserInterface;
+class IPluginHost;
 
 #include <QFile>
+#include <QJsonObject>
 #include <QPluginLoader>
 #include <QtPlugin>
 #include <iplugindiagnose.h>
@@ -47,11 +49,6 @@ public:
   bool isCorePlugin() const;
 
   /**
-   * @return true if this plugin has requirements (satisfied or not).
-   */
-  bool hasRequirements() const;
-
-  /**
    * @return the proxy that created this plugin, if any.
    */
   MOBase::IPluginProxy* proxy() const;
@@ -75,12 +72,6 @@ public:
    * @return the list of problems to be resolved before enabling the plugin.
    */
   std::vector<MOBase::IPluginRequirement::Problem> problems() const;
-
-  /**
-   * @return the name of the games (gameName()) this plugin can be used with, or an
-   * empty list if this plugin does not require particular games.
-   */
-  QStringList requiredGames() const;
 
   /**
    * @return the list of plugins currently enabled that would have to be disabled
@@ -113,11 +104,10 @@ private:
   MOBase::IPluginProxy* m_PluginProxy;
   MOBase::IPlugin* m_Master;
   std::vector<std::shared_ptr<const MOBase::IPluginRequirement>> m_Requirements;
-  OrganizerProxy* m_Organizer;
-  std::vector<MOBase::IPlugin*> m_RequiredFor;
+  MOBase::IOrganizer* m_Organizer;
 
   PluginRequirements(PluginContainer* pluginContainer, MOBase::IPlugin* plugin,
-                     OrganizerProxy* proxy, MOBase::IPluginProxy* pluginProxy);
+                     MOBase::IOrganizer* organizer, MOBase::IPluginProxy* pluginProxy);
 };
 
 /**
@@ -182,8 +172,18 @@ public:
   static QStringList pluginInterfaces();
 
 public:
+  // the container of the running program: works on this OrganizerCore through an
+  // OrganizerPluginHost (organizerpluginhost.cpp); null for the windows that open before any
+  // instance is, which have no host
   PluginContainer(OrganizerCore* organizer);
+
+  // the same with a host of its own (the tests'); none means no organizer
+  PluginContainer(std::unique_ptr<IPluginHost> host);
   virtual ~PluginContainer();
+
+  // the folder the plugins/ folder is looked for under, instead of the program's own; only the
+  // tests set it
+  static void setApplicationDirectory(const QString& directory);
 
   /**
    * @brief Start the plugins.
@@ -384,7 +384,7 @@ private:
   void unloadPlugins();
 
   // Retrieve the organizer proxy for the given plugin.
-  OrganizerProxy* organizerProxy(MOBase::IPlugin* plugin) const;
+  MOBase::IOrganizer* organizerProxy(MOBase::IPlugin* plugin) const;
 
   // Retrieve the proxy plugin that instantiated the given plugin, or a null pointer
   // if the plugin was not instantiated by a proxy.
@@ -477,8 +477,12 @@ private:
   MOBase::IPlugin* registerPlugin(QObject* pluginObj, const QString& fileName,
                                   MOBase::IPluginProxy* proxy);
 
-  // Core organizer, can be null (e.g. on first MO2 startup).
-  OrganizerCore* m_Organizer;
+  // What the container asks of the program, owned; null when there is no organizer (e.g. on
+  // first MO2 startup).
+  std::unique_ptr<IPluginHost> m_OwnedHost;
+
+  // the same, or null once the container is being destroyed
+  IPluginHost* m_Host;
 
   // Main user interface, can be null until MW has been initialized.
   IUserInterface* m_UserInterface;
@@ -493,13 +497,27 @@ private:
 
   std::map<MOBase::IPlugin*, PluginRequirements> m_Requirements;
 
+  // MO2 Revamped: which games each file in plugins/ serves (plugin-games.json),
+  // so that the files of other games' tools, installers, checks and previews
+  // aren't loaded in this instance; see skippedForInstanceGame()
+  QJsonObject m_PluginGames;
+  QString m_InstanceGame;
+  QString pluginGamesPath(bool fallback) const;
+  void readPluginGames();
+  void writePluginGames();
+  bool skippedForInstanceGame(const QString& filepath) const;
+
+  // MO2 Revamped: the game plugins of other games than the instance's, made
+  // from plugin-games.json without loading their DLLs (gamestub.h)
+  std::vector<std::unique_ptr<class GameStub>> m_GameStubs;
+  bool registeredAsGameStub(const QString& filepath);
+
   std::map<QString, MOBase::IPluginGame*> m_SupportedGames;
   QStringList m_FailedPlugins;
   std::vector<QPluginLoader*> m_PluginLoaders;
 
   PreviewGenerator m_PreviewGenerator;
 
-  QFile m_PluginsCheck;
 };
 
 #endif  // PLUGINCONTAINER_H

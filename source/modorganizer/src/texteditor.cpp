@@ -1,14 +1,22 @@
 #include "texteditor.h"
 #include "fluenticons.h"
 #include "utility.h"
+#include <QDir>
+#include <QSaveFile>
 #include <QSplitter>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextFrame>
+#include <QTextTable>
 #include <log.h>
+#include <report.h>
 
 using namespace MOBase;
 
 TextEditor::TextEditor(QWidget* parent)
     : QPlainTextEdit(parent), m_toolbar(nullptr), m_lineNumbers(nullptr),
-      m_highlighter(nullptr), m_dirty(false), m_loading(false)
+      m_highlighter(nullptr), m_needsBOM(false), m_dirty(false), m_loading(false)
 {
   m_toolbar     = new TextEditorToolbar(*this);
   m_lineNumbers = new TextEditorLineNumbers(*this);
@@ -37,7 +45,6 @@ void TextEditor::setDefaultStyle()
 
   QColor textColor(Qt::black);
   QColor altTextColor(Qt::darkGray);
-  QColor backgroundColor(Qt::white);
 
   {
     auto w = std::make_unique<QWidget>();
@@ -48,16 +55,19 @@ void TextEditor::setDefaultStyle()
 
     textColor       = w->palette().color(QPalette::WindowText);
     altTextColor    = w->palette().color(QPalette::Disabled, QPalette::WindowText);
-    backgroundColor = w->palette().color(QPalette::Window);
   }
 
   setTextColor(textColor);
   m_lineNumbers->setTextColor(altTextColor);
 
-  setBackgroundColor(backgroundColor);
-  m_lineNumbers->setBackgroundColor(backgroundColor);
+  // no colour of its own: the theme's field surface shows through, the
+  // same one the Notes editor has
+  setBackgroundColor(Qt::transparent);
+  m_lineNumbers->setBackgroundColor(Qt::transparent);
+  // the theme's rule for plain widgets would paint the window colour here
+  m_lineNumbers->setStyleSheet(QStringLiteral("background: transparent;"));
 
-  setHighlightBackgroundColor(backgroundColor);
+  setHighlightBackgroundColor(Qt::transparent);
 }
 
 void TextEditor::clear()
@@ -66,9 +76,13 @@ void TextEditor::clear()
 
   m_filename.clear();
   m_encoding.clear();
+  m_needsBOM = false;
   setPlainText("");
   dirty(false);
   document()->setModified(false);
+  // MO2 Revamped: said here, as onModified() is silent while loading: after
+  // changes were thrown away, Save stayed on for the next file
+  emit modified(false);
 
   emit loaded("");
 }
@@ -82,6 +96,16 @@ bool TextEditor::load(const QString& filename)
   m_filename = filename;
 
   const QString s = MOBase::readFileText(filename, &m_encoding);
+
+  // from MO2 62ccbb1 (#2213): keep the byte order mark the file had when saving
+  {
+    QFile file(filename);
+    if (file.open(QIODevice::ReadOnly)) {
+      const QByteArray head = file.read(3);
+      m_needsBOM = head.startsWith("\xEF\xBB\xBF") || head.startsWith("\xFF\xFE") ||
+                   head.startsWith("\xFE\xFF");
+    }
+  }
 
   setPlainText(s);
   document()->setModified(false);
@@ -99,22 +123,47 @@ bool TextEditor::load(const QString& filename)
 
 bool TextEditor::save()
 {
-  if (m_filename.isEmpty() || m_encoding.isEmpty()) {
+  if (m_filename.isEmpty()) {
     return false;
   }
 
-  QFile file(m_filename);
-  file.open(QIODevice::WriteOnly);
-  file.resize(0);
-
-  auto codec = QStringConverter::encodingForName(m_encoding.toLocal8Bit());
-  if (!codec.has_value())
+  // the encoding is empty when the file couldn't be read
+  auto codec = QStringConverter::encodingForName(m_encoding.toUtf8());
+  if (!codec.has_value()) {
+    MOBase::reportError(
+        tr("Could not save \"%1\": the file could not be read when it was opened.")
+            .arg(m_filename));
     return false;
-  QStringEncoder encoder(codec.value());
+  }
 
-  QString data = toPlainText().replace("\n", "\r\n");
+  QSaveFile file(m_filename);
+  // a folder that takes no new files (the file itself is writable) is still
+  // written in place, as before
+  file.setDirectWriteFallback(true);
+  QStringConverter::Flags flags = QStringConverter::Flag::Default;
+  if (m_needsBOM) {
+    flags |= QStringConverter::Flag::WriteBom;
+  }
+  QStringEncoder encoder(codec.value(), flags);
 
-  file.write(encoder.encode(data));
+  // MO2 Revamped: not toPlainText(), which writes every no-break space of the
+  // file back as an ordinary one
+  QString data = document()->toRawText();
+  data.replace(QChar::ParagraphSeparator, u'\n');
+  data.replace(QChar::LineSeparator, u'\n');
+  data.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+  const QByteArray bytes = encoder.encode(data);
+
+  // MO2 Revamped: written beside it and swapped in at the end; a failed write
+  // (disk full, a scanner holding it) left the file emptied
+  const bool saved = file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() &&
+                     file.commit();
+
+  if (!saved) {
+    MOBase::reportError(tr("Could not save \"%1\": %2").arg(m_filename, file.errorString()));
+    return false;
+  }
+
   document()->setModified(false);
 
   return true;
@@ -534,7 +583,8 @@ void TextEditorToolbar::onLoaded(const QString& path)
   m_explore->setEnabled(hasDoc);
   m_wordWrap->setEnabled(hasDoc);
   m_path->setEnabled(hasDoc);
-  m_path->setText(path);
+  m_path->setText(QDir::toNativeSeparators(path));
+  m_path->setCursorPosition(0);
 }
 
 void HTMLEditor::focusOutEvent(QFocusEvent* e)
@@ -543,5 +593,147 @@ void HTMLEditor::focusOutEvent(QFocusEvent* e)
     emit editingFinished();
   }
 
-  QTextEdit::focusInEvent(e);
+  QTextEdit::focusOutEvent(e);
+}
+
+namespace
+{
+
+bool isOfflineResource(const QUrl& url)
+{
+  const QString scheme = url.scheme().toLower();
+  return scheme == "data" || scheme == "qrc";
+}
+
+// an empty answer, not a null one: QTextDocument would then read the file
+// itself
+class OfflineTextDocument : public QTextDocument
+{
+public:
+  using QTextDocument::QTextDocument;
+
+protected:
+  QVariant loadResource(int type, const QUrl& name) override
+  {
+    if (isOfflineResource(name)) {
+      return QTextDocument::loadResource(type, name);
+    }
+    return QByteArray();
+  }
+};
+
+template <class Format>
+bool dropBackgroundImage(Format& format)
+{
+  if (!format.hasProperty(QTextFormat::BackgroundImageUrl)) {
+    return false;
+  }
+  format.clearProperty(QTextFormat::BackgroundImageUrl);
+  return true;
+}
+
+void dropFrameImages(QTextFrame* frame)
+{
+  QTextFrameFormat format = frame->frameFormat();
+  if (dropBackgroundImage(format)) {
+    frame->setFrameFormat(format);
+  }
+  if (auto* table = qobject_cast<QTextTable*>(frame)) {
+    for (int row = 0; row < table->rows(); ++row) {
+      for (int column = 0; column < table->columns(); ++column) {
+        QTextTableCell cell       = table->cellAt(row, column);
+        QTextCharFormat cellFormat = cell.format();
+        if (dropBackgroundImage(cellFormat)) {
+          cell.setFormat(cellFormat);
+        }
+      }
+    }
+  }
+  for (QTextFrame* child : frame->childFrames()) {
+    dropFrameImages(child);
+  }
+}
+
+}  // namespace
+
+QVariant HTMLEditor::loadResource(int type, const QUrl& name)
+{
+  if (isOfflineResource(name)) {
+    return QTextEdit::loadResource(type, name);
+  }
+  return QByteArray();
+}
+
+QString htmlToPlainText(const QString& html)
+{
+  OfflineTextDocument document;
+  document.setHtml(html);
+  return document.toPlainText();
+}
+
+QString offlineNotesHtml(const QString& notes)
+{
+  if (!Qt::mightBeRichText(notes)) {
+    return notes.toHtmlEscaped();
+  }
+
+  OfflineTextDocument document;
+  document.setHtml(notes);
+
+  // images and background images out; what Qt itself takes for one is what
+  // goes, whatever the markup looked like. An image from data: or qrc: (a
+  // pasted screenshot) stays. Everything is found first and changed after:
+  // setCharFormat() can merge the fragment being looked at into its neighbour,
+  // which the fragment iterator doesn't survive
+  struct Range
+  {
+    int position;
+    int length;
+    QTextCharFormat format;
+  };
+  QList<Range> recoloured;
+  QList<QPair<int, QTextBlockFormat>> blocks;
+  QList<QPair<int, int>> images;
+  for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+    QTextBlockFormat blockFormat = block.blockFormat();
+    if (dropBackgroundImage(blockFormat)) {
+      blocks.append({block.position(), blockFormat});  // cov-exclude: kept as a guard; Qt's HTML reader gives no paragraph a background image (CSS and attributes tried)
+    }
+    for (auto it = block.begin(); !it.atEnd(); ++it) {
+      const QTextFragment fragment = it.fragment();
+      if (!fragment.isValid()) {
+        continue;  // cov-exclude: an iterator that isn't at its block's end has a fragment
+      }
+      QTextCharFormat charFormat = fragment.charFormat();
+      if (charFormat.isImageFormat()) {
+        if (!isOfflineResource(QUrl(charFormat.toImageFormat().name()))) {
+          images.append({fragment.position(), fragment.length()});
+        }
+      } else if (dropBackgroundImage(charFormat)) {
+        recoloured.append({fragment.position(), fragment.length(), charFormat});
+      }
+    }
+  }
+  for (const Range& range : recoloured) {
+    QTextCursor cursor(&document);
+    cursor.setPosition(range.position);
+    cursor.setPosition(range.position + range.length, QTextCursor::KeepAnchor);
+    cursor.setCharFormat(range.format);
+  }
+  // cov-exclude-begin: the list stays empty, see where it is filled
+  for (const auto& [position, format] : blocks) {
+    QTextCursor cursor(&document);
+    cursor.setPosition(position);
+    cursor.setBlockFormat(format);
+  }
+  // cov-exclude-end
+  for (auto image = images.crbegin(); image != images.crend(); ++image) {
+    QTextCursor cursor(&document);
+    cursor.setPosition(image->first);
+    cursor.setPosition(image->first + image->second, QTextCursor::KeepAnchor);
+    cursor.removeSelectedText();
+  }
+  dropFrameImages(document.rootFrame());
+
+  return document.toHtml();
 }

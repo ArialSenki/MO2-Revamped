@@ -18,14 +18,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "instancemanager.h"
-#include "createinstancedialog.h"
-#include "createinstancedialogpages.h"
 #include "executableinfo.h"
 #include "filesystemutilities.h"
-#include "instancemanagerdialog.h"
-#include "nexusinterface.h"
 #include "plugincontainer.h"
-#include "selectiondialog.h"
 #include "settings.h"
 #include "shared/appconfig.h"
 #include "shared/util.h"
@@ -38,8 +33,6 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
-#include <QInputDialog>
-#include <QMessageBox>
 #include <QStandardPaths>
 #include <algorithm>
 #include <cstdint>
@@ -83,10 +76,20 @@ QString remapPathWithinDirectory(const QString& path, const QString& oldDirector
   return QDir::toNativeSeparators(QDir(newRoot).filePath(relative));
 }
 
+// the folder the program's own (portable) instances are in; the program's own folder unless a
+// test set another
+QString s_applicationDirectory;
+
+QString applicationDirectory()
+{
+  return s_applicationDirectory.isEmpty() ? qApp->applicationDirPath()
+                                          : s_applicationDirectory;
+}
+
 QString currentInstanceInstallationId()
 {
   const QString installPath =
-      QDir::cleanPath(QDir::fromNativeSeparators(qApp->applicationDirPath()))
+      QDir::cleanPath(QDir::fromNativeSeparators(applicationDirectory()))
           .toCaseFolded();
   const QByteArray hash = QCryptographicHash::hash(
                               installPath.toUtf8(), QCryptographicHash::Sha256)
@@ -112,7 +115,9 @@ QString Instance::displayName() const
     return QObject::tr("Portable");
   }
 
-  return QObject::tr("Portable - %1").arg(QDir(m_dir).dirName());
+  // MO2 Revamped: a named portable instance by its name; the lists and the
+  // instance window say "Portable" beside it already
+  return QDir(m_dir).dirName();
 }
 
 QString Instance::gameName() const
@@ -219,7 +224,7 @@ bool Instance::readFromIni()
       m_gameDir = *v;
   }
 
-  if (m_gameVariant.isEmpty()) {
+  if (m_gameVariant.isEmpty() && !m_variantReset) {
     if (auto v = s.game().edition()) {
       m_gameVariant = *v;
     }
@@ -237,19 +242,27 @@ bool Instance::readFromIni()
 
 Instance::SetupResults Instance::setup(PluginContainer& plugins)
 {
+  return setup(plugins.plugins<IPluginGame>());
+}
+
+Instance::SetupResults Instance::setup(const std::vector<MOBase::IPluginGame*>& games)
+{
   // read initial values from the ini
   if (!readFromIni()) {
     return SetupResults::BadIni;
   }
 
   // getting game plugin
-  const auto r = getGamePlugin(plugins);
+  const auto r = getGamePlugin(games);
   if (r != SetupResults::Okay) {
     return r;
   }
 
   // error if the variant missing and required by the plugin
-  if (m_gameVariant.isEmpty() && m_plugin->gameVariants().size() > 1) {
+  // (an edition the plugin no longer lists is asked again too)
+  if (m_plugin->gameVariants().size() > 1 &&
+      (m_gameVariant.isEmpty() ||
+       !m_plugin->gameVariants().contains(m_gameVariant, Qt::CaseInsensitive))) {
     return SetupResults::MissingVariant;
   } else {
     m_plugin->setGameVariant(m_gameVariant);
@@ -298,50 +311,26 @@ void Instance::setGame(const QString& name, const QString& dir,
     if (s.iniStatus() == QSettings::NoError) {
       auto executables = s.executables();
       bool changed = false;
-      QList<MOBase::ExecutableInfo> pluginExecutables;
+      // MO2 Revamped: the programs follow the game by their path inside its
+      // folder only. Asking the game plugin for its own (game->executables())
+      // here, before the game is active, crashed MO2: Skyrim SE's reads its
+      // script extender feature, not registered yet, so every instance whose
+      // game had moved closed on "Finish" in the "Where is ... now?" page
       if (game) {
         game->setGamePath(dir);
-        pluginExecutables = game->executables();
       }
 
       for (auto& executable : executables) {
-        auto title = executable.find(QStringLiteral("title"));
-        const QString savedTitle = title == executable.end()
-                                       ? QString()
-                                       : title->second.toString();
-        const auto pluginExecutable = std::find_if(
-            pluginExecutables.cbegin(), pluginExecutables.cend(),
-            [&savedTitle](const MOBase::ExecutableInfo& info) {
-              return !savedTitle.isEmpty() &&
-                     info.title().compare(savedTitle, Qt::CaseInsensitive) == 0;
-            });
-
-        auto binary = executable.find(QStringLiteral("binary"));
-        if (binary != executable.end()) {
-          const QString oldPath = binary->second.toString();
-          QString newPath = remapPathWithinDirectory(
-              oldPath, previousGameDirectory, dir);
-          if (pluginExecutable != pluginExecutables.cend() &&
-              newPath != oldPath) {
-            newPath = pluginExecutable->binary().filePath();
+        for (const auto& key : {QStringLiteral("binary"), QStringLiteral("workingDirectory")}) {
+          auto value = executable.find(key);
+          if (value == executable.end()) {
+            continue;
           }
+          const QString oldPath = value->second.toString();
+          const QString newPath =
+              remapPathWithinDirectory(oldPath, previousGameDirectory, dir);
           if (newPath != oldPath) {
-            binary->second = newPath;
-            changed = true;
-          }
-        }
-
-        auto workingDirectory = executable.find(QStringLiteral("workingDirectory"));
-        if (workingDirectory != executable.end()) {
-          const QString oldPath = workingDirectory->second.toString();
-          QString newPath = remapPathWithinDirectory(
-              oldPath, previousGameDirectory, dir);
-          if (pluginExecutable != pluginExecutables.cend() &&
-              newPath != oldPath) {
-            newPath = pluginExecutable->workingDirectory().path();
-          }
-          if (newPath != oldPath) {
-            workingDirectory->second = newPath;
+            value->second = newPath;
             changed = true;
           }
         }
@@ -359,6 +348,14 @@ void Instance::setGame(const QString& name, const QString& dir,
 
   m_gameName = name;
   m_gameDir  = dir;
+
+  // MO2 Revamped: another folder can be another edition (the Steam copy
+  // uninstalled, the GOG one installed): it is asked again
+  if (game != nullptr && game->gameVariants().size() > 1 && !previousGameDirectory.isEmpty() &&
+      !dir.isEmpty() && !samePath(previousGameDirectory, dir)) {
+    m_gameVariant.clear();
+    m_variantReset = true;
+  }
 }
 
 void Instance::setVariant(const QString& name)
@@ -366,13 +363,14 @@ void Instance::setVariant(const QString& name)
   m_gameVariant = name;
 }
 
-Instance::SetupResults Instance::getGamePlugin(PluginContainer& plugins)
+Instance::SetupResults
+Instance::getGamePlugin(const std::vector<MOBase::IPluginGame*>& games)
 {
   if (!m_gameName.isEmpty() && !m_gameDir.isEmpty()) {
     // normal case: both the name and dir are in the ini
 
     // find the plugin by name
-    for (IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    for (IPluginGame* game : games) {
       if (m_gameName.compare(game->gameName(), Qt::CaseInsensitive) == 0) {
         // plugin found, check if the game directory is valid
 
@@ -414,7 +412,7 @@ Instance::SetupResults Instance::getGamePlugin(PluginContainer& plugins)
     log::warn("game name is missing from ini {} but dir {} is available", iniPath(),
               m_gameDir);
 
-    for (IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    for (IPluginGame* game : games) {
       if (game->looksValid(m_gameDir)) {
         // take it
         log::warn("found plugin {} that can use dir {}", game->gameName(), m_gameDir);
@@ -435,7 +433,7 @@ Instance::SetupResults Instance::getGamePlugin(PluginContainer& plugins)
     log::warn("game dir is missing from ini {} but name {} is available", iniPath(),
               m_gameName);
 
-    for (IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    for (IPluginGame* game : games) {
       if (m_gameName.compare(game->gameName(), Qt::CaseInsensitive) == 0) {
         // plugin found, use its detected installation dir
 
@@ -564,8 +562,72 @@ std::vector<Instance::Object> Instance::objectsForDeletion() const
   // a folder that holds the MO2 installation, or a whole drive, is never
   // offered for deletion, even when an instance's paths point at it
   const QString installation = manager.portablePath();
+  // MO2 Revamped: nor the game's folder or anything in it (mods or downloads
+  // set inside it), nor a folder that holds the user's own folders
+  const QString gameFolder = settings.game().directory().value_or(m_gameDir);
+  QStringList userFolders;
+  for (auto location : {QStandardPaths::HomeLocation, QStandardPaths::DocumentsLocation,
+                        QStandardPaths::DesktopLocation, QStandardPaths::DownloadLocation}) {
+    const QString folder = QStandardPaths::writableLocation(location);
+    if (!folder.isEmpty()) {
+      userFolders.append(folder);
+    }
+  }
   auto mustKeep = [&](const QString& dir) {
-    return isDriveOrShare(dir) || dirInRoot(dir, installation);
+    if (isDriveOrShare(dir) || dirInRoot(dir, installation)) {
+      return true;
+    }
+    if (!gameFolder.isEmpty() && (dirInRoot(dir, gameFolder) || dirInRoot(gameFolder, dir))) {
+      return true;
+    }
+    return std::any_of(userFolders.begin(), userFolders.end(),
+                       [&](const QString& folder) { return dirInRoot(dir, folder); });
+  };
+
+  // MO2 Revamped: a folder outside the instance that belongs to another MO2
+  // installation or instance is never offered either. A copy made without its
+  // mods (or downloads) points at the original's folders; deleting them would
+  // take the original's mods. Belongs: the folder or its parent holds a
+  // ModOrganizer.ini or ModOrganizer.exe, or another known instance uses it or
+  // holds it.
+  auto holdsMo2 = [](const QString& dir) {
+    const QDir d(dir);
+    return QFileInfo::exists(d.filePath(QStringLiteral("ModOrganizer.ini"))) ||
+           QFileInfo::exists(d.filePath(QStringLiteral("ModOrganizer.exe")));
+  };
+  std::vector<QString> otherInstances = manager.globalInstancePaths();
+  for (const auto& p : manager.portableInstancePaths()) {
+    otherInstances.push_back(p);
+  }
+  auto usedElsewhere = [&](const QString& dir) {
+    if (holdsMo2(dir)) {
+      return true;
+    }
+    const QString parent = QFileInfo(QDir::cleanPath(dir)).path();
+    if (!samePath(parent, loc) && holdsMo2(parent)) {
+      return true;
+    }
+    for (const auto& other : otherInstances) {
+      if (samePath(other, loc)) {
+        continue;
+      }
+      if (dirInRoot(other, dir)) {
+        return true;
+      }
+      Settings s(manager.iniPath(other));
+      if (s.iniStatus() != QSettings::NoError) {
+        continue;
+      }
+      for (const QString& used : {s.paths().downloads(), s.paths().mods(), s.paths().cache(),
+                                  s.paths().profiles(), s.paths().overwrite()}) {
+        // a folder that holds the other's; or one inside the other's, unless
+        // that is a drive, a user folder or the like (never deleted anyway)
+        if (dirInRoot(dir, used) || (dirInRoot(used, dir) && !mustKeep(used))) {
+          return true;
+        }
+      }
+    }
+    return false;
   };
 
   // directories that might contain the individual files and directories
@@ -617,7 +679,7 @@ std::vector<Instance::Object> Instance::objectsForDeletion() const
     if (!inRoots) {
       // not in roots, this is a path that was changed by the user; make
       // sure it exists
-      if (QDir(f.path).exists() && !mustKeep(f.path)) {
+      if (QDir(f.path).exists() && !mustKeep(f.path) && !usedElsewhere(f.path)) {
         cleanDirs.push_back({prettyDir(f.path), f.mandatoryDelete});
       }
     }
@@ -641,7 +703,7 @@ std::vector<Instance::Object> Instance::objectsForDeletion() const
         inRoots = true;
         break;
       }
-    }
+    }  // cov-exclude: the only root is the instance folder, which always holds its ini, so the loop always ends in the break
 
     if (!inRoots) {
       // not in roots, this is a path that was changed by the user; make
@@ -786,6 +848,9 @@ void InstanceManager::setCurrentInstance(const QString& name)
     return;
   }
 
+  // what is chosen now counts over what the command line asked for
+  m_overrideInstanceName = {};
+
   GlobalSettings::setCurrentInstanceForInstallation(
       name, currentInstanceInstallationId());
 }
@@ -852,7 +917,12 @@ bool InstanceManager::hasAnyInstances() const
 
 QString InstanceManager::portablePath() const
 {
-  return qApp->applicationDirPath();
+  return applicationDirectory();
+}
+
+void InstanceManager::setApplicationDirectory(const QString& directory)
+{
+  s_applicationDirectory = directory;
 }
 
 bool InstanceManager::portableInstanceExists() const
@@ -944,6 +1014,13 @@ const MOBase::IPluginGame*
 InstanceManager::gamePluginForDirectory(const QString& instanceDir,
                                         const PluginContainer& plugins) const
 {
+  return gamePluginForDirectory(instanceDir, plugins.plugins<IPluginGame>());
+}
+
+const MOBase::IPluginGame*
+InstanceManager::gamePluginForDirectory(
+    const QString& instanceDir, const std::vector<MOBase::IPluginGame*>& games) const
+{
   const QString ini = iniPath(instanceDir);
 
   // reading ini
@@ -958,7 +1035,7 @@ InstanceManager::gamePluginForDirectory(const QString& instanceDir,
   const auto instanceGameName = s.game().name();
 
   if (instanceGameName && !instanceGameName->isEmpty()) {
-    for (const IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    for (const IPluginGame* game : games) {
       if (instanceGameName->compare(game->gameName(), Qt::CaseInsensitive) == 0) {
         return game;
       }
@@ -974,7 +1051,7 @@ InstanceManager::gamePluginForDirectory(const QString& instanceDir,
   const auto gameDir = s.game().directory();
 
   if (gameDir && !gameDir->isEmpty()) {
-    for (const IPluginGame* game : plugins.plugins<IPluginGame>()) {
+    for (const IPluginGame* game : games) {
       if (game->looksValid(*gameDir)) {
         return game;
       }
@@ -989,7 +1066,7 @@ InstanceManager::gamePluginForDirectory(const QString& instanceDir,
   // looking for a plugin that can handle the directory
   log::debug("falling back on looksValid check");
 
-  for (const IPluginGame* game : plugins.plugins<IPluginGame>()) {
+  for (const IPluginGame* game : games) {
     if (game->looksValid(instanceDir)) {
       return game;
     }
@@ -1015,290 +1092,5 @@ QString InstanceManager::makeUniqueName(const QString& instanceName,
     }
 
     name = QString("%1 (%2)").arg(sanitized).arg(suffix++);
-  }
-}
-
-bool InstanceManager::instanceExists(const QString& instanceName) const
-{
-  const QDir root = globalInstancesRootPath();
-  return root.exists(instanceName);
-}
-
-std::unique_ptr<Instance> selectInstance()
-{
-  auto& m = InstanceManager::singleton();
-
-  // since there is no instance currently active, load plugins with a null
-  // OrganizerCore; see PluginContainer::initPlugin()
-  NexusInterface ni(nullptr);
-  PluginContainer pc(nullptr);
-  pc.loadPlugins();
-
-  if (m.isEldenRingOnlyPortableMode() && m.portableInstanceExists()) {
-    return std::make_unique<Instance>(m.portablePath(), true);
-  }
-
-  if (m.hasAnyInstances()) {
-    // there is at least one instance available, show the instance manager
-    // dialog
-    InstanceManagerDialog dlg(pc);
-
-    // the dialog normally restarts MO when an instance is selected, but this
-    // is not necessary here since MO hasn't really started yet
-    dlg.setRestartOnSelect(false);
-
-    dlg.show();
-    dlg.activateWindow();
-    dlg.raise();
-
-    if (dlg.exec() != QDialog::Accepted) {
-      return {};
-    }
-
-  } else {
-    // no instances configured, ask the user to create one
-    CreateInstanceDialog dlg(pc, nullptr);
-
-    if (dlg.exec() != QDialog::Accepted) {
-      return {};
-    }
-  }
-
-  // return the new instance or the selection
-  return m.currentInstance();
-}
-
-// shows the game selection page of the create instance dialog so the user can
-// pick which game is managed by this instance
-//
-// this is used below in setupInstance() when the game directory is gone or
-// no plugins can recognize it
-//
-SetupInstanceResults selectGame(Instance& instance, PluginContainer& pc)
-{
-  CreateInstanceDialog dlg(pc, nullptr);
-
-  // only show the game page
-  dlg.setSinglePage<cid::GamePage>(instance.displayName());
-
-  dlg.show();
-  dlg.activateWindow();
-  dlg.raise();
-
-  if (dlg.exec() != QDialog::Accepted) {
-    // cancelled
-    return SetupInstanceResults::SelectAnother;
-  }
-
-  // this info will be used instead of the ini, which should fix this
-  // particular problem
-  instance.setGame(dlg.creationInfo().game->gameName(),
-                   dlg.creationInfo().gameLocation,
-                   dlg.creationInfo().game);
-
-  return SetupInstanceResults::TryAgain;
-}
-
-// shows the game variant page of the create instance dialog so the user can
-// pick which game variant is installed
-//
-// this is used below in setupInstance() when there is no variant in the ini
-// but the game plugin requires one; this can happen when the ini is broken
-// or when a new variant has become supported by the plugin for a game the
-// user already has an instance for
-//
-SetupInstanceResults selectVariant(Instance& instance, PluginContainer& pc)
-{
-  CreateInstanceDialog dlg(pc, nullptr);
-
-  // the variant page uses the game page to know which game was selected, so
-  // set it manually
-  dlg.getPage<cid::GamePage>()->select(instance.gamePlugin(), instance.gameDirectory());
-
-  // only show the variant page
-  dlg.setSinglePage<cid::VariantsPage>(instance.displayName());
-
-  dlg.show();
-  dlg.activateWindow();
-  dlg.raise();
-
-  if (dlg.exec() != QDialog::Accepted) {
-    return SetupInstanceResults::SelectAnother;
-  }
-
-  // this info will be used instead of the ini, which should fix this
-  // particular problem
-  instance.setVariant(dlg.creationInfo().gameVariant);
-
-  return SetupInstanceResults::TryAgain;
-}
-
-SetupInstanceResults setupInstance(Instance& instance, PluginContainer& pc)
-{
-  // Ask for the game location before normal setup logs a stale-path warning or
-  // falls back to another detected installation. This matters for portable
-  // instances moved between machines or installations.
-  if (instance.readFromIni()) {
-    const QString gameName = instance.gameName();
-    const QString gameDirectory = instance.gameDirectory();
-    bool needsGameSelection = gameName.isEmpty() && gameDirectory.isEmpty();
-
-    if (!gameName.isEmpty()) {
-      if (auto* game = pc.game(gameName)) {
-        needsGameSelection = gameDirectory.isEmpty() ||
-                             !game->looksValid(gameDirectory);
-      }
-    } else if (!gameDirectory.isEmpty()) {
-      needsGameSelection = true;
-      for (IPluginGame* game : pc.plugins<IPluginGame>()) {
-        if (game->looksValid(gameDirectory)) {
-          needsGameSelection = false;
-          break;
-        }
-      }
-    }
-
-    if (needsGameSelection) {
-      return selectGame(instance, pc);
-    }
-  }
-
-  auto& instanceManager = InstanceManager::singleton();
-  if (instance.profileSelectionMissing()) {
-    if (instanceManager.isEldenRingOnlyPortableMode()) {
-      Settings instanceSettings(instance.iniPath());
-      QDir profilesDirectory(instanceSettings.paths().profiles());
-      QStringList profileNames =
-          profilesDirectory.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
-                                      QDir::Name);
-      profileNames.erase(
-          std::remove_if(profileNames.begin(), profileNames.end(),
-                         [](const QString& name) {
-                           return !MOBase::validFileName(name);
-                         }),
-          profileNames.end());
-
-      const QString defaultProfile = instance.profileName();
-      if (std::none_of(profileNames.cbegin(), profileNames.cend(),
-                       [&defaultProfile](const QString& name) {
-                         return name.compare(defaultProfile,
-                                             Qt::CaseInsensitive) == 0;
-                       })) {
-        profileNames.prepend(defaultProfile);
-      }
-
-      for (;;) {
-        bool accepted = false;
-        const int defaultIndex = profileNames.indexOf(defaultProfile);
-        QString selectedProfile = QInputDialog::getItem(
-            nullptr, QObject::tr("Choose MO2 profile"),
-            QObject::tr("Select an existing profile or enter a name for a new one:"),
-            profileNames, qMax(defaultIndex, 0), true, &accepted);
-        if (!accepted) {
-          return SetupInstanceResults::Exit;
-        }
-
-        selectedProfile = selectedProfile.trimmed();
-        if (!MOBase::validFileName(selectedProfile)) {
-          QMessageBox::warning(
-              nullptr, QObject::tr("Invalid profile name"),
-              QObject::tr("Enter a valid profile name without characters that Windows does not allow in folder names."));
-          continue;
-        }
-
-        for (const QString& existingProfile : profileNames) {
-          if (existingProfile.compare(selectedProfile,
-                                      Qt::CaseInsensitive) == 0) {
-            selectedProfile = existingProfile;
-            break;
-          }
-        }
-
-        instance.setProfileName(selectedProfile);
-        log::info("first-start profile '{}' selected for isolated Elden Ring",
-                  selectedProfile);
-        break;
-      }
-    } else {
-      log::info("no saved profile selection in ini {}; using default profile '{}'",
-                instance.iniPath(), instance.profileName());
-    }
-  }
-
-  // set up the instance
-  const auto setupResult = instance.setup(pc);
-
-  switch (setupResult) {
-  case Instance::SetupResults::Okay: {
-    // all good
-    return SetupInstanceResults::Okay;
-  }
-
-  case Instance::SetupResults::BadIni: {
-    // unreadable ini, there's not much that can be done, select another
-    // instance
-
-    reportError(QObject::tr("Cannot open instance '%1', failed to read INI file %2.")
-                    .arg(instance.displayName())
-                    .arg(instance.iniPath()));
-
-    return SetupInstanceResults::SelectAnother;
-  }
-
-  case Instance::SetupResults::IniMissingGame: {
-    // both the game name and directory are missing from the ini; although
-    // this shouldn't happen, setup() is able to handle when either is
-    // missing, but not both
-    //
-    // ask the user for the game managed by this instance
-
-    reportError(
-        QObject::tr(
-            "Cannot open instance '%1', the managed game was not found in the INI "
-            "file %2. Select the game managed by this instance.")
-            .arg(instance.displayName())
-            .arg(instance.iniPath()));
-
-    return selectGame(instance, pc);
-  }
-
-  case Instance::SetupResults::PluginGone: {
-    // there is no plugin that can handle the game name/directory from the
-    // ini, so this instance is unusable
-
-    reportError(
-        QObject::tr("Cannot open instance '%1', the game plugin '%2' doesn't exist. It "
-                    "may have been deleted by an antivirus. Select another instance.")
-            .arg(instance.displayName())
-            .arg(instance.gameName()));
-
-    return SetupInstanceResults::SelectAnother;
-  }
-
-  case Instance::SetupResults::GameGone: {
-    // the game directory doesn't exist or the plugin doesn't recognize it;
-    // ask the user for the game managed by this instance
-
-    reportError(
-        QObject::tr(
-            "Cannot open instance '%1', the game directory '%2' doesn't exist or "
-            "the game plugin '%3' doesn't recognize it. Select the game managed "
-            "by this instance.")
-            .arg(instance.displayName())
-            .arg(instance.gameDirectory())
-            .arg(instance.gameName()));
-
-    return selectGame(instance, pc);
-  }
-
-  case Instance::SetupResults::MissingVariant: {
-    // the game variant is missing from the ini, ask the user for it
-    return selectVariant(instance, pc);
-  }
-
-  default: {
-    // shouldn't happen
-    return SetupInstanceResults::Exit;
-  }
   }
 }

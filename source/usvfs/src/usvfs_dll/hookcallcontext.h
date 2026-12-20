@@ -43,8 +43,10 @@ enum class MutExHookGroup : int
   GET_FILE_VERSION  = 9,
   GET_MODULE_HANDLE = 10,
   SEARCH_FILES      = 11,
+  // usvfs's own I/O for a directory listing, which the open hooks pass to ntdll
+  INTERNAL_IO = 12,
 
-  NO_GROUP = 12,
+  NO_GROUP = 13,
   LAST     = NO_GROUP,
 };
 
@@ -66,6 +68,9 @@ public:
   DWORD lastError() const { return m_LastError; }
 
   bool active() const;
+
+  /// whether a hook of the group runs on the calling thread
+  static bool isGroupActive(MutExHookGroup group);
 
 private:
   DWORD m_LastError;

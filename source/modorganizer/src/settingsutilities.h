@@ -262,6 +262,10 @@ QString checkedSettingName(const QAbstractButton* b);
 
 void warnIfNotCheckable(const QAbstractButton* b);
 
+// the start of every credential's name ("ModOrganizer2_"); only the tests change it, so
+// that what they store never touches the user's own credentials
+void setCredentialPrefix(const QString& prefix);
+
 bool setWindowsCredential(const QString& key, const QString& data);
 QString getWindowsCredential(const QString& key);
 

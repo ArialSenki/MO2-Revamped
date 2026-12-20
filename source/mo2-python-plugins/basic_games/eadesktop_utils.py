@@ -2,13 +2,15 @@
 
 import configparser
 import os
+import sys
 import xml.etree.ElementTree as et
 from configparser import NoOptionError
 from pathlib import Path
 from typing import Dict
 
 
-def find_games() -> Dict[str, Path]:
+# MO2 Revamped: from MO2 9e30d7d (errors are collected and shown once at startup)
+def find_games(errors: list[tuple[str, Exception]] | None = None) -> Dict[str, Path]:
     """
     Find the list of EA Desktop games installed.
 
@@ -33,11 +35,23 @@ def find_games() -> Dict[str, Path]:
 
     # The INI file in its current form has no section headers.
     # So we wrangle the input to add it all under a fake section.
-    with open(user_ini) as f:
+    # MO2 Revamped: the file is UTF-8; read with the system's code page, a
+    # folder with accents in it came out wrong and its games were not found
+    with open(user_ini, encoding="utf-8", errors="replace") as f:
         ini_content = "[mod_organizer]\n" + f.read()
 
     config = configparser.ConfigParser()
-    config.read_string(ini_content)
+    try:
+        config.read_string(ini_content)
+    except configparser.ParsingError as e:
+        error_message = (
+            f'Failed to parse EA Desktop games list file "{user_ini}",\n'
+            " Try to run the launcher to recreate it."
+        )
+        print(error_message, e, file=sys.stderr)
+        if errors is not None:
+            errors.append((error_message, e))
+        return games
 
     try:
         install_path = Path(config.get("mod_organizer", "user.downloadinplacedir"))

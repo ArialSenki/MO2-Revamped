@@ -29,6 +29,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <imodlist.h>
 
 #include <QFile>
+#include <optional>
 #include <QListWidget>
 #include <QMetaEnum>
 #include <QNetworkAccessManager>
@@ -41,8 +42,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <vector>
 
 class QSortFilterProxyModel;
-class PluginContainer;
-class OrganizerCore;
+class IModListHost;
 class ModListDropInfo;
 
 /**
@@ -106,23 +106,9 @@ public:
    * @todo ensure this view works without a profile set, otherwise there are
    *intransparent dependencies on the initialisation order
    **/
-  ModList(PluginContainer* pluginContainer, OrganizerCore* parent);
+  ModList(IModListHost& host, QObject* parent);
 
   ~ModList();
-
-  /**
-   * @brief set the profile used for status information
-   *
-   * @param profile the profile to use
-   **/
-  void setProfile(Profile* profile);
-
-  /**
-   * @brief retrieve the current sorting mode
-   * @note this is used to store the sorting mode between sessions
-   * @return current sorting mode, encoded to be compatible to previous versions
-   **/
-  int getCurrentSortingMode() const;
 
   /**
    * @brief remove the specified mod without asking for confirmation
@@ -130,13 +116,18 @@ public:
    */
   void removeRowForce(int row, const QModelIndex& parent);
 
+  /**
+   * @brief MO2 Revamped: removes these mods without asking, with one Recycle Bin
+   *     operation for all of them and one update of the profile at the end
+   * @param names the mods' names; mods that aren't regular are skipped
+   */
+  void removeModsForce(const QStringList& names);
+
   void notifyChange(int rowStart, int rowEnd = -1);
   static QString getColumnName(int column);
 
   void changeModPriority(int sourceIndex, int newPriority);
   void changeModPriority(std::vector<int> sourceIndices, int newPriority);
-
-  void setPluginContainer(PluginContainer* pluginContainer);
 
   bool modInfoAboutToChange(ModInfo::Ptr info);
   void modInfoChanged(ModInfo::Ptr info);
@@ -282,11 +273,6 @@ signals:
   void showMessage(const QString& message);
 
   /**
-   * @brief signals change to the count of headers
-   */
-  void resizeHeaders();
-
-  /**
    * @brief emitted to remove a file origin
    * @param name name of the orign to remove
    */
@@ -308,12 +294,6 @@ signals:
    * @param fileName filename of the mod being uninstalled
    */
   void modUninstalled(const QString& fileName);
-
-  /**
-   * @brief QML seems to handle overloaded signals poorly - create unique signal for
-   * tutorials
-   */
-  void tutorialModlistUpdate();
 
   /**
    * @brief fileMoved emitted when a file is moved from one mod to another
@@ -341,6 +321,11 @@ signals:
   // emitted when an external archive is dropped on the mod list
   //
   void externalArchiveDropped(const QUrl& url, int priority);
+
+  // MO2 Revamped: several downloads or archives dropped at once; they install
+  // one after another
+  void downloadArchivesDropped(const QStringList& names, int priority);
+  void externalArchivesDropped(const QStringList& paths, int priority);
 
   // emitted when an external folder is dropped on the mod list
   //
@@ -373,19 +358,6 @@ private:
   int dropPriority(int row, const QModelIndex& parent) const;
 
 private:
-  struct TModInfo
-  {
-    TModInfo(unsigned int index, ModInfo::Ptr modInfo)
-        : modInfo(modInfo), nameOrder(index), priorityOrder(0), modIDOrder(0),
-          categoryOrder(0)
-    {}
-    ModInfo::Ptr modInfo;
-    unsigned int nameOrder;
-    unsigned int priorityOrder;
-    unsigned int modIDOrder;
-    unsigned int categoryOrder;
-  };
-
   struct TModInfoChange
   {
     QString name;
@@ -393,17 +365,26 @@ private:
   };
 
 private:
-  OrganizerCore* m_Organizer;
-  Profile* m_Profile;
+  IModListHost& m_Host;
 
-  NexusInterface* m_NexusInterface;
+  // MO2 Revamped: the files of a script extender MO2 copied into the game
+  // folder for a mod, and whether they go with it (nullopt: ask)
+  QStringList scriptExtenderFiles(const ModInfo::Ptr& modInfo) const;
+  bool askRemoveScriptExtenderFiles(const ModInfo::Ptr& modInfo,
+                                    const QStringList& gameFiles);
+  void removeScriptExtenderFiles(const QStringList& gameFiles);
+  std::optional<bool> m_RemoveScriptExtenderFiles;
+
+  // MO2 Revamped: deletes a mod's folder and then takes it out of the list;
+  // returns whether it was on, or nothing when its folder couldn't go (the list
+  // and its state stay as they were)
+  std::optional<bool> deleteAndForget(unsigned int index, const QModelIndex& parent);
+
   std::set<int> m_RequestIDs;
 
-  mutable bool m_Modified;
   bool m_InNotifyChange;
   bool m_DropOnMod = false;
 
-  QFontMetrics m_FontMetrics;
 
   TModInfoChange m_ChangeInfo;
 
@@ -413,8 +394,6 @@ private:
   SignalModStateChanged m_ModStateChanged;
 
   QElapsedTimer m_LastCheck;
-
-  PluginContainer* m_PluginContainer;
 };
 
 #endif  // MODLIST_H

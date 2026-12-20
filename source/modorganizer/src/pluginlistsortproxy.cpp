@@ -19,6 +19,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "pluginlistsortproxy.h"
 #include "messagedialog.h"
+#include <filterwidget.h>
 #include <QApplication>
 #include <QCheckBox>
 #include <QMenu>
@@ -27,7 +28,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QWidgetAction>
 
 PluginListSortProxy::PluginListSortProxy(QObject* parent)
-    : QSortFilterProxyModel(parent), m_SortIndex(0), m_SortOrder(Qt::AscendingOrder)
+    : QSortFilterProxyModel(parent)
 {
   m_EnabledColumns.set(PluginList::COL_NAME);
   m_EnabledColumns.set(PluginList::COL_PRIORITY);
@@ -35,22 +36,31 @@ PluginListSortProxy::PluginListSortProxy(QObject* parent)
   this->setDynamicSortFilter(true);
 }
 
-void PluginListSortProxy::setEnabledColumns(unsigned int columns)
-{
-  emit layoutAboutToBeChanged();
-  for (int i = 0; i <= PluginList::COL_LASTCOLUMN; ++i) {
-    m_EnabledColumns.set(i, (columns & (1 << i)) != 0);
-  }
-  emit layoutChanged();
-}
-
 void PluginListSortProxy::updateFilter(const QString& filter)
 {
-  if (m_CurrentFilter != filter) {
-    m_CurrentFilter = filter;
-    m_FilterSegments.clear();
+  // the option is shared with the other lists' searches, as FilterWidget does
+  const auto options    = MOBase::FilterWidget::options();
+  const bool regexNow   = options.useRegex;
+  QRegularExpression::PatternOptions flags = QRegularExpression::DotMatchesEverythingOption;
+  if (!options.regexCaseSensitive) {
+    flags |= QRegularExpression::CaseInsensitiveOption;
+  }
+  if (options.regexExtended) {
+    flags |= QRegularExpression::ExtendedPatternSyntaxOption;
+  }
 
-    if (!m_CurrentFilter.isEmpty()) {
+  if (m_CurrentFilter != filter || m_UseRegex != regexNow ||
+      (regexNow && m_FilterRegex.patternOptions() != flags)) {
+    m_CurrentFilter = filter;
+    m_UseRegex      = regexNow;
+    m_FilterSegments.clear();
+    m_FilterRegex = QRegularExpression();
+
+    if (m_UseRegex) {
+      if (!m_CurrentFilter.isEmpty()) {
+        m_FilterRegex = QRegularExpression(m_CurrentFilter, flags);
+      }
+    } else if (!m_CurrentFilter.isEmpty()) {
       QString filterCopy = m_CurrentFilter;
       filterCopy.replace("||", ";")
           .replace(QRegularExpression(QStringLiteral("\\s+OR\\s+")), ";")
@@ -59,17 +69,32 @@ void PluginListSortProxy::updateFilter(const QString& filter)
       const auto orSegments = filterCopy.split(";", Qt::SkipEmptyParts);
       m_FilterSegments.reserve(static_cast<std::size_t>(orSegments.size()));
       for (const auto& segment : orSegments) {
-        m_FilterSegments.push_back(segment.split(" ", Qt::SkipEmptyParts));
+        // a blank segment would match every plugin
+        auto keywords = segment.split(" ", Qt::SkipEmptyParts);
+        if (!keywords.isEmpty()) {
+          m_FilterSegments.push_back(std::move(keywords));
+        }
       }
     }
-  }
 
-  invalidateFilter();
+    // MO2 Revamped: only on a change; showing the tab calls this every time
+    invalidateFilter();
+  }
 }
 
 bool PluginListSortProxy::filterAcceptsRow(int row, const QModelIndex&) const
 {
-  if (m_CurrentFilter.isEmpty()) {
+  if (m_UseRegex) {
+    // an expression still being typed (invalid) hides nothing
+    if (m_CurrentFilter.isEmpty() || !m_FilterRegex.isValid()) {
+      return true;
+    }
+    auto* plugins = qobject_cast<PluginList*>(sourceModel());
+    return plugins != nullptr && filterMatchesPlugin(plugins->getName(row));
+  }
+
+  // only separators (`|`, `;`, `OR`) leave no segment: no filter, as FilterWidget
+  if (m_FilterSegments.empty()) {
     return true;
   }
 
@@ -120,7 +145,7 @@ bool PluginListSortProxy::dropMimeData(const QMimeData* data, Qt::DropAction act
     QWidget* active = qApp->activeWindow();
     QWidget* wid    = active ? active->findChild<QTreeView*>("espList") : nullptr;
     MessageDialog::showMessage(
-        tr("Drag&Drop is only supported when sorting by priority or mod index"), wid);
+        tr("Drag&Drop is only supported when sorting by priority or mod index"), wid, true);
     return false;
   }
 
@@ -142,7 +167,11 @@ bool PluginListSortProxy::dropMimeData(const QMimeData* data, Qt::DropAction act
 
 bool PluginListSortProxy::filterMatchesPlugin(const QString& plugin) const
 {
-  if (!m_CurrentFilter.isEmpty()) {
+  if (m_UseRegex) {
+    return m_CurrentFilter.isEmpty() || !m_FilterRegex.isValid() ||
+           m_FilterRegex.match(plugin).hasMatch();
+  }
+  if (!m_FilterSegments.empty()) {
     // split in ORSegments that internally use AND logic
     for (const auto& ANDKeywords : m_FilterSegments) {
       bool segmentGood = true;

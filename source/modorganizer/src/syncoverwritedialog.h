@@ -36,7 +36,7 @@ class SyncOverwriteDialog : public MOBase::TutorableDialog
 public:
   explicit SyncOverwriteDialog(const QString& path,
                                MOShared::DirectoryEntry* directoryStructure,
-                               QWidget* parent = 0);
+                               const QString& modDirectory, QWidget* parent = 0);
 
   ~SyncOverwriteDialog();
 
@@ -52,6 +52,7 @@ private:
   Ui::SyncOverwriteDialog* ui;
   QString m_SourcePath;
   MOShared::DirectoryEntry* m_DirectoryStructure;
+  QString m_ModDirectory;
 };
 
 #endif  // SYNCOVERWRITEDIALOG_H

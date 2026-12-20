@@ -1,9 +1,11 @@
 #include "modinfodialogconflicts.h"
 #include "fluenticons.h"
 #include "fluentmotion.h"
+#include "game_features.h"
 #include "modinfodialog.h"
 #include "modinfodialogconflictsmodels.h"
 #include "organizercore.h"
+#include <QHeaderView>
 #include <QTimer>
 #include "settings.h"
 #include "shared/directoryentry.h"
@@ -11,10 +13,44 @@
 #include "shared/filesorigin.h"
 #include "ui_modinfodialog.h"
 #include "utility.h"
+#include <dataarchives.h>
 #include <QIcon>
+#include <map>
 
 using namespace MOShared;
 using namespace MOBase;
+
+namespace
+{
+
+// from MO2 a823d2a (#2148): conflicts between hidden files are ignored
+bool isHiddenName(const std::wstring& name)
+{
+  return QString::fromStdWString(name).endsWith(ModInfo::s_HiddenExt,
+                                                Qt::CaseInsensitive);
+}
+
+// whether the directory or one of its parents is hidden; results are cached
+// per directory
+bool isHiddenDirectory(const DirectoryEntry* dir,
+                       std::map<const DirectoryEntry*, bool>& checkedDirs)
+{
+  if (dir == nullptr) {
+    return false;
+  }
+
+  if (auto itor = checkedDirs.find(dir); itor != checkedDirs.end()) {
+    return itor->second;
+  }
+
+  const bool hidden =
+      isHiddenName(dir->getName()) || isHiddenDirectory(dir->getParent(), checkedDirs);
+
+  checkedDirs.emplace(dir, hidden);
+  return hidden;
+}
+
+}  // namespace
 
 // if there are more than 50 selected items in the conflict tree, don't bother
 // checking whether menu items apply to them, just show all of them
@@ -78,19 +114,48 @@ ConflictsTab::ConflictsTab(ModInfoDialogTabContext cx)
   connect(&m_advanced, &AdvancedConflictsTab::modOpen, [&](const QString& name) {
     emitModOpen(name);
   });
+
+  connect(ui->tabConflictsTabs, &QTabWidget::currentChanged, this, [this] {
+    updateAdvancedIfShown();
+  });
 }
 
 void ConflictsTab::update()
 {
   setHasData(m_general.update());
-  m_advanced.update();
+
+  // it lists every file of the mod: filled when it comes on screen
+  m_advancedStale = true;
+  updateAdvancedIfShown();
 }
 
 void ConflictsTab::clear()
 {
   m_general.clear();
   m_advanced.clear();
+  m_advancedStale = false;
   setHasData(false);
+}
+
+void ConflictsTab::selected()
+{
+  updateAdvancedIfShown();
+}
+
+void ConflictsTab::updateAdvancedIfShown()
+{
+  if (!m_advancedStale) {
+    return;
+  }
+
+  const QWidget* page    = ui->tabWidget->currentWidget();
+  const QWidget* subPage = ui->tabConflictsTabs->currentWidget();
+
+  if (page != nullptr && subPage != nullptr && page->isAncestorOf(subPage) &&
+      subPage->isAncestorOf(ui->conflictsAdvancedList)) {
+    m_advancedStale = false;
+    m_advanced.update();
+  }
 }
 
 void ConflictsTab::saveState(Settings& s)
@@ -282,6 +347,11 @@ void ConflictsTab::exploreItems(QTreeView* tree)
 
 void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
 {
+  // on empty space there is no file to act on, whatever stayed selected
+  if (!tree->indexAt(pos).isValid()) {
+    return;
+  }
+
   auto actions = createMenuActions(tree);
 
   QMenu menu;
@@ -333,7 +403,7 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
     menu.addMenu(actions.gotoMenu);
 
     for (auto* a : actions.gotoActions) {
-      connect(a, &QAction::triggered, [&, name = a->text()] {
+      connect(a, &QAction::triggered, [&, name = a->data().toString()] {
         emitModOpen(name);
       });
 
@@ -461,7 +531,7 @@ ConflictsTab::Actions ConflictsTab::createMenuActions(QTreeView* tree)
 
         if (enableHide && enableUnhide && enableGoto) {
           // found all, no need to check more
-          return false;
+          return false;  // cov-exclude: Go to is switched off above for several rows, so this is never all
         }
 
         return true;
@@ -550,7 +620,10 @@ std::vector<QAction*> ConflictsTab::createGotoActions(const ConflictItem* item)
   std::vector<QAction*> actions;
 
   for (const auto& name : mods) {
-    actions.push_back(new QAction(name, parentWidget()));
+    // an "&" in a mod's name is shown as one, not read as an accelerator
+    auto* action = new QAction(QString(name).replace('&', "&&"), parentWidget());
+    action->setData(name);
+    actions.push_back(action);
   }
 
   return actions;
@@ -574,7 +647,7 @@ GeneralConflictsTab::GeneralConflictsTab(ConflictsTab* tab, Ui::ModInfoDialog* p
       {&m_expanders.nonconflict, ui->noConflictTree}};
   for (const auto& [expander, content] : expanders) {
     QObject::connect(expander, &ExpanderWidget::toggled, content, [content](bool opened) {
-      if (opened && FluentIcons::active()) {
+      if (opened) {
         QTimer::singleShot(0, content, [content] {
           FluentMotion::pageIn(content, 8);
         });
@@ -650,19 +723,45 @@ void GeneralConflictsTab::restoreState(const Settings& s)
   s.geometry().restoreState(&m_expanders.overwrite);
   s.geometry().restoreState(&m_expanders.overwritten);
   s.geometry().restoreState(&m_expanders.nonconflict);
-  s.geometry().restoreState(ui->overwriteTree->header());
-  s.geometry().restoreState(ui->noConflictTree->header());
-  s.geometry().restoreState(ui->overwrittenTree->header());
+  const std::pair<QTreeView*, bool> trees[] = {
+      {ui->overwriteTree, s.geometry().restoreState(ui->overwriteTree->header())},
+      {ui->noConflictTree, s.geometry().restoreState(ui->noConflictTree->header())},
+      {ui->overwrittenTree, s.geometry().restoreState(ui->overwrittenTree->header())}};
+
+  // the file is what the lists are about: it takes the width, and the mod
+  // column keeps a share at the right (the name column was a hundred pixels
+  // wide, the file names cut down to "...Ashes.log"). A width the user chose
+  // stays, unless a saved layout would leave the file too little room.
+  constexpr int ModColumn = 240, ModColumnMax = 400;
+  for (const auto& [tree, restored] : trees) {
+    QHeaderView* header = tree->header();
+    header->setStretchLastSection(false);
+    header->setSectionResizeMode(0, QHeaderView::Stretch);
+    for (int column = 1; column < header->count(); ++column) {
+      header->setSectionResizeMode(column, QHeaderView::Interactive);
+      if (!restored || header->sectionSize(column) > ModColumnMax) {
+        header->resizeSection(column, ModColumn);
+      }
+    }
+  }
 }
 
 bool GeneralConflictsTab::update()
 {
+  MOBase::TimeThis tt("GeneralConflictsTab::update()");
   clear();
 
   if (m_tab->origin() != nullptr) {
     const auto rootPath = m_tab->mod().absolutePath();
+    std::map<const DirectoryEntry*, bool> checkedDirs;
 
     for (const auto& file : m_tab->origin()->getFiles()) {
+      // from MO2 a823d2a (#2148): skip hidden file conflicts
+      if (isHiddenName(file->getName()) ||
+          isHiddenDirectory(file->getParent(), checkedDirs)) {
+        continue;
+      }
+
       // careful: these two strings are moved into createXItem() below
       QString relativeName =
           QDir::fromNativeSeparators(ToQString(file->getRelativePath()));
@@ -717,8 +816,12 @@ bool GeneralConflictsTab::update()
 
         bool currModFileArchive = currModAlt->isFromArchive();
 
+        // MO2 Revamped: the item is this mod's copy, so its own archive flag
+        // decides whether Hide/Open/Explore apply (the winner's said a file in a
+        // BSA was loose, and the reverse)
         m_overwrittenModel->add(createOverwrittenItem(file->getIndex(), fileOrigin,
-                                                      archive, std::move(fileName),
+                                                      currModFileArchive,
+                                                      std::move(fileName),
                                                       std::move(relativeName)));
 
         ++m_counts.numOverwritten;
@@ -810,105 +913,44 @@ void GeneralConflictsTab::updateUICounters()
          "<td align=right>%8</td><td align=right>%9</td><td align=right>%10%</td></tr>"
          "</table>");
 
-  QString tooltipOverwrite =
-      tooltipBase.arg(tr("Winning"))
-          .arg(m_counts.numOverwriteLoose)
+  // a game without archives only has loose files to count
+  const bool hasArchives = m_core.gameFeatures().gameFeature<DataArchives>() != nullptr;
+
+  const auto tooltip = [&](const QString& name, int loose, int archive,
+                           int all) -> QString {
+    if (!hasArchives) {
+      return tr("<table cellspacing=\"5\">"
+                "<tr><th>Type</th><th>%1</th><th>Total</th><th>Percent</th></tr>"
+                "<tr><td>Loose files:&emsp;</td>"
+                "<td align=right>%2</td><td align=right>%3</td><td align=right>%4%</td></tr>"
+                "</table>")
+          .arg(name)
+          .arg(loose)
           .arg(m_counts.numTotalLoose)
-          .arg(percent(m_counts.numOverwriteLoose, m_counts.numTotalLoose))
-          .arg(m_counts.numOverwriteArchive)
-          .arg(m_counts.numTotalArchive)
-          .arg(percent(m_counts.numOverwriteArchive, m_counts.numTotalArchive))
-          .arg(m_counts.numOverwrite)
-          .arg(m_counts.numTotalFiles)
-          .arg(percent(m_counts.numOverwrite, m_counts.numTotalFiles));
+          .arg(percent(loose, m_counts.numTotalLoose));
+    }
 
-  QString tooltipOverwritten =
-      tooltipBase.arg(tr("Losing"))
-          .arg(m_counts.numOverwrittenLoose)
-          .arg(m_counts.numTotalLoose)
-          .arg(percent(m_counts.numOverwrittenLoose, m_counts.numTotalLoose))
-          .arg(m_counts.numOverwrittenArchive)
-          .arg(m_counts.numTotalArchive)
-          .arg(percent(m_counts.numOverwrittenArchive, m_counts.numTotalArchive))
-          .arg(m_counts.numOverwritten)
-          .arg(m_counts.numTotalFiles)
-          .arg(percent(m_counts.numOverwritten, m_counts.numTotalFiles));
+    return tooltipBase.arg(name)
+        .arg(loose)
+        .arg(m_counts.numTotalLoose)
+        .arg(percent(loose, m_counts.numTotalLoose))
+        .arg(archive)
+        .arg(m_counts.numTotalArchive)
+        .arg(percent(archive, m_counts.numTotalArchive))
+        .arg(all)
+        .arg(m_counts.numTotalFiles)
+        .arg(percent(all, m_counts.numTotalFiles));
+  };
 
-  QString tooltipNonConflict =
-      tooltipBase.arg(tr("Non conflicting"))
-          .arg(m_counts.numNonConflictingLoose)
-          .arg(m_counts.numTotalLoose)
-          .arg(percent(m_counts.numNonConflictingLoose, m_counts.numTotalLoose))
-          .arg(m_counts.numNonConflictingArchive)
-          .arg(m_counts.numTotalArchive)
-          .arg(percent(m_counts.numNonConflictingArchive, m_counts.numTotalArchive))
-          .arg(m_counts.numNonConflicting)
-          .arg(m_counts.numTotalFiles)
-          .arg(percent(m_counts.numNonConflicting, m_counts.numTotalFiles));
-
-  ui->overwriteCount->setToolTip(tooltipOverwrite);
-  ui->overwrittenCount->setToolTip(tooltipOverwritten);
-  ui->noConflictCount->setToolTip(tooltipNonConflict);
-}
-
-void GeneralConflictsTab::onOverwriteActivated(const QModelIndex& index)
-{
-  const auto* proxy = dynamic_cast<QAbstractProxyModel*>(ui->overwriteTree->model());
-
-  if (!proxy) {
-    log::error("tree doesn't have a SortProxyModel");
-    return;
-  }
-
-  const auto* model = dynamic_cast<ConflictListModel*>(proxy->sourceModel());
-
-  if (!model) {
-    log::error("tree doesn't have a ConflictListModel");
-    return;
-  }
-
-  auto modelIndex = proxy->mapToSource(index);
-
-  auto* item = model->getItem(static_cast<std::size_t>(modelIndex.row()));
-  if (!item) {
-    return;
-  }
-
-  const auto origin = item->altOrigin();
-  if (!origin.isEmpty()) {
-    emit modOpen(origin);
-  }
-}
-
-void GeneralConflictsTab::onOverwrittenActivated(const QModelIndex& index)
-{
-  const auto* proxy = dynamic_cast<QAbstractProxyModel*>(ui->overwrittenTree->model());
-
-  if (!proxy) {
-    log::error("tree doesn't have a SortProxyModel");
-    return;
-  }
-
-  const auto* model = dynamic_cast<ConflictListModel*>(proxy->sourceModel());
-
-  if (!model) {
-    log::error("tree doesn't have a ConflictListModel");
-    return;
-  }
-
-  proxy->mapSelectionToSource(ui->overwrittenTree->selectionModel()->selection());
-
-  auto modelIndex = proxy->mapToSource(index);
-
-  auto* item = model->getItem(static_cast<std::size_t>(modelIndex.row()));
-  if (!item) {
-    return;
-  }
-
-  const auto origin = item->altOrigin();
-  if (!origin.isEmpty()) {
-    emit modOpen(origin);
-  }
+  ui->overwriteCount->setToolTip(tooltip(tr("Winning"), m_counts.numOverwriteLoose,
+                                         m_counts.numOverwriteArchive,
+                                         m_counts.numOverwrite));
+  ui->overwrittenCount->setToolTip(tooltip(tr("Losing"), m_counts.numOverwrittenLoose,
+                                           m_counts.numOverwrittenArchive,
+                                           m_counts.numOverwritten));
+  ui->noConflictCount->setToolTip(
+      tooltip(tr("Non conflicting"), m_counts.numNonConflictingLoose,
+              m_counts.numNonConflictingArchive, m_counts.numNonConflicting));
 }
 
 AdvancedConflictsTab::AdvancedConflictsTab(ConflictsTab* tab, Ui::ModInfoDialog* pui,
@@ -967,10 +1009,26 @@ void AdvancedConflictsTab::saveState(Settings& s)
 
 void AdvancedConflictsTab::restoreState(const Settings& s)
 {
-  s.geometry().restoreState(ui->conflictsAdvancedList->header());
+  const bool restored = s.geometry().restoreState(ui->conflictsAdvancedList->header());
   s.widgets().restoreChecked(ui->conflictsAdvancedShowNoConflict);
   s.widgets().restoreChecked(ui->conflictsAdvancedShowAll);
   s.widgets().restoreChecked(ui->conflictsAdvancedShowNearest);
+
+  // same as the General lists: the file takes the width, the mods at its sides
+  // keep a fixed share
+  QHeaderView* header = ui->conflictsAdvancedList->header();
+  header->setStretchLastSection(false);
+  for (int column = 0; column < header->count(); ++column) {
+    if (column == 1) {
+      header->setSectionResizeMode(column, QHeaderView::Stretch);
+    } else {
+      header->setSectionResizeMode(column, QHeaderView::Interactive);
+      // as in the General lists: a chosen width stays
+      if (!restored || header->sectionSize(column) > 400) {
+        header->resizeSection(column, 200);
+      }
+    }
+  }
 }
 
 void AdvancedConflictsTab::update()
@@ -982,8 +1040,15 @@ void AdvancedConflictsTab::update()
 
     const auto& files = m_tab->origin()->getFiles();
     m_model->reserve(files.size());
+    std::map<const DirectoryEntry*, bool> checkedDirs;
 
     for (const auto& file : files) {
+      // from MO2 a823d2a (#2148): skip hidden file conflicts
+      if (isHiddenName(file->getName()) ||
+          isHiddenDirectory(file->getParent(), checkedDirs)) {
+        continue;
+      }
+
       // careful: these two strings are moved into createItem() below
       QString relativeName =
           QDir::fromNativeSeparators(ToQString(file->getRelativePath()));

@@ -97,7 +97,7 @@ public:
     return {};
   }
 
-  ModInfo::EModType modType() const { return m_ModType; }
+  ModInfo::EModType modType() const override { return m_ModType; }
 
 protected:
   ModInfoForeign(const QString& modName, const QString& referenceFile,

@@ -2,8 +2,15 @@
 #include "circularuihelpers.h"
 #include "fluenticons.h"
 #include "log.h"
+#include "messagedialog.h"
+
+#include <QFormLayout>
+#include <QMessageBox>
 #include "nexusinterface.h"
+#include "nexusoauth.h"
+#include "revampedversion.h"
 #include "serverinfo.h"
+#include "shared/util.h"
 #include "ui_nexusmanualkey.h"
 #include "ui_settingsdialog.h"
 #include <utility.h>
@@ -63,8 +70,9 @@ QWidget* wrapNexusGroupInCard(QGroupBox* group, const QString& cardObjectName,
   card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
   auto* cardLayout = new QVBoxLayout(card);
-  cardLayout->setContentsMargins(12, 10, 12, 10);
-  cardLayout->setSpacing(8);
+  // the inset of the other Settings pages' cards
+  cardLayout->setContentsMargins(20, 22, 20, 18);
+  cardLayout->setSpacing(6);
 
   auto* heading = new QLabel(group->title(), card);
   heading->setObjectName(headingObjectName);
@@ -80,11 +88,13 @@ QWidget* wrapNexusGroupInCard(QGroupBox* group, const QString& cardObjectName,
   }
 
   QLayoutItem* oldItem = parentLayout->replaceWidget(group, card);
+  // cov-exclude-begin: findContainingLayout() found the group in that layout, so replacing it there works
   if (!oldItem) {
     group->setTitle(title);
     delete card;
     return group;
   }
+  // cov-exclude-end
   delete oldItem;
 
   cardLayout->addWidget(group);
@@ -98,6 +108,14 @@ QWidget* wrapNexusGroupInCard(QGroupBox* group, const QString& cardObjectName,
     }
   }
   return card;
+}
+
+// MO2 Revamped: the Nexus sign-in (OAuth), or null before the Nexus
+// interface exists (the instance wizard of a first start)
+NexusOAuth* sharedOAuth()
+{
+  return NexusInterface::exists() ? NexusInterface::instance().getAccessManager()->oauth()
+                                  : nullptr;
 }
 
 }  // namespace
@@ -138,11 +156,20 @@ public:
     connect(ui->clear, &QPushButton::clicked, [&] {
       clear();
     });
+
+    // disconnecting is the Disconnect button's job
+    auto updateOk = [this] {
+      ui->buttonBox->button(QDialogButtonBox::Ok)
+          ->setEnabled(!ui->key->toPlainText().trimmed().isEmpty());
+    };
+    connect(ui->key, &QPlainTextEdit::textChanged, this, updateOk);
+    updateOk();
   }
 
   void accept() override
   {
-    m_key = ui->key->toPlainText();
+    // a key has no spaces: a pasted one can bring a line break or a space along
+    m_key = ui->key->toPlainText().simplified().remove(QLatin1Char(' '));
     QDialog::accept();
   }
 
@@ -176,10 +203,20 @@ NexusConnectionUI::NexusConnectionUI(QWidget* parent, Settings* s,
     : m_parent(parent), m_settings(s), m_connect(connectButton),
       m_disconnect(disconnectButton), m_manual(manualButton), m_log(logList)
 {
+  // MO2 Revamped: Nexus' sign-in page asks for access in the name of the
+  // registered application; until Nexus registers MO2 Revamped's, it would be
+  // the original Mod Organizer 2's, so only the personal API key is offered
+  if (m_connect && QStringLiteral(MO2R_NEXUS_SSO_SLUG).isEmpty()) {
+    m_connect->hide();
+    m_connect = nullptr;
+  }
+
   if (m_connect) {
+    // cov-exclude-begin: only a build with a registered application (MO2R_NEXUS_SSO_SLUG, empty here) keeps the button
     QObject::connect(m_connect, &QPushButton::clicked, [&] {
       connect();
     });
+    // cov-exclude-end
   }
 
   if (m_disconnect) {
@@ -194,10 +231,52 @@ NexusConnectionUI::NexusConnectionUI(QWidget* parent, Settings* s,
     });
   }
 
-  if (GlobalSettings::hasNexusApiKey()) {
-    addLog(tr("Connected."));
-  } else {
+  // MO2 Revamped: "Sign in with Nexus Mods" beside "Enter API key manually",
+  // only when this build has an OAuth client id; without one the page stays
+  // as it was
+  if (m_manual && NexusOAuth::available() && sharedOAuth() != nullptr) {
+    QWidget* holder = m_manual->parentWidget();
+    auto* box = holder ? qobject_cast<QBoxLayout*>(
+                             findContainingLayout(holder->layout(), m_manual))
+                       : nullptr;
+    if (box) {
+      auto* button = new QPushButton(tr("Sign in with Nexus Mods"), holder);
+      button->setObjectName(QStringLiteral("nexusOAuthSignIn"));
+      button->setSizePolicy(m_manual->sizePolicy());
+      button->setMinimumSize(m_manual->minimumSize());
+      button->setToolTip(tr("Opens Nexus in your browser to allow MO2 Revamped, "
+                            "without copying an API key."));
+      box->insertWidget(box->indexOf(m_manual), button);
+      m_signIn = button;
+
+      QObject::connect(button, &QPushButton::clicked, this, [this] {
+        signIn();
+      });
+
+      NexusOAuth* oauth = sharedOAuth();
+      QObject::connect(oauth, &NexusOAuth::signInProgress, this,
+                       [this](const QString& message) {
+                         if (m_signInStarted) {
+                           addLog(message);
+                         }
+                       });
+      QObject::connect(oauth, &NexusOAuth::signInFinished, this,
+                       [this](bool ok, const QString& message) {
+                         onSignInFinished(ok, message);
+                       });
+      QObject::connect(oauth, &NexusOAuth::sessionChanged, this, [this] {
+        updateState();
+      });
+    }
+  }
+
+  if (!GlobalSettings::hasNexusCredentials()) {
     addLog(tr("Not connected."));
+  } else if (s != nullptr && s->network().offlineMode()) {
+    // MO2 Revamped: nothing is asked of Nexus, so the account fields stay empty
+    addLog(tr("Offline mode is on: the saved Nexus account isn't checked."));
+  } else {
+    addLog(tr("Connected."));
   }
 
   updateState();
@@ -239,18 +318,96 @@ void NexusConnectionUI::manual()
     return;
   }
 
-  const auto key = d.key();
-  if (key.isEmpty()) {
-    clearKey();
+  m_log->clear();
+  validateKey(d.key());
+}
+
+NexusConnectionUI::~NexusConnectionUI()
+{
+  // closing Settings (or the wizard) while the browser sign-in waits: nothing
+  // would check its account or show its result, and the listener would stay
+  // open for minutes, so it is cancelled
+  if (m_signInStarted) {
+    NexusOAuth* oauth = sharedOAuth();
+    if (oauth && oauth->signInActive()) {
+      // its signals no longer reach this page (its widgets may be gone)
+      QObject::disconnect(oauth, nullptr, this, nullptr);
+      m_signInStarted = false;
+      oauth->cancelSignIn();
+    }
+  }
+}
+
+void NexusConnectionUI::signIn()
+{
+  NexusOAuth* oauth = sharedOAuth();
+  if (!oauth) {
+    return;
+  }
+
+  if (oauth->signInActive()) {
+    oauth->cancelSignIn();
     return;
   }
 
   m_log->clear();
-  validateKey(key);
+  m_signInStarted = true;
+  oauth->signIn();
+  updateState();
+}
+
+void NexusConnectionUI::onSignInFinished(bool ok, const QString& message)
+{
+  if (!m_signInStarted) {
+    updateState();
+    return;
+  }
+  m_signInStarted = false;
+
+  if (!ok) {
+    addLog(message);
+    updateState();
+    return;
+  }
+
+  // the account behind the sign-in, checked as an API key is: its name and
+  // whether it is Premium
+  if (!m_nexusValidator) {
+    m_nexusValidator.reset(new NexusKeyValidator(
+        m_settings, *NexusInterface::instance().getAccessManager()));
+
+    m_nexusValidator->finished = [&](auto&& r, auto&& m, auto&& u) {
+      onValidatorFinished(r, m, u);
+    };
+  }
+
+  addLog(tr("Checking the Nexus account..."));
+  m_checkingSignIn = true;
+  m_nexusValidator->startOAuth(NexusKeyValidator::OneShot);
+  updateState();
 }
 
 void NexusConnectionUI::disconnect()
 {
+  // MO2 Revamped: with a Nexus sign-in (OAuth), Disconnect ends only the
+  // sign-in; a stored API key stays and is used again
+  NexusOAuth* oauth = sharedOAuth();
+  if (oauth && (oauth->hasSession() || oauth->signInActive())) {
+    oauth->signOut();
+    auto* manager = NexusInterface::instance().getAccessManager();
+    manager->clearApiKey();
+    const bool key = GlobalSettings::hasNexusApiKey();
+    if (key) {
+      manager->startStoredCheck(true);
+    }
+    updateState();
+    emit keyChanged();
+    m_log->clear();
+    addLog(key ? tr("Signed out of Nexus Mods. The stored API key is used again.")
+               : tr("Disconnected."));
+    return;
+  }
+
   clearKey();
   m_log->clear();
   addLog(tr("Disconnected."));
@@ -268,7 +425,10 @@ void NexusConnectionUI::validateKey(const QString& key)
   }
 
   addLog(tr("Checking API key..."));
+  m_checkingSignIn = false;
   m_nexusValidator->start(key, NexusKeyValidator::OneShot);
+  // the button that started the check cancels it now, and says so
+  updateState();
 }
 
 void NexusConnectionUI::onSSOKeyChanged(const QString& key)
@@ -299,8 +459,30 @@ void NexusConnectionUI::onValidatorFinished(ValidationAttempt::Result r,
                                             const QString& message,
                                             std::optional<APIUserAccount> user)
 {
+  const bool fromSignIn = m_checkingSignIn;
+  m_checkingSignIn      = false;
+  NexusOAuth* oauth     = sharedOAuth();
+
+  if (user && fromSignIn) {
+    // MO2 Revamped: the sign-in goes before a stored API key, which stays: the
+    // credential is shared with the original MO2, and signing out uses it
+    // again
+    NexusInterface::instance().getAccessManager()->setLinkedAccount(*user);
+    addLog(tr("Signed in to Nexus Mods as %1.").arg(user->name()));
+    updateState();
+    emit keyChanged();
+    return;
+  }
+
   if (user) {
-    NexusInterface::instance().setUserAccount(*user);
+    // a key entered by hand replaces a Nexus sign-in
+    if (oauth && oauth->hasSession()) {
+      oauth->signOut();
+    }
+
+    // applies at once: the Nexus requests, the status bar and the window title
+    // all follow this signal, so linking needs no restart
+    NexusInterface::instance().getAccessManager()->setLinkedAccount(*user);
     addLog(tr("Received user account information"));
 
     if (setKey(user->apiKey())) {
@@ -309,9 +491,13 @@ void NexusConnectionUI::onValidatorFinished(ValidationAttempt::Result r,
       addLog(tr("Failed to set API key"));
     }
   } else {
+    if (oauth && fromSignIn && r != ValidationAttempt::Cancelled) {
+      // the tokens of an account that couldn't be read aren't kept
+      oauth->signOut();
+    }
     if (message.isEmpty()) {
       // shouldn't happen
-      addLog("Unknown error");
+      addLog(tr("Unknown error"));
     } else {
       addLog(message);
     }
@@ -340,6 +526,12 @@ bool NexusConnectionUI::clearKey()
 {
   const auto ret = GlobalSettings::clearNexusApiKey();
 
+  // MO2 Revamped: Disconnect also ends a Nexus sign-in (OAuth)
+  NexusOAuth* oauth = sharedOAuth();
+  if (oauth && (oauth->hasSession() || oauth->signInActive())) {
+    oauth->signOut();
+  }
+
   NexusInterface::instance().getAccessManager()->clearApiKey();
   updateState();
 
@@ -359,26 +551,40 @@ void NexusConnectionUI::updateState()
     }
   };
 
-  if (m_nexusLogin && m_nexusLogin->isActive()) {
+  const NexusOAuth* oauth = sharedOAuth();
+  const QString signInText = tr("Sign in with Nexus Mods");
+
+  if (oauth && oauth->signInActive()) {
+    // MO2 Revamped: waiting for the browser's sign-in
+    setButton(m_signIn, m_signInStarted, QObject::tr("Cancel"));
+    setButton(m_connect, false, QObject::tr("Connect to Nexus"));
+    setButton(m_disconnect, false);
+    setButton(m_manual, false, QObject::tr("Enter API key manually"));
+  } else if (m_nexusLogin && m_nexusLogin->isActive()) {
     // api key is in the process of being retrieved
     setButton(m_connect, true, QObject::tr("Cancel"));
     setButton(m_disconnect, false);
-    setButton(m_manual, false, QObject::tr("Enter API Key Manually"));
+    setButton(m_manual, false, QObject::tr("Enter API key manually"));
+    setButton(m_signIn, false, signInText);
   } else if (m_nexusValidator && m_nexusValidator->isActive()) {
     // api key is in the process of being tested
     setButton(m_connect, false, QObject::tr("Connect to Nexus"));
     setButton(m_disconnect, false);
     setButton(m_manual, true, QObject::tr("Cancel"));
-  } else if (GlobalSettings::hasNexusApiKey()) {
-    // api key is present
+    setButton(m_signIn, false, signInText);
+  } else if (GlobalSettings::hasNexusCredentials()) {
+    // api key or sign-in present. MO2 Revamped: with only an API key, the
+    // sign-in is still offered (it goes before the key, which stays)
     setButton(m_connect, false, QObject::tr("Connect to Nexus"));
     setButton(m_disconnect, true);
-    setButton(m_manual, false, QObject::tr("Enter API Key Manually"));
+    setButton(m_manual, false, QObject::tr("Enter API key manually"));
+    setButton(m_signIn, !(oauth && oauth->hasSession()), signInText);
   } else {
     // api key not present
     setButton(m_connect, true, QObject::tr("Connect to Nexus"));
     setButton(m_disconnect, false);
-    setButton(m_manual, true, QObject::tr("Enter API Key Manually"));
+    setButton(m_manual, true, QObject::tr("Enter API key manually"));
+    setButton(m_signIn, true, signInText);
   }
 
   emit stateChanged();
@@ -392,13 +598,8 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
 
   if (auto* pageLayout = qobject_cast<QVBoxLayout*>(
           ui->nexusScrollAreaWidgetContents->layout())) {
-    // Fluent pages start their title at the page's own margin, like the
-    // other Settings pages; the classic theme keeps its inset
-    if (FluentIcons::active()) {
-      pageLayout->setContentsMargins(0, 0, 0, 8);
-    } else {
-      pageLayout->setContentsMargins(8, 6, 8, 8);
-    }
+    // the title starts at the page's own margin, like the other Settings pages
+    pageLayout->setContentsMargins(0, 0, 0, 8);
     pageLayout->setSpacing(10);
   }
 
@@ -412,6 +613,22 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
       QStringLiteral("nexusUsageTitle"),
       QStringLiteral(":/MO/gui/mainwindow/github-updates.svg"),
       QStringLiteral("nexusUsageIcon"), QStringLiteral("U"));
+  // the two lists of values: one column for the values, with room after the
+  // longest label
+  for (QWidget* group : {static_cast<QWidget*>(ui->nexusAccountGroup),
+                         static_cast<QWidget*>(ui->nexusUsageGroup)}) {
+    for (auto* form : group->findChildren<QFormLayout*>()) {
+      form->setHorizontalSpacing(20);
+      form->setVerticalSpacing(8);
+      for (int row = 0; row < form->rowCount(); ++row) {
+        if (QLayoutItem* item = form->itemAt(row, QFormLayout::LabelRole)) {
+          if (item->widget() != nullptr) {
+            item->widget()->setMinimumWidth(120);
+          }
+        }
+      }
+    }
+  }
   wrapNexusGroupInCard(
       ui->nexusConnectionGroup, QStringLiteral("nexusConnectionCard"),
       QStringLiteral("nexusConnectionTitle"),
@@ -428,6 +645,10 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
       QStringLiteral(":/MO/gui/mainwindow/install.svg"),
       QStringLiteral("nexusServersIcon"), QStringLiteral("S"));
 
+  // the account's and the usage's lines are rows, as in every other card
+  ui->nexusAccountGroup->setProperty("fluentValueRows", true);
+  ui->nexusUsageGroup->setProperty("fluentValueRows", true);
+
   if (accountCard) {
     auto* accountRow = qobject_cast<QHBoxLayout*>(findContainingLayout(
         ui->nexusScrollAreaWidgetContents->layout(), accountCard));
@@ -442,7 +663,8 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
   if (auto* connectionLayout =
           qobject_cast<QHBoxLayout*>(ui->nexusConnectionGroup->layout())) {
     connectionLayout->setContentsMargins(0, 0, 0, 0);
-    connectionLayout->setSpacing(12);
+    // with the inset of each column's content, 12 between them
+    connectionLayout->setSpacing(4);
     connectionLayout->setStretch(0, 3);
     connectionLayout->setStretch(1, 5);
   }
@@ -453,38 +675,67 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
   if (auto* activityLayout =
           qobject_cast<QVBoxLayout*>(ui->nexusActivityPanel->layout())) {
     activityLayout->setSpacing(8);
+    activityLayout->setStretch(1, 1);
   }
+  // one column, as the other pages: the switches end at the card's edge, with
+  // the two tools side by side below them
   if (auto* optionsLayout =
           qobject_cast<QHBoxLayout*>(ui->nexusOptionsGroup->layout())) {
+    optionsLayout->setDirection(QBoxLayout::TopToBottom);
     optionsLayout->setContentsMargins(0, 0, 0, 0);
     optionsLayout->setSpacing(14);
-    optionsLayout->setStretch(0, 3);
-    optionsLayout->setStretch(1, 2);
   }
   if (auto* featuresLayout =
           qobject_cast<QVBoxLayout*>(ui->nexusFeatureOptions->layout())) {
-    featuresLayout->setSpacing(5);
-    featuresLayout->addStretch(1);
+    featuresLayout->setContentsMargins(0, 0, 0, 0);
+    featuresLayout->setSpacing(0);
   }
   if (auto* toolsLayout =
           qobject_cast<QVBoxLayout*>(ui->nexusIntegrationTools->layout())) {
+    toolsLayout->setContentsMargins(0, 0, 0, 0);
     toolsLayout->setSpacing(8);
-    // Start both columns at the same height as their descriptions.
-    toolsLayout->addStretch(1);
+    toolsLayout->removeWidget(ui->associateButton);
+    toolsLayout->removeWidget(ui->clearCacheButton);
+    auto* buttons = new QHBoxLayout;
+    // a gap of 12, as between the columns of the blocks around it
+    buttons->setSpacing(12);
+    buttons->setProperty("fluentKeepSpacing", true);
+    buttons->addWidget(ui->associateButton, 1);
+    buttons->addWidget(ui->clearCacheButton, 1);
+    toolsLayout->addLayout(buttons);
+  }
+  if (auto* connectionActions = ui->nexusConnectionActions->layout()) {
+    connectionActions->setContentsMargins(0, 0, 0, 0);
+  }
+  if (auto* activity = ui->nexusActivityPanel->layout()) {
+    activity->setContentsMargins(0, 0, 0, 0);
   }
   if (auto* serversLayout =
           qobject_cast<QHBoxLayout*>(ui->nexusServersGroup->layout())) {
     serversLayout->setContentsMargins(0, 0, 0, 0);
-    serversLayout->setSpacing(12);
+    serversLayout->setSpacing(4);
     serversLayout->setStretch(0, 1);
     serversLayout->setStretch(1, 1);
   }
 
+  // the account and usage cards stack: their values start in one column
+  {
+    const QList<QLabel*> labels = {ui->label_2, ui->label_3, ui->label_11, ui->label_30,
+                                   ui->label_31};
+    int width = 0;
+    for (QLabel* label : labels) {
+      width = std::max(width, label->sizeHint().width());
+    }
+    for (QLabel* label : labels) {
+      label->setMinimumWidth(width);
+    }
+  }
+
   ui->nexusActivityPanel->setMinimumWidth(0);
   ui->nexusConnectionActions->setMinimumWidth(0);
-  ui->nexusLog->setMinimumHeight(132);
-  ui->nexusLog->setMaximumHeight(180);
-  ui->nexusLog->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+  // the log takes the height of the actions beside it
+  ui->nexusLog->setMinimumHeight(0);
+  ui->nexusLog->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
   ui->nexusLog->setSizeAdjustPolicy(QAbstractScrollArea::AdjustIgnored);
   ui->knownServersList->setMinimumHeight(150);
   ui->preferredServersList->setMinimumHeight(150);
@@ -505,7 +756,8 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
     QString descriptor = server.name();
 
     if (!descriptor.compare("CDN", Qt::CaseInsensitive)) {
-      descriptor += QStringLiteral(" (automatic)");
+      //: %1 is the server's name
+      descriptor = QObject::tr("%1 (automatic)").arg(descriptor);
     }
 
     const auto averageSpeed = server.averageSpeed();
@@ -530,6 +782,16 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
   m_connectionUI.reset(new NexusConnectionUI(&dialog(), &settings(), ui->nexusConnect,
                                              ui->nexusDisconnect, ui->nexusManualKey,
                                              ui->nexusLog));
+  if (QStringLiteral(MO2R_NEXUS_SSO_SLUG).isEmpty() && NexusOAuth::available()) {
+    ui->nexusConnectionDescription->setText(
+        QObject::tr("Sign in with Nexus Mods in your browser, or connect with the "
+                    "personal API key from your Nexus account page. Connection "
+                    "messages appear beside these actions."));
+  } else if (QStringLiteral(MO2R_NEXUS_SSO_SLUG).isEmpty()) {
+    ui->nexusConnectionDescription->setText(
+        QObject::tr("Connect with the personal API key from your Nexus account page. "
+                    "Connection messages appear beside these actions."));
+  }
 
   QObject::connect(
       m_connectionUI.get(), &NexusConnectionUI::stateChanged, &d,
@@ -537,10 +799,6 @@ NexusSettingsTab::NexusSettingsTab(Settings& s, SettingsDialog& d) : SettingsTab
         updateNexusData();
       },
       Qt::QueuedConnection);
-
-  QObject::connect(m_connectionUI.get(), &NexusConnectionUI::keyChanged, &d, [&] {
-    dialog().setExitNeeded(Exit::Restart);
-  });
 
   QObject::connect(ui->clearCacheButton, &QPushButton::clicked, [&] {
     clearCache();
@@ -609,13 +867,67 @@ void NexusSettingsTab::update()
 
 void NexusSettingsTab::clearCache()
 {
-  QDir(Settings::instance().paths().cache()).removeRecursively();
+  auto& paths         = Settings::instance().paths();
+  const QString cache = paths.cache();
+  const auto key      = [](const QString& path) {
+    QString folder = QDir::cleanPath(QDir::fromNativeSeparators(path)).toLower();
+    // a drive's root already ends with its separator
+    if (!folder.endsWith(QLatin1Char('/'))) {
+      folder += QLatin1Char('/');
+    }
+    return folder;
+  };
+
+  // Paths accepts any folder for the cache: never one holding the instance's data
+  bool holdsData = false;
+  for (const QString& folder :
+       {paths.base(), paths.mods(), paths.downloads(), paths.profiles(), paths.overwrite()}) {
+    holdsData = holdsData || key(folder).startsWith(key(cache));
+  }
+  if (holdsData) {
+    QMessageBox::warning(parentWidget(), QObject::tr("Clear Nexus cache"),
+                         QObject::tr("The cache folder also holds this instance's mods or "
+                                     "profiles, so only the Nexus data in memory was "
+                                     "cleared:\n%1")
+                             .arg(QDir::toNativeSeparators(cache)));
+    NexusInterface::instance().clearCache();
+    return;
+  }
+
+  // Paths accepts any folder, so what is in it goes to the Recycle Bin, where a
+  // folder chosen by mistake can be brought back
+  if (QMessageBox::question(parentWidget(), QObject::tr("Clear Nexus cache"),
+                            QObject::tr("Move everything in this folder to the Recycle "
+                                        "Bin?\n%1")
+                                .arg(QDir::toNativeSeparators(cache)),
+                            QMessageBox::Yes | QMessageBox::No,
+                            QMessageBox::No) != QMessageBox::Yes) {
+    return;
+  }
+  QStringList entries;
+  const QDir folder(cache);
+  for (const QString& name : folder.entryList(QDir::AllEntries | QDir::Hidden |
+                                              QDir::System | QDir::NoDotAndDotDot)) {
+    entries.append(folder.filePath(name));
+  }
+  if (!entries.isEmpty()) {
+    const auto result = MOShared::shellRemove(entries, true, parentWidget());
+    if (!result.aborted && !result.removed()) {
+      log::warn("clear Nexus cache: {} item(s) still in '{}'", result.remaining.size(),
+                QDir::toNativeSeparators(cache));
+    }
+  }
   NexusInterface::instance().clearCache();
 }
 
 void NexusSettingsTab::associate()
 {
-  Settings::instance().nexus().registerAsNXMHandler(true);
+  // on failure the error was already shown over Settings
+  if (!Settings::instance().nexus().registerAsNXMHandler(true, parentWidget())) {
+    return;
+  }
+  MessageDialog::showMessage(QObject::tr("Registered for Nexus download links"),
+                             parentWidget());
 }
 
 void NexusSettingsTab::updateNexusData()

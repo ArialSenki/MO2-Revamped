@@ -32,7 +32,7 @@ SharedParameters::SharedParameters(const usvfsParameters& reference,
       m_delayProcess(reference.delayProcessMs), m_userCount(1),
       m_processBlacklist(allocator), m_processList(allocator),
       m_fileSuffixSkipList(allocator), m_directorySkipList(allocator),
-      m_forcedLibraries(allocator)
+      m_forcedLibraries(allocator), m_processStarts(allocator)
 {}
 
 usvfsParameters SharedParameters::makeLocal() const
@@ -108,6 +108,18 @@ std::size_t SharedParameters::registeredProcessCount() const
   return m_processList.size();
 }
 
+std::vector<RegisteredProcess> SharedParameters::registeredProcessStarts() const
+{
+  bi::scoped_lock lock(m_mutex);
+  std::vector<RegisteredProcess> result;
+  result.reserve(m_processList.size());
+  for (DWORD pid : m_processList) {
+    const auto start = m_processStarts.find(pid);
+    result.push_back({pid, start == m_processStarts.end() ? 0 : start->second});
+  }
+  return result;
+}
+
 std::vector<DWORD> SharedParameters::registeredProcesses() const
 {
   bi::scoped_lock lock(m_mutex);
@@ -116,8 +128,18 @@ std::vector<DWORD> SharedParameters::registeredProcesses() const
 
 void SharedParameters::registerProcess(DWORD pid)
 {
+  registerProcess(pid, 0);
+}
+
+void SharedParameters::registerProcess(DWORD pid, uint64_t started)
+{
   bi::scoped_lock lock(m_mutex);
   m_processList.insert(pid);
+  if (started != 0) {
+    m_processStarts[pid] = started;
+  } else {
+    m_processStarts.erase(pid);
+  }
 }
 
 void SharedParameters::unregisterProcess(DWORD pid)
@@ -129,6 +151,7 @@ void SharedParameters::unregisterProcess(DWORD pid)
 
     if (itor != m_processList.end()) {
       m_processList.erase(itor);
+      m_processStarts.erase(pid);
       return;
     }
   }
@@ -181,7 +204,11 @@ bool SharedParameters::executableBlacklisted(const std::string& appName,
   }
 
   if (blacklisted) {
-    spdlog::get("usvfs")->info(log);
+    // usvfs_proxy asks too, and this library has no logger there (the proxy logs the
+    // answer itself): without the check the proxy crashed on a blacklisted program
+    if (const auto logger = spdlog::get("usvfs")) {
+      logger->info(log);
+    }
     return true;
   }
 

@@ -1,7 +1,12 @@
 #include "lootdialog.h"
+#include "fluentdialogs.h"
+#include "fluenticons.h"
 #include "loot.h"
 #include "organizercore.h"
+#include "revampedtheme.h"
+#include "mainwindow.h"
 #include "ui_lootdialog.h"
+#include <QBoxLayout>
 #include <QWebChannel>
 #include <utility.h>
 
@@ -17,13 +22,13 @@ QString progressToString(lootcli::Progress p)
       {P::LoadingLists, QObject::tr("Loading lists")},
       {P::ReadingPlugins, QObject::tr("Reading plugins")},
       {P::SortingPlugins, QObject::tr("Sorting plugins")},
-      {P::WritingLoadorder, QObject::tr("Writing loadorder.txt")},
-      {P::ParsingLootMessages, QObject::tr("Parsing loot messages")},
+      {P::WritingLoadorder, QObject::tr("Writing the load order")},
+      {P::ParsingLootMessages, QObject::tr("Reading LOOT's messages")},
       {P::Done, QObject::tr("Done")}};
 
   auto itor = map.find(p);
   if (itor == map.end()) {
-    return QString("unknown progress %1").arg(static_cast<int>(p));
+    return QObject::tr("unknown progress %1").arg(static_cast<int>(p));
   } else {
     return itor->second;
   }
@@ -120,7 +125,7 @@ void LootDialog::addOutput(const QString& s)
 
   for (auto&& line : lines) {
     if (line.isEmpty()) {
-      continue;
+      continue;  // cov-exclude: split() skips the empty parts
     }
 
     addLineOutput(line);
@@ -184,6 +189,9 @@ void LootDialog::reject()
 
 void LootDialog::createUI()
 {
+  MainWindow::prepareWebEngine();
+  // the report's web view stays on this window, see keepRhiContentInside()
+  FluentDialogs::keepRhiContentInside(this);
   ui->setupUi(this);
   ui->progressBar->setMaximum(0);
 
@@ -198,8 +206,38 @@ void LootDialog::createUI()
   QFile f(path);
 
   if (f.open(QFile::ReadOnly)) {
-    const QString html = f.readAll();
+    QString html = f.readAll();
     if (!html.isEmpty()) {
+      // the page is written for dark backgrounds
+      if (!RevampedTheme::isDark()) {
+        html.replace(QStringLiteral("</head>"),
+                     QStringLiteral("<style>html{color-scheme:light}"
+                                    "body{background:#FBFBFB;color:#1B1B1B}"
+                                    "a{color:#005FB8}a:visited{color:#003E92}"
+                                    "blockquote{border-left-color:#E5E5E5}"
+                                    "blockquote p,blockquote cite{color:#5C5C5C}"
+                                    "</style></head>"));
+        page->setBackgroundColor(QColor(0xFB, 0xFB, 0xFB));
+      } else {
+        html.replace(QStringLiteral("</head>"),
+                     QStringLiteral("<style>html{color-scheme:dark}</style></head>"));
+      }
+      // MO2 Revamped: the page gets qwebchannel.js inline. A page from setHtml()
+      // has no origin, and the Chromium of Qt WebEngine 6.140 no longer lets it
+      // load qrc: scripts, so QWebChannel was undefined and the report empty
+      QFile channelScript(QStringLiteral(":/qtwebchannel/qwebchannel.js"));
+      if (channelScript.open(QIODevice::ReadOnly)) {
+        html.replace(
+            QStringLiteral("<script src=\"qrc:/qtwebchannel/qwebchannel.js\"></script>"),
+            QStringLiteral("<script>") + QString::fromUtf8(channelScript.readAll()) +
+                QStringLiteral("</script>"));
+        if (html.contains(QStringLiteral("qrc:/qtwebchannel"))) {
+          log::warn("markdown.html loads qwebchannel.js some other way; the report may "
+                    "stay empty");
+        }
+      } else {
+        log::error("qwebchannel.js is missing from Qt WebChannel's resources");
+      }
       ui->report->setHtml(html);
     } else {
       log::error("failed to read '{}', {}", path, f.errorString());
@@ -218,8 +256,12 @@ void LootDialog::createUI()
 
   m_report.setText(tr("Running LOOT..."));
 
+  if (auto* root = qobject_cast<QBoxLayout*>(layout())) {
+    root->setStretchFactor(ui->frame, 1);
+  }
+
   resize(760, 560);
-  setSizeGripEnabled(true);
+  setSizeGripEnabled(false);
 }
 
 void LootDialog::closeEvent(QCloseEvent* e)

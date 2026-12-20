@@ -2,14 +2,15 @@
 outline, "M2" inside) into the program's images. Writes to the folder given as
 the first argument:
 
-  logo.ico       -> src/mo_icon.ico, branding/MO2-Revamped.ico, installer app.ico
+  logo.ico       -> src/mo_icon.ico, branding/MO2-Revamped.ico, installer app.ico,
+                    nxmhandler/src/mo_icon.ico
   logo-1254.png  -> src/resources/mo_icon.png, branding/MO2-Revamped-icon.png
   logo-256.png   -> installer/qtui/resources/icon.png
   banner.png     -> src/splash.png, branding/MO2-Revamped-about.png
   preview.png    -> every icon size on light and dark, to look at
 
 Needs Python 3.12 and the PyQt6 that ships with MO2's Python plugin; point
-MO2_QT_BIN at Qt 6.7's bin folder and MO2_PYQT_LIBS at plugin_python/libs:
+MO2_QT_BIN at Qt 6.12's bin folder and MO2_PYQT_LIBS at plugin_python/libs:
   py -3.12 -I make_logo.py <output folder>
 """
 
@@ -17,7 +18,7 @@ import os
 import struct
 import sys
 
-os.add_dll_directory(os.environ.get("MO2_QT_BIN", r"D:\mo2build\Qt\6.7.1\msvc2019_64\bin"))
+os.add_dll_directory(os.environ.get("MO2_QT_BIN", r"D:\mo2build\Qt\6.12.0\msvc2022_64\bin"))
 sys.path.insert(
     0, os.environ.get("MO2_PYQT_LIBS", r"D:\mo2build\test-instance\plugins\plugin_python\libs"))
 

@@ -2,6 +2,7 @@
 #define SETTINGSDIALOGTHEME_H
 
 #include <QCheckBox>
+#include <QComboBox>
 
 #include "settings.h"
 #include "settingsdialog.h"
@@ -16,7 +17,17 @@ public:
 private:
   void addStyles();
   void selectStyle();
-  void onExploreStyles();
+  void addThemeButtons();
+  QString stylesheetsDir() const;
+  // the interface size, grey text and animations, then the toolbar card
+  void addDisplayCard();
+  void loadToolbarCard();
+  void updateDisplayAndToolbar();
+
+  QComboBox* m_scaleBox     = nullptr;
+  QCheckBox* m_greyText     = nullptr;
+  QCheckBox* m_quickUi      = nullptr;
+  QComboBox* m_animationBox = nullptr;
 };
 
 #endif  // SETTINGSDIALOGGENERAL_H

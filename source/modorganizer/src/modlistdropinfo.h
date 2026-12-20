@@ -1,6 +1,7 @@
 #ifndef MODLISTDROPINFO_H
 #define MODLISTDROPINFO_H
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -29,7 +30,20 @@ public:
     const QString originName;
   };
 
+  // MO2 Revamped: what a drop needs from the rest of the program, called when it is wanted
+  struct Environment
+  {
+    // the extensions of the archives MO2 installs
+    std::function<QStringList()> supportedExtensions;
+    // the folder of the mods and the one of Overwrite, and the name of the Overwrite mod
+    std::function<QString()> modsPath;
+    std::function<QString()> overwritePath;
+    std::function<QString()> overwriteName;
+  };
+
 public:
+  ModListDropInfo(const QMimeData* mimeData, const Environment& environment);
+  // from OrganizerCore and the settings, defined in organizermodlisthost.cpp
   ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core);
 
   // returns true if this drop is valid
@@ -65,6 +79,12 @@ public:
   const auto& download() const { return m_download; }
   const auto& localUrls() const { return m_localUrls; }
   const auto& externalUrl() const { return m_url; }
+  // MO2 Revamped: the downloads dragged from the download list (rows of the
+  // download list), and the archives dropped from outside, one or more
+  const auto& downloads() const { return m_downloads; }
+  // their file names, when the drag carries them (the rows can change)
+  const auto& downloadNames() const { return m_downloadNames; }
+  QStringList externalArchives() const;
 
 private:
   friend class ModList;
@@ -75,9 +95,15 @@ private:
   std::optional<RelativeUrl> relativeUrl(const QUrl&) const;
 
 private:
+  Environment m_environment;
+
   // rows for drag&drop between views
   std::vector<int> m_rows;
   int m_download;  // -1 if invalid
+  std::vector<int> m_downloads;
+  QStringList m_downloadNames;
+  // MO2 Revamped: several archives dropped at once (one is m_url)
+  std::vector<QUrl> m_archives;
 
   // local URLs from the data (relative path + origin name)
   std::vector<RelativeUrl> m_localUrls;

@@ -28,6 +28,7 @@ class OrganizerCore;
 class PluginContainer;
 class QDir;
 class QDateTime;
+class QWidget;
 
 #include <QColor>
 #include <QRecursiveMutex>
@@ -48,6 +49,7 @@ class IPluginGame;
 namespace MOShared
 {
 class DirectoryEntry;
+struct ShellRemoveResult;
 }
 
 /**
@@ -112,12 +114,25 @@ public:  // Type definitions:
     MOD_CC
   };
 
+  // what kind of foreign mod this is (a DLC, a Creation Club entry, or other
+  // unmanaged files); MOD_DEFAULT for every other mod
+  virtual EModType modType() const { return MOD_DEFAULT; }
+
 public:  // Static functions:
   /**
    * @brief Read the mod directory and Mod ModInfo objects for all subdirectories.
    */
   static void updateFromDisc(const QString& modDirectory, OrganizerCore& core,
                              bool displayForeign, std::size_t refreshThreadCount);
+
+  /**
+   * @brief MO2 Revamped: reads one mod folder again, or for the first time, and
+   *   leaves the others as they are (an install during a collection).
+   * @return false when the folder isn't a regular mod folder there; the caller
+   *   then reads them all
+   */
+  static bool updateOneFromDisc(const QString& modDirectory, const QString& name,
+                                OrganizerCore& core);
 
   static void clear()
   {
@@ -160,7 +175,8 @@ public:  // Static functions:
    *
    * @param name The name to look up.
    *
-   * @return a reference counting pointer to the mod info.
+   * @return a reference counting pointer to the mod info, null if there is no mod
+   *     with that name.
    *
    * @note Since the pointer is reference counter, the pointer remains valid even if the
    *     collection is refreshed in a different thread.
@@ -168,16 +184,36 @@ public:  // Static functions:
   static ModInfo::Ptr getByName(const QString& name);
 
   /**
-   * @brief Remove a mod by index.
+   * @brief MO2 Revamped: sends the folder of a mod to the Recycle Bin, saying so
+   *     when it can't go. The mod stays in the collection either way; forgetMod()
+   *     takes it out once the folder is gone.
    *
-   * This physically deletes the specified mod from the disc and updates the ModInfo
-   * collection but not other structures that reference mods.
+   * @param index Index of the mod.
    *
-   * @param index Index of the mod to delete.
-   *
-   * @return true if removal was successful, false otherwise.
+   * @return true if the folder is gone, or the mod has none to delete (it isn't a
+   *     regular one).
    */
-  static bool removeMod(unsigned int index);
+  static bool deleteFolder(unsigned int index);
+
+  /**
+   * @brief MO2 Revamped: takes a mod out of the collection, updating the indices
+   *     but not other structures that reference mods; nothing is deleted from the
+   *     disc.
+   */
+  static void forgetMod(unsigned int index);
+
+  // what deleteFolder() sends a mod's folder away with, instead of
+  // MOShared::shellRemove() (null: that); the tests set it so nothing of theirs
+  // goes to the user's Recycle Bin
+  using Remover = MOShared::ShellRemoveResult (*)(const QStringList& paths,
+                                                  bool recycle, QWidget* parent);
+  static void setRemoveForTest(Remover remover);
+
+  /**
+   * @brief MO2 Revamped: takes mods whose folders are already gone out of the
+   *     collection, updating the indices once; nothing is deleted from the disc.
+   */
+  static void forgetMods(const QStringList& names);
 
   /**
    * @brief Retrieve the mod index by the mod name.
@@ -192,16 +228,6 @@ public:  // Static functions:
    * @brief Retrieve the overwrite mod.
    */
   static ModInfo::Ptr getOverwrite() { return s_Overwrite; }
-
-  /**
-   * @brief Find the first mod that fulfills the filter function (after no particular
-   * order).
-   *
-   * @param filter A function to filter mods by. Should return true for a match.
-   *
-   * @return index of the matching mod or UINT_MAX if there was no match.
-   */
-  static unsigned int findMod(const boost::function<bool(ModInfo::Ptr)>& filter);
 
   /**
    * @brief Run a limited batch of mod update checks for "newest version" information.
@@ -239,11 +265,24 @@ public:  // Static functions:
   static bool isBackupName(const QString& name);
 
   /**
-   * @brief Check wheter a name corresponds to a regular mod or not,
-   *
-   * @return whether the given name corresponds to a regular mod.
+   * @brief MO2 Revamped: whether Windows refuses this as a folder name (CON, nul.txt,
+   *     Com1...), in any case and with any extension; fixDirectoryName() only catches
+   *     the exact upper-case names.
    */
-  static bool isRegularName(const QString& name);
+  static bool isReservedDeviceName(const QString& name);
+
+  /**
+   * @brief MO2 Revamped: whether a mod folder with this name would share its name
+   *     with one of the origins MO2 makes for itself: "data" (the game's folder), a
+   *     secondary data folder of the managed game, or "Overwrite"; in any case.
+   */
+  static bool isReservedModName(const QString& name);
+
+  /**
+   * @brief MO2 Revamped: the message shown when a name is refused by
+   *     isReservedModName().
+   */
+  static QString reservedModNameMessage(const QString& name);
 
 public:  // IModInterface implementations / Re-declaration
   // Note: This section contains default-implementation for some of the virtual methods
@@ -560,13 +599,6 @@ public:  // Methods after this do not come from IModInterface:
   virtual void setNotes(const QString& notes) = 0;
 
   /**
-   * @brief Controls if mod should be highlighted based on plugin selection.
-   *
-   * @param isSelected Whether or not the plugin has a selected mod.
-   */
-  virtual void setPluginSelected(const bool& isSelected);
-
-  /**
    * @brief Sets the repository that was used to download the mod.
    */
   virtual void setRepository(const QString&) {}
@@ -832,6 +864,13 @@ public:  // Methods after this do not come from IModInterface:
    * empty QUrl.
    */
   QUrl parseCustomURL() const;
+
+  /**
+   * @brief MO2 Revamped: the mod's updates come from its own web page, not
+   * Nexus (a mod from mod.io, whose newest version a game plugin sets): no
+   * Nexus ID and a valid custom URL.
+   */
+  bool updatePageOutsideNexus() const;
 
 public:  // Nexus stuff
   /**

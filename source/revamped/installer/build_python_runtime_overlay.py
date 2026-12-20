@@ -104,7 +104,7 @@ def normalize_pe_pdb_path(path: Path) -> int:
             continue
 
         available = name_end + 1 - name_start
-        if len(new_name) + 1 > available:
+        if len(new_name) + 1 > available:  # pragma: no cover  # the name is the last part of the old one, never longer: a second guard
             raise RuntimeError(f"PDB basename does not fit CodeView record in {path}")
         data[name_start : name_end + 1] = new_name + b"\0" * (available - len(new_name))
         changed += 1

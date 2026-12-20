@@ -2,6 +2,9 @@
 #define ENV_SHORTCUT_H
 
 #include <QString>
+#include <QStringList>
+
+#include <functional>
 
 class Executable;
 class Instance;
@@ -79,6 +82,10 @@ public:
 
 private:
   QString m_name;
+  // MO2 Revamped: "<title> (<instance>)", used where another instance's
+  // shortcut already has the plain name; and what marks this instance's links
+  QString m_otherName;
+  QString m_ours;
   QString m_target;
   QString m_arguments;
   QString m_description;
@@ -103,10 +110,38 @@ private:
 //
 QString toString(Shortcut::Locations loc);
 
+// MO2 Revamped: what gives the Desktop and Start menu folders instead of Windows;
+// only the tests set them, so no real shortcut is touched (empty ones restore
+// Windows')
+void setShortcutFolders(std::function<QString()> desktop,
+                        std::function<QString()> startMenu);
+
 // a shortcut that starts Mod Organizer with the given instance; the portable
 // instance in the Mod Organizer folder opens without arguments
 //
 Shortcut instanceShortcut(const Instance& i);
+
+// MO2 Revamped: what renameProfileInShortcuts() found, as .lnk paths
+//
+struct ProfileShortcuts
+{
+  // now open the new name
+  QStringList updated;
+
+  // this instance's, but the file couldn't be saved
+  QStringList failed;
+
+  // name the profile but no instance, so they may belong to another one; left
+  // as they are
+  QStringList unsure;
+};
+
+// MO2 Revamped: after a profile of `i` was renamed, the shortcuts on the desktop
+// and in the Start menu that start Mod Organizer with -p "<oldName>" for this
+// instance are changed to the new name
+//
+ProfileShortcuts renameProfileInShortcuts(const Instance& i, const QString& oldName,
+                                          const QString& newName);
 
 }  // namespace env
 

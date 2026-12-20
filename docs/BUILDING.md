@@ -1,12 +1,18 @@
 # Build guidance
 
 The repository contains a consolidated source snapshot. The application was
-compiled from the current source tree on Windows with MSVC 14.44, Qt 6.7.1,
+compiled from the current source tree on Windows with MSVC 14.44, Qt 6.12.0,
 Python 3.12.15, and the MO2 build dependencies recorded in
 [`UPSTREAMS.md`](UPSTREAMS.md). A new external CMake build directory completed
-successfully. This does not yet prove that a fresh clone can recreate the full
-runtime: MO2 runtime DLLs, plugin binaries, Qt/Python distributions, and other
-redistributable files are supplied separately from the source tree.
+successfully. Every Mod Organizer 2 binary of a release is built from this
+repository (see below), and so are its translations, the BAIN wizard
+interpreter, and the two third-party binaries MO2 compiled itself, `7z.dll`
+and PyQt6. libloot is the official release, taken from the third-party folder
+and checked by its hash. Qt (with its own `qt_`/`qtbase_` translations),
+Python, lz4, libbsarch, Explorer++ and the third-party Python libraries are
+still supplied separately, from the runtime and the overlays; when this was
+written, the Qt, lz4 and libbsarch files there were byte for byte the
+projects' official releases (compared by hand, not by the builder).
 
 For release builds, the Organizer target maps `%USERPROFILE%` to the neutral
 `MO2_USER` prefix in MSVC Release builds with `/pathmap` and
@@ -19,23 +25,111 @@ repository root. The Elden Ring bridge build applies Zig's
 `-ffile-prefix-map` and strips linked debug metadata, including paths from Zig's
 bundled unwind library. The release builder checks staged payloads and installer
 binaries for local profile and checkout paths before producing the installers.
-It maps the reviewed Light, Dark Blue, and Dark Black styles to
-`stylesheets/Light.qss`, `stylesheets/dark.qss`, and
-`stylesheets/dark-black.qss`, which are the names the application loads.
+It maps the reviewed Light and Dark styles to `stylesheets/Light.qss` and
+`stylesheets/dark.qss`, which are the names the application loads.
 
 ## Mod Organizer 2
 
 Use the official [MO2 build project (`mob`)](https://github.com/ModOrganizer2/mob)
-as the starting point for preparing a Windows development environment. Use
-the matching source in `source/modorganizer/` and the component versions in
-[`UPSTREAMS.md`](UPSTREAMS.md). Do not mix Qt, Python, compiler, or USVFS
-versions without rebuilding and checking the native extensions.
+to prepare the third-party dependencies (Boost, spdlog, zlib, lz4, libbsarch,
+DirectXTex). Qt is the official Qt 6.12.0 `msvc2022_64` with Qt WebEngine
+6.140.0 (see below). libloot is the official
+[0.29.7 release](https://github.com/loot/libloot/releases/tag/0.29.7),
+extracted into that folder as `libloot-0.29.7-win64`; the build refuses any
+other `libloot.dll`. Do not mix Qt, Python, compiler, or
+USVFS versions without rebuilding and checking the native extensions.
+
+The Mod Organizer 2 libraries and plugins come from `source/upstream/`, not
+from `mob` or a release: uibase, cmake_common, archive, githubpp, bsatk, esptk,
+the plugins, plugin_python, lootcli and helper, at the 2.5.2 commits in
+`source/upstream/UPSTREAM-COMMITS.txt`. Build them first, into a folder outside
+the repository:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File source/revamped/installer/Build-UpstreamPlugins.ps1 `
+  -OutputDirectory C:\path\to\upstream-out `
+  -ThirdPartyDirectory C:\path\to\mo\build `
+  -QtDirectory C:\path\to\Qt\6.12.0\msvc2022_64 `
+  -PythonDirectory C:\path\to\python-3.12 `
+  -BuildPython C:\path\to\installed\Python312\python.exe
+```
+
+`-PythonDirectory` is a CPython 3.12 tree with `Include\` and
+`PCBuild\amd64\` (`python.exe`, `python312.lib`). `-BuildPython` is an
+installed CPython 3.12 with `venv` and `pip`: the script makes a virtual
+environment from it and installs sip and PyQt-builder there with
+`pip --require-hashes` from `source/upstream/third-party/pyqt-build-requirements.txt`.
+`-QtDirectory` is the official Qt 6.12.0 `msvc2022_64` from
+`download.qt.io/online/qtsdkrepository/windows_x86/`: from
+`desktop/qt6_6120/qt6_6120_msvc2022_64/`, the packages
+`qt.qt6.6120.win64_msvc2022_64` (qtbase, qtdeclarative, qtsvg, qttools,
+qttranslations, d3dcompiler, opengl32sw) and the addons qtwebchannel,
+qtwebsockets, qtpositioning and qtimageformats; and from
+`extensions/qtwebengine/6120/61400/msvc2022_64/`, Qt WebEngine 6.140.0. Check
+each `.7z` against the `.sha1` beside it and extract them all into one
+folder. Since Qt 6.12, Qt WebEngine is a product of its own with its own
+versions; the `6120/msvc2022_64` folder holds a pre-release, not 6.140.0.
+
+`7z.dll` and PyQt6 are built from the official sources in
+`source/upstream/third-party/` (see its README), checked against
+`SHA256SUMS.txt`: 7-Zip 26.06 with `nmake` in `CPP/7zip/Bundles/Format7zF`,
+PyQt6 6.12.0 with `sip-install --link-full-dll`, and PyQt6-sip 13.13.0 as a
+wheel, built as `mob` built 2.5.2's. PyQt-builder gets `pyqt-builder-link-full-dll.patch`,
+the linker part of `mob`'s own patch, so the modules link `python312.dll` (the
+release ships no `python3.dll`). The Designer and qmlscene plugins are not
+built; MO2 does not ship them. The two C++/CLI installers
+need the Visual Studio Build Tools components ".NET Framework 4.8 SDK",
+".NET Framework 4.8 targeting pack" and ".NET Framework 4.7.2 targeting pack"
+(CMake's C# detection asks for 4.7.2), and archive needs "C++ ATL for latest
+build tools". installer_omod restores its .NET libraries from nuget.org; the
+build checks they are byte for byte the ones 2.5.2 shipped.
+
+The script builds in RelWithDebInfo, as the official plugin builds did, with
+source, dependency, build and profile paths mapped, installs into `upstream-out\install` (the runtime layout plus the
+import libraries) and checks every binary against `source/upstream/abi/`, which
+was written from the official 2.5.2 binaries: uibase must export the same 663
+symbols, USVFS, `7z.dll` and each PyQt6 module their exports, each file keeps
+its DLL dependencies (the Universal CRT and Visual C++ runtime DLLs aside, which
+follow the compiler version) and its plugin interface IDs, everything imported
+from uibase must exist, and no local path may remain. Only
+then does it fill `upstream-out\stage` with the shipped files and
+`upstream-manifest.json`.
+
+The Organizer then builds against those sources and that install tree, with
+`-DDEPENDENCIES_DIR=<repository>/source/upstream` and
+`-DMO2_INSTALL_PATH=C:/path/to/upstream-out/install` (plus the dependency roots
+as for the NXM handler below).
+
+## Keeping up with Mod Organizer 2
+
+The sources in `source/upstream` and `source/usvfs` stay at the versions
+recorded in `source/upstream/UPSTREAM-COMMITS.txt` and `UPSTREAMS.md` until a
+fix is brought in by hand. `Check-Upstream.ps1` lists what MO2's repositories
+have published since then, and the latest releases of 7-Zip, libloot,
+pybind11, PyQt6 and PyQt6-sip:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File source/revamped/installer/Check-Upstream.ps1 `
+  -Report C:\path\to\upstream-report.md [-Since yyyy-MM-dd]
+```
+
+It reads public GitHub and PyPI data only, through the GitHub CLI's sign-in
+when there is one (more requests an hour). MO2 has since merged the Bethesda
+game plugins into `modorganizer-game_bethesda` and keeps the Python plugins in
+repositories of their own; for those the report lists the commits since the
+2.5.2 release. A fix taken from there is built and checked with
+`Build-UpstreamPlugins.ps1` like any other change: a change that alters
+uibase's exports or a plugin's interface fails its ABI checks.
 
 ## USVFS
 
 USVFS source is in `source/usvfs/`. Its upstream README and CMake files list
 component build options. The source snapshot is USVFS v0.5.7.2, matching the
-included MO2 runtime.
+included MO2 runtime. `Build-UpstreamPlugins.ps1` builds it too, x64 and x86,
+with its presets and the vcpkg dependencies `vcpkg-configuration.json` pins
+(Visual Studio's own vcpkg, or `-VcpkgRoot`), and checks both DLLs against the
+114 exports of the 0.5.7.2 release. The Organizer links it with
+`-DMO2_USVFS_OVERRIDE_ROOT=C:/path/to/upstream-out/install`.
 
 ## NXM handler
 
@@ -44,14 +138,15 @@ upstream modorganizer-nxmhandler at the commit shipped with MO2 2.5.2 (see
 [`UPSTREAMS.md`](UPSTREAMS.md)). MO2 Revamped replaces its handler list window
 with a Fluent version; the command line, the registration and the
 `nxmhandler.ini` format stay compatible. It builds like the Organizer target,
-against the `mob` dependency tree (`cmake_common`, `uibase`) and Qt 6.7.1, in
-a build directory of its own:
+against `source/upstream` (`cmake_common`, `uibase`), the install tree of
+`Build-UpstreamPlugins.ps1` and Qt 6.12.0, in a build directory of its own:
 
 ```bat
 call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
 cmake -G "Visual Studio 17 2022" -A x64 -S source/nxmhandler -B C:\path\to\nxmhandler-build ^
-  -DDEPENDENCIES_DIR=C:/path/to/mo/build -DBOOST_ROOT=C:/path/to/mo/build/boost_1_85_0 ^
-  -DQT_ROOT=C:/path/to/Qt/6.7.1/msvc2019_64 -DPYTHON_ROOT=C:/path/to/mo/build/python-3.12.3 ^
+  -DDEPENDENCIES_DIR=C:/path/to/repository/source/upstream ^
+  -DMO2_INSTALL_PATH=C:/path/to/upstream-out/install -DBOOST_ROOT=C:/path/to/mo/build/boost_1_85_0 ^
+  -DQT_ROOT=C:/path/to/Qt/6.12.0/msvc2022_64 -DPYTHON_ROOT=C:/path/to/mo/build/python-3.12.3 ^
   -DCMAKE_INSTALL_PREFIX:PATH=C:/path/to/nxmhandler-install
 cmake --build C:\path\to\nxmhandler-build --config Release --target nxmhandler
 ```
@@ -98,23 +193,60 @@ compiled `ModOrganizer.exe` and `nxmhandler.exe` (both overlaid onto the
 runtime), Zig 0.13.0, the verified OpenSSL 3.5.9 runtime,
 and this Python overlay. It checks the overlay hashes and versions, then
 creates one general single-file installer and its checksum in a new or empty
-output directory. The installer embeds both the Elden Ring Isolated payload
-used for new installations and the Complete payload used to maintain existing
-standard and portable installations. It also compiles
+output directory. The installer embeds both the Complete payload used for new
+installations and for maintaining standard and portable ones, and the Elden Ring
+Isolated payload used to update existing isolated installations. The Isolated
+payload is a list of its own whose ZIP holds only the files the Complete one
+lacks or has otherwise (its uninstaller); the setup takes the rest from the
+Complete ZIP and checks each against the Isolated list. It also compiles
 `source/revamped/translations/revamped_*.ts` into the payloads with the Qt
-SDK's `lrelease`. Example:
+SDK's `lrelease`, and the Python plugins to the bytecode the bundled
+interpreter loads (`__pycache__\*.cpython-312.opt-2.pyc`, checked-hash, by
+`compile_python_plugins.py`), so the first start after an install doesn't
+compile them. `-PythonExecutable` names the CPython 3.12 that compiles them
+(by default `%ProgramFiles%\Python312\python.exe`); its bytecode version must
+be the one in `pythoncore.zip`. The same Python writes
+`plugins\basic_games\games\manifest.json` (`make_basic_games_manifest.py`, with
+the stage's own mobase and PyQt6): MO2 tells basic_games the instance's game,
+and the other games are built from the manifest instead of importing their
+modules. PyQt6 comes only from the upstream stage and
+without its `.pyi` stubs. Example:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File source/revamped/installer/Build-Release.ps1 `
   -RuntimeDirectory C:\path\to\Complete `
   -OrganizerExecutable C:\path\to\ModOrganizer.exe `
   -NxmHandlerExecutable C:\path\to\nxmhandler-build\src\Release\nxmhandler.exe `
+  -UpstreamStageDirectory C:\path\to\upstream-out\stage `
   -ZigPath C:\path\to\zig.exe `
   -OpenSslRuntimeDirectory C:\path\to\openssl-3.5.9 `
   -PythonRuntimeDirectory C:\path\to\python-3.12.15-overlay `
   -QtSdkDirectory C:\path\to\QtSdk `
+  -QtRuntimeDirectory C:\path\to\Qt\6.12.0\msvc2022_64 `
   -OutputDirectory C:\path\to\new-release-directory
 ```
+
+From the Complete runtime the builder takes only what has no source here
+(lz4, libbsarch, Explorer++ and the third-party Python libraries the plugins
+bundle); 2.5.2's `loot/loot.dll` is left out, as libloot now comes from the
+upstream stage, and so is its Qt 6.7.1. Qt comes from `-QtRuntimeDirectory`:
+`Copy-QtRuntime.ps1` copies the Qt libraries MO2's binaries, its Qt plugins
+and `QtWebEngineProcess.exe` import (following their imports with
+`dumpbin`), in MO2's layout (libraries, image format and TLS plugins in
+`dlls\`; platform and style plugins at the root), the QML modules MO2 uses,
+WebEngine's resources and Qt's translations, and writes `dlls\dlls.manifest`
+for what `dlls\` then holds: `dlls\` is a private assembly, and Windows only
+loads the files its manifest names. It never
+stages the runtime's copies of the files `-UpstreamStageDirectory` lists: those
+come from the upstream stage, whose manifest must match its files and the
+committed `source/upstream`. The Python plugins, with the BAIN wizard
+interpreter, are copied from `source/mo2-python-plugins/`; the splash,
+`resources/markdown.html` and `dlls/dlls.manifest` from
+`source/modorganizer/src/`, and `MO2-Revamped.ico` from
+`source/revamped/branding/`. The MO2 translations are compiled with `lrelease`
+from `source/upstream/translations/`, and the build stops if the runtime has an
+MO2 `.qm` file without a source there. Since they are part of
+`source/upstream`, changing them means building the upstream stage again.
 
 Revamped plugin sources are overlaid from `source/revamped/plugins/` onto the
 Complete runtime before packaging. This is the maintained release copy; older

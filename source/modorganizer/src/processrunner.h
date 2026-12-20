@@ -2,14 +2,19 @@
 #define PROCESSRUNNER_H
 
 #include "envmodule.h"
+#include "processhost.h"
 #include "spawn.h"
 #include "uilocker.h"
 #include <executableinfo.h>
+#include <memory>
+#include <optional>
 
 class OrganizerCore;
+class IProcessHost;
 class IUserInterface;
 class Executable;
 class MOShortcut;
+class Profile;
 
 // handles spawning a process and waiting for it, including setting up the lock
 // widget if required
@@ -28,7 +33,8 @@ public:
     // the process couldn't be started or waited for
     Error,
 
-    // the user has clicked the cancel button in the lock widget
+    // the user has clicked the cancel button in the lock widget, or said no to
+    // a question before the start
     Cancelled,
 
     // the user has clicked the unlock button in the lock widget
@@ -69,6 +75,13 @@ public:
   using ForcedLibraries = QList<MOBase::ExecutableForcedLoadSetting>;
 
   ProcessRunner(OrganizerCore& core, IUserInterface* ui);
+
+  // a runner that asks `host` (processhost.h) for what it needs from the core;
+  // the runner owns it
+  ProcessRunner(std::unique_ptr<IProcessHost> host, IUserInterface* ui);
+
+  // a runner whose host is owned by the caller and outlives it
+  ProcessRunner(IProcessHost& host, IUserInterface* ui);
 
   // move only
   ProcessRunner(ProcessRunner&&)                 = default;
@@ -132,17 +145,10 @@ public:
   //
   DWORD exitCode() const;
 
-  // this may be INVALID_HANDLE_VALUE if:
-  //
-  //  1) no process was started, or
-  //  2) the process was started successfully, but the system didn't return a
-  //     handle for it; this can happen for inproc handlers, for example, such
-  //     the photo viewer
-  //
-  // note that the handle is still owned by this ProcessRunner and will be
-  // closed when destroyed; see stealProcessHandle()
-  //
-  HANDLE getProcessHandle() const;
+  // MO2 Revamped: run() ended in Error after telling the user why in a message
+  // of its own (the program doesn't exist, a Root copy failed...); whoever
+  // called it then has nothing to add
+  bool errorShown() const;
 
   // releases ownership of the process handle; if this is called after the
   // process is completed, exitCode() will still return the correct value
@@ -159,7 +165,8 @@ public:
   Results waitForAllUSVFSProcessesWithLock(UILocker::Reasons reason);
 
 private:
-  OrganizerCore& m_core;
+  std::unique_ptr<IProcessHost> m_ownedHost;
+  IProcessHost& m_core;
   IUserInterface* m_ui;
   spawn::SpawnParameters m_sp;
   QString m_customOverwrite;
@@ -170,17 +177,32 @@ private:
   QFileInfo m_shellOpen;
   env::HandlePtr m_handle;
   DWORD m_exitCode;
+  bool m_errorShown = false;
+  // MO2 Revamped: started on a real deployment, without usvfs
+  bool m_deployed = false;
 
   bool shouldRunShell() const;
   bool shouldRefresh(Results r) const;
 
+  // the current profile's forced libraries for the program `title`, once a
+  // directory refresh in progress has finished; runs events while it waits.
+  // With `fixedProfile`, that profile's instead (a profile override)
+  ForcedLibraries forcedLibrariesFor(const QString& title,
+                                     const Profile* fixedProfile = nullptr);
+
   // runs the command in m_shellOpen; returns empty if it can be waited for
   //
+  // run() without the Tester mode event (testerevents.h)
+  Results runNow();
+
   std::optional<Results> runShell();
 
   // runs the binary; returns empty if it can be waited for
   //
   std::optional<Results> runBinary();
+
+  // MO2 Revamped: runBinary() for a program on a real deployment
+  std::optional<Results> runDeployed(QWidget* parent);
 
   // waits for process completion if required
   //

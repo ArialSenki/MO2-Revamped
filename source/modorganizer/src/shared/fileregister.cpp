@@ -14,17 +14,6 @@ FileRegister::FileRegister(boost::shared_ptr<OriginConnection> originConnection)
     : m_OriginConnection(originConnection), m_NextIndex(0)
 {}
 
-bool FileRegister::indexValid(FileIndex index) const
-{
-  std::scoped_lock lock(m_Mutex);
-
-  if (index < m_Files.size()) {
-    return (m_Files[index].get() != nullptr);
-  }
-
-  return false;
-}
-
 FileEntryPtr FileRegister::createFile(std::wstring name, DirectoryEntry* parent,
                                       DirectoryStats& stats)
 {
@@ -62,13 +51,16 @@ FileEntryPtr FileRegister::getFile(FileIndex index) const
 
 bool FileRegister::removeFile(FileIndex index)
 {
-  std::scoped_lock lock(m_Mutex);
+  std::unique_lock lock(m_Mutex);
 
   if (index < m_Files.size()) {
     FileEntryPtr p;
     m_Files[index].swap(p);
 
     if (p) {
+      // as removeOrigin() does: the error path of the parent's list looks the
+      // file up here, and this mutex isn't recursive
+      lock.unlock();
       unregisterFile(p);
       return true;
     }
@@ -76,27 +68,6 @@ bool FileRegister::removeFile(FileIndex index)
 
   log::error("{}: {}", QObject::tr("invalid file index for remove"), index);
   return false;
-}
-
-void FileRegister::removeOrigin(FileIndex index, OriginID originID)
-{
-  std::unique_lock lock(m_Mutex);
-
-  if (index < m_Files.size()) {
-    FileEntryPtr& p = m_Files[index];
-
-    if (p) {
-      if (p->removeOrigin(originID)) {
-        m_Files[index] = {};
-        lock.unlock();
-        unregisterFile(p);
-        return;
-      }
-    }
-  }
-
-  log::error("{}: {}", QObject::tr("invalid file index for remove (for origin)"),
-             index);
 }
 
 void FileRegister::removeOriginMulti(std::set<FileIndex> indices, OriginID originID)

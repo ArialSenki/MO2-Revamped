@@ -7,6 +7,7 @@
 #include "modinfo.h"
 #include "modinfodialogfwd.h"
 
+class QWidget;
 class CategoryFactory;
 class FilterList;
 class MainWindow;
@@ -44,6 +45,23 @@ public:
                   const QModelIndex& index   = QModelIndex()) const;
   void createEmptyMod(const QModelIndex& index = QModelIndex()) const;
   void createSeparator(const QModelIndex& index = QModelIndex()) const;
+
+  // MO2 Revamped: copies the folder `source` to `target` through a hidden folder
+  // beside it, so nothing half copied ever shows as a mod: a new target gets the
+  // name only when all of it came over; into an existing target, its entries are
+  // moved in at the end, those already there staying as they are. A failed or
+  // cancelled copy leaves nothing behind. Shows a progress dialog with Cancel
+  // when it takes a while
+  //
+  enum class CopyResult
+  {
+    Copied,
+    Failed,
+    Cancelled
+  };
+  static CopyResult copyFolder(QWidget* parent, const QString& source,
+                               const QString& target, const QString& label,
+                               QString* error = nullptr);
 
   // enable/disable all non-filtered mods
   //
@@ -106,6 +124,9 @@ public:
   void setColor(const QModelIndexList& indices, const QModelIndex& refIndex) const;
   void resetColor(const QModelIndexList& indices) const;
 
+  // the scroll bar's marks read the separators' colors again
+  void refreshColorMarks() const;
+
   // set the category of the mods in the given list, using the given index as reference
   // - the categories are set as-is on the refernce mod
   // - for the other mods, the category is only set if the current state of the category
@@ -145,19 +166,16 @@ signals:
   //
   void originModified(int originId) const;
 
-  // emitted when the mod info dialog has been shown and closed
-  //
-  void modInfoDisplayed() const;
-
 private:
   // find the priority where to install or create a mod for the
   // given index (e.g. above, below, inside separator or at the end)
   //
   int findInstallPriority(const QModelIndex& current) const;
 
-  // move the contents of the overwrite to the given path
+  // move the contents of the overwrite to the given path; a failure is
+  // reported and returns false; the caller refreshes
   //
-  void moveOverwriteContentsTo(const QString& absolutePath) const;
+  bool moveOverwriteContentsTo(const QString& absolutePath) const;
 
   // set the category of the given mod based on the given array
   //

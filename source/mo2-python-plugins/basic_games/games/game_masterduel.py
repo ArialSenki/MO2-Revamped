@@ -49,9 +49,14 @@ class MasterDuelGame(BasicGame, mobase.IPluginFileMapper):
             return self._userDataDirCached
 
         dir = self.gameDirectory()
-        dir.cd("LocalData")
+        # MO2 Revamped: before the game made the user's folder (or with no
+        # LocalData at all), the LocalData folder itself, not an IndexError
+        if not dir.cd("LocalData"):
+            return dir.absoluteFilePath("LocalData")
 
         subdirs = dir.entryList(filters=QDir.Filter.Dirs | QDir.Filter.NoDotAndDotDot)
+        if not subdirs:
+            return dir.absolutePath()
         dir.cd(subdirs[0])
 
         self._userDataDirCached = dir.absolutePath()

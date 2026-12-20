@@ -69,7 +69,7 @@ static LPCSTR InnerMatch(LPCSTR pszString, LPCSTR pszMatch)
       // Matches any character except empty string
       if (*pszString == '\0') {
         // string consumed, part of the pattern is left
-        return pszMatch;
+        return pszMatch;  // cov-exclude: the loop only runs while the string has characters
       }
 
       // OK next
@@ -125,7 +125,7 @@ static LPCSTR InnerMatch(LPCSTR pszString, LPCSTR pszMatch)
     }
     return pszMatch;
   } else {
-    return nullptr;
+    return nullptr;  // cov-exclude: the loop above ends only when the string is consumed
   }
 }
 

@@ -6,14 +6,15 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report this. The more of the fields below you fill in, the faster I can reproduce it.
-        Please remove your Windows username, Steam ID and any personal paths from logs before pasting them.
+        You can write in English or Spanish. Puedes escribir en español.
+        Remove account details, personal paths, API keys and private links. Please leave out saves and crash dumps.
 
   - type: input
     id: version
     attributes:
       label: MO2 Revamped version
-      description: Shown in the title bar, for example v2.5.2.
-      placeholder: v2.5.2
+      description: Use the Revamped version from the installer or release page, for example 1.1.0-beta.21 or 2.0.0-dev.1.
+      placeholder: 1.1.0-beta.21
     validations:
       required: true
 
@@ -32,9 +33,15 @@ body:
     id: game
     attributes:
       label: Game and game version
-      placeholder: Elden Ring 2.7.2.0 (Steam)
+      placeholder: Skyrim Special Edition, game version, Steam
     validations:
       required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 or SteamOS with Proton version
 
   - type: textarea
     id: what
@@ -48,6 +55,7 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
+      description: For installation problems, include the public file names and whether Install without asking was enabled.
       placeholder: |
         1. Open ...
         2. Click ...

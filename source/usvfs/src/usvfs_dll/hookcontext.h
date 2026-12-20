@@ -26,6 +26,7 @@ along with usvfs. If not, see <http://www.gnu.org/licenses/>.
 #include "tree_container.h"
 #include <directory_tree.h>
 #include <exceptionex.h>
+#include <sharedparameters.h>
 #include <usvfsparameters.h>
 #include <usvfsparametersprivate.h>
 #include <winapi.h>
@@ -118,7 +119,13 @@ public:
 
   void registerProcess(DWORD pid);
   void unregisterCurrentProcess();
-  std::vector<DWORD> registeredProcesses() const;
+
+  /// the process is ending: take it off the shared process list and drop its
+  /// connection, but keep this context alive, since other threads of the process
+  /// may still be inside a hook that uses it
+  void releaseForProcessExit();
+
+  std::vector<RegisteredProcess> registeredProcessStarts() const;
 
   void blacklistExecutable(const std::wstring& executableName);
   void clearExecutableBlacklist();
@@ -143,10 +150,6 @@ public:
 
   void updateParameters() const;
 
-  void registerDelayed(std::future<int> delayed);
-
-  std::vector<std::future<int>>& delayed();
-
 private:
   static void unlock(HookContext* instance);
   static void unlockShared(const HookContext* instance);
@@ -161,8 +164,6 @@ private:
   RedirectionTreeContainer m_Tree;
   RedirectionTreeContainer m_InverseTree;
 
-  std::vector<std::future<int>> m_Futures;
-
   mutable std::map<DataIDT, boost::any> m_CustomData;
 
   HMODULE m_DLLModule;
@@ -175,6 +176,13 @@ private:
 
 extern "C" DLLEXPORT usvfs::HookContext* WINAPI
 usvfsCreateHookContext(const usvfsParameters& params, HMODULE module);
+
+// leaves the vfs once when this process ends, keeping hooks and context in
+// place for the threads still running (usvfs.cpp)
+void usvfsDisconnectForProcessExit();
+
+// when the process behind the handle started, in FILETIME ticks (0 if unknown)
+uint64_t processStartTime(HANDLE process);
 
 class PreserveGetLastError
 {

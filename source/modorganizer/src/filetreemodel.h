@@ -3,6 +3,7 @@
 
 #include "filetreeitem.h"
 #include "shared/fileregisterfwd.h"
+#include <unordered_map>
 #include <unordered_set>
 
 class OrganizerCore;
@@ -56,8 +57,6 @@ public:
   void aboutToExpandAll();
   void expandedAll();
 
-  const SortInfo& sortInfo() const;
-
   QModelIndex index(int row, int col, const QModelIndex& parent = {}) const override;
   QModelIndex parent(const QModelIndex& index) const override;
   int rowCount(const QModelIndex& parent = {}) const override;
@@ -75,13 +74,18 @@ public:
   void sortItem(FileTreeItem& item, bool force);
   void queueSortItem(FileTreeItem* item);
 
+  // MO2 Revamped: one copy of each folder path and mod name, shared by the
+  // items that show it; each of the 546k files of a Nolvus list kept its own
+  const QString& sharedString(const std::wstring& s) const;
+
 private:
   class Range;
 
-  using DirectoryIterator = std::vector<MOShared::DirectoryEntry*>::const_iterator;
 
   OrganizerCore& m_core;
   bool m_enabled;
+  // before m_root: the root item is made with it
+  mutable std::unordered_map<std::wstring, QString> m_sharedStrings;
   mutable FileTreeItem::Ptr m_root;
   Flags m_flags;
   SortInfo m_sort;
@@ -102,7 +106,7 @@ private:
   void update(FileTreeItem& parentItem, const MOShared::DirectoryEntry& parentEntry,
               const std::wstring& parentPath, bool forFetching);
 
-  void doFetchMore(const QModelIndex& parent, bool forFetch, bool doSort);
+  void doFetchMore(const QModelIndex& parent, bool forFetch);
 
   void queueRemoveItem(FileTreeItem* item);
   void removeItems();
@@ -151,7 +155,6 @@ private:
   QVariant displayData(const FileTreeItem* item, int column) const;
   std::wstring makeModName(const MOShared::FileEntry& file, int originID) const;
 
-  void ensureLoaded(FileTreeItem* item) const;
   bool shouldShowFile(const MOShared::FileEntry& file) const;
   bool shouldShowFolder(const MOShared::DirectoryEntry& dir,
                         const FileTreeItem* item) const;

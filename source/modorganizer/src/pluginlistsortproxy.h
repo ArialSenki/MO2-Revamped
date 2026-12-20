@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #define PLUGINLISTSORTPROXY_H
 
 #include "pluginlist.h"
+#include <QRegularExpression>
 #include <QSortFilterProxyModel>
 #include <bitset>
 
@@ -37,8 +38,6 @@ public:
 public:
   explicit PluginListSortProxy(QObject* parent = 0);
 
-  void setEnabledColumns(unsigned int columns);
-
   virtual bool dropMimeData(const QMimeData* data, Qt::DropAction action, int row,
                             int column, const QModelIndex& parent);
 
@@ -53,12 +52,12 @@ protected:
   virtual bool lessThan(const QModelIndex& left, const QModelIndex& right) const;
 
 private:
-  int m_SortIndex;
-  Qt::SortOrder m_SortOrder;
-
   std::bitset<PluginList::COL_LASTCOLUMN + 1> m_EnabledColumns;
   QString m_CurrentFilter;
   std::vector<QStringList> m_FilterSegments;
+  // with "Use regular expressions" on, the whole search is one expression
+  bool m_UseRegex = false;
+  QRegularExpression m_FilterRegex;
 };
 
 #endif  // PLUGINLISTSORTPROXY_H

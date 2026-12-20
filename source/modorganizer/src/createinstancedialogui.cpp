@@ -19,9 +19,84 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QTextEdit>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+WizardChoiceButton::WizardChoiceButton(const QString& text, const QString& description,
+                                       QWidget* parent)
+    : QCommandLinkButton(text, description, parent)
+{}
+
+void WizardChoiceButton::paintEvent(QPaintEvent*)
+{
+  // QCommandLinkButton's own painting, with the description in the
+  // secondary text colour the wizard's other rows use (Qt gives both
+  // lines one colour); its layout values are Qt's
+  constexpr int LeftMargin = 7, RightMargin = 4, TopMargin = 10, BottomMargin = 10;
+  QStylePainter p(this);
+  p.save();
+  QStyleOptionButton option;
+  initStyleOption(&option);
+  option.features |= QStyleOptionButton::CommandLinkButton;
+  option.text = QString();
+  option.icon = QIcon();
+  const QSize pixmapSize = icon().actualSize(iconSize());
+  const int vOffset =
+      isDown() ? style()->pixelMetric(QStyle::PM_ButtonShiftVertical, &option) : 0;
+  const int hOffset =
+      isDown() ? style()->pixelMetric(QStyle::PM_ButtonShiftHorizontal, &option) : 0;
+  p.drawControl(QStyle::CE_PushButton, option);
+  if (!icon().isNull()) {
+    p.drawPixmap(LeftMargin + hOffset, (height() - pixmapSize.height()) / 2 + vOffset,
+                 icon().pixmap(pixmapSize, devicePixelRatio(),
+                               isEnabled() ? QIcon::Normal : QIcon::Disabled,
+                               isChecked() ? QIcon::On : QIcon::Off));
+  }
+
+  const auto resolved = [this](QFont changed) {
+    const auto mask = changed.resolveMask();
+    QFont result    = font().resolve(changed);
+    result.setResolveMask(mask);
+    return result;
+  };
+  QFont titleBase = font();
+  titleBase.setBold(true);
+  titleBase.setPointSizeF(9.0);
+  const QFont titleFont = resolved(titleBase);
+  QFont descriptionBase = font();
+  descriptionBase.setPointSizeF(9.0);
+  const QFont descriptionFont = resolved(descriptionBase);
+
+  int flags = Qt::TextShowMnemonic;
+  if (!style()->styleHint(QStyle::SH_UnderlineShortcut, &option, this)) {
+    flags |= Qt::TextHideMnemonic;
+  }
+  const int textLeft         = pixmapSize.width() + LeftMargin + 6;
+  const int descriptionTop   = TopMargin + QFontMetrics(titleFont).height();
+  const QRect titleRect =
+      description().isEmpty()
+          ? rect().adjusted(textLeft, 0, -RightMargin, 0)
+          : rect().adjusted(textLeft, TopMargin, -RightMargin, 0);
+  p.setFont(titleFont);
+  p.drawItemText(titleRect.translated(hOffset, vOffset),
+                 flags | (description().isEmpty() ? Qt::AlignVCenter : Qt::AlignTop),
+                 option.palette, isEnabled(), text(), QPalette::ButtonText);
+  if (!description().isEmpty()) {
+    p.setFont(descriptionFont);
+    p.setPen(isEnabled() && m_descriptionColor.isValid()
+                 ? m_descriptionColor
+                 : option.palette.color(QPalette::ButtonText));
+    p.drawItemText(rect()
+                       .adjusted(textLeft, descriptionTop, -RightMargin, -BottomMargin)
+                       .translated(hOffset, vOffset),
+                   flags | Qt::TextWordWrap | Qt::ElideRight, option.palette, isEnabled(),
+                   description(), QPalette::NoRole);
+  }
+  p.restore();
+}
 
 namespace
 {
@@ -30,7 +105,7 @@ constexpr char16_t GameGlyph    = 0xE7FC;
 constexpr char16_t FolderGlyph  = 0xE8B7;
 constexpr char16_t PeopleGlyph  = 0xE716;
 constexpr char16_t SwitchGlyph  = 0xE8AB;
-constexpr char16_t BrowseGlyph  = 0xED25;  // OpenFolderHorizontal
+constexpr char16_t BrowseGlyph  = 0xE8DA;  // as Browse everywhere else
 constexpr char16_t DriveGlyph   = 0xEDA2;  // HardDrive
 constexpr char16_t PlayGlyph    = 0xE768;
 constexpr char16_t StackGlyph   = 0xF156;  // Stack
@@ -92,8 +167,9 @@ QLabel* label(QWidget* parent, const char* name, const QString& text = {},
 
 QLabel* glyph(QWidget* parent, char16_t code)
 {
-  auto* l = label(parent, "instanceRowGlyph", QString(QChar(code)), false);
+  auto* l = label(parent, "instanceRowGlyph", QString(), false);
   l->setFont(FluentIcons::font(16));
+  FluentIcons::setGlyph(l, code, 16, FluentIcons::Tone::Muted);
   l->setFixedWidth(24);
   l->setAlignment(Qt::AlignCenter);
   return l;
@@ -105,9 +181,8 @@ QCheckBox* toggle(QWidget* parent, const char* name, const QString& text)
   auto* box = named(new QCheckBox(text, parent), name);
   box->setProperty("fluentSwitch", true);
   box->setCursor(Qt::PointingHandCursor);
-  if (FluentIcons::active()) {
     FluentSwitch::animate(box);
-  }
+
   return box;
 }
 
@@ -125,20 +200,20 @@ QToolButton* browseButton(QWidget* parent, const char* name)
 }
 
 // one of the page's rows: hairline above, the card's padding
-QFrame* row(QWidget* parent, QVBoxLayout* rows, bool first = false)
+QFrame* row(QWidget* parent, QVBoxLayout* rows)
 {
   auto* frame = named(new QFrame(parent), "fluentSettingRow");
-  if (first) {
-    frame->setProperty("fluentGridRow", true);
-  }
   rows->addWidget(frame);
   return frame;
 }
 
+// one column of fields on every step (the plugin's save step uses it too)
+constexpr int FieldColumnWidth = 460;
+
 // a row with a title and a description on the left and a control on the
 // right, like a Windows 11 Settings row; returns the description label
 QLabel* fieldRow(QWidget* parent, QVBoxLayout* rows, const QString& title,
-                 const QString& description, QWidget* control, int controlWidth = 340,
+                 const QString& description, QWidget* control, int controlWidth = FieldColumnWidth,
                  QLabel* descriptionLabel = nullptr, QWidget* underText = nullptr)
 {
   auto* frame  = row(parent, rows);
@@ -170,13 +245,13 @@ QLabel* fieldRow(QWidget* parent, QVBoxLayout* rows, const QString& title,
 
 // an information row: glyph, title and description; returns the description
 QLabel* infoRow(QWidget* parent, QVBoxLayout* rows, char16_t code, const QString& title,
-                const QString& description, bool first = false)
+                const QString& description)
 {
-  auto* frame  = row(parent, rows, first);
+  auto* frame  = row(parent, rows);
   auto* layout = new QHBoxLayout(frame);
   layout->setContentsMargins(20, 12, 16, 12);
   layout->setSpacing(14);
-  layout->addWidget(glyph(frame, code), 0, Qt::AlignTop);
+  layout->addWidget(glyph(frame, code), 0, Qt::AlignVCenter);
   auto* text = new QVBoxLayout;
   text->setSpacing(2);
   text->addWidget(label(frame, "fluentSettingTitle", title, false));
@@ -210,7 +285,6 @@ QVBoxLayout* addPage(QStackedWidget* stack, QWidget*& page, const char* name,
   auto* topLayout = new QVBoxLayout(top);
   topLayout->setContentsMargins(20, 18, 20, 14);
   topLayout->setSpacing(3);
-  // new names: the old Designer ones still have rules in the classic themes
   Q_UNUSED(headingName);
   Q_UNUSED(textName);
   heading = label(top, "wizardHeading", cid::plainHeading(headingText));
@@ -240,8 +314,11 @@ QVBoxLayout* addPage(QStackedWidget* stack, QWidget*& page, const char* name,
 QCommandLinkButton* choice(QWidget* parent, const char* name, const QString& text,
                            const QString& description)
 {
-  auto* b = named(new QCommandLinkButton(text, description, parent), name);
+  auto* b = named(new WizardChoiceButton(text, description, parent), name);
   b->setProperty("wizardChoice", true);
+  // its icon is drawn for the row (padded, the game's colours): the Fluent
+  // pass would turn it into a one-colour shape
+  b->setProperty("fluentKeepIcon", true);
   b->setCheckable(true);
   b->setAutoDefault(false);
   b->setIconSize(QSize(24, 24));
@@ -276,7 +353,13 @@ QString plainHeading(const QString& text)
 {
   static const QRegularExpression tags(QStringLiteral("</?h\\d[^>]*>"),
                                        QRegularExpression::CaseInsensitiveOption);
-  return QString(text).remove(tags).trimmed();
+  QString heading = QString(text).remove(tags).trimmed();
+  // a title ends without a full stop, as on every other page; the texts come
+  // from upstream translations, so it goes here rather than in each of them
+  if (heading.endsWith(QLatin1Char('.')) && !heading.endsWith(QLatin1String(".."))) {
+    heading.chop(1);
+  }
+  return heading;
 }
 }  // namespace cid
 
@@ -292,18 +375,23 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
   root->setContentsMargins(12, 12, 12, 12);
   root->setSpacing(10);
 
-  // the card: the progress line on its top edge, then the current page
+  // the card: a slim progress track above the page, inset like the page's
+  // text, then the current page
   auto* card = named(new QFrame(dialog), "wizardCard");
   card->setProperty("fluentCard", true);
   auto* cardLayout = new QVBoxLayout(card);
   cardLayout->setContentsMargins(1, 1, 1, 1);
   cardLayout->setSpacing(0);
 
-  progress = named(new QProgressBar(card), "wizardProgress");
+  auto* track       = named(new QWidget(card), "wizardProgressTrack");
+  auto* trackLayout = new QHBoxLayout(track);
+  trackLayout->setContentsMargins(20, 14, 20, 0);
+  progress = named(new QProgressBar(track), "wizardProgress");
   progress->setTextVisible(false);
-  progress->setFixedHeight(3);
+  progress->setFixedHeight(4);
   progress->setAccessibleName(tr("Progress"));
-  cardLayout->addWidget(progress);
+  trackLayout->addWidget(progress);
+  cardLayout->addWidget(track);
 
   pages = named(new QStackedWidget(card), "pages");
   cardLayout->addWidget(pages, 1);
@@ -353,7 +441,8 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
         tr("<h3>Choose where this setup will live</h3>"), typeSelectionHint,
         "typeSelectionHint",
         tr("Select a storage model. MO2 will show the folders before it creates "
-           "anything."));
+           "anything."),
+        true);
     widget_15 = named(new QWidget(page_2), "widget_15");
     auto* choices = new QVBoxLayout(widget_15);
     choices->setContentsMargins(0, 0, 0, 0);
@@ -377,13 +466,16 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     portableExistsLabel->hide();
     rows->addWidget(portableExistsLabel);
 
-    // the differences that matter when choosing, one column per kind
+    // the differences that matter when choosing, one column per kind, in all
+    // the room the choices leave; hidden, the stretch keeps the choices at the top
     auto* frame = row(page_2, rows);
+    rows->setStretchFactor(frame, 1);
+    rows->addStretch(0);
     typeComparison = frame;
     auto* grid = new QGridLayout(frame);
-    grid->setContentsMargins(20, 12, 20, 12);
+    grid->setContentsMargins(20, 14, 20, 16);
     grid->setHorizontalSpacing(16);
-    grid->setVerticalSpacing(6);
+    grid->setVerticalSpacing(10);
     grid->setColumnStretch(0, 3);
     for (int c = 1; c <= 3; ++c) {
       grid->setColumnStretch(c, 2);
@@ -409,6 +501,13 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     cell(3, 1, tr("This Mod Organizer's"), "cell");
     cell(3, 2, tr("This Mod Organizer's"), "cell");
     cell(3, 3, tr("Its own copy"), "cell");
+    cell(4, 0, tr("Best for"), "key");
+    cell(4, 1, tr("Most setups"), "cell");
+    cell(4, 2, tr("Taking it on another drive"), "cell");
+    cell(4, 3, tr("One game, apart from the rest"), "cell");
+    for (int r = 0; r <= 4; ++r) {
+      grid->setRowStretch(r, 1);
+    }
   }
 
   // game
@@ -436,6 +535,7 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     tools->addWidget(browseGameFolderButton);
     inner->addLayout(tools);
     showAllGames = toggle(page_3, "showAllGames", tr("Show all supported games"));
+    inner->addSpacing(6);
     inner->addWidget(showAllGames);
 
     scrollArea_3 = named(new QScrollArea(page_3), "scrollArea_3");
@@ -497,7 +597,7 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     instanceName->setPlaceholderText(tr("Instance name"));
     instanceName->setAccessibleName(tr("Instance name"));
     fieldRow(widget_9, fields, tr("Name"), tr("How it's listed in Manage Instances."),
-             instanceName, 340);
+             instanceName);
 
     // the folder it makes, at full width so a long path reads whole, then
     // any warning
@@ -529,7 +629,7 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
              instanceGroup);
 
     instanceNotes = named(new QLineEdit, "instanceNotes");
-    instanceNotes->setPlaceholderText(tr("Stable setup with Seamless Co-op, for example"));
+    instanceNotes->setPlaceholderText(tr("Main playthrough, for example"));
     instanceNotes->setAccessibleName(tr("Notes"));
     fieldRow(widget_9, fields, tr("Notes"),
              tr("Optional. What this instance is for; the search finds it."),
@@ -544,12 +644,6 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
                              tr("Add a desktop shortcut that opens it"));
     shortcutLayout->addWidget(desktopShortcut);
 
-    detectedPrograms = named(new QWidget(widget_9), "detectedPrograms");
-    auto* programs   = new QVBoxLayout(detectedPrograms);
-    programs->setContentsMargins(0, 0, 0, 0);
-    programs->setSpacing(0);
-    detectedPrograms->hide();
-    fields->addWidget(detectedPrograms);
     rows->addWidget(widget_9);
   }
 
@@ -632,7 +726,8 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     auto* simpleRows = new QVBoxLayout(simple);
     simpleRows->setContentsMargins(0, 0, 0, 0);
     simpleRows->setSpacing(0);
-    auto* locationBox = new QWidget;
+    // a field and its button: the row shows through between them
+    auto* locationBox = named(new QWidget, "wizardFieldBox");
     auto* locationLayout = new QHBoxLayout(locationBox);
     locationLayout->setContentsMargins(0, 0, 0, 0);
     locationLayout->setSpacing(6);
@@ -650,7 +745,7 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     diskBar->setAccessibleName(tr("Disk usage"));
     label_6 = new QLabel(tr("Location"), simple);
     label_6->hide();
-    fieldRow(simple, simpleRows, tr("Location"), {}, locationBox, 420, diskSpace, diskBar);
+    fieldRow(simple, simpleRows, tr("Location"), {}, locationBox, FieldColumnWidth, diskSpace, diskBar);
     QVBoxLayout* simpleBars = nullptr;
     paddedBox(simple, simpleRows, simpleBars);
     locationExists = infoBar(simple, "locationExists",
@@ -667,7 +762,7 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     fieldRow(simple, simpleRows, tr("Downloads"),
              tr("Another instance's downloads can be shared, so the same archives "
                 "aren't kept twice."),
-             sharedDownloads, 420);
+             sharedDownloads);
     folderPreview = infoRow(simple, simpleRows, FoldersGlyph, tr("Folders it creates"), {});
     folderPreview->setTextInteractionFlags(Qt::TextSelectableByMouse);
     simpleRows->addStretch(1);
@@ -734,7 +829,7 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
         tr("<h3>Link Mod Organizer with your Nexus account</h3>"), label_18, "label_18",
         tr("Linking with Nexus allows you to download mods directly from Mod Organizer "
            "and automatically check for updates. This is optional."));
-    auto* buttons = new QWidget;
+    auto* buttons = named(new QWidget, "wizardFieldBox");
     auto* buttonsLayout = new QHBoxLayout(buttons);
     buttonsLayout->setContentsMargins(0, 0, 0, 0);
     buttonsLayout->setSpacing(8);
@@ -746,7 +841,7 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
     buttonsLayout->addWidget(nexusConnect);
     buttonsLayout->addWidget(nexusManual);
     fieldRow(page_7, rows, tr("Nexus account"),
-             tr("You can also do this later in Settings."), buttons, 340);
+             tr("You can also do this later in Settings."), buttons);
 
     QVBoxLayout* inner = nullptr;
     paddedBox(page_7, rows, inner);
@@ -804,9 +899,14 @@ void CreateInstanceDialog::setupUi(QDialog* dialog)
   back->setAutoDefault(false);
   next = named(new QPushButton(tr("Next"), dialog), "next");
   next->setDefault(true);
-  next->setMinimumWidth(130);
   cancel = named(new QPushButton(tr("Cancel"), dialog), "cancel");
   cancel->setAutoDefault(false);
+  back->setMinimumWidth(102);  // the width of the other windows' footers
+  cancel->setMinimumWidth(102);
+  // one width on every step, "Create instance" included (the theme trims its
+  // padding), so Back doesn't move on the last step
+  next->setFixedWidth(qMax(102, next->fontMetrics().horizontalAdvance(
+                                    QCoreApplication::translate("CreateInstanceDialog", "Create instance")) + 16));
   footer->addWidget(title, 1);
   footer->addWidget(back);
   footer->addWidget(next);

@@ -1,12 +1,13 @@
 from enum import Enum, auto
 from pathlib import Path
 import re
-import sys
 from collections import namedtuple
 
 from PyQt6.QtCore import QCoreApplication, qDebug
 
-if "mobase" not in sys.modules:
+try:
+    import mobase
+except ImportError:
     import mock_mobase as mobase
 
 
@@ -28,7 +29,7 @@ class PluginMessage():
         return self._pluginOrigin != PluginMessage.kUnknownOrigin
 
     def asMessage(self):
-        return self.tr("{0} ({1}) existed.").format(self._pluginPath.name, self._pluginOrigin)
+        return self.tr("{0} ({1})").format(self._pluginPath.name, self._pluginOrigin)
 
     def tr(self, str):
         return QCoreApplication.translate("PluginMessage", str)
@@ -44,10 +45,16 @@ class PluginMessage():
 
     @staticmethod
     def PluginMessageFactory(line, organizer):
+        parsed = PluginMessage.parseLine(line)
+        return parsed[0](parsed[1], organizer) if parsed else None
+
+    @staticmethod
+    def parseLine(line):
+        """The message class and the match for a log line, or None."""
         for messageType in PluginMessage.messageTypes:
             match = messageType[0].fullmatch(line)
             if match:
-                return messageType[1](match, organizer)
+                return messageType[1], match
         return None
 
 
@@ -118,11 +125,11 @@ class CouldntLoadPluginMessage(PluginMessage):
 
     def asMessage(self):
         if self.__lastError == 126:
-            message = self.tr("Couldn't load {0} ({2}). A dependency DLL could not be found (code {1}). {3}")
+            message = self.tr("{0} ({2}): a DLL it needs is missing (error {1}). {3}")
         elif self.__lastError == 193:
-            message = self.tr("Couldn't load {0} ({2}). A DLL is invalid (code {1}).")
+            message = self.tr("{0} ({2}): it, or a DLL it needs, is 32-bit where the game is 64-bit (or the other way round), or the file is damaged (error {1}).")
         else:
-            message = self.tr("Couldn't load {0} ({2}). The last error code was {1}.")
+            message = self.tr("{0} ({2}): Windows couldn't load it (error {1}).")
 
         return message.format(self._pluginPath.name, self.__lastError, self._pluginOrigin, self.__scriptExtenderDetails)
 
@@ -143,7 +150,7 @@ class NotAPluginMessage(PluginMessage):
         return not self.valid()
 
     def asMessage(self):
-        return self.tr("{0} ({1}) does not appear to be a script extender plugin.").format(self._pluginPath.name,
+        return self.tr("{0} ({1}): not a script extender plugin.").format(self._pluginPath.name,
                                                                                              self._pluginOrigin)
 
     def tr(self, str):
@@ -151,7 +158,8 @@ class NotAPluginMessage(PluginMessage):
 
 
 PluginMessage.registerMessageType((re.compile(
-    r"plugin (?P<pluginPath>.+) does not appear to be an (?:SK)|(?:F4)|(?:NV)|(?:FO)|(?:OB)SE plugin\s"),
+    # grouped: an ungrouped "|" split the whole pattern, so it never matched (MO2 Revamped)
+    r"plugin (?P<pluginPath>.+) does not appear to be an (?:SK|F4|NV|FO|OB)SE plugin\s"),
                                    NotAPluginMessage))
 
 
@@ -169,6 +177,7 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
         "Skyrim VR": GameType(LogLocation.DOCS, Path("SKSE") / "sksevr.log", None),  # No editor log defined
         # "Enderal" : GameType(LogLocation.DOCS, Path("")),
         "Fallout 4": GameType(LogLocation.DOCS, Path("F4SE") / "f4se.log", None),  # No editor log defined
+        "Fallout 4 VR": GameType(LogLocation.DOCS, Path("F4SE") / "f4sevr.log", None),  # MO2 Revamped
         "Oblivion": GameType(LogLocation.INSTALL, Path("obse.log"), Path("obse_editor.log")),
         "New Vegas": GameType(LogLocation.INSTALL, Path("nvse.log"), Path("nvse_editor.log")),
         "TTW": GameType(LogLocation.INSTALL, Path("nvse.log"), Path("nvse_editor.log")),
@@ -178,6 +187,10 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
     def __init__(self):
         super(ScriptExtenderPluginChecker, self).__init__()
         self.__organizer = None
+        # MO2 Revamped: each log's parsed lines by path, kept while its size
+        # and modification time stay the same; the problem checks ran the
+        # regular expressions over the whole log every time
+        self.__parsedLogs = {}
 
     def init(self, organizer):
         self.__organizer = organizer
@@ -196,7 +209,8 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
         return "AnyOldName3"
 
     def description(self):
-        return self.tr("Checks script extender log to see if any plugins failed to load.")
+        return self.tr("Reads the script extender's log and reports the plugins (DLLs) that "
+                       "didn't load.")
 
     def version(self):
         return mobase.VersionInfo(1, 2, 0, 0)
@@ -216,18 +230,19 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
             return []
 
     def shortDescription(self, key):
-        return self.tr("Script extender log reports incompatible plugins.")
+        return self.tr("Some script extender plugins didn't load")
 
     def fullDescription(self, key):
         pluginList = self.__listBadPluginMessagess()
         pluginListString = "\n  • " + ("\n  • ".join(pluginList))
-        return self.tr("You have one or more script extender plugins which failed to load!\n\n "
-                         "If you want this notification to go away, here are some steps you can take:\n"
-                         "  • Look for updates to the mod or the specific plugin included in the mod.\n"
-                         "  • Disable the mod containing the plugin.\n"
-                         "  • Hide or delete the plugin from the mod.\n\n"
-                         "To refresh the script extender logs, you will need to run the game and/or editor again!\n\n"
-                         "The failed plugins are:{0}").format(pluginListString)
+        # MO2 Revamped: what happened and what to do, in plain words
+        return self.tr("The script extender's log from the last time the game or its editor "
+                       "ran says these plugins didn't load:{0}\n\n"
+                       "What you can do:\n"
+                       "  \u2022 Update the mod, or the plugin it comes with: a game update "
+                       "often needs new versions of them.\n"
+                       "  \u2022 Turn off the mod, or hide the plugin's file in it.\n\n"
+                       "MO2 reads the log again after the game or the editor runs.").format(pluginListString)
 
     def hasGuidedFix(self, key):
         return False
@@ -237,6 +252,30 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
 
     def tr(self, str):
         return QCoreApplication.translate("ScriptExtenderPluginChecker", str)
+
+    def __parsedLog(self, path):
+        """The (message class, match) pairs of a log's plugin lines; [] with no
+        log. The plugins' origins are looked up again on every check, since
+        turning a mod on or off changes them without touching the log."""
+        try:
+            stat = path.stat()
+        except OSError:
+            self.__parsedLogs.pop(str(path), None)
+            return []
+        key = (stat.st_size, stat.st_mtime_ns)
+        cached = self.__parsedLogs.get(str(path))
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        parsed = []
+        # MO2 Revamped: a byte cp1252 has no character for (a path written in
+        # UTF-8, as Cyrillic often is) raised, and the whole log was ignored
+        with path.open('r', encoding='cp1252', errors='replace') as logFile:
+            for line in logFile:
+                result = PluginMessage.parseLine(line)
+                if result:
+                    parsed.append(result)
+        self.__parsedLogs[str(path)] = (key, parsed)
+        return parsed
 
     def __scanLog(self):
         return len(self.__listBadPluginMessagess()) > 0
@@ -256,12 +295,8 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
         if gameSuffix is not None:
             gameLogPath = base / gameSuffix
             try:
-                if gameLogPath.exists():
-                    with gameLogPath.open('r', encoding='cp1252') as logFile:
-                        for line in logFile:
-                            message = PluginMessage.PluginMessageFactory(line, self.__organizer)
-                            if message:
-                                gameMessageList.append(message)
+                for messageType, match in self.__parsedLog(gameLogPath):
+                    gameMessageList.append(messageType(match, self.__organizer))
             except Exception as e:
                 qDebug(str(e))
                 # There's almost certainly just no log yet
@@ -270,12 +305,8 @@ class ScriptExtenderPluginChecker(mobase.IPluginDiagnose):
         if editorSuffix is not None:
             editorLogPath = base / editorSuffix
             try:
-                if editorLogPath.exists():
-                    with editorLogPath.open('r', encoding='cp1252') as logFile:
-                        for line in logFile:
-                            message = PluginMessage.PluginMessageFactory(line, self.__organizer)
-                            if message:
-                                editorMessageList.append(message)
+                for messageType, match in self.__parsedLog(editorLogPath):
+                    editorMessageList.append(messageType(match, self.__organizer))
             except Exception as e:
                 qDebug(str(e))
                 # There's almost certainly just no log yet

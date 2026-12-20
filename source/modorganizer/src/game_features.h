@@ -19,7 +19,7 @@ class IPlugin;
 class IPluginGame;
 }  // namespace MOBase
 
-class OrganizerCore;
+class IPluginHost;
 class PluginContainer;
 
 /**
@@ -33,7 +33,9 @@ public:
   /**
    *
    */
-  GameFeatures(OrganizerCore* core, PluginContainer* plugins);
+  // host: the program the managed game changes in; null when there is none (e.g. on the first
+  // start)
+  GameFeatures(PluginContainer* plugins, IPluginHost* host);
 
   ~GameFeatures();
 
@@ -55,8 +57,20 @@ public:
     return std::dynamic_pointer_cast<T>(gameFeature(typeid(T)));
   }
 
+  // whether a game other than the managed one has a feature: the wizard asks
+  // about the game being set up
+  //
+  // (false for everything until a game plugin has been initialized: see
+  // featuresKnown())
+  template <class T>
+  bool gameHasFeature(MOBase::IPluginGame const* game) const
+  {
+    return gameHasFeature(typeid(T), game);
+  }
+
+  bool featuresKnown() const { return !m_allFeatures.empty(); }
+
 signals:
-  void modDataCheckerUpdated(const MOBase::ModDataChecker* check);
   void modDataContentUpdated(const MOBase::ModDataContent* check);
 
 private:
@@ -91,6 +105,7 @@ private:
   // retrieve a game feature from info
   //
   std::shared_ptr<MOBase::GameFeature> gameFeature(std::type_info const& index) const;
+  bool gameHasFeature(std::type_info const& index, MOBase::IPluginGame const* game) const;
 
   // update current features by filtering
   //

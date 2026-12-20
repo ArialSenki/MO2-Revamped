@@ -1,25 +1,42 @@
 #include "fluentdashboard.h"
+#include "fluenticons.h"
+#include "fluentpanels.h"
+#include "quickui.h"
+#include "summaryquickbridge.h"
+#include <QElapsedTimer>
+#include <QEvent>
+
+#include <algorithm>
 
 #include "categories.h"
+#include "eldenringsavesettings.h"
 #include "modinfo.h"
 #include "modlist.h"
 #include "modlistview.h"
 #include "modlistviewactions.h"
 #include "organizercore.h"
 #include "profile.h"
+#include "settings.h"
 #include "runmenutoolbutton.h"
 #include "ui_mainwindow.h"
 
 #include <iplugingame.h>
+#include <isavegame.h>
+#include <log.h>
 
 #include <QBoxLayout>
+#include <QComboBox>
 #include <QDir>
 #include <QDirIterator>
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QFileInfo>
 #include <QDateTime>
 #include <QLabel>
 #include <QLocale>
+#include <QCoreApplication>
 #include <QPushButton>
+#include <QQuickWidget>
 #include <QStyle>
 
 namespace
@@ -27,11 +44,11 @@ namespace
 constexpr char16_t ActiveGlyph    = 0xE73E;
 constexpr char16_t ConflictGlyph  = 0xE7BA;
 constexpr char16_t OverwriteGlyph = 0xE8B7;
-constexpr char16_t UpdateGlyph    = 0xE898;
+constexpr char16_t UpdateGlyph    = 0xE896;
 
 // Overwrite can hold a whole game's worth of files; the tile only needs to
 // know there are some
-constexpr int OverwriteCountLimit = 9999;
+constexpr int OverwriteCountLimit = 1000;
 
 QFont iconFont(int pointSize)
 {
@@ -40,6 +57,18 @@ QFont iconFont(int pointSize)
                  QStringLiteral("Segoe MDL2 Assets")});
   f.setPointSize(pointSize);
   return f;
+}
+
+// the badge's glyph: the style sheet colors it by its tone property; without
+// the icon font it is an image, drawn in that tone (13 pt, about 17 px)
+void setBadgeGlyph(QLabel* badge, char16_t glyph)
+{
+  const QString tone = badge->property("tone").toString();
+  const auto ink     = tone == QLatin1String("accent")     ? FluentIcons::Tone::Accent
+                       : tone == QLatin1String("caution")  ? FluentIcons::Tone::Caution
+                       : tone == QLatin1String("critical") ? FluentIcons::Tone::Critical
+                                                           : FluentIcons::Tone::Muted;
+  FluentIcons::setGlyph(badge, glyph, 17, ink);
 }
 
 void repolish(QWidget* w)
@@ -61,7 +90,7 @@ FluentHeroBanner::FluentHeroBanner(QWidget* parent) : QFrame(parent)
 }
 
 FluentStatTile::FluentStatTile(char16_t glyph, const QString& caption, QWidget* parent)
-    : QFrame(parent)
+    : QFrame(parent), m_glyph(glyph)
 {
   setObjectName(QStringLiteral("fluentStatTile"));
   setFixedHeight(60);
@@ -70,20 +99,21 @@ FluentStatTile::FluentStatTile(char16_t glyph, const QString& caption, QWidget* 
   m_layout->setContentsMargins(14, 8, 14, 8);
   m_layout->setSpacing(14);
 
-  m_badge = new QLabel(QString(QChar(glyph)), this);
+  m_badge = new QLabel(this);
   m_badge->setObjectName(QStringLiteral("fluentStatBadge"));
   m_badge->setFont(iconFont(15));
+  setBadgeGlyph(m_badge, glyph);
   m_badge->setAlignment(Qt::AlignCenter);
   m_badge->setFixedSize(34, 34);
   m_layout->addWidget(m_badge);
 
   auto* text = new QVBoxLayout;
   text->setSpacing(0);
-  auto* captionLabel = new QLabel(caption, this);
-  captionLabel->setObjectName(QStringLiteral("fluentStatCaption"));
+  m_caption = new QLabel(caption, this);
+  m_caption->setObjectName(QStringLiteral("fluentStatCaption"));
   m_value = new QLabel(this);
   m_value->setObjectName(QStringLiteral("fluentStatValue"));
-  text->addWidget(captionLabel);
+  text->addWidget(m_caption);
   text->addWidget(m_value);
   m_layout->addLayout(text, 1);
 }
@@ -93,8 +123,16 @@ void FluentStatTile::setValue(const QString& value, const QString& tone)
   m_value->setText(value);
   if (m_badge->property("tone").toString() != tone) {
     m_badge->setProperty("tone", tone);
+    if (!FluentIcons::hasGlyphFont()) {
+      setBadgeGlyph(m_badge, m_glyph);
+    }
     repolish(m_badge);
   }
+}
+
+void FluentStatTile::setCaption(const QString& caption)
+{
+  m_caption->setText(caption);
 }
 
 QPushButton* FluentStatTile::addAction(const QString& text)
@@ -103,7 +141,33 @@ QPushButton* FluentStatTile::addAction(const QString& text)
   button->setObjectName(QStringLiteral("fluentStatAction"));
   button->setCursor(Qt::PointingHandCursor);
   m_layout->addWidget(button, 0, Qt::AlignVCenter);
+  m_action = button;
   return button;
+}
+
+void FluentStatTile::setCompact(bool compact)
+{
+  m_badge->setVisible(!compact);
+}
+
+bool FluentStatTile::isCompact() const
+{
+  return m_badge->isHidden();
+}
+
+QString FluentStatTile::caption() const
+{
+  return m_caption->text();
+}
+
+QString FluentStatTile::value() const
+{
+  return m_value->text();
+}
+
+QString FluentStatTile::tone() const
+{
+  return m_badge->property("tone").toString();
 }
 
 FluentDashboard::FluentDashboard(Ui::MainWindow* mainUi, OrganizerCore& core,
@@ -118,6 +182,9 @@ FluentDashboard::FluentDashboard(Ui::MainWindow* mainUi, OrganizerCore& core,
   m_refreshTimer.setSingleShot(true);
   m_refreshTimer.setInterval(150);
   connect(&m_refreshTimer, &QTimer::timeout, this, &FluentDashboard::refreshStats);
+  m_countSlice.setSingleShot(true);
+  m_countSlice.setInterval(0);
+  connect(&m_countSlice, &QTimer::timeout, this, &FluentDashboard::countMods);
   connect(ui->modList, &ModListView::modCountChanged, this,
           &FluentDashboard::scheduleRefresh);
   connect(ui->modList, &ModListView::quickFilterChanged, this,
@@ -147,6 +214,9 @@ void FluentDashboard::setupBanner(QWidget* central)
   // last played, and Run
   m_banner = new FluentHeroBanner(central);
   m_banner->setFixedHeight(56);
+  m_banner->setWhatsThis(
+      tr("The game this instance manages, the active profile, the program to start "
+         "and when the game last saved. Run starts the program with the profile."));
 
   auto* row = new QHBoxLayout(m_banner);
   row->setContentsMargins(16, 0, 10, 0);
@@ -163,20 +233,33 @@ void FluentDashboard::setupBanner(QWidget* central)
 
   auto* profileLabel = new QLabel(tr("Profile"), m_banner);
   profileLabel->setObjectName(QStringLiteral("fluentHeroLabel"));
+  m_profileLabel = profileLabel;
   row->addWidget(profileLabel);
   row->addWidget(ui->profileBox);
-  ui->profileBox->setMinimumWidth(180);
+  ui->profileBox->setMinimumWidth(150);
   row->addSpacing(12);
   auto* programLabel = new QLabel(tr("Program"), m_banner);
   programLabel->setObjectName(QStringLiteral("fluentHeroLabel"));
+  m_programLabel = programLabel;
   row->addWidget(programLabel);
   row->addWidget(ui->executablesListBox);
-  ui->executablesListBox->setMinimumWidth(260);
+  ui->executablesListBox->setMinimumWidth(200);
   row->addSpacing(12);
-  m_lastPlayed = new QLabel(m_banner);
+  // it can shrink with an ellipsis when the window narrows, so the banner fits
+  // a 1920 px screen at 175 %
+  m_lastPlayed = new FluentPanels::ElidedLabel(m_banner);
+  m_lastPlayed->setElideMode(Qt::ElideRight);
   m_lastPlayed->setObjectName(QStringLiteral("fluentHeroLabel"));
   row->addWidget(m_lastPlayed);
   row->addStretch(1);
+
+  m_deployed = new QPushButton(m_banner);
+  m_deployed->setObjectName(QStringLiteral("fluentStatAction"));
+  m_deployed->setIcon(FluentIcons::glyph(0xE71B));  // Link
+  m_deployed->setCursor(Qt::PointingHandCursor);
+  m_deployed->hide();
+  applyDeployedTexts();
+  row->addWidget(m_deployed, 0, Qt::AlignVCenter);
 
   // the button carries its own style sheet (see MainWindow), which wins over
   // the theme for its size
@@ -196,16 +279,83 @@ void FluentDashboard::setupBanner(QWidget* central)
   row->addWidget(ui->startButton, 0, Qt::AlignVCenter);
 
   // the old homes of the pickers and Run stay in the .ui, empty
-  ui->label_3->hide();
   ui->startGroup->hide();
 
   auto* layout = qobject_cast<QBoxLayout*>(central->layout());
   layout->insertWidget(0, m_banner);
+  m_banner->installEventFilter(this);
+  m_lastPlayed->installEventFilter(this);
+}
+
+bool FluentDashboard::eventFilter(QObject* watched, QEvent* event)
+{
+  if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
+    if (watched == m_banner || watched == m_lastPlayed) {
+      fitBanner();
+    } else if (watched == m_stats) {
+      fitStats();
+    }
+  }
+  return QObject::eventFilter(watched, event);
+}
+
+// a narrow window (about 1024 px, or 150 %) first drops the "Profile" and
+// "Program" words before the pickers, which explain themselves, so "Last
+// saved" keeps its words. It goes by what the layout did: "Last saved" drawn
+// narrower than its text hides the words, and they come back once the banner
+// has room for everything with them
+void FluentDashboard::fitBanner()
+{
+  auto* row = m_banner->layout();
+  // no "Last saved" drawn (none, or a profile without saves: hidden with its
+  // old text and width), so nothing is cut: the words stay. Judged by its old
+  // width, the words were hidden, shown back, hidden again in a loop
+  if (m_lastPlayed->isHidden() || m_lastPlayed->fullText().isEmpty()) {
+    m_profileLabel->show();
+    m_programLabel->show();
+    return;
+  }
+  if (!m_profileLabel->isHidden()) {
+    if (m_lastPlayed->width() < m_lastPlayed->sizeHint().width()) {
+      m_profileLabel->hide();
+      m_programLabel->hide();
+    }
+    return;
+  }
+  const int need = row->sizeHint().width() + m_profileLabel->sizeHint().width() +
+                   m_programLabel->sizeHint().width() + 2 * row->spacing();
+  if (m_banner->width() >= need) {
+    m_profileLabel->show();
+    m_programLabel->show();
+  }
+}
+
+// the same for the summary tiles: their badges go before their words do
+void FluentDashboard::fitStats()
+{
+  auto* row = m_stats->layout();
+  const FluentStatTile* tiles[] = {m_active, m_conflicts, m_overwrite, m_updates};
+  int need = row->contentsMargins().left() + row->contentsMargins().right() +
+             3 * row->spacing();
+  // the tiles share the row equally, so each needs the widest one's room
+  int widest = 0;
+  for (const FluentStatTile* tile : tiles) {
+    // with its badge and the badge's gap
+    widest = std::max(widest, tile->sizeHint().width() + (tile->isCompact() ? 34 + 14 : 0));
+  }
+  need += 4 * widest;
+  const bool compact = m_stats->width() < need;
+  for (FluentStatTile* tile : {m_active, m_conflicts, m_overwrite, m_updates}) {
+    if (tile->isCompact() != compact) {
+      tile->setCompact(compact);
+    }
+  }
 }
 
 void FluentDashboard::setupStats(QWidget* central)
 {
   auto* stats = new QWidget(central);
+  m_stats     = stats;
   stats->setObjectName(QStringLiteral("fluentStats"));
   stats->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
   auto* row = new QHBoxLayout(stats);
@@ -219,8 +369,20 @@ void FluentDashboard::setupStats(QWidget* central)
   for (auto* tile : {m_active, m_conflicts, m_overwrite, m_updates}) {
     row->addWidget(tile, 1);
   }
+  stats->installEventFilter(this);
+  m_active->setWhatsThis(tr("How many mods of the profile are on, of all it has."));
+  m_conflicts->setWhatsThis(
+      tr("Mods that share files with others. The mod lower in the list wins; Show "
+         "filters the list to them."));
+  m_overwrite->setWhatsThis(
+      tr("Files programs created while running through MO2. Manage opens them, to move "
+         "them into a mod or delete them."));
+  m_updates->setWhatsThis(
+      tr("Mods with a newer version on Nexus. Show filters the list to them."));
 
   m_conflictsAction = m_conflicts->addAction(tr("Show"));
+  // two buttons say "Show": screen readers hear what each one shows
+  m_conflictsAction->setAccessibleName(tr("Show mods with conflicts"));
   connect(m_conflictsAction, &QPushButton::clicked, this, [this] {
     ui->modList->setQuickFilter(CategoryFactory::Conflict);
   });
@@ -234,12 +396,33 @@ void FluentDashboard::setupStats(QWidget* central)
   });
 
   m_updatesAction = m_updates->addAction(tr("Show"));
+  m_updatesAction->setAccessibleName(tr("Show mods with updates"));
   connect(m_updatesAction, &QPushButton::clicked, this, [this] {
     ui->modList->setQuickFilter(CategoryFactory::UpdateAvailable);
   });
 
   auto* layout = qobject_cast<QBoxLayout*>(central->layout());
+  if (QuickUi::enabled()) {
+    // the tiles go on working out of sight; the view draws them and clicks
+    // their buttons
+    auto* bridge = new SummaryQuickBridge({m_active, m_conflicts, m_overwrite, m_updates},
+                                          this);
+    if (QWidget* view = bridge->createView(central)) {
+      m_quick = bridge;
+      stats->hide();
+      layout->insertWidget(1, view);
+      return;
+    }
+    delete bridge;
+  }
   layout->insertWidget(1, stats);
+}
+
+void FluentDashboard::quickChanged()
+{
+  if (m_quick != nullptr) {
+    m_quick->scheduleSync();
+  }
 }
 
 void FluentDashboard::setupModsHeader()
@@ -248,6 +431,7 @@ void FluentDashboard::setupModsHeader()
 
   auto* title = new QLabel(tr("Mods"), ui->layoutWidget);
   title->setObjectName(QStringLiteral("fluentCardTitle"));
+  m_modsTitle = title;
   header->insertWidget(0, title);
   header->insertSpacing(1, 8);
 
@@ -264,6 +448,8 @@ void FluentDashboard::setupModsHeader()
     chip->setChecked(id == -1);
     chip->setCursor(Qt::PointingHandCursor);
     chip->setProperty("specialCategory", id);
+    chip->setWhatsThis(tr("Shows all mods, only the active ones, or only those with "
+                          "conflicts."));
     connect(chip, &QPushButton::clicked, this, [this, chip, id] {
       // a chip is a choice, not a toggle; the filter change sets the states
       chip->setChecked(!chip->isChecked());
@@ -278,29 +464,132 @@ void FluentDashboard::setupModsHeader()
   const int moreIndex = header->indexOf(ui->layoutWidget->findChild<QWidget*>(
       QStringLiteral("moreActionsBtn")));
   header->insertWidget(moreIndex < 0 ? index : moreIndex, ui->modFilterEdit);
-  ui->modFilterEdit->setMinimumWidth(240);
+  ui->modFilterEdit->setMinimumWidth(160);
   ui->modFilterEdit->setMaximumWidth(320);
 
   // the active count lives in the summary row now
-  ui->activeModslabel->hide();
   ui->activeModsCounter->hide();
 
-  // the Data tab's refresh joins the filter row, so the tree starts right
-  // under the tabs
-  ui->horizontalLayout_13->addWidget(ui->dataTabRefresh);
-  ui->dataTabRefresh->setText(QString());
-  ui->dataTabRefresh->setFixedWidth(32);
-  ui->dataTabRefresh->setAccessibleName(tr("Refresh"));
+  // the Data tab searches at the top, like the Downloads tab, with refresh
+  // beside the field; the switches stay below the tree, where they no longer
+  // squeeze the field in a narrow panel
+  ui->horizontalLayout_13->removeWidget(ui->dataTabFilter);
+  ui->horizontalLayout_13->addStretch(1);
+  ui->horizontalLayout_12->removeWidget(ui->dataTabRefresh);
   ui->horizontalSpacer_4->changeSize(0, 0, QSizePolicy::Ignored, QSizePolicy::Ignored);
+  ui->horizontalLayout_12->addWidget(ui->dataTabFilter, 1);
+  ui->horizontalLayout_12->addWidget(ui->dataTabRefresh);
+  ui->dataTabRefresh->setFixedWidth(32);
+  ui->horizontalLayout_12->setSpacing(8);  // the same gap as in Downloads
   ui->horizontalLayout_12->invalidate();
 
-  // the same for the Downloads tab
-  ui->horizontalLayout_16->addWidget(ui->btnRefreshDownloads);
-  ui->btnRefreshDownloads->setText(QString());
-  ui->btnRefreshDownloads->setFixedWidth(32);
-  ui->btnRefreshDownloads->setAccessibleName(tr("Refresh"));
+  // the same for the Downloads tab: search and refresh on top, the hidden
+  // downloads switch below the list
+  ui->horizontalLayout_16->removeWidget(ui->downloadFilterEdit);
+  ui->horizontalLayout->removeWidget(ui->btnRefreshDownloads);
   ui->horizontalSpacer_7->changeSize(0, 0, QSizePolicy::Ignored, QSizePolicy::Ignored);
+  ui->horizontalLayout->addWidget(ui->downloadFilterEdit, 1);
+  ui->horizontalLayout->addWidget(ui->btnRefreshDownloads);
+  ui->btnRefreshDownloads->setFixedWidth(32);
   ui->horizontalLayout->invalidate();
+
+  // Plugins: the search on top as in the other tabs, Sort beside it, and the
+  // count below the list like the Saves tab's caption
+  ui->horizontalLayout_10->removeWidget(ui->espFilterEdit);
+  ui->horizontalLayout_7->removeWidget(ui->activePluginsLabel);
+  ui->horizontalLayout_7->removeWidget(ui->activePluginsCounter);
+  ui->horizontalSpacer_3->changeSize(0, 0, QSizePolicy::Ignored, QSizePolicy::Ignored);
+  ui->horizontalLayout_7->insertWidget(0, ui->espFilterEdit, 1);
+  ui->horizontalLayout_7->setSpacing(8);
+  ui->horizontalLayout_7->invalidate();
+  ui->horizontalLayout_10->insertWidget(0, ui->activePluginsLabel);
+  ui->horizontalLayout_10->insertWidget(1, ui->activePluginsCounter);
+  ui->activePluginsCounter->setFrameShape(QFrame::NoFrame);
+  ui->horizontalLayout_10->invalidate();
+
+  // Archives: what the list is about goes below it, under the column title
+  ui->verticalLayout_9->removeItem(ui->horizontalLayout_9);
+  ui->verticalLayout_9->addItem(ui->horizontalLayout_9);
+
+  applyTabTexts();
+}
+
+void FluentDashboard::applyTabTexts()
+{
+  // the Data and Downloads tabs: icon-only refresh buttons and search fields
+  ui->dataTabFilter->setPlaceholderText(tr("Search files"));
+  ui->dataTabFilter->setAccessibleName(tr("Search files"));
+  ui->dataTabRefresh->setText(QString());
+  ui->dataTabRefresh->setAccessibleName(tr("Refresh"));
+  ui->downloadFilterEdit->setPlaceholderText(tr("Search downloads"));
+  ui->downloadFilterEdit->setAccessibleName(tr("Search downloads"));
+  ui->btnRefreshDownloads->setText(QString());
+  ui->btnRefreshDownloads->setAccessibleName(tr("Refresh"));
+  ui->espFilterEdit->setPlaceholderText(tr("Search plugins"));
+  ui->espFilterEdit->setAccessibleName(tr("Search plugins"));
+
+  // the Mods panel: its lists and controls have no visible label of their own
+  // (a placeholder or an icon), so screen readers get one here
+  ui->modFilterEdit->setAccessibleName(tr("Search mods"));
+  ui->groupCombo->setAccessibleName(tr("Group mods by"));
+  // a narrow window keeps the whole choice readable
+  ui->groupCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+  ui->displayCategoriesBtn->setAccessibleName(tr("Filter options"));
+  ui->displayCategoriesBtn->setWhatsThis(
+      tr("Opens the filters by category and state, combined with And or Or."));
+  ui->modList->setAccessibleName(tr("Mods"));
+  ui->espList->setAccessibleName(tr("Plugins"));
+  ui->dataTree->setAccessibleName(tr("Files"));
+  ui->savegameList->setAccessibleName(tr("Saves"));
+  ui->downloadView->setAccessibleName(tr("Downloads"));
+}
+
+void FluentDashboard::setDeployed(bool inPlace)
+{
+  if (m_deployed != nullptr) {
+    m_deployed->setVisible(inPlace);
+  }
+}
+
+// the status bar's texts, which were there first and are translated
+void FluentDashboard::applyDeployedTexts()
+{
+  if (m_deployed == nullptr) {
+    return;
+  }
+  m_deployed->setText(QCoreApplication::translate("StatusBar", "Deployed"));
+  m_deployed->setToolTip(QCoreApplication::translate(
+      "StatusBar",
+      "The profile's files are in the game's folders (real deployment). They go "
+      "back by themselves when the game closes; click to give them back now."));
+}
+
+void FluentDashboard::retranslate()
+{
+  applyDeployedTexts();
+  m_profileLabel->setText(tr("Profile"));
+  m_programLabel->setText(tr("Program"));
+  m_modsTitle->setText(tr("Mods"));
+  m_active->setCaption(tr("Active mods"));
+  m_conflicts->setCaption(tr("With conflicts"));
+  m_overwrite->setCaption(tr("Overwrite"));
+  m_updates->setCaption(tr("Updates"));
+  m_conflictsAction->setText(tr("Show"));
+  m_conflictsAction->setAccessibleName(tr("Show mods with conflicts"));
+  m_overwriteAction->setText(tr("Manage"));
+  m_updatesAction->setText(tr("Show"));
+  m_updatesAction->setAccessibleName(tr("Show mods with updates"));
+  for (QPushButton* chip : m_chips) {
+    const int id = chip->property("specialCategory").toInt();
+    chip->setText(id == CategoryFactory::Checked    ? tr("Active")
+                  : id == CategoryFactory::Conflict ? tr("Conflicts")
+                                                    : tr("All"));
+  }
+  applyTabTexts();
+  quickChanged();
+
+  refreshStats();
+  refreshDisk();
 }
 
 void FluentDashboard::refreshGame()
@@ -319,6 +608,7 @@ void FluentDashboard::refreshGame()
 
 void FluentDashboard::scheduleRefresh()
 {
+  // refreshStats() starts the count over; one in progress goes on until then
   m_refreshTimer.start();
 }
 
@@ -331,26 +621,45 @@ void FluentDashboard::refreshStats()
     frame->hide();
   }
 
+  m_countSlice.stop();
+  m_counts = {};
+  countMods();
+}
+
+void FluentDashboard::countMods()
+{
   const Profile* profile = m_core.currentProfile();
   if (profile == nullptr) {
     return;
   }
 
-  int total = 0, active = 0, conflicts = 0, updates = 0;
-  for (unsigned int i = 0; i < ModInfo::getNumMods(); ++i) {
-    ModInfo::Ptr mod = ModInfo::getByIndex(i);
-    if (mod->isSeparator() || mod->isForeign() || mod->isBackup() || mod->isOverwrite()) {
-      continue;
-    }
-    ++total;
-    if (profile->modEnabled(i)) {
-      ++active;
-      if (!mod->getConflictFlags().empty()) {
-        ++conflicts;
+  // a frame's worth of work at a time
+  constexpr qint64 SliceMs = 8;
+  QElapsedTimer slice;
+  slice.start();
+
+  auto& [next, total, active, conflicts, updates] = m_counts;
+  const unsigned int count = qMin<unsigned int>(ModInfo::getNumMods(), profile->numMods());
+  while (next < count) {
+    const unsigned int i = next++;
+    ModInfo::Ptr mod     = ModInfo::getByIndex(i);
+    if (!(mod->isSeparator() || mod->isForeign() || mod->isBackup() || mod->isOverwrite())) {
+      ++total;
+      if (profile->modEnabled(i)) {
+        ++active;
+        if (!mod->getConflictFlags().empty()) {
+          ++conflicts;
+        }
+      }
+      // the same as the filter behind Show
+      if (mod->updateAvailable() || mod->downgradeAvailable()) {
+        ++updates;
       }
     }
-    if (mod->updateAvailable()) {
-      ++updates;
+
+    if (slice.elapsed() >= SliceMs && next < count) {
+      m_countSlice.start();
+      return;
     }
   }
 
@@ -361,36 +670,56 @@ void FluentDashboard::refreshStats()
   m_conflictsAction->setVisible(conflicts > 0);
 
 
-  m_updates->setValue(updates > 0 ? tr("%1 available").arg(updates) : tr("Up to date"),
+  m_updates->setValue(updates > 0 ? tr("%n available", nullptr, updates) : tr("None found"),
                       updates > 0 ? QStringLiteral("accent") : QStringLiteral("neutral"));
   m_updatesAction->setVisible(updates > 0);
+  quickChanged();
 }
 
 void FluentDashboard::refreshDisk()
 {
-  int overwriteFiles = 0;
-  QDirIterator files(m_core.overwritePath(), QDir::Files | QDir::Hidden | QDir::System,
-                     QDirIterator::Subdirectories);
-  while (files.hasNext() && overwriteFiles < OverwriteCountLimit) {
-    files.next();
-    ++overwriteFiles;
-  }
-  // the list marks Overwrite as soon as it holds anything, folders included
-  const bool overwriteFolders =
-      overwriteFiles == 0 &&
-      !QDir(m_core.overwritePath())
-           .entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden)
-           .isEmpty();
+  struct Overwrite
+  {
+    int files    = 0;
+    bool folders = false;
+  };
+  // counting Overwrite's files walks the disk: off the UI thread
+  const QString path = m_core.overwritePath();
+  const int scan     = ++m_diskScan;
+  auto* watcher      = new QFutureWatcher<Overwrite>(this);
+  connect(watcher, &QFutureWatcher<Overwrite>::finished, this, [this, watcher, scan] {
+    watcher->deleteLater();
+    if (scan != m_diskScan) {
+      return;
+    }
+    const Overwrite result = watcher->result();
 
-  QString overwriteText = overwriteFolders ? tr("Empty folders") : tr("Empty");
-  if (overwriteFiles >= OverwriteCountLimit) {
-    overwriteText = tr("%1+ files").arg(OverwriteCountLimit);
-  } else if (overwriteFiles > 0) {
-    overwriteText = overwriteFiles == 1 ? tr("1 file") : tr("%1 files").arg(overwriteFiles);
-  }
-  m_overwrite->setValue(overwriteText, overwriteFiles > 0 ? QStringLiteral("critical")
+    QString overwriteText = result.folders ? tr("Empty folders") : tr("Empty");
+    if (result.files >= OverwriteCountLimit) {
+      overwriteText = tr("%1+ files").arg(OverwriteCountLimit);
+    } else if (result.files > 0) {
+      overwriteText =
+          result.files == 1 ? tr("1 file") : tr("%1 files").arg(result.files);
+    }
+    m_overwrite->setValue(overwriteText, result.files > 0 ? QStringLiteral("caution")
                                                           : QStringLiteral("neutral"));
-  m_overwriteAction->setVisible(overwriteFiles > 0 || overwriteFolders);
+    m_overwriteAction->setVisible(result.files > 0 || result.folders);
+    quickChanged();
+  });
+  watcher->setFuture(QtConcurrent::run([path] {
+    Overwrite result;
+    QDirIterator files(path, QDir::Files | QDir::Hidden | QDir::System,
+                       QDirIterator::Subdirectories);
+    while (files.hasNext() && result.files < OverwriteCountLimit) {
+      files.next();
+      ++result.files;
+    }
+    // the list marks Overwrite as soon as it holds anything, folders included
+    result.folders =
+        result.files == 0 &&
+        !QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden).isEmpty();
+    return result;
+  }));
 
   refreshLastPlayed();
 }
@@ -403,22 +732,74 @@ void FluentDashboard::setSavesDirectory(std::function<QDir()> provider)
 
 void FluentDashboard::refreshLastPlayed()
 {
-  QDateTime newest;
-  if (m_savesDirectory) {
-    // saves sit at most a couple of folders deep (per account or slot); stop
-    // early on folders that hold far more than saves
+  const int scan = ++m_savesScan;
+  const MOBase::IPluginGame* game = m_core.managedGame();
+  if (m_savesDirectory && EldenRingSaveSettings::supports(game)) {
+    // the route also holds settings and named save profiles: only the saves
+    // the game reads say when it was last saved. listSaves() is the Python
+    // game plugin's, so it stays on this thread
+    QDateTime newest;
+    try {
+      for (const auto& save : game->listSaves(m_savesDirectory())) {
+        const QDateTime modified = QFileInfo(save->getFilepath()).lastModified();
+        if (!newest.isValid() || modified > newest) {
+          newest = modified;
+        }
+      }
+    } catch (const std::exception& e) {
+      // listSaves() can throw
+      MOBase::log::error("{}", e.what());
+    }
+    showLastPlayed(newest);
+    return;
+  }
+  if (!m_savesDirectory) {
+    showLastPlayed(QDateTime());
+    return;
+  }
+
+  // saves sit at most a couple of folders deep (per account or slot); stop
+  // early on folders that hold far more than saves. The walk runs off the UI
+  // thread
+  // a game without a saves folder gives an empty path, which QDir reads as
+  // the working directory (MO2's own folder)
+  const QDir savesDir = m_savesDirectory();
+  if (savesDir.path().isEmpty() || savesDir.path() == QLatin1String(".")) {
+    showLastPlayed(QDateTime());
+    return;
+  }
+  const QString path = savesDir.absolutePath();
+  auto* watcher      = new QFutureWatcher<QDateTime>(this);
+  connect(watcher, &QFutureWatcher<QDateTime>::finished, this, [this, watcher, scan] {
+    watcher->deleteLater();
+    if (scan == m_savesScan) {
+      showLastPlayed(watcher->result());
+    }
+  });
+  watcher->setFuture(QtConcurrent::run([path] {
+    QDateTime newest;
     int seen = 0;
-    QDirIterator saves(m_savesDirectory().absolutePath(), QDir::Files,
-                       QDirIterator::Subdirectories);
+    // Steam, script extenders and the games leave logs and sync files next to
+    // the saves; those change without the player saving
+    static const QStringList notSaves = {"vdf", "log", "txt", "ini", "json",
+                                         "xml", "tmp", "bak", "dll", "exe"};
+    QDirIterator saves(path, QDir::Files, QDirIterator::Subdirectories);
     while (saves.hasNext() && seen++ < 2000) {
       saves.next();
+      if (notSaves.contains(saves.fileInfo().suffix(), Qt::CaseInsensitive)) {
+        continue;
+      }
       const QDateTime modified = saves.fileInfo().lastModified();
       if (!newest.isValid() || modified > newest) {
         newest = modified;
       }
     }
-  }
+    return newest;
+  }));
+}
 
+void FluentDashboard::showLastPlayed(const QDateTime& newest)
+{
   if (!newest.isValid()) {
     m_lastPlayed->hide();
     return;
@@ -435,7 +816,7 @@ void FluentDashboard::refreshLastPlayed()
   } else {
     when = QLocale().toString(newest.date(), QLocale::ShortFormat);
   }
-  m_lastPlayed->setText(tr("Last played %1").arg(when));
+  m_lastPlayed->setFullText(tr("Last saved %1").arg(when));
   m_lastPlayed->show();
 }
 

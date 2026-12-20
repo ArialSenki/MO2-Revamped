@@ -10,9 +10,12 @@ static std::string usvfs_test_command(const char* scenario, const char* platform
                                       const char* opsarg   = nullptr)
 {
   using namespace test;
+  // quoted: the folder may have spaces
   std::string command =
+      "\"" +
       path_of_test_bin(platform_dependant_executable("usvfs_test", "exe", platform))
-          .string();
+          .string() +
+      "\"";
   if (testflag) {
     command += " -";
     command += testflag;

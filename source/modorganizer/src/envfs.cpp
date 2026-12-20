@@ -130,7 +130,7 @@ std::wstring_view toStringView(const UNICODE_STRING* s)
   if (s && s->Buffer) {
     return {s->Buffer, (s->Length / sizeof(wchar_t))};
   } else {
-    return {};
+    return {};  // cov-exclude: every name this walker builds has a buffer
   }
 }
 
@@ -140,7 +140,7 @@ std::wstring_view toStringView(POBJECT_ATTRIBUTES poa)
     return toStringView(poa->ObjectName);
   }
 
-  return {};
+  return {};  // cov-exclude: every attribute set this walker builds has a name
 }
 
 QString toString(POBJECT_ATTRIBUTES poa)
@@ -153,8 +153,6 @@ class HandleCloserThread
 {
 public:
   HandleCloserThread() : m_ready(false) { m_handles.reserve(50000); }
-
-  void shrink() { m_handles.shrink_to_fit(); }
 
   void add(HANDLE h) { m_handles.push_back(h); }
 
@@ -205,11 +203,45 @@ void setHandleCloserThreadCount(std::size_t n)
   g_handleClosers.setMax(n);
 }
 
+thread_local WalkControl* g_walkControl = nullptr;
+
+void setWalkControl(WalkControl* control)
+{
+  g_walkControl = control;
+}
+
+static bool walkCancelled()
+{
+  return g_walkControl != nullptr && g_walkControl->cancel != nullptr &&
+         g_walkControl->cancel->load();
+}
+
+static void walkError()
+{
+  if (g_walkControl != nullptr) {
+    ++g_walkControl->errors;
+  }
+}
+
 void forEachEntryImpl(void* cx, HandleCloserThread& hc,
                       std::vector<std::unique_ptr<unsigned char[]>>& buffers,
                       POBJECT_ATTRIBUTES poa, std::size_t depth, DirStartF* dirStartF,
                       DirEndF* dirEndF, FileF* fileF)
 {
+  // a junction to a parent folder would otherwise be followed until the stack
+  // runs out, with 1 MB of buffer for each level
+  const std::size_t MaxDepth = 64;
+  if (walkCancelled()) {
+    return;
+  }
+  if (depth > MaxDepth) {
+    log::error("not reading '{}': more than {} folders deep, or a link to a parent "
+               "folder",
+               toString(poa), MaxDepth);
+    walkError();
+    return;
+  }
+
   IO_STATUS_BLOCK iosb;
   UNICODE_STRING ObjectName;
   OBJECT_ATTRIBUTES oa = {sizeof(oa), 0, &ObjectName};
@@ -222,6 +254,7 @@ void forEachEntryImpl(void* cx, HandleCloserThread& hc,
   if (status < 0) {
     log::error("failed to open directory '{}': {}", toString(poa),
                formatNtMessage(status));
+    walkError();
 
     return;
   }
@@ -253,6 +286,7 @@ void forEachEntryImpl(void* cx, HandleCloserThread& hc,
     } else if (status < 0) {
       log::error("failed to read directory '{}': {}", toString(poa),
                  formatNtMessage(status));
+      walkError();
 
       break;
     }
@@ -297,7 +331,9 @@ void forEachEntryImpl(void* cx, HandleCloserThread& hc,
           ft.dwLowDateTime  = DirInfo->LastWriteTime.LowPart;
           ft.dwHighDateTime = DirInfo->LastWriteTime.HighPart;
 
-          fileF(cx, toStringView(&oa), ft, DirInfo->AllocationSize.QuadPart);
+          // the file's size, not what it takes on disk: a compressed file
+          // needs its whole size once copied
+          fileF(cx, toStringView(&oa), ft, DirInfo->EndOfFile.QuadPart);
         }
       }
 
@@ -360,94 +396,6 @@ void forEachEntry(const std::wstring& path, void* cx, DirStartF* dirStartF,
                   DirEndF* dirEndF, FileF* fileF)
 {
   DirectoryWalker().forEachEntry(path, cx, dirStartF, dirEndF, fileF);
-}
-
-Directory getFilesAndDirs(const std::wstring& path)
-{
-  struct Context
-  {
-    std::stack<Directory*> current;
-  };
-
-  Directory root;
-
-  Context cx;
-  cx.current.push(&root);
-
-  env::forEachEntry(
-      path, &cx,
-      [](void* pcx, std::wstring_view path) {
-        Context* cx = (Context*)pcx;
-
-        cx->current.top()->dirs.push_back(Directory(path));
-        cx->current.push(&cx->current.top()->dirs.back());
-      },
-
-      [](void* pcx, std::wstring_view path) {
-        Context* cx = (Context*)pcx;
-        cx->current.pop();
-      },
-
-      [](void* pcx, std::wstring_view path, FILETIME ft, uint64_t s) {
-        Context* cx = (Context*)pcx;
-
-        cx->current.top()->files.push_back(File(path, ft, s));
-      });
-
-  return root;
-}
-
-File::File(std::wstring_view n, FILETIME ft, uint64_t s)
-    : name(n.begin(), n.end()), lcname(MOShared::ToLowerCopy(name)), lastModified(ft),
-      size(s)
-{}
-
-Directory::Directory() {}
-
-Directory::Directory(std::wstring_view n)
-    : name(n.begin(), n.end()), lcname(MOShared::ToLowerCopy(name))
-{}
-
-void getFilesAndDirsWithFindImpl(const std::wstring& path, Directory& d)
-{
-  const std::wstring searchString = path + L"\\*";
-
-  WIN32_FIND_DATAW findData;
-
-  HANDLE searchHandle =
-      ::FindFirstFileExW(searchString.c_str(), FindExInfoBasic, &findData,
-                         FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
-
-  if (searchHandle != INVALID_HANDLE_VALUE) {
-    BOOL result = true;
-
-    while (result) {
-      if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-        if ((wcscmp(findData.cFileName, L".") != 0) &&
-            (wcscmp(findData.cFileName, L"..") != 0)) {
-          const std::wstring newPath = path + L"\\" + findData.cFileName;
-          d.dirs.push_back(Directory(findData.cFileName));
-          getFilesAndDirsWithFindImpl(newPath, d.dirs.back());
-        }
-      } else {
-        const auto size =
-            (findData.nFileSizeHigh * (MAXDWORD + 1)) + findData.nFileSizeLow;
-
-        d.files.push_back(File(findData.cFileName, findData.ftLastWriteTime, size));
-      }
-
-      result = ::FindNextFileW(searchHandle, &findData);
-    }
-  }
-
-  ::FindClose(searchHandle);
-}
-
-Directory getFilesAndDirsWithFind(const std::wstring& path)
-{
-  Directory d;
-  getFilesAndDirsWithFindImpl(path, d);
-  return d;
 }
 
 }  // namespace env

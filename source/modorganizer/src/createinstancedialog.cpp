@@ -1,4 +1,5 @@
 #include "createinstancedialog.h"
+#include "testerevents.h"
 #include "fluenticons.h"
 #include "createinstancedialogpages.h"
 #include "eldenringsavesettings.h"
@@ -9,6 +10,7 @@
 #include "createinstancedialogui.h"
 #include "envshortcut.h"
 #include "fluentmotion.h"
+#include "fluentswitch.h"
 #include "gameiconutils.h"
 #include <iplugingame.h>
 #include <utility.h>
@@ -16,9 +18,14 @@
 #include <QLayout>
 #include <QBoxLayout>
 #include <QComboBox>
+#include <QEvent>
+#include <QEventLoop>
+#include <QKeyEvent>
 #include <QGuiApplication>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QScreen>
+#include <QThread>
 #include <QVariantAnimation>
 #include <QCheckBox>
 #include <QPushButton>
@@ -54,9 +61,28 @@ class Failed
 
 namespace {
 
+// whether Windows lists the folder
+bool canList(const QString& folder)
+{
+  QString path = QDir::toNativeSeparators(folder + QStringLiteral("/*"));
+  // past MAX_PATH only with the long path prefix
+  path = path.startsWith(QStringLiteral("\\\\"))
+             ? QStringLiteral("\\\\?\\UNC\\") + path.mid(2)
+             : QStringLiteral("\\\\?\\") + path;
+  WIN32_FIND_DATAW data;
+  const HANDLE search = ::FindFirstFileW(path.toStdWString().c_str(), &data);
+  if (search == INVALID_HANDLE_VALUE) {
+    // the root of a drive with nothing on it has no entry at all
+    return ::GetLastError() == ERROR_FILE_NOT_FOUND;
+  }
+  ::FindClose(search);
+  return true;
+}
+
 bool copyIsolatedApplication(const QString& sourcePath,
                              const QString& destinationPath,
-                             const std::function<void(QString)>& log)
+                             const std::function<void(QString)>& log,
+                             const std::function<void(int, int)>& progress)
 {
   // user data and leftovers, as the release builder leaves them out
   // (source/revamped/installer/Build-Release.ps1): these folders at any depth
@@ -88,9 +114,19 @@ bool copyIsolatedApplication(const QString& sourcePath,
       QStringLiteral("tmp"), QStringLiteral("lock"), QStringLiteral("pyc"),
       QStringLiteral("pyo")};
 
+  // folders first, so the progress knows how many files there are
+  std::vector<std::pair<QString, QString>> files;
+
   std::function<bool(const QDir&, const QDir&, bool)> copyDirectory;
   copyDirectory = [&](const QDir& source, const QDir& destination,
                       bool topLevel) {
+    // MO2 Revamped: Qt lists a folder it can't read as an empty one, and the copy
+    // was reported as made without its files
+    if (!canList(source.absolutePath())) {
+      log(QObject::tr("Could not copy %1 to the isolated MO2 folder.")
+              .arg(source.absolutePath()));
+      return false;
+    }
     const auto entries = source.entryInfoList(
         QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
         QDir::Name | QDir::IgnoreCase);
@@ -118,19 +154,52 @@ bool copyIsolatedApplication(const QString& sourcePath,
                            QDir(destinationEntry), false)) {
           return false;
         }
-      } else if (!entry.isFile() ||
-                 !QFile::copy(entry.absoluteFilePath(), destinationEntry)) {
-        log(QObject::tr("Could not copy %1 to the isolated MO2 folder.")
-                .arg(entry.absoluteFilePath()));
-        return false;
+      } else {
+        files.emplace_back(entry.absoluteFilePath(), destinationEntry);
       }
     }
 
     return true;
   };
 
-  return copyDirectory(QDir(sourcePath), QDir(destinationPath), true);
+  if (!copyDirectory(QDir(sourcePath), QDir(destinationPath), true)) {
+    return false;
+  }
+
+  const int total = static_cast<int>(files.size());
+  for (int i = 0; i < total; ++i) {
+    if (!QFile::copy(files[i].first, files[i].second)) {
+      log(QObject::tr("Could not copy %1 to the isolated MO2 folder.")
+              .arg(files[i].first));
+      return false;
+    }
+    progress(i + 1, total);
+  }
+
+  return true;
 }
+
+// the copy can't be stopped halfway: its window stays until it ends, and with it
+// the block on the wizard behind it
+class KeepOpenFilter : public QObject
+{
+public:
+  using QObject::QObject;
+
+protected:
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (event->type() == QEvent::Close) {
+      event->ignore();
+      return true;
+    }
+    if (event->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+      return true;
+    }
+    return QObject::eventFilter(watched, event);
+  }
+};
 
 bool createMarkerFile(const QString& directory, const QString& name)
 {
@@ -189,15 +258,17 @@ private:
       const QString s      = QDir::toNativeSeparators(target.absolutePath());
       const QStringList cs = s.split("\\");
 
-      if (cs.empty()) {
-        return;
+      // root directory: the drive, or a network path's \\server\share (split
+      // on "\", it starts "", "", "server", "share", and its root was "")
+      int first = 1;
+      QDir d(cs[0]);
+      if (s.startsWith(QStringLiteral("\\\\")) && cs.size() >= 4) {
+        d     = QDir(QStringLiteral("\\\\%1\\%2").arg(cs[2], cs[3]));
+        first = 4;
       }
 
-      // root directory
-      QDir d(cs[0]);
-
       // for each directory after the root
-      for (int i = 1; i < cs.size(); ++i) {
+      for (int i = first; i < cs.size(); ++i) {
         d = d.filePath(cs[i]);
 
         if (!d.exists()) {
@@ -215,7 +286,7 @@ private:
     } catch (...) {
       rollback();
       throw;
-    }
+    }  // cov-exclude: nothing runs past the rethrow
   }
 
 private:
@@ -293,23 +364,10 @@ void CreateInstanceDialog::showEvent(QShowEvent* e)
 {
   QDialog::showEvent(e);
 
-  // the theme is applied on the first show, and with it the real sizes; the
-  // window then sits over the one that opened it, on that one's screen
-  if (!m_shownOnce) {
-    m_shownOnce = true;
-    QTimer::singleShot(0, this, [this] {
-      if (const QWidget* owner = parentWidget() ? parentWidget()->window() : nullptr) {
-        QRect frame = frameGeometry();
-        frame.moveCenter(owner->frameGeometry().center());
-        if (const QScreen* sc = QGuiApplication::screenAt(owner->frameGeometry().center())) {
-          const QRect area = sc->availableGeometry();
-          frame.moveLeft(qBound(area.left(), frame.left(), area.right() - frame.width()));
-          frame.moveTop(qBound(area.top(), frame.top(), area.bottom() - frame.height()));
-        }
-        move(frame.topLeft());
-      }
-    });
-  }
+  // MO2 Revamped: MOApplication centres it over the window that opened it,
+  // at its themed size, before its first frame; centring it again here, a
+  // moment later, made it jump
+  m_shownOnce = true;
 }
 
 Ui::CreateInstanceDialog* CreateInstanceDialog::getUI()
@@ -408,8 +466,8 @@ void CreateInstanceDialog::setSinglePageImpl(const QString& instanceName)
 
   // don't show the "create a new instance" title for single pages, this is
   // when the instance already exists but some info is missing
-  ui->title->setText(tr("Setting up instance %1").arg(instanceName));
-  setWindowTitle(tr("Setting up an instance %1").arg(instanceName));
+  ui->title->setText(tr("Set up %1").arg(instanceName));
+  setWindowTitle(tr("Set up %1").arg(instanceName));
 }
 
 void CreateInstanceDialog::changePage(int d)
@@ -421,35 +479,145 @@ void CreateInstanceDialog::changePage(int d)
 
   if (d > 0) {
     // forwards
-    for (;;) {
+    do {
       ++i;
-
-      if (i >= m_pages.size()) {
-        break;
-      }
-
-      if (!m_pages[i]->skip()) {
-        break;
-      }
-    }
+    } while (i < m_pages.size() && m_pages[i]->skip());
   } else {
     // backwards
-    for (;;) {
-      if (i == 0) {
-        break;
-      }
-
-      --i;
-
-      if (!m_pages[i]->skip()) {
-        break;
-      }
+    while (i > 0 && m_pages[--i]->skip()) {
     }
   }
 
-  if (i < m_pages.size()) {
-    selectPage(i);
+  // past the last page there is none to select
+  selectPage(i);
+}
+
+// MO2 Revamped: the instance's folders and its ini, for the wizard and for
+// CreateInstanceDialog::createInstance(); throws Failed, the folders it made
+// are removed unless the caller commits them
+static void writeInstanceFiles(const CreateInstanceDialog::CreationInfo& ci,
+                               std::vector<std::unique_ptr<DirectoryCreator>>& dirs,
+                               const std::function<void(QString)>& log)
+{
+  auto createDir = [&](QString path) {
+    return DirectoryCreator::create(path, log);
+  };
+
+  dirs.push_back(createDir(ci.paths.base));
+  dirs.push_back(createDir(PathSettings::resolve(ci.paths.downloads, ci.paths.base)));
+  dirs.push_back(createDir(PathSettings::resolve(ci.paths.mods, ci.paths.base)));
+  dirs.push_back(createDir(PathSettings::resolve(ci.paths.profiles, ci.paths.base)));
+  dirs.push_back(createDir(PathSettings::resolve(ci.paths.overwrite, ci.paths.base)));
+
+  // creating ini
+  Settings s(ci.iniPath);
+  s.game().setName(ci.game->gameName());
+  s.game().setDirectory(ci.gameLocation);
+
+  // Instance settings are independent, but a newly created instance should
+  // start with the active MO2 appearance. Use the fork's light theme when
+  // there is no loaded instance to inherit from yet.
+  const auto* activeSettings = Settings::maybeInstance();
+  const auto activeStyle = activeSettings
+                               ? activeSettings->interface().styleName()
+                               : std::optional<QString>{};
+  s.interface().setStyleName(
+      activeStyle.value_or(Settings::defaultInterfaceStyleName()));
+
+  if (!ci.gameVariant.isEmpty()) {
+    s.game().setEdition(ci.gameVariant);
   }
+
+  if (ci.paths.base != ci.dataPath) {
+    s.paths().setBase(ci.paths.base);
+  }
+
+  if (ci.paths.downloads != cid::makeDefaultPath(AppConfig::downloadPath())) {
+    s.paths().setDownloads(ci.paths.downloads);
+  }
+
+  if (ci.paths.mods != cid::makeDefaultPath(AppConfig::modsPath())) {
+    s.paths().setMods(ci.paths.mods);
+  }
+
+  if (ci.paths.profiles != cid::makeDefaultPath(AppConfig::profilesPath())) {
+    s.paths().setProfiles(ci.paths.profiles);
+  }
+
+  if (ci.paths.overwrite != cid::makeDefaultPath(AppConfig::overwritePath())) {
+    s.paths().setOverwrite(ci.paths.overwrite);
+  }
+
+  s.setProfileLocalInis(ci.profileSettings.localInis);
+  s.setProfileLocalSaves(ci.profileSettings.localSaves);
+  s.setProfileArchiveInvalidation(ci.profileSettings.archiveInvalidation);
+
+  if (EldenRingSaveSettings::supports(ci.game)) {
+    s.setEldenRingDefaultSaveMode(ci.profileSettings.eldenRingSaveMode);
+  }
+
+  log(CreateInstanceDialog::tr("Writing %1...").arg(ci.iniPath));
+
+  // writing ini
+  const auto r = s.sync();
+
+  // Settings::sync() reports a format error, which comes from reading, as no error:
+  // what is left is a file that can't be written
+  if (r != QSettings::NoError) {
+    log(QString::fromStdWString(formatSystemMessage(ERROR_ACCESS_DENIED)));
+    throw Failed();
+  }
+}
+
+bool CreateInstanceDialog::createInstance(const CreationInfo& ci,
+                                          const std::function<void(QString)>& log)
+{
+  // global and portable instances; an isolated copy takes the wizard
+  if (ci.type == Isolated) {
+    return false;
+  }
+
+  try {
+    std::vector<std::unique_ptr<DirectoryCreator>> dirs;
+    dirs.push_back(DirectoryCreator::create(ci.dataPath, log));
+    writeInstanceFiles(ci, dirs, log);
+    for (auto& d : dirs) {
+      d->commit();
+    }
+    return true;
+  } catch (Failed&) {
+    // the folders made are gone
+    return false;
+  }
+}
+
+CreateInstanceDialog::CreationInfo
+CreateInstanceDialog::globalCreationInfo(const QString& instanceName,
+                                         MOBase::IPluginGame* game,
+                                         const QString& gameLocation,
+                                         const QString& gameVariant,
+                                         const ProfileSettings& profileSettings)
+{
+  CreationInfo ci;
+  ci.type            = Global;
+  ci.game            = game;
+  ci.gameLocation    = gameLocation;
+  ci.gameVariant     = gameVariant;
+  ci.instanceName    = instanceName;
+  ci.profileSettings = profileSettings;
+  ci.dataPath =
+      QDir::toNativeSeparators(InstanceManager::singleton().instancePath(instanceName));
+  ci.iniPath =
+      ci.dataPath + "/" + QString::fromStdWString(AppConfig::iniFileName());
+
+  // the wizard's defaults: everything in the instance's folder
+  ci.paths.base      = ci.dataPath;
+  ci.paths.ini       = ci.iniPath;
+  ci.paths.downloads = QDir::toNativeSeparators(cid::makeDefaultPath(AppConfig::downloadPath()));
+  ci.paths.mods      = QDir::toNativeSeparators(cid::makeDefaultPath(AppConfig::modsPath()));
+  ci.paths.profiles  = QDir::toNativeSeparators(cid::makeDefaultPath(AppConfig::profilesPath()));
+  ci.paths.overwrite = QDir::toNativeSeparators(cid::makeDefaultPath(AppConfig::overwritePath()));
+  return ci;
 }
 
 void CreateInstanceDialog::finish()
@@ -484,9 +652,49 @@ void CreateInstanceDialog::finish()
 
     dirs.push_back(createDir(ci.dataPath));
     if (ci.type == Isolated) {
-      logCreation(tr("Copying MO2 application files into %1...").arg(ci.dataPath));
-      if (!copyIsolatedApplication(QCoreApplication::applicationDirPath(),
-                                   ci.dataPath, logger)) {
+      const QString copying =
+          tr("Copying MO2 application files into %1…").arg(ci.dataPath);
+      logCreation(copying);
+
+      // on its own thread: it takes a while and the window has to keep painting
+      QProgressDialog progress(copying, QString(), 0, 0, this);
+      progress.setWindowTitle(windowTitle());
+      progress.setWindowModality(Qt::WindowModal);
+      progress.setCancelButton(nullptr);
+      progress.setAutoClose(false);
+      progress.setAutoReset(false);
+      progress.setMinimumDuration(0);
+      KeepOpenFilter keepOpen;
+      progress.installEventFilter(&keepOpen);
+      progress.show();
+
+      bool copied = false;
+      QEventLoop waiting;
+      std::unique_ptr<QThread> worker(QThread::create([&] {
+        copied = copyIsolatedApplication(
+            QCoreApplication::applicationDirPath(), ci.dataPath,
+            [&](QString s) {
+              QMetaObject::invokeMethod(
+                  this, [this, s] { logCreation(s); }, Qt::QueuedConnection);
+            },
+            [&](int done, int total) {
+              QMetaObject::invokeMethod(
+                  &progress,
+                  [&progress, done, total] {
+                    progress.setMaximum(total);
+                    progress.setValue(done);
+                  },
+                  Qt::QueuedConnection);
+            });
+      }));
+      connect(worker.get(), &QThread::finished, &waiting, &QEventLoop::quit);
+      worker->start();
+      waiting.exec(QEventLoop::ExcludeUserInputEvents);
+      worker->wait();
+      progress.removeEventFilter(&keepOpen);
+      progress.close();
+
+      if (!copied) {
         logCreation(tr("The isolated copy could not be completed."));
         throw Failed();
       }
@@ -498,132 +706,7 @@ void CreateInstanceDialog::finish()
       }
       logCreation(tr("MO2 application files copied."));
     }
-    dirs.push_back(createDir(ci.paths.base));
-    dirs.push_back(createDir(PathSettings::resolve(ci.paths.downloads, ci.paths.base)));
-    dirs.push_back(createDir(PathSettings::resolve(ci.paths.mods, ci.paths.base)));
-    dirs.push_back(createDir(PathSettings::resolve(ci.paths.profiles, ci.paths.base)));
-    dirs.push_back(createDir(PathSettings::resolve(ci.paths.overwrite, ci.paths.base)));
-
-    // creating ini
-    Settings s(ci.iniPath);
-    s.game().setName(ci.game->gameName());
-    s.game().setDirectory(ci.gameLocation);
-
-    // Instance settings are independent, but a newly created instance should
-    // start with the active MO2 appearance. Use the fork's light theme when
-    // there is no loaded instance to inherit from yet.
-    const auto* activeSettings = Settings::maybeInstance();
-    const auto activeStyle = activeSettings
-                                 ? activeSettings->interface().styleName()
-                                 : std::optional<QString>{};
-    s.interface().setStyleName(
-        activeStyle.value_or(Settings::defaultInterfaceStyleName()));
-
-    if (!ci.gameVariant.isEmpty()) {
-      s.game().setEdition(ci.gameVariant);
-    }
-
-    if (ci.paths.base != ci.dataPath) {
-      s.paths().setBase(ci.paths.base);
-    }
-
-    if (ci.paths.downloads != cid::makeDefaultPath(AppConfig::downloadPath())) {
-      s.paths().setDownloads(ci.paths.downloads);
-    }
-
-    if (ci.paths.mods != cid::makeDefaultPath(AppConfig::modsPath())) {
-      s.paths().setMods(ci.paths.mods);
-    }
-
-    if (ci.paths.profiles != cid::makeDefaultPath(AppConfig::profilesPath())) {
-      s.paths().setProfiles(ci.paths.profiles);
-    }
-
-    if (ci.paths.overwrite != cid::makeDefaultPath(AppConfig::overwritePath())) {
-      s.paths().setOverwrite(ci.paths.overwrite);
-    }
-
-    s.setProfileLocalInis(ci.profileSettings.localInis);
-    s.setProfileLocalSaves(ci.profileSettings.localSaves);
-    s.setProfileArchiveInvalidation(ci.profileSettings.archiveInvalidation);
-
-    if (EldenRingSaveSettings::supports(ci.game)) {
-      s.setEldenRingDefaultSaveMode(ci.profileSettings.eldenRingSaveMode);
-    }
-
-    // launchers found in the game folder; the game plugin's own executables
-    // are written first so they keep the top of the list, with their paths
-    // moved to the folder chosen here
-    if (!ui->detectedPrograms->isHidden() && ci.type != Isolated) {
-      std::vector<std::map<QString, QVariant>> executables;
-      for (auto* box : ui->detectedPrograms->findChildren<QCheckBox*>()) {
-        if (!box->isChecked()) {
-          continue;
-        }
-        const QString binary = box->property("toolBinary").toString();
-        executables.push_back({{"title", box->property("toolTitle")},
-                               {"binary", QDir::fromNativeSeparators(binary)},
-                               {"arguments", QString()},
-                               {"workingDirectory",
-                                QDir::fromNativeSeparators(QFileInfo(binary).absolutePath())},
-                               {"steamAppID", QString()},
-                               {"ownicon", true},
-                               {"toolbar", false},
-                               {"hide", false}});
-      }
-      if (!executables.empty()) {
-        const QDir pluginRoot = ci.game->gameDirectory();
-        const QDir chosenRoot(ci.gameLocation);
-        auto moved = [&](const QString& path) {
-          const QString relative = pluginRoot.relativeFilePath(path);
-          return relative.startsWith(QStringLiteral("..")) || QDir::isAbsolutePath(relative)
-                     ? path
-                     : QDir::cleanPath(chosenRoot.filePath(relative));
-        };
-        std::vector<std::map<QString, QVariant>> plugin;
-        for (const auto& info : ci.game->executables()) {
-          if (!info.isValid()) {
-            continue;
-          }
-          plugin.push_back(
-              {{"title", info.title()},
-               {"binary", moved(info.binary().absoluteFilePath())},
-               {"arguments", info.arguments().join(" ")},
-               {"workingDirectory", info.workingDirectory().path().isEmpty()
-                                        ? QString()
-                                        : moved(info.workingDirectory().absolutePath())},
-               {"steamAppID", info.steamAppID()},
-               {"ownicon", true},
-               {"toolbar", false},
-               {"hide", false}});
-        }
-        executables.insert(executables.begin(), plugin.begin(), plugin.end());
-        s.setExecutables(executables);
-      }
-    }
-
-    logCreation(tr("Writing %1...").arg(ci.iniPath));
-
-    // writing ini
-    const auto r = s.sync();
-
-    if (r != QSettings::NoError) {
-      switch (r) {
-      case QSettings::AccessError:
-        logCreation(formatSystemMessage(ERROR_ACCESS_DENIED));
-        break;
-
-      case QSettings::FormatError:
-        logCreation(tr("Format error."));
-        break;
-
-      default:
-        logCreation(tr("Error %1.").arg(static_cast<int>(r)));
-        break;
-      }
-
-      throw Failed();
-    }
+    writeInstanceFiles(ci, dirs, logger);
 
     // committing all the directories so they don't get deleted
     for (auto& d : dirs) {
@@ -631,6 +714,15 @@ void CreateInstanceDialog::finish()
     }
 
     logCreation(tr("Done."));
+    // MO2 Revamped: Tester mode: the game found and the instance made
+    TesterEvents::record(
+        QStringLiteral("instance.create"), TesterEvents::Result::Ok,
+        QStringLiteral("%1 %2 instance%3")
+            .arg(ci.game != nullptr ? ci.game->gameName() : QString())
+            .arg(ci.type == Isolated ? "isolated" : ci.type == Portable ? "portable"
+                                                                         : "global")
+            .arg(ci.gameVariant.isEmpty() ? QString() : ", " + ci.gameVariant),
+        -1, ci.game != nullptr ? ci.game->gameShortName() : QString());
 
     // what the user wrote on the name page, and the shortcut; an isolated
     // copy keeps its own settings, so they don't apply to it
@@ -644,7 +736,10 @@ void CreateInstanceDialog::finish()
                                        ui->instanceNotes->text());
       if (ui->desktopShortcut->isChecked() &&
           !env::instanceShortcut(created).add(env::Shortcut::Desktop)) {
+        // the dialog closes right after this: the log would not be seen
         logCreation(tr("The desktop shortcut could not be added."));
+        QMessageBox::warning(this, tr("New instance"),
+                             tr("The desktop shortcut could not be added."));
       }
     }
 
@@ -660,8 +755,11 @@ void CreateInstanceDialog::finish()
           m_switching = true;
         } else {
           SetRestartExecutable(QString());
-          logCreation(tr("Close Mod Organizer, then start the isolated copy: %1")
-                          .arg(QDir::toNativeSeparators(executable)));
+          // as above: said in a message, the dialog closes at once
+          const QString text = tr("Close Mod Organizer, then start the isolated copy: %1")
+                                   .arg(QDir::toNativeSeparators(executable));
+          logCreation(text);
+          QMessageBox::information(this, tr("Isolated copy created"), text);
         }
       } else if (!mustRestart) {
         InstanceManager::singleton().setCurrentInstance(
@@ -673,12 +771,21 @@ void CreateInstanceDialog::finish()
             Instance(ci.dataPath, ci.type == Portable));
         m_switching = true;
       }
+    } else if (ci.type == Isolated) {
+      // no list of this Mod Organizer shows an isolated copy
+      QMessageBox::information(
+          this, tr("Isolated copy created"),
+          tr("The copy is in this folder. Start it with its ModOrganizer.exe:\n%1")
+              .arg(QDir::toNativeSeparators(ci.dataPath)));
     }
 
     // close the dialog
     accept();
   } catch (Failed&) {
     // if Failed was thrown, all the directories have been deleted
+    TesterEvents::record(QStringLiteral("instance.create"), TesterEvents::Result::Failed,
+                         QStringLiteral("the instance could not be created"), -1,
+                         ci.game != nullptr ? ci.game->gameShortName() : QString());
   }
 }
 
@@ -692,22 +799,33 @@ void CreateInstanceDialog::logCreation(const QString& s)
   ui->creationLog->insertPlainText(s + "\n");
 }
 
-void CreateInstanceDialog::logCreation(const std::wstring& s)
-{
-  logCreation(QString::fromStdWString(s));
-}
-
 void CreateInstanceDialog::selectPage(std::size_t i)
 {
   if (i >= m_pages.size()) {
     return;
   }
 
+  // the page is set up before it is painted: it never shows the state it had
+  // from another path through the wizard
+  const QPixmap before = ui->pages->isVisible() ? ui->pages->grab() : QPixmap();
+  setUpdatesEnabled(false);
+
   ui->pages->setCurrentIndex(static_cast<int>(i));
   m_pages[i]->activated();
 
+  // switches a plugin added to the page (the Elden Ring save options) slide
+  // like the wizard's own ones
+    for (QCheckBox* box : ui->pages->currentWidget()->findChildren<QCheckBox*>()) {
+    if (box->property("fluentSwitch").toBool()) {
+      FluentSwitch::animate(box);
+    }
+  }
+
+
   updateNavigation();
-  FluentMotion::pageIn(ui->pages->currentWidget(), 10);
+
+  setUpdatesEnabled(true);
+  FluentMotion::crossFade(ui->pages, before);
 }
 
 void CreateInstanceDialog::selectPageOf(const cid::Page* page)
@@ -724,7 +842,7 @@ void CreateInstanceDialog::updateNavigation()
 {
   if (!m_ready) {
     // a page asked before all of them were created
-    return;
+    return;  // cov-exclude: no page asks while it is made today; this keeps one that would from reading pages not made yet
   }
 
   const auto i    = ui->pages->currentIndex();
@@ -744,7 +862,8 @@ void CreateInstanceDialog::updateNavigation()
   }
   ui->progress->setRange(0, qMax(steps, 1));
   ui->progress->setValue(step);
-  ui->progress->setVisible(!m_singlePage);
+  // the track around it too, so a single page keeps no gap above its title
+  ui->progress->parentWidget()->setVisible(!m_singlePage);
   if (!m_singlePage) {
     ui->title->setText(tr("Step %1 of %2").arg(step).arg(steps));
   }
@@ -831,7 +950,7 @@ CreateInstanceDialog::CreationInfo CreateInstanceDialog::creationInfo() const
 
     if (path.isEmpty()) {
       path = cid::makeDefaultPath(defaultDir);
-    } else if (!path.contains(PathSettings::BaseDirVariable)) {
+    } else if (!path.contains(PathSettings::BaseDirVariable, Qt::CaseInsensitive)) {
       path = QDir(path).absolutePath();
     }
 

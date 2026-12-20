@@ -39,6 +39,8 @@ class OrganizerCore;
 class Settings;
 class ModInfoDialogTab;
 class ModListView;
+class QLabel;
+class QToolButton;
 
 /**
  * this is a larger dialog used to visualise information about the mod.
@@ -78,6 +80,11 @@ signals:
   // emitted when the mod of the dialog is changed
   //
   void modChanged(unsigned int modIndex);
+
+public slots:
+  // Esc ends up here; forwards to tryClose()
+  //
+  void reject() override;
 
 protected:
   // forwards to tryClose()
@@ -139,6 +146,9 @@ private:
   // however, it will check this flag and ignore the event so first activations
   // are not fired incorrectly
   bool m_arrangingTabs;
+
+  // the open page was picked by leaveEmptyListPage(), not by the user
+  bool m_tabMovedAutomatically = false;
 
   // creates all the tabs and connects events
   //
@@ -221,8 +231,15 @@ private:
   //
   bool tryClose();
 
-  // called when the user clicks the close button; closing the dialog by other
-  // means ends up in closeEvent(); forwards to tryClose()
+  // saves the current mod and updates its row in the mod list
+  //
+  void leaveMod();
+
+  // moves off a page that would open blank for this mod
+  //
+  void leaveEmptyListPage();
+
+  // called when the user clicks the close button; goes through closeEvent()
   //
   void onCloseButton();
 
@@ -243,6 +260,19 @@ private:
   // updates the large page title and short explanation for the selected tab
   //
   void updatePageHeader();
+
+  // Fluent v4: the mod's card above the page list, and the Nexus, notes and
+  // categories pages as cards of Settings rows; the Designer widgets move
+  // into them, so the tabs' code works on them as before
+  void buildFluentPages();
+  void updateModCard();
+
+  // the mod's name as the mod list shows it
+  QString shownName() const;
+
+  QLabel* m_modCardName       = nullptr;
+  QLabel* m_modCardCaption    = nullptr;
+  QToolButton* m_modCardNexus = nullptr;
 
   // called when the user re-orders tabs; sets the correct TabInfo::realPos for
   // all tabs

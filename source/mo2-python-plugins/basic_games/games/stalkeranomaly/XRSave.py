@@ -12,7 +12,9 @@ from .XRObject import XRCreatureActor, XRFlag
 
 class XRSave:
     filepath: Path
-    player: XRCreatureActor
+    # MO2 Revamped: None until a save is read; a file that isn't a save (too
+    # short, not compressed) left the attribute unset and getName() raised
+    player: Optional[XRCreatureActor] = None
 
     _factions = {
         0: "Loner",

@@ -26,6 +26,11 @@ DLLEXPORT NTSTATUS WINAPI hook_NtQueryDirectoryFileEx(
     FILE_INFORMATION_CLASS FileInformationClass, ULONG QueryFlags,
     PUNICODE_STRING FileName);
 
+// the name NtQueryObject gives a file opened at `path` (\??\X:\...): the drive becomes
+// its device, a drive made with subst the folder it stands for on its own drive. Under
+// Wine, whose NtQueryObject answers with the \??\ path itself, the path is kept
+DLLEXPORT std::wstring objectNameOf(const std::wstring& path);
+
 DLLEXPORT NTSTATUS WINAPI hook_NtQueryObject(
     HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectInformationClass,
     PVOID ObjectInformation, ULONG ObjectInformationLength, PULONG ReturnLength);

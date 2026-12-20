@@ -50,17 +50,9 @@ public:
   void addChoice(const QString& buttonText, const QString& description,
                  const QVariant& data);
 
-  void addChoice(const QIcon& icon, const QString& buttonText,
-                 const QString& description, const QVariant& data);
-
   int numChoices() const;
 
   QVariant getChoiceData();
-  QString getChoiceString();
-  QString getChoiceDescription();
-
-  void disableCancel();
-
 private slots:
 
   void on_buttonBox_clicked(QAbstractButton* button);

@@ -120,7 +120,9 @@ public:
       if (pat_it != pat_end && current_pat == card::set_begin) {
         set_pos_pat = pat_it;
         pat_it++;
-      } else if (pat_it != pat_end && current_pat == card::set_end) {
+      } else if (pat_it != pat_end && current_pat == card::set_end &&
+                 set_pos_pat == pat_end) {
+        // a ] outside any set
         if (anyrep_pos_pat != pat_end) {
           set_pos_pat = pat_end;
           pat_it++;
@@ -129,14 +131,29 @@ public:
         }
 
       } else if (set_pos_pat != pat_end) {
-        if (current_pat == current_str) {
-          set_pos_pat = pat_end;
-          pat_it      = std::find(pat_it, pat_end, card::set_end) + 1;
-          str_it++;
-        } else {
-          if (pat_it == pat_end) {
+        if (pat_it == pat_end) {
+          return false;  // the set was never closed
+        }
+        if (current_pat == card::set_end) {
+          // MO2 Revamped: no character of the set matched: the last * takes one
+          // more, as after any mismatch (the set used to be passed over, so
+          // "*[ab]c" matched "xc")
+          if (anyrep_pos_pat == pat_end) {
             return false;
           }
+          set_pos_pat = pat_end;
+          pat_it      = anyrep_pos_pat + 1;
+          str_it      = anyrep_pos_str + 1;
+          anyrep_pos_str++;
+        } else if (current_pat == current_str) {
+          const auto close = std::find(pat_it, pat_end, card::set_end);
+          if (close == pat_end) {
+            return false;  // MO2 Revamped: never closed; it read past the pattern
+          }
+          set_pos_pat = pat_end;
+          pat_it      = close + 1;
+          str_it++;
+        } else {
           pat_it++;
         }
       } else if (pat_it != pat_end && current_pat == current_str) {

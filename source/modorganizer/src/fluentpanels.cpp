@@ -2,10 +2,14 @@
 #include "fluenticons.h"
 #include "fluentswitch.h"
 
+#include <cmath>
+
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QEvent>
+#include <QFontMetricsF>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QPainter>
@@ -20,9 +24,7 @@ namespace
 {
 QColor mutedInk(const QStyleOptionViewItem& option)
 {
-  return FluentIcons::active()
-             ? FluentIcons::color(FluentIcons::Tone::Muted)
-             : option.palette.color(QPalette::Disabled, QPalette::WindowText);
+  return FluentIcons::color(FluentIcons::Tone::Muted);
 }
 
 // shows and hides a row along with the control it holds
@@ -99,8 +101,7 @@ void RowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
     painter->drawRoundedRect(row, 4, 4);
   }
   if (selected) {
-    painter->setBrush(FluentIcons::active() ? FluentIcons::color(FluentIcons::Tone::Accent)
-                                            : option.palette.color(QPalette::Highlight));
+    painter->setBrush(FluentIcons::color(FluentIcons::Tone::Accent));
     painter->drawRoundedRect(QRectF(row.left(), row.center().y() - 8, 3, 16), 1.5, 1.5);
   }
 
@@ -124,7 +125,8 @@ void RowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
   const QRectF nameRect =
       caption.isEmpty() ? text
                         : QRectF(text.left(), text.top(), text.width(), text.height() / 2);
-  painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
+  // not clipped to its half of the row: letters like g and y reach below it
+  painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip,
                     nameMetrics.elidedText(index.data().toString(), Qt::ElideRight,
                                            static_cast<int>(text.width())));
 
@@ -134,7 +136,7 @@ void RowDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
     painter->setFont(captionFont);
     painter->setPen(mutedInk(option));
     painter->drawText(QRectF(text.left(), text.center().y(), text.width(), text.height() / 2),
-                      Qt::AlignLeft | Qt::AlignVCenter,
+                      Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip,
                       QFontMetrics(captionFont).elidedText(caption, Qt::ElideRight,
                                                      static_cast<int>(text.width())));
   }
@@ -145,6 +147,8 @@ void ElidedLabel::setFullText(const QString& text)
 {
   m_full = text;
   setToolTip(text);
+  // QLabel's own text stays empty, so screen readers get it here
+  setAccessibleName(text);
   updateGeometry();
   update();
 }
@@ -156,7 +160,13 @@ QSize ElidedLabel::minimumSizeHint() const
 
 QSize ElidedLabel::sizeHint() const
 {
-  return QSize(fontMetrics().horizontalAdvance(m_full), fontMetrics().height());
+  // the text is drawn in the contents rectangle, inside the style sheet's
+  // padding, and its width can have a fraction: both count, or a label given
+  // just its hint cuts its last letters ("Last saved 3 da…" with room beside it)
+  const QMargins margins = contentsMargins();
+  const int text = static_cast<int>(std::ceil(QFontMetricsF(font()).horizontalAdvance(m_full)));
+  return QSize(text + margins.left() + margins.right() + 1,
+               fontMetrics().height() + margins.top() + margins.bottom());
 }
 
 void ElidedLabel::paintEvent(QPaintEvent*)
@@ -165,14 +175,15 @@ void ElidedLabel::paintEvent(QPaintEvent*)
   p.setPen(palette().color(QPalette::WindowText));
   p.setFont(font());
   p.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter,
-             fontMetrics().elidedText(m_full, Qt::ElideMiddle, contentsRect().width()));
+             fontMetrics().elidedText(m_full, m_mode, contentsRect().width()));
 }
 
 QLabel* glyphLabel(char16_t glyph, QWidget* parent)
 {
-  auto* label = new QLabel(QString(QChar(glyph)), parent);
+  auto* label = new QLabel(parent);
   label->setObjectName(QStringLiteral("instanceRowGlyph"));
   label->setFont(FluentIcons::font(16));
+  FluentIcons::setGlyph(label, glyph, 16, FluentIcons::Tone::Muted);
   label->setFixedWidth(24);
   label->setAlignment(Qt::AlignCenter);
   return label;
@@ -264,6 +275,10 @@ QFrame* addEditRow(QWidget* parent, char16_t glyph, const QString& title,
     const bool field = qobject_cast<QLineEdit*>(w) || qobject_cast<QComboBox*>(w);
     if (field) {
       w->setMinimumWidth(300);
+      // the title is a separate label: screen readers need the name here
+      if (w->accessibleName().isEmpty()) {
+        w->setAccessibleName(title);
+      }
     }
     layout->addWidget(w, field ? 2 : 0, Qt::AlignVCenter);
     w->show();
@@ -285,22 +300,26 @@ QFrame* addSwitchRow(QWidget* parent, char16_t glyph, const QString& title,
     value->show();
   }
 
-  // the box keeps its name for screen readers and for plugins that look it up
+  // the box keeps its name for screen readers and for plugins that look it up;
+  // a new parent hides it, so it shows again unless its own code had hidden it
+  const bool hiddenByCode =
+      box->testAttribute(Qt::WA_WState_ExplicitShowHide) && box->isHidden();
   box->setParent(frame);
+  if (!hiddenByCode) {
+    box->show();
+  }
   box->setText(QString());
   box->setAccessibleName(title);
   box->setAccessibleDescription(description);
   box->setProperty("fluentSwitch", true);
   box->setCursor(Qt::PointingHandCursor);
-  if (FluentIcons::active()) {
     box->setProperty("fluentAnimated", true);
-  }
+
   // the properties select the switch rules, so the style must look again
   box->style()->unpolish(box);
   box->style()->polish(box);
-  if (FluentIcons::active()) {
     FluentSwitch::animate(box);
-  }
+
   layout->addWidget(box, 0, Qt::AlignVCenter | Qt::AlignRight);
   new VisibilityMirror(box, frame);
 

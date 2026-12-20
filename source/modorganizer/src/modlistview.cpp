@@ -1,8 +1,10 @@
 #include "modlistview.h"
+#include "drophint.h"
 #include "fluentstatusdelegate.h"
 #include <QApplication>
 #include <QHash>
 #include <QMimeData>
+#include <QCursor>
 #include <QPainter>
 #include <QPersistentModelIndex>
 #include <QProxyStyle>
@@ -20,6 +22,7 @@
 #include "copyeventfilter.h"
 #include "filterlist.h"
 #include "fluentmotion.h"
+#include "instancemanager.h"
 #include "genericicondelegate.h"
 #include "log.h"
 #include "mainwindow.h"
@@ -36,13 +39,22 @@
 #include "modlistsortproxy.h"
 #include "modlistversiondelegate.h"
 #include "modlistviewactions.h"
+#include "fluentperf.h"
 #include "organizercore.h"
+#include "usertheme.h"
 #include "shared/directoryentry.h"
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 
 using namespace MOBase;
 using namespace MOShared;
+
+// whether the row is a separator; a group heading is no mod at all
+static bool isSeparatorRow(const QModelIndex& index)
+{
+  const QVariant mod = index.data(ModList::IndexRole);
+  return mod.isValid() && ModInfo::getByIndex(mod.toInt())->isSeparator();
+}
 
 // delegate to remove indentation for mods when using collapsible
 // separator
@@ -71,6 +83,14 @@ public:
     if (backgroundColor.isValid()) {
       option->backgroundBrush = backgroundColor;
     }
+
+    if (index.column() == ModList::COL_NAME) {
+      // a separator's cell already starts after the gutter with its arrow
+      const bool separator = isSeparatorRow(index);
+      alignWithSwitches(option, separator && m_view->hasCollapsibleSeparators()
+                                    ? m_view->indentation()
+                                    : 0);
+    }
   }
 
   void paint(QPainter* painter, const QStyleOptionViewItem& option,
@@ -79,14 +99,7 @@ public:
     QStyleOptionViewItem opt(option);
 
     // remove items indentaiton when using collapsible separators
-    if (index.column() == 0 && m_view->hasCollapsibleSeparators()) {
-      if (!index.model()->hasChildren(index) && index.parent().isValid()) {
-        auto parentIndex = index.parent().data(ModList::IndexRole).toInt();
-        if (ModInfo::getByIndex(parentIndex)->isSeparator()) {
-          opt.rect.adjust(-m_view->indentation(), 0, 0, 0);
-        }
-      }
-    }
+    opt.rect.adjust(-m_view->removedIndentation(index), 0, 0, 0);
 
     // compute required color from children, otherwise fallback to the
     // color from the model, and draw the background here
@@ -108,22 +121,96 @@ public:
     if (color.isValid()) {
       if (((index.column() == ModList::COL_NAME ||
             index.column() == ModList::COL_PRIORITY) &&
-           ModInfo::getByIndex(index.data(ModList::IndexRole).toInt())
-               ->isSeparator()) ||
+           isSeparatorRow(index)) ||
           index.column() == ModList::COL_NOTES) {
 
-        // combine the color with the background and then find the "ideal" text color
-        const auto a = color.alpha() / 255.;
-        int r        = (1 - a) * bg.red() + a * color.red(),
-            g        = (1 - a) * bg.green() + a * color.green(),
-            b        = (1 - a) * bg.blue() + a * color.blue();
+        // combine the colors with the background as paintColorBand() paints
+        // them, then find the "ideal" text color
+        const auto over = [](const QColor& under, const QColor& top) {
+          const auto a = top.alpha() / 255.;
+          return QColor(int((1 - a) * under.red() + a * top.red()),
+                        int((1 - a) * under.green() + a * top.green()),
+                        int((1 - a) * under.blue() + a * top.blue()));
+        };
+        QColor shown = bg;
+        const QColor own = isSeparatorRow(index)
+                               ? index.data(Qt::BackgroundRole).value<QColor>()
+                               : QColor();
+        if (own.isValid() && own != color) {
+          shown = over(shown, own);
+        }
         opt.palette.setBrush(QPalette::Text,
-                             ColorSettings::idealTextColor(QColor(r, g, b)));
+                             ColorSettings::idealTextColor(over(shown, color)));
       }
     }
 
+    // Fluent: the priority is a quiet number next to the switch, the name
+    // carries the row
+    if (index.column() == ModList::COL_PRIORITY && !color.isValid()) {
+      QColor muted = opt.palette.color(QPalette::Text);
+      muted.setAlphaF(0.6);
+      opt.palette.setColor(QPalette::Text, muted);
+    }
+
+    // the theme styles every row, and a styled row ignores the option's
+    // background: the separator or conflict color is painted here. The
+    // theme's hover and selection are opaque, so a colored row brightens its
+    // own color instead
+    const bool hovered  = opt.state & QStyle::State_MouseOver;
+    const bool selected = opt.state & QStyle::State_Selected;
+    if (color.isValid()) {
+      m_view->paintColorBand(painter, opt.rect, index, color, hovered, selected);
+      opt.state &= ~(QStyle::State_MouseOver | QStyle::State_Selected);
+    }
+
+    // after the color fill: it stays inside the cell
+    opt.rect.adjust(-textShift(index), 0, 0, 0);
     QStyledItemDelegate::paint(painter, opt, index);
+    if (m_view->hasSeparatorArrow(index)) {
+      m_view->paintSeparatorArrow(painter, switchSlot(opt, index), index,
+                                  opt.palette.color(QPalette::Text));
+    }
+    opt.state.setFlag(QStyle::State_MouseOver, hovered);
     paintSwitch(painter, opt, index);
+  }
+
+  void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option,
+                            const QModelIndex& index) const override
+  {
+    QStyledItemDelegate::updateEditorGeometry(editor, option, index);
+
+    // centered on the tall row, its text where the name's text was (the
+    // editor adds its own padding), and a gap before the column's end
+    const int height = std::min(option.rect.height() - 2, 26);
+    QRect rect       = editor->geometry();
+    rect.setHeight(height);
+    rect.moveTop(option.rect.top() + (option.rect.height() - height) / 2);
+    rect.setLeft(rect.left() - 6 - textShift(index));
+    // clear of the switch
+    if (index.column() == ModList::COL_NAME && index.data(Qt::CheckStateRole).isValid()) {
+      rect.setLeft(rect.left() + 10);
+    }
+    rect.setRight(std::min(rect.right(), option.rect.right() - 8));
+    editor->setGeometry(rect);
+  }
+
+  // where a mod's switch is, in a separator's row: worked out as the switch
+  // itself is, from a cell that starts after the separator's gutter
+  QRect switchSlot(const QStyleOptionViewItem& viewOption, const QModelIndex& index) const
+  {
+    QStyleOptionViewItem option(viewOption);
+    initStyleOption(&option, index);
+    option.features.setFlag(QStyleOptionViewItem::HasCheckIndicator, true);
+    option.features.setFlag(QStyleOptionViewItem::HasDecoration, false);
+    option.checkState = Qt::Unchecked;
+
+    const QWidget* widget = option.widget;
+    QStyle* style         = widget ? widget->style() : QApplication::style();
+    const QRect track =
+        style->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, widget);
+    const int gutter = m_view->hasCollapsibleSeparators() ? m_view->indentation() : 0;
+    return QRect(track.left() - gutter, viewOption.rect.top(), track.width(),
+                 viewOption.rect.height());
   }
 
   // a refresh renumbers the mods: the states painted before belong to
@@ -148,11 +235,59 @@ private:
   // over instead of jumping
   mutable QHash<int, bool> m_paintedStates;
 
+  // a name with an icon and no switch (Overwrite, a separator) gets the
+  // switch's width for its icon, so its text starts where the mods' names start
+  static void alignWithSwitches(QStyleOptionViewItem* option, int gutter)
+  {
+    if (option->features & QStyleOptionViewItem::HasCheckIndicator) {
+      return;
+    }
+    // or without an icon either (the game's own DLC)
+    if (!(option->features & QStyleOptionViewItem::HasDecoration)) {
+      option->features |= QStyleOptionViewItem::HasDecoration;
+      option->decorationSize = QSize(1, option->decorationSize.height());
+    }
+
+    const QWidget* widget = option->widget;
+    QStyle* style         = widget ? widget->style() : QApplication::style();
+    QStyleOptionViewItem withSwitch(*option);
+    withSwitch.features.setFlag(QStyleOptionViewItem::HasCheckIndicator, true);
+    withSwitch.features.setFlag(QStyleOptionViewItem::HasDecoration, false);
+    withSwitch.checkState = Qt::Unchecked;
+
+    const int shift =
+        style->subElementRect(QStyle::SE_ItemViewItemText, &withSwitch, widget).left() -
+        style->subElementRect(QStyle::SE_ItemViewItemText, option, widget).left() -
+        gutter;
+    if (shift > 0) {
+      option->decorationSize.rwidth() += shift;
+    }
+  }
+
+  // the text columns start where their headings do: the row padding suits the
+  // Name column, which keeps the switch after it
+  static int textShift(const QModelIndex& index)
+  {
+    switch (index.column()) {
+    case ModList::COL_PRIORITY:
+    case ModList::COL_VERSION:
+    case ModList::COL_CATEGORY:
+    case ModList::COL_GAME:
+    case ModList::COL_INSTALLTIME:
+    case ModList::COL_NOTES:
+    case ModList::COL_MODID:
+      return 4;
+    default:
+      return 0;
+    }
+  }
+
   static int modKey(const QModelIndex& index)
   {
     bool ok       = false;
     const int mod = index.data(ModList::IndexRole).toInt(&ok);
-    return ok ? mod : -1;
+    // a group heading has no mod: each heading gets its own key below -1
+    return ok ? mod : -(index.row() + 2);
   }
 
   // switch position for the mod, 0 is off and 1 is on
@@ -180,10 +315,12 @@ private:
     auto* animation = FluentMotion::createAnimation(this);
     m_switchAnimations.insert(key, animation);
 
-    // the switch column is narrow; repainting it is cheaper than finding the
-    // mod's row again on every frame
+    // the switch's column only: cheaper than finding the mod's row again on
+    // every frame, and the rest of the list doesn't change
     connect(animation, &QVariantAnimation::valueChanged, this, [this] {
-      m_view->viewport()->update();
+      m_view->viewport()->update(m_view->columnViewportPosition(ModList::COL_NAME), 0,
+                                 m_view->columnWidth(ModList::COL_NAME),
+                                 m_view->viewport()->height());
     });
 
     connect(animation, &QVariantAnimation::finished, this, [this, key, animation] {
@@ -200,6 +337,11 @@ private:
   void paintSwitch(QPainter* painter, const QStyleOptionViewItem& viewOption,
                    const QModelIndex& index) const
   {
+    // only the name column has a switch: the rest skip the work below
+    if (index.column() != ModList::COL_NAME) {
+      return;
+    }
+
     // paint() hands over the view's option; the check state and the
     // indicator only appear once the option is filled in for the index
     QStyleOptionViewItem option(viewOption);
@@ -302,6 +444,8 @@ ModListView::ModListView(QWidget* parent)
 
 void ModListView::refresh()
 {
+  // the colors and options behind the markers may have changed
+  clearMarkerColors();
   updateGroupByProxy();
 }
 
@@ -382,7 +526,12 @@ std::optional<unsigned int> ModListView::nextMod(unsigned int modIndex) const
       break;
     }
 
-    modIndex = index.data(ModList::IndexRole).toInt();
+    // a group heading is no mod
+    const QVariant modData = index.data(ModList::IndexRole);
+    if (!modData.isValid()) {
+      continue;
+    }
+    modIndex = modData.toInt();
 
     ModInfo::Ptr mod = ModInfo::getByIndex(modIndex);
 
@@ -411,7 +560,12 @@ std::optional<unsigned int> ModListView::prevMod(unsigned int modIndex) const
       break;
     }
 
-    modIndex = index.data(ModList::IndexRole).toInt();
+    // a group heading is no mod
+    const QVariant modData = index.data(ModList::IndexRole);
+    if (!modData.isValid()) {
+      continue;
+    }
+    modIndex = modData.toInt();
 
     // skip overwrite, backups and separators
     ModInfo::Ptr mod = ModInfo::getByIndex(modIndex);
@@ -557,13 +711,14 @@ void ModListView::scrollToAndSelect(const QModelIndexList& indexes,
   }
   selectionModel()->select(selection,
                            QItemSelectionModel::Select | QItemSelectionModel::Rows);
-  QTimer::singleShot(50, [=] {
+  QTimer::singleShot(50, this, [this] {
     setFocus();
   });
 }
 
 void ModListView::refreshExpandedItems()
 {
+  FluentPerf::Timer perf("ModListView::refreshExpandedItems");
   auto* model = m_sortProxy->sourceModel();
   for (auto i = 0; i < model->rowCount(); ++i) {
     auto idx = model->index(i, 0);
@@ -664,6 +819,7 @@ ModListView::ModCounters ModListView::counters() const
 
 void ModListView::updateModCount()
 {
+  FluentPerf::Timer perf("ModListView::updateModCount");
   const auto c = counters();
 
   ui.counter->display(c.visible.active);
@@ -719,6 +875,27 @@ void ModListView::onExternalFolderDropped(const QUrl& url, int priority)
 
   QFileInfo fileInfo(url.toLocalFile());
 
+  // MO2 Revamped: a folder that holds the mods folder (or this instance) would be
+  // copied into itself, endlessly
+  const QString source = QDir::cleanPath(fileInfo.absoluteFilePath());
+  auto inSource        = [&source](const QString& path) {
+    if (path.isEmpty()) {
+      return false;
+    }
+    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    return (clean + QStringLiteral("/"))
+        .startsWith(source + QStringLiteral("/"), Qt::CaseInsensitive);
+  };
+  const auto instance = InstanceManager::singleton().currentInstance();
+  if (inSource(m_core->modsPath()) || inSource(m_core->basePath()) ||
+      inSource(m_core->overwritePath()) ||
+      (instance && inSource(instance->directory()))) {
+    reportError(tr("\"%1\" holds the mods folder or this instance, so it can't be copied "
+                   "into a mod.")
+                    .arg(QDir::toNativeSeparators(source)));
+    return;
+  }
+
   GuessedValue<QString> name;
   name.setFilter(&fixDirectoryName);
   name.update(fileInfo.fileName(), GUESS_PRESET);
@@ -726,7 +903,7 @@ void ModListView::onExternalFolderDropped(const QUrl& url, int priority)
   do {
     bool ok;
     name.update(
-        QInputDialog::getText(this, tr("Copy Folder..."),
+        QInputDialog::getText(this, tr("Copy folder…"),
                               tr("This will copy the content of %1 to a new mod.\n"
                                  "Please enter the name:")
                                   .arg(fileInfo.fileName()),
@@ -737,21 +914,51 @@ void ModListView::onExternalFolderDropped(const QUrl& url, int priority)
     }
   } while (name->isEmpty());
 
+  if (ModInfo::isReservedModName(name)) {
+    reportError(ModInfo::reservedModNameMessage(name));
+    return;
+  }
+
   if (m_core->modList()->getMod(name) != nullptr) {
     reportError(tr("A mod with this name already exists."));
     return;
   }
 
-  IModInterface* newMod = m_core->createMod(name);
+  // a folder that Replace set aside waits until the copy is complete
+  IModInterface* newMod = m_core->createMod(name, false);
   if (!newMod) {
     return;
   }
 
-  // TODO: this is currently a silent copy, which can take some time, but there is
-  // no clean method to do this in uibase
-  if (!copyDir(fileInfo.absoluteFilePath(), newMod->absolutePath(), true)) {
+  // MO2 Revamped: was a silent copy straight into the mod, which froze the window
+  // and, when it failed, left a mod with part of the files
+  const QString modPath = newMod->absolutePath();
+  QString error;
+  const auto copied = ModListViewActions::copyFolder(
+      this, source, modPath, tr("Copying \"%1\"…").arg(fileInfo.fileName()), &error);
+  if (copied != ModListViewActions::CopyResult::Copied) {
+    QDir modDir(modPath);
+    const auto entries = modDir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot |
+                                          QDir::Hidden | QDir::System);
+    if (entries == QStringList{QStringLiteral("meta.ini")}) {
+      // nothing of the copy is in it: the replaced mod is put back, or the new
+      // empty one goes
+      if (m_core->createdModReplaced()) {
+        m_core->finishCreatedMod(false);
+      } else if (m_core->createdModIsNew()) {
+        modDir.removeRecursively();
+      }
+    } else {
+      // a folder that was there before (Merge): it keeps what it had
+      m_core->finishCreatedMod(true);
+    }
+    if (copied == ModListViewActions::CopyResult::Failed) {
+      reportError(tr("The folder could not be copied into a mod: %1").arg(error));
+    }
+    m_core->refresh();
     return;
   }
+  m_core->finishCreatedMod(true);
 
   m_core->refresh();
 
@@ -836,6 +1043,34 @@ void ModListView::updateGroupByProxy()
       ui.filterSeparators->setEnabled(true);
     }
   }
+
+  updateBranchDecoration();
+}
+
+void ModListView::updateBranchDecoration()
+{
+  // a list with nothing to open (no grouping, or collapsible separators but no
+  // separator) keeps no branch slot: every row showed an empty one between
+  // the priority and the switch
+  const QAbstractItemModel* model = m_sortProxy->sourceModel();
+  if (model == nullptr) {
+    return;
+  }
+
+  bool branches = (model != m_core->modList());
+  if (model == m_byPriorityProxy) {
+    branches = false;
+    for (unsigned int i = 0; i < ModInfo::getNumMods() && !branches; ++i) {
+      branches = ModInfo::getByIndex(i)->isSeparator();
+    }
+  } else if (branches) {
+    // grouped, but with no group to open
+    branches = false;
+    for (int i = 0; i < model->rowCount() && !branches; ++i) {
+      branches = model->hasChildren(model->index(i, 0));
+    }
+  }
+  setRootIsDecorated(branches);
 }
 
 void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindow* mw,
@@ -903,6 +1138,8 @@ void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindo
   m_sortProxy = new ModListSortProxy(core.currentProfile(), &core);
   setModel(m_sortProxy);
   connect(m_sortProxy, &ModList::modelReset, [=] {
+    // the first separator was created or the last one removed
+    updateBranchDecoration();
     refreshExpandedItems();
   });
 
@@ -939,13 +1176,8 @@ void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindo
 
   setItemDelegateForColumn(ModList::COL_FLAGS,
                            new ModFlagIconDelegate(this, ModList::COL_FLAGS, 120));
-  if (FluentIcons::active()) {
     setItemDelegateForColumn(ModList::COL_CONFLICTFLAGS, new FluentStatusDelegate(this));
-  } else {
-    setItemDelegateForColumn(
-        ModList::COL_CONFLICTFLAGS,
-        new ModConflictIconDelegate(this, ModList::COL_CONFLICTFLAGS, 80));
-  }
+
   setItemDelegateForColumn(ModList::COL_CONTENT,
                            new ModContentIconDelegate(this, ModList::COL_CONTENT, 150));
   setItemDelegateForColumn(ModList::COL_VERSION,
@@ -984,14 +1216,32 @@ void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindo
   connect(
       m_core->modList(), &ModList::downloadArchiveDropped, this,
       [=](int row, int priority) {
-        m_core->installDownload(row, priority);
+        // MO2 Revamped: not inside a collection or the install queue
+        if (!m_core->refuseUserInstall()) {
+          m_core->installDownload(row, priority);
+        }
       },
       Qt::QueuedConnection);
   connect(
       m_core->modList(), &ModList::externalArchiveDropped, this,
       [=](const QUrl& url, int priority) {
         setWindowState(Qt::WindowActive);
-        m_core->installArchive(url.toLocalFile(), priority, false, nullptr);
+        if (!m_core->refuseUserInstall()) {
+          m_core->installArchive(url.toLocalFile(), priority, false, nullptr);
+        }
+      },
+      Qt::QueuedConnection);
+  connect(
+      m_core->modList(), &ModList::downloadArchivesDropped, this,
+      [=](const QStringList& names, int priority) {
+        m_core->installDownloads(names, priority);
+      },
+      Qt::QueuedConnection);
+  connect(
+      m_core->modList(), &ModList::externalArchivesDropped, this,
+      [=](const QStringList& paths, int priority) {
+        setWindowState(Qt::WindowActive);
+        m_core->installArchives(paths, priority);
       },
       Qt::QueuedConnection);
   connect(m_core->modList(), &ModList::externalFolderDropped, this,
@@ -1000,6 +1250,18 @@ void ModListView::setup(OrganizerCore& core, CategoryFactory& factory, MainWindo
   connect(selectionModel(), &QItemSelectionModel::selectionChanged, [=] {
     m_refreshMarkersTimer.start();
   });
+  // what a row's marker depends on, besides the markers themselves
+  const auto clearColors = [this] {
+    clearMarkerColors();
+  };
+  connect(m_sortProxy, &QAbstractItemModel::modelReset, this, clearColors);
+  connect(m_sortProxy, &QAbstractItemModel::layoutChanged, this, clearColors);
+  connect(m_sortProxy, &QAbstractItemModel::rowsInserted, this, clearColors);
+  connect(m_sortProxy, &QAbstractItemModel::rowsRemoved, this, clearColors);
+  connect(m_sortProxy, &QAbstractItemModel::rowsMoved, this, clearColors);
+  connect(this, &QTreeView::collapsed, this, clearColors);
+  connect(this, &QTreeView::expanded, this, clearColors);
+
   connect(this, &QTreeView::collapsed, [=] {
     m_refreshMarkersTimer.start();
   });
@@ -1044,7 +1306,7 @@ void ModListView::restoreState(const Settings& s)
   // header; a layout saved after this first run is never touched again.
   QSettings layout(s.filename(), QSettings::IniFormat);
   constexpr auto columnsAppliedKey = "Settings/fluent_v4_mod_columns_applied";
-  if (FluentIcons::active() && !layout.value(columnsAppliedKey, false).toBool()) {
+  if (!layout.value(columnsAppliedKey, false).toBool()) {
     QHeaderView* h = header();
     for (int column : {ModList::COL_CONTENT, ModList::COL_CATEGORY, ModList::COL_MODID,
                        ModList::COL_GAME, ModList::COL_INSTALLTIME, ModList::COL_NOTES}) {
@@ -1065,6 +1327,16 @@ void ModListView::restoreState(const Settings& s)
     h->resizeSection(ModList::COL_VERSION, 140);
     h->setSectionResizeMode(ModList::COL_NAME, QHeaderView::Stretch);
 
+    // an instance made from a Wabbajack list: the author's notes ("Optional"),
+    // the mods' colours and the list's categories show, as in the author's MO2
+    if (layout.value("Settings/mo2r_list_columns", false).toBool()) {
+      for (int column : {ModList::COL_CATEGORY, ModList::COL_NOTES}) {
+        h->setSectionHidden(column, false);
+      }
+      h->resizeSection(ModList::COL_CATEGORY, 150);
+      h->resizeSection(ModList::COL_NOTES, 160);
+    }
+
     layout.setValue(columnsAppliedKey, true);
     layout.sync();
   }
@@ -1072,7 +1344,7 @@ void ModListView::restoreState(const Settings& s)
   // the first Fluent layouts hid Flags (invalid game data, hidden files, notes);
   // show it once to them too, after that hiding it is the user's choice
   constexpr auto flagsShownKey = "Settings/fluent_v4_mod_flags_shown";
-  if (FluentIcons::active() && !layout.value(flagsShownKey, false).toBool()) {
+  if (!layout.value(flagsShownKey, false).toBool()) {
     QHeaderView* h = header();
     if (h->isSectionHidden(ModList::COL_FLAGS)) {
       h->setSectionHidden(ModList::COL_FLAGS, false);
@@ -1105,11 +1377,104 @@ QRect ModListView::visualRect(const QModelIndex& index) const
   // this shift the visualRect() from QTreeView to match the new actual
   // zone after removing indentation (see the ModListStyledItemDelegate)
   QRect rect = QTreeView::visualRect(index);
-  if (hasCollapsibleSeparators() && index.column() == 0 && index.isValid() &&
-      index.parent().isValid()) {
-    rect.adjust(-indentation(), 0, 0, 0);
-  }
+  rect.adjust(-removedIndentation(index), 0, 0, 0);
   return rect;
+}
+
+int ModListView::removedIndentation(const QModelIndex& index) const
+{
+  if (!index.isValid() || index.column() != 0 || !hasCollapsibleSeparators()) {
+    return 0;
+  }
+  const QVariant mod = index.data(ModList::IndexRole);
+  if (!mod.isValid() || ModInfo::getByIndex(mod.toInt())->isSeparator()) {
+    return 0;
+  }
+  // without a separator in the list the tree keeps no gutter to take back
+  if (!rootIsDecorated() && !index.parent().isValid()) {
+    return 0;
+  }
+  // the mods stay where they are without separators: only a separator keeps
+  // the gutter, for its arrow
+  return indentation() * (index.parent().isValid() ? 2 : 1);
+}
+
+bool ModListView::hasSeparatorArrow(const QModelIndex& index) const
+{
+  if (!index.isValid() || index.column() != ModList::COL_NAME ||
+      !hasCollapsibleSeparators() || !model()->hasChildren(index)) {
+    return false;
+  }
+  const QVariant mod = index.data(ModList::IndexRole);
+  return mod.isValid() && ModInfo::getByIndex(mod.toInt())->isSeparator();
+}
+
+QRect ModListView::separatorArrowSlot(const QModelIndex& index) const
+{
+  auto* delegate =
+      dynamic_cast<ModListStyledItemDelegate*>(itemDelegateForIndex(index));
+  if (delegate == nullptr) {
+    return {};
+  }
+  QStyleOptionViewItem option;
+  initViewItemOption(&option);
+  option.rect = visualRect(index);
+  return delegate->switchSlot(option, index);
+}
+
+void ModListView::paintSeparatorArrow(QPainter* painter, const QRect& slot,
+                                      const QModelIndex& index, const QColor& ink) const
+{
+  // chevron right, chevron down
+  painter->save();
+  painter->setRenderHint(QPainter::TextAntialiasing);
+  FluentIcons::drawGlyph(*painter, slot, isExpanded(index) ? 0xE70D : 0xE76C, ink, 12);
+  painter->restore();
+}
+
+void ModListView::paintColorBand(QPainter* painter, const QRect& cell,
+                                 const QModelIndex& index, const QColor& color,
+                                 bool hovered, bool selected) const
+{
+  // a separator's color is what it says, so it stays: an outline shows the state
+  const QVariant mod = index.data(ModList::IndexRole);
+  const bool outlined =
+      mod.isValid() && ModInfo::getByIndex(mod.toInt())->isSeparator();
+  const QColor fill = outlined || !(hovered || selected)
+                          ? color
+                          : color.lighter(selected ? SelectedLighter : HoverLighter);
+
+  // a collapsed separator showing its mods' conflict color keeps its own color
+  // under it, so it still looks like the same separator
+  const QColor own =
+      outlined ? index.data(Qt::BackgroundRole).value<QColor>() : QColor();
+  const bool layered = own.isValid() && own != color;
+
+  // one square shape across the row, like the theme's hover and selection;
+  // each cell paints its slice of it
+  const QRect row = colorBand(
+      QRect(2 - horizontalOffset(), cell.top(), header()->length() - 4, cell.height()));
+  painter->save();
+  painter->setClipRect(cell, Qt::IntersectClip);
+  painter->setRenderHint(QPainter::Antialiasing);
+  painter->setPen(Qt::NoPen);
+  if (layered) {
+    painter->setBrush(own);
+    painter->drawRect(row);
+  }
+  painter->setBrush(fill);
+  painter->drawRect(row);
+
+  if (outlined && (hovered || selected)) {
+    QColor ink = FluentIcons::color(FluentIcons::Tone::Ink);
+    ink.setAlpha(selected ? 255 : 130);
+    const qreal width = selected ? 2.0 : 1.0;
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QPen(ink, width));
+    painter->drawRect(
+        QRectF(row).adjusted(width / 2, width / 2, -width / 2, -width / 2));
+  }
+  painter->restore();
 }
 
 void ModListView::drawBranches(QPainter* painter, const QRect& rect,
@@ -1126,7 +1491,43 @@ void ModListView::drawBranches(QPainter* painter, const QRect& rect,
   if (hasCollapsibleSeparators() && index.parent().isValid()) {
     r.adjust(-indentation(), 0, 0 - indentation(), 0);
   }
-  QTreeView::drawBranches(painter, r, index);
+
+  // the gap before the name of a colored separator or marked mod; the
+  // delegate only paints the cells
+  QColor color = markerColor(index);
+  if (!color.isValid()) {
+    color = index.data(Qt::BackgroundRole).value<QColor>();
+  }
+  // a mod's cell reaches over its gutter (removedIndentation()) and paints the
+  // color there itself: painted here too, a translucent color would be doubled
+  if (color.isValid() && removedIndentation(index) == 0) {
+    const int cursor = viewport()->mapFromGlobal(QCursor::pos()).y();
+    const bool hovered =
+        viewport()->underMouse() && cursor >= rect.top() && cursor <= rect.bottom();
+    const bool selected = selectionModel()->isSelected(index);
+    if (hovered || selected) {
+      // the view has filled the gutter with the row's selection, which the
+      // cells don't show under a color: the gutter gets what the cells have,
+      // the row's background and its hover
+      const int row = (rect.top() + verticalOffset()) / std::max(rect.height(), 1);
+      painter->fillRect(rect, alternatingRowColors() && (row & 1) != 0
+                                  ? palette().alternateBase()
+                                  : palette().base());
+      if (hovered) {
+        QStyleOptionViewItem cell;
+        initViewItemOption(&cell);
+        cell.rect  = rect;
+        cell.index = index;
+        cell.state = QStyle::State_Enabled | QStyle::State_MouseOver;
+        style()->drawPrimitive(QStyle::PE_PanelItemViewRow, &cell, painter, this);
+      }
+    }
+    paintColorBand(painter, rect, index, color, hovered, selected);
+  }
+  // a separator's arrow is painted over its color, with its name
+  if (!hasSeparatorArrow(index)) {
+    QTreeView::drawBranches(painter, r, index);
+  }
 }
 
 void ModListView::commitData(QWidget* editor)
@@ -1164,8 +1565,29 @@ void ModListView::onCustomContextMenuRequested(const QPoint& pos)
       // no selection
       ModListGlobalContextMenu(*m_core, this).exec(viewport()->mapToGlobal(pos));
     } else {
-      ModListContextMenu(contextIdx, *m_core, m_categories, this)
-          .exec(viewport()->mapToGlobal(pos));
+      ModListContextMenu menu(contextIdx, *m_core, m_categories, this);
+      // MO2 Revamped: the menu keeps mod numbers; a refresh while it's open (a
+      // background install, a game exiting) renumbers the mods and an action
+      // could hit the neighbour, so the menu closes instead
+      // (queued: a submenu applying its categories on close must not run in the
+      // middle of the model's change)
+      auto* mods = m_core->modList();
+      const auto closeMenu = [&menu] {
+        menu.close();
+      };
+      const QList<QMetaObject::Connection> stale = {
+          connect(mods, &QAbstractItemModel::modelAboutToBeReset, &menu, closeMenu,
+                  Qt::QueuedConnection),
+          connect(mods, &QAbstractItemModel::rowsAboutToBeRemoved, &menu, closeMenu,
+                  Qt::QueuedConnection),
+          connect(mods, &QAbstractItemModel::rowsAboutToBeInserted, &menu, closeMenu,
+                  Qt::QueuedConnection),
+          connect(mods, &QAbstractItemModel::layoutAboutToBeChanged, &menu, closeMenu,
+                  Qt::QueuedConnection)};
+      menu.exec(viewport()->mapToGlobal(pos));
+      for (const auto& c : stale) {
+        disconnect(c);
+      }
     }
   } catch (const std::exception& e) {
     reportError(tr("Exception: %1").arg(e.what()));
@@ -1208,8 +1630,15 @@ void ModListView::onDoubleClicked(const QModelIndex& index)
     } catch (const std::exception& e) {
       reportError(e.what());
     }
+  } else if ((index.column() == ModList::COL_CONFLICTFLAGS ||
+              index.column() == ModList::COL_VERSION) &&
+             modInfo->updateAvailable() && modInfo->updatePageOutsideNexus()) {
+    // the new version of a mod from another site (mod.io) is on its page
+    shell::Open(modInfo->parseCustomURL());
   } else if (hasCollapsibleSeparators() && modInfo->isSeparator()) {
-    setExpanded(index, !isExpanded(index));
+    // only the first column knows whether the row is expanded
+    const QModelIndex first = index.siblingAtColumn(0);
+    setExpanded(first, !isExpanded(first));
   } else {
     try {
       auto tab = ModInfoTabIDs::None;
@@ -1254,6 +1683,7 @@ void ModListView::clearOverwriteMarkers()
   m_markers.archiveOverwritten.clear();
   m_markers.archiveLooseOverwrite.clear();
   m_markers.archiveLooseOverwritten.clear();
+  clearMarkerColors();
 }
 
 void ModListView::setOverwriteMarkers(const QModelIndexList& indexes)
@@ -1275,7 +1705,7 @@ void ModListView::setOverwriteMarkers(const QModelIndexList& indexes)
     }
   }
   viewport()->update();
-  verticalScrollBar()->update();
+  clearMarkerColors();
 }
 
 void ModListView::refreshMarkersAndPlugins()
@@ -1297,10 +1727,18 @@ void ModListView::refreshMarkersAndPlugins()
   // highligth plugins
   std::vector<unsigned int> modIndices;
   for (auto& idx : indexes) {
-    modIndices.push_back(idx.data(ModList::IndexRole).toInt());
+    const QVariant mod = idx.data(ModList::IndexRole);
+    if (mod.isValid()) {
+      modIndices.push_back(mod.toInt());
+    }
   }
   m_core->pluginList()->highlightPlugins(modIndices, m_core->directoryStructure());
-  ui.pluginList->verticalScrollBar()->update();
+  // highlighted plugins are its marks too
+  if (auto* bar = dynamic_cast<ViewMarkingScrollBar*>(ui.pluginList->verticalScrollBar())) {
+    bar->invalidateMarks();
+  } else {
+    ui.pluginList->verticalScrollBar()->update();
+  }
 }
 
 void ModListView::setHighlightedMods(const std::vector<unsigned int>& pluginIndices)
@@ -1322,12 +1760,38 @@ void ModListView::setHighlightedMods(const std::vector<unsigned int>& pluginIndi
     }
   }
   viewport()->update();
-  verticalScrollBar()->update();
+  clearMarkerColors();
+}
+
+void ModListView::clearMarkerColors() const
+{
+  m_markerColors.clear();
+  m_scrollbar->invalidateMarks();
 }
 
 QColor ModListView::markerColor(const QModelIndex& index) const
 {
-  unsigned int modIndex = index.data(ModList::IndexRole).toInt();
+  // the same for every cell of a row, and each row paints many
+  const QModelIndex rowIndex = index.sibling(index.row(), 0);
+  auto cached                = m_markerColors.constFind(rowIndex);
+  if (cached != m_markerColors.constEnd()) {
+    return *cached;
+  }
+
+  const QColor color = computeMarkerColor(rowIndex);
+  m_markerColors.insert(rowIndex, color);
+  return color;
+}
+
+QColor ModListView::computeMarkerColor(const QModelIndex& index) const
+{
+  // a group heading (by category or Nexus ID) is no mod: without the check it
+  // would light up with the first mod's conflict marker
+  const QVariant modData = index.data(ModList::IndexRole);
+  if (!modData.isValid()) {
+    return {};
+  }
+  unsigned int modIndex = modData.toInt();
   bool highligth = m_markers.highlight.find(modIndex) != m_markers.highlight.end();
   bool overwrite = m_markers.overwrite.find(modIndex) != m_markers.overwrite.end();
   bool archiveOverwrite =
@@ -1342,22 +1806,22 @@ QColor ModListView::markerColor(const QModelIndex& index) const
                                  m_markers.archiveLooseOverwritten.end();
 
   if (highligth) {
-    return Settings::instance().colors().modlistContainsPlugin();
+    return UserTheme::highlight(Settings::instance().colors().modlistContainsPlugin());
   } else if (overwritten || archiveLooseOverwritten) {
-    return Settings::instance().colors().modlistOverwritingLoose();
+    return UserTheme::highlight(Settings::instance().colors().modlistOverwritingLoose());
   } else if (overwrite || archiveLooseOverwrite) {
-    return Settings::instance().colors().modlistOverwrittenLoose();
+    return UserTheme::highlight(Settings::instance().colors().modlistOverwrittenLoose());
   } else if (archiveOverwritten) {
-    return Settings::instance().colors().modlistOverwritingArchive();
+    return UserTheme::highlight(Settings::instance().colors().modlistOverwritingArchive());
   } else if (archiveOverwrite) {
-    return Settings::instance().colors().modlistOverwrittenArchive();
+    return UserTheme::highlight(Settings::instance().colors().modlistOverwrittenArchive());
   }
 
   // collapsed separator
   auto rowIndex = index.sibling(index.row(), 0);
-  if (hasCollapsibleSeparators() &&
-      m_core->settings().interface().collapsibleSeparatorsHighlightTo() &&
-      model()->hasChildren(rowIndex) && !isExpanded(rowIndex)) {
+  if (model()->hasChildren(rowIndex) && !isExpanded(rowIndex) &&
+      hasCollapsibleSeparators() &&
+      m_core->settings().interface().collapsibleSeparatorsHighlightTo()) {
 
     std::vector<QColor> colors;
     for (int i = 0; i < model()->rowCount(rowIndex); ++i) {
@@ -1389,6 +1853,13 @@ QColor ModListView::markerColor(const QModelIndex& index) const
 std::vector<ModInfo::EFlag> ModListView::modFlags(const QModelIndex& index,
                                                   bool* forceCompact) const
 {
+  // group headings have no mod
+  if (!index.data(ModList::IndexRole).isValid()) {
+    if (forceCompact) {
+      *forceCompact = true;
+    }
+    return {};
+  }
   ModInfo::Ptr info = ModInfo::getByIndex(index.data(ModList::IndexRole).toInt());
 
   auto flags   = info->getFlags();
@@ -1421,6 +1892,13 @@ std::vector<ModInfo::EFlag> ModListView::modFlags(const QModelIndex& index,
 std::vector<ModInfo::EConflictFlag> ModListView::conflictFlags(const QModelIndex& index,
                                                                bool* forceCompact) const
 {
+  // group headings have no mod
+  if (!index.data(ModList::IndexRole).isValid()) {
+    if (forceCompact) {
+      *forceCompact = true;
+    }
+    return {};
+  }
   ModInfo::Ptr info = ModInfo::getByIndex(index.data(ModList::IndexRole).toInt());
 
   auto flags   = info->getConflictFlags();
@@ -1509,9 +1987,10 @@ QString ModListView::contentsTooltip(const QModelIndex& index) const
   }
   QString result("<table cellspacing=7>");
   m_core->modDataContents().forEachContentIn(contents, [&result](auto const& content) {
+    // MO2 Revamped: the content's glyph, not the resource's old picture
     result.append(QString("<tr><td><img src=\"%1\" width=32/></td>"
                           "<td valign=\"middle\">%2</td></tr>")
-                      .arg(content.icon())
+                      .arg(FluentIcons::imageUrl(content.icon()))
                       .arg(content.name()));
   });
   result.append("</table>");
@@ -1523,28 +2002,30 @@ void ModListView::onFiltersCriteria(
 {
   setFilterCriteria(criteria);
 
-  QString label = "?";
-
-  if (criteria.empty()) {
-    label = "";
-  } else if (criteria.size() == 1) {
-    const auto& c = criteria[0];
-
+  // each filter by name, saying which ones exclude
+  QStringList names;
+  for (const auto& c : criteria) {
+    QString name;
     if (c.type == ModListSortProxy::TypeContent) {
       const auto* content = m_core->modDataContents().findById(c.id);
-      label               = content ? content->name() : QString();
+      name                = content ? content->name() : QString();
     } else {
-      label = m_categories->getCategoryNameByID(c.id);
+      name = m_categories->getCategoryNameByID(c.id);
     }
 
-    if (label.isEmpty()) {
+    if (name.isEmpty()) {
       log::error("category {}:{} not found", c.type, c.id);
+      continue;
     }
-  } else {
-    label = tr("<Multiple>");
+    names.push_back(c.inverse ? tr("Not %1").arg(name) : name);
   }
 
-  ui.currentCategory->setText(label);
+  // several can be long: the whole text is in the tooltip
+  constexpr int LabelWidth = 360;
+  const QString label      = names.join(QStringLiteral(", "));
+  ui.currentCategory->setText(
+      ui.currentCategory->fontMetrics().elidedText(label, Qt::ElideRight, LabelWidth));
+  ui.currentCategory->setToolTip(label);
 }
 
 void ModListView::dragEnterEvent(QDragEnterEvent* event)
@@ -1558,6 +2039,21 @@ void ModListView::dragEnterEvent(QDragEnterEvent* event)
   // there is no drop event for invalid data since canDropMimeData
   // returns false, so we notify user on drag enter
   ModListDropInfo dropInfo(event->mimeData(), *m_core);
+  // MO2 Revamped: archives from Explorer: the list says what a drop does
+  // (only once the list took the drag: it then gets the leave that hides it)
+  if (dropInfo.isExternalArchiveDrop() && event->isAccepted()) {
+    if (auto* hint = DropHintOverlay::forView(
+            m_dropHint, this, tr("Drop to install"),
+            FluentIcons::icon(QStringLiteral(":/MO/gui/mainwindow/install.svg")))) {
+      hint->showHint();
+    }
+  }
+  // MO2 Revamped: where a drag got, for drops that don't happen
+  log::info("mod list: drag entered (valid {}, archives {}, downloads {}, mods {}, "
+            "files {}), accepted {}",
+            dropInfo.isValid(), dropInfo.externalArchives().size(),
+            dropInfo.downloads().size(), dropInfo.rows().size(),
+            dropInfo.localUrls().size(), event->isAccepted());
 
   if (dropInfo.isValid() && !dropInfo.isLocalFileDrop() &&
       sortColumn() != ModList::COL_PRIORITY) {
@@ -1577,10 +2073,61 @@ void ModListView::dragMoveEvent(QDragMoveEvent* event)
   m_inDragMoveEvent = true;
   QAbstractItemView::dragMoveEvent(event);
   m_inDragMoveEvent = false;
+
+  // MO2 Revamped: archives from Explorer are taken anywhere over the list;
+  // where the model has no place for them they go in as the last mods
+  // (refused here, the drop never came: once the list took the drag, Qt
+  // gives the window no other chance)
+  const ModListDropInfo dropInfo(event->mimeData(), *m_core);
+  if (dropInfo.isExternalArchiveDrop()) {
+    m_externalArchivesAtEnd = !event->isAccepted();
+    if (m_externalArchivesAtEnd) {
+      event->setDropAction(Qt::CopyAction);
+      event->accept();
+    }
+  }
+}
+
+void ModListView::dragLeaveEvent(QDragLeaveEvent* event)
+{
+  // also when the drag is cancelled (Escape)
+  if (m_dropHint != nullptr) {
+    m_dropHint->hideHint();
+  }
+  QTreeView::dragLeaveEvent(event);
 }
 
 void ModListView::dropEvent(QDropEvent* event)
 {
+  if (m_dropHint != nullptr) {
+    m_dropHint->hideHint();
+  }
+  // MO2 Revamped: archives from Explorer where the model has no place for
+  // them (see dragMoveEvent()): installed after the drop has ended, as the
+  // last mods
+  if (m_externalArchivesAtEnd) {
+    m_externalArchivesAtEnd = false;
+    const QStringList archives =
+        ModListDropInfo(event->mimeData(), *m_core).externalArchives();
+    if (!archives.isEmpty()) {
+      event->setDropAction(Qt::CopyAction);
+      event->accept();
+      stopAutoScroll();
+      setState(NoState);
+      viewport()->update();
+      log::info("mod list: {} archive(s) dropped, installed as the last mods",
+                archives.size());
+      QTimer::singleShot(0, this, [this, archives] {
+        window()->activateWindow();
+        m_core->installArchives(archives);
+      });
+      return;
+    }
+  }
+  if (ModListDropInfo(event->mimeData(), *m_core).isExternalArchiveDrop()) {
+    log::info("mod list: archive(s) dropped where the drop indicator was");
+  }
+
   // from Qt source
   QModelIndex index;
   if (viewport()->rect().contains(event->pos())) {
@@ -1592,7 +2139,8 @@ void ModListView::dropEvent(QDropEvent* event)
   // this event is used by the byPriorityProxy to know if allow
   // dropping mod between a separator and its first mod (there
   // is no way to deduce this except using dropIndicatorPosition())
-  emit dropEntered(event->mimeData(), isExpanded(index),
+  // only the first column knows whether the row is expanded
+  emit dropEntered(event->mimeData(), isExpanded(index.siblingAtColumn(0)),
                    static_cast<DropPosition>(dropIndicatorPosition()));
 
   // see selectedIndexes()
@@ -1608,7 +2156,8 @@ void ModListView::timerEvent(QTimerEvent* event)
     QPoint pos = viewport()->mapFromGlobal(QCursor::pos());
     if (state() == QAbstractItemView::DraggingState &&
         viewport()->rect().contains(pos)) {
-      QModelIndex index = indexAt(pos);
+      // only the first column knows whether the row is expanded
+      const QModelIndex index = indexAt(pos).siblingAtColumn(0);
       setExpanded(index, !m_core->settings().interface().autoCollapseOnHover() ||
                              !isExpanded(index));
     }
@@ -1618,8 +2167,79 @@ void ModListView::timerEvent(QTimerEvent* event)
   }
 }
 
+bool ModListView::edit(const QModelIndex& index, EditTrigger trigger, QEvent* event)
+{
+  // the first click of a double click on a selected row asks for a rename
+  // once the double click time is over (Qt's delayed edit, with no event): the
+  // double click already did what it does (open, expand, open the mod's info),
+  // so no rename follows it. Every other call goes through: the switches are
+  // toggled from here too
+  // (the double click may open the mod's info, whose event loop runs the timer
+  // while the double click is still being handled)
+  // the dropped rename counts as handled: refused, Qt logs "editing failed"
+  if (trigger == AllEditTriggers && event == nullptr &&
+      (m_inDoubleClick ||
+       (m_doubleClick.isValid() &&
+        m_doubleClick.elapsed() <= 2 * QApplication::doubleClickInterval()))) {
+    return true;
+  }
+  return QTreeView::edit(index, trigger, event);
+}
+
+bool ModListView::isOnSeparatorArrow(const QModelIndex& index, const QPoint& pos) const
+{
+  if (!hasSeparatorArrow(index)) {
+    return false;
+  }
+  // the arrow and the gutter before it, where the tree used to draw it and
+  // still opens the row
+  QRect area = separatorArrowSlot(index);
+  area.setLeft(visualRect(index).left() - indentation());
+  return area.contains(pos);
+}
+
+void ModListView::mouseDoubleClickEvent(QMouseEvent* event)
+{
+  m_doubleClick.start();
+
+  // a quick second click on a separator's arrow is one more click on it
+  const QModelIndex index = indexAt(event->pos());
+  if (event->button() == Qt::LeftButton && isOnSeparatorArrow(index, event->pos())) {
+    setExpanded(index, !isExpanded(index));
+    m_arrowClick = true;
+    event->accept();
+    return;
+  }
+  m_inDoubleClick = true;
+  QTreeView::mouseDoubleClickEvent(event);
+  m_inDoubleClick = false;
+}
+
+void ModListView::mouseMoveEvent(QMouseEvent* event)
+{
+  // a press on the arrow isn't a press on the row: it drags nothing
+  if (m_arrowClick) {
+    event->accept();
+    return;
+  }
+  QTreeView::mouseMoveEvent(event);
+}
+
 void ModListView::mousePressEvent(QMouseEvent* event)
 {
+  // the arrow is outside the area where the tree looks for it
+  m_arrowClick                 = false;
+  const QModelIndex arrowIndex = indexAt(event->pos());
+  if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier &&
+      isOnSeparatorArrow(arrowIndex, event->pos())) {
+    setExpanded(arrowIndex, !isExpanded(arrowIndex));
+    m_arrowClick = true;
+    // a rename asked for by a click just before is dropped too
+    m_doubleClick.start();
+    event->accept();
+    return;
+  }
+
   // allow alt+click to select all mods inside a separator
   // when using collapsible separators
   //
@@ -1662,6 +2282,14 @@ void ModListView::mouseReleaseEvent(QMouseEvent* event)
   // doing it here create a small lag between the selection of the
   // separator and the children
 
+  // the arrow's click: the tree would take its release for a click on the
+  // row it pressed before, a rename when that row was selected
+  if (m_arrowClick && event->button() == Qt::LeftButton) {
+    m_arrowClick = false;
+    event->accept();
+    return;
+  }
+
   // disable edit if Alt is pressed
   auto triggers = editTriggers();
   if (event->modifiers() & Qt::AltModifier) {
@@ -1698,11 +2326,16 @@ bool ModListView::event(QEvent* event)
     QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
 
     auto index = selectionModel()->currentIndex();
+    // MO2 Revamped: the numpad's Enter carries the keypad flag, and Delete and
+    // Space only act alone (Alt+Space is the window menu)
+    const auto modifiers = keyEvent->modifiers() & ~Qt::KeypadModifier;
 
-    if (keyEvent->modifiers() == Qt::ControlModifier) {
+    if (modifiers == Qt::ControlModifier) {
       // ctrl+enter open explorer
       if (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) {
-        if (selectionModel()->selectedRows().count() == 1) {
+        // a group heading has no folder
+        if (selectionModel()->selectedRows().count() == 1 &&
+            indexViewToModel(index).isValid()) {
           m_actions->openExplorer({indexViewToModel(index)});
           return true;
         }
@@ -1712,12 +2345,13 @@ bool ModListView::event(QEvent* event)
                (keyEvent->key() == Qt::Key_Up || keyEvent->key() == Qt::Key_Down)) {
         return moveSelection(keyEvent->key());
       }
-    } else if (keyEvent->modifiers() == Qt::ShiftModifier) {
+    } else if (modifiers == Qt::ShiftModifier) {
       // shift+enter expand
       if ((keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) &&
           selectionModel()->selectedRows().count() == 1) {
-        if (model()->hasChildren(index)) {
-          setExpanded(index, !isExpanded(index));
+        const QModelIndex first = index.siblingAtColumn(0);
+        if (model()->hasChildren(first)) {
+          setExpanded(first, !isExpanded(first));
         } else if (index.parent().isValid()) {
           setExpanded(index.parent(), false);
           selectionModel()->select(index.parent(), QItemSelectionModel::SelectCurrent |
@@ -1725,7 +2359,7 @@ bool ModListView::event(QEvent* event)
           setCurrentIndex(index.parent());
         }
       }
-    } else {
+    } else if (modifiers == Qt::NoModifier) {
       if (keyEvent->key() == Qt::Key_Delete) {
         return removeSelection();
       } else if (keyEvent->key() == Qt::Key_Space) {

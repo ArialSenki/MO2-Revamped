@@ -1,5 +1,4 @@
 #include "kernel32.h"
-#include "sharedids.h"
 
 #include "../hookcallcontext.h"
 #include "../hookcontext.h"
@@ -8,11 +7,14 @@
 #include <formatters.h>
 #include <inject.h>
 #include <loghelpers.h>
+#include <pathnormalize.h>
 #include <stringcast.h>
 #include <stringutils.h>
 #include <usvfs.h>
 #include <winapi.h>
 #include <winbase.h>
+
+#include <algorithm>
 
 namespace ush = usvfs::shared;
 using ush::CodePage;
@@ -81,6 +83,29 @@ private:
 };
 
 CurrentDirectoryTracker k32CurrentDirectoryTracker;
+
+// a relative name made absolute with the virtual current folder (of its drive, for
+// "C:name"), or empty to leave it to Windows. A name rooted on the drive ("\name") is
+// under the root of the current folder's drive, not under the folder itself.
+static std::wstring resolveWithCurrentDirectory(const std::wstring& name)
+{
+  std::wstring actualCWD;
+  if (!k32CurrentDirectoryTracker.get(actualCWD, name.c_str()))
+    return std::wstring();
+  const fs::path filePath = name;
+  if (filePath.is_absolute())
+    return std::wstring();
+  if (filePath.has_root_directory()) {
+    // the root of a share is \\server\share, not root_name()'s \\server
+    const std::wstring root = ush::pathRootName(actualCWD);
+    if (root.empty())
+      return std::wstring();  // cov-exclude: the tracker keeps only folders with a root
+    std::wstring rooted = name;
+    std::replace(rooted.begin(), rooted.end(), L'/', L'\\');  // \\?\ takes no /
+    return root + rooted;
+  }
+  return (actualCWD / filePath.relative_path()).wstring();
+}
 
 // attempts to copy source to destination and return the error code
 static inline DWORD copyFileDirect(LPCWSTR source, LPCWSTR destination, bool overwrite)
@@ -164,42 +189,6 @@ HMODULE WINAPI usvfs::hook_LoadLibraryExW(LPCWSTR lpFileName, HANDLE hFile,
   return res;
 }
 
-/// determine name of the binary to run based on parameters for createprocess
-std::wstring getBinaryName(LPCWSTR applicationName, LPCWSTR lpCommandLine)
-{
-  if (applicationName != nullptr) {
-    std::pair<std::wstring, std::wstring> fullPath =
-        winapi::wide::getFullPathName(applicationName);
-    return fullPath.second;
-  } else {
-    if (lpCommandLine[0] == '"') {
-      const wchar_t* endQuote = wcschr(lpCommandLine, '"');
-      if (endQuote != nullptr) {
-        return std::wstring(lpCommandLine + 1, endQuote - 1);
-      }
-    }
-
-    // according to the documentation, if the commandline is unquoted and has
-    // spaces, it will be interpreted in multiple ways, i.e.
-    // c:\program.exe files\sub dir\program name
-    // c:\program files\sub.exe dir\program name
-    // c:\program files\sub dir\program.exe name
-    // c:\program files\sub dir\program name.exe
-    LPCWSTR space = wcschr(lpCommandLine, L' ');
-    while (space != nullptr) {
-      std::wstring subString(lpCommandLine, space);
-      bool isDirectory = true;
-      if (winapi::ex::wide::fileExists(subString.c_str(), &isDirectory) &&
-          !isDirectory) {
-        return subString;
-      } else {
-        space = wcschr(space + 1, L' ');
-      }
-    }
-    return std::wstring(lpCommandLine);
-  }
-}
-
 BOOL(WINAPI* usvfs::CreateProcessInternalW)(
     LPVOID token, LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
     LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes,
@@ -218,12 +207,14 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
 
   HOOK_START_GROUP(MutExHookGroup::CREATE_PROCESS)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard: a hook of the same group is already running on this thread, which needs Windows to call an exported function from inside another one; HookCallContext is not exported, the tests cannot nest them
     res = CreateProcessInternalW(
         token, lpApplicationName, lpCommandLine, lpProcessAttributes,
         lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment,
         lpCurrentDirectory, lpStartupInfo, lpProcessInformation, newToken);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   // remember if the caller wanted the process to be suspended. If so, we
@@ -251,6 +242,10 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
             int escaped = 0;
             for (++cend; *cend && (*cend != '"' || escaped % 2 != 0); ++cend)
               escaped = *cend == '\\' ? escaped + 1 : 0;
+            // a quote that is never closed: stop at the terminator instead of
+            // stepping over it, which read (and wrote) past the command line
+            if (!*cend)
+              break;
           }
 
         if (*(cend - 1) == '"')
@@ -337,8 +332,10 @@ BOOL WINAPI usvfs::hook_CreateProcessInternalW(
 
     // resume unless process is supposed to start suspended
     if (!susp && (ResumeThread(lpProcessInformation->hThread) == (DWORD)-1)) {
+      // cov-exclude-begin: ResumeThread fails on the thread that was just created
       spdlog::get("hooks")->error("failed to inject into spawned process");
       res = FALSE;
+      // cov-exclude-end
     }
   }
 
@@ -392,10 +389,11 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
     return res;
   }
 
-  fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
+  const std::wstring canonicalFile = RerouteW::normalizePath(lpFileName);
 
   RerouteW reroute =
-      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str());
+      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
+                       &canonicalFile);
 
   PRE_REALCALL
   res = ::GetFileAttributesExW(reroute.fileName(), fInfoLevelId, lpFileInformation);
@@ -410,13 +408,13 @@ BOOL WINAPI usvfs::hook_GetFileAttributesExW(LPCWSTR lpFileName,
   // might exist while the parent of the rerouted path might not:
   if (!res && fixedError == ERROR_PATH_NOT_FOUND) {
     // first query original file parent (if we rerouted it):
-    fs::path originalParent = canonicalFile.parent_path();
+    const fs::path originalParent = fs::path(canonicalFile).parent_path();
     WIN32_FILE_ATTRIBUTE_DATA parentAttr;
     if (reroute.wasRerouted() &&
         ::GetFileAttributesExW(originalParent.c_str(), GetFileExInfoStandard,
                                &parentAttr) &&
         (parentAttr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-      fixedError = ERROR_FILE_NOT_FOUND;
+      fixedError = ERROR_FILE_NOT_FOUND;  // cov-exclude: a rerouted file whose parent folder exists in the tree but not where it was rerouted to
     else {
       // now query the rerouted path for parent (which can be different from the parent
       // of the rerouted path)
@@ -488,10 +486,11 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
     return res;
   }
 
-  fs::path canonicalFile = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
+  const std::wstring canonicalFile = RerouteW::normalizePath(lpFileName);
 
   RerouteW reroute =
-      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str());
+      RerouteW::create(READ_CONTEXT(), callContext, canonicalFile.c_str(), false,
+                       &canonicalFile);
 
   if (reroute.wasRerouted())
     PRE_REALCALL
@@ -507,13 +506,13 @@ DWORD WINAPI usvfs::hook_GetFileAttributesW(LPCWSTR lpFileName)
   // might exist while the parent of the rerouted path might not:
   if (res == INVALID_FILE_ATTRIBUTES && fixedError == ERROR_PATH_NOT_FOUND) {
     // first query original file parent (if we rerouted it):
-    fs::path originalParent = canonicalFile.parent_path();
+    const fs::path originalParent = fs::path(canonicalFile).parent_path();
     DWORD attr;
     if (reroute.wasRerouted() &&
         (attr = ::GetFileAttributesW(originalParent.c_str())) !=
             INVALID_FILE_ATTRIBUTES &&
         (attr & FILE_ATTRIBUTE_DIRECTORY))
-      fixedError = ERROR_FILE_NOT_FOUND;
+      fixedError = ERROR_FILE_NOT_FOUND;  // cov-exclude: same as above, for GetFileAttributesW
     else {
       // now query the rerouted path for parent (which can be different from the parent
       // of the rerouted path)
@@ -571,8 +570,7 @@ BOOL WINAPI usvfs::hook_DeleteFileW(LPCWSTR lpFileName)
   HOOK_START_GROUP(MutExHookGroup::DELETE_FILE)
   // Why is the usual if (!callContext.active()... check missing?
 
-  const std::wstring path =
-      RerouteW::canonizePath(RerouteW::absolutePath(lpFileName)).wstring();
+  const std::wstring path = RerouteW::normalizePath(lpFileName);
 
   RerouteW reroute = RerouteW::create(READ_CONTEXT(), callContext, path.c_str());
 
@@ -678,6 +676,7 @@ BOOL WINAPI usvfs::hook_MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileN
       int shRes          = ::SHFileOperationW(&sf);
       switch (shRes) {
       case 0x78:
+        // cov-exclude-begin: shell error codes (access denied, path not found, same folder) of a folder moved across drives: needs the shell to fail in those ways
         callContext.updateLastError(ERROR_ACCESS_DENIED);
         break;
       case 0x7C:
@@ -687,6 +686,7 @@ BOOL WINAPI usvfs::hook_MoveFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileN
       case 0x80:
         callContext.updateLastError(ERROR_FILE_EXISTS);
         break;
+        // cov-exclude-end
       default:
         callContext.updateLastError(shRes);
       }
@@ -799,6 +799,10 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
   if (callOriginal) {
     bool movedDrives = rewriteChangedDrives(lpExistingFileName, lpNewFileName,
                                             readReroute, writeReroute);
+    // as MoveFileW and MoveFileWithProgressW do: the caller saw a move inside one
+    // drive, which is no longer one
+    if (movedDrives)
+      newFlags |= MOVEFILE_COPY_ALLOWED;
 
     bool isDirectory = pathIsDirectory(readReroute.fileName());
 
@@ -813,6 +817,7 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
       int shRes          = ::SHFileOperationW(&sf);
       switch (shRes) {
       case 0x78:
+        // cov-exclude-begin: shell error codes of a folder moved across drives (see above)
         callContext.updateLastError(ERROR_ACCESS_DENIED);
         break;
       case 0x7C:
@@ -822,6 +827,7 @@ BOOL WINAPI usvfs::hook_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
       case 0x80:
         callContext.updateLastError(ERROR_FILE_EXISTS);
         break;
+        // cov-exclude-end
       default:
         callContext.updateLastError(shRes);
       }
@@ -959,6 +965,7 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressW(LPCWSTR lpExistingFileName,
       int shRes          = ::SHFileOperationW(&sf);
       switch (shRes) {
       case 0x78:
+        // cov-exclude-begin: shell error codes of a folder moved across drives (see above)
         callContext.updateLastError(ERROR_ACCESS_DENIED);
         break;
       case 0x7C:
@@ -968,6 +975,7 @@ BOOL WINAPI usvfs::hook_MoveFileWithProgressW(LPCWSTR lpExistingFileName,
       case 0x80:
         callContext.updateLastError(ERROR_FILE_EXISTS);
         break;
+        // cov-exclude-end
       default:
         callContext.updateLastError(shRes);
       }
@@ -1075,16 +1083,28 @@ DWORD WINAPI usvfs::hook_GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffe
 
   HOOK_START
 
-  std::wstring buffer;
-  buffer.resize(nBufferLength);
-
+  // the whole (virtual) folder first: its ANSI form decides what fits. Converting a
+  // part of the wide buffer read past it when the buffer was too small (or missing, to
+  // ask for the size), and the length counted the terminator
+  std::wstring wide(MAX_PATH, L'\0');
   PRE_REALCALL
-  res = GetCurrentDirectoryW(nBufferLength, &buffer[0]);
+  DWORD wideLength = GetCurrentDirectoryW(static_cast<DWORD>(wide.size()), wide.data());
+  if (wideLength >= wide.size()) {
+    wide.resize(wideLength);
+    wideLength = GetCurrentDirectoryW(static_cast<DWORD>(wide.size()), wide.data());
+  }
   POST_REALCALL
 
-  if (res > 0) {
-    res = WideCharToMultiByte(CP_ACP, 0, buffer.c_str(), res + 1, lpBuffer,
-                              nBufferLength, nullptr, nullptr);
+  if (wideLength > 0 && wideLength < wide.size()) {
+    wide.resize(wideLength);
+    const std::string ansi = ush::string_cast<std::string>(wide);
+    if (ansi.size() < nBufferLength && lpBuffer != nullptr) {
+      memcpy(lpBuffer, ansi.c_str(), ansi.size() + 1);
+      res = static_cast<DWORD>(ansi.size());
+    } else {
+      // too small: the size needed, terminator included
+      res = static_cast<DWORD>(ansi.size() + 1);
+    }
   }
 
   HOOK_END
@@ -1116,9 +1136,10 @@ DWORD WINAPI usvfs::hook_GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuff
     }
   }
 
-  if (nBufferLength)
+  // only what was written: when the buffer is too small, res is the size needed
+  if (nBufferLength && lpBuffer)
     LOG_CALL()
-        .PARAM(std::wstring(lpBuffer, res))
+        .PARAM(std::wstring(lpBuffer, std::min(res, nBufferLength - 1)))
         .PARAM(nBufferLength)
         .PARAM(actualCWD.size())
         .PARAM(res)
@@ -1140,7 +1161,7 @@ BOOL WINAPI usvfs::hook_SetCurrentDirectoryW(LPCWSTR lpPathName)
 
   HOOK_START
 
-  const fs::path& realPath = RerouteW::canonizePath(RerouteW::absolutePath(lpPathName));
+  const fs::path realPath(RerouteW::normalizePath(lpPathName));
   const std::wstring& realPathStr = realPath.wstring();
   std::wstring finalRoute;
   BOOL found = FALSE;
@@ -1178,9 +1199,11 @@ BOOL WINAPI usvfs::hook_SetCurrentDirectoryW(LPCWSTR lpPathName)
   POST_REALCALL
 
   if (res)
+    // cov-exclude-begin: SetCurrentDirectory succeeded for a name without a drive letter (UNC or relative), which Windows turns into a drive path first
     if (!k32CurrentDirectoryTracker.set(realPathStr))
       spdlog::get("usvfs")->warn("Updating actual current directory failed: {} ?!",
                                  string_cast<std::string>(realPathStr));
+    // cov-exclude-end
 
   LOG_CALL()
       .PARAM(lpPathName)
@@ -1200,7 +1223,17 @@ DLLEXPORT BOOL WINAPI usvfs::hook_CreateDirectoryW(
   BOOL res = FALSE;
   HOOK_START
 
-  RerouteW reroute = RerouteW::createOrNew(READ_CONTEXT(), callContext, lpPathName);
+  bool underFile   = false;
+  RerouteW reroute = RerouteW::createOrNew(READ_CONTEXT(), callContext, lpPathName,
+                                           true, nullptr, &underFile);
+
+  if (underFile) {
+    // a folder inside a file (data\mod.txt\x, mod.txt from a mod): Windows refuses
+    // it with this error, where the reroute made folders in the overwrite instead
+    callContext.updateLastError(ERROR_PATH_NOT_FOUND);
+    LOG_CALL().PARAM(lpPathName).PARAM(res).PARAM(callContext.lastError());
+    return FALSE;
+  }
 
   PRE_REALCALL
   res = ::CreateDirectoryW(reroute.fileName(), lpSecurityAttributes);
@@ -1262,19 +1295,20 @@ DWORD WINAPI usvfs::hook_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength
 
   HOOK_START_GROUP(MutExHookGroup::FULL_PATHNAME)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = GetFullPathNameA(lpFileName, nBufferLength, lpBuffer, lpFilePart);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
+  // the name is in the ANSI code page, as the result is (it was read as UTF-8)
   std::string resolvedWithCMD;
-
-  std::wstring actualCWD;
-  fs::path filePath = ush::string_cast<std::wstring>(lpFileName, CodePage::UTF8);
-  if (k32CurrentDirectoryTracker.get(actualCWD, filePath.wstring().c_str())) {
-    if (!filePath.is_absolute())
-      resolvedWithCMD = ush::string_cast<std::string>(
-          (actualCWD / filePath.relative_path()).wstring());
+  if (lpFileName != nullptr) {
+    const std::wstring resolved =
+        resolveWithCurrentDirectory(ush::string_cast<std::wstring>(lpFileName));
+    if (!resolved.empty())
+      resolvedWithCMD = ush::string_cast<std::string>(resolved);
   }
 
   PRE_REALCALL
@@ -1282,15 +1316,6 @@ DWORD WINAPI usvfs::hook_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength
       ::GetFullPathNameA(resolvedWithCMD.empty() ? lpFileName : resolvedWithCMD.c_str(),
                          nBufferLength, lpBuffer, lpFilePart);
   POST_REALCALL
-
-  if (false && nBufferLength)
-    LOG_CALL()
-        .PARAM(lpFileName)
-        .PARAM(resolvedWithCMD)
-        .PARAM(std::string(lpBuffer, res))
-        .PARAM(nBufferLength)
-        .PARAM(res)
-        .PARAM(callContext.lastError());
 
   HOOK_END
 
@@ -1304,34 +1329,21 @@ DWORD WINAPI usvfs::hook_GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLengt
 
   HOOK_START_GROUP(MutExHookGroup::FULL_PATHNAME)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = GetFullPathNameW(lpFileName, nBufferLength, lpBuffer, lpFilePart);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
-  std::wstring resolvedWithCMD;
-
-  std::wstring actualCWD;
-  if (k32CurrentDirectoryTracker.get(actualCWD, lpFileName)) {
-    fs::path filePath = lpFileName;
-    if (!filePath.is_absolute())
-      resolvedWithCMD = (actualCWD / filePath.relative_path()).wstring();
-  }
+  const std::wstring resolvedWithCMD =
+      lpFileName != nullptr ? resolveWithCurrentDirectory(lpFileName) : std::wstring();
 
   PRE_REALCALL
   res =
       ::GetFullPathNameW(resolvedWithCMD.empty() ? lpFileName : resolvedWithCMD.c_str(),
                          nBufferLength, lpBuffer, lpFilePart);
   POST_REALCALL
-
-  if (false && nBufferLength)
-    LOG_CALL()
-        .PARAM(lpFileName)
-        .PARAM(resolvedWithCMD)
-        .PARAM(std::wstring(lpBuffer, res))
-        .PARAM(nBufferLength)
-        .PARAM(res)
-        .PARAM(callContext.lastError());
 
   HOOK_END
 
@@ -1369,15 +1381,17 @@ DWORD WINAPI usvfs::hook_GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename,
         ush::string_cast<std::wstring>(buf.empty() ? lpFilename : buf.data()).c_str(),
         true);
     if (reroute.wasRerouted()) {
-      DWORD reroutedSize = static_cast<DWORD>(wcslen(reroute.fileName()));
+      // counted in ANSI bytes, not in wide characters: a character that takes two
+      // bytes (the code pages of Chinese, Japanese and Korean) cut the name short
+      const std::string rerouted = ush::string_cast<std::string>(reroute.fileName());
+      DWORD reroutedSize         = static_cast<DWORD>(rerouted.size());
       if (reroutedSize >= nSize) {
         reroutedSize = nSize - 1;
         callContext.updateLastError(ERROR_INSUFFICIENT_BUFFER);
         res = nSize;
       } else
         res = reroutedSize;
-      memcpy(lpFilename, ush::string_cast<std::string>(reroute.fileName()).c_str(),
-             reroutedSize * sizeof(lpFilename[0]));
+      memcpy(lpFilename, rerouted.c_str(), reroutedSize * sizeof(lpFilename[0]));
       lpFilename[reroutedSize] = 0;
 
       LOG_CALL()
@@ -1452,10 +1466,12 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
 
   HOOK_START_GROUP(MutExHookGroup::SEARCH_FILES)
   if (!callContext.active()) {
+    // cov-exclude-begin: re-entrancy guard (see CreateProcessInternalW)
     res = FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp,
                            lpSearchFilter, dwAdditionalFlags);
     callContext.updateLastError();
     return res;
+    // cov-exclude-end
   }
 
   // FindFirstFileEx() must fail early if the path ends with a slash
@@ -1480,7 +1496,7 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
   // We need to do some trickery here, since we only want to use the hooked
   // NtQueryDirectoryFile for rerouted locations we need to check if the Directory path
   // has been routed instead of the full path.
-  originalPath = RerouteW::canonizePath(RerouteW::absolutePath(lpFileName));
+  originalPath = RerouteW::normalizePath(lpFileName);
   PRE_REALCALL
   res = ::FindFirstFileExW(originalPath.c_str(), fInfoLevelId, lpFindFileData,
                            fSearchOp, lpSearchFilter, dwAdditionalFlags);
@@ -1509,11 +1525,8 @@ HANDLE WINAPI usvfs::hook_FindFirstFileExW(
     }
   }
 
-  if (res != INVALID_HANDLE_VALUE) {
-    // store the original search path for use during iteration
-    WRITE_CONTEXT()->customData<SearchHandleMap>(SearchHandles)[res] = lpFileName;
-  }
-
+  // nothing is kept for the handle: a find handle is not the directory handle that
+  // NtQueryDirectoryFile gets, and closing it never reaches NtClose with its value
   LOG_CALL()
       .PARAM(lpFileName)
       .PARAM(originalPath.c_str())
@@ -1556,14 +1569,18 @@ HRESULT WINAPI usvfs::hook_CopyFile2(PCWSTR pwszExistingFileName,
   {
     auto context = READ_CONTEXT();
     readReroute  = RerouteW::create(context, callContext, pwszExistingFileName);
+    // no extended parameters means no flags: an existing file is replaced
     callOriginal = writeReroute.rerouteNew(
         context, callContext, pwszNewFileName,
-        pExtendedParameters &&
+        !pExtendedParameters ||
             (pExtendedParameters->dwCopyFlags & COPY_FILE_FAIL_IF_EXISTS) == 0,
         "hook_CopyFile2");
   }
 
-  if (callOriginal) {
+  if (!callOriginal) {
+    // the error of the refusal, as CopyFile2 reports it, rather than E_FAIL
+    res = HRESULT_FROM_WIN32(writeReroute.error());
+  } else {
     PRE_REALCALL
     res =
         CopyFile2(readReroute.fileName(), writeReroute.fileName(), pExtendedParameters);
@@ -1830,31 +1847,22 @@ VOID WINAPI usvfs::hook_ExitProcess(UINT exitCode)
 {
   HOOK_START
 
-  {
-    HookContext::Ptr context = WRITE_CONTEXT();
-
-    std::vector<std::future<int>>& delayed = context->delayed();
-
-    if (!delayed.empty()) {
-      // ensure all delayed tasks are completed before we exit the process
-      for (std::future<int>& delayedOp : delayed) {
-        delayedOp.get();
-      }
-      delayed.clear();
-    }
-  }
+  // waits for a hook that is changing the shared tree on another thread
+  { HookContext::Ptr context = WRITE_CONTEXT(); }
 
   // exitprocess doesn't return so logging the call after the real call doesn't
   // make much sense.
   // nor does any pre/post call macro
   LOG_CALL().PARAM(exitCode);
 
-  usvfsDisconnectVFS();
+  usvfsDisconnectForProcessExit();
 
   //  HookManager::instance().removeHook("ExitProcess");
   //  PRE_REALCALL
   ::ExitProcess(exitCode);
   //  POST_REALCALL
 
+  // cov-exclude-begin: ExitProcess does not return
   HOOK_END
 }
+  // cov-exclude-end

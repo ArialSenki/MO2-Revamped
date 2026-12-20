@@ -17,6 +17,8 @@
 // Modifications 2013-03-27 to 2013-03-29 by Sebastian Herbord
 
 #include "qtgroupingproxy.h"
+#include "fluenticons.h"
+#include "modlist.h"
 #include <log.h>
 
 #include <QDebug>
@@ -297,9 +299,11 @@ QModelIndex QtGroupingProxy::index(int row, int column, const QModelIndex& paren
     return QModelIndex();
   }
 
+  // cov-exclude-begin: hasIndex() above already refused it, columnCount() being 0
   if (parent.column() > 0) {
     return QModelIndex();
   }
+  // cov-exclude-end
 
   /* We save the instructions to make the parent of the index in a struct.
    * The place of the struct in the list is stored in the internalId
@@ -401,15 +405,12 @@ QVariant QtGroupingProxy::data(const QModelIndex& index, int role) const
     if ((role != Qt::DisplayRole) && (role != Qt::EditRole)) {
       switch (role) {
       case Qt::ForegroundRole: {
-        return QBrush(Qt::gray);
+        return QBrush(FluentIcons::color(FluentIcons::Tone::Muted));
       } break;
       case Qt::FontRole: {
         QFont font(m_groupMaps[row][column].value(Qt::FontRole).value<QFont>());
         font.setItalic(true);
         return font;
-      } break;
-      case Qt::TextAlignmentRole: {
-        return Qt::AlignHCenter;
       } break;
       case Qt::UserRole: {
         return m_groupMaps[row][column].value(Qt::DisplayRole).toString();
@@ -434,6 +435,12 @@ QVariant QtGroupingProxy::data(const QModelIndex& index, int role) const
           return Qt::PartiallyChecked;
       } break;
       default: {
+        // a heading is no mod: answering with its first mod's index made the
+        // list treat the heading as that mod (its colors, flags and actions)
+        if (role == ModList::IndexRole || role == Qt::BackgroundRole ||
+            role == ModList::ScrollMarkRole) {
+          return QVariant();
+        }
         QModelIndex parentIndex = this->index(row, 0, index.parent());
         if (m_groupMap.value(row).count() > 0) {
           return this->index(0, column, parentIndex).data(role);
@@ -458,7 +465,7 @@ QVariant QtGroupingProxy::data(const QModelIndex& index, int role) const
 
     // for column 0 we gather data from the grouped column instead
     if (column == 0)
-      column = m_groupedColumn;
+      column = m_groupedColumn;  // cov-exclude: every group has a text for column 0
 
     // map all data from children to columns of group to allow grouping one level up
     QVariantList variantsOfChildren;
@@ -739,27 +746,6 @@ void QtGroupingProxy::fetchMore(const QModelIndex& parent)
   return sourceModel()->fetchMore(mapToSource(parent));
 }
 
-QModelIndex QtGroupingProxy::addEmptyGroup(const RowData& data)
-{
-  int newRow = m_groupMaps.count();
-  beginInsertRows(QModelIndex(), newRow, newRow);
-  m_groupMaps << data;
-  endInsertRows();
-  return index(newRow, 0, QModelIndex());
-}
-
-bool QtGroupingProxy::removeGroup(const QModelIndex& idx)
-{
-  beginRemoveRows(idx.parent(), idx.row(), idx.row());
-  m_groupMap.remove(idx.row());
-  m_groupMaps.removeAt(idx.row());
-  m_parentCreateList.removeAt(idx.internalId());
-  endRemoveRows();
-
-  // TODO: only true if all data could be unset.
-  return true;
-}
-
 bool QtGroupingProxy::hasChildren(const QModelIndex& parent) const
 {
   if (!parent.isValid()) {
@@ -906,43 +892,27 @@ void QtGroupingProxy::modelDataChanged(const QModelIndex& topLeft,
 {
   // TODO: need to look in the groupedColumn and see if it changed and changed grouping
   // accordingly
-  QModelIndex proxyTopLeft = mapFromSource(topLeft);
-  if (!proxyTopLeft.isValid())
+  if (!topLeft.isValid()) {
     return;
+  }
 
-  if (topLeft == bottomRight) {
-    emit dataChanged(proxyTopLeft, proxyTopLeft);
-  } else {
-    QModelIndex proxyBottomRight = mapFromSource(bottomRight);
-    emit dataChanged(proxyTopLeft, proxyBottomRight);
+  // MO2 Revamped: a mod can sit in several groups, and a range can span groups;
+  // a dataChanged() whose corners have different parents only reaches the first
+  // parent's rows, so a filter missed the others. Each group's rows and the top
+  // level are notified on their own (grouping is rare and these are cheap).
+  const int left  = topLeft.column();
+  const int right = bottomRight.isValid() ? bottomRight.column()
+                                          : columnCount(QModelIndex()) - 1;
+  const int top   = rowCount(QModelIndex());
+  if (top > 0) {
+    emit dataChanged(index(0, left, QModelIndex()), index(top - 1, right, QModelIndex()));
+  }
+  for (int group = 0; group < m_groupMaps.count(); ++group) {
+    const QModelIndex parent = index(group, 0, QModelIndex());
+    const int rows           = rowCount(parent);
+    if (rows > 0) {
+      emit dataChanged(index(0, left, parent), index(rows - 1, right, parent));
+    }
   }
 }
 
-bool QtGroupingProxy::isAGroupSelected(const QModelIndexList& list) const
-{
-  foreach (const QModelIndex& index, list) {
-    if (isGroup(index))
-      return true;
-  }
-  return false;
-}
-
-void QtGroupingProxy::dumpGroups() const
-{
-  QString s;
-  QDebug debug(&s);
-
-  debug << "m_groupMap:\n";
-  for (int groupIndex = -1; groupIndex < m_groupMap.keys().count() - 1; groupIndex++) {
-    debug << groupIndex << " : " << m_groupMap.value(groupIndex) << "\n";
-  }
-
-  debug << "m_groupMaps:\n";
-  for (int groupIndex = 0; groupIndex < m_groupMaps.count(); groupIndex++) {
-    debug << m_groupMaps[groupIndex] << ": " << m_groupMap.value(groupIndex) << "\n";
-  }
-
-  debug << m_groupMap.value(std::numeric_limits<quint32>::max());
-
-  log::debug("{}", s);
-}

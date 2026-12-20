@@ -23,17 +23,26 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "executableslist.h"
 #include "instancemanager.h"
 #include "modelutils.h"
+#include "nexusoauthcore.h"
+#include "revampedversion.h"
 #include "serverinfo.h"
+#include "selfupdater.h"
 #include "settingsutilities.h"
 #include "shared/appconfig.h"
 #include <expanderwidget.h>
 #include <iplugingame.h>
 #include <utility.h>
+#include <QRegularExpression>
+#include <QFile>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QLocale>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QGuiApplication>
+#include <QScreen>
+#include <algorithm>
 
 using namespace MOBase;
 using namespace MOShared;
@@ -76,7 +85,7 @@ Settings::Settings(const QString& path, bool globalInstance)
   if (globalInstance) {
     if (s_Instance != nullptr) {
       throw std::runtime_error("second instance of \"Settings\" created");
-    } else {
+    } else {  // cov-exclude: the jump over the else block after a throw, no line of its own runs
       s_Instance = this;
     }
   }
@@ -117,81 +126,22 @@ void Settings::processUpdates(const QVersionNumber& currentVersion,
     return;
   }
 
+  // the me3 and Mod Engine 2 betas and their game modes are gone; Revamped
+  // builds share MO2's version, so this runs on every start (a key that is
+  // not there is left alone)
+  for (const char* key :
+       {"beta_features", "beta_me3", "beta_me2", "revamped_mode", "revamped_mode_me3",
+        "revamped_mode_me2", "revamped_mode_parent", "revamped_mode_parent_dir",
+        "revamped_mode_launcher"}) {
+    remove(m_Settings, "Settings", key);
+  }
+
   if (currentVersion == lastVersion) {
     return;
   }
 
   log::info("updating from {} to {}", lastVersion.toString(),
             currentVersion.toString());
-
-  auto version = [&](const QVersionNumber& v, auto&& f) {
-    if (lastVersion < v) {
-      log::debug("processing updates for {}", v.toString());
-      f();
-    }
-  };
-
-  version({2, 2, 0}, [&] {
-    remove(m_Settings, "Settings", "steam_password");
-    remove(m_Settings, "Settings", "nexus_username");
-    remove(m_Settings, "Settings", "nexus_password");
-    remove(m_Settings, "Settings", "nexus_login");
-    remove(m_Settings, "Settings", "nexus_api_key");
-    remove(m_Settings, "Settings", "ask_for_nexuspw");
-    remove(m_Settings, "Settings", "nmm_version");
-
-    removeSection(m_Settings, "Servers");
-  });
-
-  version({2, 2, 1}, [&] {
-    remove(m_Settings, "General", "mod_info_tabs");
-    remove(m_Settings, "General", "mod_info_conflict_expanders");
-    remove(m_Settings, "General", "mod_info_conflicts");
-    remove(m_Settings, "General", "mod_info_advanced_conflicts");
-    remove(m_Settings, "General", "mod_info_conflicts_overwrite");
-    remove(m_Settings, "General", "mod_info_conflicts_noconflict");
-    remove(m_Settings, "General", "mod_info_conflicts_overwritten");
-  });
-
-  version({2, 2, 2}, [&] {
-    // log splitter is gone, it's a dock now
-    remove(m_Settings, "General", "log_split");
-
-    // moved to widgets
-    remove(m_Settings, "General", "mod_info_conflicts_tab");
-    remove(m_Settings, "General", "mod_info_conflicts_general_expanders");
-    remove(m_Settings, "General", "mod_info_conflicts_general_overwrite");
-    remove(m_Settings, "General", "mod_info_conflicts_general_noconflict");
-    remove(m_Settings, "General", "mod_info_conflicts_general_overwritten");
-    remove(m_Settings, "General", "mod_info_conflicts_advanced_list");
-    remove(m_Settings, "General", "mod_info_conflicts_advanced_options");
-    remove(m_Settings, "General", "mod_info_tab_order");
-    remove(m_Settings, "General", "mod_info_dialog_images_show_dds");
-
-    // moved to geometry
-    remove(m_Settings, "General", "window_geometry");
-    remove(m_Settings, "General", "window_state");
-    remove(m_Settings, "General", "toolbar_size");
-    remove(m_Settings, "General", "toolbar_button_style");
-    remove(m_Settings, "General", "menubar_visible");
-    remove(m_Settings, "General", "statusbar_visible");
-    remove(m_Settings, "General", "window_split");
-    remove(m_Settings, "General", "window_monitor");
-    remove(m_Settings, "General", "browser_geometry");
-    remove(m_Settings, "General", "filters_visible");
-
-    // this was supposed to have been removed above when updating from 2.2.0,
-    // but it wasn't in Settings, it was in General
-    remove(m_Settings, "General", "ask_for_nexuspw");
-
-    m_Network.updateFromOldMap();
-  });
-
-  version({2, 4, 0}, [&] {
-    // removed
-    remove(m_Settings, "Settings", "hide_unchecked_plugins");
-    remove(m_Settings, "Settings", "load_mechanism");
-  });
 
   // save version in all case
   set(m_Settings, "General", "version", currentVersion.toString());
@@ -214,14 +164,47 @@ void Settings::setCheckForUpdates(bool b)
   set(m_Settings, "Settings", "check_for_updates", b);
 }
 
-bool Settings::usePrereleases() const
+// the channel follows the build: a beta build hears of the next beta, a
+// development build of everything, a stable build only of stable releases.
+// Betas are pre-releases on GitHub, and with a fixed "stable" someone on a beta
+// would never learn of the one that replaces it. Settings stores a channel only
+// when the user changes it. "use_prereleases" is the older switch: earlier
+// builds wrote it on every OK in Settings, so only "true" was a choice.
+UpdateChannel Settings::updateChannel() const
 {
-  return get<bool>(m_Settings, "Settings", "use_prereleases", false);
+  const int stored = get<int>(m_Settings, "Settings", "update_channel", -1);
+  if (stored >= static_cast<int>(UpdateChannel::Stable) &&
+      stored <= static_cast<int>(UpdateChannel::Dev)) {
+    return static_cast<UpdateChannel>(stored);
+  }
+
+  const UpdateChannel build = SelfUpdater::buildChannel();
+  if (get<bool>(m_Settings, "Settings", "use_prereleases", false) &&
+      build == UpdateChannel::Stable) {
+    return UpdateChannel::Beta;
+  }
+
+  return build;
 }
 
-void Settings::setUsePrereleases(bool b)
+void Settings::setUpdateChannel(UpdateChannel channel)
 {
-  set(m_Settings, "Settings", "use_prereleases", b);
+  remove(m_Settings, "Settings", "use_prereleases");
+  set(m_Settings, "Settings", "update_channel", static_cast<int>(channel));
+}
+
+QString Settings::skippedUpdate() const
+{
+  return get<QString>(m_Settings, "Settings", "skipped_update", QString());
+}
+
+void Settings::setSkippedUpdate(const QString& tag)
+{
+  if (tag.isEmpty()) {
+    remove(m_Settings, "Settings", "skipped_update");
+  } else {
+    set(m_Settings, "Settings", "skipped_update", tag);
+  }
 }
 
 bool Settings::profileLocalInis() const
@@ -270,19 +253,9 @@ bool Settings::useSplash() const
   return get<bool>(m_Settings, "Settings", "use_splash", true);
 }
 
-void Settings::setUseSplash(bool b)
-{
-  set(m_Settings, "Settings", "use_splash", b);
-}
-
 std::size_t Settings::refreshThreadCount() const
 {
   return get<std::size_t>(m_Settings, "Settings", "refresh_thread_count", 10);
-}
-
-void Settings::setRefreshThreadCount(std::size_t n) const
-{
-  return set(m_Settings, "Settings", "refresh_thread_count", n);
 }
 
 std::optional<QVersionNumber> Settings::version() const
@@ -324,6 +297,11 @@ QString Settings::executablesBlacklist() const
 bool Settings::isExecutableBlacklisted(const QString& s) const
 {
   for (auto exec : executablesBlacklist().split(";")) {
+    // MO2 Revamped: an empty blacklist is saved as "", don't match on it
+    exec = exec.trimmed();
+    if (exec.isEmpty()) {
+      continue;
+    }
     if (exec.compare(s, Qt::CaseInsensitive) == 0) {
       return true;
     }
@@ -402,7 +380,19 @@ void Settings::setExecutables(const std::vector<std::map<QString, QVariant>>& v)
     return;
   }
 
-  if (current.size() > v.size()) {
+  // MO2 Revamped: a key the new entries don't have (the legacy "custom" one)
+  // would stay behind, and upgradeFromCustom() would run on every start
+  bool staleKeys = false;
+  for (std::size_t i = 0; i < current.size() && i < v.size() && !staleKeys; ++i) {
+    for (auto&& p : current[i]) {
+      if (v[i].find(p.first) == v[i].end()) {
+        staleKeys = true;
+        break;
+      }
+    }
+  }
+
+  if (current.size() > v.size() || staleKeys) {
     // Qt can't remove array elements, the section must be cleared
     removeSection(m_Settings, "customExecutables");
   }
@@ -415,6 +405,21 @@ void Settings::setExecutables(const std::vector<std::map<QString, QVariant>>& v)
     for (auto&& p : map) {
       swa.set(p.first, p.second);
     }
+  }
+}
+
+QStringList Settings::removedPluginExecutables() const
+{
+  return get<QStringList>(m_Settings, "Settings", "removed_plugin_executables",
+                          QStringList());
+}
+
+void Settings::setRemovedPluginExecutables(const QStringList& titles)
+{
+  if (titles.isEmpty()) {
+    remove(m_Settings, "Settings", "removed_plugin_executables");
+  } else {
+    set(m_Settings, "Settings", "removed_plugin_executables", titles);
   }
 }
 
@@ -542,7 +547,17 @@ QSettings::Status Settings::sync() const
 {
   m_Settings.sync();
 
-  const auto s = m_Settings.status();
+  auto s = m_Settings.status();
+
+  // MO2 Revamped: a status is never cleared, so one failed save was reported at
+  // every later one. A new object on the same file shares the changes still
+  // unsaved and tries to write them: its status is how things are now. Twice,
+  // as a format error met while reading hides an error met while writing
+  for (int attempt = 0; attempt < 2 && s != QSettings::NoError; ++attempt) {
+    QSettings again(m_Settings.fileName(), m_Settings.format());
+    again.sync();
+    s = again.status();
+  }
 
   // there's a bug in Qt at least until 5.15.0 where a utf-8 bom in the ini is
   // handled correctly but still sets FormatError
@@ -556,16 +571,15 @@ QSettings::Status Settings::sync() const
   // somewhere
   //
   //
-  // the other problem is that the status is never reset, not even when calling
-  // sync(), so the FormatError that's returned here is actually from reading
-  // the ini, not writing it
+  // the other problem is that a FormatError returned here is from reading the
+  // ini, not writing it
   //
   //
   // since it's impossible to get a FormatError on write, it's considered to
   // be a NoError here
 
   if (s == QSettings::FormatError) {
-    return QSettings::NoError;
+    return QSettings::NoError;  // cov-exclude: the retries meet no format error with this Qt, which reports one only to the object that parses the broken section
   } else {
     return s;
   }
@@ -627,6 +641,22 @@ bool GameSettings::forceEnableCoreFiles() const
 void GameSettings::setForceEnableCoreFiles(bool b)
 {
   set(m_Settings, "Settings", "force_enable_core_files", b);
+}
+
+// MO2 Revamped: [Settings] deployment=real|vfs; anything else is vfs
+bool GameSettings::realDeployment() const
+{
+  // MO2 Revamped: on by default for every game whose plugin declares a
+  // deployment; "classic" (set by hand) keeps the VFS. The "vfs" an earlier
+  // test build's switch wrote no longer counts
+  return get<QString>(m_Settings, "Settings", "deployment", QStringLiteral("real"))
+             .trimmed()
+             .compare(QLatin1String("classic"), Qt::CaseInsensitive) != 0;
+}
+
+void GameSettings::setRealDeployment(bool b)
+{
+  set(m_Settings, "Settings", "deployment", b ? QStringLiteral("real") : QStringLiteral("classic"));
 }
 
 std::optional<QString> GameSettings::directory() const
@@ -768,7 +798,37 @@ void GeometrySettings::ensureWindowOnScreen(QWidget* w) const
       centerOnMonitor(w, -1);
 
       log::warn("window '{}' now at {}", w->objectName(), w->geometry());
+      return;
     }
+
+    // MO2 Revamped: partly off its screen (a size saved on a larger screen or
+    // at another scale, or opened from an instance switch): moved, and made
+    // smaller if needed, to fit the screen's work area
+    if (w->isMaximized() || w->isFullScreen() || w->isMinimized()) {
+      return;
+    }
+    QScreen* screen = QGuiApplication::screenAt(w->frameGeometry().center());
+    if (screen == nullptr) {
+      screen = w->screen();
+    }
+    if (screen == nullptr) {
+      return;  // cov-exclude: QWidget::screen() of a window that has a screen never gives none
+    }
+    const QRect area  = screen->availableGeometry();
+    const QRect frame = w->frameGeometry();
+    if (area.contains(frame)) {
+      return;
+    }
+    const QSize frameRoom = frame.size() - w->geometry().size();
+    const QSize size      = frame.size().boundedTo(area.size());
+    const QPoint topLeft(std::clamp(frame.left(), area.left(), area.right() - size.width() + 1),
+                         std::clamp(frame.top(), area.top(), area.bottom() - size.height() + 1));
+    if (size != frame.size()) {
+      w->resize(size - frameRoom);
+    }
+    w->move(topLeft);
+    log::debug("window '{}' was partly off its screen, now at {}", w->objectName(),
+               w->frameGeometry());
   });
 }
 
@@ -873,6 +933,26 @@ void GeometrySettings::restoreToolbars(QMainWindow* w) const
 // that took an earlier one ("fluent_toolbar_v4" stored 28 px icons only)
 static constexpr auto FluentToolbarKey = "fluent_toolbar_v4_compact";
 
+bool GeometrySettings::downloadColumnsCompacted() const
+{
+  return get<bool>(m_Settings, "Geometry", "download_columns_compact_3", false);
+}
+
+void GeometrySettings::setDownloadColumnsCompacted(bool b)
+{
+  set(m_Settings, "Geometry", "download_columns_compact_3", b);
+}
+
+bool GeometrySettings::pluginColumnsRemeasured() const
+{
+  return get<bool>(m_Settings, "Geometry", "plugin_columns_remeasured", false);
+}
+
+void GeometrySettings::setPluginColumnsRemeasured(bool b)
+{
+  set(m_Settings, "Geometry", "plugin_columns_remeasured", b);
+}
+
 bool GeometrySettings::fluentToolbarApplied() const
 {
   return get<bool>(m_Settings, "Geometry", FluentToolbarKey, false);
@@ -908,28 +988,13 @@ QStringList GeometrySettings::modInfoTabOrder() const
 {
   QStringList v;
 
-  if (m_Settings.contains("mod_info_tabs")) {
-    // old byte array from 2.2.0
-    QDataStream stream(m_Settings.value("mod_info_tabs").toByteArray());
+  QString string = get<QString>(m_Settings, "Widgets", "ModInfoTabOrder", "");
+  QTextStream stream(&string);
 
-    int count = 0;
-    stream >> count;
-
-    for (int i = 0; i < count; ++i) {
-      QString s;
-      stream >> s;
-      v.push_back(s);
-    }
-  } else {
-    // string list since 2.2.1
-    QString string = get<QString>(m_Settings, "Widgets", "ModInfoTabOrder", "");
-    QTextStream stream(&string);
-
-    while (!stream.atEnd()) {
-      QString s;
-      stream >> s;
-      v.push_back(s);
-    }
+  while (!stream.atEnd()) {
+    QString s;
+    stream >> s;
+    v.push_back(s);
   }
 
   return v;
@@ -950,10 +1015,71 @@ void GeometrySettings::setCenterDialogs(bool b)
   set(m_Settings, "Settings", "center_dialogs", b);
 }
 
+namespace
+{
+// the monitor with that name, null when it isn't connected (or no name)
+QScreen* screenNamed(const QString& name)
+{
+  for (QScreen* screen : QGuiApplication::screens()) {
+    if (!name.isEmpty() && screen->name() == name) {
+      return screen;
+    }
+  }
+  return nullptr;
+}
+}  // namespace
+
+QRect GeometrySettings::placedOnScreen(const QRect& window, const QRect& from,
+                                       const QRect& to)
+{
+  const QSize size(qMin(window.width(), to.width()),
+                   qMin(window.height(), to.height()));
+  const QPoint offset = window.topLeft() - from.topLeft();
+  const int x = qBound(to.left(), to.left() + offset.x(),
+                       to.left() + to.width() - size.width());
+  const int y = qBound(to.top(), to.top() + offset.y(),
+                       to.top() + to.height() - size.height());
+  return QRect(QPoint(x, y), size);
+}
+
+void GeometrySettings::moveToLastScreen(QWidget* w)
+{
+  QScreen* target = screenNamed(GlobalSettings::lastMainWindowScreen());
+  if (target == nullptr) {
+    return;
+  }
+
+  const bool maximized = w->windowState().testFlag(Qt::WindowMaximized);
+  QRect window         = w->normalGeometry();
+  if (!window.isValid()) {
+    window = w->geometry();
+  }
+  // where it would open: a maximized window may have its normal place elsewhere
+  const QRect shown = maximized ? w->geometry() : window;
+  const QScreen* source = QGuiApplication::screenAt(shown.center());
+  if (source == target) {
+    return;
+  }
+
+  // MO2 Revamped: onto that monitor, the same place from its corner; a window that
+  // was maximized is maximized there
+  const QRect from = source != nullptr ? source->availableGeometry() : window;
+  w->setWindowState(w->windowState() & ~Qt::WindowMaximized);
+  w->setGeometry(placedOnScreen(window, from, target->availableGeometry()));
+  if (maximized) {
+    w->setWindowState(w->windowState() | Qt::WindowMaximized);
+  }
+  // (placedOnScreen() keeps the whole window on the monitor)
+}
+
 void GeometrySettings::centerOnMainWindowMonitor(QWidget* w) const
 {
-  const auto monitor =
+  auto monitor =
       getOptional<int>(m_Settings, "Geometry", "MainWindow_monitor").value_or(-1);
+  // MO2 Revamped: the splash goes where the main window will open
+  if (QScreen* last = screenNamed(GlobalSettings::lastMainWindowScreen())) {
+    monitor = static_cast<int>(QGuiApplication::screens().indexOf(last));
+  }
 
   centerOnMonitor(w, monitor);
 }
@@ -964,8 +1090,11 @@ void GeometrySettings::centerOnMonitor(QWidget* w, int monitor)
 
   if (monitor >= 0 && monitor < QGuiApplication::screens().size()) {
     center = QGuiApplication::screens().at(monitor)->geometry().center();
+  } else if (const QScreen* screen = QGuiApplication::primaryScreen()) {
+    // no screen at all happens under Wine/Proton while it starts
+    center = screen->geometry().center();
   } else {
-    center = QGuiApplication::primaryScreen()->geometry().center();
+    return;  // cov-exclude: a test always has a screen; this is Wine/Proton before the first one exists
   }
 
   w->move(center - w->rect().center());
@@ -993,6 +1122,7 @@ void GeometrySettings::saveMainWindowMonitor(const QMainWindow* w)
     if (auto* screen = handle->screen()) {
       const int screenId = QGuiApplication::screens().indexOf(screen);
       set(m_Settings, "Geometry", "MainWindow_monitor", screenId);
+      GlobalSettings::setLastMainWindowScreen(screen->name());
     }
   }
 }
@@ -1139,6 +1269,16 @@ void WidgetSettings::restoreTreeExpandState(QTreeView* tv, int role) const
       }
     }
   }
+}
+
+std::optional<QString> WidgetSettings::selectedProgram() const
+{
+  return getOptional<QString>(m_Settings, "Widgets", "selected_program");
+}
+
+void WidgetSettings::setSelectedProgram(const QString& title)
+{
+  set(m_Settings, "Widgets", "selected_program", title);
 }
 
 std::optional<int> WidgetSettings::index(const QComboBox* cb) const
@@ -1333,9 +1473,22 @@ void ColorSettings::removePreviousSeparatorColor()
   remove(m_Settings, "General", "previousSeparatorColor");
 }
 
+ColorSettings::NewSeparatorColor ColorSettings::newSeparatorColor() const
+{
+  const int mode = get<int>(m_Settings, "Settings", "newSeparatorColor", 0);
+  return mode >= 0 && mode <= static_cast<int>(NewSeparatorColor::None)
+             ? static_cast<NewSeparatorColor>(mode)
+             : NewSeparatorColor::Random;
+}
+
+void ColorSettings::setNewSeparatorColor(NewSeparatorColor mode)
+{
+  set(m_Settings, "Settings", "newSeparatorColor", static_cast<int>(mode));
+}
+
 bool ColorSettings::colorSeparatorScrollbar() const
 {
-  return get<bool>(m_Settings, "Settings", "colorSeparatorScrollbars", true);
+  return get<bool>(m_Settings, "Settings", "colorSeparatorScrollbars", false);
 }
 
 void ColorSettings::setColorSeparatorScrollbar(bool b)
@@ -1502,11 +1655,6 @@ QVariantMap PluginSettings::descriptions(const QString& pluginName) const
   return m_PluginDescriptions[pluginName];
 }
 
-void PluginSettings::setDescriptions(const QString& pluginName, const QVariantMap& map)
-{
-  m_PluginDescriptions[pluginName] = map;
-}
-
 QVariant PluginSettings::persistent(const QString& pluginName, const QString& key,
                                     const QVariant& def) const
 {
@@ -1666,7 +1814,9 @@ void PathSettings::setConfigurablePath(const QString& key, const QString& path)
 QString PathSettings::resolve(const QString& path, const QString& baseDir)
 {
   QString s = path;
-  s.replace(BaseDirVariable, baseDir);
+  // as Windows' variables, whatever the case: "%base_dir%" taken literally was a
+  // folder of that name beside the program's working folder
+  s.replace(BaseDirVariable, baseDir, Qt::CaseInsensitive);
   return s;
 }
 
@@ -1864,31 +2014,6 @@ void NetworkSettings::updateServers(ServerList newServers)
   }
 }
 
-void NetworkSettings::updateFromOldMap()
-{
-  // servers used to be a map of byte arrays until 2.2.1, it's now an array of
-  // individual values instead
-  //
-  // so post 2.2.1, only one key is returned: "size", the size of the arrays;
-  // in 2.2.1, one key per server is returned
-
-  // sanity check that this is really 2.2.1
-  {
-    const QStringList keys = ScopedGroup(m_Settings, "Servers").keys();
-
-    for (auto&& k : keys) {
-      if (k == "size") {
-        // this looks like an array, so the upgrade was probably already done
-        return;
-      }
-    }
-  }
-
-  const auto servers = serversFromOldMap();
-  removeSection(m_Settings, "Servers");
-  updateServers(servers);
-}
-
 bool NetworkSettings::useCustomBrowser() const
 {
   return get<bool>(m_Settings, "Settings", "use_custom_browser", false);
@@ -1909,28 +2034,6 @@ void NetworkSettings::setCustomBrowserCommand(const QString& s)
 {
   set(m_Settings, "Settings", "custom_browser", s);
   updateCustomBrowser();
-}
-
-ServerList NetworkSettings::serversFromOldMap() const
-{
-  // for 2.2.1 and before
-
-  ServerList list;
-  const ScopedGroup sg(m_Settings, "Servers");
-
-  sg.for_each([&](auto&& serverKey) {
-    QVariantMap data = sg.get<QVariantMap>(serverKey);
-
-    ServerInfo server(serverKey, data["premium"].toBool(), data["lastSeen"].toDate(),
-                      data["preferred"].toInt(), {});
-
-    // ignoring download count and speed, it's now a list of values instead of
-    // a total
-
-    list.add(std::move(server));
-  });
-
-  return list;
 }
 
 void NetworkSettings::dump() const
@@ -2001,27 +2104,44 @@ void NexusSettings::setCategoryMappings(bool b) const
   set(m_Settings, "Settings", "category_mappings", b);
 }
 
-void NexusSettings::registerAsNXMHandler(bool force)
+bool NexusSettings::registerAsNXMHandler(bool force, QWidget* parent)
 {
   const auto nxmPath = QCoreApplication::applicationDirPath() + "/" +
                        QString::fromStdWString(AppConfig::nxmHandlerExe());
 
   const auto executable = QCoreApplication::applicationFilePath();
 
-  QString mode       = force ? "forcereg" : "reg";
-  QString parameters = mode + " " + m_Parent.game().plugin()->gameShortName();
-  for (const QString& altGame : m_Parent.game().plugin()->validShortNames()) {
-    parameters += "," + altGame;
+  const auto* game = m_Parent.game().plugin();
+
+  // MO2 Revamped: links carry the game's Nexus domain (e.g. eldenringnightreign),
+  // which nxmhandler only maps to a short name for a few old games, so the
+  // Nexus name is registered too
+  QStringList names;
+  auto addName = [&names](const QString& name) {
+    if (!name.trimmed().isEmpty() && !names.contains(name.trimmed(), Qt::CaseInsensitive)) {
+      names.append(name.trimmed());
+    }
+  };
+  addName(game->gameShortName());
+  addName(game->gameNexusName());
+  for (const QString& altGame : game->validShortNames()) {
+    addName(altGame);
   }
+
+  QString mode       = force ? "forcereg" : "reg";
+  QString parameters = mode + " " + names.join(",");
   parameters += " \"" + executable + "\"";
 
   const auto r = shell::Execute(nxmPath, parameters);
 
   if (!r.success()) {
     QMessageBox::critical(
-        nullptr, QObject::tr("Failed"),
+        parent, QObject::tr("Failed"),
         QObject::tr("Failed to start the helper application: %1").arg(r.toString()));
+    return false;
   }
+
+  return true;
 }
 
 std::vector<std::chrono::seconds> NexusSettings::validationTimeouts() const
@@ -2163,6 +2283,25 @@ void InterfaceSettings::setAnimationsEnabled(bool b)
   set(m_Settings, "Settings", "animations", b);
 }
 
+QString InterfaceSettings::animationLevel() const
+{
+  // animations turned off in an older version, which keeps only the on/off
+  // value, stay off
+  if (!animationsEnabled()) {
+    return QStringLiteral("off");
+  }
+  if (auto v = getOptional<QString>(m_Settings, "Settings", "animation_level")) {
+    return *v;
+  }
+  return QStringLiteral("standard");
+}
+
+void InterfaceSettings::setAnimationLevel(const QString& level)
+{
+  set(m_Settings, "Settings", "animation_level", level);
+  setAnimationsEnabled(level.compare(QStringLiteral("off"), Qt::CaseInsensitive) != 0);
+}
+
 std::optional<QString> InterfaceSettings::styleName() const
 {
   return getOptional<QString>(m_Settings, "Settings", "style");
@@ -2171,6 +2310,16 @@ std::optional<QString> InterfaceSettings::styleName() const
 void InterfaceSettings::setStyleName(const QString& name)
 {
   set(m_Settings, "Settings", "style", name);
+}
+
+bool InterfaceSettings::oledBackground() const
+{
+  return get<bool>(m_Settings, "Settings", "revamped_oled_background", false);
+}
+
+void InterfaceSettings::setOledBackground(bool b)
+{
+  set(m_Settings, "Settings", "revamped_oled_background", b);
 }
 
 bool InterfaceSettings::themeChoicePromptCompleted() const
@@ -2333,12 +2482,8 @@ QString InterfaceSettings::language()
   }
 
   if (result.isEmpty()) {
-    // The system default used to be QLocale::uiLanguages(), which returns
-    // BCP 47 tags such as "es-ES". Translation files are named "organizer_es",
-    // and QTranslator only strips "_" suffixes, so nothing loaded: the UI stayed
-    // English while Settings showed the system language as selected. Use the
-    // language that is actually displayed until the user picks another one.
-    result = QStringLiteral("en_US");
+    // a first start follows Windows when MO2 is translated into its language
+    result = GlobalSettings::systemLanguage();
   }
 
   // Accept BCP 47 tags written by older versions or edited by hand.
@@ -2350,16 +2495,6 @@ QString InterfaceSettings::language()
 void InterfaceSettings::setLanguage(const QString& name)
 {
   set(m_Settings, "Settings", "language", name);
-}
-
-bool InterfaceSettings::isTutorialCompleted(const QString& windowName) const
-{
-  return get<bool>(m_Settings, "CompletedWindowTutorials", windowName, false);
-}
-
-void InterfaceSettings::setTutorialCompleted(const QString& windowName, bool b)
-{
-  set(m_Settings, "CompletedWindowTutorials", windowName, b);
 }
 
 bool InterfaceSettings::showChangeGameConfirmation() const
@@ -2453,11 +2588,6 @@ std::chrono::seconds DiagnosticsSettings::spawnDelay() const
   return std::chrono::seconds(get<int>(m_Settings, "Settings", "spawn_delay", 0));
 }
 
-void DiagnosticsSettings::setSpawnDelay(std::chrono::seconds t)
-{
-  set(m_Settings, "Settings", "spawn_delay", t.count());
-}
-
 QString GlobalSettings::currentInstance()
 {
   return settings().value("CurrentInstance", "").toString();
@@ -2488,16 +2618,14 @@ void GlobalSettings::setCurrentInstanceForInstallation(
   settings().setValue(key, s);
 }
 
-QSettings GlobalSettings::settings()
+// where the global settings file is, without opening it
+static QString globalSettingsPathFor(const QString& applicationDirectory)
 {
-  const QString applicationDirectory = QCoreApplication::applicationDirPath();
   const QDir localDirectory(applicationDirectory);
   const QString isolatedMarker =
       localDirectory.filePath("eldenring-only.portable");
   if (QFileInfo::exists(isolatedMarker)) {
-    return QSettings(
-        localDirectory.filePath("EldenRingOnly.ini"),
-        QSettings::IniFormat);
+    return localDirectory.filePath("EldenRingOnly.ini");
   }
 
   // settings already kept beside the program stay there, also once its
@@ -2512,11 +2640,66 @@ QSettings GlobalSettings::settings()
       : QDir(QStandardPaths::writableLocation(
                  QStandardPaths::GenericDataLocation))
             .filePath("MO2 Revamped");
-  const QString settingsPath =
-      QDir(settingsDirectory).filePath("MO2-Revamped-Global.ini");
+  return QDir(settingsDirectory).filePath("MO2-Revamped-Global.ini");
+}
 
-  QDir().mkpath(settingsDirectory);
-  return QSettings(settingsPath, QSettings::IniFormat);
+// the folder the program is in, unless a test says another
+static QString s_applicationDirectory;
+
+static QStringList s_uiLanguages;
+
+void GlobalSettings::setApplicationDirectory(const QString& directory)
+{
+  s_applicationDirectory = directory;
+}
+
+void GlobalSettings::setUiLanguages(const QStringList& languages)
+{
+  s_uiLanguages = languages;
+}
+
+static QString applicationDirectory()
+{
+  return s_applicationDirectory.isEmpty() ? QCoreApplication::applicationDirPath()
+                                          : s_applicationDirectory;
+}
+
+static QString globalSettingsPath()
+{
+  return globalSettingsPathFor(applicationDirectory());
+}
+
+QSettings GlobalSettings::settings()
+{
+  const QString path = globalSettingsPath();
+  QDir().mkpath(QFileInfo(path).absolutePath());
+  return QSettings(path, QSettings::IniFormat);
+}
+
+QString GlobalSettings::directory()
+{
+  return QFileInfo(globalSettingsPath()).absolutePath();
+}
+
+QVariant Settings::instanceValue(const QString& iniKey, const QString& globalKey)
+{
+  QVariant value = m_Settings.value(iniKey);
+  if (!value.isValid()) {
+    const QVariant old = GlobalSettings::value(globalKey);
+    if (old.isValid()) {
+      m_Settings.setValue(iniKey, old);
+      value = old;
+    }
+  }
+  if (GlobalSettings::value(globalKey).isValid()) {
+    GlobalSettings::remove(globalKey);
+  }
+  return value;
+}
+
+void Settings::setInstanceValue(const QString& iniKey, const QVariant& value)
+{
+  m_Settings.setValue(iniKey, value);
 }
 
 QVariant GlobalSettings::value(const QString& key, const QVariant& defaultValue)
@@ -2532,6 +2715,99 @@ void GlobalSettings::setValue(const QString& key, const QVariant& value)
 void GlobalSettings::remove(const QString& key)
 {
   settings().remove(key);
+}
+
+// MO2 Revamped: the size of the whole interface, in percent of Windows' own
+int GlobalSettings::interfaceScale()
+{
+  return normalizedInterfaceScale(value(QStringLiteral("interface_scale"), 100).toInt());
+}
+
+void GlobalSettings::setInterfaceScale(int percent)
+{
+  setValue(QStringLiteral("interface_scale"), normalizedInterfaceScale(percent));
+}
+
+int GlobalSettings::normalizedInterfaceScale(int percent)
+{
+  for (int allowed : interfaceScales()) {
+    if (allowed == percent) {
+      return percent;
+    }
+  }
+  return 100;
+}
+
+QList<int> GlobalSettings::interfaceScales()
+{
+  return {80, 90, 100, 110, 125};
+}
+
+int GlobalSettings::interfaceScaleBeforeApplication()
+{
+  // no QCoreApplication yet: its folder is the program's
+  wchar_t buffer[32768] = {};
+  const DWORD length = ::GetModuleFileNameW(nullptr, buffer, 32767);
+  if (length == 0) {
+    return 100;  // cov-exclude: GetModuleFileNameW(nullptr) for the running program doesn't fail
+  }
+  const QString program = QString::fromWCharArray(buffer, static_cast<int>(length));
+  const QString path    = globalSettingsPathFor(s_applicationDirectory.isEmpty()
+                                                    ? QFileInfo(program).absolutePath()
+                                                    : s_applicationDirectory);
+  if (!QFileInfo::exists(path)) {
+    return 100;
+  }
+  const QSettings file(path, QSettings::IniFormat);
+  return normalizedInterfaceScale(file.value(QStringLiteral("interface_scale"), 100).toInt());
+}
+
+bool GlobalSettings::greyscaleText()
+{
+  return value(QStringLiteral("greyscale_text"), false).toBool();
+}
+
+void GlobalSettings::setGreyscaleText(bool on)
+{
+  setValue(QStringLiteral("greyscale_text"), on);
+}
+
+bool GlobalSettings::noticeSoundOnly()
+{
+  return value(QStringLiteral("notice_sound_only"), false).toBool();
+}
+
+void GlobalSettings::setNoticeSoundOnly(bool on)
+{
+  setValue(QStringLiteral("notice_sound_only"), on);
+}
+
+bool GlobalSettings::developerMode()
+{
+  return value(QStringLiteral("developer_mode"), false).toBool();
+}
+
+void GlobalSettings::setDeveloperMode(bool on)
+{
+  if (on) {
+    setValue(QStringLiteral("developer_mode"), true);
+  } else {
+    remove(QStringLiteral("developer_mode"));
+  }
+}
+
+bool GlobalSettings::testerMode()
+{
+  return value(QStringLiteral("tester_mode"), false).toBool();
+}
+
+void GlobalSettings::setTesterMode(bool on)
+{
+  if (on) {
+    setValue(QStringLiteral("tester_mode"), true);
+  } else {
+    remove(QStringLiteral("tester_mode"));
+  }
 }
 
 namespace
@@ -2561,6 +2837,16 @@ void GlobalSettings::setInstanceValue(const QString& section, const QString& ide
   }
 }
 
+QString GlobalSettings::lastMainWindowScreen()
+{
+  return settings().value("MainWindowScreen", QString()).toString();
+}
+
+void GlobalSettings::setLastMainWindowScreen(const QString& name)
+{
+  settings().setValue("MainWindowScreen", name);
+}
+
 bool GlobalSettings::hideCreateInstanceIntro()
 {
   return settings().value("HideCreateInstanceIntro", false).toBool();
@@ -2573,7 +2859,24 @@ void GlobalSettings::setHideCreateInstanceIntro(bool b)
 
 QString GlobalSettings::language()
 {
-  return settings().value("Language", QString()).toString();
+  const QString language = settings().value("Language", QString()).toString();
+  if (!language.isEmpty()) {
+    return language;
+  }
+
+  // a new installation leaves the language picked in its setup: the first start
+  // takes it as the choice, so it also outlasts the file
+  QFile file(QDir(applicationDirectory()).filePath("setup-language.txt"));
+  if (!file.open(QIODevice::ReadOnly)) {
+    return {};
+  }
+  const QString fromSetup = QString::fromLatin1(file.read(16)).trimmed();
+  static const QRegularExpression valid("^[a-z]{2}(_[A-Z]{2})?$");
+  if (!valid.match(fromSetup).hasMatch()) {
+    return {};
+  }
+  setLanguage(fromSetup);
+  return fromSetup;
 }
 
 void GlobalSettings::setLanguage(const QString& language)
@@ -2581,14 +2884,35 @@ void GlobalSettings::setLanguage(const QString& language)
   settings().setValue("Language", language);
 }
 
-bool GlobalSettings::hideTutorialQuestion()
+QString GlobalSettings::systemLanguage()
 {
-  return settings().value("HideTutorialQuestion", false).toBool();
-}
-
-void GlobalSettings::setHideTutorialQuestion(bool b)
-{
-  settings().setValue("HideTutorialQuestion", b);
+  // QLocale::uiLanguages() returns BCP 47 tags such as "es-ES", while the
+  // translation files are named "organizer_es" or "organizer_pt_BR", and
+  // QTranslator only strips "_" suffixes: passing the tag on loaded nothing.
+  // Look for the file of the full tag, of the language alone, and then of any
+  // territory of that language.
+  const QDir translations(applicationDirectory() + "/translations");
+  const QString prefix = QString::fromStdWString(AppConfig::translationPrefix()) + "_";
+  for (const QString& tag :
+       s_uiLanguages.isEmpty() ? QLocale::system().uiLanguages() : s_uiLanguages) {
+    const QLocale locale(tag);
+    if (locale.language() == QLocale::English) {
+      break;
+    }
+    const QString name     = locale.name();  // "es_ES"
+    const QString language = name.section('_', 0, 0);
+    for (const QString& code : {name, language}) {
+      if (translations.exists(prefix + code + ".qm")) {
+        return code;
+      }
+    }
+    const QStringList variants =
+        translations.entryList({prefix + language + "_*.qm"}, QDir::Files, QDir::Name);
+    if (!variants.isEmpty()) {
+      return QFileInfo(variants.first()).completeBaseName().mid(prefix.size());
+    }
+  }
+  return QStringLiteral("en_US");
 }
 
 bool GlobalSettings::hideCategoryReminder()
@@ -2642,8 +2966,96 @@ bool GlobalSettings::hasNexusApiKey()
   return !getWindowsCredential("APIKEY").isEmpty();
 }
 
+namespace
+{
+
+// MO2 Revamped: a value kept in Credential Manager as "<key>", "<key>_1",
+// "<key>_2"... (a generic credential holds at most 1280 UTF-16 characters)
+constexpr int MaxOAuthPieces = 8;
+
+QString readCredentialPieces(const QString& key)
+{
+  QString value = getWindowsCredential(key);
+  if (value.isEmpty()) {
+    return {};
+  }
+  for (int i = 1; i < MaxOAuthPieces; ++i) {
+    const QString piece = getWindowsCredential(QStringLiteral("%1_%2").arg(key).arg(i));
+    if (piece.isEmpty()) {
+      break;
+    }
+    value += piece;
+  }
+  return value;
+}
+
+bool writeCredentialPieces(const QString& key, const QString& value)
+{
+  const QStringList pieces = NexusOAuthCore::splitForCredential(value);
+  if (pieces.size() > MaxOAuthPieces) {
+    log::error("the Nexus sign-in's {} is too long to store", key);
+    return false;
+  }
+
+  bool ok = true;
+  for (int i = 0; i < MaxOAuthPieces; ++i) {
+    const QString name = i == 0 ? key : QStringLiteral("%1_%2").arg(key).arg(i);
+    // the pieces a longer value left are removed as well
+    ok = setWindowsCredential(name, i < pieces.size() ? pieces[i] : QString()) && ok;
+  }
+  return ok;
+}
+
+const QString OAuthRefreshCredential = QStringLiteral("NexusOAuth_refresh");
+const QString OAuthAccessCredential  = QStringLiteral("NexusOAuth_access");
+
+}  // namespace
+
+bool GlobalSettings::nexusOAuthTokens(QString& refreshToken, QString& access)
+{
+  const QString refresh = readCredentialPieces(OAuthRefreshCredential);
+  if (refresh.isEmpty()) {
+    return false;
+  }
+  refreshToken = refresh;
+  access       = readCredentialPieces(OAuthAccessCredential);
+  return true;
+}
+
+bool GlobalSettings::setNexusOAuthTokens(const QString& refreshToken,
+                                         const QString& access)
+{
+  const bool refreshOk = writeCredentialPieces(OAuthRefreshCredential, refreshToken);
+  const bool accessOk  = writeCredentialPieces(OAuthAccessCredential, access);
+  if (!refreshOk || !accessOk) {
+    // the values never go to the log
+    log::error("Storing the Nexus sign-in failed");
+    return false;
+  }
+  return true;
+}
+
+bool GlobalSettings::clearNexusOAuthTokens()
+{
+  return setNexusOAuthTokens({}, {});
+}
+
+bool GlobalSettings::hasNexusOAuthSession()
+{
+  if (QStringLiteral(MO2R_NEXUS_OAUTH_CLIENT_ID).isEmpty()) {
+    return false;
+  }
+  return !getWindowsCredential(OAuthRefreshCredential).isEmpty();  // cov-exclude: MO2R_NEXUS_OAUTH_CLIENT_ID is empty until Nexus issues one, so the line before always returns
+}
+
+bool GlobalSettings::hasNexusCredentials()
+{
+  return hasNexusApiKey() || hasNexusOAuthSession();
+}
+
 void GlobalSettings::resetDialogs()
 {
   setHideCreateInstanceIntro(false);
-  setHideTutorialQuestion(false);
+  setHideCategoryReminder(false);
+  setHideAssignCategoriesQuestion(false);
 }

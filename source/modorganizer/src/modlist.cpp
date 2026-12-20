@@ -1,4 +1,5 @@
 #include "revampedtheme.h"
+#include "fluentperf.h"
 /*
 Copyright (C) 2012 Sebastian Herbord. All rights reserved.
 
@@ -19,21 +20,15 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "modlist.h"
+#include "modrules.h"
 #include "fluenticons.h"
 
-#include "messagedialog.h"
-#include "modinforegular.h"
 #include "modlistdropinfo.h"
-#include "modlistsortproxy.h"
-#include "organizercore.h"
-#include "pluginlist.h"
+#include "modlisthost.h"
+#include <QScopeGuard>
 #include "qtgroupingproxy.h"
-#include "settings.h"
-#include "shared/directoryentry.h"
-#include "shared/fileentry.h"
-#include "shared/filesorigin.h"
-#include "viewmarkingscrollbar.h"
-#include "widgetutility.h"
+#include "shared/util.h"
+#include <widgetutility.h>
 
 #include "filesystemutilities.h"
 #include "shared/appconfig.h"
@@ -48,12 +43,14 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QEvent>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QStringList>
+#include <QTextDocumentFragment>
 #include <QWidgetAction>
 
 #include <algorithm>
@@ -62,10 +59,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 using namespace MOBase;
 
-ModList::ModList(PluginContainer* pluginContainer, OrganizerCore* organizer)
-    : QAbstractItemModel(organizer), m_Organizer(organizer), m_Profile(nullptr),
-      m_NexusInterface(nullptr), m_Modified(false), m_InNotifyChange(false),
-      m_FontMetrics(QFont()), m_PluginContainer(pluginContainer)
+ModList::ModList(IModListHost& host, QObject* parent)
+    : QAbstractItemModel(parent), m_Host(host), m_InNotifyChange(false)
 {
   m_LastCheck.start();
 }
@@ -76,11 +71,6 @@ ModList::~ModList()
   m_ModRemoved.disconnect_all_slots();
   m_ModStateChanged.disconnect_all_slots();
   m_ModMoved.disconnect_all_slots();
-}
-
-void ModList::setProfile(Profile* profile)
-{
-  m_Profile = profile;
 }
 
 int ModList::rowCount(const QModelIndex& parent) const
@@ -136,15 +126,17 @@ QString ModList::getFlagText(ModInfo::EFlag flag, ModInfo::Ptr modInfo) const
     return tr("Not endorsed yet");
   case ModInfo::FLAG_NOTES: {
     QStringList output;
+    // MO2 Revamped: comments are plain text and notes load nothing (see
+    // offlineNotesHtml): meta.ini can come from a Wabbajack list, and an
+    // <img src="\\server\..."> sent the Windows password hash on hover
     if (!modInfo->comments().isEmpty())
-      output << QString("<i>%1</i>").arg(modInfo->comments());
+      output << QString("<i>%1</i>").arg(modInfo->comments().toHtmlEscaped());
     if (!modInfo->notes().isEmpty())
-      output << QString("<i>%1</i>").arg(modInfo->notes());
+      output << QString("<i>%1</i>").arg(m_Host.notesHtml(modInfo->notes()));
     return output.join("");
   }
   case ModInfo::FLAG_ALTERNATE_GAME:
-    return tr("This mod is for a different<br> game, "
-              "make sure it's compatible or it could cause crashes.");
+    return tr("This mod is for another game. Check that it works with this one.");
   case ModInfo::FLAG_TRACKED:
     return tr("Mod is being tracked on the website");
   case ModInfo::FLAG_HIDDEN_FILES:
@@ -159,13 +151,13 @@ QString ModList::getConflictFlagText(ModInfo::EConflictFlag flag,
 {
   switch (flag) {
   case ModInfo::FLAG_CONFLICT_OVERWRITE:
-    return tr("Overwrites loose files");
+    return tr("Its files win over other mods");
   case ModInfo::FLAG_CONFLICT_OVERWRITTEN:
-    return tr("Overwritten loose files");
+    return tr("Some of its files are overwritten by other mods");
   case ModInfo::FLAG_CONFLICT_MIXED:
-    return tr("Loose files Overwrites & Overwritten");
+    return tr("Some of its files win over other mods, others are overwritten");
   case ModInfo::FLAG_CONFLICT_REDUNDANT:
-    return tr("Redundant");
+    return tr("All its files are overwritten by other mods");
   case ModInfo::FLAG_ARCHIVE_LOOSE_CONFLICT_OVERWRITE:
     return tr("Overwrites an archive with loose files");
   case ModInfo::FLAG_ARCHIVE_LOOSE_CONFLICT_OVERWRITTEN:
@@ -175,7 +167,7 @@ QString ModList::getConflictFlagText(ModInfo::EConflictFlag flag,
   case ModInfo::FLAG_ARCHIVE_CONFLICT_OVERWRITTEN:
     return tr("Overwritten by another archive file");
   case ModInfo::FLAG_ARCHIVE_CONFLICT_MIXED:
-    return tr("Archive files overwrites & overwritten");
+    return tr("Its archives win some conflicts and lose others");
   default:
     return "";
   }
@@ -183,7 +175,7 @@ QString ModList::getConflictFlagText(ModInfo::EConflictFlag flag,
 
 QVariant ModList::data(const QModelIndex& modelIndex, int role) const
 {
-  if (m_Profile == nullptr)
+  if (!m_Host.hasProfile())
     return QVariant();
   if (!modelIndex.isValid())
     return QVariant();
@@ -210,7 +202,7 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       if (modInfo->hasAutomaticPriority()) {
         return QVariant();  // hide priority for mods where it's fixed
       } else {
-        return QString::number(m_Profile->getModPriority(modIndex));
+        return QString::number(m_Host.modPriority(modIndex));
       }
     } else if (column == COL_MODID) {
       int modID = modInfo->nexusId();
@@ -220,38 +212,36 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         return QVariant();
       }
     } else if (column == COL_GAME) {
-      if (m_PluginContainer != nullptr) {
-        for (auto game : m_PluginContainer->plugins<IPluginGame>()) {
-          if (game->gameShortName().compare(modInfo->gameName(), Qt::CaseInsensitive) ==
-              0)
-            return game->gameName();
-        }
+      if (const auto name = m_Host.gameNameOf(modInfo->gameName())) {
+        return *name;
       }
       return modInfo->gameName();
     } else if (column == COL_CATEGORY) {
       if (modInfo->hasFlag(ModInfo::FLAG_FOREIGN)) {
-        return tr("Non-MO");
+        return tr("Non-MO2");
       } else {
         int category = modInfo->primaryCategory();
         if (category != -1) {
           CategoryFactory& categoryFactory = CategoryFactory::instance();
           if (categoryFactory.categoryExists(category)) {
+            // cov-exclude-begin: categoryExists() has just found the id, so its index and name are there
             try {
               int categoryIdx = categoryFactory.getCategoryIndex(category);
-              return categoryFactory.getCategoryName(categoryIdx);
+              return categoryFactory.getCategoryDisplayName(categoryIdx);
             } catch (const std::exception& e) {
               log::error("failed to retrieve category name: {}", e.what());
               return QString();
             }
-          } else {
+            // cov-exclude-end
+          } else {  // cov-exclude: the compiler's jump over the catch above, after a return
             log::warn("category {} doesn't exist (may have been removed)", category);
             modInfo->setCategory(category, false);
             return QString();
           }
-        } else {
+        } else {  // cov-exclude: the compiler's jump after the return above
           return QVariant();
         }
-      }
+      }  // cov-exclude: the same
     } else if (column == COL_INSTALLTIME) {
       // display installation time for mods that can be updated
       if (modInfo->creationTime().isValid()) {
@@ -262,22 +252,24 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
     } else if (column == COL_NOTES) {
       return modInfo->comments();
     } else {
+      // cov-exclude-begin: the model has no column that isn't handled above
       return tr("invalid");
     }
+    // cov-exclude-end
   } else if ((role == Qt::CheckStateRole) && (column == 0)) {
     if (modInfo->canBeEnabled()) {
-      return m_Profile->modEnabled(modIndex) ? Qt::Checked : Qt::Unchecked;
+      return m_Host.modEnabled(modIndex) ? Qt::Checked : Qt::Unchecked;
     } else {
       return QVariant();
     }
   } else if (role == Qt::TextAlignmentRole) {
-    // Fluent tables: text columns start at the left edge, the priority
-    // number lines up on the right; icon columns stay centered
+    // Fluent tables: text columns start at the left edge, like their headings,
+    // the priority too (the sort arrow beside its heading would otherwise put
+    // the number under the arrow); icon columns stay centered
     if (column == COL_NAME || column == COL_VERSION || column == COL_NOTES ||
-        column == COL_CATEGORY || column == COL_GAME || column == COL_INSTALLTIME) {
+        column == COL_CATEGORY || column == COL_GAME || column == COL_INSTALLTIME ||
+        column == COL_PRIORITY || column == COL_MODID) {
       return QVariant(Qt::AlignLeft | Qt::AlignVCenter);
-    } else if (column == COL_PRIORITY || column == COL_MODID) {
-      return QVariant(Qt::AlignRight | Qt::AlignVCenter);
     } else {
       return QVariant(Qt::AlignCenter | Qt::AlignVCenter);
     }
@@ -288,7 +280,8 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       CategoryFactory& categoryFactory = CategoryFactory::instance();
       for (auto iter = categories.begin(); iter != categories.end(); ++iter) {
         categoryNames.append(
-            categoryFactory.getCategoryName(categoryFactory.getCategoryIndex(*iter)));
+            categoryFactory.getCategoryDisplayName(
+            categoryFactory.getCategoryIndex(*iter)));
       }
       if (categoryNames.count() != 0) {
         return categoryNames;
@@ -296,7 +289,8 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         return QVariant();
       }
     } else {
-      return modInfo->nexusId();
+      // without an id it isn't related to any other mod, Overwrite included
+      return modInfo->nexusId() > 0 ? QVariant(modInfo->nexusId()) : QVariant();
     }
   } else if (role == IndexRole) {
     return modIndex;
@@ -316,13 +310,12 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
   } else if (role == GameNameRole) {
     return modInfo->gameName();
   } else if (role == PriorityRole) {
-    return m_Profile->getModPriority(modIndex);
+    return m_Host.modPriority(modIndex);
   } else if (role == Qt::FontRole) {
     QFont result;
     if (column == COL_NAME) {
       if (modInfo->isSeparator()) {
-        result.setItalic(true);
-        result.setBold(true);
+        result.setWeight(QFont::DemiBold);
       } else if (modInfo->getHighlight() & ModInfo::HIGHLIGHT_INVALID) {
         result.setItalic(true);
       }
@@ -338,17 +331,10 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
     if (column == COL_NAME && modInfo->isOverwrite()) {
       return FluentIcons::icon(":/MO/gui/mainwindow/files/folder.svg");
     } else if (column == COL_VERSION) {
-      // with a Fluent theme a new version shows in the Status column; only
-      // the unusual "installed is newer" case keeps its mark here
-      const bool fluent = FluentIcons::active();
-      if (modInfo->updateAvailable()) {
-        if (!fluent) {
-          return QIcon(":/MO/gui/mainwindow/status/update.svg");
-        }
-      } else if (modInfo->downgradeAvailable()) {
+      // a new version shows in the Status column; only the unusual "installed
+      // is newer" case keeps its mark here
+      if (!modInfo->updateAvailable() && modInfo->downgradeAvailable()) {
         return FluentIcons::icon(":/MO/gui/mainwindow/status/warning.svg");
-      } else if (!fluent && modInfo->version().scheme() == VersionInfo::SCHEME_DATE) {
-        return QIcon(":/MO/gui/mainwindow/status/version.svg");
       }
     }
     return QVariant();
@@ -357,33 +343,39 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       int highlight = modInfo->getHighlight();
       if (highlight & ModInfo::HIGHLIGHT_IMPORTANT) {
         // Fluent: files waiting in Overwrite are a caution, not an error
-        return QBrush(FluentIcons::active() ? FluentIcons::color(FluentIcons::Tone::Caution)
-                                            : MOBase::RevampedTheme::criticalText());
+        return QBrush(FluentIcons::color(FluentIcons::Tone::Caution));
       } else if (highlight & ModInfo::HIGHLIGHT_INVALID) {
         return QBrush(MOBase::RevampedTheme::dimmedText());
       }
     } else if (column == COL_VERSION) {
       if (!modInfo->newestVersion().isValid()) {
         return QVariant();
-      } else if (modInfo->updateAvailable() || modInfo->downgradeAvailable()) {
+      } else if (modInfo->updateAvailable()) {
         // Fluent marks an available update in the accent, like Windows Update
-        if (FluentIcons::active()) {
-          return QBrush(FluentIcons::color(FluentIcons::Tone::Accent));
-        }
-        return QBrush(MOBase::RevampedTheme::isDark() ? MOBase::RevampedTheme::criticalText()
-                                                     : QColor(Qt::red));
+        return QBrush(FluentIcons::color(FluentIcons::Tone::Accent));
+      } else if (modInfo->downgradeAvailable()) {
+        // an older Nexus version is a caution, as its warning mark, the Status
+        // column and the mod's information say
+        return QBrush(FluentIcons::color(FluentIcons::Tone::Caution));
       } else {
         return QBrush(MOBase::RevampedTheme::successText());
       }
     }
     return QVariant();
   } else if (role == Qt::BackgroundRole || role == ScrollMarkRole) {
-    if (column == COL_NOTES && modInfo->color().isValid()) {
-      return modInfo->color();
-    } else if (modInfo->isSeparator() && modInfo->color().isValid() &&
+    // a separator is a band across the whole list: over the list its color is
+    // a tint, so it doesn't outshout the mods. The scroll bar mark stays exact
+    QColor color = modInfo->color();
+    if (role == Qt::BackgroundRole && modInfo->isSeparator() && color.isValid()) {
+      color.setAlpha(color.alpha() * 115 / 255);
+    }
+
+    if (column == COL_NOTES && color.isValid()) {
+      return color;
+    } else if (modInfo->isSeparator() && color.isValid() &&
                (role != ScrollMarkRole ||
-                Settings::instance().colors().colorSeparatorScrollbar())) {
-      return modInfo->color();
+                m_Host.separatorScrollbarColors())) {
+      return color;
     } else {
       return QVariant();
     }
@@ -401,6 +393,21 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
     } else if (column == COL_CONFLICTFLAGS) {
       QString result;
 
+      // what the Status column shows besides conflicts
+      if (modInfo->getNexusFileStatus() == NexusInterface::FileStatus::REMOVED) {
+        result = tr("Its author removed this file from Nexus. There may be no update.");
+      } else if (modInfo->updateAvailable() && modInfo->updatePageOutsideNexus()) {
+        // a mod from another site (mod.io): its page has the new version
+        result = tr("New version on %2: %1. Double-click to open its page.")
+                     .arg(modInfo->newestVersion().displayString(3))
+                     .arg(modInfo->parseCustomURL().host());
+      } else if (modInfo->updateAvailable()) {
+        result = tr("New version on Nexus: %1").arg(modInfo->newestVersion().displayString(3));
+      } else if (modInfo->downgradeAvailable()) {
+        result = tr("The newest version on Nexus, %1, is older than yours.")
+                     .arg(modInfo->newestVersion().displayString(3));
+      }
+
       for (ModInfo::EConflictFlag flag : modInfo->getConflictFlags()) {
         if (result.length() != 0)
           result += "<br>";
@@ -416,9 +423,18 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         return QString();
       }
     } else if (column == COL_VERSION) {
-      QString text = tr("installed version: \"%1\", newest version: \"%2\"")
-                         .arg(modInfo->version().displayString(3))
-                         .arg(modInfo->newestVersion().displayString(3));
+      // MO2 shows a file's date where it knows no version
+      QString text = modInfo->version().scheme() == VersionInfo::SCHEME_DATE
+                         ? tr("Version not known: this is the date of the file.")
+                         : tr("Installed version: %1").arg(modInfo->version().displayString(3));
+      if (modInfo->newestVersion().isValid() && modInfo->updatePageOutsideNexus()) {
+        text += "<br>" + tr("Newest version on %2: %1")
+                             .arg(modInfo->newestVersion().displayString(3))
+                             .arg(modInfo->parseCustomURL().host());
+      } else if (modInfo->newestVersion().isValid()) {
+        text += "<br>" + tr("Newest version on Nexus: %1")
+                             .arg(modInfo->newestVersion().displayString(3));
+      }
       if (modInfo->downgradeAvailable()) {
         text +=
             "<br>" + tr("The newest version on Nexus seems to be older than the one "
@@ -437,8 +453,8 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
                  modInfo->getNexusFileStatus() ==
                      NexusInterface::FileStatus::ARCHIVED_HIDDEN) {
         text +=
-            "<br>" + tr("This file has been marked as \"Deleted\"! You may want to "
-                        "check for an update or remove the nexus ID from this mod!");
+            "<br>" + tr("Its author removed or archived this file on Nexus. Look for "
+                        "a newer file, or clear the Nexus ID.");
       }
       if (modInfo->nexusId() > 0) {
         if (!modInfo->canBeUpdated()) {
@@ -455,6 +471,9 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       return text;
     } else if (column == COL_CATEGORY) {
       const std::set<int>& categories = modInfo->getCategories();
+      if (categories.empty()) {
+        return QVariant();
+      }
       std::wostringstream categoryString;
       categoryString << ToWString(tr("Categories: <br>"));
       CategoryFactory& categoryFactory = CategoryFactory::instance();
@@ -465,9 +484,9 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         }
         try {
           categoryString << "<span style=\"white-space: nowrap;\"><i>"
-                         << ToWString(categoryFactory.getCategoryName(
+                         << ToWString(categoryFactory.getCategoryDisplayName(
                                 categoryFactory.getCategoryIndex(*catIter)))
-                         << "</font></span>";
+                         << "</i></span>";
         } catch (const std::exception& e) {
           log::error("failed to generate tooltip: {}", e.what());
           return QString();
@@ -479,7 +498,19 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       return getFlagText(ModInfo::FLAG_NOTES, modInfo);
     } else {
       return QVariant();
+    }  // cov-exclude: the compiler's line for the end of a chain that always returns
+  } else if (role == Qt::AccessibleTextRole) {
+    // the Status and Flags columns only draw icons: screen readers read what
+    // their tool tips say, as plain text
+    if (column == COL_FLAGS || column == COL_CONFLICTFLAGS) {
+      const QString html = data(modelIndex, Qt::ToolTipRole).toString();
+      if (html.isEmpty()) {
+        return QVariant();
+      }
+      return QTextDocumentFragment::fromHtml(html).toPlainText().replace(
+          QChar('\n'), QStringLiteral("; "));
     }
+    return QVariant();
   } else {
     return QVariant();
   }
@@ -487,25 +518,57 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
 
 bool ModList::renameMod(int index, const QString& newName)
 {
-  QString nameFixed = newName;
-  if (!fixDirectoryName(nameFixed) || nameFixed.isEmpty()) {
-    MessageDialog::showMessage(tr("Invalid name"), nullptr);
-    return false;
-  }
-
-  if (ModList::allMods().contains(nameFixed, Qt::CaseInsensitive) &&
-      nameFixed.toLower() != ModInfo::getByIndex(index)->name().toLower()) {
-    MessageDialog::showMessage(tr("Name is already in use by another mod"), nullptr);
-    return false;
-  }
-
   ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
-  QString oldName      = modInfo->name();
+
+  // MO2 Revamped: the rules are in modrules.cpp
+  const QStringList secondaryFolders = m_Host.secondaryDataFolders();
+  const auto check =
+      ModRules::checkRename(newName, ModList::allMods(), modInfo->name(),
+                            modInfo->isBackup() || modInfo->isSeparator(), secondaryFolders);
+  const QString nameFixed = check.fixed;
+
+  switch (check.problem) {
+  case ModRules::RenameProblem::None:
+    break;
+  case ModRules::RenameProblem::DeviceName:
+    m_Host.showMessage(
+        tr("Windows doesn't allow \"%1\" as a folder name. Choose another name.")
+            .arg(newName.trimmed()));
+    return false;
+  case ModRules::RenameProblem::Invalid:
+    m_Host.showMessage(tr("Invalid name"));
+    return false;
+  case ModRules::RenameProblem::FixedDeviceName:
+    // cov-exclude-begin: checkRename() never gives this one (see its own exclusion)
+    m_Host.showMessage(
+        tr("Windows doesn't allow \"%1\" as a folder name. Choose another name.")
+            .arg(nameFixed));
+    return false;
+    // cov-exclude-end
+  case ModRules::RenameProblem::ReservedName:
+    m_Host.showMessage(ModInfo::reservedModNameMessage(nameFixed));
+    return false;
+  case ModRules::RenameProblem::InUse:
+    m_Host.showMessage(tr("Name is already in use by another mod"));
+    return false;
+  case ModRules::RenameProblem::BackupName:
+    m_Host.showMessage(
+        tr("Names ending in \"_backup\" are for backups. Choose another name."));
+    return false;
+  case ModRules::RenameProblem::SeparatorName:
+    m_Host.showMessage(
+        tr("Names ending in \"_separator\" are for separators. Choose another name."));
+    return false;
+  }
+
+  QString oldName = modInfo->name();
   if (nameFixed != oldName) {
     // before we rename, ensure there is no scheduled asynchronous to rewrite
-    m_Profile->cancelModlistWrite();
+    m_Host.cancelModlistWrite();
 
-    if (modInfo->setName(nameFixed)) {
+    // MO2 Revamped: a failed rename is no longer reported as done
+    const bool renamed = modInfo->setName(nameFixed);
+    if (renamed) {
       // Notice there is a good chance that setName() updated the modinfo indexes
       // the modRenamed() call will refresh the indexes in the current profile
       // and update the modlists in all profiles
@@ -514,13 +577,23 @@ bool ModList::renameMod(int index, const QString& newName)
 
     // invalidate the currently displayed state of this list
     notifyChange(-1);
+
+    if (!renamed) {
+      // the write cancelled above
+      m_Host.writeModlist();
+      m_Host.showMessage(
+          tr("\"%1\" couldn't be renamed. Close programs using its files and try "
+             "again.")
+              .arg(getDisplayName(modInfo)));
+      return false;
+    }
   }
   return true;
 }
 
 bool ModList::setData(const QModelIndex& index, const QVariant& value, int role)
 {
-  if (m_Profile == nullptr)
+  if (!m_Host.hasProfile())
     return false;
 
   if (static_cast<unsigned int>(index.row()) >= ModInfo::getNumMods()) {
@@ -534,15 +607,30 @@ bool ModList::setData(const QModelIndex& index, const QVariant& value, int role)
 
   bool result = false;
 
-  emit aboutToChangeData();
+  // MO2 Revamped: the filter is lifted only around an edit (its editor is what
+  // broke); lifting it for a switch click showed every mod for a frame and
+  // refiltered the list twice
+  // MO2_REVAMPED_PERF: one switch click, with what the views do in response
+  std::optional<FluentPerf::Timer> perf;
+  if (role == Qt::CheckStateRole) {
+    perf.emplace("ModList::setData(check)");
+  }
+  const bool editing = role == Qt::EditRole;
+  if (editing) {
+    emit aboutToChangeData();
+  }
+  // the filter comes back even when the edit throws (a rename that fails)
+  const auto restoreFilter = qScopeGuard([this, editing] {
+    if (editing) {
+      emit postDataChanged();
+    }
+  });
 
   if (role == Qt::CheckStateRole) {
     bool enabled = value.toInt() == Qt::Checked;
-    if (m_Profile->modEnabled(modID) != enabled) {
-      m_Profile->setModEnabled(modID, enabled);
-      m_Modified = true;
+    if (m_Host.modEnabled(modID) != enabled) {
+      m_Host.setModEnabled(modID, enabled);
       m_LastCheck.restart();
-      emit tutorialModlistUpdate();
     }
     result = true;
     emit dataChanged(index, index);
@@ -566,15 +654,34 @@ bool ModList::setData(const QModelIndex& index, const QVariant& value, int role)
       int newID = value.toInt(&ok);
       if (ok) {
         info->setNexusID(newID);
-        emit tutorialModlistUpdate();
         result = true;
       } else {
         result = false;
       }
     } break;
     case COL_VERSION: {
-      VersionInfo::VersionScheme scheme = info->version().scheme();
-      VersionInfo version(value.toString(), scheme, true);
+      const VersionInfo current         = info->version();
+      VersionInfo::VersionScheme scheme = current.scheme();
+      QString text                      = value.toString();
+      // MO2 Revamped: a cell left as it was keeps the stored version. The text
+      // shown can't always be read back: a date is shown in the system's format
+      // ("d2026.11.27" came back as "27.0.0.0/11/2026")
+      if (current.isValid() && text == current.displayString()) {
+        result = true;
+        break;
+      }
+      if (scheme == VersionInfo::SCHEME_DATE) {
+        // a date typed the way it is shown
+        const QDate date =
+            QLocale::system().toDate(text, QLocale::FormatType::ShortFormat, 2000);
+        if (date.isValid()) {
+          text = QStringLiteral("%1.%2.%3")
+                     .arg(date.year())
+                     .arg(date.month())
+                     .arg(date.day());
+        }
+      }
+      VersionInfo version(text, scheme, true);
       if (version.isValid()) {
         info->setVersion(version);
         result = true;
@@ -597,7 +704,6 @@ bool ModList::setData(const QModelIndex& index, const QVariant& value, int role)
     }
   }
 
-  emit postDataChanged();
   return result;
 }
 
@@ -610,13 +716,14 @@ QVariant ModList::headerData(int section, Qt::Orientation orientation, int role)
       return getColumnToolTip(section);
     } else if (role == Qt::TextAlignmentRole) {
       // Fluent tables align headings with their content
-      if (section == COL_PRIORITY) {
-        return QVariant(Qt::AlignRight | Qt::AlignVCenter);
+      // the icon columns center their icons, and so their headings
+      if (section == COL_FLAGS || section == COL_CONTENT) {
+        return QVariant(Qt::AlignCenter);
       }
       return QVariant(Qt::AlignLeft | Qt::AlignVCenter);
     } else if (role == MOBase::EnabledColumnRole) {
       if (section == COL_CONTENT) {
-        return !m_Organizer->modDataContents().empty();
+        return !m_Host.modContents().empty();
       } else {
         return true;
       }
@@ -628,9 +735,6 @@ QVariant ModList::headerData(int section, Qt::Orientation orientation, int role)
 Qt::ItemFlags ModList::flags(const QModelIndex& modelIndex) const
 {
   Qt::ItemFlags result = QAbstractItemModel::flags(modelIndex);
-  if (modelIndex.internalId() < 0) {
-    return Qt::ItemIsEnabled;
-  }
   if (modelIndex.isValid()) {
     ModInfo::Ptr modInfo = ModInfo::getByIndex(modelIndex.row());
     if (!modInfo->hasAutomaticPriority()) {
@@ -671,52 +775,16 @@ QMimeData* ModList::mimeData(const QModelIndexList& indexes) const
 
 void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
 {
-  if (m_Profile == nullptr)
+  if (!m_Host.hasProfile())
     return;
 
   emit layoutAboutToBeChanged();
 
-  // sort the moving mods by ascending priorities
-  std::sort(sourceIndices.begin(), sourceIndices.end(),
-            [=](const int& LHS, const int& RHS) {
-              return m_Profile->getModPriority(LHS) > m_Profile->getModPriority(RHS);
-            });
-
-  // move mods that are decreasing in priority
-  for (const auto& index : sourceIndices) {
-    int oldPriority = m_Profile->getModPriority(index);
-    if (oldPriority > newPriority) {
-      if (m_Profile->setModPriority(index, newPriority)) {
-        m_ModMoved(ModInfo::getByIndex(index)->name(), oldPriority, newPriority);
-      }
-    }
-  }
-
-  // sort the moving mods by descending priorities
-  std::sort(sourceIndices.begin(), sourceIndices.end(),
-            [=](const int& LHS, const int& RHS) {
-              return m_Profile->getModPriority(LHS) < m_Profile->getModPriority(RHS);
-            });
-
-  // if at least one mod is increasing in priority, the target index is
-  // that of the row BELOW the dropped location, otherwise it's the one above
-  for (const auto& index : sourceIndices) {
-    int oldPriority = m_Profile->getModPriority(index);
-    if (oldPriority < newPriority) {
-      --newPriority;
-      break;
-    }
-  }
-
-  // move mods that are increasing in priority
-  for (const auto& index : sourceIndices) {
-    int oldPriority = m_Profile->getModPriority(index);
-    if (oldPriority < newPriority) {
-      if (m_Profile->setModPriority(index, newPriority)) {
-        m_ModMoved(ModInfo::getByIndex(index)->name(), oldPriority, newPriority);
-      }
-    }
-  }
+  // MO2 Revamped: the order of the moves is in modrules.cpp
+  ModRules::moveGroup(
+      sourceIndices, newPriority, [this](int i) { return m_Host.modPriority(i); },
+      [this](int i, int& priority) { return m_Host.setModPriority(i, priority); },
+      [this](int i, int from, int to) { m_ModMoved(ModInfo::getByIndex(i)->name(), from, to); });
 
   emit layoutChanged();
 
@@ -730,19 +798,14 @@ void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
 
 void ModList::changeModPriority(int sourceIndex, int newPriority)
 {
-  if (m_Profile == nullptr)
+  if (!m_Host.hasProfile())
     return;
   emit layoutAboutToBeChanged();
 
-  m_Profile->setModPriority(sourceIndex, newPriority);
+  m_Host.setModPriority(sourceIndex, newPriority);
 
   emit layoutChanged();
   emit modPrioritiesChanged({index(sourceIndex, 0)});
-}
-
-void ModList::setPluginContainer(PluginContainer* pluginContianer)
-{
-  m_PluginContainer = pluginContianer;
 }
 
 bool ModList::modInfoAboutToChange(ModInfo::Ptr info)
@@ -766,9 +829,7 @@ void ModList::modInfoChanged(ModInfo::Ptr info)
 
     int row = ModInfo::getIndex(info->name());
     info->diskContentModified();
-    emit aboutToChangeData();
-    emit dataChanged(index(row, 0), index(row, columnCount()));
-    emit postDataChanged();
+    emit dataChanged(index(row, 0), index(row, columnCount() - 1));
   } else {
     log::error("modInfoChanged not called after modInfoAboutToChange");
   }
@@ -802,15 +863,14 @@ IModList::ModStates ModList::state(unsigned int modIndex) const
       result |= IModList::STATE_VALID;
     }
     if (modInfo->isRegular()) {
-      QSharedPointer<ModInfoRegular> modInfoRegular =
-          modInfo.staticCast<ModInfoRegular>();
-      if (modInfoRegular->isAlternate() && !modInfoRegular->isConverted())
+      // a regular mod has this flag exactly when it is alternate and not converted
+      if (modInfo->hasFlag(ModInfo::FLAG_ALTERNATE_GAME))
         result |= IModList::STATE_ALTERNATE;
-      if (!modInfo->isValid() && modInfoRegular->isValidated())
+      if (!modInfo->isValid() && modInfo->validated())
         result |= IModList::STATE_VALID;
     }
     if (modInfo->canBeEnabled()) {
-      if (m_Profile->modEnabled(modIndex)) {
+      if (m_Host.modEnabled(modIndex)) {
         result |= IModList::STATE_ACTIVE;
       }
     } else {
@@ -842,11 +902,15 @@ QStringList ModList::allMods() const
 
 QStringList ModList::allModsByProfilePriority(MOBase::IProfile* profile) const
 {
-  Profile* mo2Profile = profile == nullptr ? m_Organizer->currentProfile()
-                                           : static_cast<Profile*>(profile);
+  const auto byPriority = m_Host.modsByPriority(profile);
 
   QStringList res;
-  for (auto& [priority, index] : mo2Profile->getAllIndexesByPriority()) {
+  // plugins may ask before a profile is loaded (while MO2 reads the
+  // executables, for one)
+  if (!byPriority) {
+    return res;
+  }
+  for (auto& [priority, index] : *byPriority) {
     auto modInfo = ModInfo::getByIndex(index);
     if (!modInfo->isBackup() && !modInfo->isOverwrite()) {
       res.push_back(modInfo->internalName());
@@ -863,11 +927,39 @@ MOBase::IModInterface* ModList::getMod(const QString& name) const
 
 bool ModList::removeMod(MOBase::IModInterface* mod)
 {
-  bool result = ModInfo::removeMod(ModInfo::getIndex(mod->name()));
-  if (result) {
-    notifyModRemoved(mod->name());
+  // MO2 Revamped: a plugin removing it gets no question in the middle of its
+  // call; the files MO2 copied into the game folder stay, and the log says so
+  //
+  // MO2 Revamped: the same steps as removeRowForce(); erasing it alone shifted
+  // the profile's indices onto the mods after it. The name is kept first, as
+  // `mod` may go with the collection entry.
+  const QString name       = mod->name();
+  const unsigned int index = ModInfo::getIndex(name);
+  if (index == UINT_MAX) {
+    return false;
   }
-  return result;
+  ModInfo::Ptr modInfo        = ModInfo::getByIndex(index);
+  const QStringList gameFiles = scriptExtenderFiles(modInfo);
+
+  const std::optional<bool> wasEnabled = deleteAndForget(index, QModelIndex());
+  if (!wasEnabled) {
+    return false;
+  }
+
+  if (!gameFiles.isEmpty()) {
+    log::warn("'{}' was removed by a plugin; its script extender files stay in the "
+              "game folder: {}",
+              name, gameFiles.join(", "));
+  }
+  notifyModRemoved(name);
+
+  if (*wasEnabled) {
+    emit removeOrigin(name);
+  }
+  if (!modInfo->isBackup()) {
+    emit modUninstalled(modInfo->installationFile());
+  }
+  return true;
 }
 
 MOBase::IModInterface* ModList::renameMod(MOBase::IModInterface* mod,
@@ -876,14 +968,17 @@ MOBase::IModInterface* ModList::renameMod(MOBase::IModInterface* mod,
   unsigned int index = ModInfo::getIndex(mod->name());
   if (index == UINT_MAX) {
     if (auto* p = dynamic_cast<ModInfo*>(mod)) {
-      p->setName(name);
-      return p;
+      // MO2 Revamped: a failed rename returns null, as below
+      return p->setName(name) ? p : nullptr;
     } else {
       return nullptr;
     }
   } else {
+    // MO2 Revamped: setName() renames the same ModInfo in place, so it is
+    // returned as is; looking up `name` missed when fixDirectoryName() changed it
+    ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
     if (renameMod(index, name)) {
-      return ModInfo::getByName(name).get();
+      return modInfo.get();
     } else {
       return nullptr;
     }
@@ -905,7 +1000,7 @@ bool ModList::setActive(const QString& name, bool active)
                active ? "enable" : "disable", name);
     return false;
   } else {
-    m_Profile->setModEnabled(modIndex, active);
+    m_Host.setModEnabled(modIndex, active);
     return true;
   }
 }
@@ -927,9 +1022,9 @@ int ModList::setActive(const QStringList& names, bool active)
   }
 
   if (active) {
-    m_Profile->setModsEnabled(indices, {});
+    m_Host.setModsEnabled(indices, {});
   } else {
-    m_Profile->setModsEnabled({}, indices);
+    m_Host.setModsEnabled({}, indices);
   }
 
   return indices.size();
@@ -941,7 +1036,7 @@ int ModList::priority(const QString& name) const
   if (modIndex == UINT_MAX) {
     return -1;
   } else {
-    return m_Profile->getModPriority(modIndex);
+    return m_Host.modPriority(modIndex);
   }
 }
 
@@ -951,7 +1046,7 @@ bool ModList::setPriority(const QString& name, int newPriority)
   if (index == UINT_MAX) {
     return false;
   } else {
-    if (m_Profile->setModPriority(index, newPriority)) {
+    if (m_Host.setModPriority(index, newPriority)) {
       notifyChange(index);
     }
     return true;
@@ -1018,10 +1113,12 @@ int ModList::dropPriority(int row, const QModelIndex& parent) const
 
   int newPriority = 0;
   {
+    // cov-exclude-begin: the check above has returned for every row outside the list
     if (row < 0 || row >= rowCount()) {
       newPriority = Profile::MaximumPriority;
     } else {
-      newPriority = m_Profile->getModPriority(row);
+      // cov-exclude-end
+      newPriority = m_Host.modPriority(row);
     }
   }
 
@@ -1073,7 +1170,7 @@ bool ModList::dropLocalFiles(const ModListDropInfo& dropInfo, int row,
 
 void ModList::onDragEnter(const QMimeData* mimeData)
 {
-  m_DropOnMod = ModListDropInfo(mimeData, *m_Organizer).isLocalFileDrop();
+  m_DropOnMod = ModListDropInfo(mimeData, m_Host.dropEnvironment()).isLocalFileDrop();
 }
 
 bool ModList::canDropMimeData(const QMimeData* mimeData, Qt::DropAction action, int row,
@@ -1083,7 +1180,7 @@ bool ModList::canDropMimeData(const QMimeData* mimeData, Qt::DropAction action, 
     return false;
   }
 
-  ModListDropInfo dropInfo(mimeData, *m_Organizer);
+  ModListDropInfo dropInfo(mimeData, m_Host.dropEnvironment());
 
   if (dropInfo.isLocalFileDrop()) {
     if (row == -1 && parent.isValid()) {
@@ -1112,14 +1209,17 @@ bool ModList::dropMimeData(const QMimeData* mimeData, Qt::DropAction action, int
     return true;
   }
 
-  ModListDropInfo dropInfo(mimeData, *m_Organizer);
+  ModListDropInfo dropInfo(mimeData, m_Host.dropEnvironment());
 
-  if (!m_Profile || !dropInfo.isValid()) {
+  if (!m_Host.hasProfile() || !dropInfo.isValid()) {
     return false;
   }
 
   int dropPriority = this->dropPriority(row, parent);
-  if (dropPriority == -1) {
+  // MO2 Revamped: archives dropped where no priority goes (below the last
+  // mod, or with the list sorted by something else) install as the last ones
+  if (dropPriority == -1 &&
+      !(dropInfo.isExternalArchiveDrop() || dropInfo.isDownloadDrop())) {
     return false;
   }
 
@@ -1129,9 +1229,18 @@ bool ModList::dropMimeData(const QMimeData* mimeData, Qt::DropAction action, int
     if (dropInfo.isModDrop()) {
       changeModPriority(dropInfo.rows(), dropPriority);
     } else if (dropInfo.isDownloadDrop()) {
-      emit downloadArchiveDropped(dropInfo.download(), dropPriority);
+      if (dropInfo.downloads().size() > 1 && !dropInfo.downloadNames().isEmpty()) {
+        emit downloadArchivesDropped(dropInfo.downloadNames(), dropPriority);
+      } else {
+        emit downloadArchiveDropped(dropInfo.download(), dropPriority);
+      }
     } else if (dropInfo.isExternalArchiveDrop()) {
-      emit externalArchiveDropped(dropInfo.externalUrl(), dropPriority);
+      const QStringList archives = dropInfo.externalArchives();
+      if (archives.size() > 1) {
+        emit externalArchivesDropped(archives, dropPriority);
+      } else {
+        emit externalArchiveDropped(dropInfo.externalUrl(), dropPriority);
+      }
     } else if (dropInfo.isExternalFolderDrop()) {
       emit externalFolderDropped(dropInfo.externalUrl(), dropPriority);
     } else {
@@ -1141,35 +1250,252 @@ bool ModList::dropMimeData(const QMimeData* mimeData, Qt::DropAction action, int
   return false;
 }
 
+QStringList ModList::scriptExtenderFiles(const ModInfo::Ptr& modInfo) const
+{
+  if (modInfo == nullptr || !modInfo->isRegular()) {
+    return {};
+  }
+  return m_Host.scriptExtenderFiles(modInfo->absolutePath());
+}
+
+bool ModList::askRemoveScriptExtenderFiles(const ModInfo::Ptr& modInfo,
+                                           const QStringList& gameFiles)
+{
+  if (m_RemoveScriptExtenderFiles) {
+    return *m_RemoveScriptExtenderFiles;
+  }
+  // removed with others at once: nothing has asked yet
+  QStringList fileNames;
+  for (const QString& path : gameFiles) {
+    fileNames.append(QFileInfo(path).fileName());
+  }
+  return m_Host.askRemoveScriptExtenderFiles(getDisplayName(modInfo), fileNames);
+}
+
+void ModList::removeScriptExtenderFiles(const QStringList& gameFiles)
+{
+  const QStringList failed = m_Host.removeScriptExtenderFiles(gameFiles);
+  if (!failed.isEmpty()) {
+    m_Host.warnScriptExtenderFilesKept(failed);
+  }
+}
+
+std::optional<bool> ModList::deleteAndForget(unsigned int index,
+                                             const QModelIndex& parent)
+{
+  // the state is the profile's; a plugin can remove a mod without one
+  const bool profile = m_Host.hasProfile();
+  const QString name = ModInfo::getByIndex(index)->internalName();
+  bool wasEnabled    = false;
+
+  if (profile) {
+    wasEnabled = m_Host.modEnabled(index);
+    // changes still waiting are saved first: the list on disk is what the other
+    // mods are read back from
+    m_Host.writeModlistNow(true);
+    // off while its folder goes, so its files leave the structure
+    m_Host.setModEnabled(index, false);
+    m_Host.cancelModlistWrite();
+  }
+
+  // MO2 Revamped: the folder goes first and the views are told after; telling
+  // them first meant starting the list over when it couldn't go
+  const bool deleted = ModInfo::deleteFolder(index);
+
+  // by name: the list may have been read again while Windows showed its window
+  const unsigned int now = ModInfo::getIndex(name);
+
+  if (!deleted) {
+    // still there (a file in use, or the deletion was cancelled; deleteFolder()
+    // said so): it keeps its row and its state
+    if (now != UINT_MAX) {
+      // some of its files may be gone: read them again
+      ModInfo::getByIndex(now)->diskContentModified();
+      if (profile) {
+        m_Host.setModEnabled(now, wasEnabled);
+      }
+      notifyChange(static_cast<int>(now));
+    }
+    if (profile) {
+      m_Host.writeModlist();
+    }
+    return std::nullopt;
+  }
+
+  if (now != UINT_MAX) {
+    beginRemoveRows(parent, now, now);
+    ModInfo::forgetMod(now);
+    if (profile) {
+      m_Host.refreshModStatus();  // removes the mod from the status list
+    }
+    endRemoveRows();
+  }
+
+  if (profile) {
+    // this ensures the modified list gets written back before new mods can be
+    // installed
+    m_Host.writeModlist();
+  }
+  return wasEnabled;
+}
+
 void ModList::removeRowForce(int row, const QModelIndex& parent)
 {
   if (static_cast<unsigned int>(row) >= ModInfo::getNumMods()) {
     return;
   }
-  if (m_Profile == nullptr)
+  if (!m_Host.hasProfile())
     return;
 
   ModInfo::Ptr modInfo = ModInfo::getByIndex(row);
 
-  bool wasEnabled = m_Profile->modEnabled(row);
+  // MO2 Revamped: the script extender files MO2 copied for it, read before
+  // the mod's meta.ini goes; asked before anything is removed, and taken out
+  // once the mod is gone and the views know it
+  QStringList gameFiles = scriptExtenderFiles(modInfo);
+  if (!gameFiles.isEmpty() && !askRemoveScriptExtenderFiles(modInfo, gameFiles)) {
+    gameFiles.clear();
+  }
 
-  m_Profile->setModEnabled(row, false);
-
-  m_Profile->cancelModlistWrite();
-  beginRemoveRows(parent, row, row);
-  ModInfo::removeMod(row);
-  m_Profile->refreshModStatus();  // removes the mod from the status list
-  endRemoveRows();
-  m_Profile->writeModlist();  // this ensures the modified list gets written back before
-                              // new mods can be installed
+  const std::optional<bool> wasEnabled = deleteAndForget(row, parent);
+  if (!wasEnabled) {
+    return;
+  }
 
   notifyModRemoved(modInfo->name());
 
-  if (wasEnabled) {
+  if (*wasEnabled) {
     emit removeOrigin(modInfo->name());
   }
   if (!modInfo->isBackup()) {
     emit modUninstalled(modInfo->installationFile());
+  }
+
+  if (!gameFiles.isEmpty()) {
+    removeScriptExtenderFiles(gameFiles);
+  }
+}
+
+void ModList::removeModsForce(const QStringList& names)
+{
+  if (!m_Host.hasProfile()) {
+    return;
+  }
+
+  // MO2 Revamped: removeRowForce() for each mod ran a Recycle Bin operation, read
+  // the profile again and wrote its mod list once per mod
+  struct Entry
+  {
+    ModInfo::Ptr mod;
+    QString name;
+    bool wasEnabled;
+    QStringList gameFiles;
+  };
+  std::vector<Entry> entries;
+  QList<unsigned int> toDisable;
+  QStringList paths;
+
+  for (const QString& name : names) {
+    const unsigned int index = ModInfo::getIndex(name);
+    if (index == UINT_MAX) {
+      continue;
+    }
+    ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
+    if (!modInfo->isRegular()) {
+      continue;
+    }
+
+    // asked before anything is removed, read before the mod's meta.ini goes
+    QStringList gameFiles = scriptExtenderFiles(modInfo);
+    if (!gameFiles.isEmpty() && !askRemoveScriptExtenderFiles(modInfo, gameFiles)) {
+      gameFiles.clear();
+    }
+
+    entries.push_back({modInfo, modInfo->name(), m_Host.modEnabled(index), gameFiles});
+    toDisable.append(index);
+    paths.append(modInfo->absolutePath());
+  }
+
+  if (entries.empty()) {
+    return;
+  }
+
+  // changes still waiting are saved first: the list on disk is what the mods that
+  // stay are read back from
+  m_Host.writeModlistNow(true);
+  m_Host.setModsEnabled({}, toDisable);
+  m_Host.cancelModlistWrite();
+
+  const auto removal = m_Host.removeFolders(paths);
+
+  QStringList removed;
+  QStringList kept;
+  for (const Entry& e : entries) {
+    if (removal.remaining.contains(e.mod->absolutePath())) {
+      kept.append(e.name);
+    } else {
+      removed.append(e.name);
+    }
+  }
+
+  {
+    // the rows aren't next to each other; the views start over once
+    beginResetModel();
+    const auto reset = qScopeGuard([this] {
+      endResetModel();
+    });
+    ModInfo::forgetMods(removed);
+    m_Host.refreshModStatus();  // drops the removed mods from the status list
+  }
+
+  // the mods that stayed (a file in use, or the deletion was cancelled) keep the
+  // state they had: refreshModStatus() read it back from the list on disk, which
+  // wasn't written since they were turned off. The enabled ones are announced
+  // again, so their files come back into the structure
+  QList<unsigned int> enableAgain;
+  for (const Entry& e : entries) {
+    if (!e.wasEnabled || !kept.contains(e.name)) {
+      continue;
+    }
+    const unsigned int index = ModInfo::getIndex(e.name);
+    if (index != UINT_MAX && m_Host.modEnabled(index)) {
+      enableAgain.append(index);
+    }
+  }
+  if (!enableAgain.isEmpty()) {
+    m_Host.modStatusChanged(enableAgain);
+  }
+
+  // this ensures the modified list gets written back before new mods can be
+  // installed
+  m_Host.writeModlist();
+
+  QStringList gameFiles;
+  for (const Entry& e : entries) {
+    if (kept.contains(e.name)) {
+      continue;
+    }
+    notifyModRemoved(e.name);
+    if (e.wasEnabled) {
+      emit removeOrigin(e.name);
+    }
+    if (!e.mod->isBackup()) {
+      emit modUninstalled(e.mod->installationFile());
+    }
+    gameFiles += e.gameFiles;
+  }
+  if (!gameFiles.isEmpty()) {
+    removeScriptExtenderFiles(gameFiles);
+  }
+
+  if (!kept.isEmpty()) {
+    log::error("removing mods left {} (error {})", kept.join(", "), removal.error);
+    // not when the user said no to Windows' "delete for good?"
+    if (!removal.aborted) {
+      m_Host.reportError(tr("These mods couldn't be removed. Close programs using their files "
+                            "and try again.\n\n%1")
+                             .arg(kept.join(QLatin1Char('\n'))));
+    }
   }
 }
 
@@ -1178,7 +1504,7 @@ bool ModList::removeRows(int row, int count, const QModelIndex& parent)
   if (static_cast<unsigned int>(row) >= ModInfo::getNumMods()) {
     return false;
   }
-  if (m_Profile == nullptr) {
+  if (!m_Host.hasProfile()) {
     return false;
   }
 
@@ -1192,22 +1518,51 @@ bool ModList::removeRows(int row, int count, const QModelIndex& parent)
     }
   }
 
+  // by name: removing one moves the rows after it
+  QStringList names;
   for (int i = 0; i < count; ++i) {
-    ModInfo::Ptr modInfo = ModInfo::getByIndex(row + i);
+    names.append(ModInfo::getByIndex(row + i)->name());
+  }
+
+  for (const QString& name : names) {
+    const unsigned int index = ModInfo::getIndex(name);
+    if (index == UINT_MAX) {
+      continue;
+    }
+
+    ModInfo::Ptr modInfo = ModInfo::getByIndex(index);
     if (!modInfo->isRegular()) {
       continue;
     }
 
     success = true;
 
-    QMessageBox confirmBox(
-        QMessageBox::Question, tr("Confirm"),
-        tr("Are you sure you want to remove \"%1\"?").arg(getDisplayName(modInfo)),
-        QMessageBox::Yes | QMessageBox::No);
+    // MO2 Revamped: a script extender MO2 copied into the game folder can go
+    // with its mod
+    const QStringList gameFiles = scriptExtenderFiles(modInfo);
+    if (!gameFiles.isEmpty()) {
+      QStringList fileNames;
+      for (const QString& path : gameFiles) {
+        fileNames.append(QFileInfo(path).fileName());
+      }
+      const std::optional<bool> alsoGame =
+          m_Host.askRemoveWithScriptExtender(getDisplayName(modInfo), fileNames);
+      if (!alsoGame) {
+        continue;
+      }
+      // removeRowForce() takes the files out once the mod is gone
+      m_RemoveScriptExtenderFiles = *alsoGame;
+      const auto answered = qScopeGuard([this] {
+        m_RemoveScriptExtenderFiles.reset();
+      });
+      removeRowForce(static_cast<int>(ModInfo::getIndex(name)), parent);
+      continue;
+    }
 
-    if (confirmBox.exec() == QMessageBox::Yes) {
-      m_Profile->setModEnabled(row + i, false);
-      removeRowForce(row + i, parent);
+    // MO2 Revamped: No is the default, so Enter doesn't remove the mod
+    if (m_Host.askRemove(getDisplayName(modInfo))) {
+      // removeRowForce() disables it, and enables it again if it can't go
+      removeRowForce(static_cast<int>(ModInfo::getIndex(name)), parent);
     }
   }
 
@@ -1284,7 +1639,7 @@ QString ModList::getColumnName(int column)
   switch (column) {
   case COL_CONFLICTFLAGS:
     // the Fluent Status column also shows new versions
-    return FluentIcons::active() ? tr("Status") : tr("Conflicts");
+    return tr("Status");
   case COL_FLAGS:
     return tr("Flags");
   case COL_CONTENT:
@@ -1314,13 +1669,11 @@ QString ModList::getColumnToolTip(int column) const
 {
   switch (column) {
   case COL_NAME:
-    return tr("Name of your mods");
+    return tr("Mod name");
   case COL_VERSION:
     return tr("Version of the mod (if available)");
   case COL_PRIORITY:
-    return tr("Installation priority of your mod. The higher, the more \"important\" "
-              "it is and thus "
-              "overwrites files from mods with lower priority.");
+    return tr("Mods lower in the list win file conflicts.");
   case COL_CATEGORY:
     return tr("Primary category of the mod.");
   case COL_GAME:
@@ -1328,22 +1681,22 @@ QString ModList::getColumnToolTip(int column) const
   case COL_MODID:
     return tr("Id of the mod as used on Nexus.");
   case COL_CONFLICTFLAGS:
-    return FluentIcons::active() ? tr("New versions and file conflicts with other mods.")
-                                 : tr("Indicators of file conflicts between mods.");
+    return tr("New versions and file conflicts with other mods.");
   case COL_FLAGS:
     return tr("Emblems to highlight things that might require attention.");
   case COL_CONTENT: {
-    auto& contents = m_Organizer->modDataContents();
-    if (m_Organizer->modDataContents().empty()) {
+    const auto contents = m_Host.modContents();
+    if (contents.empty()) {
       return QString();
     }
     QString result =
         tr("Depicts the content of the mod:") + "<br>" + "<table cellspacing=7>";
-    m_Organizer->modDataContents().forEachContent([&result](auto const& content) {
+    for (const auto& [icon, name] : contents) {
+      // MO2 Revamped: the content's glyph, not the resource's old picture
       result += QString("<tr><td><img src=\"%1\" width=32/></td><td>%2</td></tr>")
-                    .arg(content.icon())
-                    .arg(content.name());
-    });
+                    .arg(FluentIcons::imageUrl(icon))
+                    .arg(name);
+    }
     return result + "</table>";
   };
   case COL_INSTALLTIME:
@@ -1364,17 +1717,15 @@ void ModList::shiftModsPriority(const QModelIndexList& indices, int offset)
     auto index = idx.data(IndexRole).toInt();
     allIndex.push_back(index);
   }
-  std::sort(allIndex.begin(), allIndex.end(), [=](int lhs, int rhs) {
-    bool cmp = m_Profile->getModPriority(lhs) < m_Profile->getModPriority(rhs);
-    return offset > 0 ? !cmp : cmp;
-  });
+  allIndex = ModRules::shiftOrder(allIndex, offset,
+                                  [this](int i) { return m_Host.modPriority(i); });
 
   emit layoutAboutToBeChanged();
 
   std::vector<int> notify;
   for (auto index : allIndex) {
-    int newPriority = m_Profile->getModPriority(index) + offset;
-    if (m_Profile->setModPriority(index, newPriority)) {
+    int newPriority = m_Host.modPriority(index) + offset;
+    if (m_Host.setModPriority(index, newPriority)) {
       notify.push_back(index);
     }
   }
@@ -1409,29 +1760,24 @@ void ModList::changeModsPriority(const QModelIndexList& indices, int priority)
 
 bool ModList::toggleState(const QModelIndexList& indices)
 {
-  emit aboutToChangeData();
+  FluentPerf::Timer perf("ModList::toggleState");
 
   QList<unsigned int> modsToEnable;
   QList<unsigned int> modsToDisable;
   for (auto index : indices) {
     auto idx = index.data(IndexRole).toInt();
-    if (m_Profile->modEnabled(idx)) {
+    if (m_Host.modEnabled(idx)) {
       modsToDisable.append(idx);
     } else {
       modsToEnable.append(idx);
     }
   }
 
-  m_Profile->setModsEnabled(modsToEnable, modsToDisable);
+  m_Host.setModsEnabled(modsToEnable, modsToDisable);
 
-  emit tutorialModlistUpdate();
-
-  m_Modified = true;
   m_LastCheck.restart();
 
   emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
-
-  emit postDataChanged();
 
   return true;
 }
@@ -1444,8 +1790,8 @@ void ModList::setActive(const QModelIndexList& indices, bool active)
   }
 
   if (active) {
-    m_Profile->setModsEnabled(mods, {});
+    m_Host.setModsEnabled(mods, {});
   } else {
-    m_Profile->setModsEnabled({}, mods);
+    m_Host.setModsEnabled({}, mods);
   }
 }

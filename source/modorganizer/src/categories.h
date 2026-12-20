@@ -154,13 +154,6 @@ public:
   size_t numCategories() const { return m_Categories.size(); }
 
   /**
-   * @brief count all categories that match a specified filter
-   * @param filter the filter to test
-   * @return number of matching categories
-   */
-  unsigned int countCategories(std::function<bool(const Category& category)> filter);
-
-  /**
    * @brief get the id of the parent category
    *
    * @param index the index to look up
@@ -199,6 +192,10 @@ public:
    * @return QString name of the category
    **/
   QString getCategoryName(unsigned int index) const;
+
+  // MO2 Revamped: the name to show for a category: the same, except for the "None"
+  // that stands for no category, which is in the interface's language
+  QString getCategoryDisplayName(unsigned int index) const;
   QString getSpecialCategoryName(SpecialCategories type) const;
   QString getCategoryNameByID(int id) const;
 
@@ -265,14 +262,15 @@ private:
 
   void setParents();
 
-  static void cleanup();
-
 private:
-  static CategoryFactory* s_Instance;
-
   std::vector<Category> m_Categories;
   std::map<int, unsigned int> m_IDMap;
   std::map<int, NexusCategory> m_NexusMap;
+  // MO2 Revamped: a file of the categories that is there and couldn't be read when
+  // they were loaded: nothing is saved over it until they are loaded again
+  QString m_Unreadable;
+  // and whether the save refused because of it has been said
+  bool m_ToldUnreadable = false;
 
 private:
   // called by isDescendantOf()

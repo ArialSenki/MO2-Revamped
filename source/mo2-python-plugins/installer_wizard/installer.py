@@ -10,13 +10,10 @@ from typing import Dict, List, Optional, Sequence, Union, cast
 from PyQt6 import QtWidgets
 from PyQt6.QtWidgets import QApplication
 
-from wizard.runner import WizardRunnerState
-
 import mobase
 
-from .dialog import WizardInstallerDialog
-from .runner import make_interpreter
-from .utils import make_ini_tweaks, merge_ini_tweaks
+# MO2 Revamped: the wizard interpreter, antlr4 and the dialog (~50 ms) are
+# imported by install(); recognising an archive only needs wizard.txt
 
 
 class WizardInstaller(mobase.IPluginInstallerSimple):
@@ -64,20 +61,28 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
         return self._organizer.pluginSetting(self.name(), "enabled")
 
     def settings(self):
+        # MO2 Revamped: descriptions that say what each setting does, translated
+        def text(value: str) -> str:
+            return QApplication.translate("RevampedInstallerSettings", value)
+
         return [
-            mobase.PluginSetting("enabled", "check to enable this plugin", True),
+            mobase.PluginSetting("enabled", text("Use this installer"), True),
             mobase.PluginSetting(
                 "prefer_fomod",
-                "prefer FOMOD installer over this one when possible",
+                text("When an archive also has a FOMOD installer, use that one"),
                 True,
             ),
             mobase.PluginSetting(
                 "prefer_omod",
-                "prefer OMOD installer over this one when possible",
+                text("When an archive also has an OMOD installer, use that one"),
                 False,
             ),
             # above FOMOD?
-            mobase.PluginSetting("priority", "priority of this installer", 120),
+            mobase.PluginSetting(
+                "priority",
+                text("The order in which MO2 tries this installer: a higher number goes first"),
+                120,
+            ),
         ]
 
     # method for IPluginInstallerSimple
@@ -228,7 +233,9 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
         ):
             return False
 
-        # TODO: Check OMOD?
+        # MO2 Revamped: nothing to check for OMOD. The OMOD installer only takes
+        # .omod files, which never reach this installer, so "prefer_omod" (kept
+        # for existing settings) has no case to decide
 
         return True
 
@@ -269,8 +276,14 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
             return mobase.InstallResult.NOT_ATTEMPTED
 
         wizard = base.find("wizard.txt")
-        if wizard is None:
+        if wizard is None:  # pragma: no cover  # _getWizardArchiveBase only returns a folder that has wizard.txt
             return mobase.InstallResult.NOT_ATTEMPTED
+
+        from wizard.runner import WizardRunnerState
+
+        from .dialog import WizardInstallerDialog
+        from .runner import make_interpreter
+        from .utils import make_ini_tweaks, merge_ini_tweaks, write_ini
 
         to_extract = self._getEntriesToExtract(tree)
 
@@ -373,8 +386,7 @@ class WizardInstaller(mobase.IPluginInstallerSimple):
                 else:
                     data = merge_ini_tweaks(tweaks, Path(o_filename))
 
-                with open(filepath, "w") as fp:
-                    fp.write(data)
+                write_ini(filepath, data, o_filename)
 
             # mark stuff for saving
             self._installerUsed = True

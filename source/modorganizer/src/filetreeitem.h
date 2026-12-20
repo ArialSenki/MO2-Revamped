@@ -92,13 +92,9 @@ public:
 
   int originID() const { return m_originID; }
 
-  const QString& virtualParentPath() const { return m_virtualParentPath; }
-
   QString virtualPath() const;
 
   const QString& filename() const { return m_file; }
-
-  const std::wstring& filenameWs() const { return m_wsFile; }
 
   const std::wstring& filenameWsLowerCase() const { return m_wsLcFile; }
 
@@ -117,11 +113,11 @@ public:
     return m_compressedFileSize.value;
   }
 
-  void setFileSize(uint64_t size) { m_fileSize.override(size); }
+  void setFileSize(uint64_t size) { m_fileSize.set(size); }
 
   void setCompressedFileSize(uint64_t compressedSize)
   {
-    m_compressedFileSize.override(compressedSize);
+    m_compressedFileSize.set(compressedSize);
   }
 
   const QString& realPath() const { return m_realPath; }
@@ -172,8 +168,6 @@ public:
     }
   }
 
-  bool isStrictlyExpanded() const { return m_expanded; }
-
   bool areChildrenVisible() const;
 
   QString debugName() const;
@@ -183,38 +177,20 @@ private:
   struct Cached
   {
     std::optional<T> value;
-    bool failed     = false;
-    bool overridden = false;
+    bool failed = false;
 
     bool empty() const { return !failed && !value; }
 
     void set(T t)
     {
-      value      = std::move(t);
-      failed     = false;
-      overridden = false;
-    }
-
-    void override(T t)
-    {
-      value      = std::move(t);
-      failed     = false;
-      overridden = true;
+      value  = std::move(t);
+      failed = false;
     }
 
     void fail()
     {
-      value      = {};
-      failed     = true;
-      overridden = false;
-    }
-
-    void reset()
-    {
-      if (!overridden) {
-        value  = {};
-        failed = false;
-      }
+      value  = {};
+      failed = true;
     }
   };
 
@@ -232,7 +208,6 @@ private:
 
   int m_originID;
   QString m_realPath;
-  std::wstring m_wsRealPath;
   Flags m_flags;
   QString m_mod;
 

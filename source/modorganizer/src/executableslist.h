@@ -22,11 +22,15 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "executableinfo.h"
 
+#include <functional>
+#include <map>
 #include <optional>
 #include <vector>
 
 #include <QFileInfo>
 #include <QMetaType>
+#include <QStringList>
+#include <QVariant>
 
 namespace MOBase
 {
@@ -45,7 +49,10 @@ public:
   {
     ShowInToolbar      = 0x02,
     UseApplicationIcon = 0x04,
-    Hide               = 0x08
+    Hide               = 0x08,
+    // MO2 Revamped: on a real deployment (deploymentapi.h), start it with the
+    // VFS anyway instead of on the files put in place
+    UseVfsWhenDeployed = 0x10
   };
 
   Q_DECLARE_FLAGS(Flags, Flag);
@@ -113,15 +120,63 @@ public:
   void load(const MOBase::IPluginGame* game, const Settings& settings);
 
   /**
+   * @brief the same, with what load() reads from the settings handed over: the
+   *        saved executables, the plugin executables the user removed or renamed
+   *        and the mods folder
+   **/
+  void loadFrom(const MOBase::IPluginGame* game,
+                const std::vector<std::map<QString, QVariant>>& saved,
+                const QStringList& removedPluginExecutables, const QString& modsPath);
+
+  /**
    * @brief re-adds all the executables from the plugin and renames existing
    *        executables that are in the way
+   * @return the renamed entries, as (old title, new title)
    **/
-  void resetFromPlugin(MOBase::IPluginGame const* game);
+  std::vector<std::pair<QString, QString>>
+  resetFromPlugin(MOBase::IPluginGame const* game);
+
+  /**
+   * @brief adds the plugin's executables that are not in the list yet, as on
+   *        startup; a plugin can offer new ones while MO2 runs (a launcher
+   *        that came with a mod just installed)
+   * @param skippedTitles titles the user removed or renamed, never added back
+   * @param modsPath the mods folder: a missing path is only moved to the
+   *        plugin's new one when both are the same file in a renamed mod
+   * @return whether any executable was added
+   **/
+  bool addMissingFromPlugin(MOBase::IPluginGame const* game,
+                            const QStringList& skippedTitles, const QString& modsPath);
+
+  /**
+   * @brief adds the plugin's executables missing from the game folder that a
+   *        mod's Root folder has (the script extender a collection installs
+   *        there), pointing at that copy
+   * @return whether any executable was added
+   **/
+  bool addFromModRoots(MOBase::IPluginGame const* game,
+                       const QStringList& skippedTitles, const QString& modsPath);
+
+  /**
+   * @brief which mods' Root folders addFromModRoots() may take a program from:
+   *        the ones enabled in the profile in use. Without one, none is
+   **/
+  void setRootModFilter(std::function<bool(const QString& mod)> enabled);
+
+  /**
+   * returns the executables provided by the game plugin
+   **/
+  std::vector<Executable> getPluginExecutables(MOBase::IPluginGame const* game) const;
 
   /**
    * @brief writes the current list to the settings
    */
   void store(Settings& settings);
+
+  /**
+   * @brief what store() writes to the settings
+   */
+  std::vector<std::map<QString, QVariant>> toSaved() const;
 
   /**
    * @brief get an executable by name
@@ -150,10 +205,11 @@ public:
   Executable& getByBinary(const QFileInfo& info);
 
   /**
-   * @brief returns an iterator for the given executable by title, or end()
+   * @brief returns an iterator for the given executable by title, or end();
+   *        titles are compared ignoring case unless `caseSensitive` is true
    */
-  iterator find(const QString& title, bool caseSensitive = true);
-  const_iterator find(const QString& title, bool caseSensitive = true) const;
+  iterator find(const QString& title, bool caseSensitive = false);
+  const_iterator find(const QString& title, bool caseSensitive = false) const;
 
   /**
    * @brief determine if an executable exists
@@ -185,6 +241,7 @@ public:
   std::optional<QString> makeNonConflictingTitle(const QString& prefix);
 
 private:
+  std::function<bool(const QString&)> m_RootModEnabled;
   enum SetFlags
   {
     // executables having the same name as existing ones are ignored
@@ -200,20 +257,12 @@ private:
   std::vector<Executable> m_Executables;
 
   /**
-   * @brief add the executables preconfigured for this game
-   **/
-  void addFromPlugin(MOBase::IPluginGame const* game, SetFlags flags);
-
-  /**
    * @brief add a new executable to the list
    * @param executable
    */
-  void setExecutable(const Executable& exe, SetFlags flags);
-
-  /**
-   * returns the executables provided by the game plugin
-   **/
-  std::vector<Executable> getPluginExecutables(MOBase::IPluginGame const* game) const;
+  // `renamed`, if given, gets (old title, new title) of an entry MoveExisting renamed
+  void setExecutable(const Executable& exe, SetFlags flags,
+                     std::vector<std::pair<QString, QString>>* renamed = nullptr);
 
   /**
    * called when MO is still using the old custom executables from 2.2.0

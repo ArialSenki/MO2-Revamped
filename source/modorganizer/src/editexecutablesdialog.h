@@ -27,6 +27,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QAbstractButton>
 #include <QListWidgetItem>
 #include <QTimer>
+#include <map>
 #include <optional>
 
 namespace Ui
@@ -97,8 +98,10 @@ public:
     auto itor = m_map.find(title);
 
     if (itor == m_map.end()) {
+      // cov-exclude-begin: Configure is on only for a program with an entry (ticking the box makes one), so there is always one here
       m_map.emplace(title, Value(true, std::move(value)));
     } else {
+      // cov-exclude-end
       itor->second.value = std::move(value);
     }
   }
@@ -138,6 +141,8 @@ private:
 /**
  * @brief Dialog to manage the list of executables
  **/
+class QCheckBox;
+
 class EditExecutablesDialog : public MOBase::TutorableDialog
 {
   Q_OBJECT;
@@ -156,10 +161,11 @@ public:
   //
   int exec() override;
 
-  ExecutablesList getExecutablesList() const;
-  const CustomOverwrites& getCustomOverwrites() const;
-  const ForcedLibraries& getForcedLibraries() const;
+  // asks before unsaved changes are dropped
+  //
+  void reject() override;
 
+  ExecutablesList getExecutablesList() const;
 private slots:
   void on_list_itemSelectionChanged();
 
@@ -184,10 +190,13 @@ private slots:
 private:
   std::unique_ptr<Ui::EditExecutablesDialog> ui;
   OrganizerCore& m_organizerCore;
+  // MO2 Revamped: Executable::UseVfsWhenDeployed, shown when the instance uses
+  // a real deployment
+  QCheckBox* m_useVfs = nullptr;
 
   // copy of the original executables, used to clear the current settings when
   // committing changes
-  const ExecutablesList m_originalExecutables;
+  ExecutablesList m_originalExecutables;
 
   // current executable list
   ExecutablesList m_executablesList;
@@ -197,6 +206,14 @@ private:
 
   // forced libraries set in the dialog
   ForcedLibraries m_forcedLibraries;
+
+  // MO2 Revamped: the titles of m_originalExecutables renamed (to the current
+  // title) or removed (to an empty one) since, so the other profiles' settings
+  // follow them
+  std::map<QString, QString> m_renamedTitles;
+
+  // records a rename (`to` empty: a removal) in m_renamedTitles
+  void trackRename(const QString& from, const QString& to);
 
   // remembers the last executable title that made sense, reverts to this when
   // the widget loses focus if it's empty
@@ -238,7 +255,7 @@ private:
 
   // Fluent: the instance manager's list and details cards around the same
   // widgets, see buildFluentLayout()
-  bool m_fluent = false;
+  bool m_cardsBuilt = false;
   QLabel* m_fluentCount     = nullptr;
   QLabel* m_fluentIcon      = nullptr;
   QLabel* m_fluentName      = nullptr;

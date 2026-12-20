@@ -1,5 +1,7 @@
 #pragma once
 
+#include <pathnormalize.h>
+
 #include "hookcallcontext.h"
 #include "hookcontext.h"
 #include "stringcast.h"
@@ -38,6 +40,39 @@ static inline bool pathDirectlyAvailable(LPCWSTR pathName)
   FunctionGroupLock lock(MutExHookGroup::FILE_ATTRIBUTES);
   DWORD attrib = GetFileAttributesW(pathName);
   return attrib == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
+}
+
+// `path` with the 8.3 short names of its folders on disk given as their long names
+// (C:\PROGRA~2\x for C:\Program Files (x86)\x), up to its last component with a `~` in
+// it (what follows needn't exist: a file only the mods have); empty when there is no
+// `~` or Windows expands nothing. The redirection tree has the long names, so a path
+// with a short one missed it (usvfs issue 105: a program that loads its modules through
+// the short name of its folder, as those made with Nuitka do, couldn't start). Only
+// for a lookup that failed: no other path pays for it
+static inline std::wstring withLongNames(const std::wstring& path)
+{
+  const std::size_t tilde = path.rfind(L'~');
+  if (tilde == std::wstring::npos) {
+    return {};
+  }
+  const std::size_t end   = path.find_first_of(L"\\/", tilde);
+  const std::wstring head = path.substr(0, end);
+  // the folders on disk, which none of the hooks the lookup calls reroutes
+  FunctionGroupLock onDisk(MutExHookGroup::ALL_GROUPS);
+  const DWORD size = ::GetLongPathNameW(head.c_str(), nullptr, 0);
+  if (size == 0) {
+    return {};
+  }
+  std::wstring longHead(size, L'\0');
+  const DWORD written = ::GetLongPathNameW(head.c_str(), longHead.data(), size);
+  if (written == 0 || written >= size) {
+    return {};  // cov-exclude: the folders were renamed between the two calls
+  }
+  longHead.resize(written);
+  if (longHead == head) {
+    return {};
+  }
+  return end == std::wstring::npos ? longHead : longHead + path.substr(end);
 }
 
 class MapTracker
@@ -135,6 +170,12 @@ public:
   bool wasRerouted() const { return m_Rerouted; }
 
   bool newReroute() const { return m_NewReroute; }
+
+  /// whether the path was found in the tree as a file rather than a directory
+  bool foundFileNode() const
+  {
+    return m_FileNode.get() != nullptr && !m_FileNode->isDirectory();
+  }
 
   void insertMapping(const HookContext::Ptr& context, bool directory = false)
   {
@@ -356,49 +397,34 @@ public:
     return interestingPathImpl(inPath);
   }
 
-  static fs::path absolutePath(const wchar_t* inPath)
+  // a node the tree maps somewhere: a file with a target, or a directory
+  template <class NodePtr>
+  static bool mapped(const NodePtr& node)
   {
-    if (shared::startswith(inPath, LR"(\\?\)") ||
-        shared::startswith(inPath, LR"(\??\)")) {
-      inPath += 4;
-      return inPath;
-    } else if ((shared::startswith(inPath, LR"(\\localhost\)") ||
-                shared::startswith(inPath, LR"(\\127.0.0.1\)")) &&
-               inPath[13] == L'$') {
-      std::wstring newPath;
-      newPath += towupper(inPath[12]);
-      newPath += L':';
-      newPath += &inPath[14];
-      return newPath;
-    } else if (inPath[0] == L'\0' || inPath[1] == L':') {
-      return inPath;
-    } else if (inPath[0] == L'\\' || inPath[0] == L'/') {
-      return fs::path(winapi::wide::getFullPathName(inPath).first);
-    }
-    WCHAR currentDirectory[MAX_PATH];
-    ::GetCurrentDirectoryW(MAX_PATH, currentDirectory);
-    fs::path finalPath = fs::path(currentDirectory) / inPath;
-    return finalPath;
-    // winapi::wide::getFullPathName(inPath).first;
+    return node.get() != nullptr &&
+           (!node->data().linkTarget.empty() || node->isDirectory());
   }
 
-  static fs::path canonizePath(const fs::path& inPath)
+  // the path as the tree is looked up: absolute, lexically normal, `\` separators,
+  // no trailing separator (see shared::normalizePath())
+  static std::wstring normalizePath(const wchar_t* inPath)
   {
-    fs::path p = inPath.lexically_normal();
-    if (p.filename_is_dot())
-      p = p.remove_filename();
-    return p.make_preferred();
+    return shared::normalizePath(inPath != nullptr ? inPath : L"");
   }
 
+  // `canonical`, when the caller has it already, is normalizePath(inPath)
   static RerouteW create(const HookContext::ConstPtr& context,
                          const HookCallContext& callContext, const wchar_t* inPath,
-                         bool inverse = false)
+                         bool inverse = false, const std::wstring* canonical = nullptr)
   {
     RerouteW result;
 
     if (interestingPath(inPath) && callContext.active()) {
-      const auto& lookupPath = canonizePath(absolutePath(inPath));
-      result.m_RealPath      = lookupPath.wstring();
+      if (canonical != nullptr) {
+        result.m_RealPath = *canonical;
+      } else {
+        result.m_RealPath = normalizePath(inPath);
+      }
 
       result.m_Buffer = k32DeleteTracker.lookup(result.m_RealPath);
       bool found      = !result.m_Buffer.empty();
@@ -410,7 +436,20 @@ public:
       } else {
         const RedirectionTreeContainer& table =
             inverse ? context->inverseTable() : context->redirectionTable();
-        result.m_FileNode = table->findNode(lookupPath);
+        result.m_FileNode = table->findNodeUtf8(shared::string_cast<std::string>(
+            result.m_RealPath, shared::CodePage::UTF8));
+        // not found: maybe because of a short name (see withLongNames())
+        if (!mapped(result.m_FileNode)) {
+          std::wstring longPath = withLongNames(result.m_RealPath);
+          if (!longPath.empty()) {
+            auto node = table->findNodeUtf8(
+                shared::string_cast<std::string>(longPath, shared::CodePage::UTF8));
+            if (mapped(node)) {
+              result.m_FileNode = node;
+              result.m_RealPath = std::move(longPath);
+            }
+          }
+        }
 
         if (result.m_FileNode.get() && (!result.m_FileNode->data().linkTarget.empty() ||
                                         result.m_FileNode->isDirectory())) {
@@ -441,16 +480,20 @@ public:
     return result;
   }
 
+  // `underFileResult`, when given, makes a path that would go to a create target but
+  // lies under a file (see underFile()) fail instead: it is set to true and nothing is
+  // created or rerouted
   static RerouteW createNew(const HookContext::ConstPtr& context,
                             const HookCallContext& callContext, LPCWSTR inPath,
                             bool createPath                          = true,
-                            LPSECURITY_ATTRIBUTES securityAttributes = nullptr)
+                            LPSECURITY_ATTRIBUTES securityAttributes = nullptr,
+                            bool* underFileResult                    = nullptr)
   {
     RerouteW result;
 
     if (interestingPath(inPath) && callContext.active()) {
-      const auto& lookupPath = canonizePath(absolutePath(inPath));
-      result.m_RealPath      = lookupPath.wstring();
+      result.m_RealPath = normalizePath(inPath);
+      const fs::path lookupPath(result.m_RealPath);
 
       result.m_Buffer = k32DeleteTracker.lookup(result.m_RealPath);
       bool found      = !result.m_Buffer.empty();
@@ -475,6 +518,12 @@ public:
                   .wstring();
           found = true;
         }
+      }
+
+      if (found && underFileResult != nullptr &&
+          underFile(context, result.m_RealPath)) {
+        *underFileResult = true;
+        return noReroute(inPath);
       }
 
       if (found) {
@@ -507,16 +556,44 @@ public:
     return result;
   }
 
+  // true when the nearest ancestor of `normalizedPath` that exists, in the virtual tree
+  // or else on disk, is a file: Windows refuses to create anything under it
+  static bool underFile(const HookContext::ConstPtr& context,
+                        const std::wstring& normalizedPath)
+  {
+    fs::path ancestor = fs::path(normalizedPath).parent_path();
+    while (ancestor.has_relative_path()) {
+      const auto node = context->redirectionTable()->findNode(ancestor);
+      if (node.get()) {
+        return !node->isDirectory();
+      }
+      FunctionGroupLock lock(MutExHookGroup::FILE_ATTRIBUTES);
+      const DWORD attrib = GetFileAttributesW(ancestor.c_str());
+      if (attrib != INVALID_FILE_ATTRIBUTES) {
+        return (attrib & FILE_ATTRIBUTE_DIRECTORY) == 0;
+      }
+      ancestor = ancestor.parent_path();
+    }
+    return false;
+  }
+
+  // `underFileResult`, when given, makes a path that would be newly created under a
+  // file fail instead: it is set to true and nothing is created or rerouted
   static RerouteW createOrNew(const HookContext::ConstPtr& context,
                               const HookCallContext& callContext, LPCWSTR inPath,
                               bool createPath                          = true,
-                              LPSECURITY_ATTRIBUTES securityAttributes = nullptr)
+                              LPSECURITY_ATTRIBUTES securityAttributes = nullptr,
+                              bool* underFileResult                    = nullptr)
   {
     {
       auto res = create(context, callContext, inPath);
       if (res.wasRerouted() || !interestingPath(inPath) || !callContext.active() ||
           pathExists(inPath))
         return std::move(res);
+    }
+    if (underFileResult != nullptr && underFile(context, normalizePath(inPath))) {
+      *underFileResult = true;
+      return noReroute(inPath);
     }
     return createNew(context, callContext, inPath, createPath, securityAttributes);
   }
@@ -548,10 +625,14 @@ private:
 class CreateRerouter
 {
 public:
+  // refuseUnderFile: a new file under a file (data\mod.txt\x) returns false with
+  // underFile() set, instead of making folders named like the files in the create
+  // target (only NtCreateFile asks for it)
   bool rerouteCreate(const HookContext::ConstPtr& context,
                      const HookCallContext& callContext, LPCWSTR lpFileName,
                      DWORD& dwCreationDisposition, DWORD dwDesiredAccess,
-                     LPSECURITY_ATTRIBUTES lpSecurityAttributes)
+                     LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+                     bool refuseUnderFile = false)
   {
     enum class Open
     {
@@ -560,6 +641,20 @@ public:
       empty
     };
     Open open = Open::existing;
+
+    // Opening what exists, as most opens do: the attributes probed below only change
+    // the outcome for a directory (left on disk if it is there, see below) and for the
+    // other dispositions. So when the tree has the path as a file, or not at all, the
+    // reroute is all that is needed, without the extra query through the hooks.
+    if (dwCreationDisposition == OPEN_EXISTING) {
+      RerouteW reroute = RerouteW::create(context, callContext, lpFileName);
+      if (!reroute.wasRerouted() ||
+          (reroute.foundFileNode() && !reroute.newReroute())) {
+        m_isDir   = false;
+        m_reroute = std::move(reroute);
+        return true;
+      }
+    }
 
     // Notice since we are calling our patched GetFileAttributesW here this will also
     // check virtualized paths
@@ -617,14 +712,19 @@ public:
     if (!m_isDir && !isFile && !m_reroute.wasRerouted() &&
         (open == Open::create || open == Open::empty)) {
       m_reroute = RerouteW::createNew(context, callContext, lpFileName, true,
-                                      lpSecurityAttributes);
+                                      lpSecurityAttributes,
+                                      refuseUnderFile ? &m_underFile : nullptr);
+      if (m_underFile) {
+        m_error = ERROR_PATH_NOT_FOUND;
+        return false;
+      }
 
       bool newFile =
           !m_reroute.wasRerouted() && pathDirectlyAvailable(m_reroute.fileName());
       if (newFile && open == Open::empty)
         // TRUNCATE_EXISTING will fail since the new file doesn't exist, so change
         // disposition:
-        dwCreationDisposition = CREATE_ALWAYS;
+        dwCreationDisposition = CREATE_ALWAYS;  // cov-exclude: Open::empty is set only for a path that exists, and this branch is for one that does not
     }
 
     return true;
@@ -658,9 +758,7 @@ public:
       // m_error != ERROR_SUCCESS means we are overriding the error on success
       if (m_error == ERROR_SUCCESS)
         m_error = m_originalError;
-    } else if (m_originalError == ERROR_PATH_NOT_FOUND && m_directlyAvailable)
-      m_error = ERROR_FILE_NOT_FOUND;
-    else
+    } else
       m_error = m_originalError;
     if (m_error != m_originalError)
       callContext.updateLastError(m_error);
@@ -671,6 +769,8 @@ public:
   bool changedError() const { return m_error != m_originalError; }
 
   bool isDir() const { return m_isDir; }
+  // see rerouteCreate()'s refuseUnderFile
+  bool underFile() const { return m_underFile; }
   bool newReroute() const { return m_reroute.newReroute(); }
   bool wasRerouted() const { return m_reroute.wasRerouted(); }
   LPCWSTR fileName() const { return m_reroute.fileName(); }
@@ -683,8 +783,8 @@ public:
 private:
   DWORD m_error            = ERROR_SUCCESS;
   DWORD m_originalError    = ERROR_SUCCESS;
-  bool m_directlyAvailable = false;
   bool m_isDir             = false;
+  bool m_underFile         = false;
   RerouteW m_reroute;
 };
 

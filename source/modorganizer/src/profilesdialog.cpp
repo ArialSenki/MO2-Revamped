@@ -23,7 +23,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "menuutils.h"
 
 #include "bsainvalidation.h"
+#include "envmodule.h"
+#include "envshortcut.h"
 #include "eldenringsavesettings.h"
+#include "instancemanager.h"
 #include "filesystemutilities.h"
 #include "game_features.h"
 #include "iplugingame.h"
@@ -35,6 +38,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "report.h"
 #include "settings.h"
 #include "shared/appconfig.h"
+#include "shared/util.h"
 #include "transfersavesdialog.h"
 
 #include <QAbstractButton>
@@ -88,12 +92,35 @@ constexpr char16_t ArchiveGlyph  = 0xF012;  // Zip folder
 constexpr char16_t TransferGlyph = 0xE8AB;
 constexpr char16_t PlayGlyph     = 0xE768;
 
+// a folder name differing only in case is the same folder on Windows
+bool profileNameTaken(const QListWidget* list, const QString& name,
+                      const QListWidgetItem* except = nullptr)
+{
+  for (int i = 0; i < list->count(); ++i) {
+    const QListWidgetItem* item = list->item(i);
+    if (item != except && item->text().compare(name, Qt::CaseInsensitive) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool gameIsRunning(const MOBase::IPluginGame* game)
+{
+  const QString binary = QFileInfo(game->binaryName()).fileName();
+  for (const env::Process& process : env::getRunningProcesses()) {
+    if (process.name().compare(binary, Qt::CaseInsensitive) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void styleProfilePrompt(QMessageBox& prompt,
                         QMessageBox::StandardButton confirmButton = QMessageBox::No,
                         bool destructive = false)
 {
   prompt.setObjectName("revampedProfileActionPrompt");
-  prompt.setWindowTitle("MO2 Revamped");
   prompt.setTextFormat(Qt::PlainText);
 
   if (QLabel* label = prompt.findChild<QLabel*>("qt_msgbox_label")) {
@@ -115,10 +142,10 @@ void styleProfilePrompt(QMessageBox& prompt,
   }
 }
 
-void showProfileNotice(QWidget* parent, QMessageBox::Icon icon,
+void showProfileNotice(QWidget* parent, const QString& title, QMessageBox::Icon icon,
                        const QString& heading, const QString& details)
 {
-  QMessageBox prompt(icon, "MO2 Revamped", heading, QMessageBox::Ok, parent);
+  QMessageBox prompt(icon, title, heading, QMessageBox::Ok, parent);
   prompt.setInformativeText(details);
   styleProfilePrompt(prompt, QMessageBox::Ok);
   prompt.exec();
@@ -183,8 +210,16 @@ ProfilesDialog::ProfilesDialog(const QString& profileName, OrganizerCore& organi
   QListWidgetItem* active = nullptr;
   while (profileIter.hasNext()) {
     profileIter.next();
+    // MO2 Revamped: only folders that are profiles, as the instance manager
+    // counts them; plugins keep their own folders here, which showed as
+    // empty profiles (the one in use is kept even with its list missing)
+    if (!QFileInfo::exists(profileIter.filePath() + QStringLiteral("/modlist.txt")) &&
+        profileName.compare(profileIter.fileName(), Qt::CaseInsensitive) != 0) {
+      continue;
+    }
     QListWidgetItem* item = addItem(profileIter.filePath());
-    if (profileName == profileIter.fileName()) {
+    // Windows folder names ignore case, as the other checks here do
+    if (profileName.compare(profileIter.fileName(), Qt::CaseInsensitive) == 0) {
       active = item;
     }
   }
@@ -213,11 +248,12 @@ void ProfilesDialog::setupUi()
 {
   setObjectName(QStringLiteral("ProfilesDialog"));
   setWindowTitle(tr("Profiles"));
-  setMinimumSize(820, 520);
-  resize(940, 620);
+  // Elden Ring and Nightreign don't show the profile's switches
+  setMinimumSize(820, m_eldenRing ? 440 : 520);
+  resize(940, m_eldenRing ? 470 : 620);
 
   auto* layout = new QVBoxLayout(this);
-  layout->setContentsMargins(12, 12, 12, 12);
+  layout->setContentsMargins(16, 16, 16, 12);
   layout->setSpacing(10);
 
   auto* body = new QHBoxLayout;
@@ -244,6 +280,7 @@ void ProfilesDialog::setupUi()
   m_select->setProperty("fluentPrimary", true);
   m_select->setAutoDefault(false);
   auto* close = new QPushButton(tr("Close"), this);
+  close->setMinimumWidth(102);
   close->setObjectName(QStringLiteral("close"));
   close->setAutoDefault(false);
   footer->addWidget(m_select);
@@ -298,7 +335,7 @@ QWidget* ProfilesDialog::createListCard()
   // a QListWidget named profilesList, as plugins expect it
   m_list = new QListWidget(card);
   m_list->setObjectName(QStringLiteral("profilesList"));
-  m_list->setItemDelegate(new FluentPanels::RowDelegate(m_list, 56, 24));
+  m_list->setItemDelegate(new FluentPanels::RowDelegate(m_list, 56, 20));
   m_list->setFrameShape(QFrame::NoFrame);
   m_list->setMouseTracking(true);
   m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -415,18 +452,15 @@ QWidget* ProfilesDialog::createDetails()
                              m_invalidation);
   rowsLayout->addStretch(1);
 
-  if (m_eldenRing) {
-    // Elden Ring routes saves through its dedicated Tools dialog
+  // Elden Ring routes saves through its dedicated Tools dialog
+  if (m_eldenRing || !m_GameFeatures.gameFeature<LocalSavegames>()) {
     m_localSaves->hide();
-    m_localIniFiles->hide();
+  }
+  if (m_GameFeatures.gameFeature<BSAInvalidation>() == nullptr) {
     m_invalidation->hide();
-  } else {
-    if (m_GameFeatures.gameFeature<BSAInvalidation>() == nullptr) {
-      m_invalidation->hide();
-    }
-    if (!m_GameFeatures.gameFeature<LocalSavegames>()) {
-      m_localSaves->hide();
-    }
+  }
+  if (m_Game->iniFiles().isEmpty()) {
+    m_localIniFiles->hide();
   }
 
   connect(m_localSaves, &QCheckBox::toggled, this, &ProfilesDialog::onLocalSavesChanged);
@@ -446,11 +480,11 @@ QWidget* ProfilesDialog::createDetails()
   m_copy->setAutoDefault(false);
   m_copy->setToolTip(tr("Create a profile with the same mods and options (Ctrl+D)"));
   m_transfer =
-      new QPushButton(FluentIcons::glyph(TransferGlyph), tr("Transfer saves..."), actions);
+      new QPushButton(FluentIcons::glyph(TransferGlyph), tr("Transfer saves…"), actions);
   m_transfer->setObjectName(QStringLiteral("transferButton"));
   m_transfer->setAutoDefault(false);
   m_transfer->setToolTip(tr("Copy or move saves between this profile and the game"));
-  m_transfer->setVisible(!m_eldenRing);
+  m_transfer->setVisible(!m_eldenRing && m_GameFeatures.gameFeature<LocalSavegames>());
   m_remove = new QPushButton(FluentIcons::glyph(DeleteGlyph, FluentIcons::Tone::Critical),
                              tr("Delete profile"), actions);
   m_remove->setObjectName(QStringLiteral("removeProfileButton"));
@@ -486,8 +520,8 @@ void ProfilesDialog::showEvent(QShowEvent* event)
     QWhatsThis::showText(
         pos,
         QObject::tr(
-            "Before you can use ModOrganizer, you need to create at least one profile. "
-            "ATTENTION: Run the game at least once before creating a profile!"),
+            "Create a profile to start using Mod Organizer. Run the game once first, "
+            "so that its settings exist."),
         m_list);
   }
 }
@@ -511,11 +545,14 @@ QListWidgetItem* ProfilesDialog::addItem(const QString& name)
   QDir profileDir(name);
   QListWidgetItem* newItem = new QListWidgetItem(profileDir.dirName(), m_list);
   try {
-    newItem->setData(Qt::UserRole, QVariant::fromValue(Profile::Ptr(new Profile(
-                                       profileDir, m_Game, m_GameFeatures))));
+    // MO2 Revamped: read only; opening the dialog rewrote every profile's mod list
+    // and ran the migrations meant for the profile being used
+    newItem->setData(Qt::UserRole,
+                     QVariant::fromValue(Profile::Ptr(new Profile(
+                         profileDir, m_Game, m_GameFeatures, Profile::ReadOnly{}))));
     m_FailState = false;
   } catch (const std::exception& e) {
-    reportError(tr("failed to create profile: %1").arg(e.what()));
+    reportError(tr("The profile can't be read: %1").arg(e.what()));
   }
   return newItem;
 }
@@ -523,10 +560,10 @@ QListWidgetItem* ProfilesDialog::addItem(const QString& name)
 void ProfilesDialog::updateItem(QListWidgetItem* item)
 {
   if (item == nullptr) {
-    return;
+    return;  // cov-exclude: every caller passes an item of the list
   }
 
-  const bool active = item->text() == m_ActiveProfileName;
+  const bool active = item->text().compare(m_ActiveProfileName, Qt::CaseInsensitive) == 0;
   item->setIcon(FluentIcons::glyph(PersonGlyph, active ? FluentIcons::Tone::Accent
                                                         : FluentIcons::Tone::Muted));
 
@@ -561,7 +598,7 @@ void ProfilesDialog::createProfile(const QString& name, bool useDefaultSettings)
   } catch (const std::exception&) {
     m_FailState = true;
     throw;
-  }
+  }  // cov-exclude: the brace after a rethrow never runs
 }
 
 void ProfilesDialog::createProfile(const QString& name, const Profile& reference)
@@ -580,7 +617,7 @@ void ProfilesDialog::createProfile(const QString& name, const Profile& reference
     emit profileCreated(profile.get());
     if (failedCopies > 0) {
       showProfileNotice(
-          this, QMessageBox::Warning, tr("The copy is incomplete"),
+          this, tr("Duplicate profile"), QMessageBox::Warning, tr("The copy is incomplete"),
           tr("%n file(s) could not be copied, usually because a program such as "
              "the game had them open. Close it, remove the new profile and copy "
              "again.",
@@ -589,7 +626,7 @@ void ProfilesDialog::createProfile(const QString& name, const Profile& reference
   } catch (const std::exception&) {
     m_FailState = true;
     throw;
-  }
+  }  // cov-exclude: the brace after a rethrow never runs
 }
 
 void ProfilesDialog::fillDetails()
@@ -607,7 +644,7 @@ void ProfilesDialog::fillDetails()
   }
 
   m_details->setCurrentIndex(1);
-  const bool active = item->text() == m_ActiveProfileName;
+  const bool active = item->text().compare(m_ActiveProfileName, Qt::CaseInsensitive) == 0;
   m_name->setText(item->text());
   m_caption->setText(active ? tr("In use by the main window")
                             : tr("Not in use"));
@@ -643,9 +680,13 @@ void ProfilesDialog::fillDetails()
   const auto [enabled, total] = enabledMods(*profile);
   m_modsRow.value->setFullText(tr("%1 of %2 mods enabled").arg(enabled).arg(total));
   m_folderRow.value->setFullText(QDir::toNativeSeparators(profile->absolutePath()));
-  m_changedRow.value->setFullText(
-      whenText(QFileInfo(profile->getModlistFileName()).lastModified()));
-  m_savesRow.value->setFullText(tr("Chosen in Tools > Save Isolation"));
+  // MO2 Revamped: the date it was last chosen; profiles from before that was
+  // kept show their mod list's date
+  const QDateTime lastUsed =
+      profile->setting(QString(), QStringLiteral("LastUsed")).toDateTime();
+  m_changedRow.value->setFullText(whenText(
+      lastUsed.isValid() ? lastUsed : QFileInfo(profile->getModlistFileName()).lastModified()));
+  m_savesRow.value->setFullText(tr("Chosen in Tools > Save isolation"));
 
   m_localSaves->setEnabled(true);
   m_localIniFiles->setEnabled(true);
@@ -668,7 +709,7 @@ void ProfilesDialog::fillDetails()
     QSignalBlocker iniFiles(m_localIniFiles);
     m_localIniFiles->setChecked(profile->localSettingsEnabled());
   } catch (const std::exception& e) {
-    reportError(tr("failed to determine if invalidation is active: %1").arg(e.what()));
+    reportError(tr("This profile's options can't be read: %1").arg(e.what()));
 
     // the switches would still show the previous profile, and toggling one
     // would apply it to this one
@@ -694,7 +735,7 @@ void ProfilesDialog::showListMenu(const QPoint& pos)
   QListWidgetItem* item = m_list->itemAt(pos);
   if (item == nullptr) {
     QMenu menu(this);
-    menu.addAction(FluentIcons::glyph(AddGlyph), tr("New profile..."), this,
+    menu.addAction(FluentIcons::glyph(AddGlyph), tr("New profile…"), this,
                    &ProfilesDialog::addProfile);
     menu.addAction(menuGlyph(MenuGlyphs::Folder), tr("Open profiles folder"), this, [] {
       shell::Explore(Settings::instance().paths().profiles());
@@ -723,12 +764,12 @@ void ProfilesDialog::showListMenu(const QPoint& pos)
   setDefaultMenuAction(&menu, add(PlayGlyph, tr("Use this profile"), m_select,
                                   &ProfilesDialog::selectProfile));
   menu.addSeparator();
-  add(RenameGlyph, tr("Rename..."), m_rename, &ProfilesDialog::renameProfile,
+  add(RenameGlyph, tr("Rename…"), m_rename, &ProfilesDialog::renameProfile,
       QKeySequence(Qt::Key_F2));
-  add(CopyGlyph, tr("Duplicate..."), m_copy, &ProfilesDialog::copyProfile,
+  add(CopyGlyph, tr("Duplicate…"), m_copy, &ProfilesDialog::copyProfile,
       QKeySequence(Qt::CTRL | Qt::Key_D));
   if (!m_eldenRing) {
-    add(TransferGlyph, tr("Transfer saves..."), m_transfer, &ProfilesDialog::transferSaves);
+    add(TransferGlyph, tr("Transfer saves…"), m_transfer, &ProfilesDialog::transferSaves);
   }
   menu.addSeparator();
 
@@ -740,7 +781,7 @@ void ProfilesDialog::showListMenu(const QPoint& pos)
                  &ProfilesDialog::exploreProfile);
   addCopyMenu(&menu, {{tr("Name"), item->text()}, {tr("Folder path"), nativePath(folder)}});
   menu.addSeparator();
-  add(DeleteGlyph, tr("Delete profile..."), m_remove, &ProfilesDialog::removeProfile,
+  add(DeleteGlyph, tr("Delete profile…"), m_remove, &ProfilesDialog::removeProfile,
       QKeySequence(Qt::Key_Delete));
 
   menu.exec(m_list->viewport()->mapToGlobal(pos));
@@ -755,7 +796,7 @@ void ProfilesDialog::showHelp()
          "the instance's mods and downloads, so a second profile costs no disk "
          "space.\n\nUse one per playthrough or per mod list you want to try. The "
          "profile in use is chosen next to Program in the main window."));
-  auto* ok = dlg.addButton(tr("OK"), true);
+  auto* ok = dlg.addButton(tr("Close"), true);
   connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
   dlg.resize(520, dlg.sizeHint().height());
   dlg.exec();
@@ -779,10 +820,16 @@ void ProfilesDialog::addProfile()
   QString name   = dialog.getName();
 
   if (okClicked && (name.size() > 0)) {
+    QString folderName = name;
+    if (fixDirectoryName(folderName) && profileNameTaken(m_list, folderName)) {
+      showProfileNotice(this, tr("New profile"), QMessageBox::Warning, tr("That name is already in use"),
+                        tr("Choose another name for this profile."));
+      return;
+    }
     try {
       createProfile(name, dialog.getPreferDefaultSettings());
     } catch (const std::exception& e) {
-      reportError(tr("failed to create profile: %1").arg(e.what()));
+      reportError(tr("The profile couldn't be created: %1").arg(e.what()));
     }
   }
 }
@@ -801,15 +848,25 @@ void ProfilesDialog::copyProfile()
 
   QString name = dialog.getName();
   if (!fixDirectoryName(name) || name.isEmpty()) {
-    showProfileNotice(this, QMessageBox::Warning, tr("Invalid profile name"),
+    showProfileNotice(this, tr("Duplicate profile"), QMessageBox::Warning, tr("Invalid profile name"),
                       tr("Choose a valid name for this profile."));
+    return;
+  }
+
+  // MO2 Revamped: also a folder the list doesn't show (no mod list in it): the
+  // copy took that folder as the new profile, with none of this one's files, and
+  // said nothing
+  if (profileNameTaken(m_list, name) ||
+      QFileInfo::exists(Settings::instance().paths().profiles() + "/" + name)) {
+    showProfileNotice(this, tr("Duplicate profile"), QMessageBox::Warning, tr("That name is already in use"),
+                      tr("Choose another name for this profile."));
     return;
   }
 
   try {
     createProfile(name, *profile);
   } catch (const std::exception& e) {
-    reportError(tr("failed to copy profile: %1").arg(e.what()));
+    reportError(tr("The profile couldn't be copied: %1").arg(e.what()));
   }
 }
 
@@ -822,14 +879,23 @@ void ProfilesDialog::removeProfile()
   Profile::Ptr profileToDelete = selectedItem->data(Qt::UserRole).value<Profile::Ptr>();
   const QString profileName =
       profileToDelete ? profileToDelete->name() : selectedItem->text();
-  if (profileToDelete && profileName == m_ActiveProfileName) {
-    showProfileNotice(this, QMessageBox::Warning,
+  // MO2 Revamped: also when the profile in use couldn't be read (its row has
+  // no Profile), which skipped this and deleted the folder in use
+  if (profileName.compare(m_ActiveProfileName, Qt::CaseInsensitive) == 0) {
+    showProfileNotice(this, tr("Delete profile"), QMessageBox::Warning,
                       tr("This profile is currently active"),
                       tr("Switch to another profile before removing it."));
     return;
   }
+  // a launch outside the virtual folder writes its saves back to its route when
+  // the game closes, which would bring this folder back
+  if (m_eldenRing && gameIsRunning(m_Game)) {
+    showProfileNotice(this, tr("Delete profile"), QMessageBox::Warning, tr("The game is running"),
+                      tr("Close the game before deleting a profile."));
+    return;
+  }
 
-  QMessageBox confirmBox(QMessageBox::Warning, "MO2 Revamped",
+  QMessageBox confirmBox(QMessageBox::Warning, tr("Delete profile"),
                          tr("Remove profile \"%1\"?").arg(profileName),
                          QMessageBox::Yes | QMessageBox::No, this);
   confirmBox.setDefaultButton(QMessageBox::No);
@@ -849,7 +915,7 @@ void ProfilesDialog::removeProfile()
     QString profilePath;
     if (profileToDelete.get() == nullptr) {
       profilePath = Settings::instance().paths().profiles() + "/" + profileName;
-      QMessageBox brokenProfileBox(QMessageBox::Warning, "MO2 Revamped",
+      QMessageBox brokenProfileBox(QMessageBox::Warning, tr("Delete profile"),
                                    tr("This profile appears to be broken."),
                                    QMessageBox::Yes | QMessageBox::No, this);
       brokenProfileBox.setDefaultButton(QMessageBox::No);
@@ -869,23 +935,14 @@ void ProfilesDialog::removeProfile()
     if (item != nullptr) {
       delete item;
     }
-    // FOF_WANTNUKEWARNING: Windows asks first when the folder cannot go to
-    // the Recycle Bin (no bin on that drive, too large for it) instead of
-    // deleting it for good without a word, as uibase's shellDelete() does
-    std::wstring from = QDir::toNativeSeparators(profilePath).toStdWString();
-    from.push_back(L'\0');
-    SHFILEOPSTRUCTW operation{};
-    operation.hwnd   = reinterpret_cast<HWND>(winId());
-    operation.wFunc  = FO_DELETE;
-    operation.pFrom  = from.c_str();
-    operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;
-    const int result = ::SHFileOperationW(&operation);
-    bool removed     = result == 0 && !operation.fAnyOperationsAborted;
+    profileToDelete.reset();
+    const auto result = shellRemove({profilePath}, true, this);
+    bool removed      = result.removed();
 
-    if (!removed && !operation.fAnyOperationsAborted) {
+    if (!removed && result.error != 0 && !result.aborted) {
       log::warn("Failed to move \"{}\" to the Recycle Bin (error {})", profilePath,
-                result);
-      QMessageBox permanentBox(QMessageBox::Warning, "MO2 Revamped",
+                result.error);
+      QMessageBox permanentBox(QMessageBox::Warning, tr("Delete profile"),
                                tr("The profile could not be moved to the Recycle Bin."),
                                QMessageBox::Yes | QMessageBox::No, this);
       permanentBox.setDefaultButton(QMessageBox::No);
@@ -924,10 +981,16 @@ void ProfilesDialog::renameProfile()
     return;
   }
 
-  if (profile->name() == m_ActiveProfileName) {
-    showProfileNotice(this, QMessageBox::Warning,
+  if (profile->name().compare(m_ActiveProfileName, Qt::CaseInsensitive) == 0) {
+    showProfileNotice(this, tr("Rename profile"), QMessageBox::Warning,
                       tr("This profile is currently active"),
                       tr("Switch to another profile before renaming it."));
+    return;
+  }
+
+  if (m_eldenRing && gameIsRunning(m_Game)) {
+    showProfileNotice(this, tr("Rename profile"), QMessageBox::Warning, tr("The game is running"),
+                      tr("Close the game before renaming a profile."));
     return;
   }
 
@@ -938,15 +1001,25 @@ void ProfilesDialog::renameProfile()
 
   QString name = dialog.getName();
   if (!fixDirectoryName(name) || name.isEmpty()) {
-    showProfileNotice(this, QMessageBox::Warning, tr("Invalid profile name"),
+    showProfileNotice(this, tr("Rename profile"), QMessageBox::Warning, tr("Invalid profile name"),
                       tr("Choose a valid name for this profile."));
     return;
   }
 
+  if (profileNameTaken(m_list, name, m_list->currentItem())) {
+    showProfileNotice(this, tr("Rename profile"), QMessageBox::Warning, tr("That name is already in use"),
+                      tr("Choose another name for this profile."));
+    return;
+  }
+
   QString oldName = profile->name();
+  // the same name: nothing to do (a change of case alone still renames)
+  if (name == oldName) {
+    return;
+  }
   // a file open inside the profile (a save, a backup) blocks the rename
   if (!profile->rename(name)) {
-    showProfileNotice(this, QMessageBox::Warning, tr("The profile was not renamed"),
+    showProfileNotice(this, tr("Rename profile"), QMessageBox::Warning, tr("The profile was not renamed"),
                       tr("Windows could not rename the profile folder. Close any "
                          "program using files in it and try again."));
     return;
@@ -957,6 +1030,35 @@ void ProfilesDialog::renameProfile()
   updateItem(m_list->currentItem());
   fillDetails();
   emit profileRenamed(profile.get(), oldName, name);
+
+  // MO2 Revamped: shortcuts that start this instance with -p "<old name>" would
+  // open a profile that is gone
+  if (const auto instance = InstanceManager::singleton().currentInstance()) {
+    const auto links = env::renameProfileInShortcuts(*instance, oldName, name);
+    QStringList parts;
+    if (!links.updated.isEmpty()) {
+      parts.append(tr("These shortcuts now open \"%1\":\n%2")
+                       .arg(name, links.updated.join(QLatin1Char('\n'))));
+    }
+    if (!links.failed.isEmpty()) {
+      parts.append(tr("These shortcuts could not be changed and still open \"%1\". In "
+                      "their properties, change -p \"%1\" to -p \"%2\":\n%3")
+                       .arg(oldName, name, links.failed.join(QLatin1Char('\n'))));
+    }
+    if (!links.unsure.isEmpty()) {
+      parts.append(tr("These shortcuts open a profile named \"%1\" but don't say which "
+                      "instance, so they were left as they are. If they are for this "
+                      "instance, change -p \"%1\" to -p \"%2\" in their properties:\n%3")
+                       .arg(oldName, name, links.unsure.join(QLatin1Char('\n'))));
+    }
+    if (!parts.isEmpty()) {
+      const bool allDone = links.failed.isEmpty() && links.unsure.isEmpty();
+      showProfileNotice(this, tr("Rename profile"),
+                        allDone ? QMessageBox::Information : QMessageBox::Warning,
+                        tr("Shortcuts to this profile"),
+                        parts.join(QStringLiteral("\n\n")));
+    }
+  }
 }
 
 void ProfilesDialog::exploreProfile()
@@ -981,8 +1083,9 @@ void ProfilesDialog::onInvalidationChanged(bool checked)
     } else {
       profile->deactivateInvalidation();
     }
+    noteChange(*profile);
   } catch (const std::exception& e) {
-    reportError(tr("failed to change archive invalidation state: %1").arg(e.what()));
+    reportError(tr("Archive invalidation couldn't be changed: %1").arg(e.what()));
   }
 }
 
@@ -994,7 +1097,11 @@ void ProfilesDialog::onLocalSavesChanged(bool checked)
   }
 
   if (profile->enableLocalSaves(checked)) {
+    noteChange(*profile);
     m_transfer->setEnabled(checked);
+    m_transfer->setToolTip(checked
+                               ? tr("Copy or move saves between this profile and the game")
+                               : tr("Turn on profile-specific saves to transfer saves"));
   } else {
     // revert the switch
     QSignalBlocker blocker(m_localSaves);
@@ -1027,5 +1134,15 @@ void ProfilesDialog::onLocalIniFilesChanged(bool checked)
     // revert the switch
     QSignalBlocker blocker(m_localIniFiles);
     m_localIniFiles->setChecked(!checked);
+  } else {
+    noteChange(*profile);
+  }
+}
+
+void ProfilesDialog::noteChange(const Profile& profile)
+{
+  if (!m_ActiveProfileName.isEmpty() &&
+      profile.name().compare(m_ActiveProfileName, Qt::CaseInsensitive) == 0) {
+    m_ActiveProfileChanged = true;
   }
 }

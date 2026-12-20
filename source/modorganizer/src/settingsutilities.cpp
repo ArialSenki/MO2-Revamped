@@ -205,9 +205,17 @@ void warnIfNotCheckable(const QAbstractButton* b)
   }
 }
 
+// the tests keep their credentials apart from the user's real ones
+static QString s_credentialPrefix = "ModOrganizer2_";
+
+void setCredentialPrefix(const QString& prefix)
+{
+  s_credentialPrefix = prefix;
+}
+
 QString credentialName(const QString& key)
 {
-  return "ModOrganizer2_" + key;
+  return s_credentialPrefix + key;
 }
 
 bool deleteWindowsCredential(const QString& key)
@@ -255,7 +263,7 @@ bool addWindowsCredential(const QString& key, const QString& data)
   if (!CredWriteW(&cred, 0)) {
     const auto e = GetLastError();
 
-    log::error("failed to delete windows credential {}, {}", credName,
+    log::error("failed to add windows credential {}, {}", credName,
                formatSystemMessage(e));
 
     return false;

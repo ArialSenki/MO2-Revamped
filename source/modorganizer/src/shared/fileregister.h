@@ -17,8 +17,6 @@ public:
   FileRegister(const FileRegister&)            = delete;
   FileRegister& operator=(const FileRegister&) = delete;
 
-  bool indexValid(FileIndex index) const;
-
   FileEntryPtr createFile(std::wstring name, DirectoryEntry* parent,
                           DirectoryStats& stats);
 
@@ -31,7 +29,6 @@ public:
   }
 
   bool removeFile(FileIndex index);
-  void removeOrigin(FileIndex index, OriginID originID);
   void removeOriginMulti(std::set<FileIndex> indices, OriginID originID);
 
   void sortOrigins();

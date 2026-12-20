@@ -1,8 +1,11 @@
 #include "savestab.h"
+#include "testerevents.h"
 #include "fluenticons.h"
 #include "menuutils.h"
 #include "fluentpanels.h"
+#include <QMessageBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include "activatemodsdialog.h"
@@ -10,10 +13,13 @@
 #include "organizercore.h"
 #include "ui_mainwindow.h"
 #include <iplugingame.h>
+#include <report.h>
 #include <localsavegames.h>
 #include <isavegameinfowidget.h>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <algorithm>
 #include <QHeaderView>
 #include <QIcon>
 #include <QLocale>
@@ -50,8 +56,23 @@ SavesTab::SavesTab(QWidget* window, OrganizerCore& core, Ui::MainWindow* mwui)
           });
 
   connect(&m_SavesWatcherTimer, &QTimer::timeout, [&] {
+    if (m_menuOpen) {
+      m_refreshAfterMenu = true;
+      return;
+    }
     refreshSavesIfOpen();
   });
+
+  // an empty list says so instead of showing a blank card
+  m_empty = new QLabel(ui.list->viewport());
+  m_empty->setObjectName(QStringLiteral("savesEmptyLabel"));
+  m_empty->setAlignment(Qt::AlignCenter);
+  m_empty->setWordWrap(true);
+  m_empty->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+  auto* emptyLayout = new QVBoxLayout(ui.list->viewport());
+  emptyLayout->setContentsMargins(16, 16, 16, 16);
+  emptyLayout->addWidget(m_empty);
+  m_empty->hide();
 
   connect(ui.list, &QWidget::customContextMenuRequested, [&](auto pos) {
     onContextMenu(pos);
@@ -81,6 +102,7 @@ void SavesTab::createFooter()
   footer->addWidget(route, 1);
 
   auto* open = new QPushButton(menuGlyph(MenuGlyphs::Folder), tr("Open folder"), ui.tab);
+  m_openFolder = open;
   open->setObjectName(QStringLiteral("savesOpenFolder"));
   open->setToolTip(tr("Open the folder these saves are read from"));
   auto* refresh = new QPushButton(ui.tab);
@@ -119,18 +141,26 @@ void SavesTab::updateRoute(const QDir& savesDir)
       QDir::cleanPath(m_core.managedGame()->savesDirectory().absolutePath());
 
   QString kind;
+  QString detail;
   if (path.startsWith(profile + "/", Qt::CaseInsensitive) ||
       path.compare(profile, Qt::CaseInsensitive) == 0) {
     kind = tr("This profile's own saves");
   } else if (path.compare(game, Qt::CaseInsensitive) == 0) {
-    kind = tr("The game's saves, shared with Steam");
+    // only Elden Ring and Nightreign keep their saves in Steam's folder
+    if (EldenRingSaveSettings::supports(m_core.managedGame())) {
+      kind   = tr("Steam's saves");
+      detail = tr("The game's saves, shared with Steam") + QStringLiteral("\n");
+    } else {
+      kind = tr("The game's saves");
+    }
   } else {
     kind = tr("Shared saves");
   }
 
   m_routePath = path;
-  static_cast<FluentPanels::ElidedLabel*>(m_route)->setFullText(
-      kind + QStringLiteral(" \u00b7 ") + QDir::toNativeSeparators(path));
+  // the path doesn't fit beside the buttons: the kind stays readable
+  static_cast<FluentPanels::ElidedLabel*>(m_route)->setFullText(kind);
+  m_route->setToolTip(detail + QDir::toNativeSeparators(path));
 }
 
 bool SavesTab::eventFilter(QObject* object, QEvent* e)
@@ -176,10 +206,17 @@ void SavesTab::displaySaveGameInfo(QTreeWidgetItem* newItem)
 
   QWindow* window = m_CurrentSaveView->window()->windowHandle();
   QRect screenRect;
-  if (window == nullptr)
-    screenRect = QGuiApplication::primaryScreen()->geometry();
-  else
-    screenRect = window->screen()->geometry();
+  // no screen happens under Wine/Proton: then nothing keeps the card inside one
+  const QScreen* screen =
+      window != nullptr ? window->screen() : QGuiApplication::primaryScreen();
+  if (screen == nullptr) {
+    screen = QGuiApplication::primaryScreen();
+  }
+  if (screen != nullptr) {
+    screenRect = screen->geometry();
+  } else {
+    screenRect = QRect(QPoint(0, 0), QSize(1920, 1080));
+  }
 
   QPoint pos = QCursor::pos();
   if (pos.x() + m_CurrentSaveView->width() > screenRect.right()) {
@@ -256,14 +293,22 @@ QDir SavesTab::currentSavesDir() const
     if (iniFiles.isEmpty()) {
       return m_core.managedGame()->savesDirectory();
     }
-    QString iniPath = currentProfile->absoluteIniFilePath(iniFiles[0]);
-    wchar_t path[MAX_PATH];
-    if (::GetPrivateProfileStringW(L"General", L"SLocalSavePath", L"", path, MAX_PATH,
-                                   iniPath.toStdWString().c_str())) {
-      savesDir.setPath(m_core.managedGame()->documentsDirectory().absoluteFilePath(
-          QString::fromWCharArray(path)));
-    } else {
-      savesDir = m_core.managedGame()->savesDirectory();
+    // MO2 Revamped: the Custom INI first (where guides and MO2 put it), as the
+    // game reads it last; then the others
+    std::stable_sort(iniFiles.begin(), iniFiles.end(), [](const QString& a, const QString& b) {
+      return a.contains(QStringLiteral("custom"), Qt::CaseInsensitive) &&
+             !b.contains(QStringLiteral("custom"), Qt::CaseInsensitive);
+    });
+    savesDir = m_core.managedGame()->savesDirectory();
+    for (const QString& ini : iniFiles) {
+      const QString iniPath = currentProfile->absoluteIniFilePath(ini);
+      wchar_t path[MAX_PATH];
+      if (::GetPrivateProfileStringW(L"General", L"SLocalSavePath", L"", path, MAX_PATH,
+                                     iniPath.toStdWString().c_str())) {
+        savesDir.setPath(m_core.managedGame()->documentsDirectory().absoluteFilePath(
+            QString::fromWCharArray(path)));
+        break;
+      }
     }
   }
   return savesDir;
@@ -274,9 +319,20 @@ void SavesTab::startMonitorSaves()
   startMonitorSaves(currentSavesDir());
 }
 
+bool SavesTab::gameHasSaves() const
+{
+  // a plugin without a saves folder gives an empty path, which QDir reads as
+  // the working directory (MO2's own folder)
+  const QString path = m_core.managedGame()->savesDirectory().path();
+  return !path.isEmpty() && path != QLatin1String(".");
+}
+
 void SavesTab::startMonitorSaves(const QDir& savesDir)
 {
   stopMonitorSaves();
+  if (!gameHasSaves()) {
+    return;
+  }
   m_SavesWatcher.addPath(savesDir.absolutePath());
   m_routeWatchFolder.clear();
   if (m_core.currentProfile()->localSavesEnabled() &&
@@ -324,6 +380,26 @@ void SavesTab::refreshSaveListNow()
   startMonitorSaves(savesDir);  // re-starts monitoring
   updateRoute(savesDir);
 
+  if (!gameHasSaves()) {
+    m_SaveGames.clear();
+    ui.list->clear();
+    m_listedFolder.clear();
+    // the label paints its own copy of the text: clear() would leave it
+    if (m_route != nullptr) {
+      static_cast<FluentPanels::ElidedLabel*>(m_route)->setFullText({});
+    }
+    m_routePath.clear();
+    if (m_openFolder != nullptr) {
+      m_openFolder->setEnabled(false);
+    }
+    m_empty->setText(tr("This game has no saves MO2 can show."));
+    m_empty->show();
+    return;
+  }
+  if (m_openFolder != nullptr) {
+    m_openFolder->setEnabled(true);
+  }
+
   try {
     MOBase::log::debug("reading save games from {}", savesDir.absolutePath());
     m_SaveGames = m_core.managedGame()->listSaves(savesDir);
@@ -333,31 +409,60 @@ void SavesTab::refreshSaveListNow()
               });
 
     ui.list->clear();
+    m_listedFolder = QDir::cleanPath(savesDir.absolutePath());
 
     // a third column shows when each save was written, newest first
     if (ui.list->columnCount() < 3) {
       ui.list->setColumnCount(3);
       ui.list->headerItem()->setText(2, tr("Modified"));
       ui.list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-      // the file path takes the free width, so the three columns fit the card
-      // without a horizontal scroll bar
+      // the name takes the free width, so the date stays in the card without a
+      // horizontal scroll bar; the path column is hidden below
       ui.list->header()->setStretchLastSection(false);
-      ui.list->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+      ui.list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     }
 
     const QLocale locale;
     for (auto& save : m_SaveGames) {
       auto relpath = savesDir.relativeFilePath(save->getFilepath());
       auto display = save->getName();
-      auto* item   = new QTreeWidgetItem(
+      // MO2 Revamped: the save's time is UTC; shown in local time
+      auto* item = new QTreeWidgetItem(
           ui.list, {display, relpath,
-                    locale.toString(save->getCreationTime(), QLocale::ShortFormat)});
+                    locale.toString(save->getCreationTime().toLocalTime(),
+                                    QLocale::ShortFormat)});
       item->setIcon(0, FluentIcons::file(save->getFilepath(), false));
+      item->setToolTip(0, QDir::toNativeSeparators(relpath));
       ui.list->addTopLevelItem(item);
+    }
+    // the side panel has room for the name and the date; the file's path,
+    // squeezed to "..." there, shows on the name
+    ui.list->setColumnHidden(1, true);
+
+    m_empty->setText(tr("No saves in this folder yet."));
+    m_empty->setVisible(m_SaveGames.empty());
+    if (TesterEvents::active()) {
+      const bool local = m_core.currentProfile() != nullptr &&
+                         m_core.currentProfile()->localSavesEnabled();
+      TesterEvents::record(QStringLiteral("saves.list"), TesterEvents::Result::Ok,
+                           QStringLiteral("%1 saves, %2")
+                               .arg(m_SaveGames.size())
+                               .arg(local ? "profile's own saves" : "the game's saves"));
     }
   } catch (std::exception& e) {
     // listSaves() can throw
+    TesterEvents::record(QStringLiteral("saves.list"), TesterEvents::Result::Failed,
+                         QString::fromUtf8(e.what()));
     log::error("{}", e.what());
+    // what was listed stays only for the same folder: after a profile change the
+    // old folder's saves would be shown, and deleted, under the new profile
+    if (QDir::cleanPath(savesDir.absolutePath()) != m_listedFolder) {
+      m_SaveGames.clear();
+      ui.list->clear();
+      m_listedFolder.clear();
+    }
+    m_empty->setText(tr("The saves in this folder couldn't be read."));
+    m_empty->setVisible(ui.list->topLevelItemCount() == 0);
   }
 }
 
@@ -412,7 +517,15 @@ void SavesTab::deleteSavegame()
              "", count)
               .arg(savesMsgLabel),
           QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
-    shellDelete(deleteFiles, true);  // recycle bin delete.
+    // recycle bin delete; a save in use stays where it was
+    shellDelete(deleteFiles, true);
+    // Windows reports success when the user skips a file in use, so the files say
+    if (std::any_of(deleteFiles.begin(), deleteFiles.end(), [](const QString& file) {
+          return QFile::exists(file);
+        })) {
+      reportError(tr("Some of these saves are still there. They may be in use, or the "
+                     "deletion was cancelled."));
+    }
     refreshSaveList();
   }
 }
@@ -421,7 +534,8 @@ void SavesTab::onContextMenu(const QPoint& pos)
 {
   QItemSelectionModel* selection = ui.list->selectionModel();
 
-  if (!selection->hasSelection()) {
+  // on empty space there is no save to act on, whatever stayed selected
+  if (!selection->hasSelection() || !ui.list->indexAt(pos).isValid()) {
     return;
   }
 
@@ -434,7 +548,8 @@ void SavesTab::onContextMenu(const QPoint& pos)
     auto& save = m_SaveGames[rows[0].row()];
     SaveGameInfo::MissingAssets missing = info->getMissingAssets(*save);
     if (missing.size() != 0) {
-      QAction* action = menu.addAction(tr("Restore required plugins..."));
+      menu.setToolTipsVisible(true);
+      QAction* action = menu.addAction(tr("Restore required plugins…"));
       action->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/enable.svg"));
       action->setToolTip(
           tr("Choose installed mods to activate the plugins required by this save."));
@@ -457,13 +572,21 @@ void SavesTab::onContextMenu(const QPoint& pos)
 
   menu.addSeparator();
   menu.addAction(FluentIcons::icon(":/MO/gui/contextmenu/remove.svg"),
-                 rows.count() == 1 ? tr("Delete...")
-                                   : tr("Delete %1 saves...").arg(rows.count()),
+                 rows.count() == 1 ? tr("Delete…")
+                                   : tr("Delete %1 saves…").arg(rows.count()),
                  [&] {
                    deleteSavegame();
                  });
 
+  // the watcher's refresh waits for the menu: it would clear the rows the
+  // menu's actions work on
+  m_menuOpen = true;
   menu.exec(ui.list->viewport()->mapToGlobal(pos));
+  m_menuOpen = false;
+  if (m_refreshAfterMenu) {
+    m_refreshAfterMenu = false;
+    refreshSavesIfOpen();
+  }
 }
 
 void SavesTab::fixMods(SaveGameInfo::MissingAssets const& missingAssets)
@@ -474,8 +597,9 @@ void SavesTab::fixMods(SaveGameInfo::MissingAssets const& missingAssets)
     std::set<QString> modsToActivate = dialog.getModsToActivate();
     for (std::set<QString>::iterator iter = modsToActivate.begin();
          iter != modsToActivate.end(); ++iter) {
-      if ((*iter != "<data>") && (*iter != "<overwrite>")) {
-        unsigned int modIndex = ModInfo::getIndex(*iter);
+      // the game's folder and Overwrite are always on and aren't mods in the list
+      unsigned int modIndex = ModInfo::getIndex(*iter);
+      if (modIndex != UINT_MAX) {
         m_core.currentProfile()->setModEnabled(modIndex, true);
       }
     }
@@ -490,6 +614,14 @@ void SavesTab::fixMods(SaveGameInfo::MissingAssets const& missingAssets)
     }
 
     m_core.saveCurrentLists();
+
+    const std::set<QString> missing = dialog.getMissingPlugins();
+    if (!missing.empty()) {
+      QMessageBox::information(
+          m_window, tr("Restore required plugins"),
+          tr("No installed mod has these plugins, so they were not restored:\n\n%1")
+              .arg(QStringList(missing.begin(), missing.end()).join(QLatin1Char('\n'))));
+    }
   }
 }
 

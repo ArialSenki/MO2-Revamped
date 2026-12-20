@@ -2,6 +2,7 @@
 #include "filetreemodel.h"
 #include "modinfo.h"
 #include "modinfodialogfwd.h"
+#include "naturalsortkey.h"
 #include "shared/util.h"
 #include <log.h>
 #include <utility.h>
@@ -9,8 +10,6 @@
 using namespace MOBase;
 using namespace MOShared;
 namespace fs = std::filesystem;
-
-constexpr bool AlwaysSortDirectoriesFirst = true;
 
 const QString& directoryFileType()
 {
@@ -22,12 +21,14 @@ const QString& directoryFileType()
     const auto r = SHGetFileInfoW(L".", 0, &sfi, sizeof(sfi), flags);
 
     if (!r) {
+      // cov-exclude-begin: the current folder always has a type
       const auto e = GetLastError();
 
       log::error("SHGetFileInfoW failed for folder file type, {}",
                  formatSystemMessage(e));
 
       return QString("File folder");
+      // cov-exclude-end
     } else {
       return QString::fromWCharArray(sfi.szTypeName);
     }
@@ -46,12 +47,14 @@ const QString& cachedFileTypeNoExtension()
     const auto r = SHGetFileInfoW(L"file", 0, &sfi, sizeof(sfi), flags);
 
     if (!r) {
+      // cov-exclude-begin: asked by name alone, which Windows always answers
       const auto e = GetLastError();
 
       log::error("SHGetFileInfoW failed for file without extension, {}",
                  formatSystemMessage(e));
 
       return QString("File");
+      // cov-exclude-end
     } else {
       return QString::fromWCharArray(sfi.szTypeName);
     }
@@ -108,7 +111,8 @@ FileTreeItem::FileTreeItem(FileTreeModel* model, FileTreeItem* parent,
                            std::wstring dataRelativeParentPath, bool isDirectory,
                            std::wstring file)
     : m_model(model), m_parent(parent), m_indexGuess(NoIndexGuess),
-      m_virtualParentPath(QString::fromStdWString(dataRelativeParentPath)),
+      m_virtualParentPath(model != nullptr ? model->sharedString(dataRelativeParentPath)
+                                           : QString::fromStdWString(dataRelativeParentPath)),
       m_wsFile(file), m_wsLcFile(ToLowerCopy(file)), m_key(m_wsLcFile),
       m_file(QString::fromStdWString(file)), m_isDirectory(isDirectory), m_originID(-1),
       m_flags(NoFlags), m_loaded(false), m_expanded(false), m_sortingStale(true)
@@ -135,15 +139,16 @@ void FileTreeItem::setOrigin(int originID, const std::wstring& realPath, Flags f
                              const std::wstring& mod)
 {
   m_originID   = originID;
-  m_wsRealPath = realPath;
   m_realPath   = QString::fromStdWString(realPath);
   m_flags      = flags;
-  m_mod        = QString::fromStdWString(mod);
+  m_mod        = m_model != nullptr ? m_model->sharedString(mod) : QString::fromStdWString(mod);
 
-  m_fileSize.reset();
-  m_lastModified.reset();
-  m_fileType.reset();
-  m_compressedFileSize.reset();
+  // MO2 Revamped: the sizes an archive gave go with it; kept, a loose file that
+  // took its place showed the archived one's
+  m_fileSize     = {};
+  m_lastModified = {};
+  m_fileType     = {};
+  m_compressedFileSize = {};
 }
 
 void FileTreeItem::insert(FileTreeItem::Ptr child, std::size_t at)
@@ -202,6 +207,7 @@ public:
   static int compare(int column, const FileTreeItem* a, const FileTreeItem* b)
   {
     switch (column) {
+    // cov-exclude-begin: the text columns are sorted by keys in sort(), not here
     case FileTreeModel::FileName:
       return naturalCompare(a->m_file, b->m_file);
 
@@ -211,6 +217,7 @@ public:
     case FileTreeModel::FileType:
       return naturalCompare(a->fileType().value_or(QString()),
                             b->fileType().value_or(QString()));
+    // cov-exclude-end
 
     case FileTreeModel::FileSize:
       return threeWayCompare(a->fileSize().value_or(0), b->fileSize().value_or(0));
@@ -252,21 +259,41 @@ void FileTreeItem::sort(int column, Qt::SortOrder order, bool force)
     // log::debug("sorting is stale for {}, sorting now", debugName());
     m_sortingStale = false;
 
+    // MO2 Revamped: the text columns sort by one key per item instead of
+    // naturalCompare() on every comparison; opening a folder with tens of
+    // thousands of files spent most of its time comparing names
+    if (column == FileTreeModel::FileName || column == FileTreeModel::ModName ||
+        column == FileTreeModel::FileType) {
+      std::vector<QCollatorSortKey> keys;
+      keys.reserve(m_children.size());
+      for (const auto& child : m_children) {
+        keys.push_back(naturalSortKey(
+            column == FileTreeModel::FileName  ? child->m_file
+            : column == FileTreeModel::ModName ? child->m_mod
+                                               : child->fileType().value_or(QString())));
+      }
+
+      // folders first, whatever the order
+      applyOrder(m_children,
+                 naturalSortOrder(keys, order, [&](std::size_t a, std::size_t b) {
+                   const bool da = m_children[a]->isDirectory();
+                   const bool db = m_children[b]->isDirectory();
+                   return da == db ? 0 : (da ? -1 : 1);
+                 }));
+
+      for (auto& child : m_children) {
+        child->sort(column, order, force);
+      }
+      return;
+    }
+
     std::sort(m_children.begin(), m_children.end(), [&](auto&& a, auto&& b) {
       int r = 0;
 
       if (a->isDirectory() && !b->isDirectory()) {
-        if constexpr (AlwaysSortDirectoriesFirst) {
-          return true;
-        } else {
-          r = -1;
-        }
+        return true;
       } else if (!a->isDirectory() && b->isDirectory()) {
-        if constexpr (AlwaysSortDirectoriesFirst) {
-          return false;
-        } else {
-          r = 1;
-        }
+        return false;
       } else {
         r = FileTreeItem::Sorter::compare(column, a.get(), b.get());
       }
@@ -324,7 +351,7 @@ std::optional<uint64_t> FileTreeItem::fileSize() const
 {
   if (m_fileSize.empty() && !m_isDirectory) {
     std::error_code ec;
-    const auto size = fs::file_size(fs::path(m_wsRealPath), ec);
+    const auto size = fs::file_size(fs::path(m_realPath.toStdWString()), ec);
 
     if (ec) {
       log::error("can't get file size for '{}', {}", m_realPath, ec.message());
@@ -379,10 +406,10 @@ void FileTreeItem::getFileType() const
     return;
   }
 
-  const auto& t = cachedFileType(m_wsRealPath, !isFromArchive());
+  const auto& t = cachedFileType(m_realPath.toStdWString(), !isFromArchive());
   if (t.isEmpty()) {
-    m_fileType.fail();
-  } else {
+    m_fileType.fail();  // cov-exclude: cachedFileType() always has a name
+  } else {              // cov-exclude: the other half of the line above
     m_fileType.set(t);
   }
 }

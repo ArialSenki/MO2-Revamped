@@ -92,7 +92,7 @@ private:
           return i;
         }
       }
-      return -1;
+      return -1;  // cov-exclude: only asked about an item's own children (buildTree())
     }
 
     TreeItem() : TreeItem(nullptr, -1) {}

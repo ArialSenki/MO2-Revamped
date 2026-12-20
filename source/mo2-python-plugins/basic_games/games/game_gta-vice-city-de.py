@@ -66,6 +66,6 @@ class GTAViceCityDefinitiveEditionGame(BasicGame):
         # Create the mods directory if it doesn't exist
         modsPath = self.dataDirectory().absolutePath()
         if not os.path.exists(modsPath):
-            os.mkdir(modsPath)
+            os.makedirs(modsPath, exist_ok=True)  # MO2 Revamped: the folders above may be missing too
 
         super().initializeProfile(directory, settings)

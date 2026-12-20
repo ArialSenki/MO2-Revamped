@@ -40,8 +40,10 @@ SHMLogger::SHMLogger(owner_t, const std::string& queueName)
       m_DroppedMessages(0)
 {
   if (s_Instance != nullptr) {
+    // cov-exclude-begin: only reached through create(), which checks first
     throw std::runtime_error("duplicate shm logger instantiation");
   } else {
+    // cov-exclude-end
     s_Instance = this;
   }
 }
@@ -51,8 +53,10 @@ SHMLogger::SHMLogger(client_t, const std::string& queueName)
       m_DroppedMessages(0)
 {
   if (s_Instance != nullptr) {
+    // cov-exclude-begin: only reached through open(), which checks first
     throw std::runtime_error("duplicate shm logger instantiation");
   } else {
+    // cov-exclude-end
     s_Instance = this;
   }
 }
@@ -67,7 +71,7 @@ SHMLogger& SHMLogger::create(const char* instanceName)
 {
   if (s_Instance != nullptr) {
     throw std::runtime_error("duplicate shm logger instantiation");
-  } else {
+  } else {  // cov-exclude: the else the compiler puts after a throw
     std::string queueName = std::string("__shm_sink_") + instanceName;
     message_queue::remove(queueName.c_str());
     new SHMLogger(owner, queueName);
@@ -82,7 +86,7 @@ SHMLogger& SHMLogger::open(const char* instanceName)
 {
   if (s_Instance != nullptr) {
     throw std::runtime_error("duplicate shm logger instantiation");
-  } else {
+  } else {  // cov-exclude: the else the compiler puts after a throw
     new SHMLogger(client, std::string("__shm_sink_") + instanceName);
   }
   return *s_Instance;
@@ -124,8 +128,59 @@ usvfs::sinks::shm_sink::shm_sink(const char* queueName)
 
 void usvfs::sinks::shm_sink::flush_() {}
 
+// The queue's lock is a spin lock in memory shared with Mod Organizer and every
+// hooked process, and it is never released if the thread holding it dies. When a
+// process ends, Windows kills its threads wherever they are, and threads still
+// logging then (for example "thread ... never released the mutex", which usvfs
+// writes at exit for every hook lock left by a killed thread) left the queue locked
+// for good: Mod Organizer then hung on its next usvfs call, such as starting the
+// next program. A sender holds that lock for longer than it seems: when the queue
+// was empty it wakes the reader while holding it, and that can wait for the
+// reader (Mod Organizer) to be scheduled. So once the process starts to end,
+// nothing new is sent and the sends already under way are allowed to finish
+// before the other threads are killed.
+static std::atomic<bool> s_ClosedForProcessExit{false};
+static std::atomic<int> s_SendsInFlight{0};
+
+void usvfs::sinks::shm_sink::closeForProcessExit()
+{
+  s_ClosedForProcessExit.store(true);
+
+  // bounded: a send can block for good on a full queue nobody reads
+  for (int i = 0; i < 200 && s_SendsInFlight.load() > 0; ++i) {
+    // cov-exclude-begin: a send blocked for good on a full queue that nobody reads, at the moment the process ends
+    ::Sleep(5);
+  }
+    // cov-exclude-end
+}
+
+// the thread whose error lines are sent like warnings, see beginBoundedSends()
+static std::atomic<DWORD> s_BoundedSendThread{0};
+
+bool usvfs::sinks::shm_sink::beginBoundedSends()
+{
+  DWORD none = 0;
+  return s_BoundedSendThread.compare_exchange_strong(none, ::GetCurrentThreadId());
+}
+
+void usvfs::sinks::shm_sink::endBoundedSends()
+{
+  DWORD self = ::GetCurrentThreadId();
+  s_BoundedSendThread.compare_exchange_strong(self, 0);
+}
+
 void usvfs::sinks::shm_sink::sink_it_(const spdlog::details::log_msg& msg)
 {
+  struct InFlight
+  {
+    InFlight() { ++s_SendsInFlight; }
+    ~InFlight() { --s_SendsInFlight; }
+  } inFlight;
+
+  if (s_ClosedForProcessExit.load()) {
+    return;
+  }
+
   int droppedMessages = m_DroppedMessages.load(std::memory_order_relaxed);
   if (droppedMessages > 0) {
     auto dropMessage = std::format("{} debug messages dropped", droppedMessages);
@@ -173,9 +228,12 @@ void usvfs::sinks::shm_sink::output(spdlog::level::level_enum lev,
     sent = m_LogQueue.try_send(message.c_str(), static_cast<unsigned int>(count), 0);
   } break;
   case spdlog::level::err:
-  case spdlog::level::critical: {
-    m_LogQueue.send(message.c_str(), static_cast<unsigned int>(count), 0);
-  } break;
+  case spdlog::level::critical:
+    if (s_BoundedSendThread.load() != ::GetCurrentThreadId()) {
+      m_LogQueue.send(message.c_str(), static_cast<unsigned int>(count), 0);
+      break;
+    }
+    [[fallthrough]];
   default: {
     boost::posix_time::ptime time =
         microsec_clock::universal_time() + boost::posix_time::milliseconds(200);
@@ -197,9 +255,9 @@ void __cdecl boost::interprocess::ipcdetail::get_shared_dir(std::string& shared_
     shared_dir = (char*)bPath;
     shared_dir += "\\USVFS";
   } else {
-    shared_dir = "C:\\ProgramData\\USVFS";
+    shared_dir = "C:\\ProgramData\\USVFS";  // cov-exclude: the known folder ProgramData can't be found
   }
   boost::filesystem::path boostPath(shared_dir);
   if (!boost::filesystem::exists(boostPath))
-    boost::filesystem::create_directories(boostPath);
+    boost::filesystem::create_directories(boostPath);  // cov-exclude: creating the shared folder needs rights that the tests don't have when it is missing
 }

@@ -54,7 +54,13 @@ void HandlerStorage::registerHandler(const QStringList &games, const QString &ex
       // executable already registered, update supported games and move it to top if requested
       if (rereg) {
         HandlerInfo info = *iter;
-        info.games = gamesLower;
+        // added to what it handles: one program serves every instance, and each
+        // instance registers only its own game
+        for (const QString &game : gamesLower) {
+          if (!info.games.contains(game)) {
+            info.games.append(game);
+          }
+        }
         m_Handlers.erase(iter);
         if (prepend) {
           m_Handlers.push_front(info);
@@ -101,6 +107,10 @@ QStringList HandlerStorage::resolveHandler(const std::list<HandlerInfo> &handler
   }
   // look for an explictly registered handler
   for (const HandlerInfo &info : handlers) {
+    // MO2 Revamped: one whose program is missing is skipped, not removed
+    if (!QFile::exists(info.executable)) {
+      continue;
+    }
     for (auto handler : info.games) {
         if (game.compare(handler, Qt::CaseInsensitive) == 0 ||
             gameKey.compare(handler, Qt::CaseInsensitive) == 0) {
@@ -114,7 +124,8 @@ QStringList HandlerStorage::resolveHandler(const std::list<HandlerInfo> &handler
   // if no registered handler, look for the first "other" entry
   if (results.length() == 0) {
     for (const HandlerInfo &info : handlers) {
-      if (info.games.contains("other", Qt::CaseInsensitive)) {
+      if (QFile::exists(info.executable) &&
+          info.games.contains("other", Qt::CaseInsensitive)) {
         results << info.executable;
         results << info.arguments;
         return results;
@@ -214,9 +225,10 @@ void HandlerStorage::loadStore()
     }
     info.executable = settings.value("executable").toString();
     info.arguments = settings.value("arguments").toString();
-    if (QFile::exists(info.executable)) {
-      m_Handlers.push_back(info);
-    }
+    // MO2 Revamped: kept when its program isn't there (a drive not connected
+    // yet, a moved install): dropped, the next save lost it for good. Links
+    // skip it (see resolveHandler())
+    m_Handlers.push_back(info);
   }
   settings.endArray();
 

@@ -11,7 +11,10 @@ from ..basic_game import BasicGame
 class KerbalSpaceProgramSaveGame(BasicGameSaveGame):
     def allFiles(self):
         files = [super().getFilepath()]
-        banner = self._filepath.joinpath("banners").joinpath(f"${self.getName()}.png")
+        # MO2 Revamped: the banner is next to the save's folder, named like the
+        # save (the preview in init() looks there); it was looked for inside
+        # the save file, as "$name.png", so it never existed
+        banner = self._filepath.parent.joinpath("banners", f"{self.getName()}.png")
         if banner.exists():
             files.append(banner.as_posix())
         return files

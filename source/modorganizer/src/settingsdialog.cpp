@@ -23,6 +23,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "fluentperf.h"
 #include "fluentnavigation.h"
 #include "fluentsettings.h"
+#include "settingsdialogdeveloper.h"
 #include "settingsdialogdiagnostics.h"
 #include "settingsdialoggeneral.h"
 #include "settingsdialogmodlist.h"
@@ -31,7 +32,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "settingsdialogplugins.h"
 #include "settingsdialogtheme.h"
 #include "settingsdialogworkarounds.h"
+#include "revampedguide.h"
 #include "plugincontainer.h"
+#include "shared/appconfig.h"
 #include "ui_settingsdialog.h"
 
 #include "game_features.h"
@@ -39,92 +42,22 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <dataarchives.h>
 #include <gameplugins.h>
 #include <unmanagedmods.h>
+#include <moddatacontent.h>
 #include <iplugingame.h>
 
-#include <QAbstractItemView>
+#include <QApplication>
 #include <QColor>
+#include <QPushButton>
 #include <QComboBox>
 #include <QFrame>
 #include <QPalette>
 #include <QScreen>
 #include <QSizePolicy>
-#include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTimer>
 
 using namespace MOBase;
 
-namespace
-{
-
-class SettingsComboPopupDelegate final : public QStyledItemDelegate
-{
-public:
-  using QStyledItemDelegate::QStyledItemDelegate;
-
-  QSize sizeHint(const QStyleOptionViewItem& option,
-                 const QModelIndex& index) const override
-  {
-    QSize hint = QStyledItemDelegate::sizeHint(option, index);
-    // Keep the item geometry in step with the vertical padding in the Light
-    // theme. Without this, the popup can paint one row over the next one.
-    hint.setHeight(qMax(hint.height(), 32));
-    return hint;
-  }
-};
-
-void configureSettingsComboPopups(QWidget* root, bool lightStyle)
-{
-  if (!root || !lightStyle) {
-    return;
-  }
-
-  for (QComboBox* combo : root->findChildren<QComboBox*>()) {
-    QAbstractItemView* popupView = combo->view();
-    if (!popupView) {
-      continue;
-    }
-
-    if (combo->objectName() != QStringLiteral("languageBox")) {
-      popupView->setItemDelegate(new SettingsComboPopupDelegate(popupView));
-    }
-
-    combo->setMaxVisibleItems(8);
-    popupView->setMinimumWidth(qMax(320, combo->width()));
-    popupView->setMinimumHeight(0);
-    popupView->setMaximumHeight(260);
-    popupView->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-
-    QPalette popupPalette = popupView->palette();
-    popupPalette.setColor(QPalette::Base, QColor("#FFFFFF"));
-    popupPalette.setColor(QPalette::Window, QColor("#FFFFFF"));
-    popupPalette.setColor(QPalette::Text, QColor("#293847"));
-    popupPalette.setColor(QPalette::WindowText, QColor("#293847"));
-    popupPalette.setColor(QPalette::Highlight, QColor("#D7EAF9"));
-    popupPalette.setColor(QPalette::HighlightedText, QColor("#183E5F"));
-
-    popupView->setPalette(popupPalette);
-    popupView->viewport()->setPalette(popupPalette);
-    // Let the rounded popup frame provide the background. An opaque view or
-    // viewport paints a rectangular layer over its rounded corners.
-    popupView->setAutoFillBackground(false);
-    popupView->viewport()->setAutoFillBackground(false);
-    popupView->setFrameShape(QFrame::NoFrame);
-    QWidget* popupFrame = popupView->window();
-    if (popupFrame && popupFrame != popupView &&
-        popupFrame != combo->window()) {
-      popupFrame->setMaximumHeight(270);
-      popupFrame->setPalette(popupPalette);
-      popupFrame->setAutoFillBackground(true);
-      popupFrame->setAttribute(Qt::WA_StyledBackground, true);
-      popupFrame->setStyleSheet(
-          "QFrame { color: #293847; background-color: #FFFFFF; "
-          "border: 1px solid #C7D3DD; border-radius: 8px; }");
-    }
-  }
-}
-
-}  // namespace
 
 SettingsDialog::SettingsDialog(PluginContainer* pluginContainer, Settings& settings,
                                QWidget* parent)
@@ -150,24 +83,67 @@ SettingsDialog::SettingsDialog(PluginContainer* pluginContainer, Settings& setti
   tabPolicy.setVerticalPolicy(QSizePolicy::Ignored);
   ui->tabWidget->setSizePolicy(tabPolicy);
 
-  // Fluent v4: pages listed on the left, like Windows 11 Settings
-  if (FluentIcons::active()) {
-    FluentNavigation::attach(ui->tabWidget, {
-                                                0xE713,  // General: Settings
-                                                0xE790,  // Theme: Color
-                                                0xE8FD,  // Mod List: BulletedList
-                                                0xE8B7,  // Paths: Folder
-                                                0xE774,  // Nexus: Globe
-                                                0xEA86,  // Plugins: Puzzle
-                                                0xE90F,  // Workarounds: Repair
-                                                0xE9D9,  // Diagnostics: Diagnostic
-                                            });
-    perf.lap("navigation");
-    // room for the navigation rail, still inside the available screen width
-    const int maxWidth = qMax(320, availableSize.width() - 48);
-    setMinimumWidth(qMin(minimumWidth() + 248, maxWidth));
-    resize(qMin(width() + 248, maxWidth), height());
+  // Settings > Developer, only while the developer mode is on
+  QWidget* developerPage = nullptr;
+  if (GlobalSettings::developerMode()) {
+    developerPage = new QWidget;
+    developerPage->setObjectName(QStringLiteral("developerTab"));
+    ui->tabWidget->addTab(developerPage, tr("Developer"));
   }
+
+  // Fluent v4: pages listed on the left, like Windows 11 Settings
+    QList<char16_t> glyphs = {
+      0xE713,  // General: Settings
+      0xE790,  // Theme: Color
+      0xE8FD,  // Mod List: BulletedList
+      0xE8B7,  // Paths: Folder
+      0xE774,  // Nexus: Globe
+      0xEA86,  // Plugins: Puzzle
+      0xE90F,  // Workarounds: Repair
+      0xE9D9,  // Diagnostics: Diagnostic
+  };
+  if (developerPage != nullptr) {
+    glyphs.append(0xEC7A);  // Developer: DeveloperTools
+  }
+  FluentNavigation::attach(ui->tabWidget, glyphs);
+  perf.lap("navigation");
+  // each page is titled as the rail names it, like Windows 11 Settings and
+  // the tools' own pages; the subtitle keeps saying what it holds
+  for (int i = 0; i < ui->tabWidget->count(); ++i) {
+    for (QLabel* title : ui->tabWidget->widget(i)->findChildren<QLabel*>()) {
+      if (title->objectName().endsWith(QLatin1String("PageTitle"))) {
+        title->setText(ui->tabWidget->tabText(i).remove(QLatin1Char('&')));
+        break;
+      }  // cov-exclude: nothing runs between the break above and this brace
+    }
+  }
+  // Help opens the guide at the page being shown
+  QPushButton* help = ui->buttonBox->addButton(tr("Help"), QDialogButtonBox::HelpRole);
+  help->setObjectName(QStringLiteral("settingsHelpButton"));
+  help->setAutoDefault(false);
+  // F1, as Windows programs use for help
+  help->setShortcut(QKeySequence::HelpContents);
+  help->setToolTip(tr("What this page's settings do, in the MO2 Revamped guide."));
+  connect(ui->buttonBox, &QDialogButtonBox::helpRequested, this, [this] {
+    QWidget* page = ui->tabWidget->currentWidget();
+    RevampedGuide::show(this, QStringLiteral("settings:") +
+                                  (page != nullptr ? page->objectName() : QString()));
+  });
+
+  // the pages scroll at the window's edge; OK and Cancel keep their margin
+  if (QLayout* root = layout()) {
+    QMargins margins = root->contentsMargins();
+    // and end where the cards do: the scroll gap plus the page margin
+    ui->buttonBox->setContentsMargins(0, 0, std::max(16, margins.right()) + 9, 0);
+    margins.setRight(0);
+    root->setContentsMargins(margins);
+  }
+
+  // room for the navigation rail, still inside the available screen width
+  const int maxWidth = qMax(320, availableSize.width() - 48);
+  setMinimumWidth(qMin(minimumWidth() + 248, maxWidth));
+  resize(qMin(width() + 248, maxWidth), height());
+
 
   // Build less commonly used pages the first time they are opened. Plugins
   // scans installed plugins and Workarounds reads saved Steam credentials, so
@@ -189,22 +165,19 @@ SettingsDialog::SettingsDialog(PluginContainer* pluginContainer, Settings& setti
         return std::make_unique<DiagnosticsSettingsTab>(m_settings, *this);
       },
   };
+  if (developerPage != nullptr) {
+    m_tabFactories.push_back([this, developerPage] {
+      return std::make_unique<DeveloperSettingsTab>(m_settings, *this, developerPage);
+    });
+  }
   m_tabs.resize(m_tabFactories.size());
   constexpr int PluginsTabIndex = 5;
-  constexpr int WorkaroundsTabIndex = 6;
+  // a page is built before it first paints: painted first, a page picked
+  // before the background preparation reached it showed its Designer layout
+  // and then jumped (the Paths buttons moved); opening Settings still waits
+  // only for the current page
   connect(ui->tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
-    if (index == PluginsTabIndex || index == WorkaroundsTabIndex) {
-      initializeTab(index);
-      return;
-    }
-
-    // Let the dialog paint the selected page before building it. This keeps
-    // other lazy pages from delaying Settings when first opened.
-    QTimer::singleShot(0, this, [this, index] {
-      if (ui->tabWidget->currentIndex() == index) {
-        initializeTab(index);
-      }
-    });
+    initializeTab(index);
   });
   // the Plugins page is built on its first visit and has no scroll area; its
   // full height would otherwise set the dialog's minimum height
@@ -273,7 +246,23 @@ void SettingsDialog::hideUnsupportedOptions()
   }
   ui->forceEnableBox->setVisible(hasPlugins || hasArchives);
   ui->enableArchiveParsingBox->setVisible(hasArchives);
-  ui->bsaDateBtn->setVisible(hasArchives && hasInvalidation);
+  // back-dating only stands in for Archive Invalidation in Skyrim
+  const bool canBackDate =
+      hasArchives && hasInvalidation &&
+      game->gameShortName().contains(QLatin1String("skyrim"), Qt::CaseInsensitive);
+  ui->bsaDateBtn->setVisible(canBackDate);
+  if (!hasPlugins && !hasArchives) {
+    // only MO2's own options are left on these cards
+    ui->workaroundsOptionsBox->setTitle(tr("MO2 behavior"));
+    ui->workaroundsBehaviorDescription->setText(
+        tr("Adjust how MO2's interface behaves while a program runs."));
+  }
+  if (!canBackDate) {
+    ui->maintenanceToolsDescription->setText(
+        tr("Run occasional repair actions for MO2 windows."));
+  }
+  ui->collapsibleSeparatorsIconsContentsBox->setVisible(
+      features.gameFeature<MOBase::ModDataContent>() != nullptr);
   if (game->sortMechanism() == MOBase::IPluginGame::SortMechanism::NONE) {
     ui->diagnosticsLootGroup->hide();
     ui->diagnosticsPageSubtitle->setText(
@@ -291,15 +280,17 @@ void SettingsDialog::initializeTab(int index)
   FluentPerf::Timer perf("SettingsDialog page");
   m_tabs[index] = m_tabFactories[index]();
   perf.lap(qPrintable(ui->tabWidget->widget(index)->objectName()));
-  if (FluentIcons::active()) {
     FluentSettings::restyle(ui->tabWidget->widget(index));
-    perf.lap("restyle");
+  FluentSettings::normalizePage(ui->tabWidget->widget(index));
+  FluentSettings::scrollAtEdge(ui->tabWidget->widget(index));
+  // the page's controls take their style sheet now: polished only when
+  // shown, the first frame drew them in the plain style and then they
+  // moved (the Paths buttons' text slid towards their icons)
+  for (QWidget* w : ui->tabWidget->widget(index)->findChildren<QWidget*>()) {
+    w->ensurePolished();
   }
-  const QString activeStyle = m_settings.interface().styleName().value_or("");
-  configureSettingsComboPopups(
-      ui->tabWidget->widget(index),
-      activeStyle.compare("Light.qss", Qt::CaseInsensitive) == 0 &&
-          !FluentIcons::active());
+  perf.lap("restyle");
+
 }
 
 PluginContainer* SettingsDialog::pluginContainer()
@@ -332,11 +323,29 @@ int SettingsDialog::exec()
   GeometrySaver gs(m_settings, this);
 
   m_settings.widgets().restoreIndex(ui->tabWidget);
+  // the guide's "Open this page" buttons name the page to start on
+  const QString startPage = qApp->property("revampedSettingsStartPage").toString();
+  if (!startPage.isEmpty()) {
+    qApp->setProperty("revampedSettingsStartPage", QVariant());
+    for (int i = 0; i < ui->tabWidget->count(); ++i) {
+      if (ui->tabWidget->widget(i)->objectName() == startPage) {
+        ui->tabWidget->setCurrentIndex(i);
+        break;
+      }
+    }
+  }
   perf.lap("restore");
 
   auto ret = TutorableDialog::exec();
 
   m_settings.widgets().saveIndex(ui->tabWidget);
+
+  // a restart asked for inside Settings (Reset window geometries) belongs to
+  // the changes Cancel drops, also after OK refused to save them
+  if (ret != QDialog::Accepted) {
+    m_exit             = Exit::None;
+    m_restartConfirmed = false;
+  }
 
   if (ret == QDialog::Accepted) {
     for (auto&& tab : m_tabs) {
@@ -368,20 +377,52 @@ void SettingsDialog::accept()
   // is opened, so comparing them unconditionally falsely warns when the user
   // only changed a theme, language, or another unrelated setting.
   constexpr std::size_t PathsTabIndex = 3;
-  if (m_tabs.size() > PathsTabIndex && m_tabs[PathsTabIndex]) {
-    QString newModPath = ui->modDirEdit->text();
-    newModPath = PathSettings::resolve(newModPath, ui->baseDirEdit->text());
+  auto* paths = m_tabs.size() > PathsTabIndex
+                    ? dynamic_cast<PathsSettingsTab*>(m_tabs[PathsTabIndex].get())
+                    : nullptr;
+  if (paths != nullptr) {
+    // relative or nested folders; the page itself shows the problem
+    if (!paths->validate()) {
+      return;
+    }
 
-    if ((QDir::fromNativeSeparators(newModPath) !=
-         QDir::fromNativeSeparators(Settings::instance().paths().mods(true))) &&
+    QString newBase = ui->baseDirEdit->text().trimmed();
+    if (newBase.isEmpty()) {
+      newBase = qApp->property("dataPath").toString();
+    }
+    // every folder that uses %BASE_DIR% depends on it, and the instance wouldn't
+    // open with one that can't be created; an unchanged base isn't touched, so
+    // an offline drive doesn't block saving other settings
+    if (paths->baseChanged() && !QDir().mkpath(QDir::fromNativeSeparators(newBase))) {
+      QMessageBox::warning(parentWidgetForDialogs(), tr("Base directory"),
+                           tr("This folder can't be created, so the settings weren't "
+                              "saved:\n%1")
+                               .arg(newBase));
+      return;
+    }
+
+    QString newModPath = ui->modDirEdit->text().trimmed();
+    // an empty field is the default folder in the base, as the Paths page
+    // saves it
+    newModPath = newModPath.isEmpty()
+                     ? newBase + "/" + QString::fromStdWString(AppConfig::modsPath())
+                     : PathSettings::resolve(newModPath, newBase);
+
+    // MO2 Revamped: Windows paths ignore case, and a trailing slash is the
+    // same folder
+    const auto normalized = [](const QString& path) {
+      return QDir::cleanPath(QDir::fromNativeSeparators(path));
+    };
+
+    if ((normalized(newModPath)
+             .compare(normalized(Settings::instance().paths().mods(true)),
+                      Qt::CaseInsensitive) != 0) &&
         (QMessageBox::question(
              parentWidgetForDialogs(), tr("Confirm"),
-             tr("Changing the mod directory affects all your profiles! "
-                "Mods not present (or named differently) in the new location "
-                "will be disabled in all profiles. "
-                "There is no way to undo this unless you backed up your "
-                "profiles manually. Proceed?"),
-             QMessageBox::Yes | QMessageBox::No) == QMessageBox::No)) {
+             tr("Every profile uses the mods folder. Mods missing from the new "
+                "folder, or named differently there, will be turned off in all "
+                "profiles, and this can't be undone. Change it?"),
+             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)) {
       return;
     }
   }

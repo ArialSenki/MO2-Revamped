@@ -21,8 +21,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "bbcode.h"
 #include "iplugingame.h"
+#include "nexusoauth.h"
+#include "nexusoauthcore.h"
 #include "nxmaccessmanager.h"
 #include "selectiondialog.h"
+#include "selfupdater.h"
 #include "settings.h"
 #include "shared/util.h"
 #include <log.h>
@@ -30,14 +33,26 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <utility.h>
 
 #include <QApplication>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QNetworkCookieJar>
 #include <QRegularExpression>
 
+#include <memory>
 #include <regex>
+#include <vector>
 
 using namespace MOBase;
 using namespace MOShared;
+
+// MO2 Revamped: a download link's query carries its key (?key=...&expires=...);
+// it stays out of the log and the messages. Also used on errorString(), which
+// quotes the url
+static QString withoutQuery(QString text)
+{
+  static const QRegularExpression query(R"(\?[^\s"']*)");
+  return text.replace(query, QString());
+}
 
 void throttledWarning(const APIUserAccount& user)
 {
@@ -117,21 +132,25 @@ void NexusBridge::nxmFilesAvailable(QString gameName, int modID, QVariant userDa
     m_RequestIDs.erase(iter);
 
     QList<ModRepositoryFileInfo*> fileInfoList;
+    // MO2 Revamped: the infos live until the signal has been handled; the list
+    // held the address of one loop-local object, gone (and reused) each turn
+    std::vector<std::unique_ptr<ModRepositoryFileInfo>> fileInfos;
 
     QVariantMap resultInfo = resultData.toMap();
     QList resultList       = resultInfo["files"].toList();
 
     for (const QVariant& file : resultList) {
-      ModRepositoryFileInfo temp;
+      auto temp            = std::make_unique<ModRepositoryFileInfo>();
       QVariantMap fileInfo = file.toMap();
-      temp.uri             = fileInfo["file_name"].toString();
-      temp.name            = fileInfo["name"].toString();
-      temp.description     = BBCode::convertToHTML(fileInfo["description"].toString());
-      temp.version         = VersionInfo(fileInfo["version"].toString());
-      temp.categoryID      = fileInfo["category_id"].toInt();
-      temp.fileID          = fileInfo["file_id"].toInt();
-      temp.fileSize        = fileInfo["size"].toInt();
-      fileInfoList.append(&temp);
+      temp->uri            = fileInfo["file_name"].toString();
+      temp->name           = fileInfo["name"].toString();
+      temp->description    = BBCode::convertToHTML(fileInfo["description"].toString());
+      temp->version        = VersionInfo(fileInfo["version"].toString());
+      temp->categoryID     = fileInfo["category_id"].toInt();
+      temp->fileID         = fileInfo["file_id"].toInt();
+      temp->fileSize       = fileInfo["size"].toInt();
+      fileInfoList.append(temp.get());
+      fileInfos.push_back(std::move(temp));
     }
 
     emit filesAvailable(gameName, modID, userData, fileInfoList);
@@ -223,6 +242,51 @@ void NexusBridge::nxmRequestFailed(QString gameName, int modID, int fileID,
 
 QAtomicInt NexusInterface::NXMRequestInfo::s_NextID(0);
 
+namespace
+{
+// the refusal codes Nexus sends in "message": the ones its own client (Vortex)
+// knows for endorsements, and the "already" ones, taken as they are named
+const char* const KnownProblemCodes[] = {
+    "IS_OWN_MOD",       "IS_OWN_CONTENT",    "NOT_DOWNLOADED_MOD", "TOO_SOON_AFTER_DOWNLOAD",
+    "ALREADY_ENDORSED", "ALREADY_ABSTAINED", "UNAUTHORIZED"};
+}  // namespace
+
+QString NexusInterface::knownProblem(const QString& code)
+{
+  if (code == QLatin1String("IS_OWN_MOD") || code == QLatin1String("IS_OWN_CONTENT")) {
+    return tr("Nexus doesn't let you endorse your own mod.");
+  } else if (code == QLatin1String("NOT_DOWNLOADED_MOD")) {
+    return tr("Nexus only takes endorsements for mods you downloaded from it with "
+              "this account. Download it from Nexus first.");
+  } else if (code == QLatin1String("TOO_SOON_AFTER_DOWNLOAD")) {
+    return tr("Nexus takes endorsements 15 minutes after the download. Try again "
+              "later.");
+  } else if (code == QLatin1String("ALREADY_ENDORSED")) {
+    return tr("You've already endorsed this mod on Nexus.");
+  } else if (code == QLatin1String("ALREADY_ABSTAINED")) {
+    return tr("You already chose not to endorse this mod on Nexus.");
+  } else if (code == QLatin1String("UNAUTHORIZED")) {
+    return tr("Sign in to Nexus first, in Settings > Nexus.");
+  }
+  return {};
+}
+
+QString NexusInterface::problemCode(const QString& text)
+{
+  if (text.isEmpty()) {
+    return {};
+  }
+  for (const char* code : KnownProblemCodes) {
+    if (text == knownProblem(QLatin1String(code))) {
+      // both "own" codes give the same sentence
+      return QLatin1String(code) == QLatin1String("IS_OWN_CONTENT")
+                 ? QStringLiteral("IS_OWN_MOD")
+                 : QString::fromLatin1(code);
+    }
+  }
+  return {};
+}
+
 APILimits NexusInterface::defaultAPILimits()
 {
   // https://app.swaggerhub.com/apis-docs/NexusMods/nexus-mods_public_api_params_in_form_data/1.0#/
@@ -239,15 +303,19 @@ APILimits NexusInterface::defaultAPILimits()
   return limits;
 }
 
-APILimits NexusInterface::parseLimits(const QNetworkReply* reply)
+APILimits NexusInterface::parseLimits(const QNetworkReply* reply, const APILimits& base)
 {
-  return parseLimits(reply->rawHeaderPairs());
+  return parseLimits(reply->rawHeaderPairs(), base);
 }
 
 APILimits
-NexusInterface::parseLimits(const QList<QNetworkReply::RawHeaderPair>& headers)
+NexusInterface::parseLimits(const QList<QNetworkReply::RawHeaderPair>& headers,
+                            const APILimits& base)
 {
-  APILimits limits;
+  // MO2 Revamped: only the values whose header came are replaced; an answer
+  // without them (a proxy's, an error's) set them all to 0, which reads as
+  // the limit used up and dropped the queue
+  APILimits limits = base;
 
   for (const auto& pair : headers) {
     const auto name = QString(pair.first).toLower();
@@ -306,6 +374,11 @@ NexusInterface& NexusInterface::instance()
   return *g_instance;
 }
 
+bool NexusInterface::exists()
+{
+  return g_instance != nullptr && g_instance->m_AccessManager != nullptr;
+}
+
 void NexusInterface::setCacheDirectory(const QString& directory)
 {
   m_DiskCache->setCacheDirectory(directory);
@@ -321,6 +394,27 @@ void NexusInterface::setUserAccount(const APIUserAccount& user)
 {
   m_User = user;
   emit requestsChanged(getAPIStats(), m_User);
+}
+
+bool NexusInterface::parseCurrentNexusFileName(const QString& fileName, QString& modName,
+                                               int& modID, QString& version, int* month)
+{
+  static const QRegularExpression current(
+      R"(^(.+?) ([1-9][0-9]*) (\S+) \d{4}-(\d{2})-\d{2}T\d{2}-\d{2}Z \S+\.(?:zip|rar|7z)$)",
+      QRegularExpression::CaseInsensitiveOption);
+
+  const auto match = current.match(fileName);
+  if (!match.hasMatch()) {
+    return false;
+  }
+
+  modName = match.captured(1);
+  modID   = match.captured(2).toInt();
+  version = match.captured(3);
+  if (month != nullptr) {
+    *month = match.captured(4).toInt();
+  }
+  return true;
 }
 
 void NexusInterface::interpretNexusFileName(const QString& fileName, QString& modName,
@@ -343,13 +437,43 @@ void NexusInterface::interpretNexusFileName(const QString& fileName, QString& mo
   // assume not found
   modID = -1;
 
-  if (complexMatch.hasMatch()) {
+  // a number inside a date isn't an id: the month of "2026-10-30" reads as one
+  static const QRegularExpression date(R"(\d{4}-\d{2}-\d{2})");
+  bool idInDate = false;
+  for (auto dates = date.globalMatch(fileName); dates.hasNext();) {
+    const auto found = dates.next();
+    idInDate         = idInDate || (complexMatch.capturedStart(3) >= found.capturedStart() &&
+                            complexMatch.capturedStart(3) < found.capturedEnd());
+  }
+
+  QString currentName, currentVersion;
+  int currentID = -1;
+  if (parseCurrentNexusFileName(fileName, currentName, currentID, currentVersion)) {
+    modName = currentName;
+    if (!query) {
+      modID = currentID;
+    }
+  } else if (complexMatch.hasMatch() && !idInDate) {
     modName = complexMatch.captured(1);
     if (!query && !complexMatch.captured(3).isNull()) {
       modID = complexMatch.captured(3).toInt();
     }
   } else if (simpleMatch.hasMatch()) {
-    modName = simpleMatch.captured(0);
+    // MO2 Revamped: the whole name without its extension and the version at
+    // its end ("red4ext-1.31.1" is red4ext, not "red"; "cet_1_38_1" is cet),
+    // the old guess only when that leaves no letter
+    static const QRegularExpression extension(
+        R"re((\.tar)?\.(zip|rar|7z|tar|gz|xz|bz2)$)re", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression trailingVersion(
+        R"re([-_ .]+v?\d+(?:[-_.]\d+)*[a-z]?$)re", QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression letter(R"re([a-zA-Z])re");
+    QString cleaned = fileName;
+    cleaned.remove(extension);
+    cleaned.remove(trailingVersion);
+    while (!cleaned.isEmpty() && QStringLiteral("-_. ").contains(cleaned.back())) {
+      cleaned.chop(1);
+    }
+    modName = cleaned.contains(letter) ? cleaned.trimmed() : simpleMatch.captured(0);
   } else {
     modName.clear();
   }
@@ -390,13 +514,6 @@ void NexusInterface::interpretNexusFileName(const QString& fileName, QString& mo
   }
 }
 
-bool NexusInterface::isURLGameRelated(const QUrl& url) const
-{
-  QString const name(url.toString());
-  return name.startsWith(getGameURL("") + "/") ||
-         name.startsWith(getOldModsURL("") + "/");
-}
-
 QString NexusInterface::getGameURL(QString gameName) const
 {
   IPluginGame* game = getGame(gameName);
@@ -413,17 +530,6 @@ QString NexusInterface::getGameURL(QString gameName) const
   }
 }
 
-QString NexusInterface::getOldModsURL(QString gameName) const
-{
-  IPluginGame* game = getGame(gameName);
-  if (game != nullptr) {
-    return "https://" + game->gameNexusName().toLower() + ".nexusmods.com/mods";
-  } else {
-    log::error("getOldModsURL can't find plugin for {}", gameName);
-    return "";
-  }
-}
-
 QString NexusInterface::getModURL(int modID, QString gameName = "") const
 {
   return QString("%1/mods/%2").arg(getGameURL(gameName)).arg(modID);
@@ -436,7 +542,7 @@ NexusInterface::getGameChoices(const MOBase::IPluginGame* game)
   choices.push_back(
       std::pair<QString, QString>(game->gameShortName(), game->gameName()));
   for (QString gameName : game->validShortNames()) {
-    for (auto gamePlugin : m_PluginContainer->plugins<IPluginGame>()) {
+    for (auto gamePlugin : gamePlugins()) {
       if (gamePlugin->gameShortName().compare(gameName, Qt::CaseInsensitive) == 0) {
         choices.push_back(std::pair<QString, QString>(gamePlugin->gameShortName(),
                                                       gamePlugin->gameName()));
@@ -447,25 +553,33 @@ NexusInterface::getGameChoices(const MOBase::IPluginGame* game)
   return choices;
 }
 
-bool NexusInterface::isModURL(int modID, const QString& url) const
-{
-  if (QUrl(url) == QUrl(getModURL(modID))) {
-    return true;
-  }
-  // Try the alternate (old style) mod name
-  QString alt = QString("%1/%2").arg(getOldModsURL("")).arg(modID);
-  return QUrl(alt) == QUrl(url);
-}
-
 void NexusInterface::setPluginContainer(PluginContainer* pluginContainer)
 {
   m_PluginContainer = pluginContainer;
+}
+
+void NexusInterface::setGamePluginSource(
+    std::function<std::vector<MOBase::IPluginGame*>()> source)
+{
+  m_GamePluginSource = std::move(source);
+}
+
+std::vector<MOBase::IPluginGame*> NexusInterface::gamePlugins() const
+{
+  if (m_GamePluginSource) {
+    return m_GamePluginSource();
+  }
+  return m_PluginContainer->plugins<IPluginGame>();
 }
 
 int NexusInterface::requestDescription(QString gameName, int modID, QObject* receiver,
                                        QVariant userData, const QString& subModule,
                                        MOBase::IPluginGame const* game)
 {
+  if (game == nullptr) {
+    return failNoGamePlugin(gameName, modID, 0, receiver, userData, subModule);
+  }
+
   NXMRequestInfo requestInfo(modID, NXMRequestInfo::TYPE_DESCRIPTION, userData,
                              subModule, game);
   m_RequestQueue.enqueue(requestInfo);
@@ -488,6 +602,13 @@ int NexusInterface::requestModInfo(QString gameName, int modID, QObject* receive
                                    QVariant userData, const QString& subModule,
                                    MOBase::IPluginGame const* game)
 {
+  if (game == nullptr) {
+    // MO2 Revamped: checked for every mod of a game with no plugin: only
+    // logged, as requestUpdates() does, not one message per mod
+    log::warn("no game plugin for '{}'; mod {} isn't looked up on Nexus", gameName, modID);
+    return -1;
+  }
+
   if (m_User.shouldThrottle()) {
     throttledWarning(m_User);
     return -1;
@@ -516,6 +637,10 @@ int NexusInterface::requestUpdateInfo(QString gameName,
                                       const QString& subModule,
                                       const MOBase::IPluginGame* game)
 {
+  if (game == nullptr) {
+    return failNoGamePlugin(gameName, 0, 0, receiver, userData, subModule);
+  }
+
   if (m_User.shouldThrottle()) {
     throttledWarning(m_User);
     return -1;
@@ -570,28 +695,14 @@ int NexusInterface::requestUpdates(const int& modID, QObject* receiver,
   return requestInfo.m_ID;
 }
 
-void NexusInterface::fakeFiles()
-{
-  static int id = 42;
-
-  QVariantList result;
-  QVariantMap fileMap;
-  fileMap["uri"]         = "fakeURI";
-  fileMap["name"]        = "fakeName";
-  fileMap["description"] = "fakeDescription";
-  fileMap["version"]     = "1.0.0";
-  fileMap["category_id"] = "1";
-  fileMap["id"]          = "1";
-  fileMap["size"]        = "512";
-  result.append(fileMap);
-
-  emit nxmFilesAvailable("fakeGame", 1234, "fake", result, id++);
-}
-
 int NexusInterface::requestFiles(QString gameName, int modID, QObject* receiver,
                                  QVariant userData, const QString& subModule,
                                  MOBase::IPluginGame const* game)
 {
+  if (game == nullptr) {
+    return failNoGamePlugin(gameName, modID, 0, receiver, userData, subModule);
+  }
+
   NXMRequestInfo requestInfo(modID, NXMRequestInfo::TYPE_FILES, userData, subModule,
                              game);
   m_RequestQueue.enqueue(requestInfo);
@@ -612,10 +723,10 @@ int NexusInterface::requestFileInfo(QString gameName, int modID, int fileID,
                                     QObject* receiver, QVariant userData,
                                     const QString& subModule)
 {
-  IPluginGame* gamePlugin = getGame(gameName);
+  // MO2 Revamped: strict, the answer goes into a download's .meta
+  IPluginGame* gamePlugin = findGamePlugin(gameName);
   if (gamePlugin == nullptr) {
-    log::error("requestFileInfo can't find plugin for {}", gameName);
-    return -1;
+    return failNoGamePlugin(gameName, modID, fileID, receiver, userData, subModule);
   }
 
   NXMRequestInfo requestInfo(modID, fileID, NXMRequestInfo::TYPE_FILEINFO, userData,
@@ -641,6 +752,10 @@ int NexusInterface::requestDownloadURL(QString gameName, int modID, int fileID,
                                        const QString& subModule,
                                        MOBase::IPluginGame const* game)
 {
+  if (game == nullptr) {
+    return failNoGamePlugin(gameName, modID, fileID, receiver, userData, subModule);
+  }
+
   NXMRequestInfo requestInfo(modID, fileID, NXMRequestInfo::TYPE_DOWNLOADURL, userData,
                              subModule, game);
   m_RequestQueue.enqueue(requestInfo);
@@ -685,13 +800,28 @@ int NexusInterface::requestToggleEndorsement(QString gameName, int modID,
                                              const QString& subModule,
                                              MOBase::IPluginGame const* game)
 {
+  // MO2 Revamped: Nexus' Modding Tools section ("site", where MO2 Revamped
+  // lives) has no game plugin; its domain goes as it is (getGame() would have
+  // given the managed game for it)
+  const bool site = gameName.compare(QStringLiteral("site"), Qt::CaseInsensitive) == 0;
+  if (game == nullptr && !site) {
+    return failNoGamePlugin(gameName, modID, 0, receiver, userData, subModule);
+  }
+
   if (m_User.shouldThrottle()) {
     throttledWarning(m_User);
     return -1;
   }
 
-  NXMRequestInfo requestInfo(modID, modVersion, NXMRequestInfo::TYPE_TOGGLEENDORSEMENT,
-                             userData, subModule, game);
+  NXMRequestInfo requestInfo =
+      site ? NXMRequestInfo(NXMRequestInfo::TYPE_TOGGLEENDORSEMENT, userData, subModule)
+           : NXMRequestInfo(modID, modVersion, NXMRequestInfo::TYPE_TOGGLEENDORSEMENT,
+                            userData, subModule, game);
+  if (site) {
+    requestInfo.m_ModID      = modID;
+    requestInfo.m_ModVersion = modVersion;
+    requestInfo.m_GameName   = QStringLiteral("site");
+  }
   requestInfo.m_Endorse = endorse;
   m_RequestQueue.enqueue(requestInfo);
 
@@ -731,6 +861,10 @@ int NexusInterface::requestToggleTracking(QString gameName, int modID, bool trac
                                           const QString& subModule,
                                           MOBase::IPluginGame const* game)
 {
+  if (game == nullptr) {
+    return failNoGamePlugin(gameName, modID, 0, receiver, userData, subModule);
+  }
+
   if (m_User.shouldThrottle()) {
     throttledWarning(m_User);
     return -1;
@@ -758,6 +892,10 @@ int NexusInterface::requestGameInfo(QString gameName, QObject* receiver,
                                     QVariant userData, const QString& subModule,
                                     MOBase::IPluginGame const* game)
 {
+  if (game == nullptr) {
+    return failNoGamePlugin(gameName, 0, 0, receiver, userData, subModule);
+  }
+
   if (m_User.shouldThrottle()) {
     throttledWarning(m_User);
     return -1;
@@ -784,6 +922,10 @@ int NexusInterface::requestInfoFromMd5(QString gameName, QByteArray& hash,
                                        const QString& subModule,
                                        MOBase::IPluginGame const* game)
 {
+  if (game == nullptr) {
+    return failNoGamePlugin(gameName, 0, 0, receiver, userData, subModule);
+  }
+
   NXMRequestInfo requestInfo(hash, NXMRequestInfo::TYPE_FILEINFO_MD5, userData,
                              subModule, game);
   requestInfo.m_Hash = hash;
@@ -805,18 +947,94 @@ int NexusInterface::requestInfoFromMd5(QString gameName, QByteArray& hash,
   return requestInfo.m_ID;
 }
 
+int NexusInterface::requestGraphQL(const QString& query, const QJsonObject& variables,
+                                   QVariant userData, const QString& subModule)
+{
+  if (m_User.shouldThrottle()) {
+    throttledWarning(m_User);
+    return -1;
+  }
+
+  NXMRequestInfo requestInfo(NXMRequestInfo::TYPE_GRAPHQL, userData, subModule);
+  QJsonObject body;
+  body.insert("query", query);
+  body.insert("variables", variables);
+  requestInfo.m_Body = QJsonDocument(body).toJson(QJsonDocument::Compact);
+  m_RequestQueue.enqueue(requestInfo);
+
+  nextRequest();
+  return requestInfo.m_ID;
+}
+
+int NexusInterface::requestApiPath(const QString& path, QVariant userData,
+                                   const QString& subModule)
+{
+  // only the API's own paths: the key goes with the request
+  if (!path.startsWith('/') || path.startsWith(QStringLiteral("//"))) {
+    return -1;
+  }
+
+  if (m_User.shouldThrottle()) {
+    throttledWarning(m_User);
+    return -1;
+  }
+
+  NXMRequestInfo requestInfo(NXMRequestInfo::TYPE_APIPATH, userData, subModule);
+  requestInfo.m_Path = path;
+  m_RequestQueue.enqueue(requestInfo);
+
+  nextRequest();
+  return requestInfo.m_ID;
+}
+
 IPluginGame* NexusInterface::getGame(QString gameName) const
 {
-  auto gamePlugins        = m_PluginContainer->plugins<IPluginGame>();
-  IPluginGame* gamePlugin = qApp->property("managed_game").value<IPluginGame*>();
-  for (auto plugin : gamePlugins) {
-    if (plugin != nullptr &&
-        plugin->gameShortName().compare(gameName, Qt::CaseInsensitive) == 0) {
-      gamePlugin = plugin;
-      break;
-    }
+  // mod-level requests: a name no plugin has is taken for the managed game, as
+  // the mod list does for a meta file's game name
+  IPluginGame* gamePlugin = findGamePlugin(gameName);
+  if (gamePlugin == nullptr) {
+    gamePlugin = qApp->property("managed_game").value<IPluginGame*>();
   }
   return gamePlugin;
+}
+
+IPluginGame* NexusInterface::findGamePlugin(QString gameName) const
+{
+  // MO2 Revamped: no plugin, no game: the requests that write what Nexus says
+  // into a download's .meta (FileInfo, InfoFromMd5, DownloadURL) fail naming it
+  // (see failNoGamePlugin()) rather than ask about another game's mod. No name
+  // at all still means the managed game
+  if (gameName.isEmpty()) {
+    return qApp->property("managed_game").value<IPluginGame*>();
+  }
+  for (auto plugin : gamePlugins()) {
+    if (plugin != nullptr &&
+        plugin->gameShortName().compare(gameName, Qt::CaseInsensitive) == 0) {
+      return plugin;
+    }
+  }
+  return nullptr;
+}
+
+int NexusInterface::failNoGamePlugin(const QString& gameName, int modID, int fileID,
+                                     QObject* receiver, QVariant userData,
+                                     const QString& subModule)
+{
+  const QString message = tr("No game plugin for %1.").arg(gameName);
+  log::error("{}", message);
+
+  // an id like any request's; the receiver is told on the next turn of the
+  // event loop, once it has the id (as for the premium-only links)
+  NXMRequestInfo info(NXMRequestInfo::TYPE_GAMEINFO, userData, subModule);
+  connect(
+      this, SIGNAL(nxmRequestFailed(QString, int, int, QVariant, int, int, QString)),
+      receiver, SLOT(nxmRequestFailed(QString, int, int, QVariant, int, int, QString)),
+      Qt::UniqueConnection);
+  const int id = info.m_ID;
+  QTimer::singleShot(0, this, [this, gameName, modID, fileID, userData, id, message] {
+    emit nxmRequestFailed(gameName, modID, fileID, userData, id, 0, message);
+  });
+  return id;
 }
 
 void NexusInterface::cleanup()
@@ -846,23 +1064,69 @@ void NexusInterface::nextRequest()
     } else {
       log::error(
           "{}",
-          tr("You must authorize MO2 in Settings -> Nexus to use the Nexus API."));
+          tr("You must authorize MO2 in Settings > Nexus to use the Nexus API."));
     }
   }
 
-  if (m_User.exhausted()) {
-    m_RequestQueue.clear();
-    QTime time = QTime::currentTime();
-    QTime targetTime;
-    targetTime.setHMS((time.hour() + 1) % 23, 5, 0);
-    QString warning = tr("You've exceeded the Nexus API rate limit and requests are "
-                         "now being throttled. "
-                         "Your next batch of requests will be available in "
-                         "approximately %1 minutes and %2 seconds.")
-                          .arg(time.secsTo(targetTime) / 60)
-                          .arg(time.secsTo(targetTime) % 60);
+  // MO2 Revamped: after a 429 the queue waits; the timer goes on
+  if (m_PausedUntil.isValid()) {
+    if (QDateTime::currentDateTimeUtc() < m_PausedUntil) {
+      // a timer may come a moment early: it is set again for what is left
+      if (m_ResumeTimer != nullptr && !m_ResumeTimer->isActive()) {
+        m_ResumeTimer->start(static_cast<int>(qMax<qint64>(
+            200, QDateTime::currentDateTimeUtc().msecsTo(m_PausedUntil) + 200)));
+      }
+      return;
+    }
+    m_PausedUntil = QDateTime();
+    // the counts are the ones from before the wait: one request asks again,
+    // alone, until Nexus answers it (six at once would each get a 429 again)
+    m_User.limits(APILimits{m_User.limits().maxDailyRequests, 1,
+                            m_User.limits().maxHourlyRequests, 1});
+    m_Probing = true;
+  }
+  if (m_Probing && !m_ActiveRequest.empty()) {
+    return;
+  }
 
-    log::warn("{}", warning);
+  // MO2 Revamped: signed in with Nexus Mods (OAuth): the access token is
+  // renewed before it expires; the queue goes on once it is
+  NexusOAuth* oauth = m_AccessManager->oauth();
+  if (oauth->hasSession() && !oauth->tokenFresh()) {
+    if (!m_WaitingForToken) {
+      m_WaitingForToken = true;
+      oauth->ensureFreshToken([this](bool ok, const QString& message) {
+        m_WaitingForToken = false;
+        // once for each reason, not every 30 s while Nexus can't be reached
+        static QString lastProblem;
+        if (!ok && message != lastProblem) {
+          log::warn("{}", message);
+        }
+        lastProblem = ok ? QString() : message;
+        // with the session gone, the requests go through the usual checks
+        // (not signed in) instead of waiting
+        QTimer::singleShot(ok ? 0 : 30000, this, [this] {
+          for (int i = 0; i < MAX_ACTIVE_DOWNLOADS; ++i) {
+            nextRequest();
+          }
+        });
+      });
+    }
+    return;
+  }
+
+  if (m_User.exhausted()) {
+    // MO2 Revamped: the queue waits for the next hourly batch instead of
+    // dropping every request (each a failed download, a failed collection mod)
+    // until the time Nexus gave for its next hourly count, else its daily
+    // one, else five minutes past the next full hour (UTC, as Nexus counts)
+    const QDateTime now    = QDateTime::currentDateTimeUtc();
+    const QDateTime target = resumeTimeWhenUsedUp(m_HourlyReset, m_DailyReset, now);
+    log::warn("All Nexus API requests have been used up; the {} queued ones wait "
+              "until {}.",
+              m_RequestQueue.size(),
+              target.toLocalTime().toString(QStringLiteral("HH:mm")));
+    pauseRequests(target);
     return;
   }
 
@@ -926,7 +1190,8 @@ void NexusInterface::nextRequest()
                   .arg(info.m_GameName)
                   .arg(info.m_ModID)
                   .arg(info.m_FileID);
-      } else if (!fileInfo->nexusKey.isEmpty() && fileInfo->nexusExpires &&
+      } else if (fileInfo != nullptr && !fileInfo->nexusKey.isEmpty() &&
+                 fileInfo->nexusExpires &&
                  fileInfo->nexusDownloadUser == m_User.id().toInt()) {
         url = QString("%1/games/%2/mods/%3/files/%4/download_link?key=%5&expires=%6")
                   .arg(info.m_URL)
@@ -936,10 +1201,23 @@ void NexusInterface::nextRequest()
                   .arg(fileInfo->nexusKey)
                   .arg(fileInfo->nexusExpires);
       } else {
-        log::warn("{}", tr("Aborting download: Either you clicked on a premium-only "
-                           "link and your account is not premium, "
-                           "or the download link was generated by a different account "
-                           "than the one stored in Mod Organizer."));
+        const QString message =
+            tr("This link was made for another Nexus account, or it needs Premium. "
+               "Sign in with the account that clicked it.");
+        log::warn("{}", message);
+
+        // the request is out of the queue: its pending download goes, and the
+        // requests after it still run. Told on the next turn of the event loop:
+        // requestDownloadURL() gets here before its caller has the request id
+        delete info.m_Timeout;
+        info.m_Timeout = nullptr;
+        QTimer::singleShot(0, this, [this, info, message] {
+          emit nxmRequestFailed(info.m_GameName, info.m_ModID, info.m_FileID,
+                                info.m_UserData, info.m_ID,
+                                QNetworkReply::ContentOperationNotPermittedError,
+                                message);
+          nextRequest();
+        });
         return;
       }
     } break;
@@ -975,31 +1253,48 @@ void NexusInterface::nextRequest()
     } break;
     case NXMRequestInfo::TYPE_GAMEINFO: {
       url = QStringLiteral("%1/games/%2").arg(info.m_URL).arg(info.m_GameName);
-    }
+    } break;
+    case NXMRequestInfo::TYPE_GRAPHQL: {
+      url = NexusInterface::apiBase() + QStringLiteral("/v2/graphql");
+    } break;
+    case NXMRequestInfo::TYPE_APIPATH: {
+      url = NexusInterface::apiBase() + info.m_Path;
+    } break;
     }
   } else {
-    url = info.m_URL;
+    url = info.m_URL;  // cov-exclude: only after the 301 below, which doesn't come
   }
   QNetworkRequest request(url);
   request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
   request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                        QNetworkRequest::AlwaysNetwork);
-  request.setRawHeader("APIKEY", m_User.apiKey().toUtf8());
+  // MO2 Revamped: signed in with Nexus Mods (OAuth), the request carries the
+  // access token as a bearer token in place of the API key (as Vortex and
+  // node-nexus-api do, for REST v1 and GraphQL v2 alike)
+  if (oauth->hasSession()) {
+    request.setRawHeader("Authorization", "Bearer " + oauth->accessToken().toUtf8());
+    info.m_TokenGeneration = oauth->tokenGeneration();
+  } else {
+    request.setRawHeader("APIKEY", m_User.apiKey().toUtf8());
+  }
+  // MO2 Revamped: Qt follows redirects by itself and keeps the headers; the
+  // key never goes to an address other than the API's
+  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                       QNetworkRequest::SameOriginRedirectPolicy);
   request.setHeader(QNetworkRequest::KnownHeaders::UserAgentHeader,
                     m_AccessManager->userAgent(info.m_SubModule));
   request.setHeader(QNetworkRequest::KnownHeaders::ContentTypeHeader,
                     "application/json");
   request.setRawHeader("Protocol-Version", "1.0.0");
-  request.setRawHeader("Application-Name", "MO2");
+  request.setRawHeader("Application-Name", "MO2 Revamped");
   request.setRawHeader("Application-Version",
-                       QApplication::applicationVersion().toUtf8());
+                       SelfUpdater::revampedVersionString().toUtf8());
 
-  if (postData.object().isEmpty()) {
-    if (!requestIsDelete) {
-      info.m_Reply = m_AccessManager->get(request);
-    } else {
-      info.m_Reply = m_AccessManager->deleteResource(request);
-    }
+  if (info.m_Type == NXMRequestInfo::TYPE_GRAPHQL) {
+    info.m_Reply = m_AccessManager->post(request, info.m_Body);
+  } else if (postData.object().isEmpty()) {
+    // (a DELETE always has a body: only un-tracking deletes, and it names the mod)
+    info.m_Reply = m_AccessManager->get(request);
   } else if (!requestIsDelete) {
     info.m_Reply = m_AccessManager->post(request, postData.toJson());
   } else {
@@ -1018,6 +1313,121 @@ void NexusInterface::nextRequest()
   m_ActiveRequest.push_back(info);
 }
 
+QDateTime NexusInterface::resumeTimeWhenUsedUp(const QDateTime& hourlyReset,
+                                               const QDateTime& dailyReset,
+                                               const QDateTime& now)
+{
+  if (hourlyReset.isValid() && hourlyReset > now) {
+    return hourlyReset.addSecs(5);
+  }
+  if (dailyReset.isValid() && dailyReset > now) {
+    return dailyReset.addSecs(5);
+  }
+  QDateTime target = now;
+  target.setTime(QTime(now.time().hour(), 5, 0));
+  if (target <= now) {
+    target = target.addSecs(3600);
+  }
+  return target;
+}
+
+QDateTime NexusInterface::pausedUntil() const
+{
+  return m_PausedUntil.isValid() && QDateTime::currentDateTimeUtc() < m_PausedUntil
+             ? m_PausedUntil
+             : QDateTime();
+}
+
+void NexusInterface::pauseRequests(const QDateTime& until)
+{
+  const bool already = pausedUntil().isValid();
+  if (!already || until > m_PausedUntil) {
+    m_PausedUntil = until;
+  }
+  if (m_ResumeTimer == nullptr) {
+    m_ResumeTimer = new QTimer(this);
+    m_ResumeTimer->setSingleShot(true);
+    // a coarse timer may fire before the time: the queue would stay waiting
+    m_ResumeTimer->setTimerType(Qt::PreciseTimer);
+    connect(m_ResumeTimer, &QTimer::timeout, this, [this] {
+      log::info("Nexus requests go on ({} waiting).", m_RequestQueue.size());
+      // as many as may run at once
+      for (int i = 0; i < MAX_ACTIVE_DOWNLOADS; ++i) {
+        nextRequest();
+      }
+    });
+  }
+  const qint64 ms =
+      qMax<qint64>(1000, QDateTime::currentDateTimeUtc().msecsTo(m_PausedUntil) + 500);
+  m_ResumeTimer->start(static_cast<int>(qMin<qint64>(ms, 3 * 3600 * 1000)));
+  // one notice for a pause, not one for each request in it
+  if (!already) {
+    emit requestsPaused(m_PausedUntil);
+  }
+}
+
+QDateTime
+NexusInterface::resumeTimeAfter429(const QList<QNetworkReply::RawHeaderPair>& headers,
+                                   bool exhausted, int attempt, const QDateTime& now)
+{
+  QDateTime until;
+  QDateTime hourlyReset, dailyReset;
+  readResetTimes(headers, hourlyReset, dailyReset);
+  for (const auto& pair : headers) {
+    const QByteArray name  = pair.first.toLower();
+    const QString value    = QString::fromLatin1(pair.second).trimmed();
+    if (name == "retry-after") {
+      bool number = false;
+      const int seconds = value.toInt(&number);
+      if (number) {
+        until = now.addSecs(seconds);
+      } else {
+        // an HTTP date ends in "GMT", which Qt's RFC 2822 reader doesn't take
+        // (only a numeric offset): it read none and the wait fell back to 15 s
+        QString text = value;
+        if (text.endsWith(QLatin1String(" GMT"), Qt::CaseInsensitive)) {
+          text = text.chopped(4) + QLatin1String(" +0000");
+        }
+        const QDateTime date = QDateTime::fromString(text, Qt::RFC2822Date);
+        if (date.isValid()) {
+          until = date.toUTC();
+        }
+      }
+    }
+  }
+
+  if (!until.isValid() && exhausted) {
+    until = hourlyReset.isValid() && hourlyReset > now ? hourlyReset : dailyReset;
+  }
+  if (!until.isValid() || until <= now) {
+    // a short limit (requests too close together): 15 s, 30 s, 1 min... up to 5
+    const int step = qBound(1, attempt, 6);
+    until          = now.addSecs(qMin(15 << (step - 1), 300));
+  }
+  // never past two hours: the next request asks again
+  return qMin(until, now.addSecs(2 * 3600));
+}
+
+void NexusInterface::readResetTimes(const QList<QNetworkReply::RawHeaderPair>& headers,
+                                    QDateTime& hourly, QDateTime& daily)
+{
+  for (const auto& pair : headers) {
+    const QByteArray name = pair.first.toLower();
+    if (name != "x-rl-hourly-reset" && name != "x-rl-daily-reset") {
+      continue;
+    }
+    // "2026-11-18T02:00:00+00:00" or "2026-11-18 02:00:00 +0000"
+    QString iso = QString::fromLatin1(pair.second).trimmed();
+    iso.replace(QLatin1Char(' '), QLatin1Char('T'));
+    static const QRegularExpression offset(QStringLiteral("T?([+-]\\d\\d):?(\\d\\d)$"));
+    iso.replace(offset, QStringLiteral("\\1:\\2"));
+    const QDateTime date = QDateTime::fromString(iso, Qt::ISODate);
+    if (date.isValid()) {
+      (name == "x-rl-hourly-reset" ? hourly : daily) = date.toUTC();
+    }
+  }
+}
+
 void NexusInterface::downloadRequestedNXM(const QString& url)
 {
   emit requestNXMDownload(url);
@@ -1027,17 +1437,76 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
 {
   QNetworkReply* reply = iter->m_Reply;
 
+  // MO2 Revamped: when Nexus counts again, for a wait when the requests are
+  // used up
+  {
+    QDateTime hourly, daily;
+    readResetTimes(reply->rawHeaderPairs(), hourly, daily);
+    if (hourly.isValid()) {
+      m_HourlyReset = hourly;
+    }
+    if (daily.isValid()) {
+      m_DailyReset = daily;
+    }
+  }
+  // the request sent alone after a pause was answered: the others may go
+  const int answer = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (m_Probing && answer != 429) {
+    m_Probing = false;
+    QTimer::singleShot(0, this, [this] {
+      for (int i = 0; i < MAX_ACTIVE_DOWNLOADS; ++i) {
+        nextRequest();
+      }
+    });
+  }
+
   auto error = reply->error();
   if (error != QNetworkReply::NoError) {
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    QString errorMsg = reply->errorString();
+    QString errorMsg = withoutQuery(reply->errorString());
 
-    if (iter->m_AllowedErrors.contains(error) &&
+    if (statusCode == 401 && !iter->m_AuthRetried &&
+        m_AccessManager->oauth()->hasSession()) {
+      // MO2 Revamped: the sign-in's access token was refused (expired early,
+      // revoked): it is renewed and the request goes again, once, at the front
+      // of the queue. When Nexus refuses the renewal too, the session ends
+      log::debug("Nexus refused the sign-in's token for {}; renewing it",
+                 withoutQuery(reply->url().toString()));
+      // a token renewed since this request went out isn't dropped again
+      m_AccessManager->oauth()->invalidateAccessToken(iter->m_TokenGeneration);
+      NXMRequestInfo again = *iter;
+      again.m_AuthRetried  = true;
+      again.m_Reply        = nullptr;
+      again.m_Timeout      = nullptr;
+      m_RequestQueue.prepend(again);
+      return;
+    } else if (iter->m_AllowedErrors.contains(error) &&
         iter->m_AllowedErrors[error].contains(statusCode)) {
       // These errors are allows to silently happen.  They should be handled in
       // nxmRequestFailed below.
+    } else if (statusCode == 429 && iter->m_RateLimited < 6) {
+      // MO2 Revamped: too many requests: this one goes back to the front of
+      // the queue and the queue waits until Nexus takes requests again; the
+      // receiver isn't told (it would show one error, fail one download, for
+      // each request in the queue)
+      m_User.limits(parseLimits(reply, m_User.limits()));
+      emit requestsChanged(getAPIStats(), m_User);
+      NXMRequestInfo again = *iter;
+      ++again.m_RateLimited;
+      again.m_Reply   = nullptr;
+      again.m_Timeout = nullptr;
+      m_RequestQueue.prepend(again);
+      const QDateTime until = resumeTimeAfter429(
+          reply->rawHeaderPairs(), m_User.exhausted(), again.m_RateLimited,
+          QDateTime::currentDateTimeUtc());
+      log::warn("Nexus answered 429 (too many requests) for {}; {} requests wait "
+                "until {}.",
+                withoutQuery(reply->url().toString()), m_RequestQueue.size(),
+                until.toLocalTime().toString(QStringLiteral("HH:mm:ss")));
+      pauseRequests(until);
+      return;
     } else if (statusCode == 429) {
-      m_User.limits(parseLimits(reply));
+      m_User.limits(parseLimits(reply, m_User.limits()));
 
       if (!m_User.exhausted()) {
         log::warn("You appear to be making requests to the Nexus API too quickly and "
@@ -1051,28 +1520,57 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
     } else {
       QByteArray data = reply->readAll();
       if (!data.isEmpty()) {
+        // MO2 Revamped: what Nexus said, for the log (its answers carry no key)
+        log::warn("Nexus answered {} for {}: {}", statusCode,
+                   withoutQuery(reply->url().toString()),
+                   QString::fromUtf8(data.left(500)).simplified());
         QJsonDocument responseDoc = QJsonDocument::fromJson(data);
         if (!responseDoc.isNull()) {
           auto result = responseDoc.toVariant().toMap();
           auto error  = result.find("error");
           if (error != result.end())
             errorMsg = result.value("error").toString();
+          // MO2 Revamped: refusals such as endorsing one's own mod come as a
+          // code in "message" (NOT_DOWNLOADED_MOD, IS_OWN_MOD...)
+          const QString known = knownProblem(result.value("message").toString());
+          if (!known.isEmpty()) {
+            errorMsg = known;
+          }
         }
       }
+    }
+    // MO2 Revamped: Qt ends a redirect to another address (not followed, the
+    // request carries the key) with an error that has no text
+    if (statusCode >= 300 && statusCode < 400) {
+      errorMsg = tr("Nexus redirected the request to another address.");
+      log::warn("Nexus redirected a request to another address; it wasn't followed");
     }
     emit nxmRequestFailed(iter->m_GameName, iter->m_ModID, iter->m_FileID,
                           iter->m_UserData, iter->m_ID, statusCode, errorMsg);
   } else {
     int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    // cov-exclude-begin: Qt follows a redirect within the API itself (RedirectPolicyAttribute) and ends one to another address with an error, so no reply comes back finished with 301 and no error
     if (statusCode == 301) {
       // redirect request, return request to queue
-      iter->m_URL =
-          reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
+      const QUrl target = reply->url().resolved(
+          reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl());
+      // MO2 Revamped: the request carries the API key, so it only follows a
+      // redirect within the API's own address
+      if (target.scheme() != reply->url().scheme() ||
+          target.host().compare(reply->url().host(), Qt::CaseInsensitive) != 0) {
+        log::warn("Nexus redirected a request to another address; it wasn't followed");
+        emit nxmRequestFailed(iter->m_GameName, iter->m_ModID, iter->m_FileID,
+                              iter->m_UserData, iter->m_ID, statusCode,
+                              tr("Nexus redirected the request to another address."));
+        return;
+      }
+      iter->m_URL = target.toString();
       iter->m_Reroute = true;
       m_RequestQueue.enqueue(*iter);
       // nextRequest();
       return;
     }
+    // cov-exclude-end
     QByteArray data = reply->readAll();
     if (data.isNull() || data.isEmpty() || (strcmp(data.constData(), "null") == 0)) {
       QString nexusError(reply->rawHeader("NexusErrorInfo"));
@@ -1150,9 +1648,13 @@ void NexusInterface::requestFinished(std::list<NXMRequestInfo>::iterator iter)
           emit nxmGameInfoAvailable(iter->m_GameName, iter->m_UserData, result,
                                     iter->m_ID);
         } break;
+        case NXMRequestInfo::TYPE_GRAPHQL:
+        case NXMRequestInfo::TYPE_APIPATH: {
+          emit nxmApiV2Available(iter->m_UserData, result, iter->m_ID);
+        } break;
         }
 
-        m_User.limits(parseLimits(reply));
+        m_User.limits(parseLimits(reply, m_User.limits()));
         emit requestsChanged(getAPIStats(), m_User);
       } else {
         emit nxmRequestFailed(iter->m_GameName, iter->m_ModID, iter->m_FileID,
@@ -1188,8 +1690,8 @@ void NexusInterface::requestError(QNetworkReply::NetworkError)
     return;
   }
 
-  log::error("request ({}) error: {} ({})", reply->url().toString(),
-             reply->errorString(), reply->error());
+  log::error("request ({}) error: {} ({})", withoutQuery(reply->url().toString()),
+             withoutQuery(reply->errorString()), reply->error());
 }
 
 void NexusInterface::requestTimeout()
@@ -1222,11 +1724,42 @@ APIStats NexusInterface::getAPIStats() const
   return stats;
 }
 
+// MO2 Revamped: the API's address; MO2R_NEXUS_API_BASE replaces it for tests
+// against a local stub (a fake 429), only in a dev build (a version on the dev
+// channel: alpha, dev...) and only with an address on this computer, so the
+// API key never goes anywhere else. A release build ignores it
+QString NexusInterface::apiBaseFor(const QString& value, bool devBuild)
+{
+  const QString test = NexusOAuthCore::apiBaseOverride(value, devBuild);
+  if (!test.isEmpty()) {
+    log::warn("Nexus API requests go to the test address {}", test);
+    return test;
+  }
+  if (!value.isEmpty()) {
+    log::warn("MO2R_NEXUS_API_BASE is ignored: {}",
+              devBuild ? "only an http address on 127.0.0.1 or localhost is taken"
+                       : "only a dev build takes it");
+  }
+  return QStringLiteral("https://api.nexusmods.com");
+}
+
+QString NexusInterface::apiBase()
+{
+  // a test server (NexusOAuthCore::setTestServer) comes first
+  if (const QString test = NexusOAuthCore::testServer(); !test.isEmpty()) {
+    return test;
+  }
+  static const QString base = apiBaseFor(
+      qEnvironmentVariable("MO2R_NEXUS_API_BASE").trimmed(),
+      SelfUpdater::buildChannel() == SelfUpdater::UpdateChannel::Dev);
+  return base;
+}
+
 namespace
 {
 QString get_management_url()
 {
-  return "https://api.nexusmods.com/v1";
+  return NexusInterface::apiBase() + QStringLiteral("/v1");
 }
 }  // namespace
 
@@ -1237,7 +1770,7 @@ NexusInterface::NXMRequestInfo::NXMRequestInfo(
       m_UpdatePeriod(UpdatePeriod::NONE), m_UserData(userData), m_Timeout(nullptr),
       m_Reroute(false), m_ID(s_NextID.fetchAndAddAcquire(1)),
       m_URL(get_management_url()), m_SubModule(subModule),
-      m_NexusGameID(game->nexusGameID()), m_GameName(game->gameNexusName()),
+      m_GameName(game->gameNexusName()),
       m_Endorse(false), m_Track(false), m_Hash(QByteArray())
 {}
 
@@ -1248,7 +1781,7 @@ NexusInterface::NXMRequestInfo::NXMRequestInfo(
       m_Type(type), m_UpdatePeriod(UpdatePeriod::NONE), m_UserData(userData),
       m_Timeout(nullptr), m_Reroute(false), m_ID(s_NextID.fetchAndAddAcquire(1)),
       m_URL(get_management_url()), m_SubModule(subModule),
-      m_NexusGameID(game->nexusGameID()), m_GameName(game->gameNexusName()),
+      m_GameName(game->gameNexusName()),
       m_Endorse(false), m_Track(false), m_Hash(QByteArray())
 {}
 
@@ -1259,7 +1792,7 @@ NexusInterface::NXMRequestInfo::NXMRequestInfo(Type type, QVariant userData,
       m_UpdatePeriod(UpdatePeriod::NONE), m_UserData(userData), m_Timeout(nullptr),
       m_Reroute(false), m_ID(s_NextID.fetchAndAddAcquire(1)),
       m_URL(get_management_url()), m_SubModule(subModule),
-      m_NexusGameID(game->nexusGameID()), m_GameName(game->gameNexusName()),
+      m_GameName(game->gameNexusName()),
       m_Endorse(false), m_Track(false), m_Hash(QByteArray())
 {}
 
@@ -1270,7 +1803,7 @@ NexusInterface::NXMRequestInfo::NXMRequestInfo(
       m_Type(type), m_UpdatePeriod(UpdatePeriod::NONE), m_UserData(userData),
       m_Timeout(nullptr), m_Reroute(false), m_ID(s_NextID.fetchAndAddAcquire(1)),
       m_URL(get_management_url()), m_SubModule(subModule),
-      m_NexusGameID(game->nexusGameID()), m_GameName(game->gameNexusName()),
+      m_GameName(game->gameNexusName()),
       m_Endorse(false), m_Track(false), m_Hash(QByteArray())
 {}
 
@@ -1279,7 +1812,7 @@ NexusInterface::NXMRequestInfo::NXMRequestInfo(Type type, QVariant userData,
     : m_ModID(0), m_ModVersion("0"), m_FileID(0), m_Reply(nullptr), m_Type(type),
       m_UpdatePeriod(UpdatePeriod::NONE), m_UserData(userData), m_Timeout(nullptr),
       m_Reroute(false), m_ID(s_NextID.fetchAndAddAcquire(1)),
-      m_URL(get_management_url()), m_SubModule(subModule), m_NexusGameID(0),
+      m_URL(get_management_url()), m_SubModule(subModule),
       m_GameName(""), m_Endorse(false), m_Track(false), m_Hash(QByteArray())
 {}
 
@@ -1290,7 +1823,7 @@ NexusInterface::NXMRequestInfo::NXMRequestInfo(
       m_UpdatePeriod(period), m_UserData(userData), m_Timeout(nullptr),
       m_Reroute(false), m_ID(s_NextID.fetchAndAddAcquire(1)),
       m_URL(get_management_url()), m_SubModule(subModule),
-      m_NexusGameID(game->nexusGameID()), m_GameName(game->gameNexusName()),
+      m_GameName(game->gameNexusName()),
       m_Endorse(false), m_Track(false), m_Hash(QByteArray())
 {}
 
@@ -1301,6 +1834,6 @@ NexusInterface::NXMRequestInfo::NXMRequestInfo(
       m_UpdatePeriod(UpdatePeriod::NONE), m_UserData(userData), m_Timeout(nullptr),
       m_Reroute(false), m_ID(s_NextID.fetchAndAddAcquire(1)),
       m_URL(get_management_url()), m_SubModule(subModule),
-      m_NexusGameID(game->nexusGameID()), m_GameName(game->gameNexusName()),
+      m_GameName(game->gameNexusName()),
       m_Endorse(false), m_Track(false), m_Hash(hash)
 {}

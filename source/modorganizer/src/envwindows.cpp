@@ -4,10 +4,71 @@
 #include <log.h>
 #include <utility.h>
 
+#include "../../revamped/wine/winegaps.h"
+
 namespace env
 {
 
 using namespace MOBase;
+
+namespace
+{
+using WineGetVersion = const char*(__cdecl*)();
+
+WineGetVersion wineGetVersionFunction()
+{
+  // Wine's ntdll exports it; Windows' doesn't
+  HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  return ntdll == nullptr ? nullptr
+                          : reinterpret_cast<WineGetVersion>(
+                                GetProcAddress(ntdll, "wine_get_version"));
+}
+}  // namespace
+
+bool runningUnderWine()
+{
+  static const bool wine = [] {
+    if (wineGetVersionFunction() != nullptr) {
+      return true;
+    }
+    // some Wine builds can hide their exports from programs; the prefix still
+    // has Wine's own machine key (drives, settings), which Windows never has
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Wine", 0, KEY_READ, &key) ==
+        ERROR_SUCCESS) {
+      RegCloseKey(key);
+      return true;
+    }
+    return false;
+  }();
+  return wine;
+}
+
+void fillWineGaps()
+{
+  switch (mo2r::wine::fillGaps()) {
+  case mo2r::wine::GapResult::Filled:
+    log::debug("under Wine: mscms' WcsCreateIccProfile answers no profile");
+    break;
+  case mo2r::wine::GapResult::Failed:
+    log::warn("under Wine: mscms' WcsCreateIccProfile could not be replaced ({}); "
+              "Qt may end MO2 as its window opens",
+              GetLastError());
+    break;
+  default:
+    break;
+  }
+}
+
+QString wineVersion()
+{
+  if (const auto function = wineGetVersionFunction()) {
+    if (const char* version = function()) {
+      return QString::fromLatin1(version);
+    }
+  }
+  return runningUnderWine() ? QStringLiteral("unknown") : QString();
+}
 
 WindowsInfo::WindowsInfo()
 {
@@ -15,8 +76,10 @@ WindowsInfo::WindowsInfo()
   LibraryPtr ntdll(LoadLibraryW(L"ntdll.dll"));
 
   if (!ntdll) {
+    // cov-exclude-begin: ntdll.dll is always loaded
     log::error("failed to load ntdll.dll while getting version");
     return;
+    // cov-exclude-end
   } else {
     m_reported = getReportedVersion(ntdll.get());
     m_real     = getRealVersion(ntdll.get());
@@ -30,20 +93,12 @@ bool WindowsInfo::compatibilityMode() const
 {
   if (m_real == Version()) {
     // don't know the real version, can't guess compatibility mode
+    // cov-exclude-begin: RtlGetNtVersionNumbers always gives a version
     return false;
+    // cov-exclude-end
   }
 
   return (m_real != m_reported);
-}
-
-const WindowsInfo::Version& WindowsInfo::reportedVersion() const
-{
-  return m_reported;
-}
-
-const WindowsInfo::Version& WindowsInfo::realVersion() const
-{
-  return m_real;
 }
 
 const WindowsInfo::Release& WindowsInfo::release() const
@@ -102,6 +157,12 @@ QString WindowsInfo::toString() const
 
   sl.push_back("elevated: " + elevated);
 
+  // reports of problems under Linux need it: Wine reports a Windows version of
+  // its own choosing
+  if (runningUnderWine()) {
+    sl.push_back("Wine " + wineVersion());
+  }
+
   return sl.join(", ");
 }
 
@@ -119,8 +180,10 @@ WindowsInfo::Version WindowsInfo::getReportedVersion(HINSTANCE ntdll) const
       reinterpret_cast<RtlGetVersionType*>(GetProcAddress(ntdll, "RtlGetVersion"));
 
   if (!RtlGetVersion) {
+    // cov-exclude-begin: ntdll.dll exports RtlGetVersion on every Windows this runs on
     log::error("RtlGetVersion() not found in ntdll.dll");
     return {};
+    // cov-exclude-end
   }
 
   OSVERSIONINFOEX vi     = {};
@@ -146,8 +209,10 @@ WindowsInfo::Version WindowsInfo::getRealVersion(HINSTANCE ntdll) const
       GetProcAddress(ntdll, "RtlGetNtVersionNumbers"));
 
   if (!RtlGetNtVersionNumbers) {
+    // cov-exclude-begin: ntdll.dll exports RtlGetNtVersionNumbers on every Windows this runs on
     log::error("RtlGetNtVersionNumbers not found in ntdll.dll");
     return {};
+    // cov-exclude-end
   }
 
   DWORD major = 0, minor = 0, build = 0;
@@ -202,6 +267,7 @@ std::optional<bool> WindowsInfo::getElevated() const
     HANDLE rawToken = 0;
 
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &rawToken)) {
+      // cov-exclude-begin: OpenProcessToken on this process only fails on a broken system
       const auto e = GetLastError();
 
       log::error("while trying to check if process is elevated, "
@@ -209,6 +275,7 @@ std::optional<bool> WindowsInfo::getElevated() const
                  formatSystemMessage(e));
 
       return {};
+      // cov-exclude-end
     }
 
     token.reset(rawToken);
@@ -218,6 +285,7 @@ std::optional<bool> WindowsInfo::getElevated() const
   DWORD size        = sizeof(TOKEN_ELEVATION);
 
   if (!GetTokenInformation(token.get(), TokenElevation, &e, sizeof(e), &size)) {
+    // cov-exclude-begin: GetTokenInformation on this process's token only fails on a broken system
     const auto e = GetLastError();
 
     log::error("while trying to check if process is elevated, "
@@ -225,6 +293,7 @@ std::optional<bool> WindowsInfo::getElevated() const
                formatSystemMessage(e));
 
     return {};
+    // cov-exclude-end
   }
 
   return (e.TokenIsElevated != 0);

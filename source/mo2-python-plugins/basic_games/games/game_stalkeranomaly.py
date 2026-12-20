@@ -277,10 +277,15 @@ class StalkerAnomalyGame(BasicGame, mobase.IPluginFileMapper):
 
     def listSaves(self, folder: QDir) -> list[mobase.ISaveGame]:
         ext = self._mappings.savegameExtension.get()
-        return [
-            StalkerAnomalySaveGame(path)
-            for path in Path(folder.absolutePath()).glob(f"*.{ext}")
-        ]
+        saves: list[mobase.ISaveGame] = []
+        for path in Path(folder.absolutePath()).glob(f"*.{ext}"):
+            # MO2 Revamped: a save that can't be read (cut short, not LZO) is
+            # left out; it used to empty the whole list
+            try:
+                saves.append(StalkerAnomalySaveGame(path))
+            except Exception:
+                continue
+        return saves
 
     def mappings(self) -> list[mobase.Mapping]:
         appdata = self.gameDirectory().filePath("appdata")

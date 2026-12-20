@@ -2,12 +2,21 @@
 #include "modconflicticondelegate.h"
 #include "modflagicondelegate.h"
 #include "settings.h"
+#include "usertheme.h"
 
 class ColorItem;
 ColorItem* colorItemForRow(QTableWidget* table, int row);
 
 void paintBackground(QTableWidget* table, QPainter* p,
                      const QStyleOptionViewItem& option, const QModelIndex& index);
+
+// MO2 Revamped: room for a cell's sample icons. The mod list's delegates give a
+// cell without a mod no width, which squeezed them into a sliver
+//
+static QSize sampleSize(std::size_t icons)
+{
+  return QSize(static_cast<int>(icons) * 40, 20);
+}
 
 // delegate for the sample text column; paints the background color
 //
@@ -49,6 +58,11 @@ public:
     ModFlagIconDelegate::paintIcons(painter, option, index, getIcons(index));
   }
 
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
+  {
+    return sampleSize(getNumIcons(index));
+  }
+
 protected:
   QList<QString> getIcons(const QModelIndex& index) const override
   {
@@ -79,6 +93,11 @@ public:
   {
     paintBackground(m_table, painter, option, index);
     ModFlagIconDelegate::paintIcons(painter, option, index, getIcons(index));
+  }
+
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override
+  {
+    return sampleSize(getNumIcons(index));
   }
 
 protected:
@@ -173,7 +192,8 @@ void paintBackground(QTableWidget* table, QPainter* p,
 {
   if (auto* ci = colorItemForRow(table, index.row())) {
     p->save();
-    p->fillRect(option.rect, ci->get());
+    // as the mod list shows it (toned down in OLED Black)
+    p->fillRect(option.rect, UserTheme::highlight(ci->get()));
     p->restore();
   }
 }
@@ -190,6 +210,24 @@ ColorTable::ColorTable(QWidget* parent) : QTableWidget(parent), m_settings(nullp
   connect(this, &QTableWidget::cellActivated, [&] {
     onColorActivated();
   });
+
+  // the page has room for more, but a table with blank space below its rows
+  // looks unfinished
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+QSize ColorTable::sizeHint() const
+{
+  int height = verticalHeader()->length() + 2 * frameWidth();
+  if (!horizontalHeader()->isHidden()) {
+    height += horizontalHeader()->height();
+  }
+  return QSize(QTableWidget::sizeHint().width(), height);
+}
+
+QSize ColorTable::minimumSizeHint() const
+{
+  return QSize(QTableWidget::minimumSizeHint().width(), sizeHint().height());
 }
 
 void ColorTable::load(Settings& s)

@@ -2,6 +2,8 @@
 #define MO_REGISTER_FILESORIGIN_INCLUDED
 
 #include "fileregisterfwd.h"
+#include <map>
+#include <string>
 
 namespace MOShared
 {
@@ -49,12 +51,19 @@ public:
 
   void removeFile(FileIndex index);
 
+  // MO2 Revamped: where a file the structure shows elsewhere really is in this
+  // origin's folder, relative to it (DirectoryEntry::moveOriginFiles); empty
+  // for a file where the structure has it
+  void setSourcePath(FileIndex index, std::wstring relativePath);
+  std::wstring sourcePath(FileIndex index) const;
+
   bool containsArchive(std::wstring archiveName);
 
 private:
   OriginID m_ID;
   bool m_Disabled;
   std::set<FileIndex> m_Files;
+  std::map<FileIndex, std::wstring> m_Sources;
   std::wstring m_Name;
   std::wstring m_Path;
   int m_Priority;

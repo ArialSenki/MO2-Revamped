@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -29,6 +30,26 @@ public:
   // but need to contain files after the run
   //
   void SetUpOverwrite(bool force = true) const;
+
+  // link a mod folder that is not under the temporary folder into data when running
+  //
+  void AddMod(const std::filesystem::path& mod) { m_extra_mods.push_back(mod); }
+
+  // link a single file to a path (which can be any path) when running
+  //
+  void AddFileLink(const std::filesystem::path& source,
+                   const std::filesystem::path& destination)
+  {
+    m_file_links.emplace_back(source, destination);
+  }
+
+  // link a folder to a path (whose name can be any) when running
+  //
+  void AddFolderLink(const std::filesystem::path& source,
+                     const std::filesystem::path& destination)
+  {
+    m_folder_links.emplace_back(source, destination);
+  }
 
   // run the test, return the exit code of the google test process
   //
@@ -79,4 +100,8 @@ private:
   std::filesystem::path m_data_folder      = m_temporary_folder / "data";
   std::filesystem::path m_mods_folder      = m_temporary_folder / "mods";
   std::filesystem::path m_overwrite_folder = m_temporary_folder / "overwrite";
+
+  std::vector<std::filesystem::path> m_extra_mods;
+  std::vector<std::pair<std::filesystem::path, std::filesystem::path>> m_file_links;
+  std::vector<std::pair<std::filesystem::path, std::filesystem::path>> m_folder_links;
 };

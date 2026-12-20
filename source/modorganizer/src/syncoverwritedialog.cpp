@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/directoryentry.h"
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
+#include "shared/util.h"
 #include "ui_syncoverwritedialog.h"
 
 #include <log.h>
@@ -37,9 +38,10 @@ using namespace MOShared;
 
 SyncOverwriteDialog::SyncOverwriteDialog(const QString& path,
                                          DirectoryEntry* directoryStructure,
-                                         QWidget* parent)
+                                         const QString& modDirectory, QWidget* parent)
     : TutorableDialog("SyncOverwrite", parent), ui(new Ui::SyncOverwriteDialog),
-      m_SourcePath(path), m_DirectoryStructure(directoryStructure)
+      m_SourcePath(path), m_DirectoryStructure(directoryStructure),
+      m_ModDirectory(modDirectory)
 {
   ui->setupUi(this);
   refresh(path);
@@ -59,9 +61,15 @@ SyncOverwriteDialog::~SyncOverwriteDialog()
   delete ui;
 }
 
-static void addToComboBox(QComboBox* box, const QString& name, const QVariant& userData)
+static void addToComboBox(QComboBox* box, const QString& modDirectory,
+                          const QString& name, const QVariant& userData)
 {
-  if (QString::compare(name, "overwrite", Qt::CaseInsensitive) != 0) {
+  // neither Overwrite itself nor the game's own files (data) are mods to move to.
+  // MO2 Revamped: nor is anything else without a folder among the mods (DLC and
+  // other content MO2 doesn't manage): moving a file there failed
+  if (QString::compare(name, "overwrite", Qt::CaseInsensitive) != 0 &&
+      QString::compare(name, "data", Qt::CaseInsensitive) != 0 &&
+      QFileInfo(modDirectory + "/" + name).isDir()) {
     box->addItem(name, userData);
   }
 }
@@ -96,17 +104,17 @@ void SyncOverwriteDialog::readTree(const QString& path,
     } else {
       const FileEntryPtr entry = directoryStructure->findFile(ToWString(file));
       QComboBox* combo         = new QComboBox(ui->syncTree);
-      combo->addItem(tr("<don't sync>"), -1);
+      combo->addItem(tr("Don't sync"), -1);
       if (entry.get() != nullptr) {
         bool ignore;
         int origin = entry->getOrigin(ignore);
-        addToComboBox(combo,
+        addToComboBox(combo, m_ModDirectory,
                       ToQString(m_DirectoryStructure->getOriginByID(origin).getName()),
                       origin);
         const auto& alternatives = entry->getAlternatives();
         for (const auto& alt : alternatives) {
           addToComboBox(
-              combo,
+              combo, m_ModDirectory,
               ToQString(m_DirectoryStructure->getOriginByID(alt.originID()).getName()),
               alt.originID());
         }
@@ -124,7 +132,7 @@ void SyncOverwriteDialog::readTree(const QString& path,
 
 void SyncOverwriteDialog::refresh(const QString& path)
 {
-  QTreeWidgetItem* rootItem = new QTreeWidgetItem(ui->syncTree, QStringList("<data>"));
+  QTreeWidgetItem* rootItem = new QTreeWidgetItem(ui->syncTree, QStringList(tr("Overwrite")));
   readTree(path, m_DirectoryStructure, rootItem);
   ui->syncTree->addTopLevelItem(rootItem);
   ui->syncTree->expandAll();
@@ -154,10 +162,42 @@ void SyncOverwriteDialog::applyTo(QTreeWidgetItem* item, const QString& path,
           QString source      = m_SourcePath + "/" + filePath;
           QString destination =
               modDirectory + "/" + ToQString(origin.getName()) + "/" + filePath;
-          if (!QFile::remove(destination)) {
-            reportError(tr("failed to remove %1").arg(destination));
-          } else if (!QFile::rename(source, destination)) {
-            reportError(tr("failed to move %1 to %2").arg(source).arg(destination));
+          // the mod's copy only goes to the Recycle Bin once the new file is in
+          // place; a failure puts it back, and each error names where the file is
+          const auto move = [this](const QString& from, const QString& to) {
+            if (QFile::rename(from, to)) {
+              return true;
+            }
+            reportError(tr("failed to move %1 to %2").arg(from).arg(to));
+            return false;
+          };
+
+          // MO2 Revamped: a mod that has the file only inside its archive may
+          // not have the folder yet, and the move failed
+          if (QDir(modDirectory + "/" + ToQString(origin.getName())).exists()) {
+            QDir().mkpath(QFileInfo(destination).absolutePath());
+          }
+
+          const bool hadCopy = QFile::exists(destination);
+          // MO2 Revamped: a .mo2old left from an earlier sync that couldn't be
+          // removed blocked this file for good; it's left alone and a free name
+          // is taken instead
+          QString oldCopy = destination + ".mo2old";
+          for (int n = 2; QFileInfo::exists(oldCopy) && n < 1000; ++n) {
+            oldCopy = destination + QString(".mo2old%1").arg(n);
+          }
+
+          if (hadCopy && !move(destination, oldCopy)) {
+            // both files are still where they were
+          } else if (!move(source, destination)) {
+            if (hadCopy) {
+              move(oldCopy, destination);
+            }
+          } else if (hadCopy &&
+                     // MO2 Revamped: shellDelete() deleted for good where there is
+                     // no Recycle Bin and said yes when the file was skipped
+                     !shellRemove(QStringList{oldCopy}, true, this).removed()) {
+            reportError(tr("failed to remove %1").arg(oldCopy));
           }
         }
       }
@@ -166,7 +206,8 @@ void SyncOverwriteDialog::applyTo(QTreeWidgetItem* item, const QString& path,
 
   QDir dir(m_SourcePath + "/" + path);
   if ((path.length() > 0) && (dir.count() == 2)) {
-    dir.rmpath(".");
+    // only this folder: rmpath() would go on to empty parents, Overwrite included
+    QDir(m_SourcePath).rmdir(path);
   }
 }
 
