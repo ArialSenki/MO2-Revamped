@@ -1,5 +1,7 @@
 # MO2 Revamped
 
+[Download](#download) · [Install](#install) · [Guía en español](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/user-guide/es/README.md) · [Help](#help) · [Build from source](#source)
+
 An unofficial community edition of
 [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2: the
 workflow you know, with a new Windows 11 style interface, new game plugins and
@@ -11,7 +13,7 @@ new tools. Maintained by **ArialSenki**.
 ## Download
 
 **[v1.1.0-beta.21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)**
-(newest, beta): `MO2-Revamped-Setup-1.1.0-beta.21.exe` and its
+(beta): `MO2-Revamped-Setup-1.1.0-beta.21.exe` and its
 `SHA256SUMS.txt`. Also on
 [Nexus Mods](https://www.nexusmods.com/site/mods/2612). Back up your saves and
 mods folder.
@@ -21,6 +23,10 @@ mods folder.
 
 Last stable release:
 [v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2).
+
+**Testing 2.0?** [2.0.0-dev.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1) is an unstable Windows test build. Use a separate folder and a fresh profile. If you want to test an upgrade, work on a copy.
+
+**En español** · La guía de arriba corresponde a la beta 21. Si quieres probar la versión experimental 2.0, usa otra carpeta y un perfil nuevo. Para probar una actualización, trabaja sobre una copia.
 
 ## What it adds
 
