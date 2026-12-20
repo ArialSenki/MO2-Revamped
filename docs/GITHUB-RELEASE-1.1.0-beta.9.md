@@ -2,9 +2,7 @@ MO2 Revamped 1.1.0 beta 9 is the **newest version**, still a beta. Cyberpunk 207
 and Baldur's Gate 3 now work with their main mods, the setup was reworked so an
 uninstall removes everything it installed, and Elden Ring and Nightreign get
 fixes for closing and starting the game and for saves. It also has the fixes of
-two audits of the whole program. The last stable release,
-[1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2), is
-further down the releases list.
+two audits of the whole program.
 
 ## Download
 

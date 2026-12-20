@@ -1,7 +1,7 @@
 MO2 Revamped 1.1.0 beta 1 is a **pre-release**: Seamless Co-op runs from its
 MO2 mod with every other mod, the remaining dialogs get the Fluent design, and
 every window was reviewed in Light and Dark. A few details are still under
-review; 1.0.2 stays the stable release.
+review.
 
 ## Download
 

@@ -1,6 +1,6 @@
 MO2 Revamped 1.1.0 beta 4 is a **pre-release**: mods' music plays, ELDEN RING
 Reforged keeps its sound, Elden Ring starts sooner and closes in seconds, and MO2
-now tells you when a new version is out. 1.0.2 stays the stable release.
+now tells you when a new version is out.
 
 ## Download
 
