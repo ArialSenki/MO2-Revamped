@@ -13,13 +13,18 @@ This review brings selected changes from 2.0.0-dev.1 to the beta 22 work in prog
 
 ## Windows checks
 
-Focused C++ tests on 20 December 2026 using MSVC, Qt and the repository’s test fixtures. Counts are assertions, including setup and related existing cases. The installer and the games were not run.
+I ran these C++ tests on Windows with MSVC, Qt and the test fixtures in the repository. The first pass covered the reported issues. The second added different scenarios for profiles, downloads, the network and interrupted installs. The counts include setup assertions.
 
 | Suite | Coverage | Passed | Failed |
 | --- | --- | ---: | ---: |
-| `organizercore_test` | Installation, download naming, queue | 98 | 0 |
+| `organizercore_test` | All 29 groups, including suggested names, reinstalls, the queue, profiles and file handling | 788 | 0 |
 | `fluentmainwindow_test` | Toolbar and rendered notification counts | 148 | 0 |
-| `nexus_test` | Local server, retries, validation, sign-in state, errors and queue | 168 | 0 |
+| `nexus_test` | All 25 groups against a local test server, including retries, validation and the file name dialog | 895 | 0 |
 | `modinfo_test` | Metadata, cache, real and placeholder versions | 605 | 0 |
+| `installationmanager_test` | 18 additional scenarios, including extraction, layout, replacement failures and interrupted merges | 217 | 0 |
+| `installslots_test` | Temporary folders, backup names, replacement and merge leftovers | 60 | 0 |
+| **Total** | **Six suites** | **2,713** | **0** |
 
-The download tests use a simulated installer. They check proposed names and reinstalls. Both interactive modes still need a full UI pass with real downloads. Steam Deck with Proton Experimental and a live Nexus connection also need separate checks.
+The core tests check the name passed to a simulated installer. The installation manager tests use real test ZIPs with a simulated host and plugins. I used temporary profiles and local test services. These checks cover separate parts of the process.
+
+The full app still needs a pass with two real downloads in each confirmation mode. Steam Deck with Proton Experimental and a live Nexus connection also need separate checks. I didn’t run the game or the MO2 setup program.
