@@ -2230,8 +2230,31 @@ void apiKeyValidation()
     am.setTopLevelWidget(nullptr);
   }
   {
-    // the answer takes too long (the waits are 0 s here): every attempt times out
+    // Zero timeout can expire before a packet is sent. Count completed
+    // attempts directly and verify that no request stays active.
     g_settings->setInstanceValue("Settings/validation_timeouts", "0 0 0");
+    int completed = 0;
+    NXMAccessManager am(nullptr, g_settings, "2.5.2");
+    const auto notify = am.m_validator.attemptFinished;
+    am.m_validator.attemptFinished = [&](const ValidationAttempt& attempt) {
+      ++completed;
+      CHECK(!attempt.running() && attempt.result() == ValidationAttempt::SoftError);
+      if (notify) {
+        notify(attempt);
+      }
+    };
+    route("GET", validate, silent());
+    int ok = 0;
+    QString msg;
+    runCheck(am, "k", ok, msg);
+    CHECK(ok == 0 && msg == "Timed out");
+    CHECK(completed == 3 && !am.m_validator.isActive());
+    am.setTopLevelWidget(nullptr);
+  }
+  {
+    // Give each request time to reach the local server. An immediate abort
+    // can otherwise cancel the transfer before it ever leaves Qt's queue.
+    g_settings->setInstanceValue("Settings/validation_timeouts", "1 1 1");
     NXMAccessManager am(nullptr, g_settings, "2.5.2");
     route("GET", validate, silent());
     g_server->clear();
@@ -2239,7 +2262,7 @@ void apiKeyValidation()
     QString msg;
     runCheck(am, "k", ok, msg);
     CHECK(ok == 0 && msg == "Timed out");
-    // with no wait at all the last requests can still be on their way
+    CHECK(am.m_validator.lastAttempt() && !am.m_validator.lastAttempt()->running());
     CHECK(waitFor([&] {
       return g_server->hits("GET", validate) == 3;
     }));
@@ -2629,8 +2652,9 @@ void ssoLogin()
     sso.onMessage = nullptr;
     L login;
     hook(login);
-    login.m_timeout.setInterval(1);
     login.start();
+    CHECK(waitFor([&] { return last() == L::WaitingForToken; }));
+    login.m_timeout.start(1);
     CHECK(waitFor([&] {
       return last() == L::Timeout;
     }));
@@ -2646,6 +2670,25 @@ void ssoLogin()
     login.cancel();
     CHECK(last() == L::Cancelled && !login.isActive());
     pump(50);
+  }
+  {
+    // A connect that gives no signal expires once. Retry on the same object.
+    states.clear();
+    L stalled;
+    hook(stalled);
+    stalled.start();
+    CHECK(QMetaObject::invokeMethod(&stalled.m_timeout, "timeout", Qt::DirectConnection));
+    CHECK(!stalled.isActive() && last() == L::Error);
+    CHECK(states.back().second.contains("timed out"));
+    const auto count = states.size();
+    CHECK(QMetaObject::invokeMethod(&stalled.m_timeout, "timeout", Qt::DirectConnection));
+    emit stalled.m_socket.connected();
+    emit stalled.m_socket.textMessageReceived("{}");
+    CHECK(states.size() == count);
+    stalled.start();
+    CHECK(waitFor([&] { return last() == L::WaitingForToken; }));
+    stalled.cancel();
+    CHECK(last() == L::Cancelled && !stalled.isActive());
   }
   {
     // the connection can't be made: the socket says it closed

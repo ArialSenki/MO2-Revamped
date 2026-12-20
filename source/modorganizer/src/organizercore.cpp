@@ -5,6 +5,8 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QStorageInfo>
+#include <QTextDocument>
+#include <QTextDocumentFragment>
 #include "categoriesdialog.h"
 #include "delayedfilewriter.h"
 #include "deployengine.h"
@@ -1418,17 +1420,41 @@ ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
     ModInfo::Ptr currentMod = nullptr;
     GuessedValue<QString> modName;
 
-    // see if there already are mods with the specified mod id
+    // A Nexus page can contain several independent mods. Only an exact file
+    // match can safely reuse a custom name when the entry title is available.
     if (modID > 0) {
-      std::vector<ModInfo::Ptr> modInfo = ModInfo::getByModID(gameName, modID);
-      for (auto iter = modInfo.begin(); iter != modInfo.end(); ++iter) {
-        std::vector<ModInfo::EFlag> flags = (*iter)->getFlags();
-        if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_BACKUP) ==
-            flags.end()) {
-          modName.update((*iter)->name(), GUESS_PRESET);
-          currentMod = *iter;
-          (*iter)->saveMeta();
+      auto entry = m_DownloadManager.getFileInfo(index)->name.trimmed();
+      if (Qt::mightBeRichText(entry)) {
+        entry = QTextDocumentFragment::fromHtml(entry).toPlainText().simplified();
+      }
+      if (!fixDirectoryName(entry) || ModInfo::isReservedModName(entry)) {
+        entry.clear();
+      }
+      ModInfo::Ptr only;
+      int candidates = 0;
+      int matches    = 0;
+      for (const auto& mod : ModInfo::getByModID(gameName, modID)) {
+        const auto flags = mod->getFlags();
+        if (std::find(flags.begin(), flags.end(), ModInfo::FLAG_BACKUP) != flags.end()) {
+          continue;
         }
+        ++candidates;
+        only = mod;
+        if (fileID > 0 && mod->installedFiles().count({modID, fileID})) {
+          ++matches;
+          currentMod = mod;
+        }
+      }
+      if (matches > 1) {
+        currentMod.reset();
+      } else if (!matches && candidates == 1 && (fileID <= 0 || entry.isEmpty())) {
+        currentMod = only;
+      }
+      if (currentMod) {
+        modName.update(currentMod->name(), GUESS_PRESET);
+        currentMod->saveMeta();
+      } else if (candidates && !entry.isEmpty()) {
+        modName.update(entry, GUESS_PRESET);
       }
     }
 

@@ -337,6 +337,7 @@ public:
 struct FakeFileInfo
 {
   int fileID = 0;
+  QString name;
 };
 
 class DownloadManager : public QObject

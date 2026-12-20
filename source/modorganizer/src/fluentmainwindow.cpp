@@ -533,7 +533,7 @@ void MainWindow::applyFluentActionIcons()
 
 QIcon MainWindow::fluentNotificationIcon(std::size_t count) const
 {
-  // the bell, with a Windows 11 attention dot while there are notifications
+  // Keep the bell readable at small toolbar sizes.
   const QSize canvas = ui->toolBar->iconSize();
   const qreal dpr    = devicePixelRatioF();
   const int extent   = qMin(canvas.width(), canvas.height());
@@ -550,19 +550,28 @@ QIcon MainWindow::fluentNotificationIcon(std::size_t count) const
   FluentIcons::glyph(0xEA8F).paint(&p, bell);
 
   if (count > 0) {
-    // an accent dot at the top right, cut out of the bell like the badges of
-    // Windows 11; the count itself is in the tooltip and the status bar
-    const qreal dot = qMax(5.0, extent * 0.42);
-    const QRectF badge(bell.right() + 1 - dot, bell.top(), dot, dot);
-    const qreal gap = qMax(1.0, extent / 12.0);
-
+    const QString text = count > 99 ? QStringLiteral("99+")
+                                    : QString::number(static_cast<qulonglong>(count));
+    const qreal h = qMax(9.0, extent * 0.57);
+    const qreal w = qMin(qreal(extent), h * (count > 99 ? 1.65 : count > 9 ? 1.3 : 1.0));
+    const QRectF badge(bell.right() + 1 - w, bell.top(), w, h);
+    QFont font = p.font();
+    font.setBold(true);
+    int px = qMax(7, qRound(h * 0.78));
+    font.setPixelSize(px);
+    while (px > 6 && QFontMetricsF(font).horizontalAdvance(text) > w - 1) {
+      font.setPixelSize(--px);
+    }
+    p.setFont(font);
+    const QColor fill = FluentIcons::color(FluentIcons::Tone::Accent);
     p.setPen(Qt::NoPen);
     p.setCompositionMode(QPainter::CompositionMode_Clear);
-    p.setBrush(Qt::black);
-    p.drawEllipse(badge.adjusted(-gap, -gap, gap, gap));
+    p.drawRoundedRect(badge.adjusted(-1, -1, 1, 1), h / 2, h / 2);
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    p.setBrush(FluentIcons::color(FluentIcons::Tone::Accent));
-    p.drawEllipse(badge);
+    p.setBrush(fill);
+    p.drawRoundedRect(badge, h / 2, h / 2);
+    p.setPen(qGray(fill.rgb()) > 145 ? Qt::black : Qt::white);
+    p.drawText(badge, Qt::AlignCenter, text);
   }
   p.end();
 

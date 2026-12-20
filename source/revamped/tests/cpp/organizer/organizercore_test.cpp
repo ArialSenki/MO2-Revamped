@@ -1754,7 +1754,7 @@ void downloadsInstall()
   CHECK(w.dls().watcherDisabled == 0);
   w.settle();
 
-  // an update: the installed mod (not its backup) is suggested
+  // An older download without an entry name keeps the only non-backup choice.
   mod->setNexusID(100);
   mod->saveMeta();
   mod.reset();
@@ -1769,6 +1769,30 @@ void downloadsInstall()
   CHECK(oc_fakes::called("install second.7z [First] 0"));
   CHECK(oc_fakes::called("start second.7z 0 First"));
   CHECK(oc_fakes::called("remove #1 0"));
+  w.settle();
+
+  // A different file on the same page must not target First. A reinstall
+  // of that file should keep its local name even with multiple siblings.
+  const int extra = w.addDownload("patch.7z", 100, 33);
+  w.dls().downloads.at(extra).info.name = "Optional patch";
+  w.installsAs("My patch");
+  clearFakes();
+  auto patch = core.installDownload(extra);
+  CHECK(patch != nullptr);
+  CHECK(oc_fakes::called("install patch.7z [Optional patch] 0"));
+  patch->setNexusID(100);
+  patch->addInstalledFile(100, 33);
+  patch->saveMeta();
+  patch.reset();
+  core.refresh();
+  w.settle();
+  const int same = w.addDownload("again.7z", 100, 33);
+  w.dls().downloads.at(same).info.name = "Optional patch";
+  w.installsAs("My patch", true);
+  clearFakes();
+  CHECK(core.installDownload(same) != nullptr);
+  CHECK(oc_fakes::called("install again.7z [My patch] 0"));
+  CHECK(oc_fakes::called("start again.7z 0 My patch"));
   w.settle();
 
   // the download left the list while the installer's windows were open

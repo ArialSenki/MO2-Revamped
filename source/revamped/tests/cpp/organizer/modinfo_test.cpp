@@ -658,6 +658,17 @@ void updates()
   mod->setNewestVersion(VersionInfo("0.9"));
   CHECK(!mod->updateAvailable());
   CHECK(mod->downgradeAvailable());
+  // A missing Nexus comparison must leave the installed version alone.
+  mod->setNewestVersion(VersionInfo("0.0"));
+  CHECK(!mod->newestVersion().isValid());
+  CHECK(!mod->downgradeAvailable() && !mod->updateAvailable());
+  CHECK(mod->version() == VersionInfo("1.0"));
+  mod->setNewestVersion(VersionInfo("0.1"));
+  CHECK(mod->downgradeAvailable());
+  mod->setNewestVersion(VersionInfo("1.2"));
+  CHECK(mod->updateAvailable());
+  mod->setNewestVersion(VersionInfo("0.9"));
+  CHECK(mod->downgradeAvailable());
   // an old or removed file always has an update
   mod->setNexusFileStatus(4);
   CHECK(mod->updateAvailable());
@@ -677,6 +688,15 @@ void updates()
   mod->setLastNexusUpdate(QDateTime::currentDateTimeUtc());
   CHECK(!mod->canBeUpdated());
   CHECK(mod->getExpires() > QDateTime::currentDateTimeUtc());
+
+  // Old metadata can still contain the placeholder from a previous session.
+  mod.reset();
+  mod = only("Cached", {{"version", "1.0"}, {"newestVersion", "0.0.0.0"}});
+  CHECK(mod->version() == VersionInfo("1.0"));
+  CHECK(!mod->newestVersion().isValid());
+  CHECK(!mod->downgradeAvailable() && !mod->updateAvailable());
+  mod->setNewestVersion(VersionInfo("1.1"));
+  CHECK(mod->updateAvailable());
 }
 
 void categories()
