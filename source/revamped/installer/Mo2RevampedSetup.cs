@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -473,7 +473,8 @@ namespace Mo2RevampedSetup
             PayloadManifest manifest = ReadManifest(eldenRingOnly);
             ValidateManifest(manifest);
             List<CopyEntry> dataCopies = request.Mode == SetupMode.Migrate ? EnumerateMigrationFiles(request) : new List<CopyEntry>();
-            Directory.CreateDirectory(target);
+            using (LockedDirectoryPath installation = LockedDirectoryPath.OpenOrCreate(target))
+            {
             if (request.Mode == SetupMode.Fresh || request.Mode == SetupMode.EldenRingPortable || request.Mode == SetupMode.Migrate)
             {
                 if (Directory.GetFileSystemEntries(target).Length > 0 &&
@@ -649,7 +650,9 @@ namespace Mo2RevampedSetup
                     string src = SafeCombine(target, fileState.Path);
                     string dst = SafeCombine(backup, fileState.Path);
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                    File.Copy(src, dst, true);
+                    using (FileStream input = OpenMigrationFile(src))
+                    using (FileStream output = new FileStream(dst, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        input.CopyTo(output);
                     n++;
                     if ((n % 50) == 0) Report(worker, 9, String.Format(InstallerText.T("Guardando copia previa ({0})…"), n));
                 }
@@ -672,7 +675,7 @@ namespace Mo2RevampedSetup
                 {
                     string stale = SafeCombine(target, stalePath);
                     if (!File.Exists(stale)) continue;
-                    File.Delete(stale);
+                    DeleteChecked(stale, false);
                     RemoveEmptyParents(Path.GetDirectoryName(stale), target);
                 }
 
@@ -680,7 +683,6 @@ namespace Mo2RevampedSetup
                 foreach (CopyEntry copy in dataCopies)
                 {
                     string destination = SafeCombine(target, copy.RelativePath);
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
                     if (copy.Data == null) CopyFileAtomically(copy.SourcePath, destination);
                     else WriteBytesAtomically(copy.Data, destination);
                     dataIndex++;
@@ -691,15 +693,15 @@ namespace Mo2RevampedSetup
                     request.Mode == SetupMode.Migrate && request.InstanceKind == InstanceKind.Portable)
                 {
                     string marker = Path.Combine(target, "portable.txt");
-                    File.WriteAllBytes(marker, new byte[0]);
+                    WriteBytesAtomically(new byte[0], marker);
                 }
                 if (request.Mode == SetupMode.EldenRingPortable)
                 {
-                    File.WriteAllBytes(Path.Combine(target, "eldenring-only.portable"), new byte[0]);
+                    WriteBytesAtomically(new byte[0], Path.Combine(target, "eldenring-only.portable"));
                     // A fresh isolated copy starts in the setup language; an existing choice is kept.
                     string settings = Path.Combine(target, "EldenRingOnly.ini");
                     if (!File.Exists(settings))
-                        File.WriteAllText(settings, "[General]\r\nLanguage=" + InstallerText.Language.Replace('-', '_') + "\r\n", new UTF8Encoding(false));
+                        WriteBytesAtomically(Encoding.UTF8.GetBytes("[General]\r\nLanguage=" + InstallerText.Language.Replace('-', '_') + "\r\n"), settings);
                 }
 
                 CreateShortcuts(request, state);
@@ -786,6 +788,7 @@ namespace Mo2RevampedSetup
             };
             }
             finally { payload.Dispose(); }
+            }
         }
 
         public static InstallState LoadState(string target)
@@ -935,10 +938,12 @@ namespace Mo2RevampedSetup
             if (request == null || String.IsNullOrWhiteSpace(request.TargetDirectory) ||
                 !Directory.Exists(request.TargetDirectory))
                 throw new InvalidOperationException(InstallerText.T("La restauración o desinstalación solo se admite en una instalación identificada de MO2 Revamped. Las instalaciones originales de MO2 no se modifican."));
-            if (request.Mode != SetupMode.Restore)
-                return ReverseInstallLocked(request, worker);
+            OperationResult result;
             using (LockedDirectoryPath lockedTarget = LockedDirectoryPath.Open(request.TargetDirectory))
-                return ReverseInstallLocked(request, worker);
+                result = ReverseInstallLocked(request, worker);
+            if (request.Mode == SetupMode.Uninstall && request.RemoveAllRemainingContents && result.Success)
+                RemoveEmptyInstallDirectoryAndParent(request.TargetDirectory);
+            return result;
         }
 
         private static OperationResult ReverseInstallLocked(SetupRequest request, BackgroundWorker worker)
@@ -1011,7 +1016,6 @@ namespace Mo2RevampedSetup
             {
                 List<string> cleanupNotes = RemoveAllRemainingContents(target);
                 notes.AddRange(cleanupNotes);
-                if (notes.Count == 0) RemoveEmptyInstallDirectoryAndParent(target);
             }
             else if (!restoreMode)
             {
@@ -1113,7 +1117,6 @@ namespace Mo2RevampedSetup
             {
                 Report(worker, 10, InstallerText.T("Eliminando el contenido completo de la instalación…"));
                 notes = RemoveAllRemainingContents(target);
-                if (notes.Count == 0) RemoveEmptyInstallDirectoryAndParent(target);
             }
             else
             {
@@ -1192,7 +1195,7 @@ namespace Mo2RevampedSetup
                         if (!Mo2ProgramDirectories.Contains(name)) continue;
                         if ((attributes & FileAttributes.ReparsePoint) != 0)
                         {
-                            Directory.Delete(full, false);
+                            notes.Add(name + " (vínculo conservado)");
                         }
                         else if (UserExtensibleDirectories.Contains(name))
                         {
@@ -1201,17 +1204,12 @@ namespace Mo2RevampedSetup
                             // and with no package list at hand the folder is kept
                             HashSet<string> known = KnownPayloadPaths();
                             if (known == null) continue;
-                            foreach (string file in Directory.GetFiles(full, "*", SearchOption.AllDirectories))
+                            foreach (string relative in known)
                             {
-                                string relative = file.Substring(target.Length).TrimStart('\\', '/');
-                                if (!known.Contains(relative.Replace('\\', '/')) || PathsEqual(file, runningExecutable)) continue;
-                                // not through a junction inside the folder
-                                try { SafeCombine(target, relative); }
-                                catch { continue; }
-                                FileAttributes fileAttributes = File.GetAttributes(file);
-                                if ((fileAttributes & FileAttributes.ReadOnly) != 0)
-                                    File.SetAttributes(file, fileAttributes & ~FileAttributes.ReadOnly);
-                                File.Delete(file);
+                                if (!relative.Replace('\\', '/').StartsWith(name + "/", StringComparison.OrdinalIgnoreCase)) continue;
+                                string file = SafeCombine(target, relative);
+                                if (!File.Exists(file) || PathsEqual(file, runningExecutable)) continue;
+                                DeleteChecked(file, false);
                                 RemoveEmptyParents(Path.GetDirectoryName(file), target);
                             }
                         }
@@ -1219,7 +1217,7 @@ namespace Mo2RevampedSetup
                         {
                             DeleteDirectoryContents(full, runningExecutable, notes);
                             if (Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length == 0)
-                                Directory.Delete(full, false);
+                                DeleteChecked(full, true);
                             else if (Directory.Exists(full))
                                 notes.Add(name + InstallerText.T(" (quedaron archivos que no se pudieron retirar)"));
                         }
@@ -1227,9 +1225,7 @@ namespace Mo2RevampedSetup
                     else
                     {
                         if (PathsEqual(full, runningExecutable) || !IsKnownMo2ProgramFile(name)) continue;
-                        if ((attributes & FileAttributes.ReadOnly) != 0)
-                            File.SetAttributes(full, attributes & ~FileAttributes.ReadOnly);
-                        File.Delete(full);
+                        DeleteChecked(full, false);
                     }
                 }
                 catch (Exception ex)
@@ -1294,9 +1290,7 @@ namespace Mo2RevampedSetup
                 try
                 {
                     FileAttributes attributes = File.GetAttributes(path);
-                    if ((attributes & FileAttributes.ReadOnly) != 0)
-                        File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
-                    File.Delete(path);
+                    DeleteChecked(path, false);
                 }
                 catch (Exception ex)
                 {
@@ -1329,15 +1323,18 @@ namespace Mo2RevampedSetup
                     string[] children;
                     try
                     {
-                        links = Directory.GetFiles(directory, "*.lnk", SearchOption.TopDirectoryOnly);
-                        children = Directory.GetDirectories(directory, "*", SearchOption.TopDirectoryOnly);
+                        using (LockedDirectoryPath held = LockedDirectoryPath.Open(directory))
+                        {
+                            links = Directory.GetFiles(directory, "*.lnk", SearchOption.TopDirectoryOnly);
+                            children = Directory.GetDirectories(directory, "*", SearchOption.TopDirectoryOnly);
+                        }
                     }
                     catch { continue; }
                     foreach (string link in links)
                     {
                         try
                         {
-                            if (PathsEqual(GetShortcutTarget(link), expected)) File.Delete(link);
+                            if (PathsEqual(GetShortcutTarget(link), expected)) DeleteChecked(link, false);
                         }
                         catch (Exception ex)
                         {
@@ -1420,7 +1417,7 @@ namespace Mo2RevampedSetup
                     }
                     if (file.IsPortableMarker && preserveUserData && HasPortableUserData(target))
                     {
-                        if (!exists) File.WriteAllBytes(destination, new byte[0]);
+                        if (!exists) WriteBytesAtomically(new byte[0], destination);
                         continue;
                     }
                     string currentHash = exists ? HashFile(destination) : null;
@@ -1430,7 +1427,7 @@ namespace Mo2RevampedSetup
                     {
                         if (removeTargetFolderAfterSelfCleanup)
                         {
-                            File.Delete(destination);
+                            DeleteChecked(destination, false);
                             RemoveEmptyParents(Path.GetDirectoryName(destination), target);
                             continue;
                         }
@@ -1483,7 +1480,7 @@ namespace Mo2RevampedSetup
                             notes.Add(file.Path + InstallerText.T(" (cierra este desinstalador y repite la operación desde el instalador externo)"));
                             continue;
                         }
-                        File.Delete(destination);
+                        DeleteChecked(destination, false);
                         RemoveEmptyParents(Path.GetDirectoryName(destination), target);
                     }
                 }
@@ -1500,7 +1497,7 @@ namespace Mo2RevampedSetup
                 try
                 {
                     if (File.Exists(shortcut) && PathsEqual(GetShortcutTarget(shortcut), Path.Combine(target, "ModOrganizer.exe")))
-                        File.Delete(shortcut);
+                        DeleteChecked(shortcut, false);
                 }
                 catch { notes.Add(InstallerText.T("acceso directo: ") + Path.GetFileName(shortcut)); }
             }
@@ -1518,7 +1515,7 @@ namespace Mo2RevampedSetup
                 if (String.Equals(full, basePath, StringComparison.OrdinalIgnoreCase)) return;
                 if (!full.StartsWith(basePath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
                 if (Directory.GetFileSystemEntries(full).Length != 0) return;
-                Directory.Delete(full);
+                DeleteChecked(full, true);
                 current = Path.GetDirectoryName(full);
             }
         }
@@ -1714,27 +1711,109 @@ namespace Mo2RevampedSetup
             }
         }
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind,
+            byte[] data, uint length);
+
+        // Delete the object we inspected. Never follow a final link and never
+        // change permissions on an object reached through a different name.
+        private static void DeleteChecked(string path, bool directory)
+        {
+            using (LockedDirectoryPath parents = LockedDirectoryPath.Open(Path.GetDirectoryName(path)))
+            using (SafeFileHandle handle = CreateFile(path, 0x10080, FileShare.Read | FileShare.Write,
+                IntPtr.Zero, FileMode.Open, 0x02200000, IntPtr.Zero))
+            {
+                if (handle.IsInvalid)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error == 2 || error == 3) return;
+                    throw new Win32Exception(error);
+                }
+                HandleFileInfo info;
+                if (!GetFileInformationByHandle(handle, out info) ||
+                    (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0 ||
+                    ((info.Attributes & (uint)FileAttributes.Directory) != 0) != directory)
+                    throw new IOException("No se pudo verificar el elemento. Se conserva: " + path);
+                // FILE_DISPOSITION_INFO_EX supports read-only files without
+                // modifying the attributes of any other hard link.
+                if (SetFileInformationByHandle(handle, 21, BitConverter.GetBytes(0x11), 4)) return;
+                if (!SetFileInformationByHandle(handle, 4, BitConverter.GetBytes(1), 4))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+
+        private static void PublishFile(string destination, bool replace, Action<Stream> write)
+        {
+            destination = Path.GetFullPath(destination);
+            string directory = Path.GetDirectoryName(destination);
+            using (LockedDirectoryPath parents = LockedDirectoryPath.OpenOrCreate(directory))
+            {
+                string temp = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+                using (SafeFileHandle handle = CreateFile(temp, 0x40010000, FileShare.None,
+                    IntPtr.Zero, FileMode.CreateNew, 0x00200000, IntPtr.Zero))
+                {
+                    if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+                    using (FileStream output = new FileStream(handle, FileAccess.Write))
+                    {
+                        try
+                        {
+                            write(output);
+                            output.Flush();
+                            // FILE_RENAME_INFO has a pointer-aligned RootDirectory.
+                            // The source is still open exclusively; replace never
+                            // opens an existing destination for writing.
+                            byte[] name = Encoding.Unicode.GetBytes(destination);
+                            int offset = 2 * IntPtr.Size;
+                            byte[] rename = new byte[offset + 4 + name.Length + 2];
+                            rename[0] = replace ? (byte)1 : (byte)0;
+                            Buffer.BlockCopy(BitConverter.GetBytes(name.Length), 0, rename, offset, 4);
+                            Buffer.BlockCopy(name, 0, rename, offset + 4, name.Length);
+                            if (!SetFileInformationByHandle(handle, 3, rename, (uint)rename.Length))
+                                throw new Win32Exception(Marshal.GetLastWin32Error(), "No se pudo guardar " + destination);
+                        }
+                        catch
+                        {
+                            SetFileInformationByHandle(handle, 4, BitConverter.GetBytes(1), 4);
+                            throw;
+                        }
+                    }
+                }
+            }
+        }
+
         private static void WriteZipEntry(ZipArchiveEntry entry, string destination)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) File.Delete(temp);
-            using (Stream source = entry.Open())
-            using (FileStream output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                source.CopyTo(output);
-            ReplaceFile(temp, destination);
+            PublishFile(destination, true, delegate(Stream output) {
+                using (Stream source = entry.Open()) source.CopyTo(output);
+            });
         }
 
         private static void CopyFileAtomically(string source, string destination)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) File.Delete(temp);
-            using (FileStream input = OpenMigrationFile(source))
-            using (FileStream output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                input.CopyTo(output);
-            ReplaceFile(temp, destination);
+            PublishFile(destination, false, delegate(Stream output) {
+                using (FileStream input = OpenMigrationFile(source)) input.CopyTo(output);
+            });
         }
+
+        private static void WriteBytesAtomically(byte[] bytes, string destination)
+        {
+            PublishFile(destination, false, delegate(Stream output) { output.Write(bytes, 0, bytes.Length); });
+        }
+
+        private static void CopyAuthenticatedBackupAtomically(string source, string destination, string expectedHash)
+        {
+            PublishFile(destination, true, delegate(Stream output) {
+                using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    using (SHA256 sha = SHA256.Create())
+                        if (String.IsNullOrEmpty(expectedHash) || !HashEquals(BytesToHex(sha.ComputeHash(input)), expectedHash))
+                            throw new InvalidOperationException(InstallerText.T("La copia de seguridad no supera la verificación de integridad."));
+                    input.Position = 0;
+                    input.CopyTo(output);
+                }
+            });
+        }
+
 
         internal static bool BackupMatchesState(string source, string expectedHash)
         {
@@ -1746,54 +1825,6 @@ namespace Mo2RevampedSetup
                     return HashEquals(BytesToHex(sha.ComputeHash(input)), expectedHash);
             }
             catch { return false; }
-        }
-
-        private static void CopyAuthenticatedFile(string source, string destination, string expectedHash)
-        {
-            if (String.IsNullOrEmpty(expectedHash))
-                throw new InvalidOperationException(InstallerText.T("La copia de seguridad no tiene una huella autenticada."));
-            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
-            {
-                string actualHash;
-                using (SHA256 sha = SHA256.Create()) actualHash = BytesToHex(sha.ComputeHash(input));
-                if (!HashEquals(actualHash, expectedHash))
-                    throw new InvalidOperationException(InstallerText.T("La copia de seguridad no supera la verificación de integridad."));
-                input.Position = 0;
-                using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    input.CopyTo(output);
-            }
-        }
-
-        private static void CopyAuthenticatedBackupAtomically(string source, string destination, string expectedHash)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) File.Delete(temp);
-            CopyAuthenticatedFile(source, temp, expectedHash);
-            ReplaceFile(temp, destination);
-        }
-
-        private static void WriteBytesAtomically(byte[] bytes, string destination)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            string temp = destination + ".mo2setup.tmp";
-            if (File.Exists(temp)) File.Delete(temp);
-            File.WriteAllBytes(temp, bytes);
-            ReplaceFile(temp, destination);
-        }
-
-        private static void ReplaceFile(string temp, string destination)
-        {
-            if (File.Exists(destination))
-            {
-                try { File.Replace(temp, destination, null, true); }
-                catch
-                {
-                    File.Delete(destination);
-                    File.Move(temp, destination);
-                }
-            }
-            else File.Move(temp, destination);
         }
 
         private static List<CopyEntry> EnumerateMigrationFiles(SetupRequest request)
@@ -2228,6 +2259,10 @@ namespace Mo2RevampedSetup
 
         private static string ResolveShortcutPath(string directory, string baseName, string targetDirectory, string targetExe)
         {
+            if (String.IsNullOrWhiteSpace(directory) || !Path.IsPathRooted(directory))
+                throw new IOException("No se pudo identificar la carpeta de accesos directos.");
+            using (LockedDirectoryPath held = LockedDirectoryPath.OpenOrCreate(directory))
+            {
             string preferred = Path.Combine(directory, baseName + ".lnk");
             if (!File.Exists(preferred) || ShortcutTargets(preferred, targetExe)) return preferred;
 
@@ -2241,6 +2276,7 @@ namespace Mo2RevampedSetup
                 if (!File.Exists(candidate) || ShortcutTargets(candidate, targetExe)) return candidate;
             }
             throw new IOException(InstallerText.T("No se pudo elegir un nombre libre para el acceso directo de MO2."));
+            }
         }
 
         private static bool ShortcutTargets(string link, string targetExe)
@@ -2255,14 +2291,23 @@ namespace Mo2RevampedSetup
             List<string> shortcutPaths = GetShortcutPaths(request);
             foreach (string link in shortcutPaths)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(link));
+                using (LockedDirectoryPath held = LockedDirectoryPath.Open(Path.GetDirectoryName(link)))
+                {
+                if (File.Exists(link))
+                {
+                    if (ShortcutTargets(link, target)) continue;
+                    throw new IOException("El acceso directo cambió durante la instalación.");
+                }
+                // WScript only writes inside the protected store. The final
+                // publication under a pinned known folder never overwrites a link.
+                string staged = Path.Combine(PrivateRoot(), Guid.NewGuid().ToString("N") + ".lnk");
                 Type shellType = Type.GetTypeFromProgID("WScript.Shell");
                 if (shellType == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo crear un acceso directo."));
                 object shell = Activator.CreateInstance(shellType);
                 object shortcut = null;
                 try
                 {
-                    shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { link });
+                    shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { staged });
                     Type shortcutType = shortcut.GetType();
                     shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { target });
                     shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { request.TargetDirectory });
@@ -2271,6 +2316,7 @@ namespace Mo2RevampedSetup
                     string iconLocation = File.Exists(shortcutIcon) ? shortcutIcon + ",0" : target + ",0";
                     shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { iconLocation });
                     shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+                    WriteBytesAtomically(File.ReadAllBytes(staged), link);
                 }
                 finally
                 {
@@ -2278,6 +2324,8 @@ namespace Mo2RevampedSetup
                         System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut);
                     if (System.Runtime.InteropServices.Marshal.IsComObject(shell))
                         System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);
+                    if (File.Exists(staged)) File.Delete(staged);
+                }
                 }
             }
             RemoveObsoleteHashedShortcuts(request, target, shortcutPaths);
@@ -2317,7 +2365,7 @@ namespace Mo2RevampedSetup
             {
                 if (activePaths.Any(active => PathsEqual(active, legacyPath))) continue;
                 if (!ShortcutTargets(legacyPath, targetExe)) continue;
-                try { File.Delete(legacyPath); }
+                try { DeleteChecked(legacyPath, false); }
                 catch { }
             }
 
@@ -2335,13 +2383,20 @@ namespace Mo2RevampedSetup
                     if (suffix.Length != 8 || !suffix.All(Uri.IsHexDigit)) continue;
                     if (activePaths.Any(active => PathsEqual(active, link))) continue;
                     if (!ShortcutTargets(link, targetExe)) continue;
-                    try { File.Delete(link); }
+                    try { DeleteChecked(link, false); }
                     catch { }
                 }
             }
         }
 
         private static string GetShortcutTarget(string link)
+        {
+            using (LockedDirectoryPath parents = LockedDirectoryPath.Open(Path.GetDirectoryName(link)))
+            using (FileStream pinned = OpenMigrationFile(link))
+                return ReadShortcutTarget(link);
+        }
+
+        private static string ReadShortcutTarget(string link)
         {
             Type shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType == null) return "";
@@ -2565,7 +2620,7 @@ namespace Mo2RevampedSetup
                 if (notes.Count == 0 && Directory.Exists(dataDirectory))
                 {
                     if (Directory.GetFileSystemEntries(dataDirectory).Length == 0)
-                        Directory.Delete(dataDirectory, false);
+                        DeleteChecked(dataDirectory, true);
                     else
                         notes.Add(InstallerText.T("MO2 Revamped AppData (quedaron elementos en ") + dataDirectory + ")");
                 }
@@ -2581,43 +2636,27 @@ namespace Mo2RevampedSetup
 
         private static void DeleteDirectoryContents(string directory, string runningExecutable, List<string> notes)
         {
-            string[] entries;
-            try { entries = Directory.GetFileSystemEntries(directory); }
-            catch (Exception ex)
+            try
             {
-                SetupDiagnostics.Error("Could not enumerate directory '" + directory + "' during complete removal.", ex);
-                notes.Add(InstallerText.T("no se pudo leer ") + directory + " (" + ex.Message + ")");
-                return;
-            }
-            foreach (string entry in entries)
-            {
-                try
+                using (LockedDirectoryPath held = LockedDirectoryPath.Open(directory))
                 {
-                    string full = Path.GetFullPath(entry);
-                    FileAttributes attributes = File.GetAttributes(full);
-                    bool isDirectory = (attributes & FileAttributes.Directory) != 0;
-                    bool isReparsePoint = (attributes & FileAttributes.ReparsePoint) != 0;
-                    if ((attributes & FileAttributes.ReadOnly) != 0)
+                    foreach (string entry in Directory.GetFileSystemEntries(directory))
                     {
-                        File.SetAttributes(full, attributes & ~FileAttributes.ReadOnly);
-                        attributes &= ~FileAttributes.ReadOnly;
+                        try
+                        {
+                            if (PathsEqual(entry, runningExecutable)) continue;
+                            FileAttributes attributes = File.GetAttributes(entry);
+                            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                                throw new IOException("Se conservó un vínculo de sistema.");
+                            bool folder = (attributes & FileAttributes.Directory) != 0;
+                            if (folder) DeleteDirectoryContents(entry, runningExecutable, notes);
+                            DeleteChecked(entry, folder);
+                        }
+                        catch (Exception ex) { notes.Add(Path.GetFileName(entry) + " (" + ex.Message + ")"); }
                     }
-                    if (PathsEqual(full, runningExecutable)) continue;
-                    if (isDirectory && !isReparsePoint)
-                    {
-                        DeleteDirectoryContents(full, runningExecutable, notes);
-                        if (Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length == 0)
-                            Directory.Delete(full, false);
-                    }
-                    else if (isDirectory) Directory.Delete(full, false);
-                    else File.Delete(full);
-                }
-                catch (Exception ex)
-                {
-                    SetupDiagnostics.Error("Could not remove complete-removal entry '" + entry + "'.", ex);
-                    notes.Add(Path.GetFileName(entry) + " (" + ex.Message + ")");
                 }
             }
+            catch (Exception ex) { notes.Add(directory + " (" + ex.Message + ")"); }
         }
 
         private static void RemoveEmptyDirectories(string target)
@@ -2632,7 +2671,7 @@ namespace Mo2RevampedSetup
                 {
                     if (!Directory.Exists(directory) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) continue;
                     RemoveEmptyDirectoriesBelow(directory);
-                    if (Directory.GetFileSystemEntries(directory).Length == 0) Directory.Delete(directory, false);
+                    if (Directory.GetFileSystemEntries(directory).Length == 0) DeleteChecked(directory, true);
                 }
                 catch { }
             }
@@ -2704,7 +2743,7 @@ namespace Mo2RevampedSetup
 
         internal sealed class LockedDirectoryPath : IDisposable
         {
-            private const uint FileReadAttributes = 0x80;
+            private const uint ReadAndListDirectory = 0x81; // Metadata-only access does not prevent rename.
             private const uint FileFlagBackupSemantics = 0x02000000;
             private const uint FileFlagOpenReparsePoint = 0x00200000;
             private readonly List<SafeFileHandle> Handles;
@@ -2738,7 +2777,7 @@ namespace Mo2RevampedSetup
                     foreach (string path in paths)
                     {
                         if (create && !Directory.Exists(path)) Directory.CreateDirectory(path);
-                        SafeFileHandle handle = CreateFile(path, FileReadAttributes,
+                        SafeFileHandle handle = CreateFile(path, ReadAndListDirectory,
                             FileShare.Read | FileShare.Write, IntPtr.Zero, FileMode.Open,
                             FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
                         if (handle.IsInvalid)
@@ -2833,7 +2872,7 @@ namespace Mo2RevampedSetup
                 {
                     if (!Directory.Exists(directory)) continue;
                     if (Directory.GetFileSystemEntries(directory).Length != 0) break;
-                    Directory.Delete(directory, false);
+                    DeleteChecked(directory, true);
                 }
                 catch { break; }
             }
@@ -2842,7 +2881,7 @@ namespace Mo2RevampedSetup
         private static void RemoveEmptyDirectoriesBelow(string directory)
         {
             string[] entries;
-            try { entries = Directory.GetDirectories(directory); }
+            try { using (LockedDirectoryPath held = LockedDirectoryPath.Open(directory)) entries = Directory.GetDirectories(directory); }
             catch { return; }
             foreach (string child in entries)
             {
@@ -2852,7 +2891,7 @@ namespace Mo2RevampedSetup
                     if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
                     RemoveEmptyDirectoriesBelow(child);
                     if (Directory.Exists(child) && Directory.GetFileSystemEntries(child).Length == 0)
-                        Directory.Delete(child, false);
+                        DeleteChecked(child, true);
                 }
                 catch { }
             }

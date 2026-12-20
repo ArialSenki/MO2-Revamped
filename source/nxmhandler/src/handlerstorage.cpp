@@ -14,10 +14,7 @@ HandlerStorage::HandlerStorage(const QString &storagePath, QObject *parent)
   loadStore();
 }
 
-HandlerStorage::~HandlerStorage()
-{
-  saveStore();
-}
+HandlerStorage::~HandlerStorage() = default;
 
 void HandlerStorage::clear()
 {
@@ -64,6 +61,10 @@ void HandlerStorage::registerHandler(const QStringList &games, const QString &ex
       } else {
         iter->games.append(gamesLower);
         iter->games.removeDuplicates();
+        if (prepend) {
+          iter->arguments = arguments;
+          m_Handlers.splice(m_Handlers.begin(), m_Handlers, iter);
+        }
       }
       return; // important: in the rereg-case we changed the list thus screwing up the iterator
     }
@@ -103,7 +104,7 @@ QStringList HandlerStorage::resolveHandler(const std::list<HandlerInfo> &handler
   for (const HandlerInfo &info : handlers) {
     for (auto handler : info.games) {
         if (game.compare(handler, Qt::CaseInsensitive) == 0 ||
-            gameKey.compare(handler, Qt::CaseInsensitive) == 0) {
+            (!gameKey.isEmpty() && gameKey.compare(handler, Qt::CaseInsensitive) == 0)) {
             results << info.executable;
             results << info.arguments;
             return results;
@@ -214,9 +215,7 @@ void HandlerStorage::loadStore()
     }
     info.executable = settings.value("executable").toString();
     info.arguments = settings.value("arguments").toString();
-    if (QFile::exists(info.executable)) {
-      m_Handlers.push_back(info);
-    }
+    m_Handlers.push_back(info);
   }
   settings.endArray();
 

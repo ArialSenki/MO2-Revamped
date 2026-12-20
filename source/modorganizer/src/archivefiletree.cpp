@@ -19,6 +19,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 // For QObject::tr:
 #include "../../revamped/safeinput.h"
+#include "archivebudget.h"
 #include <QObject>
 #include <stdexcept>
 
@@ -92,35 +93,21 @@ public:  // Overrides:
   static void mapToArchive(IFileTree const& tree, QString path,
                            std::vector<FileData*> const& data)
   {
-    if (path.length() > 0) {
-      // when using a long windows path (starting with \\?\) we apparently can have
-      // redundant . components in the path. This wasn't a problem with "regular" path
-      // names.
-      if (path == ".") {
-        path.clear();
-      } else {
-        path.append("\\");
-      }
-    }
-
-    for (auto const& entry : tree) {
-      if (!Revamped::archivePath(entry->name()))
-        throw std::runtime_error("Invalid archive output name");
-      if (entry->isDir()) {
-        const ArchiveFileTreeImpl& archiveEntry =
-            dynamic_cast<const ArchiveFileTreeImpl&>(*entry);
-        QString tmp = path + archiveEntry.name();
-        if (archiveEntry.m_Index != -1) {
-          data[archiveEntry.m_Index]->addOutputFilePath(tmp.toStdWString());
-        }
-        mapToArchive(*archiveEntry.astree(), tmp, data);
-      } else {
-        const ArchiveFileEntry& archiveFileEntry =
-            dynamic_cast<const ArchiveFileEntry&>(*entry);
-        if (archiveFileEntry.m_Index != -1) {
-          data[archiveFileEntry.m_Index]->addOutputFilePath(
-              (path + archiveFileEntry.name()).toStdWString());
-        }
+    Revamped::ArchiveBudget budget;
+    using Pending = std::pair<const IFileTree*, QString>;
+    std::vector<Pending> pending{{&tree, path}};
+    while (!pending.empty()) {
+      auto [current, prefix] = std::move(pending.back());
+      pending.pop_back();
+      for (const auto& entry : *current) {
+        const auto output = prefix + entry->name();
+        if (!budget.admit(output) || !Revamped::archivePath(output))
+          throw std::runtime_error("Invalid or oversized archive output");
+        const auto& file = dynamic_cast<const ArchiveFileEntry&>(*entry);
+        if (file.m_Index != -1)
+          data.at(file.m_Index)->addOutputFilePath(output.toStdWString());
+        if (entry->isDir())
+          pending.emplace_back(entry->astree().get(), output + "\\");
       }
     }
   }
@@ -232,53 +219,52 @@ std::shared_ptr<ArchiveFileTree> ArchiveFileTree::makeTree(Archive const& archiv
 {
   auto const& data = archive.getFileList();
 
+  Revamped::ArchiveBudget budget;
+  if (data.size() > budget.entries) return nullptr;
+
+  // Check metadata before allocating the tree or sorting path components.
+  std::vector<QString> names;
+  for (const auto* item : data) {
+    const auto raw = item->getArchiveFilePath();
+    if (raw.size() > size_t(budget.pathLength + 1)) return nullptr;
+    QString name = QString::fromStdWString(raw);
+    name.replace('\\', '/');
+    if (item->isDirectory() && name.endsWith('/')) name.chop(1);
+    if (!budget.admit(name) || !Revamped::archivePath(name)) return nullptr;
+    names.push_back(std::move(name));
+  }
   std::vector<ArchiveFileTreeImpl::File> files;
   files.reserve(data.size());
-
-  for (size_t i = 0; i < data.size(); ++i) {
-    QString name = QString::fromStdWString(data[i]->getArchiveFilePath());
-    name.replace('\\', '/');
-    if (data[i]->isDirectory() && name.endsWith('/'))
-      name.chop(1);
-    if (!Revamped::archivePath(name)) {
-      log::warn("Invalid archive entry at index {}", i);
-      return nullptr;
-    }
-    files.emplace_back(name.split('/', Qt::KeepEmptyParts), data[i]->isDirectory(), int(i));
-  }
+  for (size_t i = 0; i < data.size(); ++i)
+    files.emplace_back(names[i].split('/', Qt::KeepEmptyParts), data[i]->isDirectory(), int(i));
 
   auto tree = std::make_shared<ArchiveFileTreeImpl>(nullptr, "", -1, std::move(files));
   return tree;
 }
 
-/**
- * @brief Recursive function for the ArchiveFileTree::mapToArchive method. Need a
- * template here because iterators from a vector of entries are not exactly the same as
- * the iterators returned by a IFileTree.
- *
- */
-template <class It>
-void mapToArchive(std::vector<FileData*> const& data, It begin, It end)
-{
-  for (auto it = begin; it != end; ++it) {
-    auto entry   = *it;
-    auto* aentry = dynamic_cast<const ArchiveFileEntry*>(entry.get());
-
-    if (!aentry || !Revamped::archivePath(entry->path()))
-      throw std::runtime_error("Invalid wizard extraction path");
-    if (aentry->m_Index != -1) {
-      data[aentry->m_Index]->addOutputFilePath(aentry->path().toStdWString());
-    }
-
-    if (entry->isDir()) {
-      auto tree = entry->astree();
-      mapToArchive(data, tree->begin(), tree->end());
-    }
-  }
-}
-
 void ArchiveFileTree::mapToArchive(
     Archive& archive, std::vector<std::shared_ptr<const FileTreeEntry>> const& entries)
 {
-  ::mapToArchive(archive.getFileList(), entries.cbegin(), entries.cend());
+  const auto& data = archive.getFileList();
+  Revamped::ArchiveBudget budget;
+  if (entries.size() > budget.entries)
+    throw std::runtime_error("Too many wizard entries");
+  auto pending = entries;
+  while (!pending.empty()) {
+    const auto entry = pending.back();
+    pending.pop_back();
+    auto* aentry = dynamic_cast<const ArchiveFileEntry*>(entry.get());
+    if (!aentry || !budget.admit(entry->path()) || !Revamped::archivePath(entry->path()))
+      throw std::runtime_error("Invalid or oversized wizard path");
+    if (aentry->m_Index != -1)
+      data.at(aentry->m_Index)->addOutputFilePath(entry->path().toStdWString());
+    if (entry->isDir()) {
+      const auto tree = entry->astree();
+      for (const auto& child : *tree) {
+        if (pending.size() >= budget.remaining)
+          throw std::runtime_error("Too many wizard entries");
+        pending.push_back(child);
+      }
+    }
+  }
 }

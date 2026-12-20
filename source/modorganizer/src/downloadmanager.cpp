@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "../../revamped/safeinput.h"
+#include "downloadbudget.h"
 #include "downloadmanager.h"
 
 #include "bbcode.h"
@@ -524,9 +525,7 @@ bool DownloadManager::addDownload(QNetworkReply* reply, const QStringList& URLs,
   newDownload->setName(getDownloadFileName(baseName), false);
   endDisableDirWatcher();
 
-  startDownload(reply, newDownload, false);
-  //  emit update(-1);
-  return true;
+  return startDownload(reply, newDownload, false);
 }
 
 void DownloadManager::removePending(QString gameName, int modID, int fileID)
@@ -553,7 +552,7 @@ void DownloadManager::removePending(QString gameName, int modID, int fileID)
   emit update(-1);
 }
 
-void DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownload,
+bool DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownload,
                                     bool resume)
 {
   reply->setReadBufferSize(
@@ -572,11 +571,25 @@ void DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
   newDownload->m_StartTime.start();
   createMetaFile(newDownload);
 
-  if (!newDownload->m_Output.open(mode)) {
-    reportError(tr("failed to download %1: could not open output file: %2")
-                    .arg(reply->url().host())
-                    .arg(newDownload->m_Output.fileName()));
-    return;
+  const bool permitted = Revamped::DownloadBudget::begin(newDownload->m_Output, reply, resume);
+  if (!permitted || !newDownload->m_Output.open(mode)) {
+    const auto reason = !permitted ? tr("Download stopped. Check the maximum file size and free disk space.") :
+        tr("Cannot open the download file.");
+    newDownload->m_Reply = nullptr;
+    reply->abort();
+    reply->deleteLater();
+    if (resume) {
+      setState(newDownload, STATE_PAUSED);
+    } else {
+      if (!newDownload->m_Output.exists())
+        QFile::remove(newDownload->m_Output.fileName() + ".meta");
+      removePending(newDownload->m_FileInfo->gameName, newDownload->m_FileInfo->modID,
+                    newDownload->m_FileInfo->fileID);
+      TaskProgressManager::instance().forgetMe(newDownload->m_TaskProgressId);
+      delete newDownload;
+    }
+    reportError(reason);
+    return false;
   }
 
   connect(newDownload->m_Reply, SIGNAL(downloadProgress(qint64, qint64)), this,
@@ -633,10 +646,11 @@ void DownloadManager::startDownload(QNetworkReply* reply, DownloadInfo* newDownl
       if (index >= 0) {
         downloadFinished(index);
       }
-      return;
+      return true;
     }
   } else
     connect(newDownload->m_Reply, SIGNAL(finished()), this, SLOT(downloadFinished()));
+  return true;
 }
 
 void DownloadManager::addNXMDownload(const QString& url)
@@ -2173,9 +2187,16 @@ void DownloadManager::downloadFinished(int index)
   if (info != nullptr) {
     QNetworkReply* reply = info->m_Reply;
     QByteArray data;
-    if (reply->isOpen() && info->m_HasData) {
+    if (reply->isOpen() && info->m_Output.isOpen() && reply->bytesAvailable() > 0) {
       data = reply->readAll();
-      info->m_Output.write(data);
+      if (Revamped::DownloadBudget::write(info->m_Output, reply, data) != data.size())
+        setState(info, STATE_CANCELING);
+    }
+    if (Revamped::DownloadBudget::exceeded(reply)) {
+      setState(info, STATE_CANCELING);
+      QMetaObject::invokeMethod(this, [this] {
+        emit showMessage(tr("Download stopped. Check the maximum file size and free disk space."));
+      }, Qt::QueuedConnection);
     }
     info->m_Output.close();
     TaskProgressManager::instance().forgetMe(info->m_TaskProgressId);
@@ -2210,16 +2231,15 @@ void DownloadManager::downloadFinished(int index)
     if (info->m_State == STATE_CANCELING) {
       setState(info, STATE_CANCELED);
     } else if (info->m_State == STATE_PAUSING) {
-      if (info->m_Output.isOpen() && info->m_HasData) {
-        info->m_Output.write(info->m_Reply->readAll());
-      }
       setState(info, STATE_PAUSED);
     }
 
     if (info->m_State == STATE_CANCELED || (info->m_Tries == 0 && error)) {
       emit aboutToUpdate();
       info->m_Output.remove();
+      QFile::remove(info->m_Output.fileName() + ".meta");
       delete info;
+      info = nullptr;
       m_ActiveDownloads.erase(m_ActiveDownloads.begin() + index);
       if (error)
         emit showMessage(
@@ -2279,7 +2299,7 @@ void DownloadManager::downloadFinished(int index)
     reply->close();
     reply->deleteLater();
 
-    if ((info->m_Tries > 0) && error) {
+    if (error && info && info->m_Tries > 0) {
       --info->m_Tries;
       resumeDownloadInt(index);
     }
@@ -2351,20 +2371,13 @@ void DownloadManager::checkDownloadTimeout()
 void DownloadManager::writeData(DownloadInfo* info)
 {
   if (info != nullptr) {
-    qint64 ret = info->m_Output.write(info->m_Reply->readAll());
-    if (ret < info->m_Reply->size()) {
-      QString fileName =
-          info->m_FileName;  // m_FileName may be destroyed after setState
-      setState(info, DownloadState::STATE_CANCELED);
-
-      log::error("Unable to write download \"{}\" to drive (return {})",
-                 info->m_FileName, ret);
-
-      reportError(tr("Unable to write download to drive (return %1).\n"
-                     "Check the drive's available storage.\n\n"
-                     "Canceling download \"%2\"...")
-                      .arg(ret)
-                      .arg(fileName));
+    auto* reply = info->m_Reply;
+    if (!reply || !info->m_Output.isOpen()) return;
+    const auto data = reply->readAll();
+    const qint64 ret = Revamped::DownloadBudget::write(info->m_Output, reply, data);
+    if (ret < data.size()) {
+      reply->setProperty("mo2QuotaExceeded", true);
+      QMetaObject::invokeMethod(reply, [reply] { reply->abort(); }, Qt::QueuedConnection);
     }
   }
 }

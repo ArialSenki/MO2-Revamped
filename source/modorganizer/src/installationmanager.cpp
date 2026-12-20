@@ -729,7 +729,7 @@ InstallationResult InstallationManager::install(const QString& fileName,
   std::shared_ptr<IFileTree> filesTree =
       archiveOpen ? ArchiveFileTree::makeTree(*m_ArchiveHandler) : nullptr;
   if (archiveOpen && !filesTree) {
-    reportError(tr("The archive contains an unsafe path. Installation stopped."));
+    reportError(tr("Unsafe archive path or archive limits exceeded (250000 entries, 64 path components, 4096 characters per path, 32 MiB of names). Installation stopped."));
     return InstallationResult(IPluginInstaller::RESULT_FAILED);
   }
 

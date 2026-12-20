@@ -74,6 +74,7 @@ HandlerStorage *registerExecutable(const QDir &storagePath,
     // an option - if this is another nxmhandler we could run into problems so skip it
     storage = new HandlerStorage(storagePath.path());
     storage->registerHandler(handlerPath, handlerArgs, false);
+    storage->saveStore();
     storage->registerProxy(QCoreApplication::applicationFilePath());
   } else {
     // no handler registered yet or the existing handler is invalid -> overwrite
@@ -302,6 +303,7 @@ static bool chooseHandlerFor(HandlerStorage &storage, const QString &game)
     return false;
   }
   storage.registerHandler(dialog.gameIDs(), dialog.executable(), dialog.arguments(), true, false);
+  storage.saveStore();
   return true;
 }
 
@@ -353,6 +355,7 @@ int main(int argc, char *argv[])
       if ((args.at(1) == "reg") || (args.at(1) == "forcereg")) {
         if (args.count() == 4) {
           storage->registerHandler(args.at(2).split(",", Qt::SkipEmptyParts), QDir::toNativeSeparators(args.at(3)), "", true, forceReg);
+          storage->saveStore();
           if (forceReg) {
             applyChromeFix();
           }
@@ -367,23 +370,23 @@ int main(int argc, char *argv[])
         QString executable = handlerVals.front();
         handlerVals.pop_front();
         QString arguments = handlerVals.join(" ");
-        if (!executable.isEmpty()) {
-          handleLink(executable, arguments, args.at(1));
-          return 0;
-        } else {
-          if (chooseHandlerFor(*storage, url.game())) {
-            handlerVals = storage->getHandler(url.game());
-            if (handlerVals.isEmpty()) return 1;
-            executable = handlerVals.front();
-            handlerVals.pop_front();
-            arguments = handlerVals.join(" ");
-            if (!executable.isEmpty()) {
-              handleLink(executable, arguments, args.at(1));
-              return 0;
-            }
+        if (executable.isEmpty() || !QFileInfo(executable).isFile()) {
+          if (!executable.isEmpty()) {
+            const auto answer = QMessageBox::question(nullptr, QStringLiteral("NXM"),
+                QCoreApplication::translate("NxmHandler",
+                  "The configured program is unavailable. Choose a replacement for this game?"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (answer != QMessageBox::Yes) return 1;
           }
-          return 1;
+          if (!chooseHandlerFor(*storage, url.game())) return 1;
+          handlerVals = storage->getHandler(url.game());
+          if (handlerVals.isEmpty()) return 1;
+          executable = handlerVals.takeFirst();
+          arguments = handlerVals.join(" ");
         }
+        if (!QFileInfo(executable).isFile()) return 1;
+        handleLink(executable, arguments, args.at(1));
+        return 0;
       } else {
         QMessageBox::warning(nullptr, QCoreApplication::translate("NxmHandler", "Invalid Arguments"), QCoreApplication::translate("NxmHandler", "Invalid number of parameters"));
         return 1;
