@@ -19,8 +19,7 @@ mods folder.
 [Source for beta 21](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) ·
 [Build instructions for beta 21](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/BUILDING.md)
 
-Last stable release:
-[v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2).
+For older installers, see the [release history](https://github.com/ArialSenki/MO2-Revamped/blob/main/HISTORY.md).
 
 ## What it adds
 
