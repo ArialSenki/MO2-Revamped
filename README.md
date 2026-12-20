@@ -16,8 +16,7 @@ new tools. Maintained by **ArialSenki**.
 [Nexus Mods](https://www.nexusmods.com/site/mods/2612). Back up your saves and
 mods folder.
 
-Last stable release:
-[v1.0.2](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.0.2).
+For older installers, see the [release history](https://github.com/ArialSenki/MO2-Revamped/blob/main/HISTORY.md).
 
 ## What it adds
 
