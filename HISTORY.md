@@ -47,7 +47,30 @@
 
 Some README files inside the tags still link to an earlier download. For example, the beta 21 snapshot links to beta 20. Use the row above for the version you want. The version in the installer script matches the tag for all 26 entries. The upstream MO2 file version, 2.5.2, is separate.
 
-Algunos README antiguos todavía enlazan a una descarga anterior. Por ejemplo, el de la etiqueta beta 21 apunta a la beta 20. Usa la fila de la versión que buscas. La versión del instalador coincide con su etiqueta en las 26 entradas. El número 2.5.2 corresponde al proyecto original.
+Algunos README antiguos todavía enlazan a una descarga anterior. Por ejemplo, el de la etiqueta beta 21 apunta a la beta 20. Usa la fila de la versión que buscas. La versión del script de compilación coincide con la etiqueta en las 26 entradas. El número 2.5.2 corresponde al proyecto original.
+
+**Same number in Windows, different installers.** Windows shows `1.1.0.0` under **Product version** for the 1.1.0 beta 1–6 and beta 8 installers on GitHub. If you have an old copy, open PowerShell in its folder and run `Get-FileHash -Algorithm SHA256 ".\installer.exe"` with your file name. Compare the full result with `SHA256SUMS.txt` on the release page. You can also use the table below to identify a renamed installer.
+
+**Un mismo número en Windows para varias betas.** Los instaladores de las betas 1 a 6 y 8 de la 1.1.0 muestran `1.1.0.0` en **Versión del producto**. Para identificar una copia antigua, abre PowerShell en su carpeta, sustituye `installer.exe` por el nombre del archivo en el comando anterior y compara el resultado completo con `SHA256SUMS.txt` de la publicación o con la tabla.
+
+<details>
+<summary>Seven installer hashes · Huellas de los siete instaladores</summary>
+
+| Beta | SHA-256 |
+| --- | --- |
+| 1 | `475058056b6efede779eecad98e68514a36c3103f1556d048f906538bdc226b0` |
+| 2 | `46565a591231aefdeae3a113b4d2da671df589dce5a62ab9688d1dbb7390aca9` |
+| 3 | `483d5e0abb47933bdae1917e953c7bf9e18f6be8bca7ece4ce81498facfaf137` |
+| 4 | `03e770040d6ce73b22a0f61036a0c93d1567cc4abb5fa6f243e73d78cb9174a2` |
+| 5 | `e8fb9249d77775ea84bf8bfd140ba6837cd7a6ef72ac2a21ecd30f4b4c02b83f` |
+| 6 | `8dbf8d286d401a815e5d762a4904a2699ed5d662ea7babee9d399dc14f0b7839` |
+| 8 | `ab40fc995329c6bb7e45a3395e1da579a67024878c6da5eafc87c391218154b2` |
+
+</details>
+
+**Installing several files from one Nexus page?** The 25 older GitHub releases look up the suggested name by mod page. In `2.0.0-dev.1` the installer also considers the file ID and title. [How to avoid replacing a different mod](docs/KNOWN-ISSUES.md).
+
+**¿Vas a instalar varios archivos de una misma ficha?** Las 25 versiones anteriores de GitHub proponen el nombre por página de Nexus. La `2.0.0-dev.1` también tiene en cuenta el identificador de archivo y su título. [Cómo evitar una sustitución por error](docs/KNOWN-ISSUES.md#en-español).
 
 **Old Nexus links.** The four game-specific links in the `v1.1.0-dev.3` README no longer lead to downloads. Use the [current Nexus file list](https://www.nexusmods.com/site/mods/2612?tab=files). For code under `source/`, see the [upstream directory](docs/UPSTREAMS.md#links-in-bundled-readmes).
 
