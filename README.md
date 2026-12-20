@@ -1,6 +1,6 @@
 # MO2 Revamped
 
-[Download](#download) · [Install](#install) · [Guía en español](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/user-guide/es/README.md) · [Help](#help) · [Build from source](#source)
+[Download](#download) · [Install](#install) · [Guía en español](https://github.com/ArialSenki/MO2-Revamped/blob/v1.1.0-beta.21/docs/user-guide/es/README.md) · [Help](#help) · [Build from source](#source) · [Release history / Historial](HISTORY.md)
 
 An unofficial community edition of
 [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2: the
