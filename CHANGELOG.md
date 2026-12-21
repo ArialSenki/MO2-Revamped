@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.3 — Windows release candidate
+
+- Prefer the bundled FOMOD installer when another copy with the same Qt plugin ID and class is present. Log which copy is skipped. This may help with missing ModuleConfig.xml errors on mixed installations.
+- Wait for directory refreshes on normal exit so recent plugin changes can be saved.
+- Save pending archive selections before the window closes.
+
 ## 2.0.0-rc.2 — Windows release candidate
 
 - Fixed FOMOD setup, metadata and image lookup when MO2 uses a separate

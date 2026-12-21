@@ -3762,6 +3762,13 @@ bool MainWindow::canExit()
   }
 
   setCursor(Qt::WaitCursor);
+  // Finish queued profile writes while the event loop and the plugin model
+  // are still alive. After exit the refresher's completion cannot be delivered.
+  // A refresh can rebuild the archive tree from disk. Flush edits first,
+  // then any list scheduled by the rebuild, before the window is destroyed.
+  m_ArchiveListWriter.writeImmediately(true);
+  m_OrganizerCore.waitForDirectoryRefresh();
+  m_ArchiveListWriter.writeImmediately(true);
   return true;
 }
 

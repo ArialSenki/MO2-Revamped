@@ -878,6 +878,24 @@ std::vector<QObject*> PluginContainer::loadProxied(const QString& filepath,
 QObject* PluginContainer::loadQtPlugin(const QString& filepath)
 {
   std::unique_ptr<QPluginLoader> pluginLoader(new QPluginLoader(filepath, this));
+  // An old copy left under another name can win the installer priority tie.
+  // It looks in the shared temp folder instead of the current wizard's folder.
+  // Match Qt metadata, not filenames of unrelated third-party installers.
+  const auto metadata = pluginLoader->metaData();
+  if (metadata.value("IID").toString() == QStringLiteral("org.tannin.InstallerFomod")) {
+    const QString bundled = applicationDirectory() + "/" +
+                            ToQString(AppConfig::pluginPath()) + "/installer_fomod.dll";
+    if (QFileInfo(filepath) != QFileInfo(bundled)) {
+      const auto preferred = QPluginLoader(bundled).metaData();
+      if (preferred.value("IID") == metadata.value("IID") &&
+          preferred.value("className") == metadata.value("className")) {
+        log::warn("skipping duplicate FOMOD installer '{}' in favor of '{}'", filepath,
+                  bundled);
+        return nullptr;
+      }
+    }
+    log::info("loading FOMOD installer from '{}'", filepath);
+  }
   if (pluginLoader->instance() == nullptr) {
     m_FailedPlugins.push_back(filepath);
     log::error("failed to load plugin {}: {}", filepath, pluginLoader->errorString());

@@ -2831,7 +2831,11 @@ void OrganizerCore::waitForDirectoryRefresh()
 
     // negative when MO2 is exiting: no event runs any more, so the refresh
     // can't be seen to end and this would spin
-    if (loop.exec() < 0) {
+    // Once exit has been confirmed, prevent edits and new installs during
+    // this nested wait. Ordinary refreshes remain interactive.
+    const auto flags = ModOrganizerExiting() ? QEventLoop::ExcludeUserInputEvents
+                                            : QEventLoop::AllEvents;
+    if (loop.exec(flags) < 0) {
       break;
     }
   }
@@ -3446,7 +3450,8 @@ bool OrganizerCore::saveCurrentLists()
   }
 
   try {
-    savePluginList();
+    // Consume a pending timer when performing the same write explicitly.
+    m_PluginListsWriter.writeImmediately(false);
     if (m_UserInterface != nullptr) {
       m_UserInterface->archivesWriter().write();
     }

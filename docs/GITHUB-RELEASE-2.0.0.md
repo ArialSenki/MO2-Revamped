@@ -1,22 +1,19 @@
 **Windows 10 and 11 (64-bit) · Release candidate for testing**
 
-If a FOMOD stopped opening in dev.1 with a missing `ModuleConfig.xml` error, please try RC.2 with the same archive. The fix is in the shared installer. It now looks in the temporary folder created for each installation. I verified both the Skyrim SE/AE and VR options in JContainers NG 3.8.1 and tested a multi-step installer with cancellation and changes to earlier choices.
+## Changes since RC.2
 
-## What changed since dev.1
+- Prefer the bundled FOMOD installer when another copy with the same Qt plugin ID and class is present. Log which copy is skipped. This may help with missing ModuleConfig.xml errors on mixed installations.
+- Wait for directory refreshes on normal exit so recent plugin changes can be saved.
+- Save pending archive selections before the window closes.
 
-- **Profile order** — Mods installed inside a section can now keep that placement when another profile first sees them. Existing entries keep their priority and enabled state. Older mods can inherit a section when the other profiles agree.
-- **Reposition legacy mods** — If older mods already sit at the bottom, open the preview to choose which ones to move. Select suggested moves together or pick a destination for an ambiguous mod. Clearing the check marks keeps your choices. Manual destinations are saved per profile. Reset all or just the checked ones and undo the last reset while the preview is open.
-- **Filtered lists** — Switching profiles refreshes the filtered mod list.
-- **Visual C++** — Setup checks for missing runtime DLLs even when Windows still reports the runtime as installed.
+## Testing FOMOD installs
 
-## What to try
-
-Use a separate test installation with a fresh profile. If upgrading, use a backed-up test copy. Try reopening MO2 after installing a mod inside a section, then switch to a profile with a different order. Check that the existing order stays intact.
+If RC.2 failed to open an installer that worked in beta 21, try the same archive with RC.3 in a separate folder. Start with the bundled plugins. I reproduced a missing XML error with an older copy of the FOMOD installer alongside the current one. Other causes are possible. If the bundled DLL itself has been replaced, install a fresh copy first.
 
 ## Download
 
 1. Back up your profiles, saves, mods and downloads. Close MO2.
-2. Download `MO2-Revamped-Setup-2.0.0-rc.2.exe` and check its SHA-256 against `SHA256SUMS.txt`. The installer is unsigned, so Windows may show a SmartScreen warning or ask for administrator approval.
+2. Download `MO2-Revamped-Setup-2.0.0-rc.3.exe` and check its SHA-256 against `SHA256SUMS.txt`. The installer is unsigned, so Windows may show a SmartScreen warning or ask for administrator approval.
 3. Choose **Install MO2 Revamped** and select a separate folder. Keep your test files separate from your everyday setup.
 
 For release candidates, choose the beta or development channel in **Settings > General > Updates**.
@@ -25,17 +22,11 @@ For release candidates, choose the beta or development channel in **Settings > G
 
 **Restore** rolls back the program using a verified backup. Older installations may need an update to create one. To remove a separate test installation, run its uninstaller. Keep your own backups of saves and mods, since rolling back MO2 won’t undo changes to them.
 
-## Found a bug?
+## Test coverage and limits
 
-Both Windows editions passed file integrity and startup checks. I also tested upgrading from beta 21, restoring and uninstalling in an isolated environment. Automatic installation of both Visual C++ runtimes on clean Windows still needs testing. Feedback from real play sessions is welcome. For FOMOD issues, please include the mod link, archive version and exact error message.
+Both Windows editions passed payload integrity and command-line startup checks. Private desktop tests used synthetic profiles and an instrumented installer to check updates and restoration. Please keep backups. Automatic prerequisite installation on clean Windows and real game sessions still need verification.
 
-[Open an issue](https://github.com/ArialSenki/MO2-Revamped/issues) with your game, Windows version, previous MO2 version and the steps to reproduce the problem. Tell me what you expected and what happened. Remove personal paths, API keys and private links from any logs or screenshots.
-
-## Want to help test Linux support?
-
-Linux support is planned for a future update. If you can test with Wine, Steam, Proton or Steam Deck, [let me know](https://github.com/ArialSenki/MO2-Revamped/issues) which games you can try, your distribution, GPU, driver and Wine or Proton version.
-
-Thanks for helping me get 2.0.0 ready.
+[Report an issue](https://github.com/ArialSenki/MO2-Revamped/issues) with your game, Windows version, previous MO2 version and exact error. For FOMOD issues, include the mod link, archive version and relevant installer log lines. Remove personal paths and private information first.
 
 ## New since 1.0.2
 

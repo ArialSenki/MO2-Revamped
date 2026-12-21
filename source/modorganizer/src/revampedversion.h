@@ -5,7 +5,7 @@
 // "v". ModOrganizer.exe keeps the version of the MO2 it is based on (2.5.2) in its
 // file version, so the update check compares GitHub releases with this instead.
 // Build-Release.ps1 refuses to package a build whose version differs from it.
-#define MO2R_VERSION_STRING "2.0.0-rc.2"
+#define MO2R_VERSION_STRING "2.0.0-rc.3"
 
 // the MO2 Revamped listing on Nexus, in Modding Tools ("site"): the endorse
 // button endorses it. The old Elden Ring page (11314) is under moderation; an
