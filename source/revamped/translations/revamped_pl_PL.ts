@@ -15721,6 +15721,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>Przenieś starsze mody…</translation>
+    </message>
+    <message>
       <source>Add to list</source>
       <translation>Dodaj do listy</translation>
     </message>
@@ -15902,6 +15906,178 @@ Podaj nazwę:</translation>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>Cofnij resetowanie</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>Przywraca miejsca docelowe i zaznaczenia sprzed ostatniego resetowania w tym podglądzie.</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>Przywrócić poprzednie miejsca docelowe i zaznaczenia w profilu „%1”? Nowsze wybory dla tych samych modów i bieżące zaznaczenia zostaną zastąpione. Żaden mod nie zostanie przeniesiony.</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>Nie udało się cofnąć resetowania. Miejsca docelowe i zaznaczenia pozostały bez zmian.</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>Przywróć zaznaczone</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>Przywróć wszystkie sugestie</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>Profil „%1” · Zaznaczono: %2 · Ukryte przez filtr: %3
+
+Automatyczne sugestie zostaną przywrócone tylko dla zaznaczonych modów, a ich zaznaczenie zostanie usunięte. Pozostałe miejsca docelowe nie zmienią się. Żaden mod nie zostanie przeniesiony.</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>Przywróć sugestie</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>Wszystkie ręcznie wybrane miejsca docelowe w profilu „%1”, także dla ukrytych modów, zostaną natychmiast usunięte. Automatyczne sugestie zostaną przywrócone, a zaznaczenia usunięte bez przenoszenia modów.</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>Nie udało się usunąć ręcznie wybranych miejsc docelowych. Zapisane wybory pozostały bez zmian.</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>Zamknięcie podglądu zapisuje ręcznie wybrane miejsca docelowe dla tego profilu i usuwa wszystkie zaznaczenia.</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>Nie udało się zapisać ręcznie wybranych miejsc docelowych dla tego profilu. Sprawdź plik lub ponownie otwórz podgląd.</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>Odznacz wszystko</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>Odznacza wszystkie mody, także ukryte. Zachowuje wszystkie wybrane miejsca docelowe.</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>Zaznacz sugerowane (%1)</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>Zaznacza wszystkie mody z sugerowanym miejscem docelowym, także ukryte. Usuwa zaznaczenie pozostałych bez zmiany ich miejsca docelowego.</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>Przenieś starsze mody</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>Lista modów tego profilu jest tylko do odczytu lub jest niedostępna.</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>Ten profil nie zawiera separatorów.</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>Żaden mod bez zapisanej sekcji nie ma wyższego priorytetu niż ostatni separator.</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Zamknij</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>Przenieś starsze mody · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>Te mody mają wyższy priorytet niż ostatni separator i nie mają zapisanej sekcji. Zaznacz mody do przeniesienia. Zmiany dotyczą tylko tego profilu. Stan aktywacji modów i wzajemna kolejność pozostałych modów zostaną zachowane.</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>Filtruj według nazwy moda</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>Pokaż tylko zaznaczone</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>Mod</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>Stan</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>Miejsce docelowe</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>Nowy priorytet</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>Przed pierwszym separatorem</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>Wybierz miejsce docelowe…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1 (sugerowane)</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>Włączony</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>Wyłączony</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>Wybierz wiersz, aby zmienić miejsce docelowe. Sugestie wymagają zgodnych separatorów w innych profilach.</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>Przenieś zaznaczone mody</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>Zaznaczono: %1 z %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · Bez miejsca docelowego: %1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · Ukryte przez filtr: %1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>Miejsce docelowe dla %1</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>Profil lub listy modów uległy zmianie lub są niedostępne. Przed przeniesieniem modów ponownie otwórz podgląd.</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>Nie udało się zapisać nowej kolejności modów: %1</translation>
+    </message>
     <message>
       <source>Version</source>
       <translation>Wersja</translation>

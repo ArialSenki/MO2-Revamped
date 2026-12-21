@@ -357,6 +357,7 @@ public:
   {
     fake::note("createSeparator " + (i.isValid() ? one(i) : QString()));
   }
+  void reviewLegacyMods() const { fake::note("reviewLegacyMods"); }
   void checkModsForUpdates() const { fake::note("checkAll"); }
   void setAllMatchingModsEnabled(bool on) const
   {

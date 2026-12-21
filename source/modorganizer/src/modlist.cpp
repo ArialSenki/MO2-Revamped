@@ -775,6 +775,36 @@ QMimeData* ModList::mimeData(const QModelIndexList& indexes) const
   return result;
 }
 
+bool ModList::applyPriorityBatch(const std::vector<unsigned int>& indices,
+                                 const std::function<bool()>& commit)
+{
+  if (!m_Host.hasProfile() || indices.empty()) {
+    return false;
+  }
+  QModelIndexList changed;
+  std::vector<int> before;
+  for (auto id : indices) {
+    if (id >= ModInfo::getNumMods()) {
+      return false;
+    }
+    changed.append(index(id, 0));
+    before.push_back(m_Host.modPriority(id));
+  }
+  {
+    emit layoutAboutToBeChanged();
+    auto finish = qScopeGuard([this] { emit layoutChanged(); });
+    if (!commit()) {
+      return false;
+    }
+  }
+  emit modPrioritiesChanged(changed);
+  for (size_t i = 0; i < indices.size(); ++i) {
+    const auto id = indices[i];
+    m_ModMoved(ModInfo::getByIndex(id)->name(), before[i], m_Host.modPriority(id));
+  }
+  return true;
+}
+
 void ModList::changeModPriority(std::vector<int> sourceIndices, int newPriority)
 {
   if (!m_Host.hasProfile())
@@ -804,10 +834,16 @@ void ModList::changeModPriority(int sourceIndex, int newPriority)
     return;
   emit layoutAboutToBeChanged();
 
-  m_Host.setModPriority(sourceIndex, newPriority);
+  const bool moved = m_Host.setModPriority(sourceIndex, newPriority);
 
   emit layoutChanged();
   emit modPrioritiesChanged({index(sourceIndex, 0)});
+  // Install inside a separator starts with a new mod at the end of the list.
+  // Persist the move before returning to the installer or starting the next
+  // archive. The priority listeners above can also schedule a delayed write.
+  if (moved) {
+    m_Host.writeModlistNow(true);
+  }
 }
 
 bool ModList::modInfoAboutToChange(ModInfo::Ptr info)
@@ -1288,7 +1324,9 @@ std::optional<bool> ModList::deleteAndForget(unsigned int index,
     wasEnabled = m_Host.modEnabled(index);
     // changes still waiting are saved first: the list on disk is what the other
     // mods are read back from
-    m_Host.writeModlistNow(true);
+    if (!m_Host.writeModlistNow(true)) {
+      return std::nullopt;
+    }
     // off while its folder goes, so its files leave the structure
     m_Host.setModEnabled(index, false);
     m_Host.cancelModlistWrite();
@@ -1418,7 +1456,9 @@ void ModList::removeModsForce(const QStringList& names)
 
   // changes still waiting are saved first: the list on disk is what the mods that
   // stay are read back from
-  m_Host.writeModlistNow(true);
+  if (!m_Host.writeModlistNow(true)) {
+    return;
+  }
   m_Host.setModsEnabled({}, toDisable);
   m_Host.cancelModlistWrite();
 

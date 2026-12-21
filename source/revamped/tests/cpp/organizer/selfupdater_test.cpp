@@ -259,6 +259,16 @@ void testReleases()
     CHECK(rig.updater.newerReleases().empty());
     answer(rig, {release(own), release("v999.0.0")});
     CHECK(tags(rig.updater) == QStringList{"v999.0.0"});
+
+    // A final release replaces its RC even if the user chose Stable.
+    const auto suffix = own.indexOf("-rc.");
+    if (suffix > 0) {
+      const QString finalTag = own.left(suffix);
+      answer(rig, {release(finalTag, "2026-01-01T00:00:00Z", false, true)});
+      CHECK(rig.updater.newerReleases().empty());
+      answer(rig, {release(own), release(finalTag)});
+      CHECK(tags(rig.updater) == QStringList{finalTag});
+    }
   }
 }
 #elif defined(SELFUPDATER_BETA18)

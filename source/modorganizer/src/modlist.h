@@ -29,6 +29,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <imodlist.h>
 
 #include <QFile>
+#include <functional>
 #include <optional>
 #include <QListWidget>
 #include <QMetaEnum>
@@ -126,6 +127,9 @@ public:
   void notifyChange(int rowStart, int rowEnd = -1);
   static QString getColumnName(int column);
 
+  // Notify the model and plugins once for a transaction spanning multiple sections.
+  bool applyPriorityBatch(const std::vector<unsigned int>& indices,
+                          const std::function<bool()>& commit);
   void changeModPriority(int sourceIndex, int newPriority);
   void changeModPriority(std::vector<int> sourceIndices, int newPriority);
 

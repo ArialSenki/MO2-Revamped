@@ -143,11 +143,14 @@ bool PagesDescending(QGroupBox* LHS, QGroupBox* RHS)
 
 FomodInstallerDialog::FomodInstallerDialog(
     InstallerFomod* installer, const GuessedValue<QString>& modName,
-    const QString& fomodPath,
+    const QString& fomodPath, const QString& moduleConfig,
     const std::function<MOBase::IPluginList::PluginStates(const QString&)>& fileCheck,
     QWidget* parent)
     : QDialog(parent), ui(new FomodInstallerWidgets), m_Installer(installer),
-      m_ModName(modName), m_ModID(-1), m_FomodPath(fomodPath), m_Manual(false),
+      m_ModName(modName), m_ModID(-1), m_FomodPath(fomodPath),
+      m_ModuleConfig(moduleConfig),
+      m_ExtractedRoot(QDir::cleanPath(QFileInfo(moduleConfig).absolutePath() + "/..")),
+      m_Manual(false),
       m_FileCheck(fileCheck), m_FileSystemItemSequence()
 {
   buildUi();
@@ -551,9 +554,19 @@ void FomodInstallerDialog::clearModuleConfig()
   m_FileSystemItemSequence = 0;
 }
 
+QString FomodInstallerDialog::screenshotPath(const QString& name) const
+{
+  const auto relative = QDir::cleanPath(QDir::fromNativeSeparators(name));
+  if (relative.isEmpty() || QDir::isAbsolutePath(relative) ||
+      relative.contains(':') || relative == ".." || relative.startsWith("../")) {
+    return {};
+  }
+  return QDir(m_ExtractedRoot).filePath(relative);
+}
+
 void FomodInstallerDialog::readInfoXml()
 {
-  QFile file(QDir::tempPath() + "/" + m_FomodPath + "/fomod/info.xml");
+  QFile file(QFileInfo(m_ModuleConfig).dir().filePath("info.xml"));
 
   // We don't need a info.xml file, so we just return if we cannot open it:
   if (!file.open(QIODevice::ReadOnly)) {
@@ -564,7 +577,7 @@ void FomodInstallerDialog::readInfoXml()
 
 void FomodInstallerDialog::readModuleConfigXml()
 {
-  QFile file(QDir::tempPath() + "/" + m_FomodPath + "/fomod/ModuleConfig.xml");
+  QFile file(m_ModuleConfig);
   if (!file.open(QIODevice::ReadOnly)) {
     throw Exception(tr("%1 missing.").arg(file.fileName()));
   }
@@ -580,7 +593,7 @@ void FomodInstallerDialog::initData(IOrganizer* moInfo)
   updateInfo();
 
   QString screenshotPath =
-      QDir::tempPath() + "/" + m_FomodPath + "/fomod/screenshot.png";
+      QFileInfo(m_ModuleConfig).dir().filePath("screenshot.png");
   if (!QImage(screenshotPath).isNull()) {
     ui->screenshotLabel->setScalableResource(screenshotPath);
     ui->screenshotLabel->setVisible(true);
@@ -957,8 +970,7 @@ void FomodInstallerDialog::highlightControl(QAbstractButton* button)
   if (screenshotName.isValid()) {
     QString screenshotFileName = screenshotName.toString();
     if (!screenshotFileName.isEmpty()) {
-      QString temp = QDir::tempPath() + "/" + m_FomodPath + "/" +
-                     QDir::fromNativeSeparators(screenshotFileName);
+      const QString temp = screenshotPath(screenshotFileName);
       ui->screenshotLabel->setScalableResource(temp);
       const bool shown = !ui->screenshotLabel->pixmap().isNull() ||
                          ui->screenshotLabel->movie() != nullptr;
@@ -973,8 +985,8 @@ void FomodInstallerDialog::highlightControl(QAbstractButton* button)
   ui->optionName->setText(optionName(button));
   // a description's own pictures (<img src="fomod/images/...">) come from the
   // extracted archive; 2.5.2 showed a broken picture
-  ui->descriptionText->setSearchPaths({QDir::tempPath() + "/" + m_FomodPath});
-  ui->descriptionText->setProperty("mo2r.root", QDir::tempPath() + "/" + m_FomodPath);
+  ui->descriptionText->setSearchPaths({m_ExtractedRoot});
+  ui->descriptionText->setProperty("mo2r.root", m_ExtractedRoot);
   ui->descriptionText->setText(button->property("description").toString());
   RevampedFluent::adaptRichText(ui->descriptionText);
 }
@@ -2376,8 +2388,7 @@ void FomodInstallerDialog::on_screenshotExpand_clicked()
       continue;
     }
 
-    QString temp = QDir::tempPath() + "/" + m_FomodPath + "/" +
-                   QDir::fromNativeSeparators(screenshotFileName);
+    const QString temp = screenshotPath(screenshotFileName);
     carouselImages.push_back(std::pair<QString, QString>(optionName(choice), temp));
 
     // Focus the screenshot carousel on the user's selected choice (or the first if

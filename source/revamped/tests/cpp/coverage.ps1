@@ -56,9 +56,32 @@ param(
   [switch]$KeepRuns,   # keep the earlier -Out\runs\*.coverage and compiled.txt (to redo one suite with -Only)
   [switch]$ReuseBuilt,   # with -KeepRuns: don't build again a program newer than its sources (changed headers aren't seen: delete the exe)
   [switch]$MergeOnly,   # only merge -Out\runs\*.coverage again and report
-  [ValidateRange(1, 1000)][int]$MergeBatch = 40   # most coverage files in one export
+  [ValidateRange(1, 1000)][int]$MergeBatch = 40,   # most coverage files in one export
+  [string]$PayloadManifest   # optional release payload manifest to check against -PrebuiltUibase
 )
 $ErrorActionPreference = 'Stop'
+
+# Reject a stale test dependency before creating or clearing the output folder.
+if ($PayloadManifest) {
+  $requested = @($Only | ForEach-Object { $_ -split ',' })
+  if (-not $PrebuiltUibase -or -not $Only -or $MergeOnly -or
+      ($requested -notcontains 'organizer' -and $requested -notcontains 'own') -or
+      $requested -contains 'uibase') {
+    throw 'Use -PayloadManifest with -PrebuiltUibase and -Only organizer or own for a new run.'
+  }
+  $payload = Get-Content -LiteralPath $PayloadManifest -Raw -Encoding UTF8 | ConvertFrom-Json
+  $entry = @($payload.Files | Where-Object { $_.Path -eq 'uibase.dll' })
+  if ($entry.Count -ne 1 -or $entry[0].Sha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "Expected one uibase.dll with a SHA-256 digest in $PayloadManifest"
+  }
+  function Assert-PayloadUibase([string]$folder) {
+    $actual = (Get-FileHash -LiteralPath (Join-Path $folder 'uibase.dll') -Algorithm SHA256).Hash
+    if ($actual -ne $entry[0].Sha256) {
+      throw "uibase.dll in $folder differs from release $($payload.Version) in $PayloadManifest"
+    }
+  }
+  Assert-PayloadUibase $PrebuiltUibase
+}
 
 $here = $PSScriptRoot
 $source = (Resolve-Path (Join-Path $here '..\..\..')).Path
@@ -180,6 +203,7 @@ if ($needUibase) {
   Instrument "$bin\uibase.dll"
 }
 if ($PrebuiltUibase -and -not $needUibase) { Copy-Item "$PrebuiltUibase\uibase.dll", "$PrebuiltUibase\uibase.lib" $bin -Force }
+if ($PayloadManifest) { Assert-PayloadUibase $bin }
 $uibaseLib = "$bin\uibase.lib"
 
 # the object that keeps the Qt tests silent, linked into each of them

@@ -281,9 +281,18 @@ void ModListViewActions::installMod(const QString& archivePath,
                                     const QModelIndex& index) const
 {
   try {
+    QStringList section;
+    const auto row = index.data(ModList::IndexRole);
+    if (row.isValid() && m_view->sortColumn() == ModList::COL_PRIORITY) {
+      auto target = ModInfo::getByIndex(row.toInt());
+      if (target->isSeparator()) {
+        section = {target->internalName(),
+                   m_view->sortOrder() == Qt::AscendingOrder ? "asc" : "desc"};
+      }
+    }
     if (!archivePath.isEmpty()) {
-      m_core.installMod(archivePath, findInstallPriority(index), false, nullptr,
-                        QString());
+      m_core.installArchive(archivePath, findInstallPriority(index), false, nullptr,
+                            QString(), section);
       return;
     }
 
@@ -305,7 +314,7 @@ void ModListViewActions::installMod(const QString& archivePath,
     // the dialog gives them in the order they were clicked; by name reads
     // as the folder showed them
     paths.sort(Qt::CaseInsensitive);
-    m_core.installArchives(paths, findInstallPriority(index));
+    m_core.installArchives(paths, findInstallPriority(index), section);
   } catch (const std::exception& e) {
     reportError(e.what());
   }

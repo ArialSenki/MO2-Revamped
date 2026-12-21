@@ -1,6 +1,23 @@
 # Changelog
 
-## 2.0.0-dev.1 � Windows development pre-release
+## 2.0.0-rc.2 — Windows release candidate
+
+- Fixed FOMOD setup, metadata and image lookup when MO2 uses a separate
+  temporary directory for each installation.
+- Check Visual C++ runtime DLL versions on Windows even when the registry
+  indicates a current installation.
+
+## 2.0.0-rc.1 — Private Windows release candidate
+
+- Preserve saved mod priorities and activation states across profiles.
+  New entries can use the installation section or an unambiguous section
+  from other profiles.
+- Added a preview for repositioning older mods. Manual destinations are
+  saved per profile. Select suggested moves, clear the selection, reset
+  all or checked destinations, or undo the last reset in the preview.
+- Refresh the filtered mod list when switching profiles.
+
+## 2.0.0-dev.1 — Windows development pre-release
 
 This test build includes the 1.1.0 beta series and the following changes after beta 21.
 

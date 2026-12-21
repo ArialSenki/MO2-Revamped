@@ -519,6 +519,14 @@ void wholeList()
   CHECK(run("Create separator") == N{"createSeparator "});
   CHECK(run("Enable all") == N{"allMatching 1"});
   CHECK(run("Disable all") == N{"allMatching 0"});
+  CHECK(run("Reposition legacy mods…") == N{"reviewLegacyMods"});
+  r.core.profile = nullptr;
+  emit menu.aboutToShow();
+  auto* review = menu.findChild<QAction*>("reviewLegacyMods");
+  CHECK(review && !review->isEnabled());
+  r.core.profile = &r.profile;
+  emit menu.aboutToShow();
+  CHECK(run("Reposition legacy mods…") == N{"reviewLegacyMods"});
   CHECK(run("Check for updates") == N{"checkAll"});
   CHECK(run("Auto assign categories") == N{"assignCategories"});
   CHECK(run("Refresh") == N{"refresh"});

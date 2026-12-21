@@ -2,14 +2,14 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("MO2 Revamped Setup")]
-[assembly: AssemblyDescription("Instalador de Mod Organizer 2: Revamped 2.0.0-dev.1")]
+[assembly: AssemblyDescription("Instalador de Mod Organizer 2: Revamped 2.0.0-rc.2")]
 [assembly: AssemblyCompany("ArialSenki")]
 [assembly: AssemblyProduct("Mod Organizer 2: Revamped")]
 [assembly: AssemblyCopyright("Copyright © 2026 ArialSenki")]
 [assembly: AssemblyVersion("2.0.0.0")]
 [assembly: AssemblyFileVersion("2.0.0.0")]
 // the release name; Build-Release.ps1 checks it against its own version
-[assembly: AssemblyInformationalVersion("2.0.0-dev.1")]
+[assembly: AssemblyInformationalVersion("2.0.0-rc.2")]
 [assembly: ComVisible(false)]
 // the setup runs as administrator from Downloads: a DLL dropped next to it
 // (wtsapi32.dll, rstrtmgr.dll, wintrust.dll) must never be loaded instead

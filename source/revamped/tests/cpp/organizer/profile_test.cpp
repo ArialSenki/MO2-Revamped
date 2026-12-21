@@ -8,6 +8,7 @@
 // errors by a watcher that presses the button.
 // Build and run: coverage.ps1 -Only organizer -OnlyTests profile_test
 #include "profile.h"
+#include "legacymoddestinations.h"
 
 #include "../fault_seam.h"
 #include "eldenringsavesettings.h"
@@ -627,6 +628,8 @@ void opening(Fixture& fx)
   QDir().mkpath(broken + "/modlist.txt");
   CHECK(throwsMy([&] { Profile p(QDir(broken), &fx.game, fx.features); }));
 
+  CHECK(QDir(broken).rmdir("modlist.txt"));
+
   // a modlist.txt that can't be made (no files may be created in the folder)
   const QString denied = profilesDir() + "/Denied";
   QDir().mkpath(denied);
@@ -981,6 +984,414 @@ void modList(Fixture& fx)
   }
 }
 
+void installInsideAndReopen(Fixture& fx)
+{
+  clearMods();
+  fx.withFeatures(false);
+  kit::DialogCloser closer;
+  addSeparator("First_separator");
+  addMod("Existing");
+  addSeparator("Next_separator");
+  addMod("Tail");
+  const QString dir = profilesDir() + "/Inside";
+  QDir().mkpath(dir);
+  writeModlist("Inside", {"+Tail", "-Next_separator", "+Existing", "-First_separator"});
+  {
+    Profile p(QDir(dir), &fx.game, fx.features);
+    for (const QString name : {QString("One"), QString("Two")}) {
+      addMod(name);
+      p.refreshModStatus();
+      int at = p.getModPriority(ModInfo::getIndex("Next_separator"));
+      CHECK(p.setModPriority(ModInfo::getIndex(name), at));
+      if (name == "One") {
+        CHECK(p.writeModlistNow(true));
+      } else {
+        // A temporary lock goes away just before the profile closes.
+        Hold lock(dir + "/modlist.txt");
+        CHECK(lock.ok());
+        CHECK(!p.writeModlistNow(true));
+      }
+    }
+  }
+  {
+    Profile pending(QDir(dir), &fx.game, fx.features);
+    const auto id = ModInfo::getIndex("Two");
+    const auto file = QDir::toNativeSeparators(dir + "/modlist.txt").toStdWString();
+    const auto attrs = GetFileAttributesW(file.c_str());
+    pending.setModEnabled(id, true);
+    pending.writeModlist();  // normally queued by OrganizerCore's signal handler
+    closer.texts.clear();
+    CHECK(SetFileAttributesW(file.c_str(), attrs | FILE_ATTRIBUTE_READONLY));
+    const auto original = modlistOf("Inside");
+    pending.refreshModStatus();
+    CHECK((GetFileAttributesW(file.c_str()) & FILE_ATTRIBUTE_READONLY) != 0);
+    CHECK(modlistOf("Inside") == original);
+    CHECK(SetFileAttributesW(file.c_str(), attrs));
+    CHECK(!closer.texts.empty() && closer.texts.back().contains("failed to write mod list"));
+    CHECK(pending.modEnabled(id));
+    CHECK(pending.writeModlistNow(true));
+    CHECK(modlistOf("Inside").contains("+Two"));
+    pending.setModEnabled(id, false);
+    pending.writeModlist();
+    // Read access is allowed, but Windows refuses the atomic replacement.
+    HANDLE reader = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(reader != INVALID_HANDLE_VALUE);
+    pending.refreshModStatus();
+    CloseHandle(reader);
+    CHECK(!pending.modEnabled(id));
+    CHECK(pending.writeModlistNow(true));
+    CHECK(modlistOf("Inside") == original);
+  }
+  Profile reopened(QDir(dir), &fx.game, fx.features);
+  int at = 0;
+  for (const auto name : {"First_separator", "Existing", "One", "Two",
+                          "Next_separator", "Tail"}) {
+    CHECK(reopened.getModPriority(ModInfo::getIndex(name)) == at);
+    ++at;
+  }
+  CHECK(reopened.modEnabled(ModInfo::getIndex("Existing")));
+  CHECK(!reopened.modEnabled(ModInfo::getIndex("Two")));
+}
+
+void independentInstallOrders(Fixture& fx)
+{
+  clearMods();
+  fx.withFeatures(false);
+  kit::DialogCloser closer;
+  addSeparator("Left_separator");
+  addMod("Existing");
+  addSeparator("Right_separator");
+  addMod("Tail");
+  const QString a = "InsideBatch", b = "OtherProfile";
+  const QDir first(profilesDir() + "/" + a), other(profilesDir() + "/" + b);
+  QDir().mkpath(first.path());
+  QDir().mkpath(other.path());
+  writeModlist(a, {"+Tail", "-Right_separator", "-Existing", "-Left_separator"});
+  writeModlist(b, {"-Existing", "-Left_separator", "+Tail", "-Right_separator"});
+  const auto untouched = modlistOf(b);
+  QStringList names;
+  {
+    Profile p(first, &fx.game, fx.features);
+    for (int i = 0; i < 32; ++i) {
+      const auto name = QString::fromUtf8("Módulo 日本語 %1").arg(32 - i);
+      names << name;
+      addMod(name);
+      p.refreshModStatus();
+      const auto index = ModInfo::getIndex(name);
+      int at = prio(p, "Right_separator");
+      CHECK(p.setModPriority(index, at));
+      p.setModEnabled(index, i % 2 == 0);
+      if (i == 15) {
+        Hold lock(first.filePath("modlist.txt"));
+        CHECK(lock.ok());
+        CHECK(!p.writeModlistNow(true));
+      }
+      if (i != 31) {
+        CHECK(p.writeModlistNow(true));
+        p.refreshModStatus();
+        CHECK(prio(p, name) == i + 2);
+      } // Leave the last move pending at close.
+    }
+  }
+  const auto saved = modlistOf(a);
+  CHECK(saved.contains("-Right_separator\r\n-" + names.last() + "\r\n"));
+  {
+    Profile peek(other, &fx.game, fx.features, Profile::ReadOnly{});
+    CHECK(prio(peek, "Right_separator") == 0);
+  }
+  CHECK(modlistOf(b) == untouched);
+  {
+    Profile p(other, &fx.game, fx.features);
+    int at = 0;
+    CHECK(p.setModPriority(ModInfo::getIndex(names.last()), at));
+    p.setModEnabled(ModInfo::getIndex(names.last()), true);
+    p.writeModlist();
+  }
+  const auto savedOther = modlistOf(b);
+  for (int cycle = 0; cycle < 3; ++cycle) {
+    {
+      Profile p(first, &fx.game, fx.features);
+      CHECK(prio(p, "Left_separator") == 0);
+      CHECK(prio(p, "Existing") == 1);
+      for (int i = 0; i < names.size(); ++i) {
+        CHECK(prio(p, names[i]) == i + 2);
+        CHECK(p.modEnabled(ModInfo::getIndex(names[i])) == (i % 2 == 0));
+      }
+      CHECK(prio(p, "Right_separator") == 34);
+      CHECK(prio(p, "Tail") == 35);
+    }
+    {
+      Profile p(other, &fx.game, fx.features);
+      CHECK(prio(p, names.last()) == 0);
+      CHECK(prio(p, "Right_separator") == 1);
+      CHECK(p.modEnabled(ModInfo::getIndex(names.last())));
+      CHECK(!p.modEnabled(ModInfo::getIndex(names.first())));
+    }
+    CHECK(modlistOf(a) == saved);
+    CHECK(modlistOf(b) == savedOther);
+  }
+}
+
+void legacyModsFollowMatchingBounds(Fixture& fx)
+{
+  clearMods();
+  fx.withFeatures(false);
+  kit::DialogCloser closer;
+  addSeparator("Low_separator");
+  addSeparator("High_separator");
+  addMod("Legacy");
+  addMod("Disputed");
+  addMod("Kept");
+  addMod("Outside");
+  addOverwrite();
+  const QString n = "LegacyDest";
+  QDir dir(profilesDir() + "/" + n);
+  QDir().mkpath(dir.path());
+  QDir().mkpath(profilesDir() + "/LegacyOne");
+  QDir().mkpath(profilesDir() + "/LegacyTwo");
+  writeModlist("LegacyOne", {"-High_separator", "+Legacy", "+Disputed", "+Kept",
+                             "-Low_separator", "-Outside"});
+  writeModlist("LegacyTwo", {"+Disputed", "-High_separator", "-legacy", "-Low_separator"});
+  writeModlist(n, {"-Kept", "-High_separator", "+Outside", "-Low_separator"});
+  const auto original = modlistOf(n);
+  const auto donor = modlistOf("LegacyOne");
+  {
+    Hold lock(profilesDir() + "/LegacyTwo/modlist.txt");
+    Profile p(dir, &fx.game, fx.features, Profile::ReadOnly{});
+    CHECK(prio(p, "Legacy") > prio(p, "Kept"));
+  }
+  {
+    Profile p(dir, &fx.game, fx.features, Profile::ReadOnly{});
+    CHECK(prio(p, "Legacy") == 2);
+    CHECK(!p.modEnabled(ModInfo::getIndex("Legacy")));
+  }
+  CHECK(modlistOf(n) == original);
+  {
+    Profile p(dir, &fx.game, fx.features);
+    CHECK(prio(p, "Outside") == 1);
+    CHECK(prio(p, "Legacy") == 2);
+    CHECK(prio(p, "High_separator") == 3);
+    CHECK(prio(p, "Kept") == 4);
+    CHECK(!p.modEnabled(ModInfo::getIndex("Kept")));
+    CHECK(prio(p, "Disputed") == 5);
+    p.writeModlist();
+  }
+  {
+    Profile p(dir, &fx.game, fx.features);
+    CHECK(prio(p, "Legacy") == 2);
+    CHECK(prio(p, "Disputed") == 5);
+  }
+  CHECK(modlistOf("LegacyOne") == donor);
+  writeModlist(n, {"-Low_separator", "+Outside", "-High_separator", "-Kept"});
+  {
+    Profile p(dir, &fx.game, fx.features);
+    CHECK(prio(p, "Legacy") > prio(p, "Low_separator"));
+  }
+}
+
+
+void manualLegacyReview(Fixture& fx)
+{
+  clearMods();
+  fx.withFeatures(false);
+  kit::DialogCloser closer;
+  for (const auto* name : {"North_separator", "Middle_separator", "South_separator"}) {
+    addSeparator(name);
+  }
+  for (const auto* name : {"Inside", "Other", "OldA", "OldB", "Leave", "OldC"}) {
+    addMod(name);
+  }
+  addMod("Recent")->sectionHint = QStringList{"Middle_separator", "asc", "9"};
+  addForeign("Expansion");
+  addBackup("OldA_backup");
+  addOverwrite();
+
+  const QString n = "ReviewTail";
+  QDir dir(profilesDir() + "/" + n);
+  QDir().mkpath(dir.path());
+  QDir().mkpath(profilesDir() + "/ExampleOne");
+  QDir().mkpath(profilesDir() + "/ExampleTwo");
+  const QStringList initial{"# This file was automatically generated by Mod Organizer.",
+                            "-OldC", "+Leave", "*Expansion", "-OldB", "-Recent",
+                            "+OldA", "-South_separator", "-Other", "-Middle_separator",
+                            "+Inside", "-North_separator"};
+  writeModlist(n, initial);
+  writeModlist("ExampleOne", {"-South_separator", "+OldC", "-Middle_separator",
+                              "-OldA", "+OldB", "-North_separator"});
+  writeModlist("ExampleTwo", {"-South_separator", "-Middle_separator", "+OldC",
+                              "+OldA", "-North_separator"});
+  const auto original = modlistOf(n);
+  const auto source   = modlistOf("ExampleOne");
+  const auto other    = modlistOf("ExampleTwo");
+  {
+    Profile p(dir, &fx.game, fx.features, Profile::ReadOnly{});
+    CHECK(!p.reviewLegacyMods(false));
+  }
+  {
+    Profile p(dir, &fx.game, fx.features);
+    // Finish the normal startup write scheduled by the backup in this fixture.
+    CHECK(p.writeModlistNow(true) && modlistOf(n) == original);
+    auto review = p.reviewLegacyMods(false);
+    CHECK(review && review->rows.size() == 4 && review->targets.size() == 3);
+    if (!review || review->rows.size() != 4 || review->targets.size() != 3) {
+      return;
+    }
+    CHECK(review->rows[0].name == "OldA" && review->rows[0].enabled);
+    CHECK(review->rows[1].name == "OldB" && !review->rows[1].enabled);
+    CHECK(review->rows[2].name == "Leave" && review->rows[3].name == "OldC");
+    CHECK(review->rows[0].suggestion == 1 && review->rows[1].suggestion == 1);
+    CHECK(review->rows[2].suggestion == -1 && review->rows[3].suggestion == -1);
+    CHECK(review->targets[1].separator == "North");
+    CHECK(!p.applyLegacyMods(*review, {}));
+    CHECK(!p.applyLegacyMods(*review, {{0, 1}, {3, -1}}));
+    CHECK(!p.applyLegacyMods(*review, {{4, 1}}));
+    CHECK(!p.applyLegacyMods(*review, {{0, 3}}));
+    const Profile::LegacyReview::Selection pick{{3, 1}, {0, 2}, {1, 1}};
+    const auto plan = review->preview(pick);
+    CHECK(plan.size() == 3 && plan.at(0) == 6 && plan.at(1) == 2 && plan.at(3) == 3);
+    CHECK(review->preview({{0, 2}}).at(0) == 4);
+    CHECK(prio(p, "OldA") == 5 && modlistOf(n) == original);
+    {
+      Hold lock(p.getModlistFileName());
+      CHECK(lock.ok());
+      CHECK(!p.applyLegacyMods(*review, pick));
+    }
+    // Reading still works while another application denies replacement. The
+    // transaction must leave both the file and the in-memory order untouched.
+    const auto path = QDir::toNativeSeparators(p.getModlistFileName()).toStdWString();
+    const auto attrs = GetFileAttributesW(path.c_str());
+    CHECK(SetFileAttributesW(path.c_str(), attrs | FILE_ATTRIBUTE_READONLY));
+    CHECK(!p.reviewLegacyMods(false));
+    CHECK(!p.applyLegacyMods(*review, pick));
+    CHECK(SetFileAttributesW(path.c_str(), attrs));
+    HANDLE held = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    bool writeFailed = false;
+    try {
+      p.applyLegacyMods(*review, pick);
+    } catch (const std::exception&) {
+      writeFailed = true;
+    }
+    CloseHandle(held);
+    CHECK(writeFailed && modlistOf(n) == original && prio(p, "OldA") == 5);
+    CHECK(p.writeModlistNow(true) && modlistOf(n) == original);
+
+    writeModlist(n, initial + QStringList{"# external edit"});
+    CHECK(!p.applyLegacyMods(*review, pick));
+    CHECK(modlistOf(n).contains("external edit"));
+    auto changed = initial;
+    changed.replace(changed.indexOf("+Leave"), "-Leave");
+    writeModlist(n, changed);
+    const auto stale = p.reviewLegacyMods(false);
+    CHECK(stale && !p.applyLegacyMods(*stale, pick));
+    CHECK(modlistOf(n).contains("-Leave") && p.modEnabled(ModInfo::getIndex("Leave")));
+    changed = initial;
+    changed.swapItemsAt(1, 2);
+    writeModlist(n, changed);
+    const auto reordered = p.reviewLegacyMods(false);
+    CHECK(reordered && !p.applyLegacyMods(*reordered, pick));
+    CHECK(modlistOf(n) == changed.join("\r\n") + "\r\n");
+    writeModlist(n, initial);
+    writeModlist("ExampleOne", {"-South_separator", "-OldB", "-Middle_separator"});
+    CHECK(!p.applyLegacyMods(*review, pick));
+    kit::write(profilesDir() + "/ExampleOne/modlist.txt", source.toUtf8());
+    CHECK(prio(p, "OldA") == 5 && modlistOf(n) == original);
+    CHECK(p.applyLegacyMods(*review, pick));
+    CHECK(!p.applyLegacyMods(*review, pick));
+    CHECK(prio(p, "OldA") == 6 && prio(p, "OldB") == 2 && prio(p, "OldC") == 3);
+    CHECK(prio(p, "OldA_backup") == 11 && prio(p, "Overwrite") == 12);
+    CHECK(p.modEnabled(ModInfo::getIndex("OldA")));
+    CHECK(!p.modEnabled(ModInfo::getIndex("OldB")));
+    CHECK(p.modEnabled(ModInfo::getIndex("Leave")));
+    const QStringList expected{"+Leave", "*Expansion", "-Recent", "-South_separator",
+                               "+OldA", "-Other", "-Middle_separator", "-OldC",
+                               "-OldB", "+Inside", "-North_separator"};
+    CHECK(modlistOf(n).endsWith(expected.join("\r\n") + "\r\n"));
+  }
+  {
+    Profile p(dir, &fx.game, fx.features);
+    CHECK(prio(p, "OldA") == 6 && prio(p, "OldB") == 2 && prio(p, "OldC") == 3);
+    const auto again = p.reviewLegacyMods(false);
+    CHECK(again && again->rows.size() == 1 && again->rows.front().name == "Leave");
+  }
+  writeModlist(n, initial);
+  {
+    Profile p(dir, &fx.game, fx.features);
+    const auto reverse = p.reviewLegacyMods(true);
+    CHECK(reverse && reverse->targets.at(1).separator == "Middle");
+    CHECK(reverse && p.applyLegacyMods(*reverse, {{0, 1}, {1, 1}, {3, 2}}));
+    CHECK(prio(p, "OldA") == 1 && prio(p, "OldB") == 2 && prio(p, "OldC") == 5);
+    CHECK(prio(p, "Inside") == 3 && prio(p, "Other") == 6);
+  }
+  CHECK(modlistOf("ExampleOne") == source && modlistOf("ExampleTwo") == other);
+
+  clearMods();
+  addMod("Unsorted");
+  addOverwrite();
+  writeModlist(n, {"+Unsorted"});
+  {
+    Profile p(dir, &fx.game, fx.features);
+    const auto empty = p.reviewLegacyMods(false);
+    CHECK(empty && empty->targets.empty() && empty->rows.empty());
+    CHECK(empty && !p.applyLegacyMods(*empty, {{0, 0}}));
+    CHECK(modlistOf(n) == "+Unsorted\r\n");
+  }
+}
+
+void newModsFollowSection(Fixture& fx)
+{
+  clearMods();
+  fx.withFeatures(false);
+  kit::DialogCloser closer;
+  addSeparator("Start_separator");
+  addSeparator("End_separator");
+  addMod("Existing");
+  addMod("Tail");
+  addMod("Zulu")->sectionHint = QStringList{"Start_separator", "asc", "1"};
+  addMod("Alpha")->sectionHint = QStringList{"Start_separator", "asc", "2"};
+  addMod("Unknown")->sectionHint = QStringList{"Existing", "asc", "3"};
+  addMod("Missing")->sectionHint = QStringList{"Deleted_separator", "asc", "4"};
+  addForeign("DLC");
+  addBackup("B_backup");
+  addOverwrite();
+  const QString n = "NewSections";
+  QDir dir(profilesDir() + "/" + n);
+  QDir().mkpath(dir.path());
+  writeModlist(n, {"+Tail", "-End_separator", "-Existing", "-Start_separator"});
+  {
+    Profile p(dir, &fx.game, fx.features);
+    CHECK(prio(p, "Start_separator") == 1);
+    CHECK(prio(p, "Existing") == 2);
+    CHECK(prio(p, "Zulu") == 3);
+    CHECK(prio(p, "Alpha") == 4);
+    CHECK(prio(p, "End_separator") == 5);
+    CHECK(prio(p, "Tail") == 6);
+    CHECK(prio(p, "Unknown") > 6 && prio(p, "Missing") > 6);
+    CHECK(!p.modEnabled(ModInfo::getIndex("Zulu")));
+    CHECK(p.modEnabled(ModInfo::getIndex("Tail")));
+    CHECK(!p.modEnabled(ModInfo::getIndex("Existing")));
+    int at = 0;
+    CHECK(p.setModPriority(ModInfo::getIndex("Alpha"), at));
+    p.writeModlist();
+  }
+  {
+    Profile p(dir, &fx.game, fx.features);
+    CHECK(prio(p, "Alpha") == 0);
+    CHECK(prio(p, "Zulu") + 1 == prio(p, "End_separator"));
+  }
+  addMod("Reverse")->sectionHint = QStringList{"Start_separator", "desc", "5"};
+  writeModlist(n, {"-Start_separator", "+Tail", "-End_separator", "-Existing"});
+  {
+    Profile p(dir, &fx.game, fx.features);
+    CHECK(prio(p, "Reverse") == prio(p, "End_separator") + 1);
+    CHECK(prio(p, "Reverse") + 1 == prio(p, "Tail"));
+    CHECK(prio(p, "Zulu") > prio(p, "Start_separator"));
+    CHECK(prio(p, "Alpha") == prio(p, "Zulu") + 1);
+  }
+}
+
 void enabledAndPriorities(Fixture& fx)
 {
   clearMods();
@@ -1187,6 +1598,239 @@ void unreadableModList(Fixture& fx)
 
 // ---- copying, renaming and removing profiles
 
+void manualDestinationDrafts()
+{
+  using Review = Profile::LegacyReview;
+  using Draft = LegacyModDestinations;
+  const QDir a(profilesDir() + "/FirstDraft"), b(profilesDir() + "/OtherDraft");
+  QDir().mkpath(a.path());
+  QDir().mkpath(b.path());
+  const auto path = a.filePath(Draft::fileName());
+  const std::vector<Review::Target> targets{{"", 2}, {"北", 7}, {"Audio", 28}};
+  const Review::Row manual{4, "Módulo 日本語", 39, false, -1};
+  const Review::Row overridden{5, "Patch", 40, true, 2};
+  const Review::Row cleared{8, "Optional", 41, true, 1};
+  {
+    Draft draft(a);
+    CHECK(draft.restore(manual, targets) == -1);
+    CHECK(draft.restore(overridden, targets) == 2);
+    CHECK(draft.save() && !QFileInfo::exists(path));
+    draft.choose(manual, targets, 2);
+    draft.choose(overridden, targets, 0);
+    draft.choose(cleared, targets, -1);
+    CHECK(draft.save());
+  }
+  {
+    Draft draft(b);
+    CHECK(draft.restore(manual, targets) == -1);
+    draft.choose(manual, targets, 1);
+    CHECK(draft.save());
+  }
+  {
+    Draft draft(a);
+    CHECK(draft.restore(manual, targets) == 2);
+    CHECK(draft.restore(overridden, targets) == 0);
+    CHECK(draft.restore(cleared, targets) == -1);
+    const Review::Row changed{0, "MÓDULO 日本語", 314, true, 1};
+    CHECK(draft.restore(changed, {{"audio", 90}, {"北", 108}}) == 0);
+    CHECK(draft.restore(changed, {{"Other", 90}, {"北", 108}}) == -1);
+    CHECK(draft.restore(overridden, {{"Other", 90}, {"北", 108}}) == -1);
+    CHECK(Draft(b).restore(manual, targets) == 1);
+    draft.choose(overridden, targets, 2);
+    draft.choose(manual, targets, -1);
+    draft.forget(cleared.name);
+    CHECK(draft.save());
+    CHECK(Draft(a).restore(manual, targets) == -1);
+    CHECK(Draft(a).restore(cleared, targets) == 1);
+    CHECK(Draft(a).restore(overridden, targets) == 2);
+  }
+  {
+    const auto other = kit::read(b.filePath(Draft::fileName()));
+    const Review::Row gone{9, "No longer in the list", 52, false, -1};
+    Draft draft(a);
+    CHECK(!draft.canReset());
+    draft.choose(manual, targets, 2);
+    draft.choose(overridden, targets, 0);
+    draft.choose(cleared, targets, -1);
+    draft.choose(gone, targets, 1);
+    CHECK(draft.save() && draft.canReset());
+    const auto stored = kit::read(path);
+    draft.choose(manual, targets, 1);
+    {
+      QLockFile lock(path + ".lock");
+      CHECK(lock.tryLock(0));
+      CHECK(!draft.reset() && draft.canReset());
+      CHECK(draft.restore(manual, targets) == 1 && kit::read(path) == stored);
+    }
+    CHECK(draft.reset() && !draft.canReset());
+    CHECK(draft.restore(manual, targets) == -1);
+    CHECK(draft.restore(overridden, targets) == 2);
+    CHECK(draft.restore(cleared, targets) == 1);
+    CHECK(Draft(a).restore(gone, targets) == -1 && !Draft(a).canReset());
+    CHECK(kit::read(b.filePath(Draft::fileName())) == other);
+    draft.choose(manual, targets, 2);
+    CHECK(draft.save() && Draft(a).restore(manual, targets) == 2);
+    CHECK(draft.reset());
+  }
+  {
+    const QDir other(profilesDir() + "/EmptyDraft");
+    QDir().mkpath(other.path());
+    Draft local(other), concurrent(other);
+    local.choose(manual, targets, 1);
+    CHECK(local.canReset() && local.reset() && !local.canReset());
+    CHECK(!QFileInfo::exists(other.filePath(Draft::fileName())));
+    local.choose(manual, targets, 1);
+    concurrent.choose(manual, targets, 2);
+    CHECK(concurrent.save());
+    CHECK(!local.reset() && local.restore(manual, targets) == 1);
+    CHECK(Draft(other).restore(manual, targets) == 2);
+  }
+  {
+    const auto other = kit::read(b.filePath(Draft::fileName()));
+    const Review::Row gone{9, "Missing", 52, false, -1};
+    const Review::Row editing{10, "Unsaved", 53, true, -1};
+    const Review::Row hidden{11, "Hidden", 54, true, -1};
+    Draft draft(a);
+    CHECK(!draft.canReset(manual.name) && !draft.resetChecked({}));
+    draft.choose(manual, targets, 2);
+    draft.choose(overridden, targets, 0);
+    draft.choose(cleared, targets, -1);
+    draft.choose(gone, targets, 1);
+    CHECK(draft.save());
+    const auto saved = kit::read(path);
+    draft.choose(overridden, targets, 1);
+    draft.choose(editing, targets, 2);
+    draft.choose(hidden, targets, 1);
+    const QStringList checked{manual.name.toUpper(), cleared.name, hidden.name};
+    CHECK(draft.canReset(manual.name) && draft.canReset(cleared.name));
+    CHECK(draft.canReset(hidden.name) && draft.canReset(editing.name));
+    {
+      QLockFile lock(path + ".lock");
+      CHECK(lock.tryLock(0));
+      CHECK(!draft.resetChecked(checked) && kit::read(path) == saved);
+      CHECK(draft.restore(manual, targets) == 2 && draft.restore(hidden, targets) == 1);
+    }
+    CHECK(draft.resetChecked(checked));
+    CHECK(!draft.canReset(manual.name) && !draft.canReset(cleared.name));
+    CHECK(!draft.canReset(hidden.name) && draft.canReset(overridden.name));
+    CHECK(draft.restore(manual, targets) == -1 && draft.restore(cleared, targets) == 1);
+    CHECK(draft.restore(hidden, targets) == -1);
+    CHECK(draft.restore(overridden, targets) == 1 && draft.restore(editing, targets) == 2);
+    Draft disk(a);
+    CHECK(disk.restore(overridden, targets) == 0 && disk.restore(gone, targets) == 1);
+    CHECK(!disk.canReset(editing.name) && !disk.canReset(manual.name));
+    CHECK(!disk.canReset(cleared.name) && disk.restore(cleared, targets) == 1);
+    CHECK(draft.save());
+    CHECK(Draft(a).restore(overridden, targets) == 1);
+    CHECK(Draft(a).restore(editing, targets) == 2);
+    CHECK(!disk.resetChecked({overridden.name}) && disk.restore(overridden, targets) == 0);
+    CHECK(draft.resetChecked({editing.name}) && draft.canReset());
+    CHECK(Draft(a).restore(gone, targets) == 1 && !Draft(a).canReset(editing.name));
+    CHECK(kit::read(b.filePath(Draft::fileName())) == other);
+    CHECK(draft.reset() && !draft.canReset());
+  }
+  {
+    const QDir folder(profilesDir() + "/UndoDraft");
+    QDir().mkpath(folder.path());
+    const auto file = folder.filePath(Draft::fileName());
+    const auto other = kit::read(b.filePath(Draft::fileName()));
+    const Review::Row editing{10, "Unsaved", 53, true, -1};
+    const Review::Row hidden{11, "Hidden", 54, true, -1};
+    const Review::Row gone{12, "No longer in the list", 55, false, -1};
+    Draft draft(folder);
+    CHECK(!draft.canUndoReset() && !draft.undoReset());
+    draft.choose(manual, targets, 2);
+    CHECK(draft.reset() && draft.canUndoReset() && !draft.canReset());
+    CHECK(draft.undoReset() && draft.restore(manual, targets) == 2);
+    CHECK(!QFileInfo::exists(file) && !draft.canUndoReset() && !draft.undoReset());
+    draft.choose(overridden, targets, 0);
+    draft.choose(cleared, targets, -1);
+    draft.choose(gone, targets, 1);
+    CHECK(draft.save());
+    const auto original = kit::read(file);
+    draft.choose(manual, targets, 1);
+    draft.choose(hidden, targets, 0);
+    draft.choose(overridden, targets, 2);
+    CHECK(draft.resetChecked({manual.name.toUpper(), hidden.name, cleared.name,
+                              overridden.name}));
+    CHECK(draft.canUndoReset() && !draft.undoWouldReplaceChoices());
+    CHECK(!Draft(folder).canUndoReset() && !Draft(b).canUndoReset());
+    CHECK(draft.restore(manual, targets) == -1 && draft.restore(cleared, targets) == 1);
+    const auto partial = kit::read(file);
+    draft.choose(editing, targets, 2);
+    CHECK(!draft.undoWouldReplaceChoices());
+    {
+      QLockFile lock(file + ".lock");
+      CHECK(lock.tryLock(0));
+      CHECK(!draft.reset() && draft.canUndoReset());
+      CHECK(!draft.undoReset() && draft.canUndoReset() && kit::read(file) == partial);
+      CHECK(draft.restore(manual, targets) == -1 && draft.restore(editing, targets) == 2);
+    }
+    const auto native = QDir::toNativeSeparators(file).toStdWString();
+    const auto attrs = GetFileAttributesW(native.c_str());
+    CHECK(SetFileAttributesW(native.c_str(), attrs | FILE_ATTRIBUTE_READONLY));
+    CHECK(!draft.undoReset() && draft.canUndoReset() && kit::read(file) == partial);
+    CHECK(SetFileAttributesW(native.c_str(), attrs));
+    CHECK(draft.undoReset() && !draft.canUndoReset() && kit::read(file) == original);
+    CHECK(draft.restore(manual, targets) == 1 && Draft(folder).restore(manual, targets) == 2);
+    CHECK(draft.restore(hidden, targets) == 0 && !Draft(folder).canReset(hidden.name));
+    CHECK(draft.restore(cleared, targets) == -1 && draft.restore(gone, targets) == 1);
+    CHECK(draft.restore(overridden, targets) == 2 && Draft(folder).restore(overridden, targets) == 0);
+    CHECK(draft.restore(editing, targets) == 2 && !Draft(folder).canReset(editing.name));
+    CHECK(!draft.undoReset() && !draft.undoWouldReplaceChoices());
+    CHECK(draft.reset() && draft.canUndoReset() && !draft.canReset());
+    draft.choose(manual, targets, 0);
+    CHECK(draft.undoWouldReplaceChoices());
+    CHECK(draft.undoReset() && !draft.canUndoReset() && kit::read(file) == original);
+    CHECK(draft.restore(manual, targets) == 1 && draft.restore(gone, targets) == 1);
+    CHECK(draft.restore(hidden, targets) == 0 && draft.restore(editing, targets) == 2);
+    CHECK(draft.save() && Draft(folder).restore(manual, targets) == 1);
+    CHECK(draft.resetChecked({manual.name}) && draft.reset());
+    CHECK(draft.undoReset() && !draft.undoReset());
+    CHECK(draft.restore(manual, targets) == -1 && draft.restore(editing, targets) == 2);
+    CHECK(draft.restore(cleared, targets) == -1 && draft.restore(gone, targets) == 1);
+    CHECK(draft.reset() && draft.canUndoReset());
+    Draft concurrent(folder);
+    concurrent.choose(manual, targets, 2);
+    CHECK(concurrent.save());
+    const auto changed = kit::read(file);
+    CHECK(!draft.undoReset() && draft.canUndoReset() && kit::read(file) == changed);
+    CHECK(!draft.canReset() && Draft(folder).restore(manual, targets) == 2);
+    CHECK(kit::read(b.filePath(Draft::fileName())) == other);
+  }
+  Draft first(a), stale(a);
+  first.choose(manual, targets, 1);
+  stale.choose(manual, targets, 2);
+  CHECK(first.save());
+  const auto before = kit::read(path);
+  CHECK(!stale.reset() && stale.restore(manual, targets) == 2);
+  CHECK(!stale.save() && kit::read(path) == before);
+  Draft locked(a);
+  locked.forget(manual.name);
+  {
+    QLockFile lock(path + ".lock");
+    CHECK(lock.tryLock(0));
+    CHECK(!locked.save());
+  }
+  CHECK(kit::read(path) == before);
+  const auto native = QDir::toNativeSeparators(path).toStdWString();
+  const auto attrs = GetFileAttributesW(native.c_str());
+  CHECK(SetFileAttributesW(native.c_str(), attrs | FILE_ATTRIBUTE_READONLY));
+  CHECK(!locked.resetChecked({manual.name}) && locked.canReset(manual.name));
+  CHECK(!locked.reset() && locked.canReset());
+  CHECK(!locked.save() && kit::read(path) == before);
+  CHECK(SetFileAttributesW(native.c_str(), attrs));
+  kit::write(path, "broken json");
+  Draft damaged(a);
+  CHECK(damaged.restore(manual, targets) == -1);
+  damaged.choose(manual, targets, 1);
+  CHECK(!damaged.canReset() && !damaged.reset());
+  CHECK(!damaged.canReset(manual.name) && !damaged.resetChecked({manual.name}));
+  CHECK(!damaged.save() && kit::read(path) == "broken json");
+  CHECK(QDir(profilesDir()).rename("OtherDraft", "RenamedDraft"));
+  CHECK(Draft(QDir(profilesDir() + "/RenamedDraft")).restore(manual, targets) == 1);
+}
+
 void copyingProfiles(Fixture& fx)
 {
   clearMods();
@@ -1197,6 +1841,10 @@ void copyingProfiles(Fixture& fx)
   kit::write(src + "/saves/save1.ess", "save");
   kit::write(src + "/saves/sub/save2.ess", "save two");
   kit::write(src + "/.hidden", "h");
+  const auto draft = LegacyModDestinations::fileName();
+  kit::write(src + "/" + draft, "draft");
+  kit::write(src + "/" + draft + ".lock", "lock");
+  kit::write(src + "/saves/sub/" + draft, "unrelated");
   writeModlist("Source", {"+A"});
   kit::write(src + "/settings.ini", "[General]\nLastUsed=old\nLocalSaves=true\n");
   // a junction to the folder itself: copying it would never end
@@ -1213,6 +1861,9 @@ void copyingProfiles(Fixture& fx)
     CHECK(copy->name() == "Copy");
     CHECK(QFileInfo::exists(profilesDir() + "/Copy/saves/sub/save2.ess"));
     CHECK(QFileInfo::exists(profilesDir() + "/Copy/.hidden"));
+    CHECK(!QFileInfo::exists(profilesDir() + "/Copy/" + draft));
+    CHECK(!QFileInfo::exists(profilesDir() + "/Copy/" + draft + ".lock"));
+    CHECK(kit::read(profilesDir() + "/Copy/saves/sub/" + draft) == "unrelated");
     CHECK(!QFileInfo::exists(profilesDir() + "/Copy/saves/loop"));
     CHECK(kit::logHas("not copying the link"));
     CHECK(!copy->setting("", "LastUsed").isValid());   // a copy hasn't been chosen yet
@@ -1631,6 +2282,11 @@ int main(int argc, char** argv)
   migrations(fx);
   std::printf("-- modList\n");
   modList(fx);
+  installInsideAndReopen(fx);
+  newModsFollowSection(fx);
+  legacyModsFollowMatchingBounds(fx);
+  manualLegacyReview(fx);
+  independentInstallOrders(fx);
   std::printf("-- enabledAndPriorities\n");
   enabledAndPriorities(fx);
   std::printf("-- renamingMods\n");
@@ -1638,6 +2294,7 @@ int main(int argc, char** argv)
   std::printf("-- unreadableModList\n");
   unreadableModList(fx);
   std::printf("-- copyingProfiles\n");
+  manualDestinationDrafts();
   copyingProfiles(fx);
   std::printf("-- filesAndNames\n");
   filesAndNames(fx);

@@ -54,6 +54,7 @@ internal static partial class UninstallTest
         Run("migrate", Migrate);
         Run("migrate mods in place", MigrateModsInPlace);
         Run("update", Update);
+        Run("restore preflight", RestorePreflight);
         Run("restore without registry entry", RestoreWithoutEntry);
         Run("update failures", UpdateFailures);
         Run("changed program files", ChangedProgramFiles);
@@ -2091,6 +2092,37 @@ internal static partial class UninstallTest
         object restored = Call("ReverseInstall", Request(target, "Restore", false, false, false), null);
         Expect((bool)Get(restored, "Success") && (string)Call("InstalledReleaseVersion", target) == "1.0.2",
             "restore keeps the version even without an earlier uninstall entry");
+    }
+
+    private static void RestorePreflight()
+    {
+        string target = Earlier("preflight", "1.1.0-beta.18");
+        UserData(target);
+        var before = Snapshot(target);
+        Package(false, "2.0.0", Release2);
+        Expect((bool)Get(Execute(UpdateOf(target)), "Success"), "update before restore checks");
+        string backup = (string)Get(Call("LoadState", target), "BackupDirectory");
+
+        // A single missing or damaged source must not restore the other files
+        // first, nor mark an untouched installation as partially restored.
+        var installed = Snapshot(target);
+        string previousInventory = Text(StateFile(target));
+        string originalDll = Path.Combine(backup, "uibase.dll");
+        byte[] intact = File.ReadAllBytes(originalDll);
+        File.WriteAllText(originalDll, "damaged");
+        Exception damaged = ExecuteThrows(Req(target, "Restore"));
+        Expect(damaged != null && Contains(damaged.Message, "uibase.dll") &&
+            Differs(installed, Snapshot(target)) == "" && Text(StateFile(target)) == previousInventory,
+            "a damaged backup leaves the entire installation and inventory intact");
+        File.Delete(originalDll);
+        Exception missing = ExecuteThrows(Req(target, "Restore"));
+        Expect(missing != null && Contains(missing.Message, "uibase.dll") &&
+            Differs(installed, Snapshot(target)) == "" && Text(StateFile(target)) == previousInventory,
+            "a missing backup leaves the entire installation and inventory intact");
+        File.WriteAllBytes(originalDll, intact);
+
+        Expect((bool)Get(Execute(Req(target, "Restore")), "Success") &&
+            Differs(before, Snapshot(target)) == "", "the repaired backup restores normally");
     }
 
     private static void Update()

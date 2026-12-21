@@ -134,7 +134,7 @@ internal static partial class UninstallTest
         SetVc(RegistryView.Registry64, "x64", 1, 14, 40, 33807);
         Expect(CallOn(vc, "InstalledVersion", "x64").Equals(new Version(14, 40, 33807)) && !(bool)CallOn(vc, "IsCurrent", "x64"), "14.40 is installed, and older than what the binaries are built with");
         SetVc(RegistryView.Registry32, "x64", 1, 14, 44, 0);
-        Expect(CallOn(vc, "InstalledVersion", "x64").Equals(new Version(14, 44, 0)) && (bool)CallOn(vc, "IsCurrent", "x64"), "the newer of the two views");
+        Expect(!(bool)CallOn(vc, "IsCurrent", "x64"), "stale registry after x64 uninstall: files missing");
         SetVc(RegistryView.Registry32, "x86", 0, 14, 50, 0);
         Expect(CallOn(vc, "InstalledVersion", "x86") == null, "a runtime that says it isn't installed");
         SetVc(RegistryView.Registry32, "x86", 1, "not a number", 1, 1);
@@ -142,8 +142,7 @@ internal static partial class UninstallTest
         Expect(CallOn(vc, "InstalledVersion", "x86").Equals(new Version(14, 31, 31103)), "a value that can't be read is said and skipped");
         ClearVc();
 
-        // Wine: Microsoft's DLLs copied into the prefix count, Wine's own don't
-        SetWine(true);
+        // Copies in the test directories stand in for the installed Windows runtime.
         string[] names = { "vcruntime140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll", "vcomp140.dll", "concrt140.dll", "vcruntime140_1.dll" };
         string system = FolderFor(Environment.SpecialFolder.System), systemX86 = FolderFor(Environment.SpecialFolder.SystemX86);
         Directory.CreateDirectory(system);
@@ -163,6 +162,20 @@ internal static partial class UninstallTest
                 if (oldest86 == null || version < oldest86) oldest86 = version;
             }
         }
+        SetVc(RegistryView.Registry64, "x64", 1, 14, 40, 33807);
+        SetVc(RegistryView.Registry32, "x64", 1, 14, 44, 0);
+        Expect(CallOn(vc, "InstalledVersion", "x64").Equals(new Version(14, 44, 0)) && (bool)CallOn(vc, "IsCurrent", "x64"), "the newer of the two views");
+        SetVc(RegistryView.Registry32, "x86", 1, 14, 52, 37029);
+        string missing86 = Path.Combine(systemX86, "msvcp140.dll");
+        File.Move(missing86, missing86 + ".saved");
+        Expect(!(bool)CallOn(vc, "IsCurrent", "x86") && (bool)CallOn(vc, "IsCurrent", "x64"),
+               "partial x86 install with a current registry value does not affect x64");
+        File.Move(missing86 + ".saved", missing86);
+        Expect((bool)CallOn(vc, "IsCurrent", "x86"), "x86 detected after restoring its DLL");
+        ClearVc();
+
+        // Wine: Microsoft's DLLs copied into the prefix count, Wine's own don't
+        SetWine(true);
         Expect(CallOn(vc, "InstalledVersion", "x64").Equals(oldest64) && CallOn(vc, "InstalledVersion", "x86").Equals(oldest86), "Microsoft's DLLs in the prefix: their oldest version " + oldest64);
         SetVc(RegistryView.Registry64, "x64", 1, 14, 20, 1);
         Expect(CallOn(vc, "InstalledVersion", "x64").Equals(oldest64), "an old registry entry doesn't hide newer DLLs");
@@ -289,6 +302,28 @@ internal static partial class UninstallTest
             string text = EnsureVc(true, report, out restart);
             Expect(text != null && Contains(text, "no vino de los servidores de Microsoft") && Contains(text, "x64, x86") && Contains(text, "https://aka.ms/vc14/vc_redist.x64.exe") && Contains(text, "https://aka.ms/vc14/vc_redist.x86.exe") && calls.Count == 0 && leftovers() == 0, "a download from anywhere else: refused, said with Microsoft's links, folder removed: " + text + leftovers());
             trusted.SetValue(null, new Func<Uri, bool>(address => address.Host == "127.0.0.1"));
+
+            // Both redistributables uninstalled, but Windows still advertises
+            // the old version. A successful exit alone cannot repair missing files.
+            SetVc(RegistryView.Registry64, "x64", 1, 14, 52, 37029);
+            SetVc(RegistryView.Registry32, "x86", 1, 14, 52, 37029);
+            File.Move(one, one + ".saved");
+            File.Move(missing86, missing86 + ".saved");
+            text = EnsureVc(true, null, out restart);
+            Expect(text != null && calls.SequenceEqual(new[] { "vc_redist.x64.exe", "vc_redist.x86.exe" }),
+                   "stale registry: both attempted and a no-op installer cannot claim success");
+            calls.Clear();
+            exitCode = delegate
+            {
+                string dll = calls.Last().Contains("x86") ? missing86 : one;
+                File.Move(dll + ".saved", dll);
+                return 0;
+            };
+            Expect(EnsureVc(true, null, out restart) == null && !restart && calls.Count == 2,
+                   "stale registry: both files restored and rechecked");
+            exitCode = () => 0;
+            calls.Clear();
+            ClearVc();
 
             said.Clear();
             server.Hits = 0;

@@ -252,6 +252,20 @@ class Write(unittest.TestCase):
                 self.assertEqual(written.count(b"\r\n"), raw.count(b"\r\n"))
                 self.assertIn("set b to ü", text)
 
+    def test_utf8_mode_does_not_mix_encodings_in_an_existing_ansi_file(self):
+        from unittest.mock import patch
+
+        original = self.folder / "old.ini"
+        original.write_bytes(b"set a to Se\xf1or\r\n")
+        target = self.folder / "merged.ini"
+        with patch("locale.getpreferredencoding", return_value="utf-8"), patch(
+            "locale.getencoding", return_value="cp1252"
+        ):
+            text = utils.merge_ini_tweaks([edit("set", "b", "ü")], original)
+            utils.write_ini(target, text, original)
+        self.assertIn("Señor", text)
+        self.assertEqual(target.read_bytes(), text.encode("cp1252"))
+
     def test_an_original_that_cannot_be_read_writes_in_the_code_page(self):
         import locale
 

@@ -16082,6 +16082,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>Oude mods verplaatsen…</translation>
+    </message>
+    <message>
       <source>Add to list</source>
       <translation>Aan lijst toevoegen</translation>
     </message>
@@ -16253,6 +16257,178 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>Herstel ongedaan maken</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>Zet de bestemmingen en vinkjes terug naar de situatie vóór het laatste herstel in deze voorvertoning.</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>De vorige bestemmingen en vinkjes in profiel ‘%1’ terugzetten? Nieuwere keuzes voor dezelfde mods en de huidige vinkjes worden vervangen. Er worden geen mods verplaatst.</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>Het herstel kon niet ongedaan worden gemaakt. De bestemmingen en vinkjes zijn ongewijzigd.</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>Aangevinkte herstellen</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>Alle suggesties herstellen</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>Profiel ‘%1’ · Aangevinkt: %2 · Verborgen door filter: %3
+
+Alleen voor aangevinkte mods worden de automatische suggesties hersteld en de vinkjes verwijderd. Andere bestemmingen blijven behouden. Er worden geen mods verplaatst.</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>Suggesties herstellen</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>Alle handmatig gekozen bestemmingen in profiel ‘%1’ worden direct gewist, ook die van verborgen mods. De automatische suggesties worden hersteld en alle vinkjes worden verwijderd zonder mods te verplaatsen.</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>Kan de handmatig gekozen bestemmingen niet wissen. De opgeslagen keuzes zijn niet gewijzigd.</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>Bij het sluiten van het voorbeeld worden de handmatig gekozen bestemmingen voor dit profiel opgeslagen en alle vinkjes verwijderd.</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>Kan de handmatig gekozen bestemmingen voor dit profiel niet opslaan. Controleer het bestand of open het voorbeeld opnieuw.</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>Alles uitvinken</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>Vinkt alle mods uit, ook verborgen mods. Alle gekozen bestemmingen blijven behouden.</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>Suggesties aanvinken (%1)</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>Vinkt alle mods met de voorgestelde bestemming aan, ook verborgen mods. Vinkt de overige mods uit zonder hun bestemming te wijzigen.</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>Oude mods verplaatsen</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>De modlijst van dit profiel is alleen-lezen of niet beschikbaar.</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>Dit profiel heeft geen scheidingstekens.</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>Er zijn geen mods zonder opgeslagen sectie met een hogere prioriteit dan het laatste scheidingsteken.</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Sluiten</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>Oude mods verplaatsen · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>Deze mods hebben een hogere prioriteit dan het laatste scheidingsteken en geen opgeslagen sectie. Vink de mods aan die je wilt verplaatsen. Alleen dit profiel wordt gewijzigd. De activeringsstatus van alle mods en de onderlinge volgorde van de overige mods blijven behouden.</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>Filteren op modnaam</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>Alleen aangevinkte mods tonen</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>Mod</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>Status</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>Bestemming</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>Nieuwe prioriteit</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>Vóór het eerste scheidingsteken</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>Kies een bestemming…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1 (suggestie)</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>Ingeschakeld</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>Uitgeschakeld</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>Selecteer een rij om de bestemming te wijzigen. Suggesties vereisen overeenkomende scheidingstekens in andere profielen.</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>Aangevinkte mods verplaatsen</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>Aangevinkt: %1 van %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · Zonder bestemming: %1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · Verborgen door filter: %1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>Bestemming voor %1</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>Het profiel of de modlijsten zijn gewijzigd of niet beschikbaar. Open het voorbeeld opnieuw voordat je mods verplaatst.</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>Kan de nieuwe modvolgorde niet opslaan: %1</translation>
+    </message>
     <message>
       <source>Version</source>
       <translation>Versie</translation>

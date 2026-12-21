@@ -9914,6 +9914,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>Переместить старые моды…</translation>
+    </message>
+    <message>
       <source>Add to list</source>
       <translation>Добавить в список</translation>
     </message>
@@ -10032,6 +10036,178 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>Отменить сброс</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>Восстановить назначения и отметки до последнего сброса в этом окне предпросмотра.</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>Восстановить прежние назначения и отметки в профиле «%1»? Более поздние назначения для тех же модов и текущие отметки будут заменены. Моды не будут перемещены.</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>Не удалось отменить сброс. Назначения и отметки остались без изменений.</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>Сбросить отмеченные</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>Восстановить все подсказки</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>Профиль «%1» · Отмечено: %2 · Скрыто фильтром: %3
+
+Только для отмеченных модов будут восстановлены автоматические подсказки и сняты отметки. Остальные места назначения сохранятся. Моды не будут перемещены.</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>Восстановить подсказки</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>Все выбранные вручную места назначения в профиле «%1» будут немедленно удалены, в том числе для скрытых модов. Автоматические подсказки будут восстановлены, а все отметки сняты без перемещения модов.</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>Не удалось удалить выбранные вручную места назначения. Сохранённые варианты остались без изменений.</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>При закрытии окна предпросмотра выбранные вручную места назначения сохраняются для этого профиля, а все отметки снимаются.</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>Не удалось сохранить выбранные вручную места назначения для этого профиля. Проверьте файл или заново откройте окно предпросмотра.</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>Снять все отметки</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>Снимает отметки со всех модов, включая скрытые. Все выбранные места назначения сохраняются.</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>Отметить предложенные (%1)</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>Отмечает все моды с предложенным местом назначения, включая скрытые. Снимает отметки с остальных, не меняя их места назначения.</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>Переместить старые моды</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>Список модов этого профиля доступен только для чтения или недоступен.</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>В этом профиле нет разделителей.</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>Нет модов без сохранённого раздела с приоритетом выше последнего разделителя.</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Закрыть</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>Переместить старые моды · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>У этих модов приоритет выше последнего разделителя и нет сохранённого раздела. Отметьте моды для перемещения. Изменится только этот профиль. Состояние активации модов и взаимный порядок остальных модов сохранятся.</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>Фильтр по названию мода</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>Только отмеченные</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>Мод</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>Состояние</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>Куда переместить</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>Новый приоритет</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>Перед первым разделителем</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>Выберите место…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1 (рекомендуется)</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>Включён</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>Отключён</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>Выберите строку, чтобы изменить место назначения. Подсказки появляются при совпадении разделителей в других профилях.</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>Переместить отмеченные моды</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>Отмечено: %1 из %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · Без места назначения: %1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · Скрыто фильтром: %1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>Куда переместить %1</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>Профиль или списки модов изменились либо недоступны. Перед перемещением модов заново откройте предварительный просмотр.</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>Не удалось сохранить новый порядок модов: %1</translation>
+    </message>
     <message>
       <source>This will move all files from Overwrite into a new, regular mod.
 Please enter a name:</source>

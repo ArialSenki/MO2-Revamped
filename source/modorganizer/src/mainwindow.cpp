@@ -4253,6 +4253,12 @@ void MainWindow::on_profileBox_currentIndexChanged(int index)
   // select has changed, save stuff
   if ((previousIndex != -1) && (m_OrganizerCore.currentProfile() != nullptr) &&
       m_OrganizerCore.currentProfile()->exists()) {
+    if (!m_OrganizerCore.currentProfile()->writeModlistNow(true)) {
+      QSignalBlocker block(ui->profileBox);
+      m_OldProfileIndex = previousIndex;
+      ui->profileBox->setCurrentIndex(previousIndex);
+      return;
+    }
     m_OrganizerCore.saveCurrentLists();
   }
 
@@ -8229,8 +8235,8 @@ void MainWindow::createProfileBackup(bool includeModList, bool includePluginOrde
   QStringList failedParts;
 
   if (includeModList) {
-    profile->writeModlistNow(true);
-    if (!createBackup(profile->getModlistFileName(), now)) {
+    if (!profile->writeModlistNow(true) ||
+        !createBackup(profile->getModlistFileName(), now)) {
       failedParts.append(tr("mod list"));
     }
   }
@@ -8607,8 +8613,8 @@ void MainWindow::restoreModListBackup()
             tr("Restore backup"), tr("Cancel"))) {
       return;
     }
-    m_OrganizerCore.currentProfile()->writeModlistNow(true);
-    if (!backUpBeforeRestore({modlistName})) {
+    if (!m_OrganizerCore.currentProfile()->writeModlistNow(true) ||
+        !backUpBeforeRestore({modlistName})) {
       showProfileBackupPrompt(this, tr("Restore failed"),
                               tr("The current mod list could not be backed up."),
                               tr("No files were restored."), tr("OK"));

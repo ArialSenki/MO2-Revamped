@@ -470,10 +470,12 @@ public:
   }
   // what the profile has on disk: refreshModStatus() reads it back
   bool diskWritten = false;
+  std::vector<QString> savedOrder;
   std::map<QString, bool> disk;
   void save()
   {
     diskWritten = true;
+    savedOrder = order;
     disk        = enabled;
   }
   void cancelModlistWrite() override { calls.push_back("cancelWrite"); }
@@ -1260,6 +1262,32 @@ void testFlags()
   CHECK(modelOk());
 }
 
+void testPriorityBatch()
+{
+  Rig r("modlist-batch");
+  four(r);
+  r.startTester();
+  QSignalSpy prios(r.list.get(), &ModList::modPrioritiesChanged);
+  QSignalSpy layouts(r.list.get(), &QAbstractItemModel::layoutChanged);
+  QSignalSpy before(r.list.get(), &QAbstractItemModel::layoutAboutToBeChanged);
+  QStringList moves;
+  r.list->onModMoved([&](const QString& name, int from, int to) {
+    moves << QString("%1 %2 %3").arg(name).arg(from).arg(to);
+  });
+  CHECK(!r.list->applyPriorityBatch({}, [] { return true; }));
+  CHECK(!r.list->applyPriorityBatch({4}, [] { return true; }));
+  CHECK(!r.list->applyPriorityBatch({2, 3}, [] { return false; }));
+  CHECK(prios.isEmpty() && moves.isEmpty() && layouts.count() == before.count());
+  CHECK(r.list->applyPriorityBatch({2, 3}, [&] {
+    r.host.order = {"C", "A", "D", "B"};
+    return true;
+  }));
+  CHECK(prios.count() == 1 && layouts.count() == 2 && layouts.count() == before.count());
+  CHECK(prios.first().first().value<QModelIndexList>().size() == 2);
+  CHECK(moves == QStringList({"C 2 0", "D 3 2"}));
+  CHECK(modelOk());
+}
+
 void testPriorities()
 {
   Rig r("modlist-priorities");
@@ -1272,6 +1300,7 @@ void testPriorities()
 
   r.list->changeModPriority(0, 2);
   CHECK(r.priorityOrder() == QStringList({"B", "C", "A", "D"}));
+  CHECK(r.host.savedOrder == r.host.order);
   CHECK(prios.count() == 1 && layouts.count() == 1);
   // several at once keep their order
   r.list->changeModPriority(std::vector<int>{3, 1}, 0);  // D and B to the top
@@ -1806,6 +1835,14 @@ void testRemoveForce()
   r.startTester();
   QSignalSpy origin(r.list.get(), &ModList::removeOrigin);
   QSignalSpy uninstalled(r.list.get(), &ModList::modUninstalled);
+  // A failed flush must not delete folders or change indices before retry.
+  r.host.writeWorks = false;
+  r.list->removeRowForce(0, QModelIndex());
+  CHECK(r.list->rowCount() == 4 && r.host.enabled["A"]);
+  r.list->removeModsForce({"A", "B"});
+  CHECK(r.list->rowCount() == 4 && r.host.enabled["A"] && r.host.enabled["B"]);
+  CHECK(origin.count() == 0 && uninstalled.count() == 0);
+  r.host.writeWorks = true;
   r.list->removeRowForce(77, QModelIndex());  // no such row
   r.host.profile = false;
   r.list->removeRowForce(0, QModelIndex());
@@ -2070,7 +2107,7 @@ int main(int argc, char** argv)
   });
   app.setProperty("dataPath", kit::scratch("modlist-data"));
 
-  testColumns();testDataBasics();testDataLook();testToolTips();testSetData();testFlags();testPriorities();testActive();testNotifyChange();testDrops();testApi();testRemoveRows();testRemoveForce();testRemoveMods();testRemoveApi();testRemoveOrder();
+  testColumns();testDataBasics();testDataLook();testToolTips();testSetData();testFlags();testPriorities();testPriorityBatch();testActive();testNotifyChange();testDrops();testApi();testRemoveRows();testRemoveForce();testRemoveMods();testRemoveApi();testRemoveOrder();
 
   CHECK(modelOk());
   return kit::finish("modlist_test");

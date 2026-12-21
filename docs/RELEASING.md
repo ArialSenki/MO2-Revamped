@@ -26,6 +26,21 @@ links to, and `MO2R_NEXUS_DOMAIN`/`MO2R_NEXUS_MOD_ID` (site/2612 in Modding
 Tools), which the endorse button endorses. `MO2R_NEXUS_SSO_SLUG` stays empty
 until Nexus registers MO2 Revamped's own sign-in.
 
+## Check the test runtime
+
+When testing a Windows candidate with a prebuilt uibase, pass the candidate's
+payload manifest to the coverage script. A different uibase.dll can change
+what happens when a profile file is locked. Use the import library from the
+corresponding build. The check compares the DLL against the manifest before
+preparing the output directory and again after copying it.
+
+```powershell
+./source/revamped/tests/cpp/coverage.ps1 -Only organizer -OnlyTests profile_test -PrebuiltUibase $runtimeDir -PayloadManifest $manifestPath -Out $newTestDir
+```
+
+Use a fresh output directory for each candidate. The manifest is the JSON
+file containing the release's list of files and SHA-256 digests.
+
 ## Tag and channel
 
 The GitHub tag is the version with a `v` in front, and its suffix says who hears

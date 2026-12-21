@@ -15160,6 +15160,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>重新排列旧模组…</translation>
+    </message>
+    <message>
       <source>Expand all</source>
       <translation>全部展开</translation>
     </message>
@@ -15297,6 +15301,178 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>撤销重置</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>恢复本次预览中上次重置前的目标位置和勾选状态。</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>要恢复配置文件“%1”之前的目标位置和勾选状态吗？这将替换之后为相同模组选择的目标位置和当前的勾选状态。不会移动任何模组。</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>无法撤销重置。目标位置和勾选状态未更改。</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>重置已勾选项</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>恢复所有建议</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>配置“%1” · 已勾选：%2 · 已被筛选器隐藏：%3
+
+仅对已勾选的模组恢复自动建议并取消勾选。其他目标位置将保留。不会移动任何模组。</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>恢复建议</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>这将立即清除配置“%1”中所有手动选择的目标位置，包括隐藏模组的目标位置。将恢复自动建议并取消勾选所有模组，不会移动任何模组。</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>无法清除手动选择的目标位置。已保存的选择未更改。</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>关闭预览时会为此配置保存手动选择的目标位置，并取消所有勾选。</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>无法为此配置保存手动选择的目标位置。请检查文件或重新打开预览。</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>全部取消勾选</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>取消勾选所有模组，包括隐藏的模组。保留所有已选的目标位置。</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>勾选建议项（%1）</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>勾选所有使用建议目标位置的模组，包括隐藏的模组。取消勾选其他模组，但不更改其目标位置。</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>重新排列旧模组</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>此配置的模组列表为只读或不可用。</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>此配置没有分隔符。</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>没有优先级高于最后一个分隔符且未记录分区的模组。</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>关闭</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>重新排列旧模组 · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>这些模组的优先级高于最后一个分隔符，且未记录分区。请勾选要移动的模组。更改仅应用于此配置。所有模组的启用状态和其他模组的相对顺序将保持不变。</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>按模组名称筛选</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>仅显示已勾选项</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>模组</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>状态</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>目标位置</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>新优先级</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>第一个分隔符之前</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>选择目标位置…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1（建议）</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>已启用</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>已禁用</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>选择一行以更改目标位置。仅当其他配置中的分隔符匹配时才会提供建议。</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>移动已勾选的模组</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>已勾选：%1 / %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · 未指定目标位置：%1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · 已被筛选器隐藏：%1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>%1 的目标位置</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>配置或模组列表已更改或不可用。请先重新打开预览，再移动模组。</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>无法保存新的模组顺序：%1</translation>
+    </message>
     <message>
       <source>Version</source>
       <translation>版本</translation>

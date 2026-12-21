@@ -67,15 +67,20 @@ namespace Mo2RevampedSetup
             // functions MO2 uses
             if ((best == null || best < Required) && WineHost.IsRunning)
             {
-                Version files = WinePrefixDllVersion(architecture);
+                Version files = RuntimeDllVersion(architecture, true);
                 if (files != null && (best == null || files > best)) best = files;
+            }
+            // Windows can keep Installed=1 after both runtime MSIs are gone.
+            // Check the files before skipping a download and again after setup.
+            if (best != null && best >= Required && !WineHost.IsRunning)
+            {
+                Version files = RuntimeDllVersion(architecture, false);
+                if (files == null || files < best) return files;
             }
             return best;
         }
 
-        // the oldest of Microsoft's runtime DLLs in a Wine prefix, or null when
-        // one is missing or is Wine's own
-        private static Version WinePrefixDllVersion(string architecture)
+        private static Version RuntimeDllVersion(string architecture, bool wine)
         {
             try
             {
@@ -94,17 +99,21 @@ namespace Mo2RevampedSetup
                 foreach (string name in names)
                 {
                     string path = Path.Combine(folder, name);
-                    if (!File.Exists(path) || IsWineDll(path)) return null;
+                    if (!File.Exists(path) || (wine && IsWineDll(path)))
+                    {
+                        SetupDiagnostics.Info("Missing Visual C++ " + architecture + " runtime file: " + name);
+                        return null;
+                    }
                     Version version = NativeFileVersion(path);
                     if (version == null) return null;
                     if (oldest == null || version < oldest) oldest = version;
                 }
-                SetupDiagnostics.Info("Visual C++ " + architecture + " DLLs in the Wine prefix: " + oldest + ".");
+                SetupDiagnostics.Info("Visual C++ " + architecture + " runtime DLLs: " + oldest + ".");
                 return oldest;
             }
             catch (Exception ex)
             {
-                SetupDiagnostics.Error("Could not read the Visual C++ " + architecture + " DLLs of the Wine prefix.", ex);
+                SetupDiagnostics.Error("Could not read the Visual C++ " + architecture + " runtime DLLs.", ex);
                 return null;
             }
         }

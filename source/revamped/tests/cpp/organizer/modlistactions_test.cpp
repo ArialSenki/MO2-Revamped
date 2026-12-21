@@ -355,8 +355,10 @@ void testInstall()
   // from a file: at the mod's priority, at the end of the separator's section
   r.actions->installMod("x.zip");
   r.actions->installMod("x.zip", r.at(2));
+  CHECK(r.core.lastSection.isEmpty());
   r.actions->installMod("x.zip", r.at(1));  // separator "one": before "two"
   r.actions->installMod("x.zip", r.at(3));  // the last separator: the end
+  CHECK(r.core.lastSection == QStringList{"two_separator", "asc"});
   CHECK(calls == N{"install x.zip -1 0 - ", "install x.zip 2 0 - ",
                    "install x.zip 3 0 - ", "install x.zip -1 0 - "});
   calls.clear();
@@ -383,6 +385,16 @@ void testInstall()
   r.view->order          = Qt::AscendingOrder;
   r.actions->installMod("", r.at(2));
   CHECK(calls == N{"installArchives a.7z,b.zip,C.zip 2"});
+  calls.clear();
+  FileDialogMemory::next = {"two.zip", "one.zip"};
+  r.actions->installMod("", r.at(1));
+  CHECK(calls == N{"installArchives one.zip,two.zip 3"});
+  calls.clear();
+  r.view->order = Qt::DescendingOrder;
+  FileDialogMemory::next = {"two.zip", "one.zip"};
+  r.actions->installMod("", r.at(3));
+  CHECK(r.core.lastSection == QStringList{"two_separator", "desc"});
+  CHECK(calls == N{"installArchives one.zip,two.zip 2"});
 
   // a failure is shown
   r.core.installThrows = true;

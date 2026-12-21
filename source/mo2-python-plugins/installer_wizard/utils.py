@@ -23,7 +23,9 @@ def _ini_encoding(raw: bytes) -> str:
     try:
         raw.decode("utf-8")
     except UnicodeDecodeError:
-        return locale.getpreferredencoding(False)
+        # Python UTF-8 mode changes getpreferredencoding() even when Windows
+        # still uses a legacy code page. Keep existing ANSI files consistent.
+        return locale.getencoding()
     return "utf-8"
 
 

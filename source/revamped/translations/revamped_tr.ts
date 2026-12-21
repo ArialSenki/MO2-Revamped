@@ -15226,6 +15226,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>Eski modları yeniden konumlandır…</translation>
+    </message>
+    <message>
       <source>Add to list</source>
       <translation>Listeye ekle</translation>
     </message>
@@ -15369,6 +15373,178 @@ Lütfen bir isim girin:</translation>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>Sıfırlamayı geri al</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>Bu önizlemedeki son sıfırlamadan önceki hedefleri ve işaretleri geri getirir.</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>“%1” profilindeki önceki hedefler ve işaretler geri getirilsin mi? Aynı modlar için daha sonra yapılan seçimler ve mevcut işaretler değiştirilecek. Hiçbir mod taşınmayacak.</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>Sıfırlama geri alınamadı. Hedefler ve işaretler değiştirilmedi.</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>İşaretlileri sıfırla</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>Tüm önerileri geri yükle</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>“%1” profili · İşaretlenen: %2 · Filtreyle gizlenen: %3
+
+Yalnızca işaretli modların otomatik önerileri geri yüklenir ve işaretleri kaldırılır. Diğer hedefler korunur. Hiçbir mod taşınmaz.</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>Önerileri geri yükle</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>“%1” profilinde elle seçilen tüm hedefler, gizli modların hedefleri de dahil olmak üzere hemen silinir. Otomatik öneriler geri yüklenir ve modlar taşınmadan tüm işaretler kaldırılır.</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>Elle seçilen hedefler silinemedi. Kayıtlı seçimler değiştirilmedi.</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>Önizlemeyi kapattığınızda elle seçilen hedefler bu profil için kaydedilir ve tüm işaretler kaldırılır.</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>Bu profil için elle seçilen hedefler kaydedilemedi. Dosyayı kontrol edin veya önizlemeyi yeniden açın.</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>Tüm işaretleri kaldır</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>Gizli olanlar dahil tüm modların işaretlerini kaldırır. Seçilen tüm hedefler korunur.</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>Önerilenleri işaretle (%1)</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>Gizli olanlar dahil önerilen hedefi kullanan tüm modları işaretler. Diğer modların hedeflerini değiştirmeden işaretlerini kaldırır.</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>Eski modları yeniden konumlandır</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>Bu profilin mod listesi salt okunur veya kullanılamıyor.</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>Bu profilde ayırıcı yok.</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>Kayıtlı bölümü olmayan hiçbir modun önceliği son ayırıcınınkinden yüksek değil.</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Kapat</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>Eski modları yeniden konumlandır · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>Bu modların önceliği son ayırıcınınkinden yüksek ve kayıtlı bölümleri yok. Taşımak istediklerinizi işaretleyin. Yalnızca bu profil değişir. Modların etkinlik durumu ve diğer modların birbirine göre sırası korunur.</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>Mod adına göre filtrele</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>Yalnızca işaretlileri göster</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>Mod</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>Durum</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>Hedef</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>Yeni öncelik</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>İlk ayırıcıdan önce</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>Hedef seçin…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1 (önerilen)</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>Etkin</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>Devre dışı</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>Hedefi değiştirmek için bir satır seçin. Öneriler için diğer profillerdeki ayırıcıların eşleşmesi gerekir.</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>İşaretli modları taşı</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>İşaretlenen: %1 / %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · Hedefi eksik: %1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · Filtreyle gizlenen: %1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>%1 için hedef</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>Profil veya mod listeleri değişti ya da kullanılamıyor. Modları taşımadan önce önizlemeyi yeniden açın.</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>Yeni mod sırası kaydedilemedi: %1</translation>
+    </message>
     <message>
       <source>Version</source>
       <translation>Sürüm</translation>

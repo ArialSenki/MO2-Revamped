@@ -305,7 +305,13 @@ public:
   void diskContentModified() override { ++m_diskModified; }
   void prefetch() override {}
 
-  QVariant pluginSetting(const QString&, const QString&, const QVariant& d) const override { return d; }
+  QVariant sectionHint;
+  QVariant pluginSetting(const QString& plugin, const QString& key,
+                         const QVariant& d) const override
+  {
+    return plugin == "MO2Revamped" && key == "installSection" && sectionHint.isValid()
+               ? sectionHint : d;
+  }
   std::map<QString, QVariant> pluginSettings(const QString&) const override { return {}; }
   bool setPluginSetting(const QString&, const QString&, const QVariant&) override { return false; }
   std::map<QString, QVariant> clearPluginSettings(const QString&) override { return {}; }

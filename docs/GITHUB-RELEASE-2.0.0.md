@@ -1,26 +1,41 @@
-**Unstable development pre-release for Windows 10 and 11 x64.** Please test with a separate installation and a disposable profile. Back up profiles, saves, downloads and mods before starting. Keep your everyday setup on its current release.
+**Windows 10 and 11 (64-bit) · Release candidate for testing**
+
+If a FOMOD stopped opening in dev.1 with a missing `ModuleConfig.xml` error, please try RC.2 with the same archive. The fix is in the shared installer. It now looks in the temporary folder created for each installation. I verified both the Skyrim SE/AE and VR options in JContainers NG 3.8.1 and tested a multi-step installer with cancellation and changes to earlier choices.
+
+## What changed since dev.1
+
+- **Profile order** — Mods installed inside a section can now keep that placement when another profile first sees them. Existing entries keep their priority and enabled state. Older mods can inherit a section when the other profiles agree.
+- **Reposition legacy mods** — If older mods already sit at the bottom, open the preview to choose which ones to move. Select suggested moves together or pick a destination for an ambiguous mod. Clearing the check marks keeps your choices. Manual destinations are saved per profile. Reset all or just the checked ones and undo the last reset while the preview is open.
+- **Filtered lists** — Switching profiles refreshes the filtered mod list.
+- **Visual C++** — Setup checks for missing runtime DLLs even when Windows still reports the runtime as installed.
 
 ## What to try
 
-- Install a script extender such as SKSE as a mod and switch between test profiles.
-- Check game files for changes and try the optional game-folder deployment for Cyberpunk 2077 on a test copy.
-- Test the installer in your language. This build includes changes to Windows registry permissions, migration from previous installations, backup verification and handling of Nexus links.
+Use a separate test installation with a fresh profile. If upgrading, use a backed-up test copy. Try reopening MO2 after installing a mod inside a section, then switch to a profile with a different order. Check that the existing order stays intact.
 
 ## Download
 
-Download `MO2-Revamped-Setup-2.0.0-dev.1.exe` and compare its SHA-256 with `SHA256SUMS.txt`. The installer is unsigned. Windows may show a SmartScreen warning or request administrator approval. Close MO2 and use **Install MO2 Revamped** in a separate folder. Keep test data separate too.
+1. Back up your profiles, saves, mods and downloads. Close MO2.
+2. Download `MO2-Revamped-Setup-2.0.0-rc.2.exe` and check its SHA-256 against `SHA256SUMS.txt`. The installer is unsigned, so Windows may show a SmartScreen warning or ask for administrator approval.
+3. Choose **Install MO2 Revamped** and select a separate folder. Keep your test files separate from your everyday setup.
 
-## Updates and recovery
+For release candidates, choose the beta or development channel in **Settings > General > Updates**.
 
-The development update channel includes this build. You can choose your channel in Settings > General > Updates. To test **Update** use a backed-up test installation. **Restore** requires a verified backup. Legacy installations may need a fresh update to create one. Use the uninstaller to remove the test build. Keep your independent backups until you have verified your data.
+## How to go back
 
-## Testing and limitations
+**Restore** rolls back the program using a verified backup. Older installations may need an update to create one. To remove a separate test installation, run its uninstaller. Keep your own backups of saves and mods, since rolling back MO2 won’t undo changes to them.
 
-Both Windows payloads passed file integrity and startup checks. Testing used isolated environments. Real game sessions, large mod lists and every possible upgrade path still need testing. Please [report issues](https://github.com/ArialSenki/MO2-Revamped/issues) with your game, Windows version, previous MO2 version, steps, expected result and actual result. Remove personal paths, API keys and private links from logs.
+## Found a bug?
 
-## Help test Linux support
+Both Windows editions passed file integrity and startup checks. I also tested upgrading from beta 21, restoring and uninstalling in an isolated environment. Automatic installation of both Visual C++ runtimes on clean Windows still needs testing. Feedback from real play sessions is welcome. For FOMOD issues, please include the mod link, archive version and exact error message.
 
-Linux support is planned for a future update after further testing. Volunteers for Wine, Steam, Proton and Steam Deck are welcome. Tell us your distribution, GPU, drivers, runtime version and games you can test in [GitHub Issues](https://github.com/ArialSenki/MO2-Revamped/issues).
+[Open an issue](https://github.com/ArialSenki/MO2-Revamped/issues) with your game, Windows version, previous MO2 version and the steps to reproduce the problem. Tell me what you expected and what happened. Remove personal paths, API keys and private links from any logs or screenshots.
+
+## Want to help test Linux support?
+
+Linux support is planned for a future update. If you can test with Wine, Steam, Proton or Steam Deck, [let me know](https://github.com/ArialSenki/MO2-Revamped/issues) which games you can try, your distribution, GPU, driver and Wine or Proton version.
+
+Thanks for helping me get 2.0.0 ready.
 
 ## New since 1.0.2
 
@@ -37,6 +52,9 @@ Linux support is planned for a future update after further testing. Volunteers f
 - Faster with huge lists, and a faster virtual file system.
 
 ## New since beta 21
+
+- **Profile order** is preserved when a mod first appears in another profile. MO2 uses the recorded section when available. For older mods it can use a consistent section from existing profiles. Existing entries keep their priority and enabled state. Mods already at the end stay there until you choose to move them.
+- **Reposition legacy mods** lets you check suggested moves together or clear the check marks without losing your manual destinations. You can reset all destinations in the current profile or just the checked ones, then undo the last reset in the open preview.
 
 - **Script extenders as a mod:** the first option when you install one. MO2 puts
   the loader in the game folder for the run and takes it out when the game

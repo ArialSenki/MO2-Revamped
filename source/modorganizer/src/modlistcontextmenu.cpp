@@ -201,6 +201,12 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
   disableAction->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/disable.svg"));
 
   addMenuSection(this, tr("Maintenance"));
+  auto* review = addAction(tr("Reposition legacy mods…"), view, [view] {
+    view->actions().reviewLegacyMods();
+  });
+  review->setObjectName(QStringLiteral("reviewLegacyMods"));
+  review->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/separator.svg"));
+  review->setEnabled(core.currentProfile() != nullptr);
   QAction* updatesAction = addAction(tr("Check for updates"), [=]() {
     view->actions().checkModsForUpdates();
   });

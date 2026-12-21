@@ -15723,6 +15723,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>Перемістити старі моди…</translation>
+    </message>
+    <message>
       <source>Add to list</source>
       <translation>Додати до списку</translation>
     </message>
@@ -15863,6 +15867,178 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>Скасувати скидання</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>Відновлює місця призначення й позначки, які були до останнього скидання в цьому вікні попереднього перегляду.</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>Відновити попередні місця призначення й позначки в профілі «%1»? Новіші призначення для тих самих модів і поточні позначки буде замінено. Жоден мод не буде переміщено.</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>Не вдалося скасувати скидання. Місця призначення й позначки залишилися без змін.</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>Скинути позначені</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>Відновити всі пропозиції</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>Профіль «%1» · Позначено: %2 · Приховано фільтром: %3
+
+Лише для позначених модів буде відновлено автоматичні пропозиції та знято позначки. Решта місць призначення збережеться. Жоден мод не буде переміщено.</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>Відновити пропозиції</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>Усі вибрані вручну місця призначення у профілі «%1» буде негайно видалено, зокрема й для прихованих модів. Автоматичні пропозиції буде відновлено, а всі позначки знято без переміщення модів.</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>Не вдалося видалити вибрані вручну місця призначення. Збережені варіанти залишилися без змін.</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>Коли ви закриваєте попередній перегляд, вибрані вручну місця призначення зберігаються для цього профілю, а всі позначки знімаються.</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>Не вдалося зберегти вибрані вручну місця призначення для цього профілю. Перевірте файл або знову відкрийте попередній перегляд.</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>Зняти всі позначки</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>Знімає позначки з усіх модів, зокрема прихованих. Усі вибрані місця призначення зберігаються.</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>Позначити запропоновані (%1)</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>Позначає всі моди із запропонованим місцем призначення, зокрема приховані. Знімає позначки з решти модів, не змінюючи їхні місця призначення.</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>Перемістити старі моди</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>Список модів цього профілю доступний лише для читання або недоступний.</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>Цей профіль не має роздільників.</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>Немає модів без збереженого розділу з пріоритетом вищим за останній роздільник.</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>Закрити</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>Перемістити старі моди · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>Ці моди мають вищий пріоритет за останній роздільник і не мають збереженого розділу. Позначте моди для переміщення. Зміниться лише цей профіль. Стан активації модів і взаємний порядок решти модів збережуться.</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>Фільтрувати за назвою мода</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>Лише позначені</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>Мод</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>Стан</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>Куди перемістити</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>Новий пріоритет</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>Перед першим роздільником</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>Виберіть місце…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1 (рекомендовано)</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>Увімкнено</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>Вимкнено</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>Виберіть рядок, щоб змінити місце призначення. Пропозиції з’являються, коли роздільники в інших профілях збігаються.</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>Перемістити позначені моди</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>Позначено: %1 з %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · Без місця призначення: %1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · Приховано фільтром: %1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>Куди перемістити %1</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>Профіль або списки модів змінилися чи недоступні. Перед переміщенням модів знову відкрийте попередній перегляд.</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>Не вдалося зберегти новий порядок модів: %1</translation>
+    </message>
     <message>
       <source>Version</source>
       <translation>Версія</translation>

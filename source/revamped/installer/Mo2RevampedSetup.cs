@@ -1690,6 +1690,37 @@ namespace Mo2RevampedSetup
             catch { return false; }
         }
 
+        // A bad copy discovered halfway through a manual restore used to leave
+        // a mixture of releases. Check every source we will need before changing
+        // the inventory or the first program file. RestoreFiles still rechecks
+        // each copy immediately before use and supports interrupted retries.
+        private static void CheckRestoreSources(InstallState state, string target)
+        {
+            foreach (InstallFileState file in state.Files)
+            {
+                if (!file.ExistedBefore || file.IsUserData || IsMigrationDataPath(file.Path) ||
+                    (file.IsPortableMarker && HasPortableUserData(target))) continue;
+
+                // Older records can contain entries without a digest. Keep
+                // reporting unsafe paths through RestoreFiles without using them.
+                string destination;
+                try { destination = SafeCombine(target, file.Path); }
+                catch { continue; }
+                if (File.Exists(destination))
+                {
+                    string current = HashFile(destination);
+                    if (!String.IsNullOrEmpty(file.OriginalSha256) && HashEquals(current, file.OriginalSha256)) continue;
+                    if (!HashEquals(current, file.InstalledSha256) && !IsPythonCache(file.Path)) continue;
+                }
+
+                string backup = SafeCombine(state.BackupDirectory, file.Path);
+                if (!File.Exists(backup))
+                    throw new InvalidOperationException(file.Path + InstallerText.T(" (copia ausente)"));
+                if (!String.IsNullOrEmpty(file.OriginalSha256) && !HashEquals(InputHash(backup), file.OriginalSha256))
+                    throw new InvalidOperationException(file.Path + InstallerText.T(" (la copia no coincide con el original)"));
+            }
+        }
+
         private static OperationResult ReverseInstall(SetupRequest request, BackgroundWorker worker)
         {
             string target = request.TargetDirectory;
@@ -1768,6 +1799,7 @@ namespace Mo2RevampedSetup
             }
             if (restoreMode)
             {
+                CheckRestoreSources(state, target);
                 // a restore cut short leaves the folder mixing both versions:
                 // until it ends, an update must not take this backup's place
                 state.Status = "Restoring";

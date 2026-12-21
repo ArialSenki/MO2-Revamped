@@ -997,6 +997,11 @@ void OrganizerCore::setCurrentProfile(const QString& profileName, bool reload)
   m_CurrentProfile->debugDump();
 
   emit profileChanged(oldProfile.get(), m_CurrentProfile.get());
+  if (oldProfile) {
+    // The views now point at the new profile. Rebuild cached separator trees
+    // and filtered priorities without rescanning the shared mods directory.
+    m_ModList.notifyChange(-1);
+  }
   m_ProfileChanged(oldProfile.get(), m_CurrentProfile.get());
   if (m_ProfileSwitch.isValid()) {
     log::debug("profile switch: chosen in {} ms", m_ProfileSwitch.elapsed());
@@ -1218,7 +1223,8 @@ MOBase::IModInterface* OrganizerCore::installMod(const QString& archivePath,
 
 std::pair<unsigned int, ModInfo::Ptr>
 OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modName,
-                         ModInfo::Ptr currentMod, int priority, bool reinstallation)
+                         ModInfo::Ptr currentMod, int priority, bool reinstallation,
+                         const QStringList& section)
 {
   m_LastInstallResult = MOBase::IPluginInstaller::RESULT_FAILED;
   m_LastInstallNote.clear();
@@ -1233,7 +1239,11 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
     return {-1, nullptr};
   }
 
-  m_CurrentProfile->writeModlistNow();
+  // A refresh after extraction rebuilds the order from disk. Don't start
+  // another install if we would lose the previous mod's position doing so.
+  if (!m_CurrentProfile->writeModlistNow()) {
+    return {-1, nullptr};
+  }
   m_InstallationManager.setModsDirectory(m_Settings.paths().mods());
   m_InstallationManager.notifyInstallationStart(archivePath, reinstallation,
                                                 currentMod.get());
@@ -1283,6 +1293,14 @@ OrganizerCore::doInstall(const QString& archivePath, GuessedValue<QString> modNa
 
       if (priority != -1 && !result.mergedOrReplaced()) {
         m_ModList.changeModPriority(modIndex, priority);
+      }
+
+      // Only a new installation has a new default section. Replacements
+      // retain the original placement and every profile keeps its own order.
+      if (!result.mergedOrReplaced() && !reinstallation && section.size() == 2) {
+        auto hint = section;
+        hint.append(QString::number(QDateTime::currentMSecsSinceEpoch()));
+        modInfo->setPluginSetting("MO2Revamped", "installSection", hint);
       }
 
       // MO2 Revamped: asked from the result (install() never set the flag it
@@ -1521,7 +1539,8 @@ ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
 
 ModInfo::Ptr OrganizerCore::installArchive(const QString& archivePath, int priority,
                                            bool reinstallation, ModInfo::Ptr currentMod,
-                                           const QString& initModName)
+                                           const QString& initModName,
+                                           const QStringList& section)
 {
   GuessedValue<QString> modName;
   if (!initModName.isEmpty()) {
@@ -1542,7 +1561,7 @@ ModInfo::Ptr OrganizerCore::installArchive(const QString& archivePath, int prior
   // not caught here: a collection's install catches it and shows the reason in
   // the mod's row, without a dialog in the middle of the run
   const auto [modIndex, modInfo] =
-      doInstall(archivePath, modName, currentMod, priority, reinstallation);
+      doInstall(archivePath, modName, currentMod, priority, reinstallation, section);
   if (m_CurrentProfile == nullptr) {
     return nullptr;
   }
@@ -1587,7 +1606,8 @@ void OrganizerCore::installDownloads(const QStringList& downloadNames, int prior
   runInstallQueue(names, true, priority);
 }
 
-void OrganizerCore::installArchives(const QStringList& archivePaths, int priority)
+void OrganizerCore::installArchives(const QStringList& archivePaths, int priority,
+                                    const QStringList& section)
 {
   QStringList paths;
   for (const QString& path : archivePaths) {
@@ -1596,11 +1616,11 @@ void OrganizerCore::installArchives(const QStringList& archivePaths, int priorit
       paths << clean;
     }
   }
-  runInstallQueue(paths, false, priority);
+  runInstallQueue(paths, false, priority, section);
 }
 
 void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
-                                    int priority)
+                                    int priority, const QStringList& section)
 {
   if (files.isEmpty() || m_CurrentProfile == nullptr) {
     return;
@@ -1631,7 +1651,7 @@ void OrganizerCore::runInstallQueue(const QStringList& files, bool downloads,
       return installDownload(index, at);
     }
     try {
-      return installArchive(file, at, false, nullptr);
+      return installArchive(file, at, false, nullptr, {}, section);
     } catch (const std::exception& e) {
       reportError(QString::fromUtf8(e.what()));
       return nullptr;
@@ -2074,8 +2094,8 @@ OrganizerCore::onNextRefresh(std::function<void()> const& func,
 void OrganizerCore::refresh(bool saveChanges)
 {
   // don't lose changes!
-  if (saveChanges) {
-    m_CurrentProfile->writeModlistNow(true);
+  if (saveChanges && !m_CurrentProfile->writeModlistNow(true)) {
+    return;  // Mod indices must still match the pending profile on retry.
   }
 
   updateModInfoFromDisc();
@@ -2098,7 +2118,9 @@ void OrganizerCore::refreshInstalledMod(const QString& modName)
     return;
   }
 
-  m_CurrentProfile->writeModlistNow(true);
+  if (!m_CurrentProfile->writeModlistNow(true)) {
+    return;
+  }
   if (!ModInfo::updateOneFromDisc(m_Settings.paths().mods(), modName, *this)) {
     updateModInfoFromDisc();
   }

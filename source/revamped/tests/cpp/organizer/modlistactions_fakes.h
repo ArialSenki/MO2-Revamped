@@ -753,8 +753,16 @@ public:
                    .arg(mod ? mod->name() : QString("-"))
                    .arg(modName));
   }
-  void installArchives(const QStringList& files, int priority)
+  QStringList lastSection;
+  void installArchive(const QString& file, int priority, bool reinstall,
+                      ModInfo::Ptr mod, const QString& name, const QStringList& section)
   {
+    lastSection = section;
+    installMod(file, priority, reinstall, mod, name);
+  }
+  void installArchives(const QStringList& files, int priority, const QStringList& section)
+  {
+    lastSection = section;
     fake::call(QString("installArchives %1 %2").arg(files.join(",")).arg(priority));
   }
   // what createMod() leaves: a folder with its meta.ini, listed as a mod

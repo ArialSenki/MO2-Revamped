@@ -16129,6 +16129,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>기존 모드 재배치…</translation>
+    </message>
+    <message>
       <source>Refresh</source>
       <translation>새로 고침</translation>
     </message>
@@ -16300,6 +16304,178 @@ p, li { white-space: pre-wrap; }
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>초기화 취소</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>이 미리 보기에서 마지막으로 초기화하기 전의 대상 위치와 체크 상태를 복원합니다.</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>«%1» 프로필의 이전 대상 위치와 체크 상태를 복원할까요? 같은 모드에 대해 나중에 선택한 대상 위치와 현재 체크 상태를 덮어씁니다. 모드는 이동하지 않습니다.</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>초기화를 취소할 수 없습니다. 대상 위치와 체크 상태는 변경되지 않았습니다.</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>체크한 항목 복원</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>모든 추천 복원</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>프로필 ‘%1’ · 체크한 항목: %2 · 필터로 숨김: %3
+
+체크한 모드만 자동 추천으로 복원되고 체크가 해제됩니다. 다른 대상 위치는 유지됩니다. 모드는 이동하지 않습니다.</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>추천 복원</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>프로필 ‘%1’에서 직접 선택한 모든 대상 위치를 숨겨진 모드의 위치까지 포함하여 즉시 지웁니다. 자동 추천이 복원되고 모든 체크가 해제됩니다. 모드는 이동하지 않습니다.</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>직접 선택한 대상 위치를 지울 수 없습니다. 저장된 선택 사항은 변경되지 않았습니다.</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>미리 보기를 닫으면 이 프로필에 직접 선택한 대상 위치가 저장되고 모든 체크가 해제됩니다.</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>이 프로필에 직접 선택한 대상 위치를 저장할 수 없습니다. 파일을 확인하거나 미리 보기를 다시 여세요.</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>모두 체크 해제</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>숨겨진 항목을 포함하여 모든 모드의 체크를 해제합니다. 선택한 대상 위치는 모두 유지됩니다.</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>추천 항목 체크(%1)</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>숨겨진 항목을 포함하여 추천 위치를 사용하는 모든 모드를 체크합니다. 나머지 모드는 대상 위치를 변경하지 않고 체크를 해제합니다.</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>기존 모드 재배치</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>이 프로필의 모드 목록이 읽기 전용이거나 사용할 수 없습니다.</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>이 프로필에는 구분선이 없습니다.</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>구역이 기록되지 않은 모드 중 마지막 구분선보다 우선순위가 높은 모드가 없습니다.</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>닫기</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>기존 모드 재배치 · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>이 모드들은 마지막 구분선보다 우선순위가 높고 구역이 기록되지 않았습니다. 이동할 모드를 체크하세요. 이 프로필에만 적용됩니다. 모드의 활성화 상태와 나머지 모드의 상대적인 순서는 유지됩니다.</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>모드 이름으로 필터링</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>체크한 항목만 표시</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>모드</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>상태</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>대상 위치</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>새 우선순위</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>첫 구분선 앞</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>대상 위치 선택…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1(추천)</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>활성화</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>비활성화</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>행을 선택하여 대상 위치를 변경하세요. 다른 프로필과 구분선이 일치해야 대상 위치가 추천됩니다.</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>체크한 모드 이동</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>체크한 항목: %1 / %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · 대상 위치 미지정: %1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · 필터로 숨김: %1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>%1의 대상 위치</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>프로필 또는 모드 목록이 변경되었거나 사용할 수 없습니다. 모드를 이동하기 전에 미리 보기를 다시 여세요.</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>새 모드 순서를 저장할 수 없습니다: %1</translation>
+    </message>
     <message>
       <source>Version</source>
       <translation>버전</translation>

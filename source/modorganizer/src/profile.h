@@ -34,6 +34,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <boost/shared_ptr.hpp>
 
+#include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -322,6 +324,46 @@ public:
   //
   bool setModPriority(unsigned int index, int& newPriority);
 
+  // The preview owns its data. Neither sorting/filtering the view nor checking
+  // a row touches the live profile. A target is a gap in its original order.
+  struct LegacyReview
+  {
+    struct Target
+    {
+      QString separator;
+      int insertAt;
+      bool operator==(const Target&) const = default;
+    };
+    struct Row
+    {
+      unsigned int index;
+      QString name;
+      int priority;
+      bool enabled;
+      int suggestion;  // -1 when no bounded section is shared by the profiles
+      bool operator==(const Row&) const = default;
+    };
+
+    std::vector<Target> targets;
+    std::vector<Row> rows;
+    using Selection = std::map<int, int>;  // checked row -> target
+    // Final priority of each checked row, or empty for an invalid selection.
+    std::map<int, int> preview(const Selection& selected) const;
+
+    bool operator==(const LegacyReview&) const = default;
+
+  private:
+    friend class Profile;
+    bool descending = false;
+    QString path;
+    QByteArray disk;
+    std::vector<std::tuple<unsigned int, QString, bool>> original;
+  };
+
+  std::optional<LegacyReview> reviewLegacyMods(bool descending) const;
+  bool applyLegacyMods(const LegacyReview& review, const LegacyReview::Selection& selected);
+
+
   // MO2 Revamped: the mods given, in this order, moved to the end of the
   // order, as setModPriority(index, MaximumPriority) for each in turn would,
   // with one update of the indexes (a collection orders thousands)
@@ -414,6 +456,7 @@ private:
 
 private:
   void updateIndices();
+  void saveModlist(const std::map<int, unsigned int>& order, QByteArray& hash) const;
 
   // the number of files that could not be copied
   int copyFilesTo(QString& target) const;

@@ -611,11 +611,13 @@ public slots:
   // MO2 Revamped: true, after telling the user, when an install the user asks
   // for now would run inside another one (the install queue, a collection)
   bool refuseUserInstall();
-  void installArchives(const QStringList& archivePaths, int priority = -1);
+  void installArchives(const QStringList& archivePaths, int priority = -1,
+                       const QStringList& section = {});
   ModInfo::Ptr installArchive(const QString& archivePath, int priority = -1,
                               bool reinstallation     = false,
                               ModInfo::Ptr currentMod = nullptr,
-                              const QString& modName  = QString());
+                              const QString& modName  = QString(),
+                              const QStringList& section = {});
 
   void modPrioritiesChanged(QModelIndexList const& indexes);
   void modStatusChanged(unsigned int index);
@@ -660,7 +662,8 @@ private:
   std::pair<unsigned int, ModInfo::Ptr> doInstall(const QString& archivePath,
                                                   MOBase::GuessedValue<QString> modName,
                                                   ModInfo::Ptr currentMod, int priority,
-                                                  bool reinstallation);
+                                                  bool reinstallation,
+                                                  const QStringList& section = {});
 
   void saveCurrentProfile();
   // true (and the user told) while the mods are being prepared for a program
@@ -823,7 +826,8 @@ private:
   // the queue behind installDownloads() and installArchives(): files are the
   // downloads (their archives' paths, see DownloadManager::getArchivePath(),
   // or their names), found again as the list changes, or the archives' paths
-  void runInstallQueue(const QStringList& files, bool downloads, int priority);
+  void runInstallQueue(const QStringList& files, bool downloads, int priority,
+                       const QStringList& section = {});
 
   // says when an installed mod has paths this Windows doesn't allow
   void warnLongPaths(const QString& folder);

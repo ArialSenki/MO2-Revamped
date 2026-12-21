@@ -8,8 +8,8 @@ OldWorldBlues.esm
 LonesomeRoad.esm
 CaravanPack.esm
 TribalPack.esm
-Master.esm
 MercenaryPack.esm
+Master.esm
 Active.esp
 Inactive.esp
 Starred.esp

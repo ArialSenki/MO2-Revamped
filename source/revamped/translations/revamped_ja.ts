@@ -15837,6 +15837,10 @@ p, li { white-space: pre-wrap; }
   <context>
     <name>ModListGlobalContextMenu</name>
     <message>
+      <source>Reposition legacy mods…</source>
+      <translation>古いMODを再配置…</translation>
+    </message>
+    <message>
       <source>Add to list</source>
       <translation>一覧に追加</translation>
     </message>
@@ -16003,6 +16007,178 @@ Please enter the name:</source>
   </context>
   <context>
     <name>ModListViewActions</name>
+    <message>
+      <source>Undo reset</source>
+      <translation>リセットを元に戻す</translation>
+    </message>
+    <message>
+      <source>Restore the destinations and check marks from before the last reset in this preview.</source>
+      <translation>このプレビューで最後にリセットする前の移動先とチェック状態に戻します。</translation>
+    </message>
+    <message>
+      <source>Restore the previous destinations and check marks in profile “%1”? This will replace newer choices for the same mods and the current check marks. No mods will move.</source>
+      <translation>プロファイル「%1」の以前の移動先とチェック状態に戻しますか？同じ MOD に対して後から選んだ移動先と現在のチェック状態が上書きされます。MOD は移動しません。</translation>
+    </message>
+    <message>
+      <source>Could not undo the reset. Destinations and check marks were left unchanged.</source>
+      <translation>リセットを元に戻せませんでした。移動先とチェック状態は変更されていません。</translation>
+    </message>
+    <message>
+      <source>Reset checked</source>
+      <translation>チェックした項目をリセット</translation>
+    </message>
+    <message>
+      <source>Reset all suggestions</source>
+      <translation>すべての提案を復元</translation>
+    </message>
+    <message>
+      <source>Profile “%1” · Checked: %2 · Hidden by filter: %3
+
+Only checked mods will return to automatic suggestions and be unchecked. Other destinations will be kept. No mods will move.</source>
+      <translation>プロファイル「%1」 · チェック済み：%2 · 絞り込みで非表示：%3
+
+チェックしたMODのみ自動提案に戻り、チェックが外れます。他の移動先は保持されます。MODは移動しません。</translation>
+    </message>
+    <message>
+      <source>Reset suggestions</source>
+      <translation>提案を復元</translation>
+    </message>
+    <message>
+      <source>This immediately clears all manual destinations in profile “%1”, including hidden mods. It restores automatic suggestions and unchecks all mods without moving them.</source>
+      <translation>プロファイル「%1」で手動で選択した移動先を、非表示のMODの分も含めて直ちにすべて消去します。自動提案が復元され、すべてのチェックが外れます。MODは移動しません。</translation>
+    </message>
+    <message>
+      <source>Could not clear manual destinations. The saved choices were left unchanged.</source>
+      <translation>手動で選択した移動先を消去できませんでした。保存済みの選択内容は変更されていません。</translation>
+    </message>
+    <message>
+      <source>Closing the preview saves manual destinations for this profile, but clears the check marks.</source>
+      <translation>プレビューを閉じると、手動で選択した移動先はこのプロファイルに保存され、チェックはすべて外れます。</translation>
+    </message>
+    <message>
+      <source>Could not save manual destinations for this profile. Check the file or reopen the preview.</source>
+      <translation>このプロファイルに手動で選択した移動先を保存できませんでした。ファイルを確認するか、プレビューを開き直してください。</translation>
+    </message>
+    <message>
+      <source>Uncheck all</source>
+      <translation>すべてのチェックを外す</translation>
+    </message>
+    <message>
+      <source>Uncheck all mods, including hidden rows. Keep all chosen destinations.</source>
+      <translation>非表示の項目も含め、すべてのMODのチェックを外します。選択した移動先はすべて保持されます。</translation>
+    </message>
+    <message>
+      <source>Check suggested (%1)</source>
+      <translation>推奨項目をチェック（%1）</translation>
+    </message>
+    <message>
+      <source>Check all mods using a suggested destination, including hidden rows. Uncheck the rest without changing their destinations.</source>
+      <translation>非表示の項目も含め、推奨の移動先を使用するすべてのMODにチェックを入れます。その他のMODは移動先を変更せずにチェックを外します。</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods</source>
+      <translation>古いMODを再配置</translation>
+    </message>
+    <message>
+      <source>This profile's mod list is read-only or unavailable.</source>
+      <translation>このプロファイルのMODリストは読み取り専用か、利用できません。</translation>
+    </message>
+    <message>
+      <source>This profile has no separators.</source>
+      <translation>このプロファイルには区切りがありません。</translation>
+    </message>
+    <message>
+      <source>No mods without a recorded section have higher priority than the last separator.</source>
+      <translation>セクションが記録されていないMODのうち、最後の区切りより優先度の高いものはありません。</translation>
+    </message>
+    <message>
+      <source>Close</source>
+      <translation>閉じる</translation>
+    </message>
+    <message>
+      <source>Reposition legacy mods · %1</source>
+      <translation>古いMODを再配置 · %1</translation>
+    </message>
+    <message>
+      <source>These mods have higher priority than the last separator and no recorded section. Check the ones to move. Only this profile will change. Enabled states and the relative order of all other mods will stay the same.</source>
+      <translation>これらのMODは最後の区切りより優先度が高く、セクションが記録されていません。移動するMODにチェックを入れてください。変更はこのプロファイルだけに適用されます。各MODの有効・無効の状態や、他のMODの相対的な順序は変わりません。</translation>
+    </message>
+    <message>
+      <source>Filter by mod name</source>
+      <translation>MOD名で絞り込む</translation>
+    </message>
+    <message>
+      <source>Show checked only</source>
+      <translation>チェックした項目のみ表示</translation>
+    </message>
+    <message>
+      <source>Mod</source>
+      <translation>MOD</translation>
+    </message>
+    <message>
+      <source>State</source>
+      <translation>状態</translation>
+    </message>
+    <message>
+      <source>Destination</source>
+      <translation>移動先</translation>
+    </message>
+    <message>
+      <source>New priority</source>
+      <translation>新しい優先度</translation>
+    </message>
+    <message>
+      <source>Before the first separator</source>
+      <translation>最初の区切りの前</translation>
+    </message>
+    <message>
+      <source>Choose a destination…</source>
+      <translation>移動先を選択…</translation>
+    </message>
+    <message>
+      <source>%1 (suggested)</source>
+      <translation>%1（推奨）</translation>
+    </message>
+    <message>
+      <source>Enabled</source>
+      <translation>有効</translation>
+    </message>
+    <message>
+      <source>Disabled</source>
+      <translation>無効</translation>
+    </message>
+    <message>
+      <source>Select a row to change its destination. Suggestions require matching separators in other profiles.</source>
+      <translation>行を選択すると移動先を変更できます。他のプロファイルと区切りが一致する場合のみ移動先が提案されます。</translation>
+    </message>
+    <message>
+      <source>Move checked mods</source>
+      <translation>チェックしたMODを移動</translation>
+    </message>
+    <message>
+      <source>Checked: %1 of %2</source>
+      <translation>選択済み：%1 / %2</translation>
+    </message>
+    <message>
+      <source> · Missing a destination: %1</source>
+      <translation> · 移動先未指定：%1</translation>
+    </message>
+    <message>
+      <source> · Hidden by filter: %1</source>
+      <translation> · 絞り込みで非表示：%1</translation>
+    </message>
+    <message>
+      <source>Destination for %1</source>
+      <translation>%1 の移動先</translation>
+    </message>
+    <message>
+      <source>The profile or mod lists changed or are unavailable. Reopen the preview before moving mods.</source>
+      <translation>プロファイルまたはMODリストが変更されたか、利用できません。MODを移動する前にプレビューを開き直してください。</translation>
+    </message>
+    <message>
+      <source>Could not save the new mod order: %1</source>
+      <translation>新しいMODの順序を保存できませんでした：%1</translation>
+    </message>
     <message>
       <source>Version</source>
       <translation>バージョン</translation>

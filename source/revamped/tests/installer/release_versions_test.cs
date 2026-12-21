@@ -58,6 +58,11 @@ internal static class ReleaseVersionsTest
 
         // from the published beta 18 to 2.0.0
         Check("2.0.0", "1.1.0-beta.18", 1);
+        Check("2.0.0-rc.1", "1.1.0-beta.20", 1);
+        Check("2.0.0-rc.1", "1.1.0-beta.21", 1);
+        Check("2.0.0-rc.1", "2.0.0-dev.1", 1);
+        Check("v2.0.0-rc.1", "2.0.0-rc.1", 0);
+        Check("2.0.0-rc.1", "2.0.0-rc.2", -1);
         Check("2.0.0", "2.0.0-rc.1", 1);
         Check("v2.0.0", "2.0.0", 0);
         Check("2.0", "2.0.0", 0);
