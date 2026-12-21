@@ -735,14 +735,16 @@ internal static partial class UninstallTest
         using (ZipArchive archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read))
         {
             Write(file + ".mo2setup.tmp", "left");
-            Call("WriteZipEntry", archive.Entries[0], file);
+            Expect(Throws("WriteZipEntry", archive.Entries[0], file, Hash(source)) != null, "reject a wrong digest");
+            Expect(Text(file) == "two" && !File.Exists(file + ".mo2setup.tmp"), "a failed verification preserves the old file");
+            Call("WriteZipEntry", archive.Entries[0], file, Hash(Write(P("w", "expected.txt"), "three")));
             Expect(Text(file) == "three" && !File.Exists(file + ".mo2setup.tmp"), "a package file replaces the earlier one");
             // open by a program that lets it be deleted only: Windows can't swap it, so it is deleted and moved
             using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete))
                 Call("WriteBytesAtomically", Encoding.UTF8.GetBytes("four"), file);
             Expect(Text(file) == "four", "a file Windows won't swap is replaced all the same");
             using (Lock(file))
-                Expect(Throws("WriteZipEntry", archive.Entries[0], file) != null, "a file in use: the copy fails");
+                Expect(Throws("WriteZipEntry", archive.Entries[0], file, null) != null, "a file in use: the copy fails");
             Expect(Text(file) == "four", "and the file stays as it was");
         }
     }

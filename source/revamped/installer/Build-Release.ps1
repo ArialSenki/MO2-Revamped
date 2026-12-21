@@ -33,7 +33,7 @@ param(
 
 # cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $ErrorActionPreference = 'Stop'
-$version = '2.0.0-rc.3'
+$version = '2.0.0-rc.4'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $runtimeRoot = [System.IO.Path]::GetFullPath($RuntimeDirectory).TrimEnd('\')
 $organizerPath = [System.IO.Path]::GetFullPath($OrganizerExecutable)
@@ -1309,6 +1309,17 @@ foreach ($rootFile in @('ModOrganizer.exe', 'MO2-Revamped.ini', 'MO2-Revamped.in
     Copy-Item -LiteralPath (Join-Path $fullStage $rootFile) -Destination (Join-Path $isolatedStage $rootFile) -Force
 }
 Copy-Item -LiteralPath $eldenRingUninstallerStub -Destination (Join-Path $isolatedStage 'unins000.exe') -Force
+
+# Keep the recovery copy outside the plugin scan. Both editions must
+# include it in their normal installation and rollback manifests.
+foreach ($stage in @($fullStage, $isolatedStage)) {
+    $sourceDll = Join-Path $stage 'plugins\installer_fomod.dll'
+    $recovery = Join-Path $stage 'revamped-fomod'
+    New-Item -ItemType Directory -Force -Path $recovery | Out-Null
+    Copy-Item -LiteralPath $sourceDll -Destination $recovery -Force
+    $digest = (Get-FileHash -LiteralPath $sourceDll -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText((Join-Path $recovery 'sha256.txt'), $digest, [Text.Encoding]::ASCII)
+}
 
 Test-IsolatedCoreParity -CompleteStage $fullStage -IsolatedStage $isolatedStage
 Test-RevampedLicenses -StageRoot $fullStage

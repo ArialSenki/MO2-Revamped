@@ -1177,6 +1177,36 @@ namespace Mo2RevampedSetup
                 }
             }
 
+            // Renamed copies are outside the package inventory. Retire only
+            // exact known binaries, using the normal update backup and Restore.
+            var retiredFomod = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (request.Mode == SetupMode.Update && !request.ReinstallOverKeptData &&
+                payloadPaths.Contains(@"plugins\installer_fomod.dll"))
+            {
+                var tracked = new HashSet<string>(states.Select(s => s.Path.Replace('/', '\\')), StringComparer.OrdinalIgnoreCase);
+                string plugins = SafeCombine(target, "plugins");
+                if (Directory.Exists(plugins) && (File.GetAttributes(plugins) & FileAttributes.ReparsePoint) == 0)
+                {
+                    foreach (string path in Directory.GetFiles(plugins, "*.dll", SearchOption.TopDirectoryOnly))
+                    {
+                        string relative = Path.Combine("plugins", Path.GetFileName(path));
+                        if (tracked.Contains(relative) || earlierFiles.ContainsKey(relative) ||
+                            !String.Equals(Path.GetExtension(path), ".dll", StringComparison.OrdinalIgnoreCase)) continue;
+                        var info = new FileInfo(path);
+                        if ((info.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                            (info.Length != 475648 && info.Length != 483840 && info.Length != 552960)) continue;
+                        string digest = HashFile(SafeCombine(target, relative));
+                        if (!LegacyFomodHashes.Contains(digest)) continue;
+                        retiredFomod.Add(relative, digest);
+                        states.Add(new InstallFileState {
+                            Path = relative, ExistedBefore = true, OriginalSha256 = digest,
+                            RemovedByUpdate = true, OwnedByRevamped = false
+                        });
+                        staleFiles.Add(relative);
+                    }
+                }
+            }
+
             // the kept data stays as it is: a program file already there (with no
             // backup made for a new installation) stops the reinstall instead
             if (request.ReinstallOverKeptData)
@@ -1331,7 +1361,11 @@ namespace Mo2RevampedSetup
                 int index = 0;
                 foreach (PayloadFile file in manifest.Files.OrderBy(entry => InstallOrder(entry.Path)))
                 {
-                    WriteZipEntry(payload.Entries[file.Path], SafeCombine(target, file.Path));
+                    string installed = SafeCombine(target, file.Path);
+                    string relative = file.Path.Replace('/', '\\');
+                    bool verify = relative.Equals(@"plugins\installer_fomod.dll", StringComparison.OrdinalIgnoreCase) ||
+                                  relative.StartsWith(@"revamped-fomod\", StringComparison.OrdinalIgnoreCase);
+                    WriteZipEntry(payload.Entries[file.Path], installed, verify ? file.Sha256 : null);
                     index++;
                     Report(worker, 10 + (int)(65.0 * index / manifest.Files.Count), String.Format(InstallerText.T("Instalando componentes ({0} / {1})…"), index, manifest.Files.Count));
                 }
@@ -1340,6 +1374,11 @@ namespace Mo2RevampedSetup
                 {
                     string stale = SafeCombine(target, stalePath);
                     if (!File.Exists(stale)) continue;
+                    string expected;
+                    if (retiredFomod.TryGetValue(stalePath, out expected) &&
+                        (!HashEquals(InputHash(SafeCombine(backup, stalePath)), expected) ||
+                         !HashEquals(HashFile(stale), expected)))
+                        throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + stalePath);
                     DeleteFile(stale);
                     RemoveEmptyParents(Path.GetDirectoryName(stale), target);
                 }
@@ -3761,7 +3800,7 @@ namespace Mo2RevampedSetup
                 added.Count + " files)" + (kept.Count == 0 ? "." : "; kept the user's own " + String.Join(", ", kept.ToArray()) + "."));
         }
 
-        private static void WriteZipEntry(ZipArchiveEntry entry, string destination)
+        private static void WriteZipEntry(ZipArchiveEntry entry, string destination, string expectedHash)
         {
             CreateFolder(Path.GetDirectoryName(destination));
             string temp = destination + ".mo2setup.tmp";
@@ -3772,6 +3811,13 @@ namespace Mo2RevampedSetup
                 source.CopyTo(output);
                 // what makes the folder an installation is on the disk before it takes its place
                 if (IdentityFiles.Contains(Path.GetFileName(destination), StringComparer.OrdinalIgnoreCase)) output.Flush(true);
+            }
+            // Verify before the atomic replacement so the old DLL stays
+            // untouched even if the temporary copy was damaged on disk.
+            if (expectedHash != null && !HashEquals(HashFile(temp), expectedHash))
+            {
+                DeleteFile(temp);
+                throw new InvalidDataException(InstallerText.T("La verificación de integridad falló: ") + Path.GetFileName(destination));
             }
             ReplaceFile(temp, destination);
         }
@@ -6332,6 +6378,16 @@ namespace Mo2RevampedSetup
         {
             "OMODFramework.dll", "OMODFramework.Scripting.dll", "RtfPipe.dll",
             "ICSharpCode.SharpZipLib.dll", "System.Drawing.Common.dll"
+        };
+
+        // Original FOMOD builds and pre-isolation Revamped builds. Never
+        // infer ownership from a plugin's filename, version or Qt ID alone.
+        private static readonly HashSet<string> LegacyFomodHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "AA47047B9BA16A8F2F8844F297AF449A0ABA20DF790631FF4588A57AAB2E967D",
+            "EAEACD78C9853DAB4656CB7F1869F0072068820E4FAF10E25A6B01B765526E2E",
+            "FED89CAF613DB4071FD9AA973360199C9797F9681A850F36C816A74100424D1C",
+            "E2AC46D1FB13962FE6F2BEBF3E2628CA06BE483A3B5496B83D5D83C91459C58A"
         };
 
         private static List<string> ObsoleteProgramFiles(string target)

@@ -64,6 +64,7 @@ internal static class ReleaseVersionsTest
         Check("v2.0.0-rc.1", "2.0.0-rc.1", 0);
         Check("2.0.0-rc.1", "2.0.0-rc.2", -1);
         Check("2.0.0-rc.2", "2.0.0-rc.3", -1);
+        Check("2.0.0-rc.3", "2.0.0-rc.4", -1);
         Check("2.0.0", "2.0.0-rc.1", 1);
         Check("v2.0.0", "2.0.0", 0);
         Check("2.0", "2.0.0", 0);
