@@ -37,7 +37,8 @@ public:
    *
    * @return a file tree representing the given archive.
    */
-  static std::shared_ptr<ArchiveFileTree> makeTree(Archive const& archive);
+  static std::shared_ptr<ArchiveFileTree> makeTree(Archive const& archive,
+                                                   const QString& prefix = {});
 
   /**
    * @brief Update the given archive to reflect change in this tree.
@@ -63,7 +64,8 @@ public:
    */
   static void
   mapToArchive(Archive& archive,
-               std::vector<std::shared_ptr<const FileTreeEntry>> const& entries);
+               std::vector<std::shared_ptr<const FileTreeEntry>> const& entries,
+               std::shared_ptr<const MOBase::IFileTree> relativeTo = nullptr);
 
 protected:
   using IFileTree::IFileTree;

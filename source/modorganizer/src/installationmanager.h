@@ -472,6 +472,7 @@ private:
   // Lifetime is one install. No archive-controlled cleanup path is recorded.
   std::unique_ptr<QTemporaryDir> m_WizardDirectory;
   QString wizardDirectory();
+  std::shared_ptr<const MOBase::IFileTree> m_LoggerRoot;
 };
 
 #endif  // INSTALLATIONMANAGER_H

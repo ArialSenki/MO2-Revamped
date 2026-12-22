@@ -498,10 +498,11 @@ QStringList InstallationManager::extractFiles(
 
   QStringList result;
   for (const auto& entry : files) {
-    if (!Revamped::archivePath(entry->path())) return {};
-    result.append(QDir(root).filePath(entry->path()));
+    const auto path = entry->pathFrom(m_LoggerRoot);
+    if (path.isEmpty() || !Revamped::archivePath(path)) return {};
+    result.append(QDir(root).filePath(path));
   }
-  ArchiveFileTree::mapToArchive(*m_ArchiveHandler, files);
+  ArchiveFileTree::mapToArchive(*m_ArchiveHandler, files, m_LoggerRoot);
   if (!extractFiles(root, tr("Extracting files"), false, silent)) return {};
 
   return result;
@@ -1615,8 +1616,35 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
             dynamic_cast<IPluginInstallerSimple*>(installer);
         if ((installerSimple != nullptr) && (filesTree != nullptr) &&
             (installer->isArchiveSupported(filesTree))) {
-          installResult.m_result =
-              installerSimple->install(modName, filesTree, version, modID);
+          log::info("trying installer '{}' (priority {})", installer->name(),
+                    installer->priority());
+          if (installer->name() == QStringLiteral("FOMOD Logger Native Installer")) {
+            // Logger builds paths as tempPath()/archiveParent/fomod. Give it
+            // a view rooted at this wizard's private directory, without changing
+            // process TEMP or writing into a shared fomod directory.
+            const auto root = wizardDirectory();
+            if (root.isEmpty()) return InstallationResult(IPluginInstaller::RESULT_FAILED);
+            const auto prefix = QFileInfo(root).fileName();
+            std::shared_ptr<IFileTree> view =
+                ArchiveFileTree::makeTree(*m_ArchiveHandler, prefix);
+            if (!view || view->size() != 1 || !view->at(0)->isDir())
+              return InstallationResult(IPluginInstaller::RESULT_FAILED);
+            const auto wrapper = view;
+            const auto reset = qScopeGuard([this] { m_LoggerRoot.reset(); });
+            m_LoggerRoot = view->at(0)->astree();
+            installResult.m_result =
+                installerSimple->install(modName, view, version, modID);
+            // Only the result tree may reach the installed mod. Manual or
+            // declined installs must continue with the original archive.
+            if (installResult) {
+              if (!view || view == wrapper)
+                return InstallationResult(IPluginInstaller::RESULT_FAILED);
+              filesTree = std::move(view);
+            }
+          } else {
+            installResult.m_result =
+                installerSimple->install(modName, filesTree, version, modID);
+          }
           if (installResult) {
 
             // Downcast to an actual ArchiveFileTree and map to the archive. Test if
@@ -1654,6 +1682,8 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
               installerCustom->isArchiveSupported(fileName)))) {
           std::set<QString> installerExt = installerCustom->supportedExtensions();
           if (installerExt.find(fileInfo.suffix()) != installerExt.end()) {
+            log::info("trying custom installer '{}' (priority {})", installer->name(),
+                      installer->priority());
             installResult.m_result =
                 installerCustom->install(modName, gameName, fileName, version, modID);
             if (installResult.result() == IPluginInstaller::RESULT_SUCCESS ||

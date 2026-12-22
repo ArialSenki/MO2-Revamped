@@ -270,7 +270,7 @@ private:
 };
 
 
-std::shared_ptr<ArchiveFileTree> ArchiveFileTree::makeTree(Archive const& archive)
+std::shared_ptr<ArchiveFileTree> ArchiveFileTree::makeTree(Archive const& archive, const QString& prefix)
 {
   auto const& data = archive.getFileList();
 
@@ -286,6 +286,7 @@ std::shared_ptr<ArchiveFileTree> ArchiveFileTree::makeTree(Archive const& archiv
     name.replace('\\', '/');
     if (item->isDirectory() && name.endsWith('/')) name.chop(1);
     if (!budget.admit(name) || !Revamped::archivePath(name)) return nullptr;
+    if (!prefix.isEmpty()) name.prepend(prefix + '/');
     names.push_back(std::move(name));
   }
   std::vector<ArchiveFileTreeImpl::File> files;
@@ -298,7 +299,8 @@ std::shared_ptr<ArchiveFileTree> ArchiveFileTree::makeTree(Archive const& archiv
 }
 
 void ArchiveFileTree::mapToArchive(
-    Archive& archive, std::vector<std::shared_ptr<const FileTreeEntry>> const& entries)
+    Archive& archive, std::vector<std::shared_ptr<const FileTreeEntry>> const& entries,
+    std::shared_ptr<const IFileTree> relativeTo)
 {
   const auto& data = archive.getFileList();
   Revamped::ArchiveBudget budget;
@@ -309,10 +311,11 @@ void ArchiveFileTree::mapToArchive(
     const auto entry = pending.back();
     pending.pop_back();
     auto* aentry = dynamic_cast<const ArchiveFileEntry*>(entry.get());
-    if (!aentry || !budget.admit(entry->path()) || !Revamped::archivePath(entry->path()))
+    const auto path = entry->pathFrom(relativeTo);
+    if (!aentry || path.isEmpty() || !budget.admit(path) || !Revamped::archivePath(path))
       throw std::runtime_error("Invalid or oversized wizard path");
     if (aentry->m_Index != -1)
-      addOutputPath(data.at(aentry->m_Index), entry->path());
+      addOutputPath(data.at(aentry->m_Index), path);
     if (entry->isDir()) {
       const auto tree = entry->astree();
       for (const auto& child : *tree) {
