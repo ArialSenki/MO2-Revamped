@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.0.0-rc.6 · December 26, 2026
+
+[Separate Windows and Linux downloads](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) · [Release history](HISTORY.md)
+
+### Windows · Release Candidate 6
+
+The installer includes the shared RC.6 build. The new font, networking and window fixes apply under Wine. Windows retains its existing scaling, system TLS and installer permission checks. Native installation, upgrades, FOMOD and Nexus downloads still need regression testing.
+
+### Linux · Dev Preview 1 (experimental)
+
+- The graphical installer finds Steam libraries, requests Proton Experimental when needed and prepares missing prefixes. Updates and rollback preserve profiles and mods.
+- Nexus links can launch the matching instance. Download notifications have cleaner borders and fewer duplicate sign-in messages.
+- Text, icons and dialogs fit smaller screens more reliably. Window placement accounts for the selected monitor and resolution in Skyrim SE and Fallout New Vegas.
+- The New Vegas windowed mode fix addresses black screens with and without xNVSE.
+
+### What was tested
+
+All 18 Linux installer checks passed. Both games opened through MO2 under Proton. The MO2 windows completed nine restore and maximize cycles in total and opened at 1280 × 800 under Gamescope.
+
+### Known limitations
+
+Signed-in Steam Deck Gaming Mode, controller navigation and suspend/resume still need hardware testing. Steam Flatpak and other distributions remain unverified. Both installers are unsigned and reuse some RC.5 components.
+
 ## 1.1.0-beta.21 (pre-release) — December 9, 2026
 
 ### Baldur's Gate 3: real deployment and mod.io

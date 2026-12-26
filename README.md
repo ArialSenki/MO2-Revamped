@@ -1,19 +1,25 @@
 # MO2 Revamped
 
-**[Download beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · [Game guide](docs/user-guide/games.md) · [Release history](HISTORY.md) · [Get help](#help)
+**[Windows beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · **[2.0.0-rc.6 for Windows and Linux](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Release history](HISTORY.md) · [Get help](#help)
 
-I maintain this unofficial community edition of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer). It builds on MO2 2.5.2 and keeps its game support. Use one installation for several games, with a separate instance for each. Within an instance you can switch between profiles to try a new mod list without rebuilding your usual one.
+MO2 Revamped is an unofficial community edition of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2. Manage several games from one installation and switch profiles to try a new mod list without rebuilding your usual setup.
 
 ## Which version should I use?
 
-| Version | Download and notes | Source |
+| Platform | Download | Best for |
 | --- | --- | --- |
-| **1.1.0 beta 21** | [Recommended download](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) | [Beta 21](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) |
-| **2.0.0-dev.1** | [Unstable Windows test build](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1) | [Development snapshot](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-dev.1) |
+| Windows 10/11 x64 | [1.1.0 beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) | Recommended for everyday use |
+| Windows 10/11 x64 | [2.0.0-rc.6 · EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Testing the release candidate in a separate folder |
+| Linux x86-64 | [2.0.0-rc.6 · Dev Preview 1 · TAR.GZ](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Experimental testing with Steam and Proton |
 
-For everyday use, I recommend **beta 21**. Download `MO2-Revamped-Setup-1.1.0-beta.21.exe` and `SHA256SUMS.txt`. The **Code** button gives you the source. The installer is under **Assets** on the release page.
+Choose one installer under **Assets** and verify it against `SHA256SUMS.txt`. Back up your profiles, mods, downloads and saves before testing.
 
-> **Testing 2.0?** Use a separate folder and a fresh profile. Test upgrades on a copy. This build adds optional real deployment for Cyberpunk 2077, per-profile script extender installation and a Steam game file check. [Read the testing notes first](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1).
+### What's new in RC.6
+
+- **Windows** — RC.6 keeps the display and networking defaults from RC.5. If RC.5 works well for you, there's no need to switch while native Windows testing is pending.
+- **Linux** — The installer finds Steam libraries and prepares missing Proton prefixes. Nexus links can open the matching game instance even when MO2 is closed. Compact dialogs fit 1280 × 800 screens.
+
+[What was tested and known limitations](CHANGELOG.md) · [RC.6 source](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.6)
 
 ## Games
 
@@ -34,6 +40,12 @@ You can also install [Nexus Collections and Wabbajack lists](docs/user-guide/col
 
 ## Install
 
+### Linux · Dev Preview 1
+
+Use native Steam, Python 3.9+ and Zenity. Extract the Linux archive and open **Instalar MO2 Revamped**. The installer can request Proton Experimental if needed. [Installation, updates and rollback](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/source/revamped/installer/linux/README.md)
+
+### Windows
+
 1. **Back up your profiles, saves, downloads and mods.** Start your game once from its normal launcher. Select the Windows 10 or 11 x64 setup from the release you chose.
 2. Check the installer against its published SHA-256. The installer is unsigned. Choose **Install MO2 Revamped** and a writable folder outside Program Files.
 3. Create an instance for your game. For Nexus downloads, go to **Settings → Nexus → Enter API key manually** in beta 21. Keep the key private.
@@ -41,9 +53,9 @@ You can also install [Nexus Collections and Wabbajack lists](docs/user-guide/col
 
 Use the setup again to update, restore or uninstall. Keep separate backups of your saves and mods. Restoring the program does not undo changes made to your game or saves. [Installation and recovery guide](docs/user-guide/installing-and-updating.md)
 
-### Requirements
+### Windows requirements
 
-Steam and GOG editions are supported depending on the game. Check the [game guide](docs/user-guide/games.md) for Epic editions and other exceptions. Microsoft Store and Game Pass editions are unsupported. For Wine and Proton, read the [beta 21 limitations](docs/user-guide/linux-wine-proton.md). The 2.0 development build is for Windows testing only.
+Steam and GOG editions are supported depending on the game. Check the [game guide](docs/user-guide/games.md) for Epic editions and other exceptions. Microsoft Store and Game Pass editions are unsupported. For Wine and Proton, read the [beta 21 limitations](docs/user-guide/linux-wine-proton.md).
 
 Setup installs the [Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe) if missing. Python, Qt, LOOT and 7-Zip are included. A Nexus Mods account is needed for Nexus downloads. Without Premium, confirm each download yourself.
 
@@ -73,7 +85,7 @@ Check the requirements of each mod before adding a framework.
 
 [User guide](docs/user-guide/README.md) · [Troubleshooting](docs/user-guide/troubleshooting.md) · [Known reports by version](docs/KNOWN-ISSUES.md) · [Report a problem](https://github.com/ArialSenki/MO2-Revamped/issues/new/choose)
 
-Tell me the **Revamped version**, game and edition, operating system, installation type and steps to reproduce the problem. If you saw it with several files from the same mod page, include their public file names and whether **Install without asking** was on. Review logs before sharing. Leave out personal paths, API keys, private links, saves and memory dumps.
+Include the **Revamped version**, game and edition, operating system, installation type and steps to reproduce the problem. If you saw it with several files from the same mod page, include their public file names and whether **Install without asking** was on. Review logs before sharing. Leave out personal paths, API keys, private links, saves and memory dumps.
 
 ## Source
 
@@ -87,7 +99,7 @@ The `source/` directory on `main` matches [1.1.0-beta.21](https://github.com/Ari
 | [source/upstream](source/upstream) | Libraries and upstream plugin sources |
 | [source/usvfs](source/usvfs) and [source/nxmhandler](source/nxmhandler) | Virtual file system and Nexus link handler |
 
-[Build beta 21](docs/BUILDING.md) · [Build 2.0.0-dev.1](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-dev.1/docs/BUILDING.md) · [Upstream sources](docs/UPSTREAMS.md) · [Release checklist](docs/RELEASING.md) · [Contributing](CONTRIBUTING.md)
+[Build beta 21](docs/BUILDING.md) · [Build 2.0.0-rc.6](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/docs/BUILDING.md) · [Upstream sources](docs/UPSTREAMS.md) · [Release checklist](docs/RELEASING.md) · [Contributing](CONTRIBUTING.md)
 
 ## Credits and license
 

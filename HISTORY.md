@@ -1,6 +1,6 @@
 # Release history
 
-[All projects](https://github.com/ArialSenki/ArialSenki/blob/main/HISTORY.md) · 2026-12-20
+[All projects](https://github.com/ArialSenki/ArialSenki/blob/main/HISTORY.md) · 2026-12-26
 
 **Version** opens the source tag or, where marked †, a commit that identifies the build. **Dates** open the Nexus file list or GitHub release. Archived files are for reference. A dash means no matching listing was found.
 
@@ -8,10 +8,15 @@
 
 [Files](https://www.nexusmods.com/site/mods/2612?tab=files) · [Nexus changelog](https://www.nexusmods.com/site/mods/2612?tab=logs) · [GitHub Releases](https://github.com/ArialSenki/MO2-Revamped/releases) · [CHANGELOG.md](https://github.com/ArialSenki/MO2-Revamped/blob/main/CHANGELOG.md)
 
-**Beta 21** is the recommended download. The source on `main` matches this build. **2.0.0-dev.1** is an unstable Windows test build. Use a separate folder and profile. [Compare the two builds](README.md#which-version-should-i-use).
+**Beta 21** remains the recommended Windows download and matches the source on `main`. **2.0.0-rc.6** has separate packages for Windows and Linux. Linux Dev Preview 1 is experimental. [Compare downloads](README.md#which-version-should-i-use).
 
 | Version | Nexus Mods | GitHub Releases |
 | --- | --- | --- |
+| [`2.0.0-rc.6`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.6) | [2026-12-26](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-26](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) |
+| [`2.0.0-rc.5`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.5) | [Check files](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-22](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.5) |
+| [`2.0.0-rc.4`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.4) | [Check files](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.4) |
+| [`2.0.0-rc.3`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.3) | [Check files](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.3) |
+| [`2.0.0-rc.2`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.2) | [Check files](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.2) |
 | [`2.0.0-dev.1`](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-dev.1) | [2026-12-20](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-20](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1) |
 | [`1.1.0-beta.21`](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.21) | [2026-12-09](https://www.nexusmods.com/site/mods/2612?tab=files) | [2026-12-08](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) |
 | [`1.1.0-beta.20`](https://github.com/ArialSenki/MO2-Revamped/tree/v1.1.0-beta.20) | [2026-12-04 (archive)](https://www.nexusmods.com/site/mods/2612?tab=files&category=archived) | [2026-12-04](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.20) |
