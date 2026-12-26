@@ -747,7 +747,10 @@ namespace Mo2RevampedSetup
 
         internal static bool IsElevated()
         {
-            return SetupEngine.ElevatedProcess();
+            // Wine reports an administrator token without a Windows elevation
+            // boundary. Use the same user workspace for Qt, IPC and VC setup.
+            // Registry hints must never relax the Windows path checks.
+            return !WineHost.NativeWine && SetupEngine.ElevatedProcess();
         }
 
         // An elevated run reads its request and writes its answers only in the

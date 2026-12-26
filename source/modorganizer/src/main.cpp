@@ -3,6 +3,7 @@
 #include <QFont>
 #include "env.h"
 #include "instancemanager.h"
+#include "../../revamped/wine/protonprefix.h"
 #include "loglist.h"
 #include "moapplication.h"
 #include "quickui.h"
@@ -685,6 +686,8 @@ int run(int argc, char* argv[])
     }
   }
 
+  mo2r::wine::QtStartup qtStartup(mo2r::wine::nativeWine());
+
   // MO2 Revamped: Chromium's sandbox relies on Windows security features Wine
   // doesn't have (Linux, Steam Deck), and QtWebEngine's page process can then
   // fail to start, leaving MO2's web pages (Nexus, LOOT's report) blank. Qt
@@ -700,6 +703,10 @@ int run(int argc, char* argv[])
   // from MO2 8016e77 (#2283): obsolete Qt::AA_EnableHighDpiScaling removed
   setStartupDiagnosticPhase("startup.qapplication.construct");
   MOApplication app(argc, argv);
+  QString protonInstance;
+  if (!mo2r::wine::acceptPrefix(protonInstance)) return 1;
+  if (!protonInstance.isEmpty()) InstanceManager::singleton().overrideInstance(protonInstance);
+  qtStartup.restore();
   writeStartupDiagnosticEvent("startup.qapplication.ready");
 
   // MO2 Revamped: under Wine, a sans-serif face in place of Segoe UI (Proton's
@@ -822,6 +829,7 @@ int run(int argc, char* argv[])
         writeStartupDiagnosticEvent("application.setup.begin");
         const auto r = app.setup(multiProcess, pick);
         writeStartupDiagnosticEvent("application.setup.returned");
+        if (r == mo2r::wine::prefixTransferred) return 0;
         pick         = false;
 
         if (r == RestartExitCode && !RestartExecutable().isEmpty()) {

@@ -22,6 +22,7 @@
 
 #include "../../revamped/fonts/cjkfonts.h"
 #include "../../revamped/wine/winegaps.h"
+#include "../../revamped/wine/qtstartup.h"
 
 
 #pragma comment(linker, "/manifestDependency:\"name='dlls' processorArchitecture='x86' version='1.0.0.0' type='win32' \"")
@@ -170,6 +171,13 @@ HandlerStorage *loadStorage(bool forceReg, bool startupRegistration)
         QCoreApplication::translate("NxmHandler", "Mod Organizer is not set up to handle nxm links. "
                     "Associate it with nxm links?"),
         QMessageBox::Yes | QMessageBox::No | QMessageBox::Save);
+    if (mo2r::wine::nativeWine()) {
+      // Wine's generic question mark can appear as a blank document.
+      const auto link = Fluent::glyphIcon(0xE71B, Fluent::theme().accent, 32);
+      if (!link.isNull()) {
+        registerBox.setIconPixmap(link.pixmap(32, 32));
+      }
+    }
     registerBox.button(QMessageBox::Save)
         ->setText(QCoreApplication::translate("NxmHandler", "No, don't ask again"));
     // MO2 Revamped: "No" by default; the box can come in front while the user is
@@ -372,7 +380,9 @@ int main(int argc, char *argv[])
 {
   // under Wine, Qt's colour profile call would end the process (winegaps.h)
   mo2r::wine::fillGaps();
+  mo2r::wine::QtStartup qtStartup(mo2r::wine::nativeWine(), true);
   QApplication app(argc, argv);
+  qtStartup.restore();
   Fluent::install(app);
   installTranslators(app);
 

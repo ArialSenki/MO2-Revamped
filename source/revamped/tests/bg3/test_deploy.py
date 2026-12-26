@@ -422,7 +422,9 @@ class DeployTest(PluginBase):
         self.assertTrue(self.run_game())
         tool = str(self.tmp / "BG3MM" / "BG3ModManager.exe")
         # a tool started on the deployment: asked for it, no load order made
-        self.game._on_about_to_run(tool)
+        # Test load order independently of the host's .NET Desktop Runtime.
+        with mock.patch("basic_games.games.baldursgate3.dotnet.missing_dotnet_major", return_value=None):
+            self.game._on_about_to_run(tool)
         self.declared()
         real = self.game.real_modsettings_path
         real.parent.mkdir(parents=True, exist_ok=True)

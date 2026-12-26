@@ -4,6 +4,7 @@ starts that keep the VFS, the script cache never mistaken for a game update."""
 
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import tempfile
@@ -60,6 +61,7 @@ class DeployTest(unittest.TestCase):
     def test_nothing_without_the_game(self) -> None:
         self.assertIsNone(self.game.deploymentTargets(str(self.profile)))
 
+    @mock.patch.object(deploy, "under_wine", new=lambda: False)
     def test_targets(self) -> None:
         game_dir = self.install()
         self.organizer.add_mod("CET", ["bin/x64/version.dll"])
@@ -86,6 +88,7 @@ class DeployTest(unittest.TestCase):
         # the lock isn't inside a target
         self.assertFalse(Path(answer["lock"]).is_relative_to(game_dir))
 
+    @mock.patch.object(deploy, "under_wine", new=lambda: False)
     def test_rest_of_root(self) -> None:
         game_dir = self.install()
         self.organizer.add_mod("A", ["root/dxgi.dll", "root/bin/x64/winmm.dll", "root/reshade/x.fx"])
@@ -99,6 +102,7 @@ class DeployTest(unittest.TestCase):
         # what the game writes in its own folder is the game's
         self.assertEqual(root["rules"], [{"pattern": "*", "action": "leave"}])
 
+    @mock.patch.object(deploy, "under_wine", new=lambda: False)
     def test_profile_saves_keep_the_vfs(self) -> None:
         self.install()
         (self.profile / "settings.ini").write_text("[General]\nLocalSaves=true\n")
@@ -109,6 +113,7 @@ class DeployTest(unittest.TestCase):
         (self.profile / "settings.ini").write_text("[General]\nLocalSaves=false\n")
         self.assertIsNotNone(self.game.deploymentTargets(str(self.profile)))
 
+    @mock.patch.object(deploy, "under_wine", new=lambda: False)
     def test_profile_settings(self) -> None:
         self.install()
         documents = Path(self.game.documentsDirectory().absolutePath())
@@ -158,6 +163,7 @@ class DeployTest(unittest.TestCase):
         self.assertFalse(deploy.take_back_settings(self.state, mine))
         self.assertFalse(deploy.take_back_settings(self.tmp / "none", mine))
 
+    @mock.patch.object(deploy, "under_wine", new=lambda: False)
     def test_empty_profile_settings(self) -> None:
         # what MO2 makes in a new profile when the game has no settings yet:
         # the game takes an empty file for a damaged one
@@ -202,6 +208,7 @@ class DeployTest(unittest.TestCase):
         self.assertTrue(self.run_game())
         self.assertEqual((self.profile / "UserSettings.json").read_text(), '{"game": 2}')
 
+    @mock.patch.object(deploy, "under_wine", new=lambda: False)
     def test_another_profiles_root_files(self) -> None:
         self.install()
         self.organizer.add_mod("Current", ["root/current.dll"])
@@ -220,7 +227,11 @@ class DeployTest(unittest.TestCase):
 
     def test_wine_keeps_the_vfs(self) -> None:
         self.install()
-        self.assertFalse(deploy.under_wine())
+        with mock.patch("ctypes.WinDLL", return_value=object()):
+            self.assertFalse(deploy.under_wine())
+        wine = hasattr(ctypes.WinDLL("ntdll"), "wine_get_version")
+        self.assertEqual(deploy.under_wine(), wine)
+        self.assertEqual(self.game.deploymentTargets(str(self.profile)) is None, wine)
         with mock.patch.object(deploy, "under_wine", return_value=True):
             self.assertIsNone(self.game.deploymentTargets(str(self.profile)))
 

@@ -16,6 +16,7 @@
 #include "scriptextendersetup.h"
 #include "testerevents.h"
 #include "borderlesswindow.h"
+#include "../../revamped/wine/qtstartup.h"
 #include <iplugingame.h>
 #include <scriptextender.h>
 #include <log.h>
@@ -1120,7 +1121,23 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
 
   // MO2 Revamped: for the games MO2 takes the frame off, its DLL does it
   // from inside the game, on the game's thread, as the window is created
-  if (watchWindow) {
+  const bool wineWindow = [&] {
+    if (watchWindow || !mo2r::wine::nativeWine() ||
+        qEnvironmentVariableIsSet("MO2R_DISABLE_FNV_WINDOW") ||
+        game->gameShortName() != QLatin1String("FalloutNV")) {
+      return false;
+    }
+    const auto name = m_sp.binary.fileName().toLower();
+    const auto* profile = m_core.currentProfile();
+    if (!profile || (name != u"falloutnv.exe" && name != u"nvse_loader.exe") ||
+        m_sp.binary.absoluteDir() != game->gameDirectory()) {
+      return false;
+    }
+    const auto prefs = profile->absoluteIniFilePath(QStringLiteral("FalloutPrefs.ini"));
+    return GetPrivateProfileIntW(L"Display", L"bFull Screen", 1,
+                                 prefs.toStdWString().c_str()) == 0;
+  }();
+  if (watchWindow || wineWindow) {
     if (const auto library = BorderlessWindow::forcedLibrary(game)) {
       m_forcedLibraries.append(
           ExecutableForcedLoadSetting(library->first, library->second).withEnabled(true));
@@ -1242,9 +1259,38 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
     qputenv("__COMPAT_LAYER", layer);
   }
 
-  // run the binary
+  // Pass the selected borderless rectangle to the in-game frame handler.
+  QByteArray wineMode;
+  if (wineWindow) {
+    wineMode = "framed";
+  } else if (watchWindow && mo2r::wine::nativeWine() &&
+             game->gameShortName() == QLatin1String("FalloutNV") && m_core.currentProfile()) {
+    const auto prefs = m_core.currentProfile()->absoluteIniFilePath(
+        QStringLiteral("FalloutPrefs.ini")).toStdWString();
+    const auto value = [&](const wchar_t* key) {
+      return QByteArray::number(int(GetPrivateProfileIntW(L"Display", key, 0, prefs.c_str())));
+    };
+    wineMode = value(L"iLocation X") + "," + value(L"iLocation Y") + "," +
+               value(L"iSize W") + "," + value(L"iSize H");
+  }
   bool declined = false;
-  m_handle.reset(startBinary(parent, m_sp, &declined));
+  {
+    QByteArray previous;
+    if (!wineMode.isEmpty()) {
+      previous = qgetenv("MO2R_FNV_VIEW");
+      qputenv("MO2R_FNV_VIEW", wineMode);
+    }
+    ON_BLOCK_EXIT([&] {
+      if (!wineMode.isEmpty()) {
+        if (previous.isNull()) {
+          qunsetenv("MO2R_FNV_VIEW");
+        } else {
+          qputenv("MO2R_FNV_VIEW", previous);
+        }
+      }
+    });
+    m_handle.reset(startBinary(parent, m_sp, &declined));
+  }
 
   if (compatLayer) {
     if (compatLayer->isEmpty()) {

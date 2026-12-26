@@ -1,4 +1,6 @@
 #include "organizercore.h"
+#include "../../revamped/wine/qtstartup.h"
+#include <QUrl>
 #include "testerevents.h"
 #include "nolvus.h"
 #include "collectionmanifest.h"
@@ -534,6 +536,19 @@ void OrganizerCore::requestWabbajackList(const QString& path)
 
 void OrganizerCore::downloadRequestedNXM(const QString& url)
 {
+  if (mo2r::wine::nativeWine() && !qEnvironmentVariableIsEmpty("STEAM_COMPAT_DATA_PATH")) {
+    const auto domain = QUrl(url).host();
+    const auto* game = managedGame();
+    if (!game || domain.isEmpty() ||
+        (domain.compare(game->gameNexusName(), Qt::CaseInsensitive) != 0 &&
+         domain.compare(game->gameShortName(), Qt::CaseInsensitive) != 0)) {
+      log::warn("Rejected Nexus link for another game in this Proton prefix");
+      MessageDialog::showMessage(tr("This link belongs to a different game. Open its instance first."),
+                                 qApp->activeWindow(), true);
+      return;
+    }
+    log::info("Linux Nexus link accepted for {}", game->gameNexusName());
+  }
   // MO2 Revamped: a collection opens its window; it isn't a file to download
   if (Collections::isCollectionNxmLink(url)) {
     requestCollection(url);
@@ -3254,7 +3269,10 @@ void OrganizerCore::loginSuccessful(bool necessary)
   // update check the user asked for). Signing in with the saved key at every
   // start needs no notice: the status bar shows the connection, and the
   // notice came up over the first start's theme question
-  if (necessary && (!m_PendingDownloads.isEmpty() || !m_PostLoginTasks.empty())) {
+  // A queued NXM download already announces its own start or failure.
+  const bool downloadOnly = !m_PendingDownloads.isEmpty() && m_PostLoginTasks.empty();
+  if (necessary && (!m_PendingDownloads.isEmpty() || !m_PostLoginTasks.empty()) &&
+      !(downloadOnly && mo2r::wine::nativeWine())) {
     MessageDialog::showMessage(tr("Signed in to Nexus Mods"), qApp->activeWindow());
   }
   for (QString url : m_PendingDownloads) {

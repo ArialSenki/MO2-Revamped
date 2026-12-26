@@ -3,6 +3,7 @@
 #include "filesystemutilities.h"
 #include "gameiconutils.h"
 #include "instancemanager.h"
+#include "../../revamped/wine/linuxsteam.h"
 #include "plugincontainer.h"
 #include "game_features.h"
 #include <bsainvalidation.h>
@@ -1119,8 +1120,37 @@ void GamePage::createGames()
 {
   m_games.clear();
 
+  const mo2r::wine::LinuxSteam steam;
   for (auto* game : sortedGamePlugins()) {
     m_games.push_back(std::make_unique<Game>(game));
+    if (steam.empty()) {
+      continue;
+    }
+    auto& item = *m_games.back();
+    for (const auto& found : steam.find(game->steamAPPId(), game->gameShortName())) {
+      if (!game->looksValid(found.game)) {
+        continue;
+      }
+      const auto label = found.prefix.isEmpty() ? QObject::tr("Steam (Linux)")
+                         : found.active ? QObject::tr("Steam · Proton (active)")
+                                        : QObject::tr("Steam · Proton");
+      if (item.installations.empty() && item.installed &&
+          game->looksValid(item.dir) && QFileInfo(item.dir) != QFileInfo(found.game)) {
+        item.installations.push_back({item.dir, QObject::tr("MO2 detected")});
+      }
+      const auto existing = std::find_if(item.installations.begin(), item.installations.end(),
+          [&](const auto& i) { return QFileInfo(i.path) == QFileInfo(found.game); });
+      if (existing == item.installations.end()) {
+        item.installations.push_back({found.game, label, found.prefix});
+      } else {
+        existing->source = label;
+        existing->protonPrefix = found.prefix;
+      }
+      item.installed = true;
+      item.dir = item.installations.front().path;
+      log::debug("Steam Linux: {} at {}, Proton prefix: {}, active: {}",
+                 game->gameName(), found.game, found.prefix, found.active);
+    }
   }
 }
 
@@ -1196,6 +1226,10 @@ void GamePage::updateButton(Game* g)
       if (normalizedInstallPath(installation.path) == normalizedInstallPath(g->dir) &&
           !installation.source.isEmpty()) {
         description << installation.source;
+        if (!installation.protonPrefix.isEmpty()) {
+          g->button->setToolTip(QObject::tr("Proton prefix: %1")
+                                    .arg(QDir::toNativeSeparators(installation.protonPrefix)));
+        }
         break;
       }
     }

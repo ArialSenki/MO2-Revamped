@@ -694,6 +694,11 @@ QList<Theme> list(const QString& stylesheetsDir)
   return themes;
 }
 
+QString resolveStyleUrls(const QString& sheet, const QString& themeDir)
+{
+  return absoluteUrls(sheet, themeDir);
+}
+
 QString composeStyleSheet(const Theme& theme, const QString& baseSheet,
                           const QString& themeSheet)
 {

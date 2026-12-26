@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "editexecutablesdialog.h"
 #include "fluentdialogs.h"
 #include "fluenticons.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "fluentpanels.h"
 #include "menuutils.h"
 #include "filedialogmemory.h"
@@ -1530,6 +1531,37 @@ QWidget* EditExecutablesDialog::createFluentDetails()
       rows, 0xE8B7, tr("Keep the virtual file system"),
       tr("Starts it with the VFS, not on the profile's files put in the game's folders"),
       m_useVfs);
+  if (mo2r::wine::nativeWine()) {
+    // Let long translated labels wrap instead of pushing the switches and
+    // file pickers beyond the right edge of a narrow Proton window.
+    for (auto* title : rows->findChildren<QLabel*>("fluentSettingTitle")) {
+      title->setWordWrap(true);
+    }
+    // The browse buttons and the switches occupy the same final column.
+    class FieldWidths final : public QObject
+    {
+    public:
+      FieldWidths(QWidget* view, QList<QWidget*> fields)
+          : QObject(view), m_fields(std::move(fields))
+      {
+        view->installEventFilter(this);
+      }
+      bool eventFilter(QObject* obj, QEvent* e) override
+      {
+        if (e->type() == QEvent::Resize) {
+          const int width = std::clamp(static_cast<QWidget*>(obj)->width() - 300, 180, 380);
+          for (int i = 0; i < m_fields.size(); ++i) {
+            m_fields[i]->setFixedWidth(i < 2 ? width : width - 54);
+          }
+        }
+        return false;
+      }
+    private:
+      QList<QWidget*> m_fields;
+    };
+    new FieldWidths(scroll->viewport(), {ui->title, ui->arguments, ui->binary,
+                                         ui->workingDirectory, ui->mods});
+  }
   // only for a game that is deployed for real (Baldur's Gate 3)
   const Profile* shownProfile = m_organizerCore.currentProfile();
   vfsRow->setVisible(m_organizerCore.settings().game().realDeployment() &&

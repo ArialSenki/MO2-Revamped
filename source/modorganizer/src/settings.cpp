@@ -19,9 +19,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "settings.h"
 #include "env.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "envmetrics.h"
 #include "executableslist.h"
 #include "instancemanager.h"
+#include "../../revamped/wine/linuxnxm.h"
 #include "modelutils.h"
 #include "nexusoauthcore.h"
 #include "revampedversion.h"
@@ -2131,6 +2133,24 @@ bool NexusSettings::registerAsNXMHandler(bool force, QWidget* parent)
     addName(altGame);
   }
 
+  if (mo2r::wine::nativeWine() && !qEnvironmentVariableIsEmpty("STEAM_COMPAT_DATA_PATH")) {
+    auto& manager = InstanceManager::singleton();
+    const auto instance = manager.currentInstance();
+    QString error;
+    if (instance && QFileInfo(instance->iniPath()) == QFileInfo(m_Parent.filename()) &&
+        mo2r::wine::registerLinuxNxm({game->gameNexusName(), game->gameShortName()},
+            instance->commandLineIdentifier(),
+            instance->isPortable() ? QString() : manager.globalInstancesRootPath(),
+            game->steamAPPId(), game->gameDirectory().absolutePath(), force, error)) {
+      log::info("Linux Nexus route saved for {}", game->gameNexusName());
+      return true;
+    }
+    log::warn("Could not register Linux Nexus route for {}: {}", game->gameNexusName(), error);
+    if (force) QMessageBox::critical(parent, QObject::tr("Nexus"),
+        QObject::tr("Could not associate Linux Nexus links. %1").arg(error));
+    return false;
+  }
+
   QString mode       = force ? "forcereg" : "reg";
   QString parameters = mode + " " + names.join(",");
   parameters += " \"" + executable + "\"";
@@ -2727,7 +2747,8 @@ void GlobalSettings::remove(const QString& key)
 // MO2 Revamped: the size of the whole interface, in percent of Windows' own
 int GlobalSettings::interfaceScale()
 {
-  return normalizedInterfaceScale(value(QStringLiteral("interface_scale"), 100).toInt());
+  const int fallback = mo2r::wine::defaultScale(mo2r::wine::nativeWine());
+  return normalizedInterfaceScale(value(QStringLiteral("interface_scale"), fallback).toInt());
 }
 
 void GlobalSettings::setInterfaceScale(int percent)
@@ -2762,11 +2783,12 @@ int GlobalSettings::interfaceScaleBeforeApplication()
   const QString path    = globalSettingsPathFor(s_applicationDirectory.isEmpty()
                                                     ? QFileInfo(program).absolutePath()
                                                     : s_applicationDirectory);
+  const int fallback = mo2r::wine::defaultScale(mo2r::wine::nativeWine());
   if (!QFileInfo::exists(path)) {
-    return 100;
+    return fallback;
   }
   const QSettings file(path, QSettings::IniFormat);
-  return normalizedInterfaceScale(file.value(QStringLiteral("interface_scale"), 100).toInt());
+  return normalizedInterfaceScale(file.value(QStringLiteral("interface_scale"), fallback).toInt());
 }
 
 bool GlobalSettings::greyscaleText()

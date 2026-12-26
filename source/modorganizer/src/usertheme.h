@@ -53,6 +53,9 @@ std::optional<Theme> load(const QString& stylesheetsDir, const QString& fileName
 // the user themes in the folder, sorted by name
 QList<Theme> list(const QString& stylesheetsDir);
 
+// Built-in QSS loaded as text loses the stylesheet file's base directory.
+QString resolveStyleUrls(const QString& sheet, const QString& themeDir);
+
 // the whole style sheet for a user theme: the built-in one in the theme's colors
 // (see recolor), then the theme's own rules, which win at the same specificity
 // (their relative url()s made absolute, since the sheet no longer loads from

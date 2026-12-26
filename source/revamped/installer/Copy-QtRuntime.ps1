@@ -39,7 +39,7 @@ if ($found -ne $ExpectedVersion) { throw "$qt is Qt $found, not $ExpectedVersion
 $pluginFiles = @(
     'platforms\qwindows.dll',
     'styles\qmodernwindowsstyle.dll',
-    # no OpenSSL backend: Qt uses Windows' own TLS (Schannel), which finds the newer
+    # No OpenSSL on the normal plugin path: Qt uses Windows' own TLS (Schannel), which finds the newer
     # root certificates Nexus' come from; with OpenSSL, signing in failed with an SSL
     # error on some computers (MO 2403). The OpenSSL libraries stay, for Python
     'tls\qcertonlybackend.dll', 'tls\qschannelbackend.dll',
@@ -121,6 +121,10 @@ foreach ($relative in $pluginFiles) {
     New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
     Copy-Item -LiteralPath (Join-Path $qt "plugins\$relative") -Destination $target -Force
 }
+# Only the Wine startup path adds this private plugin directory.
+$wineTls = Join-Path $dlls 'wine\tls'
+New-Item -ItemType Directory -Force -Path $wineTls | Out-Null
+Copy-Item -LiteralPath (Join-Path $qt 'plugins\tls\qopensslbackend.dll') -Destination $wineTls -Force
 # the qml folder is Qt's alone: made again from this Qt
 $qmlDest = Join-Path $dest 'qml'
 if (Test-Path -LiteralPath $qmlDest) { Remove-Item -LiteralPath $qmlDest -Recurse -Force }

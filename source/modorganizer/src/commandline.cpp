@@ -1,5 +1,6 @@
 #include "../../revamped/safeinput.h"
 #include "commandline.h"
+#include "../../revamped/wine/protonprefix.h"
 #include "deployengine.h"
 #include "env.h"
 #include "instancemanager.h"
@@ -207,6 +208,20 @@ std::optional<int> CommandLine::process(const std::wstring& line)
       for (auto&& o : opts) {
         m_untouched.push_back(QString::fromStdWString(o));
       }
+    }
+
+    if (mo2r::wine::nativeWine() && !qEnvironmentVariableIsEmpty("MO2R_NXM_URL")) {
+      const auto url = qEnvironmentVariable("MO2R_NXM_URL");
+      const auto root = qEnvironmentVariable("MO2R_NXM_ROOT");
+      qunsetenv("MO2R_NXM_URL");
+      qunsetenv("MO2R_NXM_ROOT");
+      if (!Revamped::downloadLink(url) || m_executable || m_nxmLink || m_wabbajackList ||
+          m_shortcut.isValid() || !instance()) return 1;
+      if (!root.isEmpty()) {
+        if (!root.startsWith("Z:/") || !QFileInfo(root).isDir()) return 1;
+        mo2r::wine::globalRoot() = root;
+      }
+      m_nxmLink = url;
     }
 
     // the global options (--logs) also without a command

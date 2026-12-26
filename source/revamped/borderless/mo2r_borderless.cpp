@@ -77,8 +77,13 @@ void log(const char* format, ...)
   fclose(file);
 }
 
+RECT wineRect{};
+
 RECT monitorRect(HWND window)
 {
+  if (!IsRectEmpty(&wineRect)) {
+    return wineRect;
+  }
   MONITORINFO monitor{};
   monitor.cbSize = sizeof(monitor);
   if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
@@ -277,8 +282,123 @@ void CALLBACK onCreate(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG chil
 
 // a thread of its own holds the hook for the whole process: the thread
 // that loaded this DLL may end
+// New Vegas presents D3D9 into a child of its frame. On Proton/X11 the
+// Vulkan surface can stay offscreen. Keep input and focus on the frame,
+// and present the same client as a non-activating owned popup.
+bool wineVegas()
+{
+  if (!GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {
+    return false;
+  }
+  wchar_t path[MAX_PATH]{};
+  const auto n = GetModuleFileNameW(nullptr, path, MAX_PATH);
+  const auto* slash = n && n < MAX_PATH ? wcsrchr(path, L'\\') : nullptr;
+  return slash && !_wcsicmp(slash + 1, L"FalloutNV.exe");
+}
+
+bool clientBounds(HWND frame, RECT& r)
+{
+  if (!GetClientRect(frame, &r) || r.right < 320 || r.bottom < 200) {
+    return false;
+  }
+  MapWindowPoints(frame, nullptr, reinterpret_cast<POINT*>(&r), 2);
+  return true;
+}
+
+BOOL CALLBACK findFrame(HWND frame, LPARAM result)
+{
+  DWORD pid = 0;
+  GetWindowThreadProcessId(frame, &pid);
+  if (pid != GetCurrentProcessId() || !IsWindowVisible(frame)) {
+    return TRUE;
+  }
+  wchar_t cls[64]{};
+  GetClassNameW(frame, cls, 64);
+  if (!wcscmp(cls, L"Fallout: New Vegas") &&
+      FindWindowExW(frame, nullptr, cls, nullptr)) {
+    *reinterpret_cast<HWND*>(result) = frame;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+DWORD WINAPI presentVegas(LPVOID)
+{
+  log("Wine New Vegas: waiting for framed renderer");
+  HWND frame = nullptr;
+  HWND view  = nullptr;
+  RECT r{};
+  for (int attempt = 0; attempt < 600; ++attempt) {
+    Sleep(100);
+    frame = nullptr;
+    EnumWindows(&findFrame, reinterpret_cast<LPARAM>(&frame));
+    if (!frame || !clientBounds(frame, r)) {
+      continue;
+    }
+    view = FindWindowExW(frame, nullptr, L"Fallout: New Vegas", nullptr);
+    RECT child{};
+    if (view && IsWindowVisible(view) && GetWindowRect(view, &child) &&
+        EqualRect(&child, &r) && (GetWindowLongW(view, GWL_STYLE) & WS_CHILD)) {
+      break;
+    }
+    view = nullptr;
+  }
+  if (!view) {
+    return 0;
+  }
+  const LONG style = GetWindowLongW(view, GWL_STYLE);
+  const LONG ex = GetWindowLongW(view, GWL_EXSTYLE);
+  SetWindowLongW(view, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
+                                    WS_EX_TRANSPARENT);
+  SetWindowLongW(view, GWL_STYLE, (style & ~WS_CHILD) | WS_POPUP);
+  SetParent(view, nullptr);
+  SetWindowLongPtrW(view, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(frame));
+  if (GetWindow(view, GW_OWNER) != frame ||
+      !SetWindowPos(view, HWND_TOP, r.left, r.top, r.right - r.left,
+                    r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
+    SetWindowLongW(view, GWL_STYLE, style);
+    SetWindowLongW(view, GWL_EXSTYLE, ex);
+    SetParent(view, frame);
+    SetWindowPos(view, nullptr, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER |
+                 SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    log("Wine New Vegas: renderer transition failed");
+    return 0;
+  }
+  if (GetForegroundWindow() == view) {
+    SetForegroundWindow(frame);
+  }
+  log("Wine New Vegas: presenting %ldx%ld", r.right - r.left, r.bottom - r.top);
+  while (IsWindow(frame) && GetWindow(view, GW_OWNER) == frame) {
+    Sleep(40);
+    RECT next{};
+    if (!IsIconic(frame) && clientBounds(frame, next) && !EqualRect(&r, &next) &&
+        SetWindowPos(view, nullptr, next.left, next.top, next.right - next.left,
+                     next.bottom - next.top, SWP_NOACTIVATE | SWP_NOZORDER)) {
+      r = next;
+    }
+  }
+  return 0;
+}
+
 DWORD WINAPI hookThread(LPVOID)
 {
+  if (wineVegas()) {
+    wchar_t mode[64]{};
+    const DWORD n = GetEnvironmentVariableW(L"MO2R_FNV_VIEW", mode, 64);
+    if (n && n < 64 && !wcscmp(mode, L"framed")) {
+      return presentVegas(nullptr);
+    }
+    int x, y, w, h;
+    if (n && n < 64 && swscanf_s(mode, L"%d,%d,%d,%d", &x, &y, &w, &h) == 4 &&
+        x >= -65536 && x <= 65536 && y >= -65536 && y <= 65536 &&
+        w >= 320 && w <= 32768 && h >= 200 && h <= 32768) {
+      wineRect = {x, y, x + w, y + h};
+    }
+    HANDLE worker = CreateThread(nullptr, 0, &presentVegas, nullptr, 0, nullptr);
+    if (worker) {
+      CloseHandle(worker);
+    }
+  }
   g_createHook =
       SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE, g_module, &onCreate,
                       GetCurrentProcessId(), 0, WINEVENT_INCONTEXT);

@@ -1,4 +1,5 @@
 #include "fluentdashboard.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "fluenticons.h"
 #include "fluentpanels.h"
 #include "quickui.h"
@@ -241,6 +242,12 @@ void FluentDashboard::setupBanner(QWidget* central)
   auto* programLabel = new QLabel(tr("Program"), m_banner);
   programLabel->setObjectName(QStringLiteral("fluentHeroLabel"));
   m_programLabel = programLabel;
+  if (mo2r::wine::nativeWine() && !qEnvironmentVariableIsEmpty("AETHERIS_SESSION")) {
+    // Permit the initial resize before fitBanner() hides these labels.
+    // QLabel otherwise clamps the first compositor request to its text.
+    m_profileLabel->setMinimumWidth(1);
+    m_programLabel->setMinimumWidth(1);
+  }
   row->addWidget(programLabel);
   row->addWidget(ui->executablesListBox);
   ui->executablesListBox->setMinimumWidth(200);
@@ -311,8 +318,13 @@ void FluentDashboard::fitBanner()
   // old text and width), so nothing is cut: the words stay. Judged by its old
   // width, the words were hidden, shown back, hidden again in a loop
   if (m_lastPlayed->isHidden() || m_lastPlayed->fullText().isEmpty()) {
-    m_profileLabel->show();
-    m_programLabel->show();
+    // A profile without saves must still fit a laptop half. Use the
+    // pickers' labels only when the full row has room for both of them.
+    const bool managed = mo2r::wine::nativeWine() &&
+                         !qEnvironmentVariableIsEmpty("AETHERIS_SESSION");
+    const bool labels = !managed || m_banner->width() >= 960;
+    m_profileLabel->setVisible(labels);
+    m_programLabel->setVisible(labels);
     return;
   }
   if (!m_profileLabel->isHidden()) {

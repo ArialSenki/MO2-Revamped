@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.6 — Windows release candidate and Linux Dev Preview 1
+
+- Add a separate experimental Linux installer with Proton setup, managed updates and rollback.
+- Improve Wine text rendering, window sizing, per-game prefix selection, Nexus links and borderless game launch handling.
+- Keep Steam Deck Gaming Mode experimental. See the [validation checklist](docs/RC6-VALIDATION.md).
+
 ## 2.0.0-rc.3 — Windows release candidate
 
 - Prefer the bundled FOMOD installer when another copy with the same Qt plugin ID and class is present. Log which copy is skipped. This may help with missing ModuleConfig.xml errors on mixed installations.

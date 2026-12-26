@@ -1,6 +1,7 @@
 #include "gamefilesdialog.h"
 
 #include "fluenticons.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "fluentpanels.h"
 
 #include <log.h>
@@ -351,7 +352,10 @@ void GameFilesDialog::showReport(const Report& report)
     }
   };
   group(Kind::Changed, tr("Changed"), ChangedGlyph, FluentIcons::Tone::Caution);
-  group(Kind::Missing, tr("Missing"), MissingGlyph, FluentIcons::Tone::Critical);
+  // E738 has no bundled SVG. Wine without Segoe uses the boxed minus.
+  const char16_t missingIcon = mo2r::wine::nativeWine() && !FluentIcons::hasGlyphFont()
+                               ? 0xF166 : MissingGlyph;
+  group(Kind::Missing, tr("Missing"), missingIcon, FluentIcons::Tone::Critical);
   group(Kind::Extra, tr("Not the game's"), ExtraGlyph, FluentIcons::Tone::Accent);
 }
 

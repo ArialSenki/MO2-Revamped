@@ -4,6 +4,7 @@ the ZIP."""
 
 from __future__ import annotations
 
+import ctypes
 import os
 import tempfile
 import unittest
@@ -47,7 +48,8 @@ class FakeInfo:
 
 class Facts(unittest.TestCase):
     def test_windows_has_no_wine(self):
-        self.assertEqual(report.wine_facts()[0], "Wine: no (Windows)")
+        with mock.patch("ctypes.WinDLL", return_value=object()):
+            self.assertEqual(report.wine_facts()[0], "Wine: no (Windows)")
         self.assertFalse(report.is_linux(["Wine: no (Windows)"]))
         self.assertFalse(report.is_linux(["Wine: unknown"]))
         self.assertTrue(report.is_linux(["Wine: 9.0", "Host: Linux 6.1"]))
@@ -231,6 +233,21 @@ class Build(unittest.TestCase):
 
 
 class Environment(unittest.TestCase):
+    def test_running_platform_matches_ntdll(self):
+        version = getattr(ctypes.WinDLL("ntdll"), "wine_get_version", None)
+        facts = report.environment(FakeInfo())
+        if version is None:
+            self.assertEqual(report.wine_facts()[0], "Wine: no (Windows)")
+            self.assertFalse(facts["linux"])
+            self.assertEqual(facts["system"], "11 (10.0.26300)")
+        else:
+            version.restype = ctypes.c_char_p
+            expected = "Wine: " + version().decode("ascii")
+            self.assertEqual(report.wine_facts()[0], expected)
+            self.assertTrue(facts["linux"])
+            self.assertIn(expected, facts["system"])
+
+
     def test_windows_facts_and_the_managed_game(self):
         game = mock.Mock()
         game.gameName.return_value = "Skyrim Special Edition"
@@ -238,7 +255,8 @@ class Environment(unittest.TestCase):
         game.gameVersion.return_value = "1.6.1170"
         root = Path(tempfile.mkdtemp(prefix="Env é "))
         (root / "ModOrganizer.ini").write_text("[General]\nGame_Edition = Steam \n", encoding="utf-8")
-        facts = report.environment(FakeInfo([root], game=game))
+        with mock.patch.object(report, "wine_facts", return_value=["Wine: no (Windows)"]):
+            facts = report.environment(FakeInfo([root], game=game))
         self.assertEqual(facts["version"], "1.1.0-beta.18")
         self.assertEqual(facts["system"], "11 (10.0.26300)")
         self.assertFalse(facts["linux"])

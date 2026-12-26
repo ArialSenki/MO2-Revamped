@@ -1,4 +1,5 @@
 #include "dialogplacement.h"
+#include "../../revamped/wine/qtstartup.h"
 
 #include <QSet>
 
@@ -9,6 +10,8 @@
 #include <QApplication>
 #include <QCursor>
 #include <QDialog>
+#include <QScrollArea>
+#include <QVBoxLayout>
 #include <QGuiApplication>
 #include <QLayout>
 #include <QMainWindow>
@@ -263,7 +266,32 @@ void DialogPlacement::place(QDialog* dialog, bool fluentSize)
   // monitor), and with fluentSize no larger than dialogs open at
   QSize maxSize(qMax(320, available.width() - frame.width()),
                 qMax(240, available.height() - frame.height()));
-  if (fluentSize) {
+  // The normal 82% opening limit leaves less room than a full settings
+  // page needs on handheld displays. Reserve a margin around the frame.
+  if (mo2r::wine::nativeWine() && available.height() <= 800) {
+    maxSize = (maxSize - QSize(16, 16)).expandedTo(QSize(320, 240));
+    // Some Python tools add validation messages after the first layout.
+    // Only the content can scroll. Keep the action band and focus order.
+    if (dialog->property("fluentContentDialog").toBool()) {
+      auto* body = dialog->findChild<QWidget*>(QStringLiteral("fluentDialogContent"),
+                                               Qt::FindDirectChildrenOnly);
+      auto* footer = dialog->findChild<QWidget*>(QStringLiteral("fluentDialogFooter"),
+                                                 Qt::FindDirectChildrenOnly);
+      auto* column = qobject_cast<QVBoxLayout*>(dialog->layout());
+      if (body && footer && column && column->indexOf(body) == 0 &&
+          dialog->sizeHint().height() >= maxSize.height() - 48) {
+        auto* scroll = new QScrollArea(dialog);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        column->removeWidget(body);
+        scroll->setWidget(body);
+        column->insertWidget(0, scroll, 1);
+        body->show();
+        scroll->show();
+        column->activate();
+      }
+    }
+  } else if (fluentSize) {
     maxSize = maxSize.boundedTo(FluentDialogs::maxSize(available));
   }
   if (dialog->minimumWidth() > maxSize.width() || dialog->minimumHeight() > maxSize.height()) {

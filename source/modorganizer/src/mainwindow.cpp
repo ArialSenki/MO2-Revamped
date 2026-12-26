@@ -18,6 +18,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "mainwindow.h"
+#include "../../revamped/wine/qtstartup.h"
+#include <QSaveFile>
 #include "nolvus.h"
 #include "eldenringsavesettings.h"
 #include "fluenticons.h"
@@ -112,6 +114,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QAbstractItemDelegate>
 #include <QAction>
 #include <QApplication>
+#include <QAbstractNativeEventFilter>
 #include <QThread>
 #include <QTextDocument>
 #include <QBuffer>
@@ -269,6 +272,200 @@ static QSize toolbarIconSize(const QSize& saved)
     return {20, 20};
   }
   return {28, 28};
+}
+
+// Scoped to Aetheris under Wine. Store the switch in this prefix's user
+// registry, outside the game's portable profile and toolbar preferences.
+static bool aetherisSession()
+{
+  static const bool active = mo2r::wine::nativeWine() &&
+                             !qEnvironmentVariableIsEmpty("AETHERIS_SESSION");
+  return active;
+}
+
+static QSettings aetherisPreferences()
+{
+  return QSettings(QSettings::NativeFormat, QSettings::UserScope,
+                   QStringLiteral("Aetheris"), QStringLiteral("MO2Revamped"));
+}
+
+// Aetheris asks only for the free interval between the command groups.
+// Publish physical client coordinates atomically, never titles or paths.
+static void publishAetherisGap(QToolBar* bar)
+{
+  static const auto path = QDir::temp().filePath(QStringLiteral("aetheris-mo2-bar"));
+  auto* window = bar->window();
+  const auto scale = window->devicePixelRatioF();
+  QRect area;
+  for (auto* action : bar->actions()) {
+    auto* widget = bar->widgetForAction(action);
+    if (widget && widget->isVisible() &&
+        widget->metaObject() == &QWidget::staticMetaObject &&
+        widget->sizePolicy().horizontalPolicy() == QSizePolicy::MinimumExpanding) {
+      area = QRect(widget->mapTo(window, QPoint()), widget->size());
+      break;
+    }
+  }
+  const int left = qRound(area.left() * scale);
+  const int right = qRound((area.right() + 1) * scale);
+  const auto data = QStringLiteral("%1 %2 %3 %4")
+      .arg(qRound(window->width() * scale)).arg(left).arg(right)
+      .arg(qRound(bar->height() * scale)).toLatin1();
+  if (bar->property("aetherisGap").toByteArray() == data) {
+    return;
+  }
+  QSaveFile file(path);
+  if (file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit()) {
+    if (!bar->property("aetherisGap").isValid()) {
+      QObject::connect(bar, &QObject::destroyed, [] { QFile::remove(path); });
+    }
+    bar->setProperty("aetherisGap", data);
+  }
+}
+
+static bool smallWineScreen(const QWidget* window)
+{
+  return mo2r::wine::nativeWine() && window->screen() &&
+         window->screen()->availableGeometry().height() <= 800;
+}
+
+static bool wineGamingSession()
+{
+  static const bool gamescope =
+      !qEnvironmentVariableIsEmpty("GAMESCOPE_WAYLAND_DISPLAY") ||
+      !qEnvironmentVariableIsEmpty("GAMESCOPE_LIMITER_FILE") ||
+      qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains("gamescope", Qt::CaseInsensitive);
+  return gamescope;
+}
+
+static bool compactWineDesktop(const QWidget* window)
+{
+  return smallWineScreen(window) && !wineGamingSession();
+}
+
+// On some X11 WMs Wine adds the invisible resize borders to the maximized
+// size but anchors the frame at the work area origin. Fix the pending size
+// in native pixels before the compositor sees it, preserving restore state.
+class WineMaximizedFrame final : public QObject, public QAbstractNativeEventFilter
+{
+public:
+  explicit WineMaximizedFrame(QWidget* window) : QObject(window), m_window(window)
+  {
+    qApp->installNativeEventFilter(this);
+  }
+
+  bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override
+  {
+    if (type != "windows_generic_MSG") {
+      return false;
+    }
+    const auto* msg = static_cast<MSG*>(message);
+    if (msg->message != WM_GETMINMAXINFO ||
+        msg->hwnd != reinterpret_cast<HWND>(m_window->internalWinId()) ||
+        m_window->isFullScreen() || !smallWineScreen(m_window)) {
+      return false;
+    }
+    auto* limits = reinterpret_cast<MINMAXINFO*>(msg->lParam);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
+      const auto& work = info.rcWork;
+      const LONG width = work.right - work.left, height = work.bottom - work.top;
+      if (limits->ptMaxSize.x > width && limits->ptMaxSize.y > height) {
+        limits->ptMaxSize = {width, height};
+        limits->ptMaxPosition = {work.left - info.rcMonitor.left, work.top - info.rcMonitor.top};
+      }
+    }
+    return false;
+  }
+
+private:
+  QWidget* m_window;
+};
+
+
+static void fitWineBar(QToolBar* bar)
+{
+  if (bar->property("aetherisCenterPending").toBool()) {
+    return;
+  }
+  bar->setProperty("aetherisCenterPending", true);
+  QTimer::singleShot(0, bar, [bar] {
+    // Hide labels when a half or quarter is narrow. Change only the
+    // individual actions, leaving the user's saved toolbar mode intact.
+    const auto preferred = bar->toolButtonStyle();
+    const bool desktopControls = aetherisSession();
+    if (preferred == Qt::ToolButtonTextBesideIcon ||
+        preferred == Qt::ToolButtonTextOnly) {
+      // Budget for the translated labels, pinned programs, the drag area
+      // and the desktop controls. Keep the overflow menu reachable.
+      int required = desktopControls ? 72 + 48 + (preferred == Qt::ToolButtonTextOnly ? 180 : 30)
+                                     : (preferred == Qt::ToolButtonTextOnly ? 112 : 90);
+      for (auto* action : bar->actions()) {
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        if (!action->isVisible() || !button) {
+          continue;
+        }
+        required += 26 + (button->menu() ? 18 : 0);
+        if (preferred != Qt::ToolButtonTextOnly) {
+          required += button->iconSize().width() + 6;
+        }
+        if (action->objectName() != "actionFluentMore") {
+          required += button->fontMetrics().horizontalAdvance(button->text());
+        }
+      }
+      const int available = bar->contentsRect().width();
+      for (auto* action : bar->actions()) {
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        if (!button || action->icon().isNull()) {
+          continue;
+        }
+        const bool instance = action->objectName() == QStringLiteral("actionChange_Game");
+        const bool right = action->objectName() == "actionEndorseBar" ||
+                           action->objectName() == "actionNotifications";
+        const bool icon = (action->objectName() == "actionFluentMore" &&
+                           (desktopControls || available < required)) ||
+                          (available < required && (instance || right)) ||
+                          available < required - 180;
+        const auto style = icon ? Qt::ToolButtonIconOnly : preferred;
+        if (button->toolButtonStyle() != style) {
+          button->setMinimumSize(0, 0);
+          button->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+          button->setToolButtonStyle(style);
+          const auto size = button->sizeHint();
+          button->setFixedSize(size);
+          button->setProperty("mo2RevampedToolbarButtonSize", size);
+        }
+      }
+    }
+    if (bar->property("aetherisCompact").toBool()) {
+      for (auto* action : bar->actions()) {
+        auto* button = qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        if (button && action->isVisible()) {
+          const int top = (bar->height() - button->height()) / 2;
+          if (top >= 0 && button->y() != top) {
+            button->move(button->x(), top);
+          }
+        }
+      }
+    }
+    if (aetherisSession()) {
+      publishAetherisGap(bar);
+    }
+    bar->setProperty("aetherisCenterPending", false);
+  });
+}
+
+static void setAetherisBar(QToolBar* bar, bool compact)
+{
+  bar->setProperty("aetherisCompact", compact);
+  bar->setStyleSheet(compact ? QStringLiteral(
+      "QToolBar#toolBar QToolButton { padding-top: 2px; padding-bottom: 2px; }")
+                             : QString());
+  if (!compact) {
+    bar->setMinimumHeight(0);
+    bar->setMaximumHeight(QWIDGETSIZE_MAX);
+  }
 }
 
 QString UnmanagedModName()
@@ -595,6 +792,11 @@ public:
         m_Animation(FluentMotion::createAnimation(this)),
         m_Foldable(true)
   {
+    // Keep at least one line when open, without forcing a tall initial
+    // window before the saved collapsed state is restored.
+    if (smallWineScreen(dock)) {
+      m_ExpandedMinimum = 64;
+    }
     setObjectName(QStringLiteral("logDockTitleBar"));
     setAttribute(Qt::WA_StyledBackground, true);
     // folding resizes the dock vertically: on a side it would do nothing yet be
@@ -1900,6 +2102,15 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
 
   setStartupDiagnosticPhase("mainwindow.setup_ui");
   ui->setupUi(this);
+  // Aetheris supplies the window actions at the top right. Reserve native
+  // layout space so the command bar moves both buttons and their hit areas.
+  if (aetherisSession()) {
+    auto edges = ui->toolBar->contentsMargins();
+    edges.setRight(edges.right() + 88);
+    ui->toolBar->setContentsMargins(edges);
+    setAetherisBar(ui->toolBar, aetherisPreferences()
+        .value(QStringLiteral("CompactToolbar"), true).toBool());
+  }
   LCDNumber::useFrames(this);
   ui->logDock->setTitleBarWidget(new LogDockTitleBar(ui->logDock));
   // This button is a custom QToolButton subclass with its own arrow hit area.
@@ -2108,8 +2319,9 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   ui->displayCategoriesBtn->setMaximumWidth(30);
   ui->displayCategoriesBtn->setMinimumWidth(28);
   ui->displayCategoriesBtn->setToolTip(tr("Filter options"));
-  ui->logDock->setMinimumHeight(175);
-  ui->logList->setMinimumHeight(140);
+  const bool smallScreen = smallWineScreen(this);
+  ui->logDock->setMinimumHeight(smallScreen ? 64 : 175);
+  ui->logList->setMinimumHeight(smallScreen ? 24 : 140);
   ui->startButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   ui->startButton->setPopupMode(QToolButton::MenuButtonPopup);
   ui->startButton->setMenu(ui->menuRun);
@@ -2161,6 +2373,15 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   setupToolbar();
   toggleRevampedEndorseState();
   setupFluentLayout();
+  // Allow the two cards and the launch row to shrink to a laptop half.
+  // Lower only their minima, preserving the normal size hints and splitter.
+  if (aetherisSession() || compactWineDesktop(this)) {
+    ui->profileBox->setMinimumWidth(108);
+    ui->executablesListBox->setMinimumWidth(130);
+    ui->modFilterEdit->setMinimumWidth(84);
+    ui->modList->setMinimumHeight(98);
+    ui->tabWidget->setMinimumSize(320, 176);
+  }
   setupMark("toolbar and layout");
 
   TaskProgressManager::instance().tryCreateTaskbar();
@@ -2226,7 +2447,9 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   } else {
     // room for the plugin table's names and every tab; small enough for the
     // window to fit a 1920 px screen at 175 %
-    ui->tabWidget->setMinimumWidth(440);
+    if (!aetherisSession() && !compactWineDesktop(this)) {
+      ui->tabWidget->setMinimumWidth(440);
+    }
   }
   if (!features.gameFeature<DataArchives>()) {
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->bsaTab));
@@ -2526,6 +2749,9 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
     ui->dataTabShowFromArchives->setEnabled(false);
   }
 
+  if (mo2r::wine::nativeWine() && !aetherisSession()) {
+    new WineMaximizedFrame(this);
+  }
   QApplication::instance()->installEventFilter(this);
 
   scheduleCheckForProblems();
@@ -2661,6 +2887,11 @@ void MainWindow::updateWindowTitle(const APIUserAccount& user)
   QString title = QString("%1 \xe2\x80\x93 Mod Organizer 2: Revamped v%2")
                       .arg(m_OrganizerCore.managedGame()->displayGameName(),
                            SelfUpdater::revampedVersionString());
+  // Identify this layout to the compositor without changing the app version
+  // used by the updater or the profile. Stock builds keep their original UI.
+  if (aetherisSession()) {
+    title.append(QStringLiteral("+aetheris"));
+  }
 
   if (!user.name().isEmpty()) {
     const QString premium = (user.type() == APIUserAccountTypes::Premium ? "*" : "");
@@ -2772,6 +3003,9 @@ void MainWindow::setupToolbar()
   if (m_linksSeparator) {
     auto* spacer = new QWidget(ui->toolBar);
     spacer->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
+    if (aetherisSession()) {
+      spacer->setMinimumWidth(32);
+    }
     ui->toolBar->insertWidget(m_linksSeparator, spacer);
 
   } else {
@@ -2802,7 +3036,9 @@ static void reserveRoomForControls(QWidget* window, QToolBar* bar, QComboBox* gr
   if (QScreen* screen = window->screen()) {
     barWidth = std::min(barWidth, screen->availableGeometry().width() - 40);
   }
-  bar->setMinimumWidth(barWidth);
+  // Under Aetheris the row can drop its labels. Let the actual contents
+  // constrain the window instead of the widest possible toolbar.
+  bar->setMinimumWidth((aetherisSession() || smallWineScreen(window)) ? 0 : barWidth);
   group->setMinimumWidth(group->sizeHint().width());
 }
 
@@ -2918,6 +3154,19 @@ QMenu* MainWindow::createPopupMenu()
   labels->addAction(ui->actionToolBarTextOnly);
   labels->addAction(ui->actionToolBarIconsAndText);
 
+  if (aetherisSession()) {
+    m->addSeparator();
+    auto* compact = m->addAction(QStringLiteral("Barra compacta de Aetheris (Linux)"));
+    compact->setCheckable(true);
+    compact->setChecked(ui->toolBar->property("aetherisCompact").toBool());
+    connect(compact, &QAction::triggered, this, [this](bool on) {
+      aetherisPreferences().setValue(QStringLiteral("CompactToolbar"), on);
+      setAetherisBar(ui->toolBar, on);
+      stabilizeToolbarButtonGeometry(true);
+      updateProblemsButton();
+    });
+  }
+
   // make sure the actions are updated
   updateToolbarMenu();
   updateViewMenu();
@@ -3009,6 +3258,8 @@ void MainWindow::setToolbarButtonStyle(Qt::ToolButtonStyle s)
 void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
 {
   constexpr auto SizeProperty = "mo2RevampedToolbarButtonSize";
+  const bool compact = ui->toolBar->property("aetherisCompact").toBool();
+  int tallest = 0;
 
   auto* toolbarLayout = ui->toolBar->layout();
   if (recapture) {
@@ -3032,6 +3283,13 @@ void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
       continue;
     }
 
+    if (aetherisSession()) {
+      // Keep the notification counter at its native resolution.
+      const QSize chosen = ui->toolBar->iconSize();
+      const int compactSize = chosen.height() <= 16 ? 14 : chosen.height() <= 20 ? 16 : 20;
+      const int pixels = action == ui->actionNotifications ? std::max(compactSize, 16) : compactSize;
+      button->setIconSize(compact ? QSize(pixels, pixels) : chosen);
+    }
     QSize stableSize = button->property(SizeProperty).toSize();
     if (recapture || !stableSize.isValid()) {
       button->setMinimumSize(0, 0);
@@ -3044,6 +3302,19 @@ void MainWindow::stabilizeToolbarButtonGeometry(bool recapture)
     }
 
     button->setFixedSize(stableSize);
+    if (action->isVisible()) {
+      tallest = std::max(tallest, stableSize.height());
+    }
+  }
+
+  if (compact) {
+    // The title buttons are 36 screen pixels tall. Qt uses logical units
+    // under Proton. Give larger fonts room rather than clipping the text.
+    const int height = qRound(36.0 / ui->toolBar->devicePixelRatioF());
+    ui->toolBar->setFixedHeight(std::max(height, tallest + 1));
+  }
+  if (compact || smallWineScreen(this)) {
+    fitWineBar(ui->toolBar);
   }
 
   reserveRoomForControls(this, ui->toolBar, ui->groupCombo);
@@ -3806,6 +4077,42 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event)
   // Explorer is over the list, whichever widget the drag is routed to, and
   // goes with the drag
   const QEvent::Type type = event->type();
+  // Wine normally hands a rectangular frame to the X11 window manager.
+  // Some WMs revoke the maximize action when Wine drops the resize hint.
+  // A full window region keeps the non-client controls in Wine, scoped to
+  // this HWND. Never change prefix-wide decoration settings or game windows.
+  if (object == this && (type == QEvent::Show || type == QEvent::Resize ||
+                         type == QEvent::WindowStateChange) &&
+      mo2r::wine::nativeWine() && !aetherisSession()) {
+    const auto hwnd = reinterpret_cast<HWND>(internalWinId());
+    if (hwnd && !wineGamingSession() && !isMinimized()) {
+      constexpr auto key = "mo2WineFrameRegion";
+      const auto last = property(key).toSize();
+      RECT r{};
+      if (smallWineScreen(this) && !isFullScreen() && GetWindowRect(hwnd, &r)) {
+        const QSize size(r.right - r.left, r.bottom - r.top);
+        if (!size.isEmpty() && size != last) {
+          HRGN region = CreateRectRgn(0, 0, size.width(), size.height());
+          if (region) {
+            if (SetWindowRgn(hwnd, region, TRUE)) {
+              setProperty(key, size);
+            } else {
+              DeleteObject(region);
+            }
+          }
+        }
+      } else if (last.isValid() && SetWindowRgn(hwnd, nullptr, TRUE)) {
+        setProperty(key, QVariant());
+      }
+    }
+  }
+  // Wine can keep the previous offsets even when only the toolbar
+  // changes height. Centre the entire row together after layout.
+  if ((type == QEvent::Resize || type == QEvent::Show ||
+       type == QEvent::LayoutRequest) && ui && object == ui->toolBar &&
+      (aetherisSession() || smallWineScreen(this))) {
+    fitWineBar(ui->toolBar);
+  }
   if ((type == QEvent::DragEnter || type == QEvent::DragMove ||
        type == QEvent::DragLeave || type == QEvent::Drop) &&
       ui != nullptr &&
@@ -4796,6 +5103,19 @@ void MainWindow::readSettings()
   // MO2 Revamped: on the monitor MO2 was last used on, also after switching to
   // an instance that remembers another one
   GeometrySettings::moveToLastScreen(this);
+
+  // The same monitor can now have fewer logical pixels (DPI, a dock or
+  // a larger interface scale). Fit the saved normal rectangle before show.
+  if (smallWineScreen(this) && !isFullScreen()) {
+    const QRect area = screen()->availableGeometry().adjusted(8, 30, -8, -8);
+    const QRect normal = normalGeometry().isValid() ? normalGeometry() : geometry();
+    if (area.isValid() && !area.contains(normal)) {
+      const auto state = windowState();
+      setWindowState(state & ~Qt::WindowMaximized);
+      setGeometry(GeometrySettings::placedOnScreen(normal, area, area));
+      setWindowState(state);
+    }
+  }
 
   s.geometry().restoreState(this);
   s.geometry().restoreDocks(this);

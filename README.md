@@ -10,11 +10,9 @@ new tools. Maintained by **ArialSenki**.
 
 ## Download
 
-**Version 2.0.0 supports Windows only.** Linux support is planned for a future
-update after further testing. If you can test Wine, Steam, Proton or Steam Deck,
-please see the [testing request](docs/GITHUB-RELEASE-2.0.0.md#help-test-linux-support).
+**2.0.0-rc.6 is a testing build.** Windows is a release candidate. **Linux Dev Preview 1 is experimental** and uses a separate installer. Steam Deck Gaming Mode still needs hardware testing. Back up profiles, saves and mods before trying either build.
 
-**[v2.0.0-dev.1](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-dev.1) is an unstable development pre-release.** Use a separate test installation. Back up your profiles, saves, downloads and mods before testing. Verify `MO2-Revamped-Setup-2.0.0-dev.1.exe` with `SHA256SUMS.txt`.
+See the [RC.6 notes](docs/GITHUB-RELEASE-2.0.0.md), [Linux installation guide](source/revamped/installer/linux/README.md) and [published downloads](https://github.com/ArialSenki/MO2-Revamped/releases).
 
 ## What it adds
 
@@ -33,7 +31,7 @@ please see the [testing request](docs/GITHUB-RELEASE-2.0.0.md#help-test-linux-su
   saves per profile.
 - **A built-in guide** with first steps and a page per game.
 
-## What you need
+## What you need on Windows
 
 - Windows 10 or 11, 64-bit.
 - Your game from Steam or GOG (Epic also works for Skyrim Special Edition,

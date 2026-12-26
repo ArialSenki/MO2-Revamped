@@ -9,6 +9,7 @@
 #include "shared/util.h"
 #include "createinstancedialogui.h"
 #include "envshortcut.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "fluentmotion.h"
 #include "fluentswitch.h"
 #include "gameiconutils.h"
@@ -303,7 +304,16 @@ CreateInstanceDialog::CreateInstanceDialog(const PluginContainer& pc, Settings* 
   ui->setupUi(this);
   // one size on every step, about the original wizard's, so the window
   // doesn't jump between steps; a page taller than the card scrolls
-  setFixedSize(804, 640);
+  if (mo2r::wine::nativeWine()) {
+    // Tiling compositors can assign a different client area via XWayland.
+    // Keep the initial size but let the layout follow subsequent resizes.
+    setMinimumSize(420, 320);
+    setStyleSheet(styleSheet() + mo2r::wine::wizardText(
+        palette().color(QPalette::Window).lightness() < 128));
+    resize(804, 640);
+  } else {
+    setFixedSize(804, 640);
+  }
   // the Elden Ring plugin leaves the size to the wizard
   setProperty("mo2RevampedFitsPages", true);
   m_originalNext = ui->next->text();

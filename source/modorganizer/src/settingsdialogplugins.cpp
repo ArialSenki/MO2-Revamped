@@ -1,4 +1,5 @@
 #include "settingsdialogplugins.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "circularuihelpers.h"
 #include "noeditdelegate.h"
 #include "ui_settingsdialog.h"
@@ -206,6 +207,26 @@ public:
   }
 };
 
+// Under Wine the vertical scrollbar can appear after Qt sizes the columns.
+// Reserve both margins around the 40 px switch, even with a narrow splitter.
+void fitWinePluginSwitches(QTreeWidget* view)
+{
+  if (!mo2r::wine::nativeWine()) {
+    return;
+  }
+  for (int i = 0; i < view->topLevelItemCount(); ++i) {
+    if (view->topLevelItem(i)->data(1, Qt::EditRole).metaType().id() == QMetaType::Bool) {
+      constexpr int switchSpace = 6 + 40 + 6;
+      const int available = view->viewport()->width() - switchSpace;
+      if (available >= view->header()->minimumSectionSize() &&
+          view->columnWidth(0) > available) {
+        view->setColumnWidth(0, available);
+      }
+      break;
+    }
+  }
+}
+
 class PluginBooleanSingleClickFilter final : public QObject
 {
 public:
@@ -216,6 +237,11 @@ public:
   bool eventFilter(QObject* watched, QEvent* event) override
   {
     const auto type = event->type();
+    if (type == QEvent::Resize && m_view && m_view->isVisible() &&
+        mo2r::wine::nativeWine()) {
+      m_view->resizeColumnToContents(0);
+      fitWinePluginSwitches(m_view);
+    }
     if ((type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
          type == QEvent::MouseButtonRelease) &&
         static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton && !m_view.isNull()) {
@@ -842,6 +868,7 @@ void PluginsSettingsTab::on_pluginsList_currentItemChanged(QTreeWidgetItem* curr
 
   ui->pluginSettingsList->resizeColumnToContents(0);
   ui->pluginSettingsList->resizeColumnToContents(1);
+  fitWinePluginSwitches(ui->pluginSettingsList);
 
   PluginDetailsHeight::fit(ui->pluginDescription);
   QTimer::singleShot(0, ui->pluginDescription, [details = ui->pluginDescription] {

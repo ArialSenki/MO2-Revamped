@@ -1,32 +1,25 @@
-**Windows 10 and 11 (64-bit) · Release candidate for testing**
+# MO2 Revamped 2.0.0-rc.6 · Windows RC.6 and Linux Dev Preview 1
 
-## Changes since RC.2
+**Pre-release for testing.** Windows is approaching 2.0.0 stable. Linux is an early development preview. Back up your profiles, mods, downloads and saves before testing. Choose one installer and check its SHA-256 against `SHA256SUMS.txt`.
 
-- Prefer the bundled FOMOD installer when another copy with the same Qt plugin ID and class is present. Log which copy is skipped. This may help with missing ModuleConfig.xml errors on mixed installations.
-- Wait for directory refreshes on normal exit so recent plugin changes can be saved.
-- Save pending archive selections before the window closes.
+| Platform | Package | Status |
+| --- | --- | --- |
+| Windows 10/11 x64 | `MO2-Revamped-Setup-2.0.0-rc.6.exe` | Release candidate |
+| Linux x86-64 | `MO2-Revamped-2.0.0-rc.6-Linux-Dev-Preview-1-x86_64.tar.gz` | Dev Preview 1 · experimental |
 
-## Testing FOMOD installs
+## Windows
 
-If RC.2 failed to open an installer that worked in beta 21, try the same archive with RC.3 in a separate folder. Start with the bundled plugins. I reproduced a missing XML error with an older copy of the FOMOD installer alongside the current one. Other causes are possible. If the bundled DLL itself has been replaced, install a fresh copy first.
+Use a separate test folder. Check setup, update and Restore with backed-up profiles. Report any regressions since RC.5, especially FOMOD installation and Nexus downloads. Native Windows verification of this build is pending.
 
-## Download
+## Linux Dev Preview 1
 
-1. Back up your profiles, saves, mods and downloads. Close MO2.
-2. Download `MO2-Revamped-Setup-2.0.0-rc.3.exe` and check its SHA-256 against `SHA256SUMS.txt`. The installer is unsigned, so Windows may show a SmartScreen warning or ask for administrator approval.
-3. Choose **Install MO2 Revamped** and select a separate folder. Keep your test files separate from your everyday setup.
+Extract the archive and open **Instalar MO2 Revamped**. Use native Steam, Proton Experimental, Python 3.9 or later and Zenity for the graphical installer. The Linux package runs the shared Windows program through Proton. The program and its menu entry still identify the common RC.6 build.
 
-For release candidates, choose the beta or development channel in **Settings > General > Updates**.
+The installer can request Proton from Steam, prepare missing game prefixes and update or roll back managed application files. Keep your own data backups. The preview targets Skyrim Special Edition and Fallout New Vegas on Steam. It includes Wine-specific text and window fixes, compact layouts and Nexus link handling. Check the [Linux guide](../source/revamped/installer/linux/README.md) for supported upgrades.
 
-## How to go back
+**Steam Deck and Gaming Mode remain experimental.** Desktop and Gamescope window tests do not establish controller, suspend/resume or signed-in library compatibility. Other distributions, Steam Flatpak and additional game configurations need testing.
 
-**Restore** rolls back the program using a verified backup. Older installations may need an update to create one. To remove a separate test installation, run its uninstaller. Keep your own backups of saves and mods, since rolling back MO2 won’t undo changes to them.
-
-## Test coverage and limits
-
-Both Windows editions passed payload integrity and command-line startup checks. Private desktop tests used synthetic profiles and an instrumented installer to check updates and restoration. Please keep backups. Automatic prerequisite installation on clean Windows and real game sessions still need verification.
-
-[Report an issue](https://github.com/ArialSenki/MO2-Revamped/issues) with your game, Windows version, previous MO2 version and exact error. For FOMOD issues, include the mod link, archive version and relevant installer log lines. Remove personal paths and private information first.
+[Report an issue](https://github.com/ArialSenki/MO2-Revamped/issues) with your game, platform, previous version and steps to reproduce it. On Linux include the Proton version, desktop, display server, resolution and scale. Remove API keys, signed links and personal paths.
 
 ## New since 1.0.2
 
@@ -86,5 +79,3 @@ The full list is in `CHANGELOG.md`.
   in with the browser waits for Nexus.
 - Microsoft Store and Game Pass editions of the games don't work.
 - MO2 Revamped and the original Mod Organizer 2 can't run at the same time.
-- Version 2.0.0 supports Windows only. Linux support is planned for a future
-  update after more testing with Wine, Steam, Proton and Steam Deck.

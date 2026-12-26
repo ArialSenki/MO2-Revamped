@@ -44,6 +44,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "commandline.h"
 #include "env.h"
 #include "instancemanager.h"
+#include "../../revamped/wine/protonprefix.h"
 #include "loglist.h"
 #include "mainwindow.h"
 #include "messagedialog.h"
@@ -73,6 +74,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QFile>
 #include <QFileInfo>
 #include <QMainWindow>
+#include <QLayout>
 #include <QAbstractButton>
 #include <QMenu>
 #include <QCryptographicHash>
@@ -612,6 +614,57 @@ public:
     m_settled.setInterval(1500);
   }
 
+  // Wine can deliver window state, monitor and size changes out of order.
+  // Let the compositor finish, then reconcile only the affected main window.
+  bool eventFilter(QObject* object, QEvent* event) override
+  {
+    switch (event->type()) {
+    case QEvent::WindowStateChange:
+    case QEvent::ScreenChangeInternal:
+    case QEvent::Resize:
+    case QEvent::Move:
+    case QEvent::Show:
+      if (auto* w = qobject_cast<QMainWindow*>(object); w && w->isWindow()) {
+        m_window = w;
+        m_sync.start(180);
+      }
+      break;
+    default:
+      break;
+    }
+    return false;
+  }
+
+  void watchWineWindows()
+  {
+    m_sync.setSingleShot(true);
+    connect(&m_sync, &QTimer::timeout, this, [this] {
+      auto* w = m_window.data();
+      if (!w || !w->isVisible() || w->isMinimized() || !w->windowHandle()) {
+        return;
+      }
+      RECT rect{};
+      const HWND hwnd = reinterpret_cast<HWND>(w->winId());
+      if (!GetClientRect(hwnd, &rect) || rect.right <= 0 || rect.bottom <= 0) {
+        return;
+      }
+      const QSize client = QSize(rect.right, rect.bottom) / w->devicePixelRatioF();
+      if (qAbs(client.width() - w->width()) > 1 ||
+           qAbs(client.height() - w->height()) > 1) {
+        // Replay the actual client extent without moving the native window
+        // or overwriting its normal geometry when it is maximized.
+        SendMessageW(hwnd, WM_SIZE, IsZoomed(hwnd) ? SIZE_MAXIMIZED : SIZE_RESTORED,
+                     MAKELPARAM(rect.right, rect.bottom));
+      }
+      if (auto* layout = w->layout()) {
+        layout->invalidate();
+        layout->activate();
+      }
+      w->update();
+    });
+    qApp->installEventFilter(this);
+  }
+
   bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
   {
     const auto* msg = static_cast<const MSG*>(message);
@@ -661,6 +714,8 @@ private:
     }
   }
 
+  QPointer<QMainWindow> m_window;
+  QTimer m_sync;
   QTimer m_soon;
   QTimer m_settled;
 };
@@ -672,7 +727,11 @@ MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
   TimeThis tt("MOApplication()");
 
 #ifdef Q_OS_WIN
-  installNativeEventFilter(new DisplayChangeRepaint(this));
+  auto* repaint = new DisplayChangeRepaint(this);
+  installNativeEventFilter(repaint);
+  if (mo2r::wine::nativeWine()) {
+    repaint->watchWineWindows();
+  }
 #endif
 
   qputenv("QML_DISABLE_DISK_CACHE", "true");
@@ -707,6 +766,18 @@ MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
   m_defaultStyle = "windowsvista";
   updateStyle(m_defaultStyle);
   addDllsToPath();
+  if (mo2r::wine::nativeWine()) {
+    // Keep this plugin outside the normal TLS search path on Windows.
+    const QString path = applicationDirPath() + "/dlls/wine";
+    if (QFileInfo::exists(path + "/tls/qopensslbackend.dll")) {
+      addLibraryPath(path);
+      if (!QSslSocket::setActiveBackend(QStringLiteral("openssl")) ||
+          !QSslSocket::supportsSsl()) {
+        log::warn("Wine TLS: OpenSSL unavailable, falling back to Schannel");
+        QSslSocket::setActiveBackend(QStringLiteral("schannel"));
+      }
+    }
+  }
 
   // from MO2 f80ad04 (#2379)
   // When MO2 is launched by nxmhandler, CWD is set to `C:\Windows\System32`.
@@ -898,6 +969,10 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
     sanity::checkIncompatibleModule(m);
   }));
 
+  if (mo2r::wine::nativeWine()) {
+    log::info("Wine TLS: {} ({})", QSslSocket::activeBackend(),
+              QSslSocket::sslLibraryVersionString());
+  }
   auto sslBuildVersion = QSslSocket::sslLibraryBuildVersionString();
   auto sslVersion      = QSslSocket::sslLibraryVersionString();
   log::debug("SSL Build Version: {}, SSL Runtime Version {}", sslBuildVersion,
@@ -943,6 +1018,24 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
     return *r;
   }
   writeStartupDiagnosticEvent("application.setup.instance_loop.complete");
+  if (mo2r::wine::nativeWine()) {
+    auto* game = m_instance->gamePlugin();
+    QString error;
+    const auto result = mo2r::wine::selectPrefix(
+        game->steamAPPId(), game->gameShortName(), m_instance->gameDirectory(),
+        m_instance->commandLineIdentifier(),
+        m_instance->isPortable() ? QString() : InstanceManager::singleton().globalInstancesRootPath(),
+        error);
+    if (result == mo2r::wine::Transfer::Started) {
+      log::info("Proton prefix confirmed for Steam AppID {}", game->steamAPPId());
+      return mo2r::wine::prefixTransferred;
+    }
+    if (result == mo2r::wine::Transfer::Failed) {
+      reportError(tr("Could not switch Proton prefix. %1\n"
+                     "Start MO2 in the game's prefix or set MO2R_AUTO_PREFIX=0.").arg(error));
+      return 1;
+    }
+  }
 
   if (m_instance->isPortable()) {
     log::debug("this is a portable instance");
@@ -2102,7 +2195,22 @@ bool MOApplication::dispatch(QObject* receiver, QEvent* event)
       // Fluent v4: menus and lists slide in, tooltips fade in; effect windows
       // are left alone
       if (!event->spontaneous() && !effect) {
-        FluentMotion::popIn(popup, isToolTip ? 0 : 6);
+        int lift = isToolTip ? 0 : 6;
+        // Qt can anchor a menu to the full screen instead of the work area.
+        // Set the destination before the animation captures it.
+        if (mo2r::wine::nativeWine() && popup->screen()) {
+          const QRect area = popup->screen()->availableGeometry();
+          const QRect frame = popup->frameGeometry();
+          if (area.isValid() && !area.contains(frame)) {
+            const int x = qBound(area.left(), frame.left(),
+                                 qMax(area.left(), area.right() - frame.width() + 1));
+            const int y = qBound(area.top(), frame.top(),
+                                 qMax(area.top(), area.bottom() - frame.height() + 1));
+            popup->move(x, y);
+          }
+          lift = qBound(0, popup->y() - area.top(), lift);
+        }
+        FluentMotion::popIn(popup, lift);
       }
     }
   }
@@ -2341,7 +2449,12 @@ void MOApplication::updateStyle(const QString& fileName)
         // under Wine: the theme with a sans-serif face in place of Segoe UI last
         // cov-exclude-begin: only Wine lacks Segoe UI
         if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text)) {
-          setStyleSheet(QString::fromUtf8(stylesheet.readAll()) + wineFont);
+          // Appending the Wine font loads QSS from memory. Resolve the original
+          // theme's relative SVG paths before Qt loses the file location.
+          const auto sheet = UserTheme::resolveStyleUrls(
+              QString::fromUtf8(stylesheet.readAll()),
+              QFileInfo(stylesheet.fileName()).absolutePath());
+          setStyleSheet(sheet + wineFont);
         } else {
           setStyleSheet(QString("file:///%1").arg(fileName));
         }
@@ -2397,6 +2510,17 @@ MOSplash::MOSplash(const Settings& settings, const QString& dataPath,
   ss_.reset(new QuickSplashScreen(image));
   ss_->setAttribute(Qt::WA_TranslucentBackground);
   settings.geometry().centerOnMainWindowMonitor(ss_.get());
+  if (mo2r::wine::nativeWine() && ss_->screen()) {
+    const QRect area = ss_->screen()->availableGeometry();
+    const qreal scale = ss_->devicePixelRatioF();
+    if (area.isValid() && (ss_->width() > area.width() || ss_->height() > area.height())) {
+      const QSize pixels(qFloor(area.width() * scale), qFloor(area.height() * scale));
+      auto fitted = image.scaled(pixels, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+      fitted.setDevicePixelRatio(scale);
+      ss_->setPixmap(fitted);
+      ss_->move(area.center() - ss_->rect().center());
+    }
+  }
 
   ss_->show();
   ss_->activateWindow();

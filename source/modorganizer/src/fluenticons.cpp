@@ -1,4 +1,5 @@
 #include "fluenticons.h"
+#include "../../revamped/wine/qtstartup.h"
 #include "revampedtheme.h"
 #include "usertheme.h"
 
@@ -100,6 +101,40 @@ QImage svgGlyph(char16_t codepoint, int pixels, const QColor& ink)
       log::warn("no image for the icon glyph {:04X} without the icon font", int(codepoint));
     }
     return image;
+  }
+  // Under Wine render small SVGs on a finer grid before tinting. Center the
+  // painted bounds, not the viewBox, keeping optical bias for play triangles.
+  if (mo2r::wine::nativeWine() && pixels >= 10 && pixels <= 128) {
+    constexpr int samples = 4;
+    const int side = pixels * samples;
+    const int extent = qRound((side - samples) * svgGlyphScale(codepoint, path));
+    QImageReader reader(path, "svg");
+    reader.setScaledSize(QSize(extent, extent));
+    const auto src = reader.read().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QRect bounds;
+    for (int y = 0; y < src.height(); ++y) {
+      const auto* row = reinterpret_cast<const QRgb*>(src.constScanLine(y));
+      for (int x = 0; x < src.width(); ++x) {
+        if (qAlpha(row[x]) > 16) {
+          bounds |= QRect(x, y, 1, 1);
+        }
+      }
+    }
+    if (bounds.isValid()) {
+      int x = (side - bounds.width()) / 2 - bounds.left();
+      if (codepoint == 0xE768) {
+        x += qMin(samples, (side - bounds.width()) / 4);
+      }
+      const int y = (side - bounds.height()) / 2 - bounds.top();
+      QImage mask(side, side, QImage::Format_ARGB32_Premultiplied);
+      mask.fill(Qt::transparent);
+      QPainter pen(&mask);
+      pen.drawImage(x, y, src);
+      pen.setCompositionMode(QPainter::CompositionMode_SourceIn);
+      pen.fillRect(mask.rect(), ink);
+      pen.end();
+      return mask.scaled(pixels, pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
   }
   // drawn at the size asked for by the svg image plugin (imageformats/qsvg,
   // shipped). Not through QIcon: without the svg icon engine (iconengines,

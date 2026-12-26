@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import mobase
@@ -290,7 +291,9 @@ class PluginTest(PluginBase):
     def test_other_programs_dont_touch_the_order(self):
         self.install()
         self.pak_mod("A", UA)
-        self.assertTrue(self.game._on_about_to_run(str(self.tmp / "BG3ModManager.exe"), QDir(), ""))
+        # Test load order independently of the host's .NET Desktop Runtime.
+        with mock.patch("basic_games.games.baldursgate3.dotnet.missing_dotnet_major", return_value=None):
+            self.assertTrue(self.game._on_about_to_run(str(self.tmp / "BG3ModManager.exe"), QDir(), ""))
         self.assertFalse(self.game.modsettings_path.exists())
 
     # layout

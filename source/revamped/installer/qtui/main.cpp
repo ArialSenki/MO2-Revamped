@@ -63,6 +63,10 @@
 #include <vector>
 
 #include "../../fonts/cjkfonts.h"
+#include "../../wine/qtstartup.h"
+#ifdef Q_OS_WIN
+#include "../../wine/winegaps.h"
+#endif
 
 namespace {
 
@@ -683,7 +687,8 @@ private:
         else if (themeOverride == QStringLiteral("light")) dark = false;
         else {
             QSettings settings(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), QSettings::NativeFormat);
-            dark = settings.value(QStringLiteral("AppsUseLightTheme"), 1).toInt() == 0;
+            const int fallback = mo2r::wine::lightThemeDefault(mo2r::wine::nativeWine());
+            dark = settings.value(QStringLiteral("AppsUseLightTheme"), fallback).toInt() == 0;
         }
         theme_ = makeTheme(dark);
         themeOverride_ = themeOverride;
@@ -1619,6 +1624,9 @@ private:
                                   strongBorder.name(), theme_.success.name(), theme_.danger.name(), theme_.dangerHover.name(),
                                   theme_.accentFg.name(), theme_.fieldBottom.name()};
         for (int i = 18; i >= 1; --i) qss.replace(QStringLiteral("%") + QString::number(i), colors[i - 1]);
+        if (mo2r::wine::nativeWine() && !mo2r::wine::notoSans().isEmpty())
+            qss.replace(QStringLiteral("'Segoe UI Variable Text','Segoe UI'"),
+                        QStringLiteral("'Noto Sans','Segoe UI Variable Text','Segoe UI'"));
         setStyleSheet(qss);
         QPalette p = palette();
         p.setColor(QPalette::Window, theme_.page); p.setColor(QPalette::WindowText, theme_.text);
@@ -2510,7 +2518,12 @@ private:
 } // namespace
 
 int main(int argc, char *argv[]) {
+#ifdef Q_OS_WIN
+    if (mo2r::wine::nativeWine()) mo2r::wine::fillGaps();
+#endif
+    mo2r::wine::QtStartup qtStartup(mo2r::wine::nativeWine());
     QApplication app(argc, argv);
+    qtStartup.restore();
     QCoreApplication::setOrganizationName(QStringLiteral("MO2 Revamped"));
     QCoreApplication::setApplicationName(QStringLiteral("Setup"));
     const QStringList args = app.arguments();

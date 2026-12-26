@@ -18,6 +18,10 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "aboutdialog.h"
+#include "../../revamped/wine/qtstartup.h"
+#include <QGridLayout>
+#include <QScrollArea>
+#include <QScreen>
 #include "fluentdialogs.h"
 #include "fluenticons.h"
 #include "fluentnavigation.h"
@@ -215,6 +219,9 @@ void AboutDialog::buildFluentLayout(const QString& applicationName, const QStrin
                                     QString::fromLatin1(qVersion()), windows);
     auto* actions = new QFrame(facts);
     actions->setObjectName(QStringLiteral("fluentSettingRow"));
+    const bool compact = mo2r::wine::nativeWine() && screen() &&
+                         (screen()->availableGeometry().height() <= 800 ||
+                          screen()->availableGeometry().width() < 1400);
     auto* actionsLayout = new QHBoxLayout(actions);
     actionsLayout->setContentsMargins(12, 12, 12, 12);
     actionsLayout->setSpacing(8);
@@ -249,13 +256,37 @@ void AboutDialog::buildFluentLayout(const QString& applicationName, const QStrin
       MOBase::shell::Open(
           QUrl(QStringLiteral("https://github.com/ArialSenki/MO2-Revamped/issues/new/choose")));
     });
-    actionsLayout->addWidget(copy);
-    actionsLayout->addWidget(github);
-    actionsLayout->addWidget(nexus);
-    actionsLayout->addWidget(issue);
-    actionsLayout->addStretch(1);
+    if (compact) {
+      auto* grid = new QGridLayout;
+      grid->setSpacing(8);
+      grid->addWidget(copy, 0, 0);
+      grid->addWidget(github, 0, 1);
+      grid->addWidget(nexus, 1, 0);
+      grid->addWidget(issue, 1, 1);
+      actionsLayout->addLayout(grid);
+    } else {
+      actionsLayout->addWidget(copy);
+      actionsLayout->addWidget(github);
+      actionsLayout->addWidget(nexus);
+      actionsLayout->addWidget(issue);
+      actionsLayout->addStretch(1);
+    }
     rows->addWidget(actions);
     page->insertWidget(page->indexOf(ui->aboutPageHeading) + 1, facts);
+  }
+
+  // Keep the navigation and Close button outside the scrollable page.
+  if (mo2r::wine::nativeWine() && page) {
+    auto* content = new QWidget;
+    content->setLayout(page);
+    auto* scroll = new QScrollArea(ui->about);
+    scroll->setObjectName(QStringLiteral("aboutDetailsScroll"));
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(content);
+    auto* host = new QVBoxLayout(ui->about);
+    host->setContentsMargins(0, 0, 0, 0);
+    host->addWidget(scroll);
   }
 
   ui->creditsList->setFrameShape(QFrame::NoFrame);
