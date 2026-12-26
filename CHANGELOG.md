@@ -2,9 +2,21 @@
 
 ## 2.0.0-rc.6 — Windows release candidate and Linux Dev Preview 1
 
-- Add a separate experimental Linux installer with Proton setup, managed updates and rollback.
-- Improve Wine text rendering, window sizing, per-game prefix selection, Nexus links and borderless game launch handling.
-- Keep Steam Deck Gaming Mode experimental. See the [validation checklist](docs/RC6-VALIDATION.md).
+### Windows · RC.6 compared with RC.5
+
+- The Windows package carries the shared RC.6 application. The new installer workflow, font defaults, game-prefix selection and frame fixes apply under Wine or Proton. No separate Windows-only feature is introduced in this candidate.
+- Native Windows keeps Schannel, its elevation checks and 100% initial scaling. RC.5 users can keep their working installation while testing RC.6 separately. Clean installation, update, Restore, FOMOD and Nexus regressions still need native Windows testing.
+
+### Linux · Dev Preview 1 (experimental)
+
+- Install from the desktop with native Steam. The installer can request Proton Experimental, find games in additional libraries and prepare missing prefixes for Skyrim SE and Fallout New Vegas.
+- Open the matching instance for a supported Nexus link, including cold starts. Wine gains a private OpenSSL backend with Schannel fallback, clearer download notices and fewer duplicate sign-in messages.
+- Improve small SVG alignment, font rendering, menus, plugin switches and compact dialogs. Keep the bottom controls accessible at 1280 × 800 and handle repeated restore/maximize cycles on compact Wine desktops.
+- Address black windowed output in New Vegas and xNVSE. Account for the selected resolution and monitor when fitting supported windowed and borderless launches.
+- Update or roll back managed application files while keeping current mods and profiles. A local conflict stops the operation. Back up personal files independently.
+- Gamescope desktop checks covered both main windows. Signed-in Steam Deck Gaming Mode, physical controls and suspend/resume remain experimental.
+
+[Detailed release notes](docs/GITHUB-RELEASE-2.0.0.md) · [What was tested and remaining checks](docs/RC6-VALIDATION.md)
 
 ## 2.0.0-rc.3 — Windows release candidate
 

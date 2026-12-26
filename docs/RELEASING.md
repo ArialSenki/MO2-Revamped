@@ -94,3 +94,12 @@ Versions up to 1.1.0-beta.3 can't tell their users about a new release: their
 check compared GitHub's tags with 2.5.2. Say in the notes of the first release
 that has the notice, and on Nexus, that users of earlier versions update by
 hand once; after that, MO2 tells them.
+
+## Platform notes for GitHub and Nexus
+
+Use [the release template](RELEASE-TEMPLATE.md) for each publication. The [RC.6 notes](GITHUB-RELEASE-2.0.0.md) provide a worked example. Write in English, with impersonal headings such as **What was tested** and **Known limitations**. Keep the opening short and practical. Lead with the upgrade decision, use brief platform-specific bullets, and link longer instructions. Use a warm, professional tone. Describe observable changes directly. Omit first-person narration, authorship commentary and internal drafting details.
+
+1. Compare both tags. Separate Windows changes from Wine and Proton behavior in the release and CHANGELOG.md. Identify the previous version and the upgrade decision for each platform. Remove unused placeholders and sections.
+2. Keep the two downloads separate. A shared version does not imply equal platform maturity. Put the platform, architecture and test status in the file listing. Never promote a preview to the stable channel.
+3. On Nexus, use a separate clearly labeled file per platform. Preserve the existing recommended stable download. Explain extraction, installation and rollback in the file descriptions and mirror the platform changes in the changelog. Calculate hashes per archive if the packages differ from GitHub.
+4. Verify the public title, channel, links, filenames and hashes. Record tested scenarios and remaining work in the release checklist. Copy the final public notes into docs and preserve the original release tag.
