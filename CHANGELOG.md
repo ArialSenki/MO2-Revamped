@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0-rc.7 — Windows x64 release candidate
+
+- **Local edits.** Setup warns when a package replaces a modified file or a third-party plugin. Before another update or a keep-data uninstall discards the backup, setup saves identified edits it cannot restore in place under `%LOCALAPPDATA%\MO2 Revamped Installer\preserved-edits`. If another version already exists there, move the file named in the warning somewhere safe and retry.
+- **Recovery.** Restore handles long paths and files locked during an update. Cleanup keeps unidentified backups for manual review when it cannot verify installation records, including after a move. Restore reports which Windows uninstall entry actually changed. The protected uninstaller releases its original location for reinstalls.
+- **Prerequisites.** Setup checks the architecture of Visual C++ runtime files, including x86 dependencies for 32-bit games. Silent setup returns `3` if files were copied but a required runtime is missing. Install the missing redistributable and rerun setup before starting MO2.
+- **Multiple instances.** Instances share the daily GitHub release check. Stale notices are dismissed and delayed replies no longer bring them back after checks are disabled. The Nexus link test is available again. The NXM handler rereads Chrome settings before saving protocol changes.
+- **Plugins and translations.** Plugin exclusions and session skips survive case-only filename changes. The Windows package includes Qt Multimedia translations, repairs the Kazakh catalog index and excludes retired Python modules. The bundled runtime uses Python 3.12.15 and OpenSSL 3.5.9.
+- **Packaging and tests.** The build checks Windows version resources and the Qt setup version, verifies upstream runtime files, and adds regression tests for FOMOD loading, profile navigation and recovery.
+
+[Download, rollback and known limitations](docs/GITHUB-RELEASE-2.0.0-rc.7.md)
+
 ## 2.0.0-rc.6 — Windows release candidate and Linux Dev Preview 1
 
 ### Windows · RC.6 compared with RC.5

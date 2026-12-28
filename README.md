@@ -10,7 +10,7 @@ new tools. Maintained by **ArialSenki**.
 
 ## Download
 
-**2.0.0-rc.6 is a testing build.** Windows is a release candidate. **Linux Dev Preview 1 is experimental** and uses a separate installer. Steam Deck Gaming Mode still needs hardware testing. Back up profiles, saves and mods before trying either build.
+**[Windows x64 RC.7](docs/GITHUB-RELEASE-2.0.0-rc.7.md)** is a test build with safer updates and recovery. **Linux Dev Preview 1 is experimental** and uses a separate installer. Steam Deck Gaming Mode still needs hardware testing. Back up profiles, saves and mods before trying either build.
 
 See the [RC.6 notes](docs/GITHUB-RELEASE-2.0.0.md), [Linux installation guide](source/revamped/installer/linux/README.md) and [published downloads](https://github.com/ArialSenki/MO2-Revamped/releases).
 
