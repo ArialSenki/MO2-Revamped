@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0-rc.7 · Windows x64 · December 28, 2026
+
+[Download and test notes](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · [Recovery guide](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.7/docs/user-guide/installing-and-updating.md)
+
+- Setup warns you when an update replaces a local edit. Before another update or a keep-data uninstall, it saves identified changes it can't restore in place under `preserved-edits`.
+- Restore handles long paths and locked files better. If a file is locked, close the app using it and retry. Setup keeps unidentified backups for manual review and clears the old uninstaller for reinstalls.
+- Setup checks Visual C++ runtimes, including x86 for 32-bit games. If silent setup returns `3`, install the missing runtime and run Setup again.
+- Instances share update checks, stale notices clear correctly and the Nexus link test is back. NXM registration respects recent Chrome settings.
+- Plugin exclusions survive changes in filename capitalization. This build fixes Qt translations and includes Python 3.12.15 and OpenSSL 3.5.9.
+
+Both editions passed file integrity and FOMOD navigation tests. Windows 10, online runtime installation, Nexus sign-in inside MO2 and real game launches still need testing.
+
 ## 2.0.0-rc.6 · December 26, 2026
 
 [Separate Windows and Linux downloads](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) · [Release history](HISTORY.md)

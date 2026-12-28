@@ -1,6 +1,6 @@
 # MO2 Revamped
 
-**[Windows beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · **[2.0.0-rc.6 for Windows and Linux](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Release history](HISTORY.md) · [Get help](#help)
+**[Windows beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · [Windows RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · **[Linux RC.6 preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Release history](HISTORY.md) · [Get help](#help)
 
 MO2 Revamped is an unofficial community edition of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2. Manage several games from one installation and switch profiles to try a new mod list without rebuilding your usual setup.
 
@@ -9,17 +9,17 @@ MO2 Revamped is an unofficial community edition of [Mod Organizer 2](https://git
 | Platform | Download | Best for |
 | --- | --- | --- |
 | Windows 10/11 x64 | [1.1.0 beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) | Recommended for everyday use |
-| Windows 10/11 x64 | [2.0.0-rc.6 · EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Testing the release candidate in a separate folder |
+| Windows x64 | [2.0.0-rc.7 · EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) | Try safer updates and recovery in a separate folder. Windows 10 still needs testing. |
 | Linux x86-64 | [2.0.0-rc.6 · Dev Preview 1 · TAR.GZ](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Experimental testing with Steam and Proton |
 
 Choose one installer under **Assets** and verify it against `SHA256SUMS.txt`. Back up your profiles, mods, downloads and saves before testing.
 
-### What's new in RC.6
+### What's new in the test builds
 
-- **Windows** — RC.6 keeps the display and networking defaults from RC.5. If RC.5 works well for you, there's no need to switch while native Windows testing is pending.
-- **Linux** — The installer finds Steam libraries and prepares missing Proton prefixes. Nexus links can open the matching game instance even when MO2 is closed. Compact dialogs fit 1280 × 800 screens.
+- **Windows RC.7** — Setup warns you when an update replaces a file you edited. You can [restore the previous version](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.7/docs/user-guide/installing-and-updating.md) before the next update. If RC.6 works for you, there's no rush to switch.
+- **Linux RC.6** — The installer finds Steam libraries and prepares missing Proton prefixes. Nexus links can open the matching game instance even when MO2 is closed. Compact dialogs fit 1280 × 800 screens.
 
-[What was tested and known limitations](CHANGELOG.md) · [RC.6 source](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.6)
+[What was tested and known limitations](CHANGELOG.md) · [Windows RC.7 source](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.7) · [Linux RC.6 source](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.6)
 
 ## Games
 
@@ -99,7 +99,7 @@ The `source/` directory on `main` matches [1.1.0-beta.21](https://github.com/Ari
 | [source/upstream](source/upstream) | Libraries and upstream plugin sources |
 | [source/usvfs](source/usvfs) and [source/nxmhandler](source/nxmhandler) | Virtual file system and Nexus link handler |
 
-[Build beta 21](docs/BUILDING.md) · [Build 2.0.0-rc.6](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/docs/BUILDING.md) · [Upstream sources](docs/UPSTREAMS.md) · [Release checklist](docs/RELEASING.md) · [Contributing](CONTRIBUTING.md)
+[Build beta 21](docs/BUILDING.md) · [Build Windows RC.7](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.7/docs/BUILDING.md) · [Build RC.6](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.6/docs/BUILDING.md) · [Upstream sources](docs/UPSTREAMS.md) · [Release checklist](docs/RELEASING.md) · [Contributing](CONTRIBUTING.md)
 
 ## Credits and license
 
