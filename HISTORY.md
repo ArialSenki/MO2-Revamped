@@ -8,7 +8,7 @@
 
 [Files](https://www.nexusmods.com/site/mods/2612?tab=files) · [Nexus changelog](https://www.nexusmods.com/site/mods/2612?tab=logs) · [GitHub Releases](https://github.com/ArialSenki/MO2-Revamped/releases) · [CHANGELOG.md](https://github.com/ArialSenki/MO2-Revamped/blob/main/CHANGELOG.md)
 
-**Beta 21** remains the recommended Windows download and matches the source on `main`. For testing, choose **RC.7** on Windows or **RC.6 Dev Preview 1** on Linux. [Compare downloads](README.md#which-version-should-i-use).
+[RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) is the main Windows download and **still under review**. Use its [source tag](https://github.com/ArialSenki/MO2-Revamped/tree/v2.0.0-rc.7) to build it. The code on `main` matches beta 21. The Linux preview stays on RC.6. [Compare downloads](README.md#which-version-should-i-use).
 
 | Version | Nexus Mods | GitHub Releases |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ Nexus wraps the installer in a ZIP. GitHub lists the EXE directly under **Assets
 
 ### Reading older snapshots
 
-Some README files inside the tags still link to an earlier download. For example, the beta 21 snapshot links to beta 20. Use the row above for the version you want. The version in the installer script matches the tag for all 26 entries. The upstream MO2 file version, 2.5.2, is separate.
+Some README files inside the tags still link to an earlier download. For example, the beta 21 snapshot links to beta 20. Use the row above for the version you want. The upstream MO2 file version, 2.5.2, is separate.
 
 **Same number in Windows, different installers.** Windows shows `1.1.0.0` under **Product version** for the 1.1.0 beta 1–6 and beta 8 installers on GitHub. If you have an old copy, open PowerShell in its folder and run `Get-FileHash -Algorithm SHA256 ".\installer.exe"` with your file name. Compare the full result with `SHA256SUMS.txt` on the release page. You can also use the list below to identify a renamed installer.
 

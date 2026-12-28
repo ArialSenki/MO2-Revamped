@@ -2,7 +2,7 @@
 
 [English](README.md) · [Español](README.es.md)
 
-**[Windows beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · [Windows RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · **[Linux RC.6 preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Release history](HISTORY.md) · [Get help](#help)
+**[Windows RC.7 · Under review](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7)** · [Beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) · **[Linux RC.6 preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Release history](HISTORY.md) · [Get help](#help)
 
 MO2 Revamped is an unofficial community edition of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2. Manage several games from one installation and switch profiles to try a new mod list without rebuilding your usual setup.
 
@@ -10,11 +10,11 @@ MO2 Revamped is an unofficial community edition of [Mod Organizer 2](https://git
 
 | Platform | Download | Best for |
 | --- | --- | --- |
-| Windows 10/11 x64 | [1.1.0 beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) | Recommended for everyday use |
-| Windows x64 | [2.0.0-rc.7 · EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) | Try safer updates and recovery in a separate folder. Windows 10 still needs testing. |
+| Windows x64 | [2.0.0-rc.7 · EXE](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) | **Main download, still under review.** Try it in a separate folder. Windows 10 and real game launches still need testing. |
+| Windows x64 | [RC.6](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) · [1.1.0 beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21) | Previous builds if you want to keep your current setup. |
 | Linux x86-64 | [2.0.0-rc.6 · Dev Preview 1 · TAR.GZ](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6) | Experimental testing with Steam and Proton |
 
-Choose one installer under **Assets** and verify it against `SHA256SUMS.txt`. Back up your profiles, mods, downloads and saves before testing.
+Back up your profiles, mods, downloads and saves. Under **Assets**, choose the file for your platform and check it against `SHA256SUMS.txt`. If you selected **Stable** in MO2, you won't see an update notice for RC.7. You can still [download it manually](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7).
 
 ### What's new in the test builds
 
@@ -53,13 +53,13 @@ Use native Steam, Python 3.9+ and Zenity. Extract the Linux archive and open **I
 3. Create an instance for your game. For Nexus downloads, go to **Settings → Nexus → Enter API key manually** in beta 21. Keep the key private.
 4. Install a mod and enable it in the left pane. Select the game or its required launcher and press **Run** in MO2.
 
-Use the setup again to update, restore or uninstall. Keep separate backups of your saves and mods. Restoring the program does not undo changes made to your game or saves. [Installation and recovery guide](docs/user-guide/installing-and-updating.md)
+Use the setup again to update, restore or uninstall. Keep separate backups of your saves and mods. Restoring the program does not undo changes made to your game or saves. [RC.7 installation and recovery](https://github.com/ArialSenki/MO2-Revamped/blob/v2.0.0-rc.7/docs/user-guide/installing-and-updating.md) · [Beta 21 guide](docs/user-guide/installing-and-updating.md)
 
 ### Windows requirements
 
 Steam and GOG editions are supported depending on the game. Check the [game guide](docs/user-guide/games.md) for Epic editions and other exceptions. Microsoft Store and Game Pass editions are unsupported. For Wine and Proton, read the [beta 21 limitations](docs/user-guide/linux-wine-proton.md).
 
-Setup installs the [Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe) if missing. Python, Qt, LOOT and 7-Zip are included. A Nexus Mods account is needed for Nexus downloads. Without Premium, confirm each download yourself.
+Setup checks for the [Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). For 32-bit games, you also need the [x86 runtime](https://aka.ms/vc14/vc_redist.x86.exe). Python, Qt, LOOT and 7-Zip are included. A Nexus Mods account is needed for Nexus downloads. Without Premium, confirm each download yourself.
 
 <details>
 <summary>Frameworks and tools by game</summary>
