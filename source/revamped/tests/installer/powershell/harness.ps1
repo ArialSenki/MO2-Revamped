@@ -92,7 +92,12 @@ class FakeTool {
             foreach (string line in File.ReadAllLines(exe + ".cfg")) {
                 int tab = line.IndexOf('\t');
                 if (tab < 0) continue;
-                string key = line.Substring(0, tab), value = line.Substring(tab + 1).Replace("\\n", "\n");
+                string key = line.Substring(0, tab), value = line.Substring(tab + 1);
+                // Paths returned by vswhere and searched by lrelease can contain
+                // a literal backslash and n, for example C:\native\tools.
+                bool absolute = value.StartsWith(@"\\") ||
+                    (value.Length >= 3 && value[1] == ':' && value[2] == '\\');
+                if (!absolute) value = value.Replace("\\n", "\n");
                 if (key == "exit") code = int.Parse(value); else map[key] = value;
             }
         }
@@ -100,6 +105,9 @@ class FakeTool {
         string third = a.Length >= 3 ? a[2].Substring(a[2].LastIndexOfAny(new char[] { (char)92, '/' }) + 1) : "";
         string find = a.Length >= 3 ? a[1] + " " + third : (a.Length > 0 ? a[a.Length - 1] : "");
         string text;
+        if (map.TryGetValue("require-first-path", out text) &&
+            !string.Equals((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')[0], text, StringComparison.OrdinalIgnoreCase))
+            return 19;
         // "write-after<TAB>-qm": creates the file named by the argument after that one (lrelease, csc)
         if (map.TryGetValue("write-after", out text)) {
             int at = Array.IndexOf(a, text);

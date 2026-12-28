@@ -19,10 +19,11 @@ BeforeAll {
         foreach ($lib in 'Qt6Gui', 'Qt6Widgets', 'Qt6Network', 'Qt6Unused') { Write-TestFile (Join-Path $qt "bin\$lib.dll") $lib }
         foreach ($file in 'QtWebEngineProcess.exe', 'd3dcompiler_47.dll', 'opengl32sw.dll') { Write-TestFile (Join-Path $qt "bin\$file") $file }
         foreach ($file in $script:pluginFiles) { Write-TestFile (Join-Path $qt "plugins\$file") $file }
+        Write-TestFile (Join-Path $qt 'plugins\tls\qopensslbackend.dll') 'private TLS plugin'
         foreach ($file in $script:qmlFiles) { Write-TestFile (Join-Path $qt "qml\$file") $file }
         Write-TestFile (Join-Path $qt 'qml\QtQml\Other\ignored.qml') 'not a listed module'
         foreach ($file in 'qtwebengine_resources.pak', 'icudtl.dat', 'qtwebengine_devtools_resources.debug.pak', 'v8.debug.bin') { Write-TestFile (Join-Path $qt "resources\$file") $file }
-        foreach ($file in 'qtwebengine_locales\en-US.pak', 'qtwebengine_locales\de.pak', 'qt_de.qm', 'qtbase_es.qm', 'qt_help_de.qm', 'qtdeclarative_de.qm', 'other.txt') {
+        foreach ($file in 'qtwebengine_locales\en-US.pak', 'qtwebengine_locales\de.pak', 'qt_de.qm', 'qt_kk.qm', 'qtbase_es.qm', 'qtmultimedia_pt_BR.qm', 'qt_help_de.qm', 'qtdeclarative_de.qm', 'other.txt') {
             Write-TestFile (Join-Path $qt "translations\$file") $file
         }
         return $qt
@@ -87,7 +88,7 @@ Describe 'Copy-QtRuntime.ps1' {
         foreach ($file in 'platforms\qwindows.dll', 'styles\qmodernwindowsstyle.dll', 'dlls\tls\qschannelbackend.dll', 'dlls\imageformats\qwebp.dll') {
             Join-Path $dest $file | Should -Exist
         }
-        foreach ($file in 'dlls\imageformats\qold.dll', 'platforms\qold.dll', 'qml\old\qmldir', 'dlls\platforms') {
+        foreach ($file in 'dlls\imageformats\qold.dll', 'platforms\qold.dll', 'qml\old\qmldir', 'dlls\platforms', 'dlls\tls\qopensslbackend.dll', 'tls\qopensslbackend.dll') {
             Join-Path $dest $file | Should -Not -Exist
         }
         # the qml folder is made again, only with the listed modules
@@ -97,7 +98,9 @@ Describe 'Copy-QtRuntime.ps1' {
 
     It 'copies the WebEngine resources, the English locale and Qt''s own translations' {
         $dest = Join-Path $script:root 'mo2-ok'
-        foreach ($file in 'resources\qtwebengine_resources.pak', 'resources\icudtl.dat', 'translations\qtwebengine_locales\en-US.pak', 'translations\qt_de.qm', 'translations\qtbase_es.qm') {
+        # A future or patched SDK must retain its own version of the Kazakh index.
+        [IO.File]::ReadAllText((Join-Path $dest 'translations\qt_kk.qm')).Trim() | Should -Be 'qt_kk.qm'
+        foreach ($file in 'resources\qtwebengine_resources.pak', 'resources\icudtl.dat', 'translations\qtwebengine_locales\en-US.pak', 'translations\qt_de.qm', 'translations\qtbase_es.qm', 'translations\qtmultimedia_pt_BR.qm') {
             Join-Path $dest $file | Should -Exist
         }
         foreach ($file in 'resources\qtwebengine_devtools_resources.debug.pak', 'resources\v8.debug.bin', 'resources\old.debug.pak', 'translations\qtwebengine_locales\de.pak',

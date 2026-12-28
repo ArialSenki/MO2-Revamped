@@ -55,11 +55,37 @@ un reinicio.
 Elige **Actualizar MO2 Revamped** y la carpeta de la instalación.
 
 - Antes se hace una copia de seguridad de los archivos que se cambian.
-- Se conservan los perfiles, los mods, las descargas y los plugins adicionales.
-- Se conservan los accesos directos; las casillas añaden los que falten.
+- Se conservan los perfiles, los mods y las descargas.
+- Los plugins adicionales se mantienen si el paquete no usa sus mismas rutas.
+- Se conservan los accesos directos. Marca las casillas de los que falten.
 
 La copia de seguridad está en `%LOCALAPPDATA%\MO2 Revamped Installer\backups`.
-Solo se guarda la más reciente.
+Solo la más reciente se puede restaurar desde el instalador. Si falta el
+inventario o ya no se puede leer, las copias que el instalador no puede
+identificar se conservan en esa carpeta para que puedas revisarlas.
+
+Si los archivos de la instalación sin inventario difieren de los que vas a
+instalar, el resumen muestra qué copia se guarda para revisión manual.
+Puede contener tanto personalizaciones como archivos originales de una
+versión anterior. Esta copia puede ocupar varios cientos de MB. Se mantiene
+al volver a actualizar, restaurar o desinstalar con conservación de datos.
+Antes de borrarla, guarda aparte los archivos que quieras recuperar y
+comprueba que ya no es tu copia activa para restaurar.
+
+Si el paquete incluye un archivo en la misma ruta que uno que modificaste o
+añadiste, como un plugin externo, la actualización puede reemplazarlo. Cuando
+el instalador detecta el cambio, muestra un aviso y la ruta de la copia en el
+resumen. Guarda tus cambios aparte antes de elegir **Quitar todo**.
+
+La siguiente actualización sustituye la copia. Desinstalar con **Conservar
+mis mods y datos** también la retira. Antes de hacerlo, el instalador guarda
+aparte los cambios que reconoce y que no puede devolver a su ubicación
+original. Los encontrarás en
+`%LOCALAPPDATA%\MO2 Revamped Installer\preserved-edits`, en una carpeta por
+instalación. Solo guarda una copia por ruta. Si ya hay otra edición diferente,
+la operación se detiene. Mueve el archivo que indica el aviso a un lugar
+seguro y vuelve a intentarlo. Los inventarios antiguos pueden carecer de la
+información necesaria para reconocer una edición.
 
 Las instalaciones aisladas de Elden Ring, también las de la 1.0.1, se
 actualizan igual.
@@ -70,6 +96,11 @@ actualizan igual.
 última actualización. Se conservan tus perfiles, mods, descargas y los archivos
 que hayas cambiado desde entonces. Solo está en la ventana del instalador, no
 en modo silencioso.
+
+Si la restauración queda pendiente porque un programa usa un archivo,
+cierra ese programa y vuelve a elegir **Restaurar copia anterior** antes
+de actualizar o desinstalar. Hasta que termine, la carpeta puede contener
+archivos de dos versiones.
 
 ## Copiar datos
 
@@ -109,7 +140,9 @@ MO2-Revamped-Setup-<versión>.exe /S /uninstall /dir="C:\MO2 Revamped" [/keepdat
   `/removeall` necesita también `/removeappdata`.
 - `unins000.exe /S`, en la carpeta de la instalación, desinstala esa carpeta.
 - Códigos de salida: 0 hecho, 1 error, 2 línea de comandos incorrecta (no se ha
-  cambiado nada).
+  cambiado nada). El código 3 indica que se instalaron los archivos pero falta
+  Microsoft Visual C++. Instala la dependencia y vuelve a ejecutar el instalador
+  antes de abrir MO2.
 
 Los registros del instalador están en
 `%ProgramFiles%\MO2 Revamped Setup\Installer Logs`, o en

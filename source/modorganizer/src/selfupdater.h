@@ -21,6 +21,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #define SELFUPDATER_H
 
 #include <map>
+#include <memory>
 
 #include "updatechannel.h"
 #include <github.h>
@@ -44,6 +45,7 @@ class IPluginGame;
 #include <QtGlobal>  //for qint64
 
 class QNetworkReply;
+class QLockFile;
 class QProgressDialog;
 class Settings;
 
@@ -125,6 +127,8 @@ signals:
   void updateAvailable();
 
 private:
+  void checkReleases(const Settings& settings, int waitsLeft);
+  bool useFreshCache(const QString& cachePath);
   void onReleases(const QJsonArray& releases);
 
   // GitHub's last answer, kept for a day, see testForUpdate()
@@ -139,6 +143,8 @@ private:
   NexusInterface* m_Interface;
 
   GitHub m_GitHub;
+  bool m_CheckInProgress = false;
+  std::unique_ptr<QLockFile> m_ReleaseLock;
 };
 
 #endif  // SELFUPDATER_H

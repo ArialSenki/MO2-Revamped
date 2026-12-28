@@ -95,6 +95,72 @@ namespace Mo2RevampedSetup
             using (SafeFileHandle checkedFolder = OpenFolder(folder, path)) { }
         }
 
+        // A dated backup directory can itself reach MAX_PATH. Use the same
+        // checked folder walk as OpenInput when Directory.Exists cannot see it.
+        internal static bool BackupDirectoryExists(string path)
+        {
+            if (path.Length < 260 || !Active) return Directory.Exists(path);
+            string full = Normalize(path);
+            try { using (SafeFileHandle folder = OpenFolder(full, full)) return true; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        // A false negative here could retire a live installation's backups.
+        // Check the name itself without following it. Unlike File.Exists and
+        // Directory.Exists, only a missing path counts as absent on Windows.
+        internal static bool RecoveryEntryExists(string path)
+        {
+            if (!Active) return Directory.Exists(path) || File.Exists(path);
+            string full = Normalize(path);
+            try
+            {
+                using (SafeFileHandle parent = OpenFolder(ParentOf(full), full))
+                {
+                    SafeFileHandle handle;
+                    Check(Open(parent, LeafOf(full), ReadAttributes | Synchronize, ShareAll, FileOpen,
+                        OpenReparsePoint | SynchronousIo, out handle), full, false, handle);
+                    using (handle) return true;
+                }
+            }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        // Even a short backup root can contain paths Directory.EnumerateFiles
+        // silently skips. Check every folder by handle before deciding that a
+        // backup contains no saves. Refuse an incomplete walk through a link.
+        internal static IEnumerable<string> RecoveryEntries(string path, bool? folders, bool recursive = false)
+        {
+            if (!Active)
+            {
+                IEnumerable<string> paths = !folders.HasValue ? Directory.EnumerateFileSystemEntries(path) :
+                    folders.Value ? Directory.EnumerateDirectories(path) : Directory.EnumerateFiles(path, "*",
+                        recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly);
+                foreach (string entry in paths) yield return entry;
+                yield break;
+            }
+            Stack<string> pending = new Stack<string>();
+            pending.Push(Normalize(path));
+            while (pending.Count != 0)
+            {
+                string full = pending.Pop();
+                List<KeyValuePair<string, uint>> entries;
+                using (SafeFileHandle folder = OpenFolder(full, full, true)) entries = List(folder, full);
+                foreach (KeyValuePair<string, uint> entry in entries)
+                {
+                    string child = Path.Combine(full, entry.Key);
+                    if ((entry.Value & ReparsePointAttribute) != 0)
+                    {
+                        if (recursive) throw Refused(path, child);
+                        if (folders.HasValue) continue; // links still count against emptiness
+                    }
+                    bool directory = (entry.Value & DirectoryAttribute) != 0;
+                    if (directory && recursive) pending.Push(child);
+                    if (!folders.HasValue || directory == folders.Value) yield return child;
+                }
+            }
+        }
+
         internal static FileStream OpenInput(string path)
         {
             if (!Active) return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -270,7 +336,7 @@ namespace Mo2RevampedSetup
 
         // ---- folders: the anchor by its path, the rest from it
 
-        private static SafeFileHandle OpenFolder(string folder, string forPath)
+        private static SafeFileHandle OpenFolder(string folder, string forPath, bool list = false)
         {
             string anchor = AnchorFor(folder, true);
             SafeFileHandle current = OpenAnchor(anchor);
@@ -281,7 +347,8 @@ namespace Mo2RevampedSetup
                 {
                     walked = Path.Combine(walked, name);
                     SafeFileHandle next;
-                    Check(Open(current, name, ReadAttributes | Synchronize, ShareAll, FileOpen, DirectoryFile | OpenReparsePoint | SynchronousIo, out next), walked, true, next);
+                    uint access = ReadAttributes | Synchronize | (list && Same(walked, folder) ? ListDirectory : 0u);
+                    Check(Open(current, name, access, ShareAll, FileOpen, DirectoryFile | OpenReparsePoint | SynchronousIo, out next), walked, true, next);
                     current.Dispose();
                     current = next;
                     if (IsLink(AttributeTag(current))) throw Refused(forPath, walked);

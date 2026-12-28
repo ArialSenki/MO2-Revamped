@@ -175,6 +175,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return g_root + "/global";
 }
 
+#include "no_current_instance.inc"
+
 bool InstanceManager::isEldenRingOnlyPortableMode() const
 {
   return g_eldenRingOnly;

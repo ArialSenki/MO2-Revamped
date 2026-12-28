@@ -6279,7 +6279,8 @@ void MainWindow::on_actionSettings_triggered()
   bool oldArchiveParsing(settings.archiveParsing());
   bool proxy                    = settings.network().useProxy();
   DownloadManager* dlManager    = m_OrganizerCore.downloadManager();
-  const bool oldCheckForUpdates = settings.checkForUpdates();
+  const bool oldCheckForUpdates =
+      settings.checkForUpdates() && !settings.network().offlineMode();
   const auto oldChannel         = settings.updateChannel();
   const int oldMaxDumps         = settings.diagnostics().maxCoreDumps();
   const QString oldLanguage     = settings.interface().language();
@@ -6416,12 +6417,13 @@ void MainWindow::on_actionSettings_triggered()
 
   toggleRevampedEndorseState();
 
-  // switching the check on or changing the channel looks again right away;
-  // switched off, nothing says there is an update any more
-  if (!settings.checkForUpdates()) {
+  // Retire the old channel's notice even if the new check finds no data.
+  const bool enabled = settings.checkForUpdates() && !settings.network().offlineMode();
+  const bool channelChanged = oldChannel != settings.updateChannel();
+  if (!enabled || channelChanged) {
     clearUpdateAvailable();
-  } else if (
-      (!oldCheckForUpdates || oldChannel != settings.updateChannel())) {
+  }
+  if (enabled && (!oldCheckForUpdates || channelChanged)) {
     m_OrganizerCore.checkForUpdates();
   }
 }
@@ -7096,8 +7098,12 @@ void MainWindow::clearUpdateAvailable()
 
 void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
 {
+  // Opening manually or replacing a notice supersedes its pending timer.
+  const auto request = ++m_UpdateNoticeRequest;
   const auto& releases = m_OrganizerCore.updater()->newerReleases();
-  if (releases.empty()) {
+  // Turning checks off restores the GitHub action, even when the updater
+  // still remembers releases from the last successful check.
+  if (!m_UpdateShown || releases.empty()) {
     revampedRepositoryTriggered();
     return;
   }
@@ -7117,19 +7123,13 @@ void MainWindow::showUpdateNotice(bool onlyIfNotSkipped)
 
   // the check answers while the window is still starting, or while a question
   // or the instance setup is open: the notice waits its turn
-  if (!isVisible() || QApplication::activeModalWidget() != nullptr) {
-    // one wait at a time: a second check while waiting needs no other
-    if (!m_UpdateNoticeWaiting) {
-      m_UpdateNoticeWaiting = true;
-      QTimer::singleShot(1000, this, [this, onlyIfNotSkipped] {
-        m_UpdateNoticeWaiting = false;
-        // MO2 Revamped: the update may be gone by now (the check switched off,
-        // or a channel with nothing newer, which opened the browser instead)
-        if (m_UpdateShown) {
-          showUpdateNotice(onlyIfNotSkipped);
-        }
-      });
-    }
+  if (!isVisible() || QApplication::activeModalWidget() != nullptr ||
+      UILocker::instance().locked()) {
+    QTimer::singleShot(1000, this, [this, onlyIfNotSkipped, request] {
+      if (m_UpdateShown && request == m_UpdateNoticeRequest) {
+        showUpdateNotice(onlyIfNotSkipped);
+      }
+    });
     return;
   }
 

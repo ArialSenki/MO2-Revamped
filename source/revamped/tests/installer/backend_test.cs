@@ -814,6 +814,14 @@ internal static partial class UninstallTest
         Expect(Silent("/S", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm") == 0 && File.Exists(Path.Combine(folder, "ModOrganizer.exe")) && !File.Exists(Path.Combine(folder, "portable.txt")), "/S installs, standard");
         Expect(NxmCommand() == null, "/nonxm: Nexus links are not taken");
         Expect(Silent("/silent", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm") == 0 && (bool)Call("IsRevampedInstallation", folder), "the same command on it: an update");
+        vcAnswer = "Visual C++ unavailable";
+        try
+        {
+            Expect(Silent("/S", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm", "/launch") == 3 &&
+                File.Exists(Path.Combine(folder, "ModOrganizer.exe")), "missing Visual C++ leaves installed files and returns 3");
+        }
+        finally { vcAnswer = null; }
+        Expect(Silent("/S", "/dir=" + folder, "/nodesktop", "/nostartmenu", "/nonxm") == 0, "retry with Visual C++ installed returns 0");
         Expect(Silent("/verysilent", "-dir=" + folder) == 2, "-dir= is not a switch it knows");
         Expect(Silent("/S", "--target", P("silent", "by target"), "/nodesktop", "/nostartmenu") == 0 && File.Exists(Path.Combine(P("silent", "by target"), "ModOrganizer.exe")), "--target names the folder, as /dir= does");
         Expect(Silent("/S", "--uninstall", P("silent", "by target"), "/removeall", "/keepdata") == 2 && Silent("/S", "--uninstall", P("silent", "by target")) == 0, "--uninstall names the folder and means an uninstall");

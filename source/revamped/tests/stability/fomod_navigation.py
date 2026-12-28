@@ -66,7 +66,17 @@ def check(instance, cancel="Navigation Cancel", finish="Navigation Finish"):
             raise AssertionError(name)
     profile = instance / "profiles/Default/modlist.txt"
     entries = profile.read_text(encoding="utf-8-sig").splitlines()
-    if [line[1:] for line in entries if line[1:] in (cancel, finish)] != [finish]:
+    # Match Profile::refreshModStatus, including legacy names without a marker.
+    targets = (cancel.casefold(), finish.casefold())
+    matches = []
+    for line in entries:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name = line[1:].strip() if line[0] in "+-*" else line
+        if name.casefold() in targets:
+            matches.append(name.casefold())
+    if matches != [finish.casefold()]:
         raise AssertionError("Unexpected mod list after cancellation and install")
     print("FOMOD navigation OK")
 

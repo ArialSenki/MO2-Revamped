@@ -91,6 +91,8 @@ std::unique_ptr<Instance> InstanceManager::currentInstance() const
   return std::make_unique<Instance>(g_instanceDir, false);
 }
 
+#include "global_instance_settings.inc"
+
 Instance::Instance(QString dir, bool portable, QString profileName)
     : m_dir(std::move(dir)), m_portable(portable), m_plugin(nullptr),
       m_profile(std::move(profileName))

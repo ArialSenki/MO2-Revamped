@@ -64,6 +64,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return {};
 }
 
+#include "no_current_instance.inc"
+
 QString InstanceManager::portableInstancesRootPath() const
 {
   return g_portable;

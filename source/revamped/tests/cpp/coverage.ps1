@@ -306,7 +306,8 @@ if ($suites -contains 'organizer') {
         "-I$Qt\include\QtGui", "-I$Qt\include\QtWidgets")
       & "$Qt\bin\moc.exe" "$dir\plugincontainer_plugins.h" -o "$qtPluginDir\moc_plugins.cpp" @pluginInc | Out-Null
       if ($LASTEXITCODE -ne 0) { throw 'moc of plugincontainer_plugins.h failed' }
-      foreach ($qp in @(@('tool_plugin', @()), @('game_plugin', @('-DPLUGIN_GAME')))) {
+      foreach ($qp in @(@('tool_plugin', @()), @('game_plugin', @('-DPLUGIN_GAME')),
+                        @('fomod_plugin', @('-DPLUGIN_FOMOD')))) {
         $obj = Join-Path $qtPluginDir $qp[0]
         New-Item -ItemType Directory -Force $obj | Out-Null
         & "$Qt\bin\moc.exe" "$dir\fixtures\fake_qtplugin.cpp" -o "$obj\fake_qtplugin.moc" @pluginInc @($qp[1]) | Out-Null
@@ -1375,6 +1376,15 @@ if ($suites -contains 'own') {
     Instrument $exe
     $tests += @{ Name = 'gamefiles_test'; Exe = $exe; Args = @('--out', "$runs\gamefiles_test.log", '-platform', 'offscreen'); Desk = $true }
   }
+}
+
+# ---- own: the NXM handler's file update, with a synthetic browser state
+if (($suites -contains 'own') -and (-not $OnlyTests -or ($OnlyTests -contains 'chromeprotocol_test'))) {
+  $exe = Join-Path $bin 'chromeprotocol_test.exe'
+  Build-Binary 'chromeprotocol_test' @("$here\own\chromeprotocol_test.cpp") (@('/permissive-', '/DQT_NO_DEBUG',
+    '/D_CRT_SECURE_NO_WARNINGS', "/I$source\nxmhandler\src") + $qtInc) @($qtLib[0]) $exe
+  Instrument $exe
+  $tests += @{ Name = 'chromeprotocol_test'; Exe = $exe; Args = @() }
 }
 
 # ---- own: the installer's Qt window (revamped\installer\qtui\main.cpp is part of the test's own source;

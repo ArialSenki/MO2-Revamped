@@ -79,12 +79,15 @@ with their titles, in English, as written.
 
 ## How often MO2 asks
 
-MO2 asks GitHub at most once a day. The answer is kept in
+MO2 requests up to 100 releases in a single page. It reuses a successful
+response for 24 hours. Instances coordinate requests through a shared lock
+and store the response in
 `update-releases.json` beside the global settings file
 (`MO2-Revamped-Global.ini`, or `EldenRingOnly.ini` in the Elden Ring-only
-edition), shared by all instances. When GitHub doesn't answer, the last answer
-is used. A new release reaches users within a day of being published, at
-their next start of MO2. To see it at once on a test PC, delete that file. To
+edition). If a check fails, MO2 can use an older copy and retry at the next
+check. Older releases beyond that page are not searched. For a development
+build without a visible publication date, only newer development builds
+are offered. To refresh the list on a test PC, delete that file. To
 test without publishing anything, see `MO2_REVAMPED_UPDATE_TEST` in
 [DIAGNOSTICS.md](DIAGNOSTICS.md).
 

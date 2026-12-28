@@ -243,10 +243,21 @@ internal static partial class UninstallTest
     // ---- files
     private static string P(params string[] parts) { return Path.Combine(root, Path.Combine(parts)); }
 
+    // SafeFiles can create deep backups even when the system's long-path
+    // policy is off. The test must also be able to populate and remove them.
+    private static string ExtendedPath(string path)
+    {
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
+        string full = Path.GetFullPath(path);
+        return full.StartsWith(@"\\", StringComparison.Ordinal)
+            ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+    }
+
     private static string Write(string path, string text)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path));
-        File.WriteAllText(path, text);
+        string file = path.Length >= 260 ? ExtendedPath(path) : path;
+        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        File.WriteAllText(file, text);
         return path;
     }
 
@@ -476,6 +487,7 @@ internal static partial class UninstallTest
             Run("nxm", Nxm);
             Run("unregistered", Unregistered);
             Run("reverse", Reverse);
+            Run("restore entry messages", RestoreEntryMessages);
             Run("shared saves", SharedSaves);
             Run("handle checks", HandleChecks);
 #endif
@@ -533,6 +545,7 @@ internal static partial class UninstallTest
     // the test's own folder, never through a link
     private static void RemoveTree(string directory)
     {
+        directory = ExtendedPath(directory);
         foreach (string entry in Directory.GetFileSystemEntries(directory))
         {
             FileAttributes attributes = File.GetAttributes(entry);
@@ -1802,6 +1815,37 @@ internal static partial class UninstallTest
     }
 
     private static object Record(string target) { return Call("LoadState", target); }
+
+    private static void RestoreEntryMessages()
+    {
+        foreach (string scenario in new[] { "missing", "foreign", "unreadable", "neither", "no-version" })
+        {
+            string target = Installed("entry-" + scenario, true, false);
+            object state = RestoreReady(target, "uibase.dll");
+            if (scenario != "no-version") Set(state, "PreviousDisplayVersion", "1.0.9");
+            if (scenario == "neither")
+            {
+                object uninstaller = ((IList)Get(state, "Files")).Cast<object>().Single(f => (string)Get(f, "Path") == "unins000.exe");
+                Set(uninstaller, "ExistedBefore", false);
+            }
+            Call("SaveState", state);
+            bool absent = scenario == "missing" || scenario == "neither";
+            if (absent)
+                using (RegistryKey machine = RegistryFor(RegistryHive.LocalMachine, RegistryView.Registry64))
+                    machine.DeleteSubKeyTree(UninstallKey(target));
+            if (scenario == "foreign") Register(target, "MO2 Revamped", P("v", "other-folder"));
+            object result;
+            registryThrows = scenario == "unreadable";
+            try { result = Call("ReverseInstall", Request(target, "Restore", false, false, false), null); }
+            finally { registryThrows = false; }
+            string details = (string)Get(result, "Details");
+            Expect((bool)Get(result, "Success") && Registered(target) == !absent &&
+                File.Exists(Path.Combine(target, "unins000.exe")) == (scenario != "neither") &&
+                (scenario == "no-version" ? Contains(details, "entrada de desinstalación se mantienen") :
+                    !Contains(details, "entrada de desinstalación") && Contains(details, target)),
+                "restore only reports a verified uninstall entry (" + scenario + "): " + details);
+        }
+    }
 
     private static void Reverse()
     {

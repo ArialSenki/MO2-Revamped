@@ -228,6 +228,7 @@ struct ModListContextMenu::Peek
   static void move(ModListView& v, QMouseEvent* e) { v.mouseMoveEvent(e); }
   static void dragging(ModListView& v, bool inMove) { v.m_inDragMoveEvent = inMove; }
   static void startOpenTimer(ModListView& v) { v.m_openTimer.start(1, &v); }
+  static bool openTimerActive(const ModListView& v) { return v.m_openTimer.isActive(); }
   static void setDragState(ModListView& v, bool on)
   {
     v.setState(on ? ModListView::DraggingState : ModListView::NoState);
@@ -2001,7 +2002,8 @@ void hovering()
   const auto fire = [&] {
     QCursor::setPos(v.viewport()->mapToGlobal(r.centre("SepA")));
     Peek::startOpenTimer(v);
-    wait(40);
+    // The timer stops after the view processes the hover, even for a no-op.
+    CHECK(QTest::qWaitFor([&v] { return !Peek::openTimerActive(v); }, 5000));
   };
   v.collapse(r.at("SepA", 0));
   // not dragging: nothing

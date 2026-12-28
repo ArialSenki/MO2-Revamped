@@ -1693,7 +1693,11 @@ void PluginSettings::addBlacklist(const QString& fileName)
 
 bool PluginSettings::blacklisted(const QString& fileName) const
 {
-  return m_PluginBlacklist.contains(fileName);
+  // Keep the original spelling in the settings even if an update changes it on disk.
+  return std::any_of(m_PluginBlacklist.cbegin(), m_PluginBlacklist.cend(),
+                     [&fileName](const QString& name) {
+                       return name.compare(fileName, Qt::CaseInsensitive) == 0;
+                     });
 }
 
 void PluginSettings::setBlacklist(const QStringList& pluginNames)

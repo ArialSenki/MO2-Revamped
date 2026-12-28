@@ -127,6 +127,38 @@ internal static partial class UninstallTest
         }
     }
 
+    private static void CheckArm64RuntimeHeader(Type vc, string path)
+    {
+        // A PE header fixture, never loaded. Only an ARM64 host may use the
+        // hybrid DLL for x64. The host argument does not change this machine.
+        byte[] image = new byte[1024];
+        using (BinaryWriter w = new BinaryWriter(new MemoryStream(image)))
+        {
+            w.Write((ushort)0x5A4D);
+            w.Seek(60, SeekOrigin.Begin); w.Write(64);
+            w.Write(0x4550); w.Write((ushort)0xAA64); w.Write((ushort)1);
+            w.Seek(84, SeekOrigin.Begin); w.Write((ushort)240); w.Write((ushort)0x2000);
+            w.Write((ushort)0x020B);
+            w.Seek(88 + 56, SeekOrigin.Begin); w.Write(0x2000);
+            w.Seek(88 + 108, SeekOrigin.Begin); w.Write(16);
+            w.Seek(88 + 192, SeekOrigin.Begin); w.Write(0x1000); w.Write(232);
+            w.Seek(328 + 12, SeekOrigin.Begin); w.Write(0x1000); w.Write(512); w.Write(512);
+            w.Seek(512, SeekOrigin.Begin); w.Write(232);
+            w.Seek(512 + 224, SeekOrigin.Begin); w.Write(256); w.Write((ushort)1);
+            w.Seek(768, SeekOrigin.Begin); w.Write(1); w.Write(20); w.Write(6L); w.Write(8);
+            File.WriteAllBytes(path, image);
+            Expect(!(bool)CallOn(vc, "HasRuntimeArchitecture", path, "x64", true), "plain ARM64 is not x64");
+            w.Seek(512 + 200, SeekOrigin.Begin); w.Write(0x1140L);
+        }
+        File.WriteAllBytes(path, image);
+        Expect((bool)CallOn(vc, "HasRuntimeArchitecture", path, "x64", true) &&
+               !(bool)CallOn(vc, "HasRuntimeArchitecture", path, "x64", false) &&
+               !(bool)CallOn(vc, "HasRuntimeArchitecture", path, "x86", true), "ARM64X only for x64 on ARM64");
+        image[776] = 7;
+        File.WriteAllBytes(path, image);
+        Expect(!(bool)CallOn(vc, "HasRuntimeArchitecture", path, "x64", true), "missing ARM64X fixup");
+    }
+
     private static void BkVcRuntimeBody(Type vc, FieldInfo runInstaller, FieldInfo linkFor, FieldInfo trusted)
     {
         // which versions are installed, in either view of the registry
@@ -147,6 +179,7 @@ internal static partial class UninstallTest
         string system = FolderFor(Environment.SpecialFolder.System), systemX86 = FolderFor(Environment.SpecialFolder.SystemX86);
         Directory.CreateDirectory(system);
         Directory.CreateDirectory(systemX86);
+        CheckArm64RuntimeHeader(vc, Path.Combine(system, "arm64-header.bin"));
         Version oldest64 = null, oldest86 = null;
         foreach (string name in names)
         {
@@ -172,6 +205,27 @@ internal static partial class UninstallTest
                "partial x86 install with a current registry value does not affect x64");
         File.Move(missing86 + ".saved", missing86);
         Expect((bool)CallOn(vc, "IsCurrent", "x86"), "x86 detected after restoring its DLL");
+        // A current version resource is not enough if the wrong DLL was copied.
+        string dll64 = Path.Combine(system, "msvcp140.dll");
+        foreach (bool replace86 in new[] { true, false })
+        {
+            string target = replace86 ? missing86 : dll64;
+            string source = replace86 ? dll64 : missing86;
+            string arch = replace86 ? "x86" : "x64";
+            File.Move(target, target + ".saved");
+            try
+            {
+                File.Copy(source, target);
+                Expect(!(bool)CallOn(vc, "IsCurrent", arch) && (bool)CallOn(vc, "IsCurrent", replace86 ? "x64" : "x86"),
+                       "wrong architecture invalidates only " + arch);
+            }
+            finally
+            {
+                File.Delete(target);
+                File.Move(target + ".saved", target);
+            }
+            Expect((bool)CallOn(vc, "IsCurrent", arch), arch + " detected after restoring its own DLL");
+        }
         ClearVc();
 
         // Wine: Microsoft's DLLs copied into the prefix count, Wine's own don't

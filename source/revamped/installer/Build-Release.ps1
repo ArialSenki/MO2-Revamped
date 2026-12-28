@@ -1,4 +1,5 @@
 param(
+    # Extracted Mod.Organizer-2.5.2.7z, or its subset in third-party-runtime.sha256
     [Parameter(Mandatory = $true)]
     [string]$RuntimeDirectory,
     [Parameter(Mandatory = $true)]
@@ -33,7 +34,7 @@ param(
 
 # cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $ErrorActionPreference = 'Stop'
-$version = '2.0.0-rc.6'
+$version = '2.0.0-rc.7'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $runtimeRoot = [System.IO.Path]::GetFullPath($RuntimeDirectory).TrimEnd('\')
 $organizerPath = [System.IO.Path]::GetFullPath($OrganizerExecutable)
@@ -67,8 +68,8 @@ foreach ($path in @($runtimeRoot, $organizerPath, $nxmHandlerPath, $ZigPath, $op
         throw "Required build input was not found: $path"
     }
 }
-if (-not (Test-Path -LiteralPath (Join-Path $runtimeRoot 'ModOrganizer.exe') -PathType Leaf)) {
-    throw "The runtime directory does not contain ModOrganizer.exe: $runtimeRoot"
+if (-not (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
+    throw "The third-party runtime directory was not found: $runtimeRoot"
 }
 if (-not (Test-Path -LiteralPath $organizerPath -PathType Leaf)) {
     throw "The rebuilt ModOrganizer.exe was not found: $organizerPath"
@@ -118,8 +119,7 @@ foreach ($sourceFolder in @('source/upstream', 'source/usvfs')) {
         throw "The upstream stage was built from another $sourceFolder than this checkout has; build it again."
     }
 }
-# exactly the files source\upstream\shipped-files.txt names: a stage that left
-# one out would let the 2.5.2 runtime's copy through
+# Require every file in source\upstream\shipped-files.txt from the rebuilt stage.
 $upstreamFiles = @(Get-Content -LiteralPath (Join-Path $repoRoot 'source\upstream\shipped-files.txt') |
     Where-Object { $_ -notmatch '^\s*(#|$)' } |
     ForEach-Object { ($_.Trim() -split '\s+', 2)[1].Replace('/', '\') })
@@ -386,7 +386,64 @@ function Test-RuntimeQtFile {
         $normalized -match '^(platforms|styles|qml)\\' -or
         $normalized -match '^QtWebEngineProcess\.exe$' -or
         $normalized -match '^resources\\(qtwebengine_[^\\]+\.pak|icudtl\.dat|v8_context_snapshot[^\\]*\.bin)$' -or
-        $normalized -match '^translations\\(qt_[^\\]+\.qm|qtbase_[^\\]+\.qm|qtwebengine_locales\\)'
+        $normalized -match '^translations\\(qt_[^\\]+\.qm|qtbase_[^\\]+\.qm|qtmultimedia_[^\\]+\.qm|qtwebengine_locales\\)'
+}
+
+# These eight modules were removed in 490fd83. Older Complete runtimes still
+# contain them. Filter only those copies, before Python creates new bytecode.
+function Test-RetiredRuntimePlugin {
+    param([string]$RelativePath)
+    return $RelativePath.Replace('/', '\') -in @(
+        'plugins\basic_games\games\quarantine\game_masseffectlegendary.py',
+        'plugins\data\pyCfgDialog.py',
+        'plugins\installer_wizard\ui\__init__.py',
+        'plugins\installer_wizard\ui\wizardinstallercomplete.py',
+        'plugins\installer_wizard\ui\wizardinstallerdialog.py',
+        'plugins\installer_wizard\ui\wizardinstallererror.py',
+        'plugins\installer_wizard\ui\wizardinstallerpage.py',
+        'plugins\installer_wizard\ui\wizardinstallerrequires.py'
+    )
+}
+
+function Copy-ThirdPartyRuntime {
+    param([string]$SourceRoot, [string]$DestinationRoot, [string]$Manifest, [int]$ExpectedCount = 169)
+    # Read only the pinned paths. A Complete installation can also contain
+    # user plugins, exports and obsolete files. Never enumerate it for inputs.
+    $files = [ordered]@{}
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($line in [IO.File]::ReadAllLines($Manifest)) {
+            if ($line -cnotmatch '^([0-9a-f]{64})  ((?:dlls|explorer\+\+|plugins/(?:basic_games|installer_wizard)/lib)(?:/[a-zA-Z0-9_+][a-zA-Z0-9_+ .-]*)+)$') {
+                throw "Invalid third-party runtime manifest entry: $line"
+            }
+            $expected = $Matches[1]
+            $relative = $Matches[2]
+            if ($relative -match '[. ](/|$)' -or $files.Contains($relative)) {
+                throw "Ambiguous third-party runtime path: $relative"
+            }
+            $source = $SourceRoot
+            foreach ($part in $relative.Split('/')) {
+                $source = [IO.Path]::Combine($source, $part)
+                if ([IO.File]::GetAttributes($source) -band [IO.FileAttributes]::ReparsePoint) {
+                    throw "Linked third-party runtime path: $relative"
+                }
+            }
+            $bytes = [IO.File]::ReadAllBytes($source)
+            if ([BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '') -ne $expected) {
+                throw "Third-party runtime SHA-256 mismatch: $relative"
+            }
+            $files[$relative] = $bytes
+        }
+    } finally { $hash.Dispose() }
+    if ($files.Count -ne $ExpectedCount) {
+        throw "Expected $ExpectedCount third-party runtime files, found $($files.Count)."
+    }
+    # Stage exactly the bytes just verified, only after the whole set passes.
+    foreach ($entry in $files.GetEnumerator()) {
+        $target = [IO.Path]::Combine($DestinationRoot, $entry.Key.Replace('/', '\'))
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+        [IO.File]::WriteAllBytes($target, $entry.Value)
+    }
 }
 
 function Copy-RuntimeTree {
@@ -402,6 +459,7 @@ function Copy-RuntimeTree {
         if ($Exclude -contains $relative) { continue }
         if (@($ExcludePrefix | Where-Object { $relative.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count) { continue }
         if (Test-ExcludedRuntimeFile -RelativePath $relative) { continue }
+        if (Test-RetiredRuntimePlugin -RelativePath $relative) { continue }
         if ($SkipRuntimeQt -and (Test-RuntimeQtFile -RelativePath $relative)) { continue }
         $destination = Join-Path $DestinationRoot $relative
         New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($destination)) | Out-Null
@@ -450,26 +508,36 @@ function Copy-OrganizerFiles {
 
 # the MO2 translations, compiled from source\upstream\translations (the 2.5.2
 # .qm files as .ts, which lrelease turns back into the same bytes); only Qt's
-# own qt_ and qtbase_ files still come from the runtime
+# own qt_, qtbase_ and qtmultimedia_ files come from the Qt SDK
 # cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
 $mo2TranslationSource = Join-Path $repoRoot 'source\upstream\translations'
 $mo2Translations = @(Get-ChildItem -LiteralPath $mo2TranslationSource -Filter '*.ts' -File | Sort-Object Name)
 if ($mo2Translations.Count -eq 0) { throw "No MO2 translation sources were found in $mo2TranslationSource" }
-$mo2TranslationFiles = @($mo2Translations | ForEach-Object { 'translations\' + $_.BaseName + '.qm' })
 $lrelease = Join-Path $qtSdkRoot '6.10.3\mingw_64\bin\lrelease.exe'
+$translationRuntime = Join-Path $qtSdkRoot 'Tools\mingw1310_64\bin'
 if (-not (Test-Path -LiteralPath $lrelease -PathType Leaf)) {
     throw "Qt lrelease was not found: $lrelease"
 }
-$runtimeTranslations = Join-Path $runtimeRoot 'translations'
-if (Test-Path -LiteralPath $runtimeTranslations) {
-    foreach ($qm in Get-ChildItem -LiteralPath $runtimeTranslations -Filter '*.qm' -File) {
-        if ($qm.Name -match '^(qt|qtbase|revamped)_') { continue }
-        if ($mo2TranslationFiles -notcontains ('translations\' + $qm.Name)) {
-            throw "The runtime translation $($qm.Name) has no source in source\upstream\translations."
-        }
-    }
-}
 # cov-exclude-end
+
+function Invoke-TranslationCompiler {
+    param([string]$Source, [string]$OutputPath, [string]$Project)
+    # lrelease depends on the MinGW runtime. The Qt installer build has
+    # already restored PATH. Give just this child the kit's DLL directory.
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $lrelease
+    $start.Arguments = '-silent "' + $Source + '" -qm "' + $OutputPath + '"'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    if ($translationRuntime) { $start.EnvironmentVariables['PATH'] = "$translationRuntime;$env:PATH" }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $OutputPath -PathType Leaf)) {
+            throw "Compiling the $Project translation failed: $([IO.Path]::GetFileName($Source)) (exit $($process.ExitCode))"
+        }
+    } finally { $process.Dispose() }
+}
 
 function Copy-Mo2Translations {
     param([string]$DestinationRoot)
@@ -477,29 +545,9 @@ function Copy-Mo2Translations {
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
     foreach ($file in $mo2Translations) {
         $qm = Join-Path $destination ($file.BaseName + '.qm')
-        & $lrelease -silent $file.FullName -qm $qm
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $qm -PathType Leaf)) {
-            throw "Compiling the MO2 translation failed: $($file.Name)"
-        }
+        Invoke-TranslationCompiler -Source $file.FullName -OutputPath $qm -Project 'MO2'
     }
 }
-
-# the BAIN wizard interpreter is in source\mo2-python-plugins with the plugin;
-# the runtime keeps only the antlr4 runtime and chardet it imports
-# cov-exclude-begin: top level of the script: the release build itself (compiles the Qt installer, the bridge and the me3 DLL, stages and packs the payloads, compiles the installers); never run by the tests
-$pythonPluginPrefixes = @(
-    'plugins\installer_wizard\lib\wizard\',
-    'plugins\installer_wizard\lib\bain_wizard_interpreter-',
-    # PyQt6 is the one built for Qt 6.12 in the upstream stage. The runtime's
-    # folder still has 2.5.2's PyQt 6.7.1 modules the stage doesn't build
-    # (QtBluetooth, QtMultimedia, QtPdf, QAxContainer...): their Qt libraries
-    # aren't shipped, so Python couldn't import them anyway
-    'plugins\plugin_python\libs\PyQt6\',
-    # 2.5.2's OMOD installer and its .NET libraries: the upstream stage has
-    # them in installer_omod\dotnet\, behind the native stand-in
-    'plugins\installer_omod\'
-)
-# cov-exclude-end
 
 function Copy-PythonPluginOverlay {
     # the Python plugins come from source\mo2-python-plugins, not from the
@@ -629,10 +677,7 @@ function Copy-RevampedSources {
     }
     foreach ($file in $translationFiles) {
         $qm = Join-Path $translationDestination ($file.BaseName + '.qm')
-        & $lrelease -silent $file.FullName -qm $qm
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $qm -PathType Leaf)) {
-            throw "Compiling the Revamped translation failed: $($file.Name)"
-        }
+        Invoke-TranslationCompiler -Source $file.FullName -OutputPath $qm -Project 'Revamped'
     }
 
     Copy-Item -LiteralPath $organizerPath -Destination (Join-Path $DestinationRoot 'ModOrganizer.exe') -Force
@@ -748,7 +793,8 @@ function Test-FileContainsPathNeedle {
     param(
         [string]$Path,
         [string[]]$Needles,
-        [int]$ChunkSize = 1048576
+        [int]$ChunkSize = 1048576,
+        [string]$CheckoutName
     )
 
     $lowerNeedles = @()
@@ -758,16 +804,26 @@ function Test-FileContainsPathNeedle {
         $lowerNeedles += $needle.ToLowerInvariant()
         $maxNeedleLength = [Math]::Max($maxNeedleLength, $needle.Length)
     }
-    if ($lowerNeedles.Count -eq 0) { return $false }
+    if ($CheckoutName) {
+        # A name alone is evidence only as a separate token, not inside "reported".
+        # Keep a character on each side so a read boundary cannot become a word boundary.
+        $leaf = $CheckoutName.ToLowerInvariant()
+        $pattern = [regex]::new('(?<!\w)' + [regex]::Escape($leaf) + '(?!\w)')
+        $maxNeedleLength = [Math]::Max($maxNeedleLength, $leaf.Length + 2)
+    } elseif ($lowerNeedles.Count -eq 0) { return $false }
 
     $overlapLength = [Math]::Max(0, $maxNeedleLength - 1)
     $buffer = [Array]::CreateInstance([char], $ChunkSize)
-    foreach ($encoding in @([Text.Encoding]::ASCII, [Text.Encoding]::Unicode)) {
+    # A UTF-16LE string in a binary may start at either byte alignment.
+    foreach ($pass in 0, 1, 2) {
+        $encoding = if ($pass -eq 0) { [Text.Encoding]::ASCII } else { [Text.Encoding]::Unicode }
         $stream = [IO.File]::OpenRead($Path)
         try {
+            if ($pass -eq 2) { $stream.Position = 1 }
             $reader = [IO.StreamReader]::new($stream, $encoding, $false, $ChunkSize, $true)
             try {
                 $carry = ''
+                $atStart = $true
                 while (($read = $reader.Read($buffer, 0, $buffer.Length)) -gt 0) {
                     $segment = $carry + [string]::new($buffer, 0, $read)
                     $folded = $segment.ToLowerInvariant()
@@ -776,7 +832,14 @@ function Test-FileContainsPathNeedle {
                             return $true
                         }
                     }
+                    if ($CheckoutName -and $folded.Contains($leaf)) {
+                        # Ignore matches touching an artificial edge until both neighbours are known.
+                        if (-not $atStart) { $folded = 'x' + $folded }
+                        if (-not $reader.EndOfStream) { $folded += 'x' }
+                        if ($pattern.IsMatch($folded)) { return $true }
+                    }
                     $carryStart = [Math]::Max(0, $segment.Length - $overlapLength)
+                    if ($carryStart -gt 0) { $atStart = $false }
                     $carry = $segment.Substring($carryStart)
                 }
             } finally {
@@ -808,29 +871,17 @@ function Test-NoLocalBuildPaths {
         $repoLeaf = $null
     }
     if ($repoLeaf) {
-        $needles += $repoLeaf
+        # Keep partial paths even when binary data abuts the first character.
+        $needles += "$repoLeaf\", "$repoLeaf/"
         $needles = @($needles | Select-Object -Unique)
     }
     if ($needles.Count -eq 0) { return }
 
     foreach ($stagePath in $StagePaths) {
         foreach ($file in Get-ChildItem -LiteralPath $stagePath -File -Recurse -Force) {
-            $containsNeedle = $false
-            if ($file.Length -gt 4194304) {
-                $containsNeedle = Test-FileContainsPathNeedle -Path $file.FullName -Needles $needles
-            } else {
-                $bytes = [IO.File]::ReadAllBytes($file.FullName)
-                $ascii = [Text.Encoding]::ASCII.GetString($bytes)
-                $unicode = [Text.Encoding]::Unicode.GetString($bytes)
-                foreach ($needle in $needles) {
-                    if ($ascii.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
-                        $unicode.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                        $containsNeedle = $true
-                        break
-                    }
-                }
-            }
-            if ($containsNeedle) {
+            # Use the same matcher for both small and streamed files.
+            $size = [int][Math]::Max(128L, [Math]::Min(1048576L, $file.Length))
+            if (Test-FileContainsPathNeedle -Path $file.FullName -Needles $needles -ChunkSize $size -CheckoutName $repoLeaf) {
                 $relative = $file.FullName.Substring($stagePath.Length).TrimStart('\')
                 throw "A release payload contains a local build path in '$relative'. Rebuild the affected binary with source-path mapping."
             }
@@ -857,6 +908,7 @@ function Copy-EldenRingPlugins {
     foreach ($file in Get-ChildItem -LiteralPath $sourcePlugins -File -Recurse -Force) {
         $relative = $file.FullName.Substring($sourcePlugins.Length).TrimStart('\')
         if (Test-ExcludedRuntimeFile -RelativePath $relative) { continue }
+        if (Test-RetiredRuntimePlugin -RelativePath ('plugins\' + $relative)) { continue }
         $parts = $relative -split '\\'
         $include = $false
         if ($parts.Length -eq 1) {
@@ -1147,6 +1199,42 @@ function Test-PayloadArchive {
     }
 }
 
+# Managed assembly attributes can survive a missing native RT_VERSION resource.
+# The Qt window displays its own compiled version. A reused deployment could
+# show a different build from the surrounding C# installer and uninstallers.
+function Test-QtInstallerVersion {
+    param([string]$ZipPath, [string]$ProductVersion)
+    $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $entries = @($archive.Entries | Where-Object { $_.FullName -ieq 'MO2RevampedSetupQt.exe' })
+        if ($entries.Count -ne 1) { throw 'Expected one MO2RevampedSetupQt.exe in the Qt installer runtime.' }
+        $stream = $entries[0].Open()
+        $bytes = [IO.MemoryStream]::new()
+        try {
+            $stream.CopyTo($bytes)
+            # QStringLiteral in SetupWindow::brandSubtitle is a separate UTF-16 literal.
+            $text = [Text.Encoding]::Unicode.GetString($bytes.ToArray())
+            $marker = "$([char]0)$ProductVersion$([char]0)"
+            if (-not $text.Contains($marker)) {
+                throw "Qt installer version does not match '$ProductVersion'. Rebuild the Qt runtime."
+            }
+        } finally {
+            $bytes.Dispose()
+            $stream.Dispose()
+        }
+    } finally { $archive.Dispose() }
+}
+
+# Check what Windows reports for each finished installer and uninstaller.
+function Test-SetupVersionResource {
+    param([string]$Path, [string]$FileVersion, [string]$ProductVersion)
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
+    $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+    if ($info.FileVersion -cne $FileVersion -or $info.ProductVersion -cne $ProductVersion) {
+        throw "Missing or incorrect RT_VERSION in '$Path': expected FileVersion '$FileVersion' and ProductVersion '$ProductVersion', found '$($info.FileVersion)' and '$($info.ProductVersion)'."
+    }
+}
+
 function Test-EmbeddedResources {
     param([string]$InstallerPath, [string[]]$ExpectedResources)
     $assembly = [Reflection.Assembly]::LoadFrom($InstallerPath)
@@ -1201,18 +1289,21 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $me3CompatBuilt -PathTy
 }
 Copy-Item -LiteralPath $me3CompatBuilt -Destination $me3CompatPath -Force
 
+Test-QtInstallerVersion -ZipPath $script:qtRuntimeZip -ProductVersion $version
 $generalUninstallerStub = Join-Path $buildRoot 'unins000-general.exe'
 $eldenRingUninstallerStub = Join-Path $buildRoot 'unins000-eldenring.exe'
 Invoke-SetupCompile -OutputPath $generalUninstallerStub -Defines @('UNINSTALLER_STUB') -Resources @()
 Invoke-SetupCompile -OutputPath $eldenRingUninstallerStub -Defines @('UNINSTALLER_STUB', 'ELDENRING_ONLY_INSTALLER') -Resources @()
+Test-SetupVersionResource -Path $generalUninstallerStub -FileVersion $numericVersion -ProductVersion $version
 Test-EmbeddedResources -InstallerPath $generalUninstallerStub -ExpectedResources @('Mo2RevampedSetup.qt-runtime.zip')
+Test-SetupVersionResource -Path $eldenRingUninstallerStub -FileVersion $numericVersion -ProductVersion $version
 Test-EmbeddedResources -InstallerPath $eldenRingUninstallerStub -ExpectedResources @('Mo2RevampedSetup.qt-runtime.zip')
 
 $fullStage = Join-Path $stageRoot 'complete'
 $isolatedStage = Join-Path $stageRoot 'eldenring-isolated'
 New-Item -ItemType Directory -Force -Path $fullStage | Out-Null
-Copy-RuntimeTree -SourceRoot $runtimeRoot -DestinationRoot $fullStage -SkipRuntimeQt `
-    -Exclude ($upstreamFiles + @($organizerFiles.Keys) + $mo2TranslationFiles + @('loot\loot.dll')) -ExcludePrefix $pythonPluginPrefixes
+Copy-ThirdPartyRuntime -SourceRoot $runtimeRoot -DestinationRoot $fullStage `
+    -Manifest (Join-Path $PSScriptRoot 'third-party-runtime.sha256')
 Copy-UpstreamBinaries -DestinationRoot $fullStage
 Copy-OrganizerFiles -DestinationRoot $fullStage
 Copy-Mo2Translations -DestinationRoot $fullStage
@@ -1346,6 +1437,7 @@ $generalResources = @(
     "/resource:$erManifest,Mo2RevampedSetup.eldenring-payload-manifest.json"
 )
 Invoke-SetupCompile -OutputPath $generalInstaller -Defines @() -Resources $generalResources
+Test-SetupVersionResource -Path $generalInstaller -FileVersion $numericVersion -ProductVersion $version
 Test-EmbeddedResources -InstallerPath $generalInstaller -ExpectedResources @(
     'Mo2RevampedSetup.payload.zip', 'Mo2RevampedSetup.payload-manifest.json',
     'Mo2RevampedSetup.eldenring-payload.zip', 'Mo2RevampedSetup.eldenring-payload-manifest.json',

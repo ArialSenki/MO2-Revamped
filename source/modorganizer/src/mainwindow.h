@@ -383,8 +383,8 @@ private:
   // openWabbajackList()
   QString m_WabbajackPending;
   QPointer<Wabbajack::ListBrowser> m_WabbajackBrowser;
-  // a notice waits for its turn, see showUpdateNotice()
-  bool m_UpdateNoticeWaiting = false;
+  // Only the latest request may open a deferred notice.
+  quint64 m_UpdateNoticeRequest = 0;
   // the Update command as it is without an update, to put back
   QString m_UpdateActionText, m_UpdateActionTip;
   bool m_UpdateShown = false;

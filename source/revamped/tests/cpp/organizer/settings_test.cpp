@@ -70,6 +70,8 @@ QString InstanceManager::globalInstancesRootPath() const
   return g_instanceRoot;
 }
 
+#include "no_current_instance.inc"
+
 UpdateChannel SelfUpdater::buildChannel()
 {
   return g_buildChannel;
@@ -1152,6 +1154,8 @@ void plugins()
   // the blacklist: added, replaced, and shrunk on disk
   p.addBlacklist("new.dll");
   CHECK(p.blacklisted("new.dll"));
+  CHECK(p.blacklisted("NEW.DLL"));
+  CHECK(!p.blacklisted("new_csharp.dll"));
   CHECK(p.blacklist().size() == 3);
   p.setBlacklist({"only.dll"});
   CHECK(p.blacklist() == QSet<QString>({"only.dll"}));

@@ -1,14 +1,13 @@
 #include "../../revamped/safeinput.h"
 #include "handlerwindow.h"
 #include "handlerstorage.h"
+#include "chromeprotocol.h"
 #include <nxmurl.h>
 #include <utility.h>
 #include <QApplication>
 #include <QMessageBox>
 #include <QAbstractButton>
 #include <QDesktopServices>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QRegularExpression>
 #include <QDateTime>
 #include <QStandardPaths>
@@ -229,46 +228,18 @@ static void applyChromeFix()
   QString dataPath = QDir::fromNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
   QString fileName = QDir(dataPath + "/../google/chrome/user data/local state").canonicalPath();
 
-  QFile chromeLocalState(fileName);
-
-  if (!chromeLocalState.exists()) {
-    // probably simply means that chrome isn't installed
-    return;
-  }
-
-  if (!chromeLocalState.open(QIODevice::ReadOnly)) {
-    // don't know, still no reason to report an error
-    return;
-  }
-
-  QJsonParseError parseError;
-  QJsonDocument document = QJsonDocument::fromJson(chromeLocalState.readAll(), &parseError);
-  chromeLocalState.close();
-  if (parseError.error == QJsonParseError::NoError) {
-    QJsonObject docMap = document.object();
-    QJsonObject handlers = docMap["protocol_handler"].toObject();
-    // toObject returns empty object if the key doesn't exist. Therefore if excluded_schemes exists, protocol_handler existed as well
-    if (handlers.contains("excluded_schemes")) {
-      QJsonObject schemes = handlers["excluded_schemes"].toObject();
-      if (schemes["nxm"].toBool(true)) {
-        if (QMessageBox::question(nullptr, QCoreApplication::translate("NxmHandler", "Apply Chrome fix"),
-                                  QCoreApplication::translate("NxmHandler",
-                                  "Chrome may not support nexus links even though the association is set up correctly. "
-                                  "Do you want to apply a fix for that (You have to close chrome before pressing yes or "
-                                  "this will have no effect!)?"),
-                                  QMessageBox::Yes | QMessageBox::No) == QMessageBox::No) {
-          return;
-        }
-        schemes["nxm"] = false;
-        handlers["excluded_schemes"] = schemes;
-        docMap["protocol_handler"] = handlers;
-        QByteArray result = QJsonDocument(docMap).toJson();
-        chromeLocalState.open(QIODevice::WriteOnly | QIODevice::Truncate);
-        chromeLocalState.write(result);
-        chromeLocalState.close();
-        qDebug("chrome fix applied");
-      }
-    }
+  const auto result = nxm::enableChromeNxm(fileName, [] {
+    return QMessageBox::question(nullptr, QCoreApplication::translate("NxmHandler", "Apply Chrome fix"),
+        QCoreApplication::translate("NxmHandler",
+            "Chrome may not support nexus links even though the association is set up correctly. "
+            "Do you want to apply a fix for that (You have to close chrome before pressing yes or "
+            "this will have no effect!)?"),
+        QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes;
+  });
+  if (result == nxm::ChromeFixResult::Applied) {
+    qDebug("chrome fix applied");
+  } else if (result == nxm::ChromeFixResult::Failed) {
+    qWarning("Chrome settings could not be saved");
   }
 }
 

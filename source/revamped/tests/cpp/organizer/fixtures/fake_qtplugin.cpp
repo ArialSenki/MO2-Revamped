@@ -1,6 +1,5 @@
-// MO2 Revamped: a real Qt plugin DLL for plugincontainer_test (not shipped): a tool, or with
-// PLUGIN_GAME a game plugin, made of the fake plugin classes of plugincontainer_plugins.h.
-// coverage.ps1 builds both (tool_plugin.dll, game_plugin.dll).
+// MO2 Revamped: real Qt plugin DLLs for plugincontainer_test (not shipped).
+// coverage.ps1 builds a tool, a game and an installer from plugincontainer_plugins.h.
 #include "plugincontainer_plugins.h"
 
 #ifdef PLUGIN_GAME
@@ -18,6 +17,16 @@ public:
     // and make it refuse to initialize (gamestub_test)
     c.initOk = !qEnvironmentVariableIsSet("MO2R_DLL_GAME_INIT_FAIL");
   }
+};
+#elif defined(PLUGIN_FOMOD)
+// Only the IID and installer interface matter to the recovery path.
+class DllPlugin : public ptest::Installer
+{
+  Q_OBJECT
+  Q_PLUGIN_METADATA(IID "org.tannin.InstallerFomod")
+  Q_INTERFACES(MOBase::IPlugin MOBase::IPluginInstaller)
+public:
+  DllPlugin() { c.name = QStringLiteral("DllFomod"); }
 };
 #else
 class DllPlugin : public ptest::Tool

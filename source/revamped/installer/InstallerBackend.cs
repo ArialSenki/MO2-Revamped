@@ -322,7 +322,7 @@ namespace Mo2RevampedSetup
         // its folder, except unins000.exe, whose folder is its own. On a
         // standard installation /removeall also needs /removeappdata, as the
         // instances in AppData are what it removes. The exit code is 0 when
-        // the task worked, 1 when it failed and 2 for a wrong command line
+        // the task worked, 3 for missing Visual C++, 1 for failure and 2 for a wrong command line
         // (an unknown switch, a stray word, /restore); the log is in
         // Program Files\MO2 Revamped Setup\Installer Logs (%TEMP%\MO2 Revamped\Installer
         // Logs for a run without elevation).
@@ -616,11 +616,11 @@ namespace Mo2RevampedSetup
                 }
                 SetupDiagnostics.BeginOperation(request);
                 OperationResult result = SetupEngine.Execute(request, null);
-                SetupDiagnostics.Info("Silent run finished: " + (result.Success ? "success" : "needs attention") + ". " +
+                exitCode = !result.Success ? 1 : result.MissingVcRuntime ? 3 : 0;
+                SetupDiagnostics.Info("Silent run finished: " + (exitCode == 0 ? "success" : "needs attention") + ". " +
                     InstallerText.T(result.Message ?? "") + " " + (result.Details ?? ""));
                 if (result.Success && !String.IsNullOrEmpty(result.LaunchPath) && !UnelevatedLauncher.Start(result.LaunchPath))
                     SetupDiagnostics.Info("MO2 could not be opened after the silent run.");
-                exitCode = result.Success ? 0 : 1;
             }
             catch (Exception ex)
             {
@@ -964,7 +964,7 @@ namespace Mo2RevampedSetup
             bool pending = state != null && !String.Equals(state.Status, "Restored", StringComparison.OrdinalIgnoreCase) &&
                 !String.Equals(state.Status, "Uninstalled", StringComparison.OrdinalIgnoreCase);
             bool validBackup = false;
-            if (pending && !String.IsNullOrWhiteSpace(state.BackupDirectory) && Directory.Exists(state.BackupDirectory))
+            if (pending && !String.IsNullOrWhiteSpace(state.BackupDirectory) && SafeFiles.BackupDirectoryExists(state.BackupDirectory))
             {
                 foreach (InstallFileState file in state.Files ?? new List<InstallFileState>())
                 {
@@ -973,7 +973,7 @@ namespace Mo2RevampedSetup
                     {
                         string root = Path.GetFullPath(state.BackupDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                         string backup = Path.GetFullPath(Path.Combine(state.BackupDirectory, file.Path));
-                        if (backup.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(backup)) { validBackup = true; break; }
+                        if (backup.StartsWith(root, StringComparison.OrdinalIgnoreCase) && SetupEngine.BackupFileExists(backup)) { validBackup = true; break; }
                     }
                     catch { }
                 }

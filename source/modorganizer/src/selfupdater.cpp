@@ -42,6 +42,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibrary>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -135,6 +136,30 @@ SelfUpdater::UpdateChannel SelfUpdater::buildChannel()
 
 void SelfUpdater::testForUpdate(const Settings& settings)
 {
+  checkReleases(settings, 12);  // GitHubPP times out after ten seconds
+}
+
+bool SelfUpdater::useFreshCache(const QString& cachePath)
+{
+  const QFileInfo cache(cachePath);
+  if (!cache.exists()) {
+    return false;
+  }
+  const qint64 age = cache.lastModified().secsTo(QDateTime::currentDateTime());
+  if (age < 0 || age >= 24 * 60 * 60) {
+    return false;
+  }
+  const QJsonArray cached = readReleasesCache(cachePath);
+  if (cached.isEmpty()) {
+    return false;
+  }
+  log::debug("update check: GitHub was asked {} min ago, using its answer", age / 60);
+  onReleases(cached);
+  return true;
+}
+
+void SelfUpdater::checkReleases(const Settings& settings, int waitsLeft)
+{
   if (settings.network().offlineMode()) {
     log::debug("not checking for updates, in offline mode");
     return;
@@ -160,28 +185,55 @@ void SelfUpdater::testForUpdate(const Settings& settings)
     return;
   }
 
-  // GitHub is asked at most once a day: its answer is kept beside the global
-  // settings, shared by every instance, and a start within a day reads it. The
+  // Every channel uses the same feed. onReleases reads the current channel
+  // when the reply arrives, so a change in flight needs no second request.
+  if (m_CheckInProgress) {
+    return;
+  }
+
+  // Keep a successful response beside the global settings, shared by
+  // every instance. A start within a day reads that response. The
   // notice still opens at each start while a newer release is there, and a
   // changed channel applies at once.
   const QString cachePath = releasesCachePath();
-  const QFileInfo cache(cachePath);
-  if (cache.exists()) {
-    const qint64 age = cache.lastModified().secsTo(QDateTime::currentDateTime());
-    if (age >= 0 && age < 24 * 60 * 60) {
-      const QJsonArray cached = readReleasesCache(cachePath);
-      if (!cached.isEmpty()) {
-        log::debug("update check: GitHub was asked {} min ago, using its answer",
-                   age / 60);
-        onReleases(cached);
-        return;
-      }
+  if (useFreshCache(cachePath)) {
+    return;
+  }
+
+  // Only the instance refreshing the shared file needs to ask GitHub.
+  // Never block the UI. A read-only folder still permits a check in memory.
+  auto lock = std::make_unique<QLockFile>(cachePath + QStringLiteral(".lock"));
+  if (!lock->tryLock(0) && lock->error() == QLockFile::LockFailedError) {
+    if (waitsLeft == 0) {
+      onReleases(readReleasesCache(cachePath));
+      return;
     }
+    m_CheckInProgress = true;
+    QTimer::singleShot(1000, this, [this, waitsLeft] {
+      m_CheckInProgress = false;
+      checkReleases(Settings::instance(), waitsLeft - 1);
+    });
+    return;
+  }
+  // Another instance may have finished between the read and the lock.
+  if (useFreshCache(cachePath)) {
+    return;
   }
 
   try {
+    m_ReleaseLock = std::move(lock);
+    m_CheckInProgress = true;
     m_GitHub.releases(GitHub::Repository("ArialSenki", "MO2-Revamped"),
                       [this, cachePath](const QJsonArray& releases) {
+                        const auto releaseAfterWrite = std::move(m_ReleaseLock);
+                        m_CheckInProgress = false;
+                        // Settings can change while the request is in flight.
+                        // A late reply must not bring the notice back, even
+                        // through the fallback to an older cached answer.
+                        const auto& current = Settings::instance();
+                        if (!current.checkForUpdates() || current.network().offlineMode()) {
+                          return;
+                        }
                         if (releases.isEmpty()) {
                           // offline or refused: the last answer, however old,
                           // still tells of the releases it knew
@@ -199,7 +251,10 @@ void SelfUpdater::testForUpdate(const Settings& settings)
   }
   // Catch all is bad by design, should be improved
   catch (...) {
+    m_ReleaseLock.reset();
+    m_CheckInProgress = false;
     log::debug("Unable to connect to github.com to check version");
+    onReleases(readReleasesCache(cachePath));
   }
 }
 
@@ -264,13 +319,18 @@ void SelfUpdater::onReleases(const QJsonArray& releases)
   QDateTime ownPublished;
   if (devBuild) {
     for (const QJsonValue& releaseVal : releases) {
-      QString tag = releaseVal.toObject()["tag_name"].toString();
+      const QJsonObject release = releaseVal.toObject();
+      if (release["draft"].toBool()) {
+        continue;
+      }
+      QString tag = release["tag_name"].toString();
       if (tag.startsWith(u'v') || tag.startsWith(u'V')) {
         tag = tag.mid(1);
       }
       if (tag.compare(revampedVersionString(), Qt::CaseInsensitive) == 0) {
-        ownPublished = QDateTime::fromString(
-            releaseVal.toObject()["published_at"].toString(), Qt::ISODate);
+        ownPublished =
+            QDateTime::fromString(release["published_at"].toString(), Qt::ISODate);
+        break;
       }
     }
   }

@@ -1418,7 +1418,7 @@ private:
         optionsCard_ = card(tr(QStringLiteral("Opciones")));
         auto *optionsLayout = qobject_cast<QVBoxLayout *>(optionsCard_->layout());
         if (mode_ == 0 || mode_ == 1 || mode_ == 2) {
-            if (mode_ == 2) optionsLayout->addWidget(noteLabel(tr(QStringLiteral("Los archivos reemplazados se guardan en una copia previa. Perfiles, mods, descargas y plugins adicionales se mantienen. Los accesos existentes se conservan; las casillas añaden los que falten."))));
+            if (mode_ == 2) optionsLayout->addWidget(noteLabel(tr(QStringLiteral("Se hace una copia antes de reemplazar archivos. Un plugin adicional puede reemplazarse si el paquete usa la misma ruta. Se conservan perfiles, mods, descargas y accesos directos. Marca los accesos que falten."))));
             ChecksLayout *grid = newGrid(optionsLayout);
             addAfterInstallChecks(optionsLayout, grid, mode_ == 2);
         } else if (mode_ == 3) {

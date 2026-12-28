@@ -53,11 +53,34 @@ and x86 for 32-bit games). Windows may then ask for a restart.
 Choose **Update MO2 Revamped** and the installation folder.
 
 - Replaced files are backed up first.
-- Profiles, mods, downloads and additional plugins are kept.
-- Existing shortcuts are kept; the checkboxes add any that are missing.
+- Profiles, mods and downloads are kept.
+- Extra plugins are kept if the package does not use their paths.
+- Existing shortcuts are kept. Select any missing shortcuts to add them.
 
-The backup is in `%LOCALAPPDATA%\MO2 Revamped Installer\backups`. Only the
-newest one is kept.
+The backup is in `%LOCALAPPDATA%\MO2 Revamped Installer\backups`. Setup can
+restore only the latest backup. If the inventory is missing or unreadable,
+setup leaves any unidentified copies in that folder for you to review.
+
+If the files in an installation without a readable inventory differ from
+the new package, the summary shows which backup is kept for manual review.
+It can contain local edits and original files from an older release. It may
+use several hundred MB. It survives another update, a restore and an
+uninstall that keeps user data. Before deleting it, save the files you
+want to recover elsewhere and check that it is no longer the active backup.
+
+An update may replace a file you modified or added, such as a third-party
+plugin, if the package contains a file at the same path. When the installer
+detects the change, the update summary shows a warning and the backup
+location. Save your changes elsewhere before choosing **Remove everything**.
+
+The next update replaces that backup. Uninstalling with **Keep my mods and
+data** also removes it. Before either operation, the setup saves any known
+edits it won't restore in place. You can find them under
+`%LOCALAPPDATA%\MO2 Revamped Installer\preserved-edits`, in a separate
+folder for each installation. It keeps one copy per path. If a different
+version is already there, setup stops. Move the saved file named in the
+warning somewhere safe and try again. Older installation records may lack
+the information needed to identify an edit.
 
 Isolated Elden Ring installations, including those from 1.0.1, are updated
 the same way.
@@ -67,6 +90,11 @@ the same way.
 **Restore previous backup** puts back the program files saved by the last
 update. Your profiles, mods, downloads and files you changed since then are
 kept. It is only offered in the setup window, not in silent mode.
+
+If a program is using a file and setup cannot finish restoring it, close
+that program and choose **Restore previous backup** again before updating
+or uninstalling. The folder may contain files from both versions until the
+restore finishes.
 
 ## Copying data
 
@@ -105,6 +133,8 @@ MO2-Revamped-Setup-<version>.exe /S /uninstall /dir="C:\MO2 Revamped" [/keepdata
   `/removeall` also needs `/removeappdata`.
 - `unins000.exe /S` in the installation folder uninstalls that folder.
 - Exit codes: 0 done, 1 failed, 2 wrong command line (nothing was changed).
+  Code 3 means the files were installed but Microsoft Visual C++ is missing.
+  Install the required runtime and run setup again before starting MO2.
 
 The setup's logs are in `%ProgramFiles%\MO2 Revamped Setup\Installer Logs`, or
 `%TEMP%\MO2 Revamped\Installer Logs` when it runs without administrator

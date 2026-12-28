@@ -95,6 +95,7 @@ namespace Mo2RevampedSetup
                     "vcruntime140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
                     "msvcp140_atomic_wait.dll", "vcomp140.dll", "concrt140.dll" };
                 if (architecture != "x86") names.Add("vcruntime140_1.dll");
+                bool arm64Host = !wine && architecture == "x64" && IsArm64Host();
                 Version oldest = null;
                 foreach (string name in names)
                 {
@@ -102,6 +103,11 @@ namespace Mo2RevampedSetup
                     if (!File.Exists(path) || (wine && IsWineDll(path)))
                     {
                         SetupDiagnostics.Info("Missing Visual C++ " + architecture + " runtime file: " + name);
+                        return null;
+                    }
+                    if (!wine && !HasRuntimeArchitecture(path, architecture, arm64Host))
+                    {
+                        SetupDiagnostics.Info("Invalid Visual C++ " + architecture + " runtime DLL architecture: " + name);
                         return null;
                     }
                     Version version = NativeFileVersion(path);
@@ -116,6 +122,99 @@ namespace Mo2RevampedSetup
                 SetupDiagnostics.Error("Could not read the Visual C++ " + architecture + " runtime DLLs.", ex);
                 return null;
             }
+        }
+
+        [DllImport("kernel32.dll", ExactSpelling = true)]
+        private static extern bool IsWow64Process2(IntPtr process, out ushort guest, out ushort native);
+
+        private static bool IsArm64Host()
+        {
+            ushort guest, native;
+            try { return IsWow64Process2(new IntPtr(-1), out guest, out native) && native == 0xAA64; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        // A DLL from the other system directory can have the same version
+        // resource. Read the PE header without loading the file into setup.
+        private static bool HasRuntimeArchitecture(string path, string architecture, bool arm64Host)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (BinaryReader reader = new BinaryReader(stream))
+            {
+                if (stream.Length < 64 || reader.ReadUInt16() != 0x5A4D) return false; // MZ
+                stream.Position = 0x3C;
+                long pe = reader.ReadInt32();
+                // PE signature, 20-byte COFF header and the optional header's magic.
+                if (pe < 64 || pe > stream.Length - 26) return false;
+                stream.Position = pe;
+                if (reader.ReadUInt32() != 0x00004550) return false;
+                bool x86 = architecture == "x86";
+                int machine = reader.ReadUInt16();
+                bool hybrid = arm64Host && architecture == "x64" && machine == 0xAA64;
+                if (!hybrid && machine != (x86 ? 0x014C : 0x8664)) return false;
+                stream.Position = pe + 20;
+                int size = reader.ReadUInt16();
+                if (size < 2 || size > stream.Length - pe - 24) return false;
+                if ((reader.ReadUInt16() & 0x2000) == 0) return false; // IMAGE_FILE_DLL
+                if (reader.ReadUInt16() != (x86 ? 0x010B : 0x020B)) return false; // PE32 / PE32+
+                return !hybrid || HasArm64XMetadata(reader, pe, size);
+            }
+        }
+
+        // ARM64X uses the same machine as plain ARM64. Require both the hybrid
+        // metadata pointer and an ARM64X fixup in the dynamic relocation table.
+        private static bool HasArm64XMetadata(BinaryReader reader, long pe, int size)
+        {
+            Stream file = reader.BaseStream;
+            long optional = pe + 24, sections = optional + size;
+            file.Position = pe + 6;
+            int count = reader.ReadUInt16();
+            if (size < 200 || count > 96 || sections + count * 40 > file.Length) return false;
+            file.Position = optional + 24;
+            ulong imageBase = reader.ReadUInt64();
+            file.Position = optional + 56;
+            uint imageSize = reader.ReadUInt32();
+            file.Position = optional + 108;
+            if (reader.ReadUInt32() <= 10) return false;
+            file.Position = optional + 112 + 10 * 8; // IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG
+            long rva = reader.ReadUInt32();
+            if (reader.ReadUInt32() < 232) return false;
+            for (int i = 0; i < count; ++i)
+            {
+                file.Position = sections + i * 40 + 12;
+                long offset = rva - reader.ReadUInt32();
+                if (offset < 0 || offset + 232 > reader.ReadUInt32()) continue;
+                long config = reader.ReadUInt32() + offset;
+                if (config + 232 > file.Length) return false;
+                file.Position = config;
+                if (reader.ReadUInt32() < 232) return false;
+                file.Position = config + 200; // IMAGE_LOAD_CONFIG_DIRECTORY64.CHPEMetadataPointer
+                ulong pointer = reader.ReadUInt64();
+                if (pointer <= imageBase || pointer - imageBase >= imageSize) return false;
+                file.Position = config + 224;
+                long table = reader.ReadUInt32();
+                int section = reader.ReadUInt16();
+                if (section < 1 || section > count) return false;
+                file.Position = sections + (section - 1) * 40 + 16;
+                long remaining = reader.ReadUInt32() - table;
+                table += reader.ReadUInt32();
+                if (remaining < 8 || table + 8 > file.Length) return false;
+                file.Position = table;
+                if (reader.ReadUInt32() != 1) return false;
+                long length = reader.ReadUInt32();
+                if (length > remaining - 8 || file.Position + length > file.Length) return false;
+                long end = file.Position + length;
+                while (end - file.Position >= 12)
+                {
+                    ulong symbol = reader.ReadUInt64();
+                    uint bytes = reader.ReadUInt32();
+                    if (bytes > end - file.Position) return false;
+                    if (symbol == 6) return bytes >= 8; // IMAGE_DYNAMIC_RELOCATION_ARM64X
+                    file.Position += bytes;
+                }
+                return false;
+            }
+            return false;
         }
 
         // Wine's own DLLs, and the placeholders it puts in system32 for them,
@@ -486,7 +585,7 @@ namespace Mo2RevampedSetup
                 data.UnionChoice = 1;        // WTD_CHOICE_FILE
                 data.FileInfoPtr = fileInfoPtr;
                 data.StateAction = 0;        // WTD_STATEACTION_IGNORE
-                data.ProvFlags = 0x00000080; // WTD_REVOCATION_CHECK_NONE
+                data.ProvFlags = 0x00000080; // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
                 dataPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WinTrustData)));
                 Marshal.StructureToPtr(data, dataPtr, false);
                 Guid action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE"); // WINTRUST_ACTION_GENERIC_VERIFY_V2

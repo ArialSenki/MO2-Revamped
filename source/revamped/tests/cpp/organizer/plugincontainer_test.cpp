@@ -597,6 +597,78 @@ void realDlls()
   kit::logLines().clear();
 }
 
+// Exercise the real plugin scan, checksum selection, Qt loader and registration.
+// Windows may keep a DLL mapped after unload, so give each case its own tree.
+void fomodRecovery()
+{
+  resetFolders();
+  const QByteArray good = kit::read(g_dlls + "/fomod_plugin.dll");
+  const QByteArray tool = kit::read(g_dlls + "/tool_plugin.dll");
+  CHECK(!good.isEmpty() && !tool.isEmpty());
+  const auto digest = [](const QByteArray& bytes) {
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+  };
+  const auto sha = digest(good);
+  enum class Result { Primary, Recovery, Rejected, Blocked, Absent };
+  const auto run = [&](const QString& name, const QByteArray& installed,
+                       const QByteArray& backup, const QByteArray& receipt, Result result) {
+    std::printf("-- FOMOD recovery: %s\n", qPrintable(name));
+    const QString root = g_root + "/fomod-" + name;
+    const QString dll = "installer_fomod.dll";
+    const QString primary = root + "/plugins/" + dll;
+    const QString recovery = root + "/revamped-fomod/" + dll;
+    CHECK(QDir().mkpath(root + "/plugins") && QDir().mkpath(root + "/data"));
+    if (!installed.isNull())
+      kit::write(primary, installed);
+    kit::write(recovery, backup);
+    kit::write(root + "/revamped-fomod/sha256.txt", receipt);
+    CHECK(kit::read(root + "/revamped-fomod/sha256.txt") == receipt);
+
+    PluginContainer::setApplicationDirectory(root);
+    qApp->setProperty("dataPath", root + "/data");
+    Env e = hosted();
+    if (result == Result::Blocked)
+      e.host->blacklisted << dll;
+    kit::logLines().clear();
+    e.pc->loadPlugins();
+    const auto files = e.pc->pluginFileNames();
+    if (result == Result::Primary || result == Result::Recovery) {
+      const auto expected = result == Result::Primary ? primary : recovery;
+      CHECK(files.size() == 1 && QFileInfo(files.front()) == QFileInfo(expected));
+      CHECK(e.pc->plugin("DllFomod") != nullptr && e.host->managers == 1);
+      CHECK(e.pc->activeProblems().empty());
+      CHECK(has("using verified copy") == (result == Result::Recovery));
+      // Even the recovery DLL must be registered under the original logical path.
+      e.pc->unloadPlugin(clean(primary));
+      CHECK(e.pc->plugin("DllFomod") == nullptr && e.pc->pluginFileNames().isEmpty());
+    } else {
+      CHECK(files.isEmpty() && e.pc->plugin("DllFomod") == nullptr);
+      CHECK(e.host->managers == 0);
+      if (result == Result::Rejected) {
+        CHECK(e.pc->activeProblems() == std::vector<unsigned int>{1});
+        CHECK(e.pc->fullDescription(1).contains(dll) && has("no verified copy"));
+      } else {
+        CHECK(e.pc->activeProblems().empty() && !has("FOMOD checksum"));
+        CHECK(has("plugin \"installer_fomod.dll\" blacklisted") == (result == Result::Blocked));
+      }
+    }
+    CHECK(QFileInfo::exists(primary) == !installed.isNull());
+    CHECK(kit::read(primary) == installed && kit::read(recovery) == backup);
+  };
+
+  run("primary", good, good, sha, Result::Primary);
+  run("damaged", "damaged", good, sha, Result::Recovery);
+  run("both-damaged", "damaged", "bad backup", sha, Result::Rejected);
+  run("wrong-iid", "damaged", tool, digest(tool), Result::Rejected);
+  run("blocked", "damaged", good, sha, Result::Blocked);
+  // RC.4 directs users to Update when the main DLL is missing.
+  run("absent", {}, good, sha, Result::Absent);
+
+  PluginContainer::setApplicationDirectory(g_app);
+  qApp->setProperty("dataPath", QVariant());
+  kit::logLines().clear();
+}
+
 // ---- the plugins/ folder
 
 void folder()
@@ -655,6 +727,20 @@ void loadCheck()
       CHECK(has("user wants to load plugin 'crashed.dll' anyway"));
       CHECK(!QFileInfo::exists(g_root + "/data/plugin_loadcheck.tmp"));
     }
+    kit::logLines().clear();
+  }
+  // A case-only rename must not retry the plugin (or its recovery copy).
+  {
+    World w = world();
+    kit::write(pf("INSTALLER_FOMOD.DLL"), "broken");
+    qApp->setProperty("dataPath", g_root + "/data");
+    kit::write(g_root + "/data/plugin_loadcheck.tmp", "installer_fomod.dll\n");
+    kit::ButtonClicker clicker;
+    clicker.answers = {"Skip this plugin"};
+    w.pc->loadPlugins();
+    CHECK(clicker.closed == 1);
+    CHECK(has("plugin \"INSTALLER_FOMOD.DLL\" skipped for this session"));
+    CHECK(!has("FOMOD checksum"));
     kit::logLines().clear();
   }
   // a check file that opens and can't be read (another program holds part of it): no
@@ -1010,6 +1096,7 @@ int main(int argc, char** argv)
   registering();
   proxying();
   realDlls();
+  fomodRecovery();
   folder();
   loadCheck();
   throwingFile();

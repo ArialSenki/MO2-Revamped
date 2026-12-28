@@ -862,6 +862,12 @@ public:
   }
   QString gameName() const { return data().game; }
   QString instanceIdentifier() const { return data().identifier; }
+  QString iniPath() const { return QDir(m_dir).filePath("ModOrganizer.ini"); }
+  QString commandLineIdentifier() const
+  {
+    const auto id = instanceIdentifier();
+    return id.isEmpty() && isPortable() ? QStringLiteral("portable/") : id;
+  }
   QString directory() const { return m_dir; }
   bool isPortable() const { return m_portable; }
   bool isActive() const { return data().active; }

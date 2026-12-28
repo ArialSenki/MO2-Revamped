@@ -1255,7 +1255,7 @@ void PluginContainer::loadPlugins()
   while (iter.hasNext()) {
     iter.next();
 
-    if (skipPlugin == iter.fileName()) {
+    if (skipPlugin.compare(iter.fileName(), Qt::CaseInsensitive) == 0) {
       log::debug("plugin \"{}\" skipped for this session", iter.fileName());
       continue;
     }

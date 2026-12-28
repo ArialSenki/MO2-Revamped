@@ -574,6 +574,19 @@ void settingsChanged()
   CHECK(mw::called("check updates"));
   change([](Settings& s) { s.setUpdateChannel(UpdateChannel::Beta); });
   CHECK(mw::called("check updates"));
+
+  // An old beta notice cannot describe the stable channel while offline.
+  w.core->selfUpdater.releases = {{"v9.0.0-rc.1", "Nine", "Changes"}};
+  emit w.core->selfUpdater.updateAvailable();
+  CHECK(status->updateAvailable);
+  change([](Settings& s) {
+    s.network().setOfflineMode(true);
+    s.setUpdateChannel(UpdateChannel::Stable);
+  });
+  CHECK(!status->updateAvailable);
+  CHECK(!mw::called("check updates"));
+  change([](Settings& s) { s.network().setOfflineMode(false); });
+  CHECK(mw::count("check updates") == 1);
 }
 
 // =============================================================================

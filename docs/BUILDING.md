@@ -10,9 +10,8 @@ interpreter, and the two third-party binaries MO2 compiled itself, `7z.dll`
 and PyQt6. libloot is the official release, taken from the third-party folder
 and checked by its hash. Qt (with its own `qt_`/`qtbase_` translations),
 Python, lz4, libbsarch, Explorer++ and the third-party Python libraries are
-still supplied separately, from the runtime and the overlays; when this was
-written, the Qt, lz4 and libbsarch files there were byte for byte the
-projects' official releases (compared by hand, not by the builder).
+still supplied separately. The Windows builder verifies the third-party
+runtime files against a checked-in manifest before writing them to the stage.
 
 For release builds, the Organizer target maps `%USERPROFILE%` to the neutral
 `MO2_USER` prefix in MSVC Release builds with `/pathmap` and
@@ -168,6 +167,28 @@ the current bridge source, but exports additional internal DLL symbols. Keep
 0.13.0 pinned until the export list is explicit. The installer targets C# 5
 and .NET Framework 4.x and is built by `Build-Release.ps1`.
 
+When building the OpenSSL 3.5.9 shared libraries with MSVC, pass
+`/PDBALTPATH:%_PDB%` to the linker for both DLLs. Otherwise the linker
+can embed the full local path to the PDB and the release path check will
+reject the staged payload. In PowerShell, use a single-quoted string for
+the option. In an already configured OpenSSL build directory, use the
+following for a fresh link of both DLLs.
+
+~~~powershell
+$previousLink = $env:_LINK_
+try {
+    $env:_LINK_ = ($previousLink + ' /PDBALTPATH:%_PDB%').Trim()
+    & nmake.exe /NOLOGO build_generated libcrypto-3-x64.dll libssl-3-x64.dll
+    if ($LASTEXITCODE) { throw 'OpenSSL shared library build failed' }
+} finally {
+    $env:_LINK_ = $previousLink
+}
+~~~
+
+Use the matching OpenSSL import libraries for the two CPython extensions.
+Place the runtime DLLs in `bin` under `-OpenSslRuntimeDirectory`. Check the
+files in the complete and isolated packages against these exact inputs.
+
 Prepare a Python 3.12.15 runtime overlay from the official CPython source build
 and the `_ssl.pyd` / `_hashlib.pyd` extensions compiled against OpenSSL 3.5.9.
 `Build-PythonRuntimeOverlay.ps1` rebuilds the embedded `pythoncore.zip`, copies
@@ -179,7 +200,7 @@ next to `_sqlite3.pyd`. Both files are required in the overlay under `libs/`. Ex
 powershell -ExecutionPolicy Bypass -File source/revamped/installer/Build-PythonRuntimeOverlay.ps1 `
   -PythonSourceDirectory C:\path\to\cpython-3.12.15 `
   -PythonBuildDirectory C:\path\to\cpython-3.12.15\PCbuild\amd64 `
-  -BasePluginPythonDirectory C:\path\to\Complete\plugins\plugin_python `
+  -BasePluginPythonDirectory C:\path\to\MO2-2.5.2\plugins\plugin_python `
   -OpenSslExtensionDirectory C:\path\to\python-ssl-openssl-3.5.9\amd64 `
   -OutputDirectory C:\path\to\python-3.12.15-overlay
 ```
@@ -189,9 +210,18 @@ built CPython DLLs and extension modules to retain the PDB filename without
 the build machine's directory. Executable code and PDB identifiers stay
 unchanged; the resulting manifest is calculated after this metadata cleanup.
 
-The release builder requires a complete MO2 runtime directory, the newly
-compiled `ModOrganizer.exe` and `nxmhandler.exe` (both overlaid onto the
-runtime), Zig 0.13.0, the verified OpenSSL 3.5.9 runtime,
+For the third-party files, extract `Mod.Organizer-2.5.2.7z` from the
+[Mod Organizer 2.5.2 release](https://github.com/ModOrganizer2/modorganizer/releases/tag/v2.5.2)
+into an empty directory. The reference archive is 149,660,212 bytes with
+SHA-256 `e6376efd87fd5ddd95aee959405e8f067afa526ea6c2c0c5aa03c5108bf4a815`.
+Its `plugins\plugin_python` folder supplies the module list for the Python
+overlay above. For `-RuntimeDirectory` use the extracted root or a folder
+containing only the 169 paths listed in
+[third-party-runtime.sha256](../source/revamped/installer/third-party-runtime.sha256),
+with the same layout. A previous Revamped installer is unnecessary.
+
+The release builder also requires the newly compiled `ModOrganizer.exe` and
+`nxmhandler.exe`, Zig 0.13.0, the verified OpenSSL 3.5.9 runtime,
 and this Python overlay. It checks the overlay hashes and versions, then
 creates one general single-file installer and its checksum in a new or empty
 output directory. The installer embeds both the Complete payload used for new
@@ -215,7 +245,7 @@ without its `.pyi` stubs. Example:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File source/revamped/installer/Build-Release.ps1 `
-  -RuntimeDirectory C:\path\to\Complete `
+  -RuntimeDirectory C:\path\to\MO2-2.5.2 `
   -OrganizerExecutable C:\path\to\ModOrganizer.exe `
   -NxmHandlerExecutable C:\path\to\nxmhandler-build\src\Release\nxmhandler.exe `
   -UpstreamStageDirectory C:\path\to\upstream-out\stage `
@@ -227,10 +257,11 @@ powershell -ExecutionPolicy Bypass -File source/revamped/installer/Build-Release
   -OutputDirectory C:\path\to\new-release-directory
 ```
 
-From the Complete runtime the builder takes only what has no source here
-(lz4, libbsarch, Explorer++ and the third-party Python libraries the plugins
-bundle); 2.5.2's `loot/loot.dll` is left out, as libloot now comes from the
-upstream stage, and so is its Qt 6.7.1. Qt comes from `-QtRuntimeDirectory`:
+The manifest pins lz4, libbsarch, Explorer++ and the third-party Python
+libraries the plugins bundle. Extra files are ignored. Missing files,
+linked paths and hash mismatches stop staging the set. When updating a
+dependency, review its origin, licenses, file list and hashes together.
+libloot comes from the upstream stage. Qt comes from `-QtRuntimeDirectory`.
 `Copy-QtRuntime.ps1` copies the Qt libraries MO2's binaries, its Qt plugins
 and `QtWebEngineProcess.exe` import (following their imports with
 `dumpbin`), in MO2's layout (libraries, image format and TLS plugins in
@@ -245,8 +276,8 @@ interpreter, are copied from `source/mo2-python-plugins/`; the splash,
 `resources/markdown.html` and `dlls/dlls.manifest` from
 `source/modorganizer/src/`, and `MO2-Revamped.ico` from
 `source/revamped/branding/`. The MO2 translations are compiled with `lrelease`
-from `source/upstream/translations/`, and the build stops if the runtime has an
-MO2 `.qm` file without a source there. Since they are part of
+from `source/upstream/translations/`. Existing `.qm` files in the third-party
+input directory are ignored. Since the translation sources are part of
 `source/upstream`, changing them means building the upstream stage again.
 
 Revamped plugin sources are overlaid from `source/revamped/plugins/` onto the

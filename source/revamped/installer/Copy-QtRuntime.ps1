@@ -145,11 +145,28 @@ Get-ChildItem -LiteralPath $resources -File | Where-Object Name -match '\.debug\
 $locales = Join-Path $dest 'translations\qtwebengine_locales'
 New-Item -ItemType Directory -Force -Path $locales | Out-Null
 Copy-Item -LiteralPath (Join-Path $qt 'translations\qtwebengine_locales\en-US.pak') -Destination $locales -Force
-# Qt's own translations for the languages MO2 ships
+# The qt_<locale> catalogs also depend on qtbase and qtmultimedia catalogs.
 $translations = Join-Path $dest 'translations'
-Get-ChildItem -LiteralPath (Join-Path $qt 'translations') -File -Filter '*.qm' |
-    Where-Object { $_.Name -match '^(qt|qtbase)_[a-zA-Z_]+\.qm$' -and $_.Name -notlike 'qt_help_*' } |
+$qtTranslations = Join-Path $qt 'translations'
+Get-ChildItem -LiteralPath $qtTranslations -File -Filter '*.qm' |
+    Where-Object { $_.Name -match '^(qt|qtbase|qtmultimedia)_[a-zA-Z_]+\.qm$' -and $_.Name -notlike 'qt_help_*' } |
     Copy-Item -Destination $translations -Force
+
+# The 6.12.0 Kazakh index references "qtbase_" and "qtmultimedia_" without
+# a locale. Rebuild just that index in the staging tree, never the Qt SDK.
+# Preserve any updated index, including one that carries its own messages.
+$kazakh = Join-Path $qtTranslations 'qt_kk.qm'
+if ((Test-Path -LiteralPath $kazakh -PathType Leaf) -and
+    (Get-FileHash -LiteralPath $kazakh -Algorithm SHA256).Hash -eq '23F7CCAD75B8B2D70EB0ED0FC910DACC667E9FF65ED1E328C65263AD2D172CDA') {
+    foreach ($catalog in 'qtbase_kk.qm', 'qtmultimedia_kk.qm') {
+        if (-not (Test-Path -LiteralPath (Join-Path $qtTranslations $catalog) -PathType Leaf)) {
+            throw "Incomplete Qt translations: missing $catalog"
+        }
+    }
+    $target = Join-Path $translations 'qt_kk.qm'
+    & (Join-Path $qt 'bin\lrelease.exe') -silent (Join-Path $PSScriptRoot 'qt_kk.ts') -qm $target
+    if ($LASTEXITCODE -ne 0) { throw 'lrelease failed to rebuild qt_kk.qm' }
+}
 
 # dlls\ is a private assembly: Windows loads from it only the files its manifest
 # names, so the manifest lists exactly what is there now

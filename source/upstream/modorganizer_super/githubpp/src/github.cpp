@@ -25,8 +25,9 @@ GitHub::~GitHub()
 void GitHub::releases(const Repository &repo,
                       const std::function<void(const QJsonArray &)> &callback)
 {
+  // MO2 Revamped: keep more development build dates in the same single request.
   request(Method::GET,
-          QString("repos/%1/%2/releases").arg(repo.owner, repo.project),
+          QString("repos/%1/%2/releases?per_page=100").arg(repo.owner, repo.project),
           QByteArray(), [callback](const QJsonDocument &result) {
             callback(result.array());
           }, true);
@@ -86,14 +87,14 @@ void GitHub::request(Method method, const QString &path, const QByteArray &data,
                      const std::function<void(const QJsonDocument &)> &callback,
                      bool relative)
 {
+  QNetworkReply *reply = genReply(method, path, data, relative);
+
   // make sure the timer is owned by this so it's deleted correctly and
   // doesn't fire after the GitHub object is destroyed; this happens when
   // restarting MO by switching instances, for example
   QTimer *timer = new QTimer(this);
   timer->setSingleShot(true);
   timer->setInterval(10000);
-
-  QNetworkReply *reply = genReply(method, path, data, relative);
 
   // remember this reply so it can be deleted in the destructor if necessary
   m_replies.push_back(reply);
@@ -120,6 +121,7 @@ void GitHub::onFinished(const Request& req)
   QJsonObject object = result.object();
 
   req.timer->stop();
+  req.timer->deleteLater();
 
   if (object.value("http_status").toInt() == 301) {
     request(
@@ -143,6 +145,7 @@ void GitHub::onError(const Request& req, QNetworkReply::NetworkError error)
   }
 
   req.timer->stop();
+  req.timer->deleteLater();
   req.reply->disconnect();
 
   QJsonObject root({{"network_error", req.reply->errorString()}});
