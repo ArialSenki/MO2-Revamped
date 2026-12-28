@@ -1,5 +1,7 @@
 # MO2 Revamped
 
+[English](README.md) · [Español](README.es.md)
+
 **[Windows beta 21](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v1.1.0-beta.21)** · [Windows RC.7](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.7) · **[Linux RC.6 preview](https://github.com/ArialSenki/MO2-Revamped/releases/tag/v2.0.0-rc.6)** · [Nexus Mods](https://www.nexusmods.com/site/mods/2612?tab=files) · [Release history](HISTORY.md) · [Get help](#help)
 
 MO2 Revamped is an unofficial community edition of [Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer) 2.5.2. Manage several games from one installation and switch profiles to try a new mod list without rebuilding your usual setup.
