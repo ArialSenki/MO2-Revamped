@@ -1,5 +1,6 @@
 #include "tes3subrecord.h"
 #include "espexceptions.h"
+#include <cstring>
 #include "esptypes.h"
 #include <boost/assign.hpp>
 #include <cstdint>
@@ -15,7 +16,7 @@ bool ESP::TES3SubRecord::readFrom(std::istream& stream, uint32_t sizeOverride)
   static std::unordered_map<std::string, EType> s_TypeMap =
       map_list_of("HEDR", TYPE_HEDR)("MAST", TYPE_MAST)("DATA", TYPE_DATA);
 
-  char typeString[5];
+  char typeString[5]{};
   if (!stream.read(typeString, 4)) {
     if (stream.gcount() == 0) {
       return false;
@@ -27,8 +28,7 @@ bool ESP::TES3SubRecord::readFrom(std::istream& stream, uint32_t sizeOverride)
     throw ESP::InvalidRecordException(
         std::string("sub-record type incomplete (invalid type ") + typeString + ")");
   }
-  typeString[4] = '\0';  // not sure if this is required, shouldn't be
-  auto iter     = s_TypeMap.find(std::string(typeString));
+  auto iter = s_TypeMap.find(std::string(typeString));
   uint32_t dataSize;
   if (iter != s_TypeMap.end()) {
     m_Type   = iter->second;
@@ -42,9 +42,13 @@ bool ESP::TES3SubRecord::readFrom(std::istream& stream, uint32_t sizeOverride)
   if (sizeOverride != 0UL) {
     dataSize = sizeOverride;
   }
+  if (!stream) {
+    throw ESP::InvalidRecordException("sub-record size incomplete");
+  }
   m_Data.resize(dataSize);
-
-  stream.read(reinterpret_cast<char*>(&m_Data[0]), dataSize);
+  if (!m_Data.empty()) {
+    stream.read(reinterpret_cast<char*>(m_Data.data()), dataSize);
+  }
   if (!stream) {
     throw ESP::InvalidRecordException(std::string("sub-record incomplete: ") +
                                       typeString);

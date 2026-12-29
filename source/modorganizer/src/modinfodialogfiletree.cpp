@@ -15,13 +15,10 @@
 #include <QIcon>
 #include <QScopeGuard>
 #include <Windows.h>
+#include <algorithm>
 
 using namespace MOBase;
 namespace shell = MOBase::shell;
-
-// if there are more than 50 selected items in the filetree, don't bother
-// checking whether menu items apply to them, just show all of them
-const int max_scan_for_context_menu = 50;
 
 // a folder takes what's inside it along, and the shell would stop at the rest
 static QStringList topmostPaths(QStringList paths)
@@ -409,7 +406,7 @@ void FileTreeTab::onRunHooked()
 void FileTreeTab::onPreview()
 {
   auto selection = singleSelection();
-  if (!selection.isValid()) {
+  if (!selection.isValid() || !m_fs->fileInfo(selection).isFile()) {
     return;
   }
 
@@ -569,14 +566,25 @@ void FileTreeTab::changeVisibility(bool visible)
 
   FileRenamer renamer(parentWidget(), flags);
 
-  // as paths: the model can be replaced while they are renamed
+  // Work from saved paths, since the watcher may have to be replaced.
   QStringList paths;
+  bool hasFolder = false;
   for (const auto& index : selection) {
     if (isModMetaFile(index)) {
       log::debug("keeping {}", m_fs->filePath(index));
     } else {
       paths.append(m_fs->filePath(index));
+      hasFolder = hasFolder || m_fs->isDir(index);
     }
+  }
+
+  // With both a folder and its contents selected, the old child paths
+  // stop working as soon as the folder changes its name. Rename children
+  // first in both directions. Keep selection order at each depth.
+  if (hasFolder) {
+    std::stable_sort(paths.begin(), paths.end(), [](const QString& a, const QString& b) {
+      return a.count('/') > b.count('/');
+    });
   }
 
   const auto renameOne = [&](const QString& path) {
@@ -659,9 +667,6 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
     enableRename    = !isModMetaFile(selection[0]);
     enableDelete    = !isModMetaFile(selection[0]);
 
-    // only enable open action if a file is selected
-    bool hasFiles = false;
-
     const QString fileName = m_fs->fileName(selection[0]);
 
     if (m_fs->fileInfo(selection[0]).isFile()) {
@@ -670,9 +675,9 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
       } else if (canOpenFile(false, fileName)) {
         enableOpen = true;
       }
+      enablePreview = canPreviewFile(plugin(), false, fileName);
     }
 
-    enablePreview = canPreviewFile(plugin(), false, fileName);
     enableExplore = canExploreFile(false, fileName);
     enableHide    = enableDelete && canHideFile(false, fileName);
     enableUnhide  = canUnhideFile(false, fileName);
@@ -681,25 +686,18 @@ void FileTreeTab::onContextMenu(const QPoint& pos)
     // don't open a thousand files
     enableDelete = true;
 
-    if (selection.size() < max_scan_for_context_menu) {
-      // if the number of selected items is low, checking them to accurately
-      // show the menu items is worth it
-
-      for (const auto& index : selection) {
-        const QString fileName = m_fs->fileName(index);
-
-        if (!isModMetaFile(index) && canHideFile(false, fileName)) {
-          enableHide = true;
-        }
-
-        if (canUnhideFile(false, fileName)) {
-          enableUnhide = true;
-        }
-
-        if (enableHide && enableUnhide) {
-          // found both, no need to check more
-          break;
-        }
+    // These checks use names already in the model. Stop as soon as both
+    // actions apply, without losing the commands on selections of 50+ rows.
+    for (const auto& index : selection) {
+      const QString name = m_fs->fileName(index);
+      if (!enableHide && canHideFile(false, name) && !isModMetaFile(index)) {
+        enableHide = true;
+      }
+      if (!enableUnhide && canUnhideFile(false, name)) {
+        enableUnhide = true;
+      }
+      if (enableHide && enableUnhide) {
+        break;
       }
     }
   }

@@ -12,7 +12,9 @@ public:
 
   // checks the folders that changed: full paths, none inside another; shows
   // the problem and returns false so Settings stays open
-  bool validate();
+  // Optionally return the effective paths that will move, for preflight
+  // after confirmation and before any settings are committed.
+  bool validate(QStringList* changedFolders = nullptr);
 
   // true if the base folder field differs from the stored base
   bool baseChanged();

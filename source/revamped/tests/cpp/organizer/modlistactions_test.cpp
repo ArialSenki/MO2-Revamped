@@ -895,10 +895,13 @@ void testDownloadCategories()
   r.actions->remapCategory(r.rows({0}));
   CHECK(a->m_nexusCategory == 17 && a->m_primary == 10);
   CHECK(QFile::remove(external + ".meta"));
-  a->m_categories.clear();
-  a->m_primary = -1;
+  // Only the second of two identically named categories is assigned.
+  a->setCategory(10, false);
+  a->setCategory(99, true);
+  CHECK(a->categories() == QStringList{"c98"});
   r.actions->assignCategories();
   CHECK(a->m_primary == 10);
+  CHECK(a->getCategories() == std::set<int>{10});
   CHECK(b->m_nexusCategory == 17 && b->m_primary == 10);
   CHECK(c->m_nexusCategory == 501 && c->m_categories.empty());
 

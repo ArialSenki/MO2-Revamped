@@ -242,6 +242,18 @@ void keys()
   r.key(Qt::Key_Down, Qt::ControlModifier);
   CHECK(fake::calls == N{"shift Light.esl,Plain.esp 1"});
 
+  // A Ctrl+click left focus outside the selection. Moving, then pressing
+  // Space must only toggle the plugin that was selected before the move.
+  r.select({"Plain.esp"});
+  r.view->selectionModel()->setCurrentIndex(r.index("Made.esp", PluginList::COL_PRIORITY),
+                                            QItemSelectionModel::NoUpdate);
+  fake::calls.clear();
+  r.key(Qt::Key_Up, Qt::ControlModifier);
+  CHECK(r.selection() == "Plain.esp");
+  CHECK(r.view->currentIndex() == r.index("Made.esp", PluginList::COL_PRIORITY));
+  r.key(Qt::Key_Space);
+  CHECK(fake::calls == N({"shift Plain.esp -1", "toggle Plain.esp"}));
+
   // upside down, Up moves the other way in the load order
   fake::calls.clear();
   r.view->sortByColumn(PluginList::COL_MODINDEX, Qt::DescendingOrder);
@@ -453,6 +465,10 @@ void selectionAndColumns()
                                             QItemSelectionModel::NoUpdate);
   r.core.m_plugins.reset();
   CHECK(r.selection() == "Made.esp,Plain.esp");
+  CHECK(r.view->currentIndex().siblingAtColumn(0).data().toString() == "Made.esp");
+  r.view->selectionModel()->clearSelection();
+  r.core.m_plugins.reset();
+  CHECK(r.selection().isEmpty());
   CHECK(r.view->currentIndex().siblingAtColumn(0).data().toString() == "Made.esp");
   r.view->selectionModel()->clear();
   r.core.m_plugins.reset();

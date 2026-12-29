@@ -654,11 +654,14 @@ void CollectionSession::setSelected(int row, bool selected)
   if (!modOf(e).optional || e.selected == selected) {
     return;
   }
+  if (selected && e.status != Status::Installed) {
+    // Re-check the archive and bring back Continue after a completed install.
+    retry(row);
+    return;
+  }
   e.selected = selected;
   if (!selected && e.status != Status::Installed) {
     setStatus(row, Status::Skipped, tr("Not selected"));
-  } else if (selected && e.status == Status::Skipped) {
-    setStatus(row, e.archive.isEmpty() ? Status::Pending : Status::Downloaded);
   }
   saveState();
   emit changed();
@@ -1684,8 +1687,9 @@ void CollectionSession::setStatus(int row, Status s, const QString& reason)
   e.reason     = reason;
   e.markedDone = false;
   if (s != Status::Downloading) {
-    e.progress   = -1;
-    e.queuedByUs = false;
+    e.progress     = -1;
+    e.queuedByUs   = false;
+    e.retryPending = false;
   }
   emit entryChanged(row);
 }
@@ -1802,7 +1806,12 @@ void CollectionSession::scanDownloads()
       const auto& d   = downloads[i];
       const bool byId = d.known && mod.fileId > 0 && d.fileId == mod.fileId &&
                         (mod.modId <= 0 || d.modId == mod.modId);
-      const bool byName = !byId && !e.fileName.isEmpty() && e.size > 0 &&
+      // Name and size are only a fallback for incomplete metadata. A file
+      // positively identified as belonging to another mod cannot substitute.
+      const bool different = d.known &&
+          ((d.fileId > 0 && mod.fileId > 0 && d.fileId != mod.fileId) ||
+           (d.modId > 0 && mod.modId > 0 && d.modId != mod.modId));
+      const bool byName = !byId && !different && !e.fileName.isEmpty() && e.size > 0 &&
                           d.fileName.compare(e.fileName, Qt::CaseInsensitive) == 0 &&
                           d.size == e.size;
       if (!byId && !byName) {
@@ -1918,8 +1927,10 @@ void CollectionSession::pumpDownloads()
   });
 
   int active = count(Status::Downloading);
-  for (int row = 0; row < static_cast<int>(m_entries.size()) && active < PremiumParallel;
-       ++row) {
+  // Queuing can open a dialog and run a nested event loop. Respect a
+  // pause or a switch to manual downloads before queuing the next file.
+  for (int row = 0; row < static_cast<int>(m_entries.size()) && active < PremiumParallel &&
+                    m_stage == Stage::Running && m_autoDownload; ++row) {
     Entry& e        = m_entries[row];
     const auto& mod = modOf(e);
     if (!e.selected || e.byHand || mod.type != SourceType::Nexus ||
@@ -1990,15 +2001,16 @@ void CollectionSession::handleStalled(int row, int download)
   const int delay = delays[e.retries];
   ++e.retries;
   e.retryPending = true;
+  const auto request = ++e.retryRequest;
   setStatus(row, Status::Downloading,
             tr("The download stopped; trying again (%1 of %2).")
                 .arg(e.retries)
                 .arg(MaxRetries));
   QPointer<CollectionSession> self(this);
   const int fileId = modOf(e).fileId;
-  QTimer::singleShot(static_cast<int>(scaled(delay * 1000)), this, [self, row, fileId] {
+  QTimer::singleShot(static_cast<int>(scaled(delay * 1000)), this, [self, row, fileId, request] {
     if (self) {
-      self->retryDownload(row, fileId);
+      self->retryDownload(row, fileId, request);
     }
   });
 }
@@ -2026,15 +2038,17 @@ int CollectionSession::stalledDownload(const Entry& e) const
   return -1;
 }
 
-void CollectionSession::retryDownload(int row, int fileId)
+void CollectionSession::retryDownload(int row, int fileId, quint64 request)
 {
   if (row < 0 || row >= static_cast<int>(m_entries.size())) {
     return;  // cov-exclude: the entries are made once, and the timer is for one of them
   }
   Entry& e        = m_entries[row];
   const auto& mod = modOf(e);
-  if (mod.fileId != fileId) {
-    return;  // cov-exclude: the entries are made once, and the timer is for one of them
+  // A skipped row can have been retried manually during the delay. Its
+  // old timer must never consume the new attempt or decrement a reset count.
+  if (!e.retryPending || e.retryRequest != request || mod.fileId != fileId) {
+    return;
   }
   e.retryPending = false;
   if (m_stage != Stage::Running) {
@@ -2139,10 +2153,7 @@ void CollectionSession::chooseFile(int row, const QString& path)
     return;
   }
   m_entries[row].archive = path;
-  setStatus(row, Status::Downloaded);
-  saveState();
-  emit changed();
-  scheduleScan();
+  retry(row);
 }
 
 void CollectionSession::markDone(int row)
@@ -2150,6 +2161,7 @@ void CollectionSession::markDone(int row)
   if (row < 0 || row >= static_cast<int>(m_entries.size())) {
     return;
   }
+  m_entries[row].selected = true;
   setStatus(row, Status::Installed, tr("Marked as done"));
   m_entries[row].markedDone = true;
   saveState();
@@ -2172,8 +2184,10 @@ void CollectionSession::retry(int row)
   e.awaitingClick = false;
   e.retryAt.invalidate();
   e.errorSeen.invalidate();
-  setStatus(row, !e.archive.isEmpty() && QFile::exists(e.archive) ? Status::Downloaded
-                                                                   : Status::Pending);
+  if (!e.archive.isEmpty() && !QFileInfo(e.archive).isFile()) {
+    e.archive.clear();
+  }
+  setStatus(row, e.archive.isEmpty() ? Status::Pending : Status::Downloaded);
   if (m_stage == Stage::Done) {
     setStage(Stage::Paused);
   }

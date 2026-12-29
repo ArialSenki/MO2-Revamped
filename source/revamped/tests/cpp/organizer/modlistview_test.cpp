@@ -973,6 +973,28 @@ void filters()
   CHECK(!v.isModVisible(r.id("A1")) && v.isModVisible(r.id("A2")));
   CHECK(r.ui.currentCategoryLabel->toolTip().startsWith("Not "));
 
+  // Category IDs are user-controlled and can coincide with any built-in.
+  auto& factory = CategoryFactory::instance();
+  const auto dataPath = qApp->property("dataPath");
+  qApp->setProperty("dataPath", r.root);
+  QByteArray custom;
+  for (int id = CategoryFactory::Checked; id <= CategoryFactory::Tracked; ++id) {
+    custom += QByteArray::number(id) + "|Local " + QByteArray::number(id) + "|0\n";
+  }
+  kit::write(r.root + "/categories.dat", custom);
+  factory.loadCategories();
+  for (int id = CategoryFactory::Checked; id <= CategoryFactory::Tracked; ++id) {
+    const auto name = factory.getSpecialCategoryName(
+        static_cast<CategoryFactory::SpecialCategories>(id));
+    CHECK(!name.isEmpty());
+    emit FilterList::last->criteriaChanged(
+        {{ModListSortProxy::TypeSpecial, id, true},
+         {ModListSortProxy::TypeCategory, id, false}});
+    CHECK(r.ui.currentCategoryLabel->toolTip() == QString("Not %1, Local %2").arg(name).arg(id));
+  }
+  qApp->setProperty("dataPath", dataPath);
+  factory.reset();
+
   // contents by the game's names, several joined, an unknown one left out
   emit FilterList::last->criteriaChanged(
       {{ModListSortProxy::TypeContent, 2, false},

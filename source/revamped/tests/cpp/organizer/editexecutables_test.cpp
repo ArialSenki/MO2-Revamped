@@ -728,6 +728,21 @@ void outputMods()
   CHECK(r.driver.saw("The mod \"No such mod\" assigned to \"Tool\" does not exist."));
   CHECK(r.core.listsSet == 0);
 
+  // An editable combo box must not accept a separator, backup, DLC or
+  // Overwrite just because that row also has a ModInfo index.
+  CHECK(r.mods()->insertPolicy() == QComboBox::NoInsert);
+  for (auto target : {"Group_separator", "Output_backup", "DLC", "Overwrite"}) {
+    r.mods()->setEditText(target);
+    r.driver.clear();
+    r.driver.answers = {QMessageBox::Ok};
+    r.apply();
+    CHECK(r.driver.saw("Choose a mod from the list"));
+    CHECK(r.core.listsSet == 0);
+  }
+  r.mods()->setEditText("Output");
+  r.apply();
+  CHECK(r.stored("Default", "custom_overwrites/Tool") == "Output");
+
   // a mod renamed or removed since it was assigned doesn't block other edits
   Rig s;
   s.profile->storeSetting("custom_overwrites", "Tool", "Gone mod");
@@ -979,6 +994,24 @@ void removing()
   Settings::instance().setRemovedPluginExecutables({"kept"});
   r.apply();
   CHECK(Settings::instance().removedPluginExecutables() == QStringList({"kept"}));
+
+  // A plugin program discovered in an enabled mod's Root directory is
+  // absent from the game directory. Removed programs still stay removed.
+  Rig s;
+  const QString game = s.game.gameDirectory().absolutePath();
+  const QString mods = s.instance + "/mods";
+  kit::write(mods + "/Active/Root/only-in-mod.exe");
+  s.game.programs = {ExecutableInfo("Root tool", QFileInfo(game + "/only-in-mod.exe"))};
+  s.core.executables.setRootModFilter([](const QString&) { return true; });
+  CHECK(s.core.executables.addFromModRoots(&s.game, {}, mods));
+  s.open();
+  s.choose("Root tool");
+  s.labelled("Remove")->click();
+  s.apply();
+  const auto skipped = Settings::instance().removedPluginExecutables();
+  CHECK(skipped == QStringList({"Root tool"}));
+  s.core.executables.setRootModFilter([](const QString&) { return true; });
+  CHECK(!s.core.executables.addFromModRoots(&s.game, skipped, mods));
 }
 
 void restoring()
@@ -993,8 +1026,11 @@ void restoring()
   r.add("Restore the game's programs…");
   CHECK(r.driver.saw("Restore the game-provided executables?"));
   CHECK(r.titles().size() == 3 && !r.dirty());
+  r.w<QAbstractButton>("down")->click();
+  CHECK(r.titles() == QStringList({"Other", "Tool", "Third"}));
   r.driver.answers = {QMessageBox::Ok};
   r.add("Restore the game's programs…");
+  CHECK(r.titles().mid(0, 3) == QStringList({"Other", "Tool (1)", "Third"}));
   CHECK(r.titles().contains("Game") && r.titles().contains("Tool (1)"));
   CHECK(r.dirty());
   r.choose("Tool");
@@ -1163,6 +1199,13 @@ void oddEntries()
     r.apply();
     CHECK(r.savedTitles() == QStringList({"Tool", "Other", "Third"}));
     CHECK(r.saved("Tool").arguments() == "-kept");
+    // Another edit while the title field is empty cannot disconnect the
+    // selected list item from its program.
+    r.type("title", "   ");
+    r.type("arguments", "-other");
+    r.apply();
+    CHECK(r.savedTitles() == QStringList({"Tool", "Other", "Third"}));
+    CHECK(r.saved("Tool").arguments() == "-other");
 
     // a new program's files go to a mod
     g_pickFile = g_root + "/tools/added.exe";
@@ -1225,6 +1268,12 @@ void oddEntries()
     r.labelled("Duplicate")->click();
     CHECK(r.titles().size() == count && !r.dirty());
     CHECK(kit::logHas("ran out of executable titles", false));
+    r.choose("Other");
+    const auto originalBinary = r.text("binary");
+    g_pickFile = g_root + "/elsewhere/Tool.exe";
+    r.add("Add from file...");
+    CHECK(r.titles().size() == count && !r.dirty());
+    CHECK(r.current() == "Other" && r.text("binary") == originalBinary);
   }
   // a heading for a group that isn't there, or without a column to put it in
   addExecutableGroupHeading(nullptr, "x", {}, "icon");

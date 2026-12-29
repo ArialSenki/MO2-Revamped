@@ -723,6 +723,7 @@ void ProfilesDialog::fillDetails()
     m_copy->setEnabled(false);
     m_remove->setEnabled(false);
     m_rename->setEnabled(false);
+    m_select->setEnabled(false);
   }
 }
 
@@ -1086,6 +1087,8 @@ void ProfilesDialog::onInvalidationChanged(bool checked)
     }
     noteChange(*profile);
   } catch (const std::exception& e) {
+    QSignalBlocker blocker(m_invalidation);
+    m_invalidation->setChecked(!checked);
     reportError(tr("Archive invalidation couldn't be changed: %1").arg(e.what()));
   }
 }
@@ -1131,13 +1134,17 @@ void ProfilesDialog::onLocalIniFilesChanged(bool checked)
     return;
   }
 
-  if (!profile->enableLocalSettings(checked)) {
-    // revert the switch
-    QSignalBlocker blocker(m_localIniFiles);
-    m_localIniFiles->setChecked(!checked);
-  } else {
-    noteChange(*profile);
+  try {
+    if (profile->enableLocalSettings(checked)) {
+      noteChange(*profile);
+      return;
+    }
+  } catch (const std::exception& e) {
+    reportError(tr("Profile-specific game settings couldn't be changed: %1").arg(e.what()));
   }
+  // The prompt was cancelled or the game plugin could not prepare the files.
+  QSignalBlocker blocker(m_localIniFiles);
+  m_localIniFiles->setChecked(!checked);
 }
 
 void ProfilesDialog::noteChange(const Profile& profile)

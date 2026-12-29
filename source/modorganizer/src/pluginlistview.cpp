@@ -321,7 +321,9 @@ std::pair<QModelIndex, QModelIndexList> PluginListView::selected() const
 void PluginListView::setSelected(const QModelIndex& current,
                                  const QModelIndexList& selected)
 {
-  setCurrentIndex(indexModelToView(current));
+  // Ctrl+click can leave focus on a deselected plugin. Restoring focus
+  // through QTreeView::setCurrentIndex would silently select it again.
+  selectionModel()->setCurrentIndex(indexModelToView(current), QItemSelectionModel::NoUpdate);
   // MO2 Revamped: one selection change for all of them; one per row made the
   // mod list highlight run once per plugin (quadratic on a big selection)
   QItemSelection selection;
@@ -331,10 +333,8 @@ void PluginListView::setSelected(const QModelIndex& current,
       selection.select(view, view);
     }
   }
-  if (!selection.isEmpty()) {
-    selectionModel()->select(selection,
-                             QItemSelectionModel::Select | QItemSelectionModel::Rows);
-  }
+  selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect |
+                                         QItemSelectionModel::Rows);
 }
 
 void PluginListView::setup(OrganizerCore& core, MainWindow* mw, Ui::MainWindow* mwui)

@@ -160,8 +160,8 @@ private:
 
   void updateAdvancedIfShown();
 
-  Actions createMenuActions(QTreeView* tree);
-  std::vector<QAction*> createGotoActions(const ConflictItem* item);
+  Actions createMenuActions(QTreeView* tree, QMenu& menu);
+  std::vector<QAction*> createGotoActions(const ConflictItem* item, QMenu& menu);
 };
 
 #endif  // MODINFODIALOGCONFLICTS_H

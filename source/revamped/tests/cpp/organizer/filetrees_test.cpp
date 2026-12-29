@@ -160,46 +160,56 @@ void virtualTrees(const QString& dir)
 
 void archiveTrees()
 {
+  // The installer rejects the entire selection on an invalid path. Test each
+  // rejection independently so the valid tree below can still be exercised.
+  for (const wchar_t* name : {L".", L"..", L"/", L"./a.txt", L"x/../../outside.txt",
+                              L"C:\\folder\\file.txt", L"bad<name>. \\what?.txt",
+                              L"... \\b.txt"}) {
+    Entries invalid;
+    invalid.add(name);
+    CHECK(ArchiveFileTree::makeTree(invalid) == nullptr);
+  }
+
   Entries archive;
-  Data* dot        = archive.add(L".", true);
-  Data* dots       = archive.add(L"..", true);
-  Data* root       = archive.add(L"/", true);
-  Data* leading    = archive.add(L"./a.txt");
-  Data* up         = archive.add(L"x/../../evil.txt");
-  Data* drive      = archive.add(L"C:\\windows\\evil.dll");
-  Data* folder     = archive.add(L"dir", true);
-  Data* inside     = archive.add(L"dir\\sub\\f.txt");
-  Data* odd        = archive.add(L"bad<name>. \\what?.txt");
-  Data* onlyDots   = archive.add(L"... \\b.txt");
-  auto tree        = ArchiveFileTree::makeTree(archive);
-  // entries that climb out of the folder aren't in the tree at all
-  CHECK(!tree->exists("evil.txt") && !tree->exists("x") && !tree->exists("C:"));
+  Data* leading = archive.add(L"a.txt");
+  Data* folder  = archive.add(L"dir", true);
+  Data* inside  = archive.add(L"dir\\sub\\f.txt");
+  auto tree     = ArchiveFileTree::makeTree(archive);
+  CHECK(tree != nullptr);
+  if (!tree) return;
   CHECK(tree->exists("a.txt"));
   CHECK(tree->exists("dir/sub/f.txt"));
 
   tree->mapToArchive(archive);
-  CHECK(dot->outputs.empty() && dots->outputs.empty() && root->outputs.empty());
-  CHECK(up->outputs.empty() && drive->outputs.empty());
   CHECK(leading->outputs == std::vector<std::wstring>{L"a.txt"});
   CHECK(folder->outputs == std::vector<std::wstring>{L"dir"});
   CHECK(inside->outputs == std::vector<std::wstring>{L"dir\\sub\\f.txt"});
-  // characters Windows doesn't allow, and the dots and spaces it drops at the end
-  CHECK(odd->outputs == std::vector<std::wstring>{L"bad_name_\\what_.txt"});
-  CHECK(onlyDots->outputs == std::vector<std::wstring>{L"_\\b.txt"});
 
-  // an installer can give an entry a name that would leave the folder: not written
+  // Repeated wizard selections must not open the same output twice.
+  const auto nested = tree->find("dir/sub/f.txt");
+  inside->outputs.clear();
+  ArchiveFileTree::mapToArchive(archive, {nested, nested});
+  CHECK(inside->outputs == std::vector<std::wstring>{L"dir\\sub\\f.txt"});
+  folder->outputs.clear();
+  inside->outputs.clear();
+  ArchiveFileTree::mapToArchive(archive, {nested, tree->find("dir")});
+  CHECK(folder->outputs.size() == 1);
+  CHECK(inside->outputs == std::vector<std::wstring>{L"dir\\sub\\f.txt"});
+
   Entries one;
   Data* moved = one.add(L"moved.txt");
   auto single  = ArchiveFileTree::makeTree(one);
   auto entry  = single->find("moved.txt");
   CHECK(entry != nullptr);
-  kit::logHas("", true);
   ArchiveFileTree::mapToArchive(one, {entry});
   CHECK(moved->outputs == std::vector<std::wstring>{L"moved.txt"});
 
   // a copy of a file and of a folder keeps their places in the archive
   auto copyOfFile = single->copy(entry, "copied.txt");
   CHECK(copyOfFile != nullptr);
+  moved->outputs.clear();
+  ArchiveFileTree::mapToArchive(one, {entry, copyOfFile, entry});
+  CHECK(moved->outputs.size() == 2);
   auto copyOfFolder = tree->copy(tree->find("dir"), "dir2");
   CHECK(copyOfFolder != nullptr);
   moved->outputs.clear();
@@ -211,13 +221,17 @@ void archiveTrees()
   CHECK(folder->outputs == std::vector<std::wstring>{L"dir2"});
   CHECK(inside->outputs == std::vector<std::wstring>{L"dir2\\sub\\f.txt"});
 
-  // a name that reads as a drive would be written elsewhere: left out, and logged
+  // A renamed entry with a drive prefix stops the wizard before extraction.
   moved->outputs.clear();
   auto drived = single->copy(entry, "D:");
   CHECK(drived != nullptr);
-  ArchiveFileTree::mapToArchive(one, {drived});
-  CHECK(moved->outputs.empty());
-  CHECK(kit::logHas("'D:' would be written outside the mod's folder"));
+  bool rejected = false;
+  try {
+    ArchiveFileTree::mapToArchive(one, {drived});
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  CHECK(rejected && moved->outputs.empty());
   if (drived) {
     drived->detach();
   }

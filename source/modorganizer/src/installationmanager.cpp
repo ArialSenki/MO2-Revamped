@@ -1184,48 +1184,25 @@ InstallationManager::tryWinRARFallback(const QString& fileName)
   // the main window, also when MO2 isn't in front (a download finishing
   // while the game runs)
   QWidget* parent = m_ParentWidget != nullptr ? m_ParentWidget : qApp->activeWindow();
-  // MO2 Revamped: a WinRAR older than 7.13 can be made to write outside the
-  // folder it extracts to (CVE-2025-6218, CVE-2025-8088), and the archive is one
-  // 7-Zip refused: the question then says so, and this answer isn't remembered.
-  // A "yes, always" the user gave the usual question still counts (a
-  // collection's archives would otherwise ask one by one): the log says once
-  // that this WinRAR is old
+  // Check before consulting the ordinary, remembered fallback choice.
+  // Never run an unverified extractor, including in unattended installs.
   if (!m_Host->winrarPatched(winrar)) {
     const QString version = m_Host->winrarVersion(winrar);
-    static bool warned = false;
-    if (!warned) {
-      warned = true;
-      log::warn("WinRAR {} is older than 7.13: archives it extracts can write outside "
-                "their folder (CVE-2025-6218, CVE-2025-8088); update it",
-                version.isEmpty() ? QString("?") : version);
-    }
-    const bool rememberedYes =
-        QuestionBoxMemory::getMemory("winrarFallback", "") == QDialogButtonBox::Yes;
-    const auto old = rememberedYes ? QMessageBox::Yes : QMessageBox::warning(
-        parent, tr("Open with WinRAR"),
-        tr("7-Zip, which MO2 uses for archives, can't open %1.\n\nWinRAR is "
-           "installed on this PC, but its version (%2) is older than 7.13: an archive "
-           "made for it can write files outside the folder it is extracted to, for "
-           "example into Windows' Startup folder. Update WinRAR first, or only go on "
-           "if you trust where this archive came from.\n\nExtract it with this "
-           "WinRAR anyway?")
-            .arg(QFileInfo(fileName).fileName(),
-                 version.isEmpty() ? tr("unknown") : version),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (old != QMessageBox::Yes) {
-      return WinRARResult::NotTried;
-    }
-  } else {
-    const auto answer = QuestionBoxMemory::query(
-        parent, "winrarFallback", tr("Open with WinRAR"),
-        tr("7-Zip, which MO2 uses for archives, can't open %1.\n\nWinRAR is "
-           "installed on this PC and may be able to. Extract the archive with WinRAR "
-           "and install it from there?")
-            .arg(QFileInfo(fileName).fileName()),
-        QDialogButtonBox::Yes | QDialogButtonBox::No, QDialogButtonBox::Yes);
-    if (answer != QDialogButtonBox::Yes) {
-      return WinRARResult::NotTried;
-    }
+    log::warn("WinRAR {} skipped. MO2 requires a verified version of 7.13 or later.",
+              version.isEmpty() ? QString("?") : version);
+    reportError(tr("MO2 could not open this archive. Update WinRAR to version 7.13 "
+                   "or later before trying again."));
+    return WinRARResult::NotTried;
+  }
+  const auto answer = QuestionBoxMemory::query(
+      parent, "winrarFallback", tr("Open with WinRAR"),
+      tr("7-Zip, which MO2 uses for archives, can't open %1.\n\nWinRAR is "
+         "installed on this PC and may be able to. Extract the archive with WinRAR "
+         "and install it from there?")
+          .arg(QFileInfo(fileName).fileName()),
+      QDialogButtonBox::Yes | QDialogButtonBox::No, QDialogButtonBox::Yes);
+  if (answer != QDialogButtonBox::Yes) {
+    return WinRARResult::NotTried;
   }
 
   WinRARFallback::removeLeftovers();
@@ -1305,6 +1282,14 @@ public:
   {
     if (event->type() == QEvent::Show) {
       auto* dialog = qobject_cast<QDialog*>(watched);
+      // The 2.0.0 C# installer made Run the default action while editing
+      // the mod's name. Require a deliberate choice on that dialog too.
+      if (dialog && dialog->objectName() == QStringLiteral("FomodCSharpPredialog")) {
+        for (auto* button : dialog->findChildren<QPushButton*>()) {
+          button->setAutoDefault(false);
+          button->setDefault(false);
+        }
+      }
       // a nested install (a bundle's archive) has its own filter, installed
       // last and so asked first: its name is the one in the title
       if (dialog != nullptr && dialog->isWindow() &&
@@ -1638,6 +1623,16 @@ InstallationResult InstallationManager::installNow(const QString& fileName,
               filesTree = std::move(view);
             }
           } else {
+            // The 2.0.0 C# plugin and its native shim share this name. The
+            // old plugin skips its consent dialog in collection mode. Only
+            // disable automation for this call, including nested installs.
+            const auto collection = qApp->property("mo2r.collectionInstall");
+            const bool ask = collection.toBool() &&
+                             installer->name() == QStringLiteral("Fomod Installer C#");
+            const auto restore = qScopeGuard([&] {
+              if (ask) qApp->setProperty("mo2r.collectionInstall", collection);
+            });
+            if (ask) qApp->setProperty("mo2r.collectionInstall", QVariant());
             installResult.m_result =
                 installerSimple->install(modName, filesTree, version, modID);
           }

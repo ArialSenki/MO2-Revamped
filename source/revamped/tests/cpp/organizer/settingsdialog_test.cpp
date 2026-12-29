@@ -765,6 +765,24 @@ void languageWithoutTranslation()
     r.ok();
   });
   CHECK(r.settings->interface().language() == "xx" && language.isEmpty());
+  // A deliberate click on the visible fallback still counts as a choice.
+  r.d.reset();
+  r.exec([&] {
+    auto* box = r.combo("languageBox");
+    emit box->activated(box->currentIndex());
+    r.cancel();
+  });
+  CHECK(r.settings->interface().language() == "xx" && language.isEmpty());
+  r.d.reset();
+  r.exec([&] {
+    auto* box = r.combo("languageBox");
+    emit box->activated(box->currentIndex());
+    r.ok();
+  });
+  CHECK(r.settings->interface().language() == "en_US" && language.size() == 1);
+  CHECK(GlobalSettings::language() == "en_US");
+  language.clear();
+  r.settings->interface().setLanguage("xx");
   // a language chosen there replaces it
   r.d.reset();
   r.exec([&] {
@@ -891,6 +909,16 @@ void diagnosticsAndDeveloper()
     CHECK(r.w<QSpinBox>("dumpsMaxEdit")->value() == 7);
     r.cancel();
   });
+  // The dialog also initializes this page in the background. Opening and
+  // accepting it must not lower a saved limit and trigger dump removal.
+  r.d.reset();
+  r.settings->diagnostics().setMaxCoreDumps(150);
+  r.exec([&] {
+    r.page("diagnosticsTab");
+    CHECK(r.w<QSpinBox>("dumpsMaxEdit")->value() == 150);
+    r.ok();
+  });
+  CHECK(r.settings->diagnostics().maxCoreDumps() == 150);
 }
 
 // ---- Paths: what OK asks before saving
@@ -1022,6 +1050,52 @@ void baseFolder()
   CHECK(g_boxes->said("Every profile uses the mods folder"));
   CHECK(r.stored("Settings/base_directory").toString() == base);
   CHECK(QDir(base + "/mods").exists() && QDir(base + "/profiles").exists());
+}
+
+// A successful base change must leave every dependent folder usable.
+void blockedStorage()
+{
+  Rig r;
+  const QString base = r.dir + "/candidate";
+  kit::write(base + "/mods", "file");
+  const bool compact = r.settings->interface().compactDownloads();
+  g_boxes->answers = {QMessageBox::Yes};
+  CHECK(r.exec([&] {
+          r.box("compactBox")->toggle();
+          r.page("pathsTab");
+          r.edit("baseDirEdit")->setText(native(base));
+          r.ok();
+          CHECK(r.d->isVisible());
+          r.cancel();
+        }) == QDialog::Rejected);
+  CHECK(g_boxes->said("This folder can't be created"));
+  CHECK(!r.has("Settings/base_directory") && !r.has("Settings/mod_directory"));
+  CHECK(r.settings->interface().compactDownloads() == compact);
+  CHECK(kit::read(base + "/mods") == "file");
+
+  // Clearing an explicit path means the default, even if a file blocks it.
+  r.d.reset();
+  kit::write(r.dir + "/mods", "keep");
+  r.settings->paths().setMods(r.dir + "/external");
+  g_boxes->answers = {QMessageBox::Yes};
+  CHECK(r.exec([&] {
+          r.page("pathsTab");
+          r.edit("modDirEdit")->clear();
+          r.ok();
+          CHECK(r.d->isVisible());
+          r.cancel();
+        }) == QDialog::Rejected);
+  CHECK(r.settings->paths().mods() == r.dir + "/external");
+  CHECK(kit::read(r.dir + "/mods") == "keep");
+  CHECK(QFile::remove(r.dir + "/mods"));
+  r.d.reset();
+  g_boxes->answers = {QMessageBox::Yes};
+  CHECK(r.exec([&] {
+          r.page("pathsTab");
+          r.edit("modDirEdit")->clear();
+          r.ok();
+        }) == QDialog::Accepted);
+  CHECK(!r.has("Settings/mod_directory") && QDir(r.dir + "/mods").exists());
 }
 
 // a drive's root keeps its backslash: "Q:" would be the drive's current folder
@@ -2160,6 +2234,7 @@ int main(int argc, char** argv)
       {"mods", modsFolderQuestion},
       {"otherpages", otherPagesAskNothing},
       {"base", baseFolder},
+      {"blockedstorage", blockedStorage},
       {"restart", restartFromInside},
       {"theme", themeChoice},
       {"ownthemes", ownThemes},

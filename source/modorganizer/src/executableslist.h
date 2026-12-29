@@ -164,9 +164,11 @@ public:
   void setRootModFilter(std::function<bool(const QString& mod)> enabled);
 
   /**
-   * returns the executables provided by the game plugin
+   * returns the executables provided by the game plugin. Include missing
+   * binaries only when tracking removed or renamed program titles.
    **/
-  std::vector<Executable> getPluginExecutables(MOBase::IPluginGame const* game) const;
+  std::vector<Executable> getPluginExecutables(MOBase::IPluginGame const* game,
+                                                bool includeMissing = false) const;
 
   /**
    * @brief writes the current list to the settings

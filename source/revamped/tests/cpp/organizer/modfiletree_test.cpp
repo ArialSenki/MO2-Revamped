@@ -614,6 +614,46 @@ void hiding()
   CHECK(QFileInfo::exists(at("tex/armor/steel/z.dds")));
 }
 
+// Bulk and nested selections used to lose both visibility commands at
+// fifty rows, or try to rename a child through a path that no longer exists.
+void bulkVisibility()
+{
+  QStringList files;
+  for (int i = 0; i < 50; ++i) {
+    files << QString("sample%1.dds").arg(i);
+  }
+  QStringList mixed = files;
+  mixed << "old.esp.mohidden" << "meta.ini";
+  Rig r(mixed);
+  MenuPicker picker;
+  kit::DialogCloser closer;
+  r.menu(files);
+  CHECK(picker.entries.contains("&Hide") && !picker.entries.contains("&Un-hide"));
+  picker.choose = {"&Hide"};
+  r.menu(mixed);
+  CHECK(picker.entries.contains("&Hide") && picker.entries.contains("&Un-hide"));
+  CHECK(QFileInfo::exists(at("meta.ini")) && QFileInfo::exists(at("old.esp.mohidden")));
+  for (const QString& name : files) {
+    CHECK(QFileInfo::exists(at(name + ".mohidden")));
+  }
+  CHECK(closer.texts.empty());
+
+  Rig s({"tex/sub/a.dds", "tex/sub/other.dds"});
+  s.expand("tex");
+  s.expand("tex/sub");
+  picker.choose = {"&Hide"};
+  s.menu({"tex", "tex/sub/a.dds"});
+  CHECK(QFileInfo::exists(at("tex.mohidden/sub/a.dds.mohidden")));
+  CHECK(QFileInfo::exists(at("tex.mohidden/sub/other.dds")));
+  s.expand("tex.mohidden");
+  s.expand("tex.mohidden/sub");
+  picker.choose = {"&Un-hide"};
+  s.menu({"tex.mohidden", "tex.mohidden/sub/a.dds.mohidden"});
+  CHECK(QFileInfo::exists(at("tex/sub/a.dds")));
+  CHECK(QFileInfo::exists(at("tex/sub/other.dds")));
+  CHECK(closer.texts.empty() && s.modified->size() == 2);
+}
+
 // ---- renaming and new folders
 
 void renaming()
@@ -820,7 +860,10 @@ void odd()
   // a folder named like a picture
   picker.choose = {};
   r.menu({"shots.png"});
-  CHECK(picker.entries.contains("&Preview") && !picker.entries.contains("&Open"));
+  CHECK(!picker.entries.contains("&Preview") && !picker.entries.contains("&Open"));
+  fake::calls.clear();
+  r.tab->onPreview();
+  CHECK(fake::calls.isEmpty());
 
   // Delete from the menu
   picker.choose  = {"&Delete…"};
@@ -860,6 +903,7 @@ int main(int argc, char** argv)
 
   const std::pair<const char*, void (*)()> parts[] = {{"deleting", deleting},
                                                       {"hiding", hiding},
+                                                      {"bulk", bulkVisibility},
                                                       {"renaming", renaming},
                                                       {"opening", opening},
                                                       {"odd", odd}};

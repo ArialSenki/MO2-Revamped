@@ -681,10 +681,17 @@ void ModListViewActions::assignCategories() const
       unmapped[nexusCategory] << modInfo->name();
       continue;
     }
-    for (auto category : modInfo->categories()) {
-      modInfo->removeCategory(category);
+    // Distinct categories may have the same display name. Work on a copy
+    // because setCategory changes the underlying set.
+    const int id = CategoryFactory::instance().getCategoryID(newCategory);
+    const auto previous = modInfo->getCategories();
+    for (int category : previous) {
+      if (category != id) {
+        modInfo->setCategory(category, false);
+      }
     }
-    modInfo->setCategory(CategoryFactory::instance().getCategoryID(newCategory), true);
+    modInfo->setCategory(id, true);
+    modInfo->setPrimaryCategory(id);
     ++assigned;
   }
   // the Category column, its sort and the category filters see the new ones

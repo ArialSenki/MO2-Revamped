@@ -123,9 +123,20 @@ public:
   }
 };
 
+// Only fetch the gallery's GitHub data and first-party assets in the
+// background. Lists can still have external, user-activated web links.
+bool isGallerySource(const QUrl& url)
+{
+  return url.isValid() && url.scheme() == u"https" && url.port(443) == 443 &&
+         !url.authority().contains(u'@') &&
+         (url.host() == u"raw.githubusercontent.com" || isWabbajackCdnHost(url));
+}
+
 QNetworkRequest request(const QUrl& url)
 {
   QNetworkRequest r(url);
+  r.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                 QNetworkRequest::SameOriginRedirectPolicy);
   r.setHeader(QNetworkRequest::UserAgentHeader,
               QStringLiteral("MO2-Revamped/%1").arg(QApplication::applicationVersion()));
   r.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
@@ -472,7 +483,7 @@ void ListBrowser::loadGallery(bool fresh)
     for (auto it = repositories.begin(); it != repositories.end(); ++it) {
       const QString name = it.key();
       const QUrl url(it.value().toString());
-      if (!url.isValid() || url.scheme() != u"https") {
+      if (!isGallerySource(url)) {
         continue;
       }
       ++m_pending;
@@ -723,20 +734,16 @@ void ListBrowser::loadImage(QTreeWidgetItem* item, const QString& url)
     return;
   }
   m_imagesAsked.insert(url);
-  // MO2 Revamped: a list's picture never comes from this computer or the
-  // local network (a router's page), nor is sent on there or down to http
-  if (Wabbajack::isLocalNetworkAddress(QUrl(url))) {
+  const QUrl source(url);
+  if (!isGallerySource(source)) {
     return;
   }
-  QNetworkRequest imageRequest = request(QUrl(url));
+  QNetworkRequest imageRequest = request(source);
   imageRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                             QNetworkRequest::UserVerifiedRedirectPolicy);
   QNetworkReply* reply = m_network.get(imageRequest);
-  connect(reply, &QNetworkReply::redirected, this, [reply](const QUrl& to) {
-    const bool downgrade =
-        reply->url().scheme().compare("https", Qt::CaseInsensitive) == 0 &&
-        to.scheme().compare("https", Qt::CaseInsensitive) != 0;
-    if (Wabbajack::isLocalNetworkAddress(to) || downgrade) {
+  connect(reply, &QNetworkReply::redirected, this, [reply, source](const QUrl& to) {
+    if (!isGallerySource(to) || to.host() != source.host()) {
       reply->abort();
       return;
     }

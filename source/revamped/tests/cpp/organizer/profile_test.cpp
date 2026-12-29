@@ -687,9 +687,18 @@ void migrations(Fixture& fx)
   {
     const QString dir = fresh("M-Saves1");
     QDir().mkpath(dir + "/saves");
+    kit::write(dir + "/saves/game.ess", "original");
     auto p = open(dir);
     CHECK(!QFileInfo(dir + "/saves").exists() && QFileInfo(dir + "/_saves").isDir());
     CHECK(p->setting("", "LocalSaves") == false);
+    CHECK(p->enableLocalSaves(true));
+    CHECK(kit::read(dir + "/saves/game.ess") == "original");
+    CHECK(!QFileInfo::exists(dir + "/_saves"));
+    QDir().mkpath(dir + "/_saves");
+    kit::write(dir + "/_saves/other.ess", "separate");
+    CHECK(p->enableLocalSaves(true));
+    CHECK(kit::read(dir + "/_saves/other.ess") == "separate");
+    CHECK(!QFileInfo::exists(dir + "/saves/other.ess"));
   }
   // ... and the program wants them: kept
   settings.setProfileLocalSaves(true);
@@ -1500,6 +1509,10 @@ void renamingMods(Fixture& fx)
   const QString one = make("R1", "# header\r\n+Old Name\r\n-other\r\n+OLD NAME\r\n\r\n+\r\n", "[custom_overwrites]\nMyTool.exe=Old Name\nOther.exe=other\n");
   make("R2", QString(), QString());   // no list at all
   const QString three = make("R3", "+untouched\r\n", QString());
+  const QString legacy = make("Legacy",
+                              QStringLiteral("Old Name\nXOld Name\n+Old Name\r\n\n"
+                                             "   - OLD NAME  \n\u00d1ame\r\n*Old Name"),
+                              QString());
   QDir().mkpath(profilesDir() + "/R4");
   QDir().mkpath(profilesDir() + "/R4/modlist.txt");   // a list that can't be read
   Profile::renameModInAllProfiles("old name", "New Name");
@@ -1508,6 +1521,9 @@ void renamingMods(Fixture& fx)
   CHECK(text.contains("+New Name\r\n"));
   CHECK(!text.contains("Old Name") && !text.contains("OLD NAME"));
   CHECK(text.contains("-other"));
+  CHECK(QString::fromUtf8(kit::read(legacy + "/modlist.txt")) ==
+        QStringLiteral("+New Name\nXOld Name\n+New Name\r\n\n"
+                       "-New Name\n\u00d1ame\r\n*New Name"));
   CHECK(kit::logHas("mod list contained invalid data: missing mod name", false));
   CHECK(QString::fromUtf8(kit::read(three + "/modlist.txt")) == "+untouched\r\n");   // not rewritten
   QSettings s(one + "/settings.ini", QSettings::IniFormat);
@@ -1856,11 +1872,13 @@ void copyingProfiles(Fixture& fx)
   CHECK(QFileInfo(junction).isJunction() || QFileInfo(junction).isSymLink());
 
   Profile source(QDir(src), &fx.game, fx.features);
+  source.storeSetting("Custom", "pending", "latest");
   int failed = -1;
   {
     std::unique_ptr<Profile> copy(Profile::createPtrFrom("Copy", source, &fx.game, &failed));
     CHECK(failed == 0);
     CHECK(copy->name() == "Copy");
+    CHECK(copy->setting("Custom", "pending") == "latest");
     CHECK(QFileInfo::exists(profilesDir() + "/Copy/saves/sub/save2.ess"));
     CHECK(QFileInfo::exists(profilesDir() + "/Copy/.hidden"));
     CHECK(!QFileInfo::exists(profilesDir() + "/Copy/" + draft));
@@ -2018,6 +2036,15 @@ void localFiles(Fixture& fx)
   kit::write(dir + "/modlist.txt", "");
   Settings::instance().setProfileLocalSaves(false);
   Profile p(QDir(dir), &fx.game, fx.features);
+
+  // A file with the same name must not enable local saves or be removed.
+  kit::write(dir + "/saves", "unrelated");
+  closer.texts.clear();
+  CHECK(!p.enableLocalSaves(true));
+  CHECK(!closer.texts.empty() && closer.texts.back().contains("saves folder"));
+  CHECK(!p.localSavesEnabled());
+  CHECK(kit::read(dir + "/saves") == "unrelated");
+  CHECK(QFile::remove(dir + "/saves"));
 
   // saves: turning them on makes the folder
   CHECK(!p.localSavesEnabled());

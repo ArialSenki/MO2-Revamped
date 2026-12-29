@@ -927,17 +927,19 @@ internal static partial class UninstallTest
         Expect(started.Count == 2 && started[1].FileName.EndsWith("powershell.exe") && leftovers() == 1, "a helper deletes the folder when the window closes");
         started.Clear();
 
-        // no embedded icon: the setup's own; no setup file to hold and none to take an icon from
+        // no embedded icon: the setup's own; without a setup file to hold, no window starts
         resources.Remove("Mo2RevampedSetup.icon.ico");
         Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { none }) && WindowsArguments(started[0].Arguments).Contains("--icon"), "no embedded icon: the setup's own");
         started.Clear();
+        int before = leftovers();
         hostPathValue = P("q", "host", "gone.exe");
-        Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { none }) && !WindowsArguments(started[0].Arguments).Contains("--host-lock") && !WindowsArguments(started[0].Arguments).Contains("--icon"), "a setup file that can't be held or read: no lock, no icon, still started");
+        error = ThrowsOn(backend, "TryLaunchQtInstaller", new object[] { none });
+        Expect(error is FileNotFoundException && started.Count == 0 && leftovers() == before, "a setup file that can't be held: said, no window or work folder started");
         started.Clear();
         hostPathValue = host;
 
         // the window doesn't start: said, the folder removed
-        int before = leftovers();
+        before = leftovers();
         startNull.Add(1);
         error = ThrowsOn(backend, "TryLaunchQtInstaller", new object[] { none });
         Expect(error is InvalidOperationException && leftovers() == before, "no window: an error, the folder removed");
@@ -963,6 +965,7 @@ internal static partial class UninstallTest
         string copied = arguments[arguments.IndexOf("--host") + 1];
         Expect(copied.EndsWith("MO2RevampedUninstall.exe") && !PathsEqual(copied, unins) && File.Exists(copied) && arguments.Contains("--host-lock") &&
             arguments[arguments.IndexOf("--fixed-mode") + 1] == "uninstall" && PathsEqual(arguments[arguments.IndexOf("--target") + 1], target), "from a copy in the work folder, for the folder named (relative to where it was started)");
+        Expect(File.ReadAllBytes(copied).SequenceEqual(File.ReadAllBytes(unins)), "the work copy is the original uninstaller");
         started.Clear();
         Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--restore", target } }) && WindowsArguments(started[0].Arguments).Contains("restore"), "--restore: the window in restore mode");
         started.Clear();
@@ -970,9 +973,18 @@ internal static partial class UninstallTest
         Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--uninstall", target } }) && started.Count == 2, "no helper: the copy stays for the next setup to remove");
         started.Clear();
         startNull.Clear();
-        // a copy that can't be made: it runs from there
+        // an uninstaller that can't be held never starts an unpinned window
         using (new FileStream(unins, FileMode.Open, FileAccess.Read, FileShare.None))
-            Expect((bool)CallOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--uninstall", target } }) && !WindowsArguments(started[0].Arguments).Contains("--host-lock") && WindowsArguments(started[0].Arguments)[WindowsArguments(started[0].Arguments).IndexOf("--host") + 1] == unins, "a copy that can't be made: it runs from the folder, without holding it");
+        {
+            error = ThrowsOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--uninstall", target } });
+            Expect(error is IOException && started.Count == 0, "an uninstaller that can't be held: said, no window started");
+        }
+        // A packaging conflict must not fall back to running from the target.
+        before = leftovers();
+        resources["Mo2RevampedSetup.qt-runtime.zip"] = ZipOf("MO2RevampedSetupQt.exe", "x", "MO2RevampedUninstall.exe", "occupied");
+        error = ThrowsOn(backend, "TryLaunchQtInstaller", new object[] { new[] { "--uninstall", target } });
+        Expect(error is IOException && started.Count == 0 && leftovers() == before, "the work copy could not be made: no window, work folder removed");
+        using (new FileStream(unins, FileMode.Open, FileAccess.Read, FileShare.None)) { }
         started.Clear();
         hostPathValue = null;
         Environment.CurrentDirectory = P();

@@ -115,10 +115,28 @@ GenericFilesTab::GenericFilesTab(ModInfoDialogTabContext cx, QListView* list,
   m_filter.setEdit(filter);
   m_filter.setList(m_list);
 
-  QObject::connect(m_list->selectionModel(), &QItemSelectionModel::currentRowChanged,
-                   [&](auto current, auto previous) {
-                     onSelection(current, previous);
-                   });
+  // Neither setModel() nor setSourceModel() takes ownership.
+  m_filter.proxyModel()->setParent(this);
+  m_model->setParent(m_filter.proxyModel());
+
+  // Filtering can move Qt's current row to the next visible file. This
+  // is a search, not an instruction to save or discard the current buffer.
+  connect(&m_filter, &FilterWidget::aboutToChange, this, [this] {
+    m_filtering = true;
+  });
+  connect(&m_filter, &FilterWidget::changed, this, [this] {
+    // When the open file is hidden, leave the results unselected. Clearing
+    // the filter restores the right row without losing the undo history.
+    m_list->selectionModel()->setCurrentIndex(m_filter.mapFromSource(m_openFile),
+                                               QItemSelectionModel::ClearAndSelect);
+    m_filtering = false;
+  });
+  connect(m_list->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
+          [this](const auto& current, const auto& previous) {
+            if (!m_filtering) {
+              onSelection(current, previous);
+            }
+          });
 }
 
 void GenericFilesTab::clear()
@@ -217,8 +235,11 @@ void GenericFilesTab::onSelection(const QModelIndex& current,
     // while the editor still showed the old one (and a click on it did nothing);
     // the old one becomes current again once this change is over
     const QPersistentModelIndex back(previous);
-    QTimer::singleShot(0, m_list, [this, back] {
-      if (back.isValid()) {
+    const QPersistentModelIndex attempted(current);
+    QTimer::singleShot(0, this, [this, back, attempted] {
+      // A filter can hide the open file, in which case back is invalid
+      // and the cancelled selection has to be cleared.
+      if (attempted.isValid() && m_list->currentIndex() == attempted) {
         QSignalBlocker blocker(m_list->selectionModel());
         m_list->selectionModel()->setCurrentIndex(
             back, QItemSelectionModel::ClearAndSelect);
@@ -233,14 +254,15 @@ void GenericFilesTab::onSelection(const QModelIndex& current,
 
 void GenericFilesTab::select(const QModelIndex& index)
 {
-  if (!index.isValid()) {
+  m_openFile = m_filter.mapToSource(index);
+  if (!m_openFile.isValid()) {
     m_editor->clear();
     m_editor->setEnabled(false);
     return;
   }
 
   m_editor->setEnabled(true);
-  m_editor->load(m_model->fullPath(m_filter.mapToSource(index)));
+  m_editor->load(m_model->fullPath(m_openFile));
 }
 
 TextFilesTab::TextFilesTab(ModInfoDialogTabContext cx)

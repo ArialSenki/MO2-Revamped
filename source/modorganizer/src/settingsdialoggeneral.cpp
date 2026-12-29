@@ -191,7 +191,8 @@ void GeneralSettingsTab::update()
   // as en, which otherwise asked for a restart on the first OK, and a language
   // without a translation here shows English, which replaced it
   if (newLanguage != oldLanguage &&
-      ui->languageBox->currentIndex() != m_languageShown) {
+      (ui->languageBox->currentIndex() != m_languageShown ||
+       ui->languageBox->property("mo2Picked").toBool())) {
     settings().interface().setLanguage(newLanguage);
     // MO2 Revamped: remembered globally only when the user picks it, so the
     // instance dialogs and instances without a language of their own (a
@@ -314,13 +315,17 @@ void GeneralSettingsTab::selectLanguage()
   // with the exact language variant (zh_TW) so I have to search for both
   // variants
   if (currentID == -1) {
-    currentID = ui->languageBox->findData(languageCode.mid(0, 2));
+    currentID = ui->languageBox->findData(languageCode.section('_', 0, 0));
   }
   if (currentID == -1) {
     currentID = ui->languageBox->findData("en_US");
-  }
-  if (currentID == -1 && ui->languageBox->count() > 0) {
-    currentID = 0;
+    if (currentID == -1) {
+      currentID = ui->languageBox->findData("en");
+    }
+    // English stands in for a missing translation. Choosing that very
+    // entry is still a choice, even though its index doesn't change.
+    QObject::connect(ui->languageBox, &QComboBox::activated, ui->languageBox,
+                     [box = ui->languageBox] { box->setProperty("mo2Picked", true); });
   }
   if (currentID != -1) {
     ui->languageBox->setCurrentIndex(currentID);

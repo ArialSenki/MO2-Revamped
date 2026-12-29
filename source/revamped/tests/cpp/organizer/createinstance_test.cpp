@@ -921,11 +921,35 @@ void paths()
                                            "\nDownloads from " + native(shared));
   CHECK(w.dlg->rawCreationInfo().paths.downloads == native(shared));
 
+  // Choosing each folder separately starts with the shared download
+  // location. A custom edit survives a round trip through simple mode.
+  w.ui->advancedPathOptions->click();
+  CHECK(w.dlg->rawCreationInfo().paths.downloads == native(shared));
+  w.type(w.ui->downloads, native(g_root + "/custom"));
+  w.ui->advancedPathOptions->click();
+  CHECK(w.ui->sharedDownloads->currentIndex() == 0);
+  w.ui->advancedPathOptions->click();
+  CHECK(w.ui->downloads->text() == native(g_root + "/custom"));
+  w.type(w.ui->downloads, native(shared));
+  w.ui->advancedPathOptions->click();
+  CHECK(w.ui->sharedDownloads->currentIndex() == 1);
+  w.ui->sharedDownloads->setCurrentIndex(0);
+  w.ui->advancedPathOptions->click();
+  CHECK(w.ui->downloads->text().contains("%BASE_DIR%"));
+  w.ui->advancedPathOptions->click();
+
   // relative, a device, empty: no way on
   for (const char* bad : {"relative\\folder", "C:\\somewhere\\con", "C:\\a\\b?"}) {
     w.type(w.ui->location, bad);
     CHECK(!w.nextEnabled() && !w.ui->locationInvalid->isHidden());
   }
+  for (const char* bad : {"1:/somewhere", "C:/bad?/mods", "Z:/aux.ini/mods"}) {
+    w.type(w.ui->location, bad);
+    CHECK(!w.nextEnabled() && !w.ui->locationInvalid->isHidden());
+  }
+  kit::write(g_root + "/not a folder");
+  w.type(w.ui->location, native(g_root + "/not a folder"));
+  CHECK(!w.nextEnabled() && !w.ui->locationInvalid->isHidden());
   w.type(w.ui->location, "  ");
   CHECK(!w.nextEnabled() && w.ui->locationInvalid->isHidden() &&
         w.ui->locationExists->isHidden());
@@ -956,6 +980,8 @@ void paths()
   CHECK(!w.ui->advancedDirExists->isHidden() &&
         w.ui->advancedDirExists->text().contains(native(g_root + "/already")));
   CHECK(w.ui->mods->text().contains("%BASE_DIR%"));
+  w.type(w.ui->base, "  " + native(g_root + "/already") + "  ");
+  CHECK(w.nextEnabled());
   w.type(w.ui->mods, "relative");
   CHECK(!w.nextEnabled() && !w.ui->advancedDirInvalid->isHidden());
   w.type(w.ui->mods, "  " + native(g_root + "/elsewhere/mods") + " ");
@@ -1270,6 +1296,16 @@ void withoutTheWizard()
   CHECK(iniValue(ci.dataPath, "game_edition").isEmpty());
   CHECK(iniValue(ci.dataPath, "Settings/profile_archive_invalidation") == "true");
   CHECK(!log.isEmpty() && log.last().startsWith("Writing "));
+
+  // A second creation may find an instance saved since name validation.
+  // Never merge the new settings into its existing INI.
+  const auto original = kit::read(ci.iniPath);
+  auto collision = ci;
+  collision.gameVariant = "Other edition";
+  log.clear();
+  CHECK(!Dialog::createInstance(collision, [&](QString s) { log << s; }));
+  CHECK(log.join('\n').contains("already exists"));
+  CHECK(kit::read(ci.iniPath) == original);
 
   // an isolated copy takes the wizard
   auto isolated = ci;

@@ -71,10 +71,8 @@ public:
     setTabOrder(m_name, m_start);
     setTabOrder(m_start, manual);
     setTabOrder(manual, cancel);
-    m_name->setFocus();
-    if (m_name->lineEdit() != nullptr) {
-      m_name->lineEdit()->selectAll();
-    }
+    // Return while naming a mod must not authorize script execution.
+    askFirst(cancel);
     nameChanged();
   }
 

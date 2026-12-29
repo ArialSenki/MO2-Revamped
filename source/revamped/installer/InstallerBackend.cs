@@ -154,12 +154,14 @@ namespace Mo2RevampedSetup
                 if (resource == null) return false;
 
                 // held until the window has its own copy of the handle (see LockHost)
-                FileStream hostLock = LockHost(HostPath());
-                string extractionRoot = CreateWorkFolder();
+                string host = HostPath();
+                FileStream hostLock = LockHost(host);
+                string extractionRoot = null;
                 bool cleanupScheduled = false;
-                string archivePath = Path.Combine(extractionRoot, "qt-runtime.zip");
                 try
                 {
+                    extractionRoot = CreateWorkFolder();
+                    string archivePath = Path.Combine(extractionRoot, "qt-runtime.zip");
                     SetupEngine.Changing("write", archivePath);
                     using (FileStream archiveFile = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         resource.CopyTo(archiveFile);
@@ -181,7 +183,7 @@ namespace Mo2RevampedSetup
                             else
                             {
                                 // Icon.Save keeps only 32 px in 16 colors: a last resort
-                                System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(HostPath());
+                                System.Drawing.Icon hostIcon = System.Drawing.Icon.ExtractAssociatedIcon(host);
                                 if (hostIcon != null) using (FileStream iconFile = new FileStream(iconPath, FileMode.Create, FileAccess.Write, FileShare.Read)) hostIcon.Save(iconFile);
                             }
                         }
@@ -194,14 +196,13 @@ namespace Mo2RevampedSetup
                     bool fixedTask = IsUninstallRequest(args);
 #endif
                     // a relative --uninstall folder means one below where it was started
-                    string fixedTarget = fixedTask ? FullPathFromStart(ResolveTarget(args, HostPath())) : null;
+                    string fixedTarget = fixedTask ? FullPathFromStart(ResolveTarget(args, host)) : null;
                     // an uninstaller inside the folder it removes runs from a
                     // copy in this work folder: the window and the engine then
                     // hold nothing in it, and the folder can go entirely. The
                     // copy goes with the work folder when the window closes.
                     // So does the protected copy Windows' entry runs, which the
                     // uninstall removes with the entry.
-                    string host = HostPath();
                     bool hostCopied = false;
                     if (fixedTarget != null && (SetupEngine.IsPathWithinDirectory(host, fixedTarget) || SetupEngine.IsProtectedUninstaller(host)))
                     {
@@ -209,19 +210,21 @@ namespace Mo2RevampedSetup
                         {
                             string copy = Path.Combine(extractionRoot, "MO2RevampedUninstall.exe");
                             SetupEngine.Changing("write", copy);
-                            File.Copy(host, copy, true);
+                            // Copy the same file we locked, into a new file in the
+                            // protected work folder. Keep the original open until
+                            // the replacement has its own inheritable handle.
+                            using (FileStream destination = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                                hostLock.CopyTo(destination);
+                            FileStream originalHostLock = hostLock;
+                            hostLock = LockHost(copy);
+                            originalHostLock.Dispose();
                             host = copy;
                             hostCopied = true;
-                            // the uninstaller in the folder must stay deletable
-                            if (hostLock != null) hostLock.Dispose();
-                            hostLock = LockHost(copy);
                         }
                         catch (Exception copyError)
                         {
-                            SetupDiagnostics.Error("Could not copy the uninstaller out of '" + fixedTarget + "'; it runs from there.", copyError);
-                            // not held: the uninstall has to delete it, and the
-                            // folder it is in is limited to administrators
-                            if (hostLock != null) { hostLock.Dispose(); hostLock = null; }
+                            SetupDiagnostics.Error("Could not securely copy the uninstaller out of '" + fixedTarget + "'; the setup window will not start.", copyError);
+                            throw;
                         }
                     }
 
@@ -233,11 +236,8 @@ namespace Mo2RevampedSetup
                     if (File.Exists(iconPath)) { arguments.Add("--icon"); arguments.Add(iconPath); }
                     // the window keeps the inherited handle and stops it going on
                     // to the engines and helpers it starts (see LockHost)
-                    if (hostLock != null)
-                    {
-                        arguments.Add("--host-lock");
-                        arguments.Add(hostLock.SafeFileHandle.DangerousGetHandle().ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    }
+                    arguments.Add("--host-lock");
+                    arguments.Add(hostLock.SafeFileHandle.DangerousGetHandle().ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture));
 #if ELDENRING_ONLY_INSTALLER
                     arguments.Add("--elden-ring-only");
 #endif
@@ -265,7 +265,8 @@ namespace Mo2RevampedSetup
                     Process process = StartProcess(start);
                     // the window inherited the handle; the cleanup helper must
                     // not, or it couldn't delete a copied uninstaller
-                    if (hostLock != null) { hostLock.Dispose(); hostLock = null; }
+                    hostLock.Dispose();
+                    hostLock = null;
                     if (process == null) throw new InvalidOperationException(InstallerText.T("Windows no pudo abrir la ventana del instalador."));
                     int processId = process.Id;
                     // this process came to the front from the elevation prompt
@@ -288,7 +289,7 @@ namespace Mo2RevampedSetup
                 finally
                 {
                     if (hostLock != null) hostLock.Dispose();
-                    if (!cleanupScheduled) RemoveWorkFolder(extractionRoot);
+                    if (!cleanupScheduled && extractionRoot != null) RemoveWorkFolder(extractionRoot);
                 }
             }
         }
@@ -308,7 +309,7 @@ namespace Mo2RevampedSetup
             catch (Exception ex)
             {
                 SetupDiagnostics.Error("Could not hold '" + path + "' open while the setup window runs.", ex);
-                return null;
+                throw;
             }
         }
 

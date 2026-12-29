@@ -183,9 +183,11 @@ void listBasics()
   // titles run out: a hundred "T (n)" in the way
   ExecutablesList crowded;
   crowded.setExecutable(Executable("T"));
-  for (int i = 1; i < 100; ++i) {
+  for (int i = 1; i < 99; ++i) {
     crowded.setExecutable(Executable(QString("T (%1)").arg(i)));
   }
+  CHECK(crowded.makeNonConflictingTitle("T") == QString("T (99)"));
+  crowded.setExecutable(Executable("T (99)"));
   CHECK(!crowded.makeNonConflictingTitle("T"));
   CHECK(kit::logHas("ran out of executable titles"));
 }

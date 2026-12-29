@@ -272,6 +272,11 @@ void testClicks()
   p.window.show();
   QCoreApplication::processEvents();
 
+  // Scrolling or using a mouse's side buttons must not invert a filter.
+  p.press("Active", Qt::MiddleButton);
+  p.press("Active", Qt::BackButton);
+  CHECK(p.state("Active") == Off && p.criteria.empty());
+
   // left: off, include, exclude, off
   p.press("Active", Qt::LeftButton);
   CHECK(p.state("Active") == Include);

@@ -137,6 +137,7 @@ public:
   void refreshList() { asked << "refresh"; }
 
 public slots:
+  void queryInfo(int index) { note("description", index); }
   void queryInfoMd5(int index) { note("md5", index); }
   void visitOnNexus(int index) { note("nexus", index); }
   void openFile(int index) { note("open", index); }

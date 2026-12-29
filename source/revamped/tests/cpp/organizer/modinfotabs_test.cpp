@@ -674,6 +674,19 @@ void notes()
   QApplication::sendEvent(r.ui.notes, &out);
   CHECK(!r.mod->notesCalls.isEmpty() && r.mod->notes().contains("typed") &&
         r.mod->notes().contains("<html"));
+  // Leaving the editor twice saves only once. Undo after switching tabs
+  // restores the note in the mod, and redo also survives the next switch.
+  QApplication::sendEvent(r.ui.notes, &out);
+  CHECK(r.mod->notesCalls.size() == saved + 1);
+  r.ui.notes->undo();
+  CHECK(r.ui.notes->toPlainText() == "bold note");
+  QApplication::sendEvent(r.ui.notes, &out);
+  CHECK(r.mod->notes() == r.ui.notes->toHtml());
+  CHECK(r.mod->notesCalls.size() == saved + 2);
+  r.ui.notes->redo();
+  QApplication::sendEvent(r.ui.notes, &out);
+  CHECK(r.mod->notes().contains("typed"));
+  CHECK(r.mod->notesCalls.size() == saved + 3);
   // emptied notes are saved as nothing, not as an empty page
   r.ui.notes->clear();
   emit r.ui.notes->editingFinished();

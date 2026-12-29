@@ -225,6 +225,9 @@ private:
 
   bool handleMouse(QMouseEvent* e)
   {
+    if (e->button() != Qt::LeftButton && e->button() != Qt::RightButton) {
+      return false;
+    }
     auto* item = m_tree->itemAt(e->pos());
     if (!item) {
       return false;

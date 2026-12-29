@@ -42,6 +42,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <boost/signals2.hpp>
 #include <idownloadmanager.h>
 #include <modrepositoryfileinfo.h>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -122,7 +123,15 @@ private:
     QString m_LastError;
 
     int m_Tries;
-    bool m_ReQueried;
+    // A user lookup temporarily borrows the row for several Nexus requests.
+    // Restore its original installed/uninstalled state, including on failure.
+    std::optional<DownloadState> m_PreQueryState;
+
+    void endQuery()
+    {
+      m_State = m_PreQueryState.value_or(STATE_READY);
+      m_PreQueryState.reset();
+    }
 
     quint32 m_TaskProgressId;
 
@@ -174,7 +183,7 @@ private:
 
   private:
     DownloadInfo()
-        : m_TotalSize(0), m_ReQueried(false), m_Hidden(false), m_HasData(false),
+        : m_TotalSize(0), m_Hidden(false), m_HasData(false),
           m_DownloadTimeLast(0), m_DownloadLast(0),
           m_DownloadAcc(tag::rolling_window::window_size = 200),
           m_DownloadTimeAcc(tag::rolling_window::window_size = 200)

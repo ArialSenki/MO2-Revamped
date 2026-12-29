@@ -483,10 +483,9 @@ void WabbajackDialog::setupUi()
   m_download->setAutoDefault(false);
   m_download->setMinimumWidth(110);
   m_download->setEnabled(false);
-  m_download->setToolTip(tr("Downloads the archives from Nexus Mods, Wabbajack's servers "
-                            "and direct links into the downloads folder, checking each "
-                            "one's hash. Without Nexus Premium, each Nexus file is one "
-                            "click on its page."));
+  m_download->setToolTip(tr("Downloads files from Nexus Mods and Wabbajack's servers. "
+                            "Double-click other links to download them in your browser. "
+                            "MO2 Revamped checks each file's hash."));
 
   m_install = new QPushButton(tr("Install"), this);
   m_install->setObjectName(QStringLiteral("wabbajackInstall"));
@@ -1015,8 +1014,13 @@ void WabbajackDialog::showList()
       cdnSize += a.size;
       break;
     case Source::Http:
-      ++http;
-      httpSize += a.size;
+      if (Wabbajack::isWabbajackCdnHost(QUrl(a.url))) {
+        ++http;
+        httpSize += a.size;
+      } else {
+        ++manual;
+        manualSize += a.size;
+      }
       break;
     case Source::GameFile:
       ++game;
@@ -1147,7 +1151,8 @@ QString WabbajackDialog::sourceText(const WjArchive& a) const
   case Source::GameFile:
     return tr("Game folder");
   case Source::Http:
-    return tr("Direct download");
+    return Wabbajack::isWabbajackCdnHost(QUrl(a.url)) ? tr("Direct download")
+                                                       : tr("By hand");
   case Source::WabbajackCdn:
     return tr("Wabbajack servers");
   case Source::GoogleDrive:

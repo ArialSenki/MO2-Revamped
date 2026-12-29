@@ -1359,6 +1359,15 @@ void switches()
   CHECK(g_host.removed == QStringList({QDir(at("Other")).absoluteFilePath("saves")}));
   CHECK(QFileInfo::exists(at("Third/saves/keep.ess")));
 
+  // Failure in a game plugin cannot leave a switch on or escape a Qt slot.
+  r.game.failInit = true;
+  r.driver.clear();
+  r.box("localIniFilesBox")->setChecked(true);
+  CHECK(!r.box("localIniFilesBox")->isChecked());
+  CHECK(r.driver.saw("game settings couldn't be changed"));
+  CHECK(!r.dialog->activeProfileChanged());
+  r.game.failInit = false;
+
   // INI files of its own
   r.box("localIniFilesBox")->setChecked(true);
   CHECK(QFileInfo::exists(at("Other/Skyrim.ini")));
@@ -1379,6 +1388,7 @@ void switches()
   r.driver.clear();
   r.box("invalidationBox")->setChecked(true);
   CHECK(r.driver.saw("Archive invalidation couldn't be changed"));
+  CHECK(!r.box("invalidationBox")->isChecked());
   r.invalidation->fail = false;
   CHECK(!r.dialog->activeProfileChanged());
 
@@ -1403,6 +1413,7 @@ void switches()
   failing.choose("Other");
   g_featuresThrow = false;
   CHECK(failing.driver.saw("This profile's options can't be read"));
+  CHECK(!failing.button("select")->isEnabled());
   for (const char* name : {"localSavesBox", "localIniFilesBox", "invalidationBox"}) {
     CHECK(!failing.box(name)->isEnabled() && !failing.box(name)->isChecked());
   }

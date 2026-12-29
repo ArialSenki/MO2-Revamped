@@ -101,7 +101,8 @@ QUrl cdnUrl(const QString& url)
 bool isWabbajackCdnHost(const QUrl& url)
 {
   const QString host = url.host().toLower();
-  return url.scheme() == u"https" &&
+  return url.isValid() && url.scheme() == u"https" && url.port(443) == 443 &&
+         !url.authority().contains(u'@') &&
          (host == u"authored-files.wabbajack.org" || host == u"mirror.wabbajack.org");
 }
 
@@ -210,10 +211,9 @@ bool isAllowedHeader(const QString& name)
          !lower.startsWith(u"proxy-");
 }
 
-// an address on this computer or its local network: a list's direct download
-// never goes there (a router's page, a local service), nor is sent on there.
-// Only the name or the number in the address: a public name that resolves to
-// a local number isn't seen
+// Reject visibly local targets even for links opened by hand. This is a
+// spelling check only. Qt resolves the name at connection time, so a separate
+// DNS lookup cannot establish that a list-supplied address is safe to fetch.
 bool isLocalAddressImpl(const QUrl& url);
 
 bool isLocalAddress(const QUrl& url)
@@ -261,6 +261,12 @@ bool isLocalAddressImpl(const QUrl& url)
   return address.isLoopback() || address == QHostAddress(QHostAddress::AnyIPv6) ||
          (v6[0] == 0xfe && (v6[1] & 0xc0) == 0x80) ||  // fe80::/10, link-local
          (v6[0] & 0xfe) == 0xfc;                       // fc00::/7, the local ones
+}
+
+bool isManualWebLink(const QUrl& url)
+{
+  return url.isValid() && (url.scheme() == u"http" || url.scheme() == u"https") &&
+         !url.authority().contains(u'@') && !isLocalAddress(url);
 }
 
 }  // namespace
@@ -534,12 +540,10 @@ bool DownloadQueue::canDownload(int i) const
   switch (a.source) {
   case Source::Nexus:
     return a.modId > 0 && a.fileId > 0;
-  case Source::Http: {
-    const QUrl url(a.url);
-    const QString scheme = url.scheme().toLower();
-    return url.isValid() && (scheme == u"http" || scheme == u"https") &&
-           !url.host().isEmpty() && !isLocalAddress(url);
-  }
+  case Source::Http:
+    // Only the two official HTTPS origins can be selected by a list.
+    // Nexus links come from the API, never from the archive's URL field.
+    return isWabbajackCdnHost(QUrl(a.url));
   case Source::WabbajackCdn:
     return isWabbajackCdnHost(cdnUrl(a.url));
   default:
@@ -569,6 +573,7 @@ void DownloadQueue::scanFolder()
     const Archive& a = m_list->archives[n];
     Entry& e         = m_entries[n];
     e.total          = a.size;
+    e.received       = 0;
     e.reason.clear();
 
     if (a.isModOrganizer) {
@@ -584,7 +589,7 @@ void DownloadQueue::scanFolder()
         e.status = Status::GameDiffers;
       } else if (const auto h = m_cache->find(path)) {
         e.status = *h == a.hash ? Status::GameFound : Status::GameDiffers;
-      } else if (e.status != Status::GameFound && e.status != Status::GameDiffers) {
+      } else {
         e.status = Status::Unknown;
       }
       continue;
@@ -610,13 +615,15 @@ void DownloadQueue::scanFolder()
       }
       if (const auto h = m_cache->find(pathOf(i))) {
         e.status = *h == a.hash ? Status::Verified : Status::WrongHash;
-      } else if (e.status != Status::Verified && e.status != Status::WrongHash) {
+      } else {
         e.status = Status::Present;
       }
     } else if (a.source == Source::Unknown) {
       e.status = Status::Unsupported;
     } else if (!canDownload(i)) {
-      if (isAutomaticSource(a)) {
+      if (a.source == Source::Http && isManualWebLink(QUrl(a.url))) {
+        e.status = Status::ByHand;
+      } else if (isAutomaticSource(a)) {
         // a source MO2 Revamped downloads from, but not this address
         e.status = Status::Unsupported;
         e.reason = tr("MO2 Revamped doesn't download from this address.");
@@ -643,7 +650,9 @@ void DownloadQueue::stopCheck()
 
 bool DownloadQueue::isChecking() const
 {
-  return m_hasher != nullptr && m_hasher->isRunning();
+  // Results arrive on this thread after the worker finishes. Keep the queue
+  // busy until the finished handler has consumed them.
+  return m_hasher != nullptr;
 }
 
 void DownloadQueue::checkHashes()
@@ -887,7 +896,7 @@ void DownloadQueue::start()
   std::vector<std::pair<int, QString>> unchecked;
   for (std::size_t n = 0; n < m_entries.size(); ++n) {
     // (one that couldn't be read is Failed here, not read again)
-    if (m_entries[n].status == Status::Present && canDownload(int(n))) {
+    if (m_entries[n].status == Status::Present && belongsInFolder(int(n))) {
       unchecked.emplace_back(int(n), pathOf(int(n)));
     }
   }
@@ -929,7 +938,14 @@ void DownloadQueue::start()
   }
 
   if (queued == 0) {
-    emit message(tr("Every archive MO2 Revamped can download is here."));
+    const int failed = countOf(Status::Failed);
+    if (failed > 0) {
+      emit message(tr("Downloads finished; %n failed.", nullptr, failed));
+    } else if (byHandCount() > 0) {
+      emit message(tr("Download it in the browser (double-click)"));
+    } else {
+      emit message(tr("Every archive MO2 Revamped can download is here."));
+    }
     emit changed();
     return;
   }
@@ -1071,6 +1087,8 @@ void DownloadQueue::pumpQueue()
   const int failed = countOf(Status::Failed);
   if (failed > 0) {
     emit message(tr("Downloads finished; %n failed.", nullptr, failed));
+  } else if (byHandCount() > 0) {
+    emit message(tr("Download it in the browser (double-click)"));
   } else {
     emit message(tr("Every archive MO2 Revamped can download is here."));
   }
@@ -1119,8 +1137,7 @@ void DownloadQueue::openPage(int i) const
     }
   } else {
     const QUrl url(a.url);
-    const QString scheme = url.scheme().toLower();
-    if (url.isValid() && (scheme == u"http" || scheme == u"https")) {
+    if (isManualWebLink(url)) {
       m_host->openUrl(url);
     }
   }
@@ -1220,7 +1237,7 @@ void DownloadQueue::onApiResult(QVariant, QVariant resultData, int requestId)
     }
   }
   const QUrl url(link);
-  if (!url.isValid() || url.scheme().compare("https", Qt::CaseInsensitive) != 0) {
+  if (!isManualWebLink(url) || url.scheme() != u"https" || url.port(443) != 443) {
     failDownload(i, tr("Nexus gave no link to download it."), false);
     return;
   }
@@ -1274,6 +1291,9 @@ QNetworkRequest DownloadQueue::request(const QUrl& url) const
   r.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
                  QNetworkRequest::AlwaysNetwork);
   r.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+  // Also applies to the CDN definition and each of its parts.
+  r.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                 QNetworkRequest::SameOriginRedirectPolicy);
   // the bytes as they are: a server that compresses (GitHub does) would send a
   // resumed download as a piece of a gzip stream, which can't be unpacked
   r.setRawHeader("Accept-Encoding", "identity");
@@ -1282,7 +1302,11 @@ QNetworkRequest DownloadQueue::request(const QUrl& url) const
 
 void DownloadQueue::downloadUrl(int i, const QUrl& url)
 {
-  const Archive& a   = m_list->archives[std::size_t(i)];
+  const Archive& a = m_list->archives[std::size_t(i)];
+  if (a.source != Source::Nexus && !isWabbajackCdnHost(url)) {
+    setStatus(i, Status::ByHand);
+    return;
+  }
   const QString part = partPath(i);
   if (part.isEmpty()) {
     // cov-exclude-begin: canDownload() refuses a name that can't be a file, and only what it accepts is queued
@@ -1344,8 +1368,8 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   if (have > 0) {
     r.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(have) + "-");
   }
-  // each redirect is looked at before it is followed: never to this computer
-  // or the local network, never from https down to http
+  // Keep the original HTTPS origin through every hop. Capture it here:
+  // reply->url() can already refer to the new location when redirected fires.
   r.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                  QNetworkRequest::UserVerifiedRedirectPolicy);
 
@@ -1358,23 +1382,27 @@ void DownloadQueue::downloadUrl(int i, const QUrl& url)
   m_jobs[i]      = std::move(job);
   setStatus(i, Status::Downloading);
 
-  connect(reply, &QNetworkReply::redirected, this, [this, i, id, reply](const QUrl& to) {
+  connect(reply, &QNetworkReply::redirected, this,
+          [this, i, id, reply, origin = url.host()](const QUrl& to) {
     Job* j = jobOf(i, id);
     if (j == nullptr || j->reply != reply) {
       return;  // cov-exclude: cancelJob() disconnects the reply from the queue before its job goes, so no signal comes for a job that is gone or replaced
     }
-    const QUrl from = reply->url();
     if (isLocalAddress(to)) {
       failDownload(i, tr("The download was sent on to an address on this computer or its "
                          "local network; MO2 Revamped doesn't follow it."),
                    false);
       return;
     }
-    if (from.scheme().compare("https", Qt::CaseInsensitive) == 0 &&
-        to.scheme().compare("https", Qt::CaseInsensitive) != 0) {
+    if (to.scheme() != u"https") {
       failDownload(i, tr("The download was sent on to an address that isn't secure "
                          "(http instead of https)."),
                    false);
+      return;
+    }
+    if (!to.isValid() || to.host() != origin || to.port(443) != 443 ||
+        to.authority().contains(u'@')) {
+      failDownload(i, tr("MO2 Revamped doesn't download from this address."), false);
       return;
     }
     emit reply->redirectAllowed();

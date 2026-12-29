@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "transfersavesdialog.h"
+#include "savegamefiles.h"
 
 #include "fluenticons.h"
 #include "fluentpanels.h"
@@ -370,60 +371,107 @@ bool TransferSavesDialog::transferCharacters(
   OverwriteMode overwriteMode = OVERWRITE_ASK;
   int failed                  = 0;
 
+  // The main file and its companions (e.g. .ess + .skse) form one save.
+  // Ask about every conflict before touching either side of the transfer.
+  struct Part
+  {
+    QString source;
+    QString target;
+    QString backup;
+    qint64 size;
+    bool overwrite;
+  };
   for (SaveListItem const& save : saves) {
-    for (QString source : save->allFiles()) {
-      QFileInfo sourceFile(source);
-      QString destinationFile(
-          destination.absoluteFilePath(sourceDirectory.relativeFilePath(source)));
-
-      // If the file is already there, let them skip (or not). Preserve it
-      // beside the destination until the new transfer succeeds so a failed
-      // copy or move cannot destroy the previous save.
-      QString backupFile;
-      if (QFile::exists(destinationFile)) {
-        if (!testOverwrite(overwriteMode, destinationFile)) {
-          continue;
-        }
-
-        backupFile = destinationFile + ".mo2-transfer-backup-" +
-                     QUuid::createUuid().toString(QUuid::WithoutBraces);
-        if (QFile::exists(backupFile) ||
-            !QFile::rename(destinationFile, backupFile)) {
-          log::error("Failed to preserve existing save before transfer: {}",
-                     destinationFile);
-          ++failed;
-          continue;
-        }
-      }
-
-      // Windows reports success when its dialog skipped the file; the previous
-      // save only goes once the new one has arrived whole
-      const qint64 sourceSize = sourceFile.size();
-      const bool transferred  = method(sourceFile.absoluteFilePath(), destinationFile) &&
-                               QFileInfo(destinationFile).exists() &&
-                               QFileInfo(destinationFile).size() == sourceSize;
-      if (!transferred) {
-        if (!backupFile.isEmpty()) {
-          if (QFile::exists(destinationFile) && !QFile::remove(destinationFile)) {
-            log::error(
-                "Failed to remove incomplete transfer {}; previous save is preserved at {}",
-                destinationFile, backupFile);
-          } else if (!QFile::rename(backupFile, destinationFile)) {
-            log::error("Failed to restore previous save {}; backup remains at {}",
-                       destinationFile, backupFile);
-          }
-        } else if (QFile::exists(destinationFile) &&
-                   !QFile::remove(destinationFile)) {
-          log::error("Failed to remove incomplete transfer: {}", destinationFile);
-        }
-        log::error(errmsg, sourceFile.absoluteFilePath(), std::move(destinationFile));
+    std::vector<Part> parts;
+    SaveGameFiles group;
+    if (!group.collect(sourceDirectory, save->allFiles())) {
+      log::error("Invalid or empty file list for save {}", save->getFilepath());
+      ++failed;
+      continue;
+    }
+    group.files.removeDuplicates();
+    for (const QString& source : group.files) {
+      const QString relative = sourceDirectory.relativeFilePath(source);
+      const QString target   = destination.absoluteFilePath(relative);
+      const QFileInfo original(source);
+      if (!SaveGameFiles::within(destination, relative) || !original.isFile() ||
+          QFileInfo(target).isDir() || original == QFileInfo(target)) {
+        log::error("Cannot transfer save {} to {}", source, target);
         ++failed;
-        continue;
+        break;
+      }
+      const bool overwrite = QFile::exists(target);
+      if (overwrite && !testOverwrite(overwriteMode, target)) {
+        break;
+      }
+      parts.push_back({source, target, {}, original.size(), overwrite});
+    }
+    if (parts.size() != static_cast<size_t>(group.files.size())) {
+      continue;
+    }
+
+    size_t started = 0;
+    bool success   = true;
+    for (Part& part : parts) {
+      if (part.overwrite) {
+        part.backup = part.target + ".mo2-transfer-backup-" +
+                      QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (!QFile::rename(part.target, part.backup)) {
+          log::error("Failed to preserve existing save before transfer: {}", part.target);
+          success = false;
+          break;
+        }
+      } else if (QFile::exists(part.target)) {
+        // Another file arrived while the overwrite dialog was open.
+        log::error("Save destination changed during transfer: {}", part.target);
+        success = false;
+        break;
       }
 
-      if (!backupFile.isEmpty() && !QFile::remove(backupFile)) {
+      ++started;
+      // The shell can report success when the file was actually skipped.
+      if (!QDir().mkpath(QFileInfo(part.target).absolutePath()) ||
+          !method(part.source, part.target) || !QFile::exists(part.target) ||
+          QFileInfo(part.target).size() != part.size) {
+        log::error(errmsg, QString(part.source), QString(part.target));
+        success = false;
+        break;
+      }
+    }
+
+    if (!success) {
+      ++failed;
+      while (started > 0) {
+        const Part& part = parts[--started];
+        if (QFile::exists(part.target)) {
+          // A move may already have removed the source. Never discard the
+          // only surviving copy, even if restoring its old name fails.
+          if (!QFile::exists(part.source)) {
+            if (!QFile::rename(part.target, part.source)) {
+              log::error("Failed to return moved save {} to {}. Backup: {}",
+                         part.target, part.source, part.backup);
+              continue;
+            }
+          } else if (!QFile::remove(part.target)) {
+            log::error("Failed to remove incomplete transfer {}. Backup: {}",
+                       part.target, part.backup);
+            continue;
+          }
+        }
+        if (!part.backup.isEmpty() && !QFile::rename(part.backup, part.target)) {
+          log::error("Failed to restore previous save {}. Backup remains at {}",
+                     part.target, part.backup);
+        }
+      }
+      continue;
+    }
+    if (!QFile::exists(parts.front().source)) {
+      group.removeEmptyFolders();
+    }
+    for (const Part& part : parts) {
+      if (!part.backup.isEmpty() && !QFile::remove(part.backup)) {
         log::error("Transfer succeeded but could not remove save backup: {}",
-                   backupFile);
+                   part.backup);
       }
     }
   }

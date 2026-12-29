@@ -4,6 +4,7 @@
 #include "filterwidget.h"
 #include "modinfodialogtab.h"
 #include <QListView>
+#include <QPersistentModelIndex>
 #include <QSplitter>
 
 using namespace MOBase;
@@ -36,6 +37,9 @@ protected:
   virtual bool wantsFile(const QString& rootPath, const QString& fullPath) const = 0;
 
 private:
+  QPersistentModelIndex m_openFile;
+  bool m_filtering = false;
+
   void onSelection(const QModelIndex& current, const QModelIndex& previous);
   void select(const QModelIndex& index);
 };

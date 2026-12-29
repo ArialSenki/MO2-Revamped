@@ -1370,6 +1370,65 @@ void readyFour(Rig& r)
   readyWith(r, archiveOf(manifestOf(mods)), files);
 }
 
+// Selecting a skipped row on the summary must bring back Continue.
+void testResumeSkipped()
+{
+  Scale scale(100);
+  Rig r("resume-skipped");
+  const auto optional = with(modJson("Alpha", "nexus", 1, 11), "optional", true);
+  readyWith(r, archiveOf(manifestOf(QJsonArray{optional})),
+            {nexusFile(11, 1, "Alpha", true, "a.zip", 100)});
+  auto& s = *r.s;
+  s.setSelected(0, false);
+  startCurrent(r);
+  CHECK(runToEnd(r));
+  CHECK(!s.entries()[0].selected);
+  s.setSelected(0, true);
+  CHECK(s.stage() == Stage::Paused && s.entries()[0].selected);
+  CHECK(s.entries()[0].status == Status::Pending);
+  s.setSelected(0, false);
+  s.start();
+  CHECK(runToEnd(r));
+  const QString archive = dlFile(r, "alpha.zip");
+  s.chooseFile(0, archive);
+  CHECK(s.stage() == Stage::Paused && s.entries()[0].selected);
+  CHECK(s.entries()[0].status == Status::Downloaded);
+  s.setSelected(0, false);
+  CHECK(QFile::remove(archive));
+  s.setSelected(0, true);
+  CHECK(s.entries()[0].status == Status::Pending && s.entries()[0].archive.isEmpty());
+  s.setSelected(0, false);
+  s.markDone(0);
+  CHECK(s.entries()[0].selected && s.entries()[0].markedDone);
+}
+
+// Queueing a file can open a message box and allow Pause meanwhile.
+void testPauseDuringQueue()
+{
+  Scale scale(100);
+  Rig r("pause-during-queue");
+  readyFour(r);
+  r.host.onQueue = [&](const QString&) { r.s->pause(); };
+  startCurrent(r);
+  CHECK(r.s->stage() == Stage::Paused);
+  CHECK(r.host.queued.size() == 1);
+  CHECK(entry(r, "Beta").status == Status::Pending);
+}
+
+void testConflictingDownload()
+{
+  Scale scale(100);
+  Rig r("conflicting-download");
+  readyFour(r);
+  r.host.downloads.push_back(dl(11, 8, READY, "a.zip", 100, dlFile(r, "other.zip")));
+  r.host.downloads.push_back(dl(99, 2, READY, "b.zip", 200, dlFile(r, "other2.zip")));
+  r.host.downloads.push_back(dl(33, 3, READY, "c.zip", 300, dlFile(r, "c.zip")));
+  r.s->onDownloadUpdate(-1);
+  CHECK(until([&] { return entry(r, "Gamma").status == Status::Downloaded; }));
+  CHECK(entry(r, "Alpha").status == Status::Pending);
+  CHECK(entry(r, "Beta").status == Status::Pending);
+}
+
 void testScan()
 {
   Scale scale(100);
@@ -4156,6 +4215,26 @@ void testArchiveOdd()
   }
 }
 
+// Skip, Try again and Pause before the old delayed retry fires. A stale
+// callback used to decrement the new counter below zero.
+void testSupersededRetry()
+{
+  Scale scale(100);
+  Rig r("superseded-retry");
+  readyFour(r);
+  auto& s = *r.s;
+  startCurrent(r);
+  r.host.downloads.push_back(dl(11, 1, DownloadManager::STATE_PAUSED, "a.zip", 100, "", "reset"));
+  s.onDownloadUpdate(-1);
+  CHECK(until([&] { return entry(r, "Alpha").retryPending; }, 6000));
+  s.skip(rowOf(r, "Alpha"));
+  s.retry(rowOf(r, "Alpha"));
+  s.pause();
+  pump(400);
+  CHECK(entry(r, "Alpha").retries == 0);
+  CHECK(!entry(r, "Alpha").retryPending);
+}
+
 void testRetryOdd()
 {
   Scale scale(100);
@@ -4432,6 +4511,10 @@ int main(int argc, char** argv)
   run("testEntries", testEntries);
   run("testNames", testNames);
   run("testPremiumRun", testPremiumRun);
+  run("testResumeSkipped", testResumeSkipped);
+  run("testPauseDuringQueue", testPauseDuringQueue);
+  run("testConflictingDownload", testConflictingDownload);
+  run("testSupersededRetry", testSupersededRetry);
   run("testScan", testScan);
   run("testResumeDeletedMod", testResumeDeletedMod);
   run("testResumeRenamedMod", testResumeRenamedMod);

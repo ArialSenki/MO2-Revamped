@@ -4920,7 +4920,7 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
   QHash<QString, int> activeIndex;
   activeIndex.reserve(activeArchives.size());
   for (int i = activeArchives.size() - 1; i >= 0; --i) {
-    activeIndex.insert(activeArchives[i], i);
+    activeIndex.insert(activeArchives[i].toCaseFolded(), i);
   }
   auto hasAssociatedPlugin = [&](const QString& bsaName) -> bool {
     // an empty base name matched every archive before
@@ -4943,7 +4943,7 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
     const QString suffix = fileInfo.suffix();
     if (suffix.compare(QLatin1String("bsa"), Qt::CaseInsensitive) == 0 ||
         suffix.compare(QLatin1String("ba2"), Qt::CaseInsensitive) == 0) {
-      const auto found = activeIndex.constFind(fileInfo.fileName());
+      const auto found = activeIndex.constFind(fileInfo.fileName().toCaseFolded());
       int index        = found != activeIndex.constEnd() ? found.value() : -1;
       if (index == -1) {
         index = 0xFFFF;
@@ -4969,7 +4969,7 @@ void MainWindow::updateBSAList(const QStringList& defaultArchives,
       newItem->setCheckState(0, (index != -1) ? Qt::Checked : Qt::Unchecked);
       newItem->setData(0, Qt::UserRole, false);
       if (m_OrganizerCore.settings().game().forceEnableCoreFiles() &&
-          defaultArchives.contains(fileInfo.fileName())) {
+          defaultArchives.contains(fileInfo.fileName(), Qt::CaseInsensitive)) {
         newItem->setCheckState(0, Qt::Checked);
         newItem->setDisabled(true);
         newItem->setData(0, Qt::UserRole, true);
@@ -5047,7 +5047,7 @@ void MainWindow::checkBSAList()
         item->setToolTip(0, QString());
 
         if (item->checkState(0) == Qt::Unchecked) {
-          if (defaultArchives.contains(filename)) {
+          if (defaultArchives.contains(filename, Qt::CaseInsensitive)) {
             item->setIcon(0, FluentIcons::icon(":/MO/gui/mainwindow/status/warning.svg"));
             item->setToolTip(
                 0, tr("This bsa is enabled in the ini file so it may be required!"));
@@ -6393,7 +6393,12 @@ void MainWindow::on_actionSettings_triggered()
   // a download in progress keeps the folder: the setting doesn't change either
   if (dlManager->getOutputDirectory() != settings.paths().downloads() &&
       dlManager->downloadsInProgress()) {
-    settings.paths().setDownloads(oldDownloadsSetting);
+    // A previous %BASE_DIR% path now resolves against the new base.
+    // Pin it to the active directory until the download has finished.
+    const auto active = dlManager->getOutputDirectory();
+    settings.paths().setDownloads(
+        PathSettings::resolve(oldDownloadsSetting, settings.paths().base()) == active
+            ? oldDownloadsSetting : active);
     MessageDialog::showMessage(tr("Can't change download directory while "
                                   "downloads are in progress!"),
                                this, true);

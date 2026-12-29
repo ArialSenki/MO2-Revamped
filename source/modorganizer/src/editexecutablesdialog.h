@@ -251,7 +251,7 @@ private:
   void addFromFile();
   void addEmpty();
   void clone();
-  void addNew(Executable e);
+  bool addNew(Executable e);
 
   // Fluent: the instance manager's list and details cards around the same
   // widgets, see buildFluentLayout()

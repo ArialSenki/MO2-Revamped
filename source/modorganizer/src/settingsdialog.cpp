@@ -389,7 +389,8 @@ void SettingsDialog::accept()
                     : nullptr;
   if (paths != nullptr) {
     // relative or nested folders; the page itself shows the problem
-    if (!paths->validate()) {
+    QStringList changedFolders;
+    if (!paths->validate(&changedFolders)) {
       return;
     }
 
@@ -431,6 +432,19 @@ void SettingsDialog::accept()
                 "profiles, and this can't be undone. Change it?"),
              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)) {
       return;
+    }
+
+    // A changed base also moves folders that still use %BASE_DIR%. If one
+    // of them cannot be created, keeping the old field but committing the
+    // new base would silently point the instance at an unusable location.
+    for (const QString& folder : changedFolders) {
+      if (!QDir().mkpath(folder)) {
+        QMessageBox::warning(parentWidgetForDialogs(), tr("Error"),
+                             tr("This folder can't be created, so the settings weren't "
+                                "saved:\n%1")
+                                 .arg(QDir::toNativeSeparators(folder)));
+        return;
+      }
     }
   }
 

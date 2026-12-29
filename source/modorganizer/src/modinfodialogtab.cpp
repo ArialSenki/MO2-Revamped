@@ -222,6 +222,9 @@ void NotesTab::onNotes()
     mod().setNotes(ui->notes->toHtml());
   }
 
+  // The next focus change compares against the last saved edit. Undoing
+  // back to the original text must also update the mod.
+  ui->notes->document()->setModified(false);
   checkHasData();
 }
 

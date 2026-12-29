@@ -7,6 +7,7 @@
 #include "modinfodialogtextfiles.h"
 
 #include "texteditor.h"
+#include <QPointer>
 #include <QSortFilterProxyModel>
 
 #include <Windows.h>
@@ -346,6 +347,61 @@ void testSaveQuestion()
   CHECK(!r.text->hasData());
 }
 
+void testFilterWhileEditing()
+{
+  fresh();
+  Rig r({"a.ini", "b.ini", "a.txt", "b.txt"});
+  r.feed();
+
+  const auto exercise = [&](TextEditor* editor, QLineEdit* filter, QListView* list,
+                            QString from, QString to) {
+    CHECK(r.opened(editor) == from);
+    r.type(editor, " pending");
+    kit::DialogCloser boxes;
+    boxes.answers = {QMessageBox::Cancel, QMessageBox::Cancel};
+
+    // Hiding the open row must not prompt to replace the buffer.
+    filter->setText(to);
+    QApplication::processEvents();
+    CHECK(boxes.texts.empty());
+    CHECK(list->model()->rowCount() == 1);
+    CHECK(!list->currentIndex().isValid());
+    CHECK(list->selectionModel()->selectedIndexes().isEmpty());
+    CHECK(r.opened(editor) == from);
+    CHECK(editor->dirty());
+
+    // The remaining search result must be selectable. Cancel leaves it
+    // unselected so the user can click the same result again.
+    r.pick(list, to);
+    QApplication::processEvents();
+    CHECK(boxes.texts.size() == 1);
+    CHECK(!list->currentIndex().isValid());
+    CHECK(list->selectionModel()->selectedIndexes().isEmpty());
+    CHECK(editor->dirty());
+    CHECK(kit::read(at(from)) == from.toUtf8());
+
+    filter->clear();
+    QApplication::processEvents();
+    CHECK(list->currentIndex().data().toString() == from);
+    CHECK(editor->toPlainText() == from + " pending");
+    editor->undo();
+    CHECK(editor->toPlainText() == from);
+    CHECK(!editor->dirty());
+  };
+  exercise(r.ui.iniFileEditor, r.ui.iniFileFilter, r.ui.iniFileList, "a.ini", "b.ini");
+  exercise(r.ui.textFileEditor, r.ui.textFileFilter, r.ui.textFileList, "a.txt", "b.txt");
+
+  QPointer<QAbstractItemModel> proxy = r.ui.textFileList->model();
+  auto* filter = qobject_cast<QSortFilterProxyModel*>(proxy.data());
+  CHECK(filter != nullptr);
+  if (filter) {
+    QPointer<QAbstractItemModel> files = filter->sourceModel();
+    r.text.reset();
+    CHECK(proxy.isNull());
+    CHECK(files.isNull());
+  }
+}
+
 // the list answers for rows it hasn't got, and a save that fails keeps the window open
 void testOddRows()
 {
@@ -391,6 +447,7 @@ int main(int argc, char** argv)
 
   testLists();
   testSaveQuestion();
+  testFilterWhileEditing();
   testOddRows();
 
   return kit::finish("textfilestab_test");

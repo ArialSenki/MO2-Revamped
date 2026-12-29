@@ -512,10 +512,14 @@ void DownloadListView::onCustomContextMenu(const QPoint& point)
       } else if (state >= DownloadManager::STATE_READY) {
         setDefaultMenuAction(&menu, 
             addAction(menu, installText, svg(":/MO/gui/mainwindow/install.svg"), onRow(&DownloadListView::issueInstall)));
-        if (m_Manager->isInfoIncomplete(row)) {
+        const bool incomplete = m_Manager->isInfoIncomplete(row);
+        const auto* file      = m_Manager->getFileInfo(row);
+        if (incomplete || (file && file->repository == "Nexus" &&
+                           file->modID > 0 && file->categoryID <= 0)) {
           addAction(menu, tr("Query info"), svg(":/MO/gui/contextmenu/information.svg"),
-                    onRow(&DownloadListView::issueQueryInfoMd5));
-        } else {
+                    onRow(&DownloadListView::issueQueryInfo));
+        }
+        if (!incomplete) {
           addAction(menu, tr("Visit on Nexus"), svg(":/MO/gui/contextmenu/visit.svg"),
                     onRow(&DownloadListView::issueVisitOnNexus));
         }
@@ -723,9 +727,15 @@ QStringList DownloadListView::selectedArchives() const
   return archives;
 }
 
-void DownloadListView::issueQueryInfoMd5(int index)
+void DownloadListView::issueQueryInfo(int index)
 {
-  emit queryInfoMd5(index);
+  // With known IDs only the mod metadata is missing. Avoid hashing an
+  // entire archive or matching another upload of the same file.
+  if (m_Manager->isInfoIncomplete(index)) {
+    emit queryInfoMd5(index);
+  } else {
+    m_Manager->queryInfo(index);
+  }
 }
 
 void DownloadListView::issueDelete(int index)

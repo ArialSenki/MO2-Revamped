@@ -14,7 +14,9 @@
 //    else is asked: the list says what the file is). Without Premium the user
 //    presses "Slow download" on the file's page and the nxm link comes back
 //    here, as Nexus requires.
-//  - Direct downloads (HTTP): http and https only, with the list's headers.
+//  - Direct links: only Wabbajack's HTTPS origins are fetched by the queue.
+//    Other web links open in the browser on request. The downloaded archive
+//    must pass the same hash check as an automatic download.
 //  - Wabbajack's servers: through the file's definition and its parts, each
 //    part checked by hash, as Wabbajack does; never the direct links of the
 //    authored files page.
@@ -99,7 +101,7 @@ public:
     Downloading,
     Verifying,    // downloaded, its hash being read
     Failed,
-    ByHand,       // only in a browser (Mega, Google Drive...): a later version
+    ByHand,       // browser download followed by hash verification
     NotNeeded,    // Mod Organizer's own archive
     Unsupported   // a source, an address or a name MO2 Revamped doesn't take
   };

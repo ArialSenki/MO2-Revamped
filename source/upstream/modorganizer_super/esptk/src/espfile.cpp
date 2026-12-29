@@ -1,9 +1,12 @@
 #include "espfile.h"
 #include "espexceptions.h"
 #include "subrecord.h"
+#include "subrecordtext.h"
 #include "tes3subrecord.h"
 #include <bitset>
+#include <cstring>
 #include <sstream>
+#include <utility>
 
 ESP::File::File(const std::string& fileName)
 {
@@ -46,7 +49,6 @@ void ESP::File::init()
     while (!m_File.eof() && !m_File.fail()) {
       ESP::TES3SubRecord subRec;
       bool success   = subRec.readFrom(m_File);
-      int headerSize = sizeof(m_TES3Header);
       if (success) {
         if (subRec.type() != TES3SubRecord::TYPE_UNKNOWN) {
           switch (subRec.type()) {
@@ -55,18 +57,22 @@ void ESP::File::init()
               printf("invalid header size\n");
               m_Header.version    = 0.0f;
               m_Header.numRecords = 1;  // prevent this esp appear like a dummy
-            } else {
-              memcpy(&m_TES3Header, &subRec.data()[0], sizeof(m_TES3Header));
+              break;
             }
-            m_Header.version = m_TES3Header.version;
+            memcpy(&m_TES3Header, subRec.data().data(), sizeof(m_TES3Header));
+            m_Header.version    = m_TES3Header.version;
             m_Header.numRecords = m_TES3Header.numRecords;
-            m_Author      = reinterpret_cast<const char*>(m_TES3Header.author);
-            m_Description = reinterpret_cast<const char*>(m_TES3Header.description);
+            m_Author = detail::fieldText(m_TES3Header.author, sizeof(m_TES3Header.author));
+            m_Description = detail::fieldText(m_TES3Header.description,
+                                              sizeof(m_TES3Header.description));
             break;
-          case TES3SubRecord::TYPE_MAST:
-            if (subRec.data().size() > 0)
-              m_Masters.insert(reinterpret_cast<const char*>(&subRec.data()[0]));
+          case TES3SubRecord::TYPE_MAST: {
+            auto name = detail::fieldText(subRec.data().data(), subRec.data().size());
+            if (!name.empty()) {
+              m_Masters.insert(std::move(name));
+            }
             break;
+          }
           }
         }
       }
@@ -77,7 +83,10 @@ void ESP::File::init()
     m_MainRecord = readRecord();
 
     const std::vector<uint8_t>& data = m_MainRecord.data();
-    membuf buf(reinterpret_cast<const char*>(&data[0]), data.size());
+    if (data.empty()) {
+      throw InvalidRecordException("empty TES4 header");
+    }
+    membuf buf(reinterpret_cast<const char*>(data.data()), data.size());
 
     std::istream stream(&buf);
     while (!stream.eof() && !stream.fail()) {
@@ -120,20 +129,20 @@ void ESP::File::onHEDR(const SubRecord& rec)
 
 void ESP::File::onMAST(const SubRecord& rec)
 {
-  if (rec.data().size() > 0)
-    m_Masters.insert(reinterpret_cast<const char*>(&rec.data()[0]));
+  auto name = detail::fieldText(rec.data().data(), rec.data().size());
+  if (!name.empty()) {
+    m_Masters.insert(std::move(name));
+  }
 }
 
 void ESP::File::onCNAM(const SubRecord& rec)
 {
-  if (rec.data().size() > 0)
-    m_Author = reinterpret_cast<const char*>(&rec.data()[0]);
+  m_Author = detail::fieldText(rec.data().data(), rec.data().size());
 }
 
 void ESP::File::onSNAM(const SubRecord& rec)
 {
-  if (rec.data().size() > 0)
-    m_Description = reinterpret_cast<const char*>(&rec.data()[0]);
+  m_Description = detail::fieldText(rec.data().data(), rec.data().size());
 }
 
 ESP::Record ESP::File::readRecord()

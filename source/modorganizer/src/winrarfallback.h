@@ -37,9 +37,10 @@ QString version(const QString& winrar);
 bool isPatched(const QString& winrar);
 
 // extracts the whole archive into destination (created if missing), showing a
-// window the user can cancel from; error is set when it returns false (empty
-// when the user cancelled). incomplete is set when WinRAR finished with
-// non-fatal errors: some files may be missing
+// window the user can cancel from; refuses WinRAR older than 7.13 or with an
+// unknown version. error is set when it returns false (empty when the user
+// cancelled). incomplete is set when WinRAR finished with non-fatal errors:
+// some files may be missing
 bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
              const QString& destination, QString& error, bool& incomplete);
 

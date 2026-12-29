@@ -458,7 +458,12 @@ void testMenus()
   MenuPicker picker;
 
   a.select(a.ui.overwrittenTree, {"shared.esp"});
+  // Closing a popup should release its actions, including Go to targets.
+  const auto popups = a.window->findChildren<QMenu*>().size();
+  const auto actions = a.window->findChildren<QAction*>().size();
   a.menu(a.ui.overwrittenTree);
+  CHECK(a.window->findChildren<QMenu*>().size() == popups);
+  CHECK(a.window->findChildren<QAction*>().size() == actions);
   CHECK(picker.menus == 1);
   CHECK(picker.entries.contains("&Hide"));
   CHECK(picker.entries.contains("&Un-hide"));

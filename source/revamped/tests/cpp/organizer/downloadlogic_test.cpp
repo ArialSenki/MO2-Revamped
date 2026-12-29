@@ -97,6 +97,15 @@ void testMeta()
         !m.uninstalled);
   CHECK(QSettings(g_dir + "/c.7z.meta", QSettings::IniFormat).value("fileTime").toDateTime() ==
         f.fileTime);
+  const auto savedTime = f.fileTime;
+  f.fileTime = {};
+  writeMeta(g_dir + "/c.7z.meta", f);
+  CHECK(QSettings(g_dir + "/c.7z.meta", QSettings::IniFormat).value("fileTime").toDateTime() ==
+        savedTime);
+  ++f.fileID;
+  writeMeta(g_dir + "/c.7z.meta", f);
+  CHECK(!QSettings(g_dir + "/c.7z.meta", QSettings::IniFormat).value("fileTime").toDateTime().isValid());
+
   // installed / uninstalled / error states
   f.state  = S::STATE_INSTALLED;
   f.hidden = false;

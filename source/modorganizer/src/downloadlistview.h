@@ -169,7 +169,7 @@ private slots:
   void issueRemoveFromViewAll();
   void issueRemoveFromViewCompleted();
   void issueRemoveFromViewUninstalled();
-  void issueQueryInfoMd5(int index);
+  void issueQueryInfo(int index);
 
 private:
   DownloadManager* m_Manager;

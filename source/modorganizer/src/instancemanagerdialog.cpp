@@ -1553,17 +1553,29 @@ void InstanceManagerDialog::applyFilter()
     anyShown |= textMatch;
   }
   closeHeading();
+  // QListView keeps hidden rows selected. Do not let Enter, Delete or a
+  // detail button act on an instance the search just hid.
+  const auto selected = m_list->selectionModel()->selectedIndexes();
+  if (!selected.isEmpty() && m_list->isRowHidden(selected.first().row())) {
+    m_list->selectionModel()->clear();
+  }
   quickChanged();
 }
 
 void InstanceManagerDialog::select(std::size_t i)
 {
   if (i < m_instances.size()) {
-    const auto& ii = m_instances[i];
-    fillData(*ii);
-
-    m_list->selectionModel()->select(m_model->index(rowOf(i), 0),
-                                     QItemSelectionModel::ClearAndSelect);
+    const int row = rowOf(i);
+    // A rename or a new copy can fall outside the current search.
+    if (m_list->isRowHidden(row)) {
+      m_filter->clear();
+    }
+    const auto index = m_model->index(row, 0);
+    if (m_list->selectionModel()->isSelected(index)) {
+      fillData(*m_instances[i]);
+    }
+    m_list->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+    m_list->scrollTo(index);
   } else {
     clearData();
   }
@@ -2596,12 +2608,19 @@ void InstanceManagerDialog::duplicateInstance()
     }
   }
 
-  moveInstanceValues(i->instanceIdentifier(),
-                     Instance(destination, i->isPortable()).instanceIdentifier(), true);
+  // A global and a portable instance can have the same display name.
+  // Keep the new instance's identity across the rebuild, as createNew does.
+  const QString copiedId = Instance(destination, i->isPortable()).instanceIdentifier();
+  moveInstanceValues(i->instanceIdentifier(), copiedId, true);
 
   updateInstances();
   updateList();
-  select(name);
+  for (std::size_t index = 0; index < m_instances.size(); ++index) {
+    if (m_instances[index]->instanceIdentifier() == copiedId) {
+      select(index);
+      break;
+    }
+  }
 }
 
 void InstanceManagerDialog::clearData()

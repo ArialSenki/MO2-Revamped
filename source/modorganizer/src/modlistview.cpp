@@ -2014,7 +2014,12 @@ void ModListView::onFiltersCriteria(
     if (c.type == ModListSortProxy::TypeContent) {
       const auto* content = m_core->modDataContents().findById(c.id);
       name                = content ? content->name() : QString();
-    } else {
+    } else if (c.type == ModListSortProxy::TypeSpecial) {
+      // A local category can have the same ID as a built-in filter.
+      name = m_categories->getSpecialCategoryName(
+          static_cast<CategoryFactory::SpecialCategories>(c.id));
+    } else if (c.type == ModListSortProxy::TypeCategory &&
+               m_categories->categoryExists(c.id)) {
       name = m_categories->getCategoryNameByID(c.id);
     }
 

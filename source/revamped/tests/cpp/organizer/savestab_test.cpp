@@ -146,7 +146,7 @@ bool testShellDelete(const QStringList& files, bool recycle)
   g_deletes.push_back(files);
   g_recycled.push_back(recycle);
   for (const QString& f : files) {
-    if (!g_keep.contains(f)) {
+    if (QDir::isAbsolutePath(f) && !g_keep.contains(f)) {
       QFile::remove(f);
     }
   }
@@ -720,6 +720,88 @@ void deleting()
   CHECK(!closer.texts.back().contains("Steam saves"));
 }
 
+void staleAndRelativeSaves()
+{
+  Rig r;
+  r.game.m_ini = {};
+  const QString path = r.save("Hero_9");
+  const QString extra = r.game.m_saves + "/Hero_9.skse";
+  kit::write(extra, "companion");
+  r.refresh();
+  r.select({"Hero_9"});
+  kit::DialogCloser closer;
+
+  // A new route was selected while the old list is still on screen.
+  r.profile.m_local = true;
+  r.tab->refreshSaveList();
+  closer.answers = {QMessageBox::Yes};
+  r.pressDelete();
+  CHECK(closer.texts.empty() && g_deletes.empty());
+  CHECK(QFile::exists(path) && QFile::exists(extra));
+
+  // Switching routes in the nested confirmation loop also cancels deletion.
+  r.profile.m_local = false;
+  r.refresh();
+  r.select({"Hero_9"});
+  QTimer::singleShot(0, [&r] { r.profile.m_local = true; });
+  closer.answers = {QMessageBox::Yes};
+  r.pressDelete();
+  CHECK(g_deletes.empty());
+  CHECK(QFile::exists(path) && QFile::exists(extra));
+
+  // ISaveGame also permits paths relative to the queried folder.
+  class RelativeSave : public Save
+  {
+  public:
+    RelativeSave() : Save("Hero_9.ess") {}
+    QStringList allFiles() const override { return {"Hero_9.ess", "Hero_9.skse"}; }
+  };
+  r.profile.m_local = false;
+  r.refresh();
+  r.select({"Hero_9"});
+  r.tab->m_SaveGames = {std::make_shared<RelativeSave>()};
+  r.tab->openInExplorer();
+  CHECK(g_explored == QStringList({path}));
+  closer.answers = {QMessageBox::Yes};
+  r.pressDelete();
+  CHECK(g_deletes.size() == 1 && g_deletes.front() == QStringList({path, extra}));
+}
+
+void groupedSaves()
+{
+  Rig r;
+  r.game.m_ini = {};
+  const QString root = r.game.m_saves;
+  for (const QString& name : QStringList{"", ".", root, "..", "../Other.ess",
+                                        r.profile.m_path + "/outside.ess"}) {
+    SaveGameFiles group;
+    CHECK(!group.collect(QDir(root), {name}));
+    CHECK(group.files.isEmpty() && group.folders.isEmpty());
+  }
+
+  class FolderSave : public Save
+  {
+  public:
+    FolderSave() : Save("Hero_9") {}
+    QStringList allFiles() const override { return {"Hero_9/SaveGame.inf", "Hero_9"}; }
+  };
+  const QString other  = r.save("Hero_9");
+  const QString folder = root + "/Hero_9";
+  CHECK(QDir().mkpath(folder));
+  kit::write(folder + "/SaveGame.inf", "save");
+  kit::write(folder + "/keep.txt", "unrelated");
+  r.refresh();
+  r.select({"Hero_9"});
+  r.tab->m_SaveGames = {std::make_shared<FolderSave>()};
+  kit::DialogCloser closer;
+  closer.answers = {QMessageBox::Yes};
+  r.pressDelete();
+  CHECK(g_deletes.size() == 1 &&
+        g_deletes.front() == QStringList({folder + "/SaveGame.inf"}));
+  CHECK(!QFile::exists(folder + "/SaveGame.inf"));
+  CHECK(QFile::exists(other) && QFile::exists(folder + "/keep.txt"));
+}
+
 // ---- the right-click menu
 
 void menu()
@@ -1032,6 +1114,8 @@ int main(int argc, char** argv)
 
   const std::pair<const char*, void (*)()> parts[] = {
       {"folders", folders},     {"list", list},         {"deleting", deleting},
+      {"staleAndRelativeSaves", staleAndRelativeSaves},
+      {"groupedSaves", groupedSaves},
       {"menu", menu},           {"restoring", restoring}, {"hovering", hovering},
       {"watching", watching},   {"edges", hoveringAtTheEdges},
       {"footerAndEvents", footerAndEvents}};

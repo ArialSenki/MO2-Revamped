@@ -151,6 +151,12 @@ bool extract(QWidget* parent, const QString& winrar, const QString& archivePath,
 {
   error.clear();
   incomplete = false;
+  // Keep the version requirement at the process boundary as well as in the
+  // installation flow so no caller can launch a known-vulnerable extractor.
+  if (!isPatched(winrar)) {
+    error = tr("WinRAR 7.13 or newer is required to extract archives safely.");
+    return false;
+  }
   if (!QDir().mkpath(destination)) {
     error = tr("The folder to extract to could not be created.");
     return false;

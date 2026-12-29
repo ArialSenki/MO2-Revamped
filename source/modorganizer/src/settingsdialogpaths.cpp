@@ -249,7 +249,7 @@ PathsSettingsTab::PathsSettingsTab(Settings& s, SettingsDialog& d)
   });
 }
 
-bool PathsSettingsTab::validate()
+bool PathsSettingsTab::validate(QStringList* changedFolders)
 {
   const QString basePath = typedBase(ui->baseDirEdit);
   const bool baseChanged = !samePath(basePath, settings().paths().base());
@@ -290,7 +290,7 @@ bool PathsSettingsTab::validate()
     const QString path = effectivePath(stored(edit), basePath, defaultName);
     // folders left as they were aren't checked, so a stored path on a drive
     // that is offline doesn't block saving other settings
-    const bool changed = baseChanged || !samePath(path, (settings().paths().*getter)(true));
+    const bool changed = !samePath(path, (settings().paths().*getter)(true));
 
     // a folder under %BASE_DIR% follows the base folder, which may be stored
     // relative from before; that base wasn't changed here, so it isn't judged
@@ -335,6 +335,13 @@ bool PathsSettingsTab::validate()
     }
   }
 
+  if (changedFolders) {
+    for (const auto& folder : folders) {
+      if (folder.changed) {
+        changedFolders->append(folder.path);
+      }
+    }
+  }
   return true;
 }
 
@@ -352,7 +359,6 @@ void PathsSettingsTab::update()
   // the base being saved: a folder typed to stay where it is, outside the new
   // base, keeps its path instead of following the base
   const QString basePath = typedBase(ui->baseDirEdit);
-  const bool baseMoved   = !samePath(basePath, settings().paths().base());
 
   for (const Directory& dir :
        {Directory{stored(ui->downloadDirEdit), &PathSettings::setDownloads,
@@ -371,15 +377,11 @@ void PathsSettingsTab::update()
     std::wstring defaultName;
     std::tie(path, setter, getter, defaultName) = dir;
 
-    QString realPath = path;
-    realPath         = PathSettings::resolve(realPath, basePath);
+    const QString realPath = effectivePath(path, basePath, defaultName);
 
     // only a folder that moved is created: an unchanged one on a drive that
     // is offline right now stays as it is
-    const bool moved =
-        baseMoved ||
-        !samePath(effectivePath(path, basePath, defaultName),
-                  (settings().paths().*getter)(true));
+    const bool moved = !samePath(realPath, (settings().paths().*getter)(true));
 
     if (moved && !realPath.isEmpty() && !QDir(realPath).exists()) {
       if (!QDir().mkpath(realPath)) {
@@ -403,8 +405,7 @@ void PathsSettingsTab::update()
     }
   }
 
-  if (QFileInfo(stored(ui->baseDirEdit)) !=
-      QFileInfo(qApp->property("dataPath").toString())) {
+  if (!samePath(basePath, qApp->property("dataPath").toString())) {
     settings().paths().setBase(stored(ui->baseDirEdit));
   } else {
     settings().paths().setBase("");
@@ -426,8 +427,8 @@ void PathsSettingsTab::on_browseBaseDirBtn_clicked()
 
 void PathsSettingsTab::on_browseDownloadDirBtn_clicked()
 {
-  QString searchPath = stored(ui->downloadDirEdit);
-  searchPath         = PathSettings::resolve(searchPath, stored(ui->baseDirEdit));
+  const QString searchPath = effectivePath(stored(ui->downloadDirEdit), typedBase(ui->baseDirEdit),
+                                           AppConfig::downloadPath());
 
   QString temp = QFileDialog::getExistingDirectory(
       &dialog(), QObject::tr("Select download directory"), searchPath);
@@ -438,8 +439,8 @@ void PathsSettingsTab::on_browseDownloadDirBtn_clicked()
 
 void PathsSettingsTab::on_browseModDirBtn_clicked()
 {
-  QString searchPath = stored(ui->modDirEdit);
-  searchPath         = PathSettings::resolve(searchPath, stored(ui->baseDirEdit));
+  const QString searchPath = effectivePath(stored(ui->modDirEdit), typedBase(ui->baseDirEdit),
+                                           AppConfig::modsPath());
 
   QString temp = QFileDialog::getExistingDirectory(
       &dialog(), QObject::tr("Select mod directory"), searchPath);
@@ -450,8 +451,8 @@ void PathsSettingsTab::on_browseModDirBtn_clicked()
 
 void PathsSettingsTab::on_browseCacheDirBtn_clicked()
 {
-  QString searchPath = stored(ui->cacheDirEdit);
-  searchPath         = PathSettings::resolve(searchPath, stored(ui->baseDirEdit));
+  const QString searchPath = effectivePath(stored(ui->cacheDirEdit), typedBase(ui->baseDirEdit),
+                                           AppConfig::cachePath());
 
   QString temp = QFileDialog::getExistingDirectory(
       &dialog(), QObject::tr("Select cache directory"), searchPath);
@@ -462,8 +463,8 @@ void PathsSettingsTab::on_browseCacheDirBtn_clicked()
 
 void PathsSettingsTab::on_browseProfilesDirBtn_clicked()
 {
-  QString searchPath = stored(ui->profilesDirEdit);
-  searchPath         = PathSettings::resolve(searchPath, stored(ui->baseDirEdit));
+  const QString searchPath = effectivePath(stored(ui->profilesDirEdit), typedBase(ui->baseDirEdit),
+                                           AppConfig::profilesPath());
 
   QString temp = QFileDialog::getExistingDirectory(
       &dialog(), QObject::tr("Select profiles directory"), searchPath);
@@ -474,8 +475,8 @@ void PathsSettingsTab::on_browseProfilesDirBtn_clicked()
 
 void PathsSettingsTab::on_browseOverwriteDirBtn_clicked()
 {
-  QString searchPath = stored(ui->overwriteDirEdit);
-  searchPath         = PathSettings::resolve(searchPath, stored(ui->baseDirEdit));
+  const QString searchPath = effectivePath(stored(ui->overwriteDirEdit), typedBase(ui->baseDirEdit),
+                                           AppConfig::overwritePath());
 
   QString temp = QFileDialog::getExistingDirectory(
       &dialog(), QObject::tr("Select overwrite directory"), searchPath);

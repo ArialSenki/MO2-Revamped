@@ -1148,6 +1148,11 @@ void duplicating()
   CHECK(!QFileInfo::exists(Rig::global("Alpha copy")));
 
   r.driver.clear();
+  // A different storage type may already have the proposed name. The
+  // portable one sorts ahead of the global one but is not the copy.
+  r.make(Rig::portable("Copied"));
+  auto* search = r.dialog->findChild<QLineEdit*>("instanceFilter");
+  search->setText("Alpha");
   r.answerName("Copied", "Duplicate");
   r.button("duplicateInstance")->click();
   const QString copy = Rig::global("Copied");
@@ -1161,6 +1166,9 @@ void duplicating()
   CHECK(QFileInfo::exists(alpha + "/nolvus-transfer.jsonl"));
   CHECK(Rig::notes("Copied") == "note" && Rig::notes("Alpha") == "note");
   CHECK(r.selected() == "Copied");
+  CHECK(search->text().isEmpty());
+  CHECK(clean(r.list()->currentIndex().data(Qt::ToolTipRole).toString()) == clean(copy));
+  CHECK(!r.list()->isRowHidden(r.list()->currentIndex().row()));
 
   // profiles kept outside the instance folder: the copy gets its own, also when an old
   // profiles folder was left in the instance (which came along with the copy)
@@ -1664,6 +1672,9 @@ void organizing()
   CHECK(r.rows() == QStringList({"Mods (1)", "Alpha"}));
   filter->setText("portable");
   CHECK(r.rows() == QStringList({"No group (2)", "Gamma"}));
+  CHECK(r.selected().isEmpty());
+  CHECK(!r.button("deleteInstance")->isEnabled());
+  CHECK(!r.button("switchToInstance")->isEnabled());
   filter->clear();
 
   // a group's own menu

@@ -767,6 +767,19 @@ void testPriorities()
   const QStringList start = {"Skyrim.esm", "Update.esm", "A.esp", "B.esp", "C.esp", "D.esp"};
   CHECK(order(r) == start);
 
+  // Moving past the end or against a dependency must not reverse the selected pair.
+  {
+    QSignalSpy writes(r.list.get(), &PluginList::writePluginsList);
+    r.list->shiftPluginsPriority(ixs(r, {"C.esp", "D.esp"}), 1);
+    CHECK(order(r) == start);
+    r.list->shiftPluginsPriority(ixs(r, {"C.esp", "B.esp"}), -1);
+    CHECK(order(r) == start);  // B cannot pass its master A
+    CHECK(writes.isEmpty());
+    r.list->shiftPluginsPriority(ixs(r, {"C.esp", "C.esp"}), -1);
+    CHECK(r.list->priority("C.esp") == 3);
+    r.list->shiftPluginsPriority(ixs(r, {"C.esp"}), 1);
+    CHECK(order(r) == start);
+  }
   // D can't go above the masters, and the game's own plugin stays put
   r.list->sendToPriority({ix(r, "D.esp")}, 0);
   CHECK(order(r) == QStringList({"Skyrim.esm", "Update.esm", "D.esp", "A.esp", "B.esp", "C.esp"}));
@@ -854,6 +867,24 @@ void testDrop()
   const auto flagsOf = [&](const QString& n, int column) { return r.list->flags(ix(r, n, column)); };
   CHECK(!(flagsOf("Skyrim.esm", 0) & Qt::ItemIsDragEnabled));
   CHECK(!(flagsOf("Skyrim.esm", 0) & Qt::ItemIsUserCheckable));
+  CHECK(!(flagsOf("Skyrim.esm", PluginList::COL_PRIORITY) & Qt::ItemIsEditable));
+  CHECK(!r.list->setData(ix(r, "Skyrim.esm", PluginList::COL_PRIORITY), 4, Qt::EditRole));
+  CHECK(!r.list->setPriority("Skyrim.esm", 4));
+  CHECK(!drop(r, {"Skyrim.esm"}, -1));
+  CHECK(r.list->priority("Skyrim.esm") == 0);
+
+  // The row of a plugin dragged before a refresh may now belong to another plugin.
+  {
+    const auto was = order(r);
+    QMimeData stale;
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    QMap<int, QVariant> roles{{Qt::DisplayRole, QString("formerly.esp")}};
+    out << rowOf(r, "D.esp") << int(PluginList::COL_NAME) << roles;
+    stale.setData("application/x-qabstractitemmodeldatalist", bytes);
+    CHECK(!r.list->dropMimeData(&stale, Qt::MoveAction, -1, 0, {}));
+    CHECK(order(r) == was);
+  }
   CHECK(flagsOf("A.esp", 0) & Qt::ItemIsDragEnabled);
   CHECK(flagsOf("A.esp", 0) & Qt::ItemIsUserCheckable);
   CHECK(!(flagsOf("A.esp", 0) & Qt::ItemIsDropEnabled));
@@ -1045,6 +1076,22 @@ void testLocked()
     CHECK(r.list->isESPLocked(rowOf(r, "A.esp")));
   }
 
+  // A mod toggle can enable the plugin outside the list's own checkbox.
+  {
+    Rig p("pluginlist-lock-after-enable");
+    standard(p);
+    p.refresh();
+    const int row = rowOf(p, "C.esp");
+    p.list->lockESPIndex(row, true);
+    CHECK(!p.list->isESPLocked(row));
+    p.list->enableESP("C.esp");
+    CHECK(p.list->loadOrder("C.esp") == 1);
+    p.list->lockESPIndex(row, true);
+    CHECK(p.list->saveTo(p.locked));
+    CHECK(read(p.locked).contains("C.esp|1\r\n"));
+    p.refresh();
+    CHECK(p.list->isESPLocked(rowOf(p, "C.esp")));
+  }
   // lock and unlock one
   Rig q("pluginlist-lock2");
   standard(q);

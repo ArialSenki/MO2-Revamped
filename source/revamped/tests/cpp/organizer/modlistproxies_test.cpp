@@ -506,6 +506,12 @@ void filtering()
   CHECK(with({special(CategoryFactory::HasNexusID, true)}) == N({"Plain"}));
   CHECK(with({special(CategoryFactory::Tracked)}) == N({"Full"}));
   CHECK(with({{ModListSortProxy::TypeCategory, 20, false}}) == N({"Full"}));
+  // Local and built-in filters use separate ID spaces.
+  plain->cats().insert(CategoryFactory::Checked);
+  CHECK(with({{ModListSortProxy::TypeCategory, CategoryFactory::Checked, false}}) ==
+        N({"Plain"}));
+  CHECK(with({special(CategoryFactory::Checked)}) == N({"Full", "DLC"}));
+  plain->cats().clear();
   CHECK(with({{ModListSortProxy::TypeContent, 4, false}}) == N({"Full"}));
   kit::logLines().clear();
   CHECK(with({{static_cast<ModListSortProxy::CriteriaType>(9), 4, false}}).isEmpty());
@@ -520,6 +526,13 @@ void filtering()
   const int options = invalidated.count();
   rig.proxy->setOptions(ModListSortProxy::FilterOr, ModListSortProxy::SeparatorFilter);
   CHECK(invalidated.count() == options);
+  // An update check may change the result of a secondary criterion too.
+  const std::vector<Criteria> updates{special(CategoryFactory::Backup),
+                                      special(CategoryFactory::UpdateAvailable)};
+  CHECK(with(updates) == N({"Full", "Thing_backup"}));
+  plain->m_downgrade = true;
+  CHECK(with(updates) == N({"Plain", "Full", "Thing_backup"}));
+  plain->m_downgrade = false;
   CHECK(with({special(CategoryFactory::Backup, false)}) == N({"Thing_backup"}));
   CHECK(with({}) == all);
   // text alone with "any of them": the text decides
@@ -538,16 +551,31 @@ void filtering()
   rig.proxy->setOptions(ModListSortProxy::FilterAnd, ModListSortProxy::SeparatorFilter);
   CHECK(text("favourite") == N({"Full"}));
   CHECK(text("cloth") == N({"Full"}));
+  rig.proxy->setColumnVisible(ModList::COL_CATEGORY, false);
+  CHECK(rig.names().isEmpty());
+  rig.proxy->setColumnVisible(ModList::COL_CATEGORY, true);
+  CHECK(rig.names() == N({"Full"}));
+  const int resized = invalidated.count();
+  rig.proxy->setColumnVisible(ModList::COL_CATEGORY, true);
+  CHECK(invalidated.count() == resized);
   CHECK(text("cloth ful") == N({"Full"}));  // categories asked once
   CHECK(text("cloth cloth") == N({"Full"}));
   CHECK(text("123") == N({"Full"}));  // the beginning of its Nexus id
   CHECK(text("12345") == N({"Full"}));
+  rig.proxy->setColumnVisible(ModList::COL_MODID, false);
+  CHECK(rig.names().isEmpty());
+  rig.proxy->setColumnVisible(ModList::COL_MODID, true);
+  CHECK(rig.names() == N({"Full"}));
   CHECK(text("45").isEmpty());
   CHECK(text("cloth backup").isEmpty());  // every word
   CHECK(text("plain|backup") == N({"Plain", "Thing_backup"}));
   CHECK(text("plain || dlc") == N({"Plain", "DLC"}));
   CHECK(text("plain OR over;nothing") == N({"Plain", "Overwrite"}));
   CHECK(text(";;").isEmpty());
+  CHECK(text("plain; ;backup") == N({"Plain", "Thing_backup"}));
+  CHECK(text("plain | ") == N({"Plain"}));
+  CHECK(text("cloth\tful") == N({"Full"}));
+  CHECK(text("   ") == all && !rig.proxy->isFilterActive());
   // only in the columns on show
   rig.proxy->setColumnVisible(ModList::COL_NAME, false);
   rig.proxy->setColumnVisible(ModList::COL_NOTES, false);
@@ -574,6 +602,20 @@ void filtering()
   emit rig.list.postDataChanged();  // none open
   QTest::qWait(60);
   CHECK(rig.names() == N({"Thing_backup"}));
+  with({});
+
+  // The pending restore must not undo the user's next click.
+  with({special(CategoryFactory::Backup)});
+  emit rig.list.aboutToChangeData();
+  emit rig.list.postDataChanged();
+  with({});
+  QTest::qWait(60);
+  CHECK(rig.names() == all && !rig.proxy->isFilterActive());
+  with({special(CategoryFactory::Backup)});
+  emit rig.list.aboutToChangeData();
+  emit rig.list.postDataChanged();
+  with({special(CategoryFactory::Checked)});
+  CHECK(QTest::qWaitFor([&] { return rig.names() == N({"Full", "DLC"}); }, 5000));
   with({});
 
   // without a profile nothing is shown

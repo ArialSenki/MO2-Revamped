@@ -658,6 +658,18 @@ void testNexusResume()
   f.dm->pauseDownload(f.find("r.7z"));
   CHECK(f.waitState("r.7z", S::STATE_PAUSED));
   const qint64 part = QFileInfo(f.path("r.7z.unfinished")).size();
+  // The replacement has no usable link. Don't discard the old URL or
+  // touch the partial file, so a manual resume remains possible.
+  f.dm->addNXMDownload(link(80, 81), false);
+  const auto pending = f.host.last("fileinfo");
+  f.dm->nxmFileInfoAvailable("skyrimspecialedition", 80, 81, pending.userData,
+                             fileMap("r.7z", "R", 81), pending.id);
+  const auto badUrl = f.host.last("url");
+  f.dm->nxmDownloadURLsAvailable("skyrimspecialedition", 80, 81, badUrl.userData,
+                                 QVariantList{serverMap("CDN", "http://plain.test/r.7z")}, badUrl.id);
+  CHECK(messages.size() == 1 && messages.back().contains("no usable download link"));
+  CHECK(f.dm->numPendingDownloads() == 0 && f.is("r.7z", S::STATE_PAUSED));
+  CHECK(QFileInfo(f.path("r.7z.unfinished")).size() == part);
   f.dm->addNXMDownload(link(80, 81), false);
   answer(80, 81, "r.7z");
   CHECK(f.dm->numPendingDownloads() == 0);
@@ -1244,6 +1256,18 @@ void testNexusLink()
   f.dm->addNXMDownload(link, false);
   CHECK(g_closer->texts.size() == started + 1);
 
+  // The same mod/file pair in another supported game is a separate link.
+  FakeGame oldSkyrim("Skyrim", "skyrim", "Skyrim");
+  f.host.addGame(&oldSkyrim);
+  f.dm->addNXMDownload("nxm://skyrim/mods/12/files/34", false);
+  CHECK(f.dm->numPendingDownloads() == 1);
+  const auto otherGame = f.host.last("fileinfo");
+  CHECK(otherGame.game == "Skyrim");
+  if (otherGame.game == "Skyrim") {
+    f.dm->removePendingDownload(std::make_tuple(QString("Skyrim"), 12, 34));
+    f.dm->nxmFileInfoAvailable("skyrim", 12, 34, otherGame.userData, QVariantMap{}, otherGame.id);
+  }
+
   // and asking about it, visiting its page: not before it has its file
   const int running = f.find("mod-12.7z");
   f.dm->queryInfo(running);
@@ -1435,6 +1459,65 @@ void testNexusInfo()
   d = f.host.last("description");
   f.dm->nxmRequestFailed("SkyrimSE", 43, 0, d.userData, d.id, 500, "another mod's");
   CHECK(f.stateOf("r4.7z") == S::STATE_FETCHINGMODINFO);
+}
+
+// Installed and uninstalled rows temporarily enter fetching states for a
+// manual lookup. Completing, failing or cancelling that lookup is not a
+// new download, and must not reset which rows "hide installed" selects.
+void testQueryState()
+{
+  Fix f("dl-requery");
+  const auto path = f.path("ui.7z");
+  nexusFile(f, "ui.7z", 64532, 7, "SkyrimSE");
+  int completed = 0;
+  f.dm->onDownloadComplete([&](int) { ++completed; });
+  f.dm->markInstalled(f.find("ui.7z"));
+  const auto query = [&] {
+    f.dm->queryInfo(f.find("ui.7z"));
+    return f.host.last("description");
+  };
+  auto d = query();
+  const QVariantMap full{{"name", "Oxygen Meter 2"}, {"category_id", 42}};
+  f.dm->nxmDescriptionAvailable("SkyrimSE", 64532, d.userData, full, d.id);
+  CHECK(f.stateOf("ui.7z") == S::STATE_INSTALLED);
+  CHECK(DownloadLogic::readMeta(path).installed);
+  d = query();
+  f.dm->nxmDescriptionAvailable("SkyrimSE", 64532, d.userData, QVariantMap{}, d.id);
+  CHECK(DownloadLogic::readMeta(path).category == 42);
+  CHECK(DownloadLogic::readMeta(path).modName == "Oxygen Meter 2");
+  f.dm->refreshList();
+  CHECK(f.stateOf("ui.7z") == S::STATE_INSTALLED);
+
+  f.dm->markUninstalled(f.find("ui.7z"));
+  d = query();
+  f.dm->nxmRequestFailed("SkyrimSE", 64532, 0, d.userData, d.id, 500, "down");
+  CHECK(f.stateOf("ui.7z") == S::STATE_UNINSTALLED);
+  CHECK(DownloadLogic::readMeta(path).uninstalled);
+  d = query();
+  f.dm->pauseDownload(f.find("ui.7z"));
+  f.dm->nxmDescriptionAvailable("SkyrimSE", 64532, d.userData, QVariantMap{{"category_id", 3}}, d.id);
+  CHECK(DownloadLogic::readMeta(path).category == 42);
+  CHECK(f.stateOf("ui.7z") == S::STATE_UNINSTALLED);
+
+  f.dm->queryInfoMd5(f.find("ui.7z"));
+  auto m = f.host.last("md5");
+  QVariantMap file{{"file_id", 7}, {"description", "known"}, {"category_id", 1}};
+  QVariantMap mod{{"mod_id", 64532}, {"name", "Oxygen Meter 2"}};
+  f.dm->nxmFileInfoFromMd5Available("skyrimspecialedition", m.userData,
+      QVariantList{QVariantMap{{"file_details", file}, {"mod", mod}}}, m.id);
+  CHECK(DownloadLogic::readMeta(path).category == 42);
+  CHECK(DownloadLogic::readMeta(path).fileCategory == 1);
+  CHECK(f.stateOf("ui.7z") == S::STATE_UNINSTALLED);
+  // Falling back to a name lookup and cancelling the prompt restores the old state too.
+  nexusFile(f, "unknown.7z", 0, 0, "SkyrimSE");
+  f.dm->markInstalled(f.find("unknown.7z"));
+  f.dm->queryInfoMd5(f.find("unknown.7z"));
+  m = f.host.last("md5");
+  f.host.modIDFromName = -1;
+  f.host.modIDAnswers = {std::nullopt};
+  f.dm->nxmFileInfoFromMd5Available("SkyrimSE", m.userData, QVariantList{}, m.id);
+  CHECK(f.stateOf("unknown.7z") == S::STATE_INSTALLED);
+  CHECK(completed == 0);
 }
 
 // the MD5 search and the questions of queryInfo
@@ -2266,6 +2349,7 @@ int main(int argc, char** argv)
     run("testNexusLink", testNexusLink);
     run("testNexusInfo", testNexusInfo);
     run("testQueries", testQueries);
+    run("testQueryState", testQueryState);
     run("testOpening", testOpening);
     run("testPauseResume", testPauseResume);
     run("testBadReplies", testBadReplies);

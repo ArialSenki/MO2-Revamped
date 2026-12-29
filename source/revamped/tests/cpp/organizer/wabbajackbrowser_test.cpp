@@ -255,7 +255,8 @@ struct Rig
   {
     CHECK(serve("modListSummary.json", json(report)));
     CHECK(serve("repositories.json",
-                json(QJsonObject{{"repo", "https://repo.test/modlists.json"},
+                json(QJsonObject{{"repo", "https://raw.githubusercontent.com/repo.test/modlists.json"},
+                                 {"other", "https://other.test/unlisted.json"},
                                  {"bad", "http://repo.test/insecure.json"}})));
     CHECK(serve("repo.test/modlists.json", json(entries)));
     pump(40);
@@ -357,7 +358,7 @@ void testGallery()
              list("Delta", "unknowngame", true,
                   {{"download_metadata", QJsonObject{{"SizeOfArchives", 5}}}})},
             {QJsonObject{{"machineURL", "repo/zeta"}, {"has_failures", true}}});
-  CHECK(times("insecure") == 0);  // only https repositories
+  CHECK(times("insecure") == 0 && times("unlisted") == 0);
   CHECK(r.button("Refresh")->isEnabled());
   // official lists, not the adult or utility ones, sorted by name; the managed game
   // is chosen
@@ -471,7 +472,7 @@ void testGalleryFailures()
     r.open();
     serve("modListSummary.json", {}, QNetworkReply::ContentNotFoundError);
     serve("repositories.json",
-          json(QJsonObject{{"repo", "https://repo.test/modlists.json"}}));
+          json(QJsonObject{{"repo", "https://raw.githubusercontent.com/repo.test/modlists.json"}}));
     serve("repo.test", {}, QNetworkReply::ContentNotFoundError);
     CHECK(r.status() ==
           "Wabbajack's gallery can't be read right now. Try Refresh in a while.");
@@ -482,8 +483,8 @@ void testGalleryFailures()
     r.open();
     serve("modListSummary.json", "[]");
     serve("repositories.json",
-          json(QJsonObject{{"a", "https://a.test/l.json"},
-                           {"b", "https://b.test/l.json"}}));
+          json(QJsonObject{{"a", "https://raw.githubusercontent.com/a.test/l.json"},
+                           {"b", "https://raw.githubusercontent.com/b.test/l.json"}}));
     serve("a.test", json(QJsonArray{list("Alpha")}));
     CHECK(r.titles().isEmpty());
     serve("b.test", {}, QNetworkReply::TimeoutError);
@@ -534,17 +535,17 @@ void testLinksAndPictures()
                 {{"readme", "https://example.com/readme"},
                  {"websiteURL", "http://example.com/site"},
                  {"discordURL", "https://discord.gg/x"},
-                 {"image", "https://img.test/a.png"}}),
+                 {"image", "https://raw.githubusercontent.com/img.test/a.png"}}),
            list("Beta", "skyrimspecialedition", true, {},
                 {{"readme", "file:///C:/Windows/win.ini"},
                  {"websiteURL", "ms-settings:x"},
                  {"image", "http://192.168.1.1/p.png"}}),
            list("Gamma", "skyrimspecialedition", true, {},
-                {{"image", "https://img.test/a.png"}}),
+                {{"image", "https://raw.githubusercontent.com/img.test/a.png"}}),
            list("Delta", "skyrimspecialedition", true, {},
-                {{"image", "https://img.test/moved.png"}}),
+                {{"image", "https://raw.githubusercontent.com/img.test/moved.png"}}),
            list("Eta", "skyrimspecialedition", true, {},
-                {{"image", "https://img.test/huge.png"}})});
+                {{"image", "https://raw.githubusercontent.com/img.test/huge.png"}})});
   r.select("Alpha");
   r.button("Readme")->click();
   r.button("Website")->click();
@@ -571,14 +572,14 @@ void testLinksAndPictures()
     return QColor();
   };
   CHECK(color("Alpha") == QColor(Qt::green) && color("Gamma") == QColor(Qt::green));
-  // sent on to the local network or down to http: stopped; elsewhere on https: followed
+  // only same-origin HTTPS redirects can continue
   dltest::ManualReply* moved = asked("moved.png");
   CHECK(moved != nullptr);
   int allowed = 0;
   QObject::connect(moved, &QNetworkReply::redirectAllowed, moved, [&] {
     ++allowed;
   });
-  emit moved->redirected(QUrl("https://cdn.test/moved.png"));
+  emit moved->redirected(QUrl("https://raw.githubusercontent.com/cdn.test/moved.png"));
   CHECK(allowed == 1 && !moved->wasAborted);
   emit moved->redirected(QUrl("http://cdn.test/moved.png"));
   CHECK(moved->wasAborted);
@@ -1027,7 +1028,7 @@ void testLateAnswers()
     CHECK(!r.says("can't be read") && r.titles().isEmpty());
     // an older repository's lists don't join the newer reading
     CHECK(serve("repositories.json",
-                json(QJsonObject{{"repo", "https://old.test/modlists.json"}})));
+                json(QJsonObject{{"repo", "https://raw.githubusercontent.com/old.test/modlists.json"}})));
     dltest::ManualReply* repository = asked("old.test/modlists.json");
     CHECK(repository != nullptr);
     emit r.button("Refresh")->clicked();

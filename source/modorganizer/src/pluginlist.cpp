@@ -805,19 +805,28 @@ void PluginList::shiftPluginsPriority(const QModelIndexList& indices, int offset
       allIndex.push_back(idx.row());
     }
   }
-  std::sort(allIndex.begin(), allIndex.end(), [=](int lhs, int rhs) {
-    bool cmp = m_ESPs[lhs].priority < m_ESPs[rhs].priority;
-    return offset > 0 ? !cmp : cmp;
+  std::sort(allIndex.begin(), allIndex.end(), [this, offset](int lhs, int rhs) {
+    const int a = m_ESPs[lhs].priority, b = m_ESPs[rhs].priority;
+    return offset > 0 ? a > b : a < b;
   });
+  allIndex.erase(std::unique(allIndex.begin(), allIndex.end()), allIndex.end());
 
-  // the indices are rebuilt and the view notified once for the whole batch
-  bool moved = false;
-  for (auto index : allIndex) {
-    int newPriority = m_ESPs[index].priority + offset;
-    if (newPriority >= 0 && newPriority < rowCount()) {
-      setPluginPriority(index, newPriority, false, true);
-      moved = true;
+  // A selected row may be stopped by a master, a child or the end of the
+  // list. Keep the following rows on their side of its actual position.
+  int boundary = offset > 0 ? rowCount() : -1;
+  bool moved   = false;
+  for (int row : allIndex) {
+    const int old          = m_ESPs[row].priority;
+    const qint64 requested = static_cast<qint64>(old) + offset;
+    if (requested >= 0 && requested < rowCount()) {
+      int target = static_cast<int>(requested);
+      target = offset > 0 ? std::min(target, boundary - 1) : std::max(target, boundary + 1);
+      if (target != old) {
+        setPluginPriority(row, target, false, true);
+        moved |= m_ESPs[row].priority != old;
+      }
     }
+    boundary = m_ESPs[row].priority;
   }
   if (moved) {
     updateIndices();
@@ -1128,10 +1137,11 @@ bool PluginList::isForceLoaded(int index) const
 void PluginList::lockESPIndex(int index, bool lock)
 {
   if (lock) {
-    if (!m_ESPs.at(index).forceLoaded)
-      m_LockedOrder[getName(index)] = m_ESPs.at(index).loadOrder;
-    else
+    const auto& plugin = m_ESPs.at(index);
+    if (plugin.forceLoaded || !plugin.enabled || plugin.loadOrder < 0) {
       return;
+    }
+    m_LockedOrder[plugin.name] = plugin.loadOrder;
   } else {
     auto iter = m_LockedOrder.find(getName(index));
     if (iter != m_LockedOrder.end()) {
@@ -1319,7 +1329,10 @@ bool PluginList::setPriority(const QString& name, int newPriority)
     return false;
   }
 
-  int rowIndex = findPluginByPriority(oldPriority);
+  const int rowIndex = findPluginByPriority(oldPriority);
+  if (rowIndex < 0 || m_ESPs[rowIndex].forceLoaded) {
+    return false;
+  }
 
   // We need to increment newPriority if its above the old one, otherwise the
   // plugin is place right below the new priority.
@@ -1513,6 +1526,9 @@ int PluginList::indexOfName(const QString& name) const
 
 void PluginList::generatePluginIndexes()
 {
+  // Enabling a mod also changes the load order. In that path only the
+  // indexes are rebuilt, and a lock would otherwise save a stale slot or -1.
+  syncLoadOrder();
   auto gamePlugins = m_Host.gamePlugins();
   const bool lightPluginsSupported =
       gamePlugins ? gamePlugins->lightPluginsAreSupported() : false;
@@ -1964,7 +1980,11 @@ bool PluginList::hasInfo(const ESPInfo& esp, const AdditionalInfo* info) const
 
 bool PluginList::setData(const QModelIndex& modIndex, const QVariant& value, int role)
 {
-  QString modName                    = modIndex.data().toString();
+  if (!isValidRow(modIndex) || modIndex.model() != this ||
+      (role == Qt::EditRole && m_ESPs[modIndex.row()].forceLoaded)) {
+    return false;
+  }
+  const QString modName = m_ESPs[modIndex.row()].name;
   IPluginList::PluginStates oldState = state(modName);
 
   bool result = false;
@@ -2038,7 +2058,7 @@ Qt::ItemFlags PluginList::flags(const QModelIndex& modelIndex) const
     if (!m_ESPs[index].forceLoaded && !m_ESPs[index].forceEnabled &&
         !m_ESPs[index].forceDisabled)
       result |= Qt::ItemIsUserCheckable;
-    if (modelIndex.column() == COL_PRIORITY)
+    if (modelIndex.column() == COL_PRIORITY && !m_ESPs[index].forceLoaded)
       result |= Qt::ItemIsEditable;
     result &= ~Qt::ItemIsDropEnabled;
   } else {
@@ -2128,9 +2148,22 @@ bool PluginList::dropMimeData(const QMimeData* mimeData, Qt::DropAction action, 
     int sourceRow, col;
     QMap<int, QVariant> roleDataMap;
     stream >> sourceRow >> col >> roleDataMap;
-    if (col == 0) {  // only add each row once
-      sourceRows.push_back(sourceRow);
+    if (stream.status() != QDataStream::Ok || sourceRow < 0 || sourceRow >= rowCount()) {
+      return false;
     }
+    if (col == COL_NAME) {  // only add each row once
+      // A refresh while dragging may have put another plugin in this row.
+      const auto& plugin = m_ESPs[sourceRow];
+      if (roleDataMap.value(Qt::DisplayRole).toString() != plugin.name) {
+        return false;
+      }
+      if (!plugin.forceLoaded && !plugin.forceDisabled) {
+        sourceRows.push_back(sourceRow);
+      }
+    }
+  }
+  if (sourceRows.empty()) {
+    return false;
   }
 
   if (row == -1) {

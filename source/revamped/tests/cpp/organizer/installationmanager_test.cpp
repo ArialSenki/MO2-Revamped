@@ -20,6 +20,8 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QProgressDialog>
+#include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTextDocument>
 #include <QThreadPool>
@@ -472,6 +474,43 @@ void testCustom()
   CHECK(r4 && byName.m_Installs == 1 && g.simple.m_Installs == 0);
   byName.m_SupportsName = false;
   CHECK(g.install(g.downloads + "/odd.zip", "Odd").result() == R::RESULT_NOTATTEMPTED);
+}
+
+// Stand in for 2.0.0's C# plugin. Never load a managed runtime or run code
+// from an archive. Declining must stop the install, even in a collection.
+void testCollectionScriptConsent()
+{
+  Env e("im-collection-consent");
+  const auto previous = qApp->property("mo2r.collectionInstall");
+  const auto restore  = qScopeGuard([&] {
+    qApp->setProperty("mo2r.collectionInstall", previous);
+  });
+  qApp->setProperty("mo2r.collectionInstall", true);
+  e.simple.m_Name   = "Fomod Installer C#";
+  e.simple.m_Result = R::RESULT_CANCELED;
+  e.simple.m_Do     = [&](GuessedValue<QString>&, std::shared_ptr<MOBase::IFileTree>&) {
+    CHECK(!qApp->property("mo2r.collectionInstall").toBool());
+    QDialog prompt;
+    prompt.setObjectName("FomodCSharpPredialog");
+    QPushButton run("Install", &prompt);
+    run.setDefault(true);
+    prompt.show();
+    CHECK(!run.isDefault() && !run.autoDefault());
+  };
+  const auto result = e.install(e.zip("Consent.zip", simpleFiles()), "Consent");
+  CHECK(e.simple.m_Installs == 1);
+  CHECK(result.result() == R::RESULT_CANCELED);
+  CHECK(!exists(e.mod("Consent")));
+  CHECK(qApp->property("mo2r.collectionInstall").toBool());
+
+  // A second mod using XML still has the collection's ordinary workflow.
+  e.simple.m_Name   = "Fomod Installer";
+  e.simple.m_Result = R::RESULT_SUCCESS;
+  e.simple.m_Do     = [&](GuessedValue<QString>&, std::shared_ptr<MOBase::IFileTree>&) {
+    CHECK(qApp->property("mo2r.collectionInstall").toBool());
+  };
+  CHECK(ok(e.install(e.zip("Normal.zip", simpleFiles()), "Normal")));
+  CHECK(e.simple.m_Installs == 2);
 }
 
 // a collection's file that no installer recognises goes in as it is laid out
@@ -1487,18 +1526,16 @@ void testWinRAR()
   memory()["winrarFallback"] = QDialogButtonBox::No;
   CHECK(e.install(a, "Rar2").result() == R::RESULT_NOTATTEMPTED);
 
-  // an old WinRAR: asked every time, whatever was said before
-  memory()["winrarFallback"] = QDialogButtonBox::NoButton;
+  // A remembered answer only applies to an eligible version.
   e.host.winrarOk = false;
-  g_closer->answers = {QMessageBox::No};
+  memory()["winrarFallback"] = QDialogButtonBox::NoButton;
   CHECK(e.install(a, "Rar4").result() == R::RESULT_NOTATTEMPTED);
-  CHECK(logged("older than 7.13"));
-  g_closer->answers = {QMessageBox::Yes};
-  CHECK(ok(e.install(a, "Rar5")));
-  // one yes for always counts for the old one too
+  CHECK(logged("MO2 requires a verified version"));
   memory()["winrarFallback"] = QDialogButtonBox::Yes;
-  e.host.winrarVer           = "";
-  CHECK(ok(e.install(a, "Rar6")));
+  CHECK(e.install(a, "Rar5").result() == R::RESULT_NOTATTEMPTED);
+  e.host.winrarVer = "";
+  CHECK(e.install(a, "Rar6").result() == R::RESULT_NOTATTEMPTED);
+  CHECK(e.host.winrarArchives.size() == 1);
 
   // the folder WinRAR extracted to can't be removed after the install: a file of it is in use
   HANDLE kept = INVALID_HANDLE_VALUE;
@@ -1946,6 +1983,7 @@ int main(int argc, char** argv)
   run("testLogCallback", testLogCallback);
   run("testInstallers", testInstallers);
   run("testCustom", testCustom);
+  run("testCollectionScriptConsent", testCollectionScriptConsent);
   run("testCollectionLayout", testCollectionLayout);
   run("testMixedCaseFomodArchive", testMixedCaseFomodArchive);
   run("testInstallerExtracts", testInstallerExtracts);

@@ -274,7 +274,9 @@ void ModInfoRegular::readMeta()
     if (ok && (categoryID != 0) &&
         (CategoryFactory::instance().categoryExists(categoryID))) {
       m_Categories.insert(categoryID);
-      if (iter == categories.begin()) {
+      // A deleted or invalid first ID must not leave the mod without a
+      // primary. Respect the order in meta.ini, not the sorted set.
+      if (m_PrimaryCategory == -1) {
         m_PrimaryCategory = categoryID;
       }
     }

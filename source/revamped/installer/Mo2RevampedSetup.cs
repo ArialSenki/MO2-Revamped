@@ -457,7 +457,13 @@ namespace Mo2RevampedSetup
             DeleteDirectory(path, false);
         }
         private static void SetAttributes(string path, FileAttributes attributes) { Changing("attributes", path); if (SafeFiles.Active) SafeFiles.SetAttributes(path, attributes); else File.SetAttributes(path, attributes); }
-        private static void CopyFile(string source, string destination, bool overwrite) { Changing("write", destination); if (SafeFiles.Active) SafeFiles.CopyFile(source, destination, overwrite); else File.Copy(source, destination, overwrite); }
+        private static void CopyFile(string source, string destination, bool overwrite)
+        {
+            Changing("write", destination);
+            if (SafeFiles.Active) SafeFiles.CopyFile(source, destination, overwrite);
+            else if (WineHost.NativeWine) File.Copy(source, destination, overwrite);
+            else throw new InvalidOperationException("Windows could not verify file handles.");
+        }
         private static void MoveFile(string source, string destination) { Changing("delete", source); Changing("write", destination); if (SafeFiles.Active) SafeFiles.Rename(source, destination, false); else File.Move(source, destination); }
         // the setup never asks for a backup here: with handles it is a rename over the file
         private static void SwapFile(string source, string destination, string backup, bool ignoreMetadataErrors)
@@ -600,8 +606,16 @@ namespace Mo2RevampedSetup
                 throw new InvalidOperationException("Windows could not verify file handles.");
             SafeFiles.CheckPath(request.TargetDirectory);
             System.Threading.Mutex gate = null;
+            SecurityIdentifier previousAccount = migrationAccount;
             try
             {
+                // Refuse a different UAC account before closing MO2 or changing
+                // anything. Resolve WTS once for this synchronous migration.
+                if (request.Mode == SetupMode.Migrate && !WineHost.NativeWine)
+                {
+                    migrationAccount = MigrationSessionAccount();
+                    using (MigrationIdentity()) { }
+                }
                 gate = TargetGate(TargetKey(Path.GetFullPath(request.TargetDirectory)));
                 bool owned;
                 try { owned = gate.WaitOne(0); }
@@ -616,7 +630,11 @@ namespace Mo2RevampedSetup
                     RemoveOrphanUninstallEntries();
                 }
             }
-            finally { if (gate != null) gate.Dispose(); }
+            finally
+            {
+                migrationAccount = previousAccount;
+                if (gate != null) gate.Dispose();
+            }
         }
 
         // the lock of one installation (its TargetKey), shared by every setup
@@ -999,6 +1017,11 @@ namespace Mo2RevampedSetup
         // when unknown, or a service account (a deployment tool's silent run)
         private static SecurityIdentifier InstallFolderUser()
         {
+            return SessionAccount(false);
+        }
+
+        private static SecurityIdentifier SessionAccount(bool requireSession)
+        {
             SecurityIdentifier user = null;
             const int WtsDomainName = 7;
             string name = SessionUserName();
@@ -1007,6 +1030,7 @@ namespace Mo2RevampedSetup
                 string domain = null;
                 try { domain = SessionText(WtsDomainName); }
                 catch { } // cov-exclude: WTSQuerySessionInformation answers or returns null, it doesn't throw
+                if (requireSession && (String.IsNullOrWhiteSpace(name) || String.IsNullOrWhiteSpace(domain))) return null;
                 try
                 {
                     NTAccount account = String.IsNullOrEmpty(domain) ? new NTAccount(name) : new NTAccount(domain, name);
@@ -1020,7 +1044,8 @@ namespace Mo2RevampedSetup
             }
             else
             {
-                user = WindowsIdentity.GetCurrent().User;
+                if (requireSession) return null;
+                using (WindowsIdentity current = WindowsIdentity.GetCurrent()) user = current.User;
             }
             if (user == null) return null;
             foreach (WellKnownSidType service in new WellKnownSidType[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.LocalServiceSid, WellKnownSidType.NetworkServiceSid })
@@ -1805,7 +1830,7 @@ namespace Mo2RevampedSetup
 
                 string markerPath = Path.Combine(root, "MO2-Revamped.install");
                 if (File.Exists(markerPath) && String.Equals(
-                        File.ReadAllText(markerPath, Encoding.UTF8).Trim(),
+                        ReadInputText(markerPath).Trim(),
                         "MO2-REVAMPED-INSTALLATION-MARKER",
                         StringComparison.Ordinal))
                     return true;
@@ -1815,7 +1840,7 @@ namespace Mo2RevampedSetup
                 string legacyIni = Path.Combine(root, "MO2-Revamped.ini");
                 string legacyIcon = Path.Combine(root, "MO2-Revamped.ico");
                 if (!File.Exists(legacyIni) || !File.Exists(legacyIcon)) return false;
-                string[] lines = File.ReadAllText(legacyIni, Encoding.UTF8)
+                string[] lines = ReadInputText(legacyIni)
                     .Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
                 bool inSettings = false;
                 bool hasSettings = false;
@@ -2716,7 +2741,7 @@ namespace Mo2RevampedSetup
         private static void RemoveDeadNxmHandlerEntries(string iniPath, string target)
         {
             if (!File.Exists(iniPath)) return;
-            string text = File.ReadAllText(iniPath, Encoding.UTF8);
+            string text = ReadInputText(iniPath);
             string newline = text.Contains("\r\n") ? "\r\n" : "\n";
             string[] lines = text.Replace("\r\n", "\n").Split('\n');
             int start = -1, end = lines.Length;
@@ -4114,13 +4139,42 @@ namespace Mo2RevampedSetup
         [DllImport("kernel32.dll")]
         private static extern bool CloseHandle(IntPtr handle);
 
+        // The account whose credentials UAC accepted may own unrelated files.
+        // Removing administrator privileges does not change that account's SID.
+        // Never substitute the setup's identity for an unknown session owner.
+        [ThreadStatic]
+        private static SecurityIdentifier migrationAccount;
+
+        private static UnauthorizedAccessException MigrationAccountError()
+        {
+            return new UnauthorizedAccessException(InstallerText.Language == "es"
+                ? "No se pudo confirmar que el instalador se esté ejecutando con la cuenta de la sesión de Windows. Para migrar los datos, vuelve a abrir el instalador con esa misma cuenta."
+                : "Setup could not verify that it is running as the signed-in Windows user. To migrate your data, reopen setup with that same account.");
+        }
+
+        private static bool SameMigrationUser(SecurityIdentifier session, SecurityIdentifier token)
+        {
+            return session != null && session.Equals(token);
+        }
+
+        private static SecurityIdentifier MigrationSessionAccount()
+        {
+            SecurityIdentifier user = SessionAccount(true);
+            if (user == null) throw MigrationAccountError();
+            return user;
+        }
+
         // A configured mods directory may legitimately live outside the instance.
         // Discover and open its files only with the user's filtered Windows token.
         private static IDisposable MigrationIdentity()
         {
-            if (WineHost.NativeWine || !IsElevatedProcess()) return null;
+            if (WineHost.NativeWine) return null;
             using (WindowsIdentity current = WindowsIdentity.GetCurrent())
             {
+                // Preview and single-file reads outside Execute need the same check.
+                SecurityIdentifier session = migrationAccount ?? MigrationSessionAccount();
+                if (!SameMigrationUser(session, current.User)) throw MigrationAccountError();
+                if (!new WindowsPrincipal(current).IsInRole(WindowsBuiltInRole.Administrator)) return null;
                 IntPtr linked;
                 SecurityIdentifier admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
                 byte[] bytes = new byte[admins.BinaryLength];
@@ -4140,7 +4194,7 @@ namespace Mo2RevampedSetup
                 {
                     using (WindowsIdentity identity = new WindowsIdentity(linked))
                     {
-                        if (!identity.User.Equals(current.User) ||
+                        if (!SameMigrationUser(session, identity.User) ||
                             new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
                             throw new UnauthorizedAccessException("Expected a limited user token.");
                         return identity.Impersonate();
@@ -4238,6 +4292,12 @@ namespace Mo2RevampedSetup
         {
             string full = Path.Combine(root, name);
             if (File.Exists(full)) result.Add(new CopyEntry { SourcePath = full, RelativePath = name });
+        }
+
+        private static string ReadInputText(string path)
+        {
+            using (FileStream file = SafeFiles.OpenInput(path))
+            using (StreamReader reader = new StreamReader(file, Encoding.UTF8, true)) return reader.ReadToEnd();
         }
 
         private static string[] ReadIniLines(string path)
@@ -6790,8 +6850,7 @@ namespace Mo2RevampedSetup
 
         private static string HashFile(string path)
         {
-            using (FileStream stream = File.OpenRead(path))
-            using (SHA256 sha = SHA256.Create()) return BytesToHex(sha.ComputeHash(stream));
+            return InputHash(path);
         }
 
         private static string HashBytes(byte[] bytes)

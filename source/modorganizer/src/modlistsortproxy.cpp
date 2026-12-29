@@ -67,10 +67,21 @@ void ModListSortProxy::updateFilterActive()
 
 void ModListSortProxy::setCriteria(const std::vector<Criteria>& criteria)
 {
-  // avoid refreshing the filter unless we are checking all mods for update.
+  // An edit temporarily suspends the criteria. A quick filter or Clear
+  // chosen before the deferred restore must replace the saved selection.
+  if (m_ChangeDepth > 0) {
+    m_PreChangeCriteria = criteria;
+    return;
+  }
+  applyCriteria(criteria);
+}
+
+void ModListSortProxy::applyCriteria(const std::vector<Criteria>& criteria)
+{
   const bool changed = (criteria != m_Criteria);
-  const bool isForUpdates =
-      (!criteria.empty() && criteria[0].id == CategoryFactory::UpdateAvailable);
+  const bool isForUpdates = std::any_of(criteria.begin(), criteria.end(), [](const auto& c) {
+    return c.type == TypeSpecial && c.id == CategoryFactory::UpdateAvailable;
+  });
 
   if (changed || isForUpdates) {
     const auto shown = modsShown();
@@ -232,12 +243,13 @@ bool ModListSortProxy::lessThan(const QModelIndex& left, const QModelIndex& righ
 
 void ModListSortProxy::updateFilter(const QString& filter)
 {
-  if (m_Filter == filter) {
+  const auto query = filter.simplified();
+  if (m_Filter == query) {
     return;
   }
 
   const auto shown = modsShown();
-  m_Filter = filter;
+  m_Filter = query;
   m_FilterSegments.clear();
 
   if (!m_Filter.isEmpty()) {
@@ -250,6 +262,10 @@ void ModListSortProxy::updateFilter(const QString& filter)
     m_FilterSegments.reserve(static_cast<std::size_t>(orSegments.size()));
     for (const auto& segment : orSegments) {
       const auto words = segment.split(" ", Qt::SkipEmptyParts);
+      // A blank alternative between separators would match every mod.
+      if (words.isEmpty()) {
+        continue;
+      }
       std::vector<FilterKeyword> keywords;
       keywords.reserve(static_cast<std::size_t>(words.size()));
       for (const auto& word : words) {
@@ -331,9 +347,14 @@ bool ModListSortProxy::criteriaMatchMod(ModInfo::Ptr info, bool enabled,
   bool b = false;
 
   switch (c.type) {
-  case TypeSpecial:  // fall-through
-  case TypeCategory: {
+  case TypeSpecial: {
     b = categoryMatchesMod(info, enabled, c.id);
+    break;
+  }
+
+  case TypeCategory: {
+    // User category IDs can coincide with a built-in filter ID.
+    b = info->categorySet(c.id);
     break;
   }
 
@@ -545,7 +566,22 @@ bool ModListSortProxy::filterMatchesMod(ModInfo::Ptr info, bool enabled) const
 
 void ModListSortProxy::setColumnVisible(int column, bool visible)
 {
+  // Header resizing sends this even if visibility did not change.
+  if ((column != ModList::COL_NAME && column != ModList::COL_CATEGORY &&
+       column != ModList::COL_NOTES && column != ModList::COL_MODID) ||
+      m_EnabledColumns[column] == visible) {
+    return;
+  }
+
+  if (m_Filter.isEmpty()) {
+    m_EnabledColumns[column] = visible;
+    return;
+  }
+
+  const auto shown = modsShown();
   m_EnabledColumns[column] = visible;
+  applyFilterChange(shown);
+  emit filterInvalidated();
 }
 
 void ModListSortProxy::setOptions(ModListSortProxy::FilterMode mode,
@@ -746,7 +782,7 @@ void ModListSortProxy::aboutToChangeData()
   // and the filter was lost while its panel still showed it ticked
   if (m_ChangeDepth++ == 0) {
     m_PreChangeCriteria = m_Criteria;
-    setCriteria({});
+    applyCriteria({});
   }
 }
 
@@ -757,8 +793,7 @@ void ModListSortProxy::postDataChanged()
   // new editor can be opened
   QTimer::singleShot(10, this, [this]() {
     if (m_ChangeDepth > 0 && --m_ChangeDepth == 0) {
-      setCriteria(m_PreChangeCriteria);
-      m_PreChangeCriteria.clear();
+      applyCriteria(std::exchange(m_PreChangeCriteria, {}));
     }
   });
 }

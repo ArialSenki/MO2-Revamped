@@ -506,6 +506,14 @@ void menus()
   CHECK(r.driver.menuEntries.contains("Delete..."));
   CHECK(r.driver.menuEntries.contains("Hide downloads/All…"));
   CHECK(!r.driver.menuEntries.contains("Un-hide all"));
+  // Both IDs are known but the category is missing. Fetch only the
+  // mod description, and keep the link to the page available.
+  CHECK(entries.contains("Query info"));
+  r.menuOn("ready.7z", "Query info");
+  CHECK(r.manager.asked.contains("description 0"));
+  r.manager.downloads.front().info->categoryID = 42;
+  r.menuOn("ready.7z");
+  CHECK(!r.downloadEntries().contains("Query info"));
   // what is not known on Nexus can be asked
   r.menuOn("uninstalled.7z");
   CHECK(r.downloadEntries().contains("Query info"));
@@ -521,6 +529,7 @@ void menus()
   CHECK(!r.driver.menuEntries.contains("Delete..."));
   CHECK(!r.driver.menuEntries.contains("Hide"));
   CHECK(!r.downloadEntries().contains("Open meta file"));
+  CHECK(!r.downloadEntries().contains("Query info"));
   // under way, stopped and stopping
   r.menuOn("running.7z");
   CHECK(r.downloadEntries() == QStringList({"Pause", "Cancel", "Show in folder"}));

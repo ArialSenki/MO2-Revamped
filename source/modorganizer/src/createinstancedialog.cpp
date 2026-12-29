@@ -508,6 +508,15 @@ static void writeInstanceFiles(const CreateInstanceDialog::CreationInfo& ci,
                                std::vector<std::unique_ptr<DirectoryCreator>>& dirs,
                                const std::function<void(QString)>& log)
 {
+  // The name was checked on an earlier page. A different instance may
+  // have been created there while the user was reviewing the settings.
+  const QFileInfo ini(ci.iniPath);
+  if (ini.isFile() || ini.isSymLink()) {
+    log(QObject::tr("An instance with this name already exists.") +
+        QStringLiteral(" ") + QDir::toNativeSeparators(ci.iniPath));
+    throw Failed();
+  }
+
   auto createDir = [&](QString path) {
     return DirectoryCreator::create(path, log);
   };

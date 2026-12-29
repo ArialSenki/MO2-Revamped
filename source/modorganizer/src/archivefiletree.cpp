@@ -24,6 +24,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdexcept>
 
 #include <optional>
+#include <unordered_set>
 
 #include "archivefiletree.h"
 
@@ -311,7 +312,22 @@ void ArchiveFileTree::mapToArchive(
   Revamped::ArchiveBudget budget;
   if (entries.size() > budget.entries)
     throw std::runtime_error("Too many wizard entries");
-  auto pending = entries;
+  // A wizard may request a preview twice, or select both a directory and
+  // a file inside it. Opening the same output for writing twice fails. Use
+  // entry identity so copies of one archive file at different paths survive.
+  std::unordered_set<const FileTreeEntry*> selected;
+  std::vector<std::shared_ptr<const FileTreeEntry>> pending;
+  const auto enqueue = [&](const std::shared_ptr<const FileTreeEntry>& entry) {
+    if (!entry)
+      throw std::runtime_error("Invalid wizard entry");
+    if (selected.insert(entry.get()).second) {
+      if (pending.size() >= budget.remaining)
+        throw std::runtime_error("Too many wizard entries");
+      pending.push_back(entry);
+    }
+  };
+  for (const auto& entry : entries)
+    enqueue(entry);
   while (!pending.empty()) {
     const auto entry = pending.back();
     pending.pop_back();
@@ -324,9 +340,7 @@ void ArchiveFileTree::mapToArchive(
     if (entry->isDir()) {
       const auto tree = entry->astree();
       for (const auto& child : *tree) {
-        if (pending.size() >= budget.remaining)
-          throw std::runtime_error("Too many wizard entries");
-        pending.push_back(child);
+        enqueue(child);
       }
     }
   }

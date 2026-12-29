@@ -144,6 +144,15 @@ void extracting(QWidget& parent)
   CHECK(error.isEmpty() && !incomplete);
   CHECK(QFileInfo(dest + "/a.txt").isFile() && QFileInfo(dest + "/dir/b.txt").isFile());
 
+  // vulnerable and unversioned executables are rejected before the destination
+  // is created or an external process can run
+  for (const char* kind : {"old", "none"}) {
+    const QString blocked = g_root + "/extract/blocked-" + kind;
+    QDir(blocked).removeRecursively();
+    CHECK(!extract(&parent, exe(kind), archive, blocked, error, incomplete));
+    CHECK(error.contains("7.13") && !QFileInfo::exists(blocked));
+  }
+
   // done with non-fatal errors: some files may be missing
   kit::write(g_root + "/archives/partial.rar", "x");
   QDir(dest).removeRecursively();
@@ -167,9 +176,9 @@ void extracting(QWidget& parent)
   CHECK(!extract(&parent, exe("new"), g_root + "/archives/nothing.rar", dest, error, incomplete));
   CHECK(error.contains("extracted nothing"));
 
-  // WinRAR can't be started
+  // a missing executable also has no version that can pass the security gate
   CHECK(!extract(&parent, g_root + "/missing/WinRAR.exe", archive, dest, error, incomplete));
-  CHECK(error.contains("could not be started"));
+  CHECK(error.contains("7.13"));
   // the folder can't be made: it is under a file
   kit::write(g_root + "/a-file", "x");
   CHECK(!extract(&parent, exe("new"), archive, g_root + "/a-file/sub", error, incomplete));

@@ -53,9 +53,14 @@ DataTab::DataTab(OrganizerCore& core, PluginContainer& pc, QWidget* parent,
   }
 
   setStartupDiagnosticPhase("data_tab.connect_signals");
-  connect(&m_filter, &FilterWidget::aboutToChange, [&] {
-    ensureFullyLoaded();
-  });
+  // The delayed filter can still fire after the user erased the query.
+  // Leave folders lazy when there is nothing to search for.
+  connect(&m_filter, &FilterWidget::aboutToChange, this,
+          [this](const QString&, const QString& query) {
+            if (!query.isEmpty()) {
+              ensureFullyLoaded();
+            }
+          });
 
   connect(ui.refresh, &QPushButton::clicked, [&] {
     onRefresh();

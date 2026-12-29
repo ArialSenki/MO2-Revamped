@@ -81,6 +81,14 @@ void setMetaFlags(const QString& metaPath,
 void writeMeta(const QString& metaPath, const MetaFields& f)
 {
   QSettings metaFile(metaPath, QSettings::IniFormat);
+  // A metadata-only refresh may not return a new upload time. Keep the
+  // previous value only when this is still the same repository file.
+  const bool keepTime =
+      !f.fileTime.isValid() && f.fileID > 0 && f.modID > 0 &&
+      metaFile.value("fileID").toInt() == f.fileID &&
+      metaFile.value("modID").toInt() == f.modID &&
+      metaFile.value("gameName").toString().compare(f.gameName, Qt::CaseInsensitive) == 0 &&
+      metaFile.value("repository", "Nexus").toString().compare(f.repository, Qt::CaseInsensitive) == 0;
   metaFile.setValue("gameName", f.gameName);
   metaFile.setValue("modID", f.modID);
   metaFile.setValue("fileID", f.fileID);
@@ -90,7 +98,9 @@ void writeMeta(const QString& metaPath, const MetaFields& f)
   metaFile.setValue("modName", f.modName);
   metaFile.setValue("version", f.version);
   metaFile.setValue("newestVersion", f.newestVersion);
-  metaFile.setValue("fileTime", f.fileTime);
+  if (!keepTime) {
+    metaFile.setValue("fileTime", f.fileTime);
+  }
   metaFile.setValue("fileCategory", f.fileCategory);
   metaFile.setValue("category", f.category);
   metaFile.setValue("repository", f.repository);

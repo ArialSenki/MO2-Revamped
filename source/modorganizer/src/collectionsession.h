@@ -104,6 +104,7 @@ public:
     // the collection's own retries of a download that stopped
     int retries       = 0;
     bool retryPending = false;
+    quint64 retryRequest = 0;  // distinguishes delayed callbacks across manual retries
     bool awaitingClick = false;  // a free account's retry: the user clicks again
     QElapsedTimer retryAt;
     QElapsedTimer errorSeen;
@@ -413,7 +414,7 @@ private:
   void scanDownloads();
   void pumpDownloads();
   void handleStalled(int row, int download);
-  void retryDownload(int row, int fileId);
+  void retryDownload(int row, int fileId, quint64 request);
   int stalledDownload(const Entry& e) const;
   bool separatorEmptyEverywhere(const QString& internalName,
                                 const std::vector<QStringList>& otherProfiles) const;

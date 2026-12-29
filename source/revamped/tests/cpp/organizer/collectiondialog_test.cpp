@@ -442,6 +442,7 @@ void testReady()
   CHECK(!r.session()->entries()[1].selected);
   CHECK(r.cell(1, 5) == "Skipped");
   CHECK(shows(r.dlg, "0 of 2 mods"));
+  CHECK(shows(r.dlg, "to download, 2 mod(s) to install"));
   r.tree()->topLevelItem(1)->setCheckState(0, Qt::Checked);
   pump(220);
   CHECK(r.session()->entries()[1].selected && r.cell(1, 5) == "Pending");
@@ -699,6 +700,10 @@ void testDoneWithFailure()
                                            Qt::FindDirectChildrenOnly);
   CHECK(footer && footer->isVisibleTo(r.dlg) && footer->text() == "1 failed");
   CHECK(!shows(r.dlg, "The collection is installed."));
+  r.menu(0, "Choose file…");
+  CHECK(r.session()->stage() == Stage::Paused);
+  CHECK(r.visible("collectionStart") && r.button("collectionStart")->text() == "Continue");
+  CHECK(!r.visible("collectionSummaryCard"));
 }
 
 void testFailedAndDone()
@@ -1136,6 +1141,14 @@ void testKinds()
     half = half || (bar->maximum() == 1000 && bar->value() > 0);
   }
   CHECK(half);
+  // A file can reach 100% transferred before it becomes ready.
+  entry.progress = 100;
+  emit r.session()->entryChanged(told);
+  for (const QProgressBar* bar : bars) {
+    if (bar->maximum() == 1000) {
+      CHECK(bar->value() < bar->maximum());
+    }
+  }
 }
 
 // an archive that can't be read: the reduced install says so, in the caution color; an

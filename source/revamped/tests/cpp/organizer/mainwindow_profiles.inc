@@ -525,9 +525,17 @@ void archiveList()
     CHECK(!tabs->tabIcon(tab).isNull());
     CHECK(findArchive(tree, "Update.bsa")->toolTip(0).isEmpty());
 
+    // Plugin, profile and INI spellings need not match the archive's case.
+    // Keep the first occurrence in the profile, preserving the on-disk label.
+    ini->loaded = {"UNLOADED.BSA"};
+    win.updateBSAList({}, {"A MOD - EXTRA.BSA", "A mod.bsa", "A mod - Extra.bsa"});
+    CHECK(tree->topLevelItem(1)->child(0)->text(0) == "A mod - Extra.bsa");
+    CHECK(!findArchive(tree, "Unloaded.bsa")->toolTip(0).isEmpty());
+    CHECK(!tabs->tabIcon(tab).isNull());
+
     // the core archives always loaded, when the setting says so
     a.w.settings->game().setForceEnableCoreFiles(true);
-    win.updateBSAList({"Unloaded.bsa"}, {});
+    win.updateBSAList({"UNLOADED.BSA"}, {});
     unloaded = findArchive(tree, "Unloaded.bsa");
     CHECK(unloaded->checkState(0) == Qt::Checked && unloaded->isDisabled());
     CHECK(unloaded->data(0, Qt::UserRole).toBool());

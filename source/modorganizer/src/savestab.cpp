@@ -1,4 +1,5 @@
 #include "savestab.h"
+#include "savegamefiles.h"
 #include "testerevents.h"
 #include "fluenticons.h"
 #include "menuutils.h"
@@ -389,6 +390,7 @@ void SavesTab::refreshSaveListNow()
   updateRoute(savesDir);
 
   if (!gameHasSaves()) {
+    hideSaveGameInfo();
     m_SaveGames.clear();
     ui.list->clear();
     m_listedFolder.clear();
@@ -410,14 +412,11 @@ void SavesTab::refreshSaveListNow()
 
   try {
     MOBase::log::debug("reading save games from {}", savesDir.absolutePath());
-    m_SaveGames = m_core.managedGame()->listSaves(savesDir);
-    std::sort(m_SaveGames.begin(), m_SaveGames.end(),
+    auto saves = m_core.managedGame()->listSaves(savesDir);
+    std::sort(saves.begin(), saves.end(),
               [](auto const& lhs, auto const& rhs) {
                 return lhs->getCreationTime() > rhs->getCreationTime();
               });
-
-    ui.list->clear();
-    m_listedFolder = QDir::cleanPath(savesDir.absolutePath());
 
     // a third column shows when each save was written, newest first
     if (ui.list->columnCount() < 3) {
@@ -430,18 +429,29 @@ void SavesTab::refreshSaveListNow()
       ui.list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     }
 
+    // A plugin can throw while reading one save's metadata. Do not mix the
+    // old rows with a partially sorted or partially populated replacement.
     const QLocale locale;
-    for (auto& save : m_SaveGames) {
-      auto relpath = savesDir.relativeFilePath(save->getFilepath());
-      auto display = save->getName();
-      // MO2 Revamped: the save's time is UTC; shown in local time
-      auto* item = new QTreeWidgetItem(
-          ui.list, {display, relpath,
-                    locale.toString(save->getCreationTime().toLocalTime(),
-                                    QLocale::ShortFormat)});
-      item->setIcon(0, FluentIcons::file(save->getFilepath(), false));
+    std::vector<std::unique_ptr<QTreeWidgetItem>> rows;
+    rows.reserve(saves.size());
+    for (const auto& save : saves) {
+      const QString path = savesDir.absoluteFilePath(save->getFilepath());
+      const QString relpath = savesDir.relativeFilePath(path);
+      auto item = std::make_unique<QTreeWidgetItem>(
+          QStringList{save->getName(), relpath,
+                      locale.toString(save->getCreationTime().toLocalTime(),
+                                      QLocale::ShortFormat)});
+      item->setIcon(0, FluentIcons::file(path, false));
       item->setToolTip(0, QDir::toNativeSeparators(relpath));
-      ui.list->addTopLevelItem(item);
+      rows.push_back(std::move(item));
+    }
+
+    hideSaveGameInfo();
+    ui.list->clear();
+    m_SaveGames    = std::move(saves);
+    m_listedFolder = QDir::cleanPath(savesDir.absolutePath());
+    for (auto& row : rows) {
+      ui.list->addTopLevelItem(row.release());
     }
     // the side panel has room for the name and the date; the file's path,
     // squeezed to "..." there, shows on the name
@@ -465,6 +475,7 @@ void SavesTab::refreshSaveListNow()
     // what was listed stays only for the same folder: after a profile change the
     // old folder's saves would be shown, and deleted, under the new profile
     if (QDir::cleanPath(savesDir.absolutePath()) != m_listedFolder) {
+      hideSaveGameInfo();
       m_SaveGames.clear();
       ui.list->clear();
       m_listedFolder.clear();
@@ -479,10 +490,17 @@ void SavesTab::deleteSavegame()
   auto info = m_core.gameFeatures().gameFeature<SaveGameInfo>();
 
   QString savesMsgLabel;
-  QStringList deleteFiles;
+  SaveGameFiles group;
 
   int count = 0;
   const QDir savesDir = currentSavesDir();
+  // A profile or save route can change before the queued refresh, or while
+  // the confirmation box runs its own event loop.
+  const QString folder = QDir::cleanPath(savesDir.absolutePath());
+  if (!gameHasSaves() || folder != m_listedFolder) {
+    refreshSaveList();
+    return;
+  }
   const bool eldenRing = EldenRingSaveSettings::supports(m_core.managedGame());
 
   for (const QModelIndex& idx : ui.list->selectionModel()->selectedRows()) {
@@ -491,14 +509,19 @@ void SavesTab::deleteSavegame()
 
     if (count < 10) {
       // every Elden Ring save is ER0000: its account folder tells them apart
-      const QString name =
-          eldenRing ? savesDir.relativeFilePath(saveGame->getFilepath())
-                    : QFileInfo(saveGame->getFilepath()).completeBaseName();
+      const QString path = savesDir.absoluteFilePath(saveGame->getFilepath());
+      const QString name = eldenRing ? savesDir.relativeFilePath(path)
+                                     : QFileInfo(path).completeBaseName();
       savesMsgLabel += "<li>" + name.toHtmlEscaped() + "</li>";
     }
     ++count;
 
-    deleteFiles += saveGame->allFiles();
+    if (!group.collect(savesDir, saveGame->allFiles())) {
+      log::error("Invalid or empty file list for save {}", saveGame->getFilepath());
+      reportError(tr("The saves in this folder couldn't be read."));
+      refreshSaveList();
+      return;
+    }
   }
 
   if (count == 0) {
@@ -525,8 +548,16 @@ void SavesTab::deleteSavegame()
              "", count)
               .arg(savesMsgLabel),
           QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+    if (!gameHasSaves() || folder != m_listedFolder ||
+        folder != QDir::cleanPath(currentSavesDir().absolutePath())) {
+      refreshSaveList();
+      return;
+    }
+    auto& deleteFiles = group.files;
+    deleteFiles.removeDuplicates();
     // recycle bin delete; a save in use stays where it was
     shellDelete(deleteFiles, true);
+    group.removeEmptyFolders();
     // Windows reports success when the user skips a file in use, so the files say
     if (std::any_of(deleteFiles.begin(), deleteFiles.end(), [](const QString& file) {
           return QFile::exists(file);
@@ -568,7 +599,8 @@ void SavesTab::onContextMenu(const QPoint& pos)
     }
   }
 
-  const QString file = m_SaveGames[rows[0].row()]->getFilepath();
+  const QString file =
+      QDir(m_listedFolder).absoluteFilePath(m_SaveGames[rows[0].row()]->getFilepath());
   menu.addAction(menuGlyph(MenuGlyphs::Folder), tr("Show in folder"), [&] {
     openInExplorer();
   });
@@ -643,5 +675,5 @@ void SavesTab::openInExplorer()
   }
 
   auto& saveGame = m_SaveGames[sel[0].row()];
-  shell::Explore(saveGame->getFilepath());
+  shell::Explore(QDir(m_listedFolder).absoluteFilePath(saveGame->getFilepath()));
 }

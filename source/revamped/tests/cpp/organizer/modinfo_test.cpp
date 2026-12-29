@@ -394,6 +394,15 @@ void readingMeta()
   CHECK(mod->hasAnyOfTheseFlags({ModInfo::FLAG_TRACKED, ModInfo::FLAG_NOTES}));
   CHECK(!mod->hasAnyOfTheseFlags({ModInfo::FLAG_TRACKED, ModInfo::FLAG_BACKUP}));
 
+  // A stale primary is replaced by the first surviving ID, without
+  // rewriting the file on read or picking the smallest surviving ID.
+  auto stale = only("DeletedPrimary", {{"category", "999,20,10"}});
+  CHECK(stale->primaryCategory() == 20);
+  CHECK((stale->getCategories() == std::set<int>{10, 20}));
+  CHECK(metaValue("DeletedPrimary", "category").toString() == "999,20,10");
+  CHECK(only("NegativePrimary", {{"category", "-1,10"}})->primaryCategory() == 10);
+  CHECK(only("NoValidPrimary", {{"category", "-1,999,0"}})->primaryCategory() == -1);
+
   // the other endorsement values
   for (const auto& [value, state] :
        std::vector<std::pair<QVariant, EndorsedState>>{

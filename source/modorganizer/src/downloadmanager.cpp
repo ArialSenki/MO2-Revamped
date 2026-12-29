@@ -997,8 +997,11 @@ void DownloadManager::addNXMDownload(const QString& url, bool announce)
   }
 
   for (DownloadInfo* download : m_ActiveDownloads) {
+    // Mod and file IDs are scoped to a game, just like pending links.
     if (download->m_FileInfo->modID == nxmInfo.modId() &&
-        download->m_FileInfo->fileID == nxmInfo.fileId()) {
+        download->m_FileInfo->fileID == nxmInfo.fileId() &&
+        (download->m_FileInfo->gameName.compare(*foundGame, Qt::CaseInsensitive) == 0 ||
+         download->m_FileInfo->gameName.compare(nxmInfo.game(), Qt::CaseInsensitive) == 0)) {
       // MO2 Revamped: a paused one goes on: the new link's download urls resume
       // it (see nxmDownloadURLsAvailable()), as its old ones may have expired
       if (download->m_State == STATE_DOWNLOADING || download->m_State == STATE_STARTED) {
@@ -1501,7 +1504,7 @@ void DownloadManager::queryInfo(int index)
       }
     }
   }
-  info->m_ReQueried = true;
+  info->m_PreQueryState = info->m_State;
   setState(info, STATE_FETCHINGMODINFO);
 }
 
@@ -1580,7 +1583,7 @@ void DownloadManager::queryInfoMd5(int index)
   }
 
   info->m_Hash      = hash.result();
-  info->m_ReQueried = true;
+  info->m_PreQueryState = info->m_State;
   setState(info, STATE_FETCHINGMODINFO_MD5);
 }
 
@@ -2027,6 +2030,15 @@ void DownloadManager::setState(DownloadManager::DownloadInfo* info,
       break;
     }
   }
+  if (state == STATE_READY && info->m_PreQueryState) {
+    // Refreshing metadata is not another download. Keep the existing row's
+    // installation flags in memory and on disk, without firing completion twice.
+    info->endQuery();
+    const auto restored = info->m_State;
+    createMetaFile(info);
+    emit stateChanged(row, restored);
+    return;
+  }
   info->m_State = state;
   // MO2 Revamped: Tester mode notes each download that finished or failed in
   // this run (once), not the files listed from the downloads folder
@@ -2262,9 +2274,17 @@ void DownloadManager::nxmDescriptionAvailable(QString, int, QVariant userData,
   QVariantMap result = resultData.toMap();
 
   DownloadInfo* info = downloadInfoByID(userData.toInt());
-  if (info == nullptr)
+  if (info == nullptr || info->m_State != STATE_FETCHINGMODINFO)
     return;
+  // A partial response should not erase a known mod category or name.
+  if (result.value("category_id").toInt() <= 0) {
+    result["category_id"] = info->m_FileInfo->categoryID;
+  }
+  const auto oldName = info->m_FileInfo->modName;
   DownloadLogic::applyDescription(*info->m_FileInfo, result, htmlToPlainText);
+  if (info->m_FileInfo->modName.isEmpty()) {
+    info->m_FileInfo->modName = oldName;
+  }
   if (info->m_FileInfo->fileID != 0) {
     setState(info, STATE_READY);
   } else {
@@ -2283,7 +2303,7 @@ void DownloadManager::nxmFilesAvailable(QString, int, QVariant userData,
   }
 
   DownloadInfo* info = downloadInfoByID(userData.toInt());
-  if (info == nullptr)
+  if (info == nullptr || info->m_State != STATE_FETCHINGFILEINFO)
     return;
 
   QVariantMap result = resultData.toMap();
@@ -2300,7 +2320,7 @@ void DownloadManager::nxmFilesAvailable(QString, int, QVariant userData,
     found = true;
   }
 
-  if (info->m_ReQueried) {
+  if (info->m_PreQueryState) {
     if (found) {
       emit showMessage(tr("Information updated"));
     } else if (files.count() == 0) {
@@ -2317,7 +2337,7 @@ void DownloadManager::nxmFilesAvailable(QString, int, QVariant userData,
                          options);
       // MO2 Revamped: the dialog runs events: the download may be gone
       info = downloadInfoByID(userData.toInt());
-      if (info == nullptr) {
+      if (info == nullptr || info->m_State != STATE_FETCHINGFILEINFO) {
         return;
       }
       if (chosen) {
@@ -2503,6 +2523,7 @@ void DownloadManager::nxmDownloadURLsAvailable(QString gameName, int modID, int 
   if (resultList.length() == 0) {
     removePending(gameName, modID, fileID);
     emit showMessage(tr("No download server available. Please try again later."));
+    delete info;
     return;
   }
 
@@ -2513,6 +2534,15 @@ void DownloadManager::nxmDownloadURLsAvailable(QString gameName, int modID, int 
   info->userData["downloadMap"] = resultList;
 
   const QStringList URLs = DownloadLogic::httpsLinks(resultList);
+
+  // Check before replacing the URLs of a paused download. The user can
+  // still resume it by hand if a new link supplies no usable servers.
+  if (URLs.isEmpty()) {
+    removePending(gameName, modID, fileID);
+    emit showMessage(tr("Nexus gave no usable download link for this file."));
+    delete info;
+    return;
+  }
 
   // MO2 Revamped: the same file, paused in the list (its link may have expired):
   // it resumes from these urls instead of starting again
@@ -2550,17 +2580,8 @@ void DownloadManager::nxmDownloadURLsAvailable(QString gameName, int modID, int 
     return;
   }
 
-  // MO2 Revamped: no link left (all dropped as not https): nothing starts, so
-  // the pending row goes too. It stayed, and clicking the file on Nexus again
-  // said it was already queued
-  if (URLs.isEmpty()) {
-    removePending(gameName, modID, fileID);
-    emit showMessage(tr("Nexus gave no usable download link for this file."));
-    delete info;
-    return;
-  }
-
   addDownload(URLs, gameName, modID, fileID, info);
+  info->deleteLater();  // createNew() copied the file information
 }
 
 void DownloadManager::nxmFileInfoFromMd5Available(QString gameName, QVariant userData,
@@ -2574,7 +2595,7 @@ void DownloadManager::nxmFileInfoFromMd5Available(QString gameName, QVariant use
   }
 
   DownloadInfo* info = downloadInfoByID(userData.toInt());
-  if (info == nullptr) {
+  if (info == nullptr || info->m_State != STATE_FETCHINGMODINFO_MD5) {
     // removed while Nexus was asked, as the other answers check
     log::debug("the download of an MD5 answer is gone");
     return;
@@ -2588,7 +2609,7 @@ void DownloadManager::nxmFileInfoFromMd5Available(QString gameName, QVariant use
   // Unable to determine the correct mod / file.  Revert to the old method
   if (chosenIdx < 0) {
     // don't use the normal state set function as we don't want to create a meta file
-    info->m_State = DownloadManager::STATE_READY;
+    info->endQuery();
     queryInfo(m_ActiveDownloads.indexOf(info));
     return;
   }
@@ -2599,8 +2620,15 @@ void DownloadManager::nxmFileInfoFromMd5Available(QString gameName, QVariant use
       DownloadLogic::matchGameByNexusName(gameName, games, gameLookup(m_Host), false)
           .value_or(gameName);
 
-  const auto applied = DownloadLogic::applyMd5Result(
-      *info->m_FileInfo, resultlist[chosenIdx].toMap(), gameShortName);
+  auto match = resultlist[chosenIdx].toMap();
+  auto mod   = match.value("mod").toMap();
+  if (mod.value("category_id").toInt() <= 0 && info->m_FileInfo->categoryID > 0 &&
+      info->m_FileInfo->modID > 0 && mod.value("mod_id").toInt() == info->m_FileInfo->modID &&
+      info->m_FileInfo->gameName.compare(gameShortName, Qt::CaseInsensitive) == 0) {
+    mod["category_id"] = info->m_FileInfo->categoryID;
+    match["mod"] = mod;
+  }
+  const auto applied = DownloadLogic::applyMd5Result(*info->m_FileInfo, match, gameShortName);
 
   // If the file description is not present, send another query to get it
   if (applied.descriptionMissing) {
@@ -2624,6 +2652,13 @@ void DownloadManager::nxmRequestFailed(QString gameName, int modID, int fileID,
 
   DownloadInfo* userDataInfo = downloadInfoByID(userData.toInt());
   const bool linkRequest     = (userDataInfo == nullptr);
+  if (linkRequest) {
+    if (auto* pending = qobject_cast<ModRepositoryFileInfo*>(qvariant_cast<QObject*>(userData))) {
+      pending->deleteLater();
+    }
+  } else if (userDataInfo->m_State >= STATE_READY) {
+    return;  // the user already stopped the metadata lookup
+  }
 
   int index = 0;
 
@@ -2641,7 +2676,7 @@ void DownloadManager::nxmRequestFailed(QString gameName, int modID, int fileID,
       setState(info, STATE_FETCHINGMODINFO_MD5);
       return;
     } else if (action == DownloadLogic::RequestFailed::QueryByName) {
-      info->m_State = STATE_READY;
+      info->endQuery();
       queryInfo(index);
       emit update(index);
       return;

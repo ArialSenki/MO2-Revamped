@@ -151,14 +151,15 @@ std::vector<std::map<QString, QVariant>> ExecutablesList::toSaved() const
 }
 
 std::vector<Executable>
-ExecutablesList::getPluginExecutables(MOBase::IPluginGame const* game) const
+ExecutablesList::getPluginExecutables(MOBase::IPluginGame const* game,
+                                      bool includeMissing) const
 {
   Q_ASSERT(game != nullptr);
 
   std::vector<Executable> v;
 
   for (const ExecutableInfo& info : game->executables()) {
-    if (!info.isValid()) {
+    if (!includeMissing && !info.isValid()) {
       continue;
     }
 
@@ -465,14 +466,11 @@ std::optional<QString> ExecutablesList::makeNonConflictingTitle(const QString& p
 {
   const int max = 100;
 
-  QString title = prefix;
-
-  for (int i = 1; i < max; ++i) {
+  for (int i = 0; i < max; ++i) {
+    const auto title = i == 0 ? prefix : prefix + QString(" (%1)").arg(i);
     if (!titleExists(title)) {
       return title;
     }
-
-    title = prefix + QString(" (%1)").arg(i);
   }
 
   log::error("ran out of executable titles for prefix '{}'", prefix);

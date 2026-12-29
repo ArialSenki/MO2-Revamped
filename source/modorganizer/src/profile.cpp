@@ -248,20 +248,20 @@ void Profile::findProfileSettings()
 {
   if (setting("", "LocalSaves") == QVariant()) {
     if (m_Directory.exists("saves")) {
-      if (!Settings::instance().profileLocalSaves()) {
+      if (!QFileInfo(savePath()).isDir()) {
+        // A regular file here is neither a save folder nor ours to rename.
+        storeSetting("", "LocalSaves", false);
+      } else if (!Settings::instance().profileLocalSaves()) {
         m_Directory.rename("saves", "_saves");
         storeSetting("", "LocalSaves", false);
       } else {
         storeSetting("", "LocalSaves", true);
       }
     } else {
-      if (m_Directory.exists("_saves")) {
-        if (Settings::instance().profileLocalSaves()) {
-          m_Directory.rename("_saves", "saves");
-          storeSetting("", "LocalSaves", true);
-        } else {
-          storeSetting("", "LocalSaves", false);
-        }
+      if (QFileInfo(m_Directory.filePath("_saves")).isDir()) {
+        const bool restored = Settings::instance().profileLocalSaves() &&
+                              m_Directory.rename("_saves", "saves");
+        storeSetting("", "LocalSaves", restored);
       } else {
         storeSetting("", "LocalSaves", Settings::instance().profileLocalSaves());
       }
@@ -527,31 +527,35 @@ void Profile::renameModInList(QFile& modList, const QString& oldName,
 
   int renamed = 0;
   while (!inBuffer.atEnd()) {
-    QByteArray line = inBuffer.readLine();
-
-    char spec = line.at(0);
-    if (spec == '#') {
-      // don't touch comments
+    const QByteArray line = inBuffer.readLine();
+    const auto entry = line.trimmed();
+    if (entry.isEmpty() || entry.startsWith('#')) {
       outBuffer.write(line);
       continue;
     }
 
-    QString modName = QString::fromUtf8(line).mid(1).trimmed();
-
+    // Match refreshModStatus(): a legacy line without a marker names an
+    // enabled mod. Dropping its first character could rename a different mod.
+    const bool marked = entry.startsWith('+') || entry.startsWith('-') ||
+                        entry.startsWith('*');
+    const QString modName = QString::fromUtf8(marked ? entry.mid(1).trimmed() : entry);
     if (modName.isEmpty()) {
-      // file broken?
       log::warn("mod list contained invalid data: missing mod name");
+    }
+    if (modName.isEmpty() || modName.compare(oldName, Qt::CaseInsensitive) != 0) {
+      outBuffer.write(line);
       continue;
     }
 
-    outBuffer.write(QByteArray(1, spec));
-    // MO2 Revamped: the lists match mods by name in any case, as the mod lookup
-    if (modName.compare(oldName, Qt::CaseInsensitive) == 0) {
-      modName = newName;
-      ++renamed;
+    // An explicit '+' also keeps a new name starting with '#' or '-' enabled.
+    outBuffer.putChar(marked ? entry.at(0) : '+');
+    outBuffer.write(newName.toUtf8());
+    if (line.endsWith("\r\n")) {
+      outBuffer.write("\r\n");
+    } else if (line.endsWith('\n')) {
+      outBuffer.putChar('\n');
     }
-    outBuffer.write(qUtf8Printable(modName));
-    outBuffer.write("\r\n");
+    ++renamed;
   }
 
   if (renamed) {
@@ -1366,6 +1370,12 @@ int Profile::copyFilesTo(QString& target) const
   if (QDir(target).exists()) {
     return 0;
   }
+  // QFile::copy reads the file on disk. A switch changed just before
+  // duplicating the profile can still be queued in QSettings.
+  m_Settings->sync();
+  if (m_Settings->status() == QSettings::AccessError) {
+    throw MyException(tr("Could not save the settings for profile %1.").arg(name()));
+  }
   return copyProfileTree(m_Directory.absolutePath(), target, true);
 }
 
@@ -1487,10 +1497,20 @@ bool Profile::localSavesEnabled() const
 bool Profile::enableLocalSaves(bool enable)
 {
   if (enable) {
-    if (!m_Directory.exists("saves")) {
-      m_Directory.mkdir("saves");
+    // Older profiles park their saves in _saves. Restore the directory
+    // instead of creating an empty one next to it. Never merge two trees.
+    const QFileInfo saves(savePath());
+    if (!saves.isDir()) {
+      const bool parked = QFileInfo(m_Directory.filePath("_saves")).isDir();
+      if (saves.exists() || !(parked ? m_Directory.rename("_saves", "saves")
+                                     : m_Directory.mkdir("saves"))) {
+        reportError(tr("Could not prepare the profile's saves folder. Check the path "
+                       "and its permissions, then try again.\n%1")
+                        .arg(QDir::toNativeSeparators(savePath())));
+        return false;
+      }
     }
-  } else {
+  } else if (QFileInfo(savePath()).isDir()) {
     QDialogButtonBox::StandardButton res;
     res = QuestionBoxMemory::query(
         QApplication::activeModalWidget(), "deleteSavesQuery",
@@ -1706,7 +1726,8 @@ bool Profile::rename(const QString& newName)
 {
   QDir profileDir(Settings::instance().paths().profiles());
   m_Settings->sync();
-  if (!profileDir.rename(name(), newName)) {
+  if (m_Settings->status() == QSettings::AccessError ||
+      !profileDir.rename(name(), newName)) {
     return false;
   }
   m_Directory.setPath(profileDir.absoluteFilePath(newName));

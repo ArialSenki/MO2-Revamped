@@ -308,12 +308,14 @@ public:
   bool stealFiles() const { return false; }
   QStringList archives() const { return {}; }
 
-  // the categories by name, as the program gives them: "c<id>"
+  // The categories by name. IDs 98 and 99 intentionally share a label,
+  // and a lookup by name can only find the first of them.
+  const std::set<int>& getCategories() const { return m_categories; }
   QStringList categories() const
   {
     QStringList result;
     for (int id : m_categories) {
-      result << "c" + QString::number(id);
+      result << "c" + QString::number(id == 99 ? 98 : id);
     }
     return result;
   }

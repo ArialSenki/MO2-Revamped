@@ -422,9 +422,10 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
     return;
   }
 
-  auto actions = createMenuActions(tree);
-
+  // Actions and submenus live for exactly one popup. Parenting them to
+  // the dialog retained every previous menu until the mod window closed.
   QMenu menu;
+  auto actions = createMenuActions(tree, menu);
 
   // open
   if (actions.open) {
@@ -471,7 +472,7 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
     menu.addMenu(actions.gotoMenu);
 
     for (auto* a : actions.gotoActions) {
-      connect(a, &QAction::triggered, [&, name = a->data().toString()] {
+      connect(a, &QAction::triggered, &menu, [this, name = a->data().toString()] {
         emitModOpen(name);
       });
 
@@ -492,7 +493,7 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
 
   // hide
   if (actions.hide) {
-    connect(actions.hide, &QAction::triggered, [&] {
+    connect(actions.hide, &QAction::triggered, &menu, [this, tree] {
       changeItemsVisibility(tree, false);
     });
 
@@ -501,7 +502,7 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
 
   // unhide
   if (actions.unhide) {
-    connect(actions.unhide, &QAction::triggered, [&] {
+    connect(actions.unhide, &QAction::triggered, &menu, [this, tree] {
       changeItemsVisibility(tree, true);
     });
 
@@ -513,7 +514,7 @@ void ConflictsTab::showContextMenu(const QPoint& pos, QTreeView* tree)
   }
 }
 
-ConflictsTab::Actions ConflictsTab::createMenuActions(QTreeView* tree)
+ConflictsTab::Actions ConflictsTab::createMenuActions(QTreeView* tree, QMenu& menu)
 {
   if (tree->selectionModel()->selection().isEmpty()) {
     return {};
@@ -543,12 +544,8 @@ ConflictsTab::Actions ConflictsTab::createMenuActions(QTreeView* tree)
     return {};
   }
 
-  auto modelSel = proxy->mapSelectionToSource(tree->selectionModel()->selection());
-
+  const auto* item = n == 1 ? singleSelectedFile(tree) : nullptr;
   if (n == 1) {
-    // this is a single selection
-    const auto* item =
-        model->getItem(static_cast<std::size_t>(modelSel.indexes()[0].row()));
 
     if (!item) {
       return {};
@@ -580,21 +577,16 @@ ConflictsTab::Actions ConflictsTab::createMenuActions(QTreeView* tree)
       enableHide   = false;
       enableUnhide = false;
 
-      forEachInSelection(tree, [&](const ConflictItem* item) {
-        if (item->canHide()) {
+      forEachInSelection(tree, [&](const ConflictItem* selected) {
+        if (selected->canHide()) {
           enableHide = true;
         }
 
-        if (item->canUnhide()) {
+        if (selected->canUnhide()) {
           enableUnhide = true;
         }
 
-        if (enableHide && enableUnhide && enableGoto) {
-          // found all, no need to check more
-          return false;  // cov-exclude: Go to is switched off above for several rows, so this is never all
-        }
-
-        return true;
+        return !(enableHide && enableUnhide);
       });
     }
   }
@@ -602,50 +594,48 @@ ConflictsTab::Actions ConflictsTab::createMenuActions(QTreeView* tree)
   Actions actions;
 
   if (enableRun) {
-    actions.open      = new QAction(tr("&Execute"), parentWidget());
+    actions.open      = new QAction(tr("&Execute"), &menu);
     actions.open->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/files/executable.svg"));
-    actions.runHooked = new QAction(tr("Execute with &VFS"), parentWidget());
+    actions.runHooked = new QAction(tr("Execute with &VFS"), &menu);
   } else if (enableOpen) {
-    actions.open      = new QAction(tr("&Open"), parentWidget());
+    actions.open      = new QAction(tr("&Open"), &menu);
     actions.open->setIcon(FluentIcons::icon(":/MO/gui/mainwindow/files/file.svg"));
-    actions.runHooked = new QAction(tr("Open with &VFS"), parentWidget());
+    actions.runHooked = new QAction(tr("Open with &VFS"), &menu);
   }
   if (actions.runHooked) {
     actions.runHooked->setIcon(
         FluentIcons::icon(":/MO/gui/mainwindow/explore-virtual-folder.svg"));
   }
 
-  actions.preview = new QAction(tr("&Preview"), parentWidget());
+  actions.preview = new QAction(tr("&Preview"), &menu);
   actions.preview->setEnabled(enablePreview);
 
-  actions.gotoMenu = new QMenu(tr("&Go to"), parentWidget());
+  actions.gotoMenu = new QMenu(tr("&Go to"), &menu);
   actions.gotoMenu->setEnabled(enableGoto);
 
-  actions.explore = new QAction(tr("Show in &folder"), parentWidget());
+  actions.explore = new QAction(tr("Show in &folder"), &menu);
   actions.explore->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/explorer.svg"));
   actions.explore->setEnabled(enableExplore);
 
-  actions.hide = new QAction(tr("&Hide"), parentWidget());
+  actions.hide = new QAction(tr("&Hide"), &menu);
   actions.hide->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/visibility-hide.svg"));
   actions.hide->setEnabled(enableHide);
 
   // note that it is possible for hidden files to appear if they override other
   // hidden files from another mod
-  actions.unhide = new QAction(tr("&Un-hide"), parentWidget());
+  actions.unhide = new QAction(tr("&Un-hide"), &menu);
   actions.unhide->setIcon(FluentIcons::icon(":/MO/gui/contextmenu/visibility-show.svg"));
   actions.unhide->setEnabled(enableUnhide);
 
-  if (enableGoto && n == 1) {
-    const auto* item =
-        model->getItem(static_cast<std::size_t>(modelSel.indexes()[0].row()));
-
-    actions.gotoActions = createGotoActions(item);
+  if (enableGoto && item) {
+    actions.gotoActions = createGotoActions(item, *actions.gotoMenu);
   }
 
   return actions;
 }
 
-std::vector<QAction*> ConflictsTab::createGotoActions(const ConflictItem* item)
+std::vector<QAction*> ConflictsTab::createGotoActions(const ConflictItem* item,
+                                                      QMenu& menu)
 {
   if (!origin()) {
     return {};
@@ -681,7 +671,7 @@ std::vector<QAction*> ConflictsTab::createGotoActions(const ConflictItem* item)
 
   for (const auto& name : mods) {
     // an "&" in a mod's name is shown as one, not read as an accelerator
-    auto* action = new QAction(QString(name).replace('&', "&&"), parentWidget());
+    auto* action = new QAction(QString(name).replace('&', "&&"), &menu);
     action->setData(name);
     actions.push_back(action);
   }

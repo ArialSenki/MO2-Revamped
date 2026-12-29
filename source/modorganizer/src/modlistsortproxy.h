@@ -140,6 +140,7 @@ private:
   unsigned long flagsId(const std::vector<ModInfo::EFlag>& flags) const;
   bool hasConflictFlag(const std::vector<ModInfo::EConflictFlag>& flags) const;
   void updateFilterActive();
+  void applyCriteria(const std::vector<Criteria>& criteria);
   // which mods the filter shows now, by mod index
   std::vector<bool> modsShown() const;
   // re-filters after a filter change; shown is modsShown() from before it

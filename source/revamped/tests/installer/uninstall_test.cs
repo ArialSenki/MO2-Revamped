@@ -894,9 +894,26 @@ internal static partial class UninstallTest
             if (Directory.Exists(tree)) Call("DeleteDirectory", tree, true);
             Expect(!Directory.Exists(tree) && File.Exists(Path.Combine(outside, "deep", "victim.txt")), "handles: what was left goes, the junction as a link");
 
+            // a parent swapped after it was checked: the open stays in that parent
+            string readSwap = Path.Combine(inside, "read-swap");
+            Write(Path.Combine(readSwap, "source.txt"), "inside");
+            Write(Path.Combine(outside, "source.txt"), "outside");
+            swapped = false;
+            SafeHook(path => { if (!swapped && path.EndsWith("\\read-swap\\source.txt", StringComparison.OrdinalIgnoreCase)) { swapped = true; SwapForJunction(readSwap, outside); } });
+            error = Fails(() => Call("CopyFile", Path.Combine(readSwap, "source.txt"), Path.Combine(inside, "read-copy.txt"), true));
+            SafeHook(null);
+            Expect(swapped && error == null && File.ReadAllText(Path.Combine(inside, "read-copy.txt")) == "inside",
+                "handles: a source parent swapped for a junction cannot redirect a copy");
+            Directory.Delete(readSwap);
+            Directory.Move(readSwap + ".moved", readSwap);
+
             // a second name of a file outside: replaced, the outside file keeps its text
             Write(Path.Combine(outside, "hard.txt"), "outside");
             Expect(CreateHardLink(Path.Combine(inside, "hard.txt"), Path.Combine(outside, "hard.txt"), IntPtr.Zero), "handles: a hard link made");
+            error = Fails(() => Call("HashFile", Path.Combine(inside, "hard.txt")));
+            Expect(Refused(error), "handles: a hard link source is refused while hashing");
+            error = Fails(() => Call("CopyFile", Path.Combine(inside, "hard.txt"), Path.Combine(inside, "hard-copy.txt"), true));
+            Expect(Refused(error) && !File.Exists(Path.Combine(inside, "hard-copy.txt")), "handles: a hard link source is refused before copying");
             Call("WriteBytes", Path.Combine(inside, "hard.txt"), Encoding.UTF8.GetBytes("new"));
             Expect(File.ReadAllText(Path.Combine(outside, "hard.txt")) == "outside" && File.ReadAllText(Path.Combine(inside, "hard.txt")) == "new",
                 "handles: a hard link's name is replaced, never written through");
@@ -904,6 +921,10 @@ internal static partial class UninstallTest
             // a file link: deleted as the link
             if (Symlink(Path.Combine(inside, "filelink.txt"), Path.Combine(outside, "victim.txt")))
             {
+                error = Fails(() => Call("HashFile", Path.Combine(inside, "filelink.txt")));
+                Expect(Refused(error), "handles: a file link source is refused while hashing");
+                error = Fails(() => Call("CopyFile", Path.Combine(inside, "filelink.txt"), Path.Combine(inside, "linked-copy.txt"), true));
+                Expect(Refused(error) && !File.Exists(Path.Combine(inside, "linked-copy.txt")), "handles: a file link source is refused before copying");
                 Call("DeleteFile", Path.Combine(inside, "filelink.txt"));
                 Expect(!File.Exists(Path.Combine(inside, "filelink.txt")) && File.Exists(Path.Combine(outside, "victim.txt")), "handles: a file link is deleted as the link");
                 Symlink(Path.Combine(inside, "filelink.txt"), Path.Combine(outside, "victim.txt"));
@@ -918,6 +939,8 @@ internal static partial class UninstallTest
             Expect(Fails(() => Call("DeleteDirectory", Path.Combine(inside, "nofolder"), false)) is DirectoryNotFoundException, "handles: a missing folder fails as Directory.Delete does");
             Write(Path.Combine(inside, "full", "x.txt"), "x");
             Expect(Fails(() => Call("DeleteDirectory", Path.Combine(inside, "full"), false)) is IOException && File.Exists(Path.Combine(inside, "full", "x.txt")), "handles: a folder with files in it stays");
+            Expect((string)Call("HashFile", Path.Combine(inside, "full", "x.txt")) == Hash(Path.Combine(inside, "full", "x.txt")),
+                "handles: a regular source hashes normally");
             Call("CopyFile", Path.Combine(inside, "full", "x.txt"), Path.Combine(inside, "full", "y.txt"), false);
             Expect(File.ReadAllText(Path.Combine(inside, "full", "y.txt")) == "x" &&
                 File.GetLastWriteTimeUtc(Path.Combine(inside, "full", "y.txt")) == File.GetLastWriteTimeUtc(Path.Combine(inside, "full", "x.txt")), "handles: a copy keeps the text and the time");

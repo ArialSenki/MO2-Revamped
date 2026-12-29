@@ -247,7 +247,9 @@ EditExecutablesDialog::EditExecutablesDialog(OrganizerCore& oc, int sel,
     }
   }
 
-  auto* c = new QCompleter(modNames);
+  // Typing in the editable picker must not add arbitrary output targets.
+  ui->mods->setInsertPolicy(QComboBox::NoInsert);
+  auto* c = new QCompleter(modNames, ui->mods);
   c->setCaseSensitivity(Qt::CaseInsensitive);
   c->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
   ui->mods->setCompleter(c);
@@ -402,8 +404,9 @@ bool EditExecutablesDialog::checkOutputMods(const ExecutablesList& exes)
                 .arg(e.title()));
 
         return false;
-      } else if (ModInfo::getIndex(modName->value) == UINT_MAX) {
-        // a mod renamed or removed since: this mustn't block every other edit
+      } else if (ModInfo::getIndex(modName->value) == UINT_MAX ||
+                 ui->mods->findText(modName->value) < 0) {
+        // A missing or no longer eligible output mustn't block other edits.
         if (m_organizerCore.currentProfile()
                 ->setting("custom_overwrites", e.title())
                 .toString() == modName->value) {
@@ -418,9 +421,11 @@ bool EditExecutablesDialog::checkOutputMods(const ExecutablesList& exes)
           updateUI(selectedItem(), selectedExe());
           continue;
         }
+        const bool missing = ModInfo::getIndex(modName->value) == UINT_MAX;
         showExecutableNotice(
             this, tr("Save programs"), QMessageBox::Warning, tr("Output mod not found"),
-            tr("The mod \"%1\" assigned to \"%2\" does not exist.")
+            (missing ? tr("The mod \"%1\" assigned to \"%2\" does not exist.")
+                     : tr("Choose a mod from the list. \"%1\" cannot receive files from \"%2\"."))
                 .arg(modName->value, e.title()));
 
         return false;
@@ -554,7 +559,9 @@ bool EditExecutablesDialog::commitChanges()
   if (const auto* game = m_organizerCore.managedGame()) {
     QStringList removed = m_organizerCore.settings().removedPluginExecutables();
 
-    for (const auto& pe : m_executablesList.getPluginExecutables(game)) {
+    // A program detected in a mod's Root directory has no binary under
+    // the game directory. Its title still belongs to the plugin.
+    for (const auto& pe : m_executablesList.getPluginExecutables(game, true)) {
       const bool wasThere =
           m_originalExecutables.find(pe.title()) != m_originalExecutables.end();
       const bool isThere = newExecutables.find(pe.title()) != newExecutables.end();
@@ -829,7 +836,7 @@ void EditExecutablesDialog::save()
   // get the new title, but ignore it if it's conflicting with an already
   // existing executable
   QString newTitle = ui->title->text().trimmed();
-  if (isTitleConflicting(newTitle)) {
+  if (newTitle.isEmpty() || isTitleConflicting(newTitle)) {
     newTitle = e->title();
   }
 
@@ -926,7 +933,8 @@ void EditExecutablesDialog::move(QListWidgetItem* item, int direction)
   ui->list->insertItem(newRow, item);
 
   selectIndex(newRow);
-  setDirty(true);
+  // Like a drag, update the order used to rebuild the list on Restore.
+  saveOrder();
 }
 
 void EditExecutablesDialog::on_list_itemSelectionChanged()
@@ -1140,8 +1148,9 @@ void EditExecutablesDialog::addFromFile()
     return;
   }
 
-  addNew(Executable(binary.completeBaseName()));
-  setBinary(binary);
+  if (addNew(Executable(binary.completeBaseName()))) {
+    setBinary(binary);
+  }
 }
 
 void EditExecutablesDialog::addEmpty()
@@ -1173,11 +1182,11 @@ void EditExecutablesDialog::clone()
   addNew(copy);
 }
 
-void EditExecutablesDialog::addNew(Executable e)
+bool EditExecutablesDialog::addNew(Executable e)
 {
   const auto fixedTitle = m_executablesList.makeNonConflictingTitle(e.title());
   if (!fixedTitle) {
-    return;
+    return false;
   }
 
   e.title(*fixedTitle);
@@ -1189,6 +1198,7 @@ void EditExecutablesDialog::addNew(Executable e)
 
   selectIndex(ui->list->count() - 1);
   setDirty(true);
+  return true;
 }
 
 void EditExecutablesDialog::setBinary(const QFileInfo& binary)

@@ -1173,7 +1173,8 @@ void CollectionDialog::updateNeeds()
   }
 
   int nexus = 0, bundled = 0, external = 0, byHand = 0, optional = 0;
-  qint64 nexusSize = 0, download = 0;
+  int toInstall = 0;
+  qint64 nexusSize = 0;
   QMap<QString, int> categories;
   for (const auto& e : entries) {
     const auto& mod = m_session->modOf(e);
@@ -1190,8 +1191,8 @@ void CollectionDialog::updateNeeds()
     } else {
       ++external;
     }
-    if (e.selected && mod.type != SourceType::Bundle) {
-      download += e.size;
+    if (e.selected && e.status != Status::Skipped && e.status != Status::Installed) {
+      ++toInstall;
     }
     const QString category = !mod.category.trimmed().isEmpty() ? mod.category.trimmed()
                                                                 : e.category.trimmed();
@@ -1201,9 +1202,8 @@ void CollectionDialog::updateNeeds()
   }
 
   QStringList lines;
-  lines << tr("<b>%1</b> to download, %n mod(s) to install", "",
-              static_cast<int>(entries.size()))
-               .arg(localizedByteSize(download));
+  lines << tr("<b>%1</b> to download, %n mod(s) to install", "", toInstall)
+               .arg(localizedByteSize(m_session->remainingSize()));
   auto line = [&](int count, const QString& what) {
     if (count > 0) {
       lines << QStringLiteral("• %1").arg(what);
@@ -1338,7 +1338,9 @@ void CollectionDialog::updateSteps()
     m_pointedAtHand = false;
   }
   if (totalBytes > 0 && downloaded < downloads) {
-    show(0, static_cast<int>(doneBytes * 1000 / totalBytes), 1000, text);
+    // A transfer can report 100% while the manager is still fetching metadata.
+    // Unknown-size files contribute no bytes but also have to arrive.
+    show(0, qMin(999, static_cast<int>(1000.0 * doneBytes / totalBytes)), 1000, text);
   } else {
     show(0, downloaded, downloads, text);
   }

@@ -9,6 +9,7 @@
 #include <QGridLayout>
 #include <QSizePolicy>
 #include <QVBoxLayout>
+#include <limits>
 
 using namespace MOBase;
 
@@ -91,6 +92,9 @@ DiagnosticsSettingsTab::DiagnosticsSettingsTab(Settings& s, SettingsDialog& d)
   ui->dumpsMaxEdit->setMinimumSize(92, 34);
   ui->dumpsMaxEdit->setButtonSymbols(QAbstractSpinBox::UpDownArrows);
   ui->dumpsMaxEdit->setAlignment(Qt::AlignCenter);
+  // QSpinBox caps at 99 by default. Saving that clamped value triggers
+  // dump cleanup even when the user only changed an unrelated option.
+  ui->dumpsMaxEdit->setMaximum((std::numeric_limits<int>::max)());
   ui->dumpsMaxEdit->setValue(settings().diagnostics().maxCoreDumps());
 
   QString logsPath = QUrl::fromLocalFile(qApp->property("dataPath").toString() + "/" +

@@ -244,7 +244,7 @@ Archive httpArchive(const QString& name, const QByteArray& data, const QString& 
   a.name   = name;
   a.size   = data.size();
   a.source = Source::Http;
-  a.url    = url.isEmpty() ? "https://files.test/" + name : url;
+  a.url    = url.isEmpty() ? "https://mirror.wabbajack.org/" + name : url;
   return a;
 }
 
@@ -769,7 +769,7 @@ void testUnreadable()
   f.q->start();
   note("unreadable start", f.messages);
   note("status a", {QString::number(int(f.status(a))), QString::number(int(f.status(b))), f.q->statusText(a)});
-  CHECK(f.said("Every archive MO2 Revamped can download is here"));
+  CHECK(f.said("failed"));
   CHECK(f.status(a) == S::Failed);
 
   // released and changed: read again
@@ -837,7 +837,7 @@ void testDownload()
   Archive e    = httpArchive("e.7z", d5);
   e.meta       = "[General]\nname=e\n";
   const int ie = f.add(e);
-  const int ig = f.add(httpArchive("noname.7z", d6, "https://files.test/dir/with%20space.bin?token=1"));
+  const int ig = f.add(httpArchive("noname.7z", d6, "https://mirror.wabbajack.org/dir/with%20space.bin?token=1"));
   for (const auto& [path, body] : std::vector<std::pair<QString, QByteArray>>{
            {"/a.7z", d1}, {"/b.7z", d2}, {"/c.7z", d3}, {"/d.7z", d4}, {"/e.7z", d5},
            {"/dir/with%20space.bin", d6}}) {
@@ -1328,7 +1328,7 @@ void testRedirects()
   const QByteArray data = blob(20000, 31);
   const auto make       = [&](const char* name) {
     auto f = std::make_unique<Fix>(name);
-    f->add(httpArchive("m.7z", data, "https://files.test/m.7z"));
+    f->add(httpArchive("m.7z", data));
     f->make();
     f->q->setFolder(f->dl);
     return f;
@@ -1341,10 +1341,11 @@ void testRedirects()
     const char* reason;
   } bad[] = {{"https://127.0.0.1/x", "this computer"},
              {"https://192.168.1.5/x", "this computer"},
-             {"http://cdn.test/x", "isn't secure"}};
+             {"http://cdn.test/x", "isn't secure"},
+             {"https://cdn.test/x", "doesn't download"}};
   for (const auto& b : bad) {
     auto f = make("wjd-redirect-bad");
-    auto* reply = new ManualReply("https://files.test/m.7z");
+    auto* reply = new ManualReply("https://mirror.wabbajack.org/m.7z");
     f->host.scripted.push_back(reply);
     QSignalSpy allowed(reply, &QNetworkReply::redirectAllowed);
     f->q->start();
@@ -1357,15 +1358,15 @@ void testRedirects()
     CHECK(allowed.count() == 0);
     CHECK(reply->wasAborted);
   }
-  // sent on to another https address: allowed, and the data comes after
+  // Redirects within the same HTTPS origin are allowed.
   {
     auto f = make("wjd-redirect-ok");
-    auto* reply = new ManualReply("https://files.test/m.7z");
+    auto* reply = new ManualReply("https://mirror.wabbajack.org/m.7z");
     f->host.scripted.push_back(reply);
     QSignalSpy allowed(reply, &QNetworkReply::redirectAllowed);
     f->q->start();
     CHECK(waitFor([&] { return f->host.sent.size() == 1; }));
-    emit reply->redirected(QUrl("https://cdn.test/m.7z"));
+    emit reply->redirected(QUrl("https://mirror.wabbajack.org/new/m.7z"));
     CHECK(allowed.count() == 1);
     reply->head(200, {{"Content-Length", QByteArray::number(data.size())},
                       {"Content-Type", "application/octet-stream"}});
@@ -1376,22 +1377,22 @@ void testRedirects()
     CHECK(f->status(0) == S::Verified);
     CHECK(f->file("m.7z") == data);
   }
-  // http to http is allowed as well
-  {
-    auto f = make("wjd-redirect-http");
-    f->list->archives[0].url = "http://files.test/m.7z";
-    auto* reply = new ManualReply("http://files.test/m.7z");
-    f->host.scripted.push_back(reply);
-    QSignalSpy allowed(reply, &QNetworkReply::redirectAllowed);
+  // Third-party links wait for an explicit click. A file saved in the
+  // downloads folder goes through the normal hash check.
+  for (const char* url : {"http://files.test/m.7z", "https://files.test/m.7z"}) {
+    auto f = make("wjd-by-hand");
+    f->list->archives[0].url = url;
     f->q->start();
-    CHECK(waitFor([&] { return f->host.sent.size() == 1; }));
-    emit reply->redirected(QUrl("http://other.test/m.7z"));
-    CHECK(allowed.count() == 1);
-    reply->head(200, {{"Content-Length", QByteArray::number(data.size())}});
-    reply->push(data);
-    reply->finish();
-    CHECK(f->waitFinished());
+    CHECK(f->status(0) == S::ByHand);
+    CHECK(!f->q->isRunning());
+    CHECK(f->host.sent.empty() && f->host.opened.empty());
+    f->q->openPage(0);
+    CHECK(f->host.opened.size() == 1 && f->host.opened.front() == QUrl(url));
+    write(f->path("m.7z"), data);
+    f->q->start();
+    CHECK(waitFor([&] { return !f->q->isChecking(); }));
     CHECK(f->status(0) == S::Verified);
+    CHECK(f->host.sent.empty());
   }
   // a real redirect to this computer (the fake server)
   {
@@ -1407,11 +1408,11 @@ void testRedirects()
   // a reply that ends before the data (an error) and one that is cut off by the network
   {
     auto f = make("wjd-reply-error");
-    auto* reply = new ManualReply("https://files.test/m.7z");
+    auto* reply = new ManualReply("https://mirror.wabbajack.org/m.7z");
     f->host.scripted.push_back(reply);
     f->q->start();
     CHECK(waitFor([&] { return f->host.sent.size() == 1; }));
-    auto* second = new ManualReply("https://files.test/m.7z");
+    auto* second = new ManualReply("https://mirror.wabbajack.org/m.7z");
     f->host.scripted.push_back(second);
     reply->head(200, {{"Content-Length", QByteArray::number(data.size())}});
     reply->push(data.left(5000));

@@ -14,15 +14,12 @@ namespace Mo2RevampedSetup
         internal LinkRefusedException(string message) : base(message) { }
     }
 
-    // What the elevated setup writes, renames and deletes, also in folders the
+    // What the elevated setup reads, writes, renames and deletes, also in folders the
     // signed-in user can change (the installation, %LOCALAPPDATA%\MO2 Revamped
     // Installer, the desktops and Start menus), goes through handles instead
     // of paths, so nothing can be swapped between a check and its use:
-    // - an anchor (the installation this run works on, the user's and the
-    //   system's own folders: LocalAppData, AppData, ProgramData, the desktops,
-    //   the Start menus, Program Files, TEMP; else the drive's root) is opened by
-    //   its path, links in that path followed: a folder redirected on purpose
-    //   works. It must stay where it was when this setup first opened it.
+    // - on native Windows the anchor is the drive or share root, never a
+    //   user-selected installation folder or a redirected profile folder.
     // - every folder below it is opened from the handle of the one above
     //   without following links, and a junction or symbolic link there is
     //   refused (LinkRefusedException): nothing the setup writes or deletes
@@ -31,9 +28,8 @@ namespace Mo2RevampedSetup
     //   following links (a link is deleted as the link only), and is deleted,
     //   renamed or written through that handle. A file with more than one name
     //   (a hard link) is never written: that name is replaced by a new file.
-    // Reads still follow links (a migration's linked mods are read in place).
-    // Under Wine, or without these functions, the setup works with paths as
-    // before and its log says so.
+    // - data and metadata for a copy are read from one checked, single-link
+    //   file handle. Only Wine may use the legacy path-based reader.
     internal static class SafeFiles
     {
         // tests: called once the folders on the way are open and checked, right
@@ -163,7 +159,11 @@ namespace Mo2RevampedSetup
 
         internal static FileStream OpenInput(string path)
         {
-            if (!Active) return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!Active)
+            {
+                if (!WineHost.NativeWine) throw new InvalidOperationException("Windows could not verify file handles.");
+                return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
             string full = Normalize(path);
             using (SafeFileHandle parent = OpenFolder(ParentOf(full), full))
             {
@@ -272,17 +272,23 @@ namespace Mo2RevampedSetup
             }
         }
 
-        // the source is read as File.Copy reads it; the copy is written as Create writes
+        // Check the source before opening or truncating the destination. A path
+        // can name something else by the time the copy's metadata is needed.
         internal static void CopyFile(string source, string destination, bool overwrite)
         {
-            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
-            using (FileStream output = Create(destination, !overwrite))
+            using (FileStream input = OpenInput(source))
             {
-                input.CopyTo(output, 81920);
-                output.Flush();
-                const FileAttributes kept = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Archive | FileAttributes.NotContentIndexed;
-                uint attributes = (uint)(File.GetAttributes(source) & kept);
-                SetBasic(output.SafeFileHandle, destination, attributes == 0 ? NormalAttribute : attributes, File.GetLastWriteTimeUtc(source).ToFileTimeUtc());
+                BasicInfo metadata;
+                if (!GetFileInformationByHandleEx(input.SafeFileHandle, 0 /* FileBasicInfo */, out metadata, Marshal.SizeOf(typeof(BasicInfo))))
+                    throw new IOException(new Win32Exception(Marshal.GetLastWin32Error()).Message + " (" + source + ")");
+                using (FileStream output = Create(destination, !overwrite))
+                {
+                    input.CopyTo(output, 81920);
+                    output.Flush();
+                    const FileAttributes kept = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Archive | FileAttributes.NotContentIndexed;
+                    uint attributes = metadata.FileAttributes & (uint)kept;
+                    SetBasic(output.SafeFileHandle, destination, attributes == 0 ? NormalAttribute : attributes, metadata.LastWriteTime);
+                }
             }
         }
 
@@ -719,6 +725,9 @@ namespace Mo2RevampedSetup
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, IntPtr buffer, int size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, out BasicInfo info, int size);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref BasicInfo info, int size);

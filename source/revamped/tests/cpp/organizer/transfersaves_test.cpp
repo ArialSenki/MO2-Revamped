@@ -152,6 +152,17 @@ private:
   QString m_path;
 };
 
+// Black & White 2 lists the save's contents followed by the folder itself.
+class FolderSave : public Save
+{
+public:
+  using Save::Save;
+  QStringList allFiles() const override
+  {
+    return {getFilepath() + "/SaveGame.inf", getFilepath()};
+  }
+};
+
 class SaveGame : public Game
 {
 public:
@@ -162,6 +173,10 @@ public:
     std::vector<std::shared_ptr<const MOBase::ISaveGame>> result;
     for (const QString& name : folder.entryList({"*.ess"}, QDir::Files, QDir::Name)) {
       result.push_back(std::make_shared<Save>(folder.absoluteFilePath(name)));
+    }
+    if (folder.exists("Player/Saved Games/Ann_1/SaveGame.inf")) {
+      result.push_back(std::make_shared<FolderSave>(
+          folder.absoluteFilePath("Player/Saved Games/Ann_1")));
     }
     return result;
   }
@@ -413,6 +428,81 @@ void testOverwrite()
   run({B::Yes, B::Yes, B::NoToAll}, "oog", 3);
 }
 
+void testFolderSaves()
+{
+  const QString folder = "Player/Saved Games/Ann_1";
+  const QString file   = folder + "/SaveGame.inf";
+  for (const bool move : {false, true}) {
+    for (const bool existing : {false, true}) {
+      fresh();
+      CHECK(QDir().mkpath(game(folder)));
+      kit::write(game(file), "new");
+      if (existing) {
+        CHECK(QDir().mkpath(local(folder)));
+        kit::write(local(file), "old");
+        kit::write(local(folder + "/keep.txt"), "keep");
+      }
+      Rig r;
+      r.open();
+      kit::DialogCloser boxes;
+      boxes.answers = {QMessageBox::Yes, QMessageBox::YesToAll};
+      r.click(move ? "moveToLocalBtn" : "copyToLocalBtn");
+      CHECK(g_calls.size() == 1);
+      CHECK(kit::read(local(file)) == "new");
+      CHECK(QFile::exists(game(folder)) == !move);
+      if (existing) {
+        CHECK(kit::read(local(folder + "/keep.txt")) == "keep");
+      }
+    }
+  }
+}
+
+// A save and its script extender file stay together in both directions.
+void testCompanions()
+{
+  for (const bool move : {false, true}) {
+    const char* action = move ? "moveToLocalBtn" : "copyToLocalBtn";
+    for (const char* conflict : {"Ann_1.ess", "Ann_1.skse"}) {
+      fresh();
+      kit::write(game("Ann_1.ess"), "new save");
+      kit::write(game("Ann_1.skse"), "new companion");
+      kit::write(local(conflict), "old");
+      Rig r;
+      r.open();
+      kit::DialogCloser boxes;
+      boxes.answers = {QMessageBox::Yes, QMessageBox::No};
+      r.click(action);
+      CHECK(g_calls.isEmpty());
+      CHECK(files(local()) == N{QString::fromLatin1(conflict)});
+      CHECK(kit::read(local(conflict)) == "old");
+      CHECK(files(game()) == N{"Ann_1.ess", "Ann_1.skse"});
+    }
+    // A failure after the main file arrived restores both versions in place.
+    fresh();
+    kit::write(game("Ann_1.ess"), "new save");
+    kit::write(game("Ann_1.skse"), "new companion");
+    kit::write(local("Ann_1.ess"), "old save");
+    kit::write(local("Ann_1.skse"), "old companion");
+    Rig r;
+    r.open();
+    g_before = [](const QString& source, const QString&) {
+      if (source.endsWith(".skse")) {
+        g_shell = Shell::Partial;
+      }
+    };
+    kit::DialogCloser boxes;
+    boxes.answers = {QMessageBox::Yes, QMessageBox::YesToAll};
+    r.click(action);
+    CHECK(g_calls.size() == 2);
+    CHECK(boxes.texts.size() == 3);
+    CHECK(files(local()) == N{"Ann_1.ess", "Ann_1.skse"});
+    CHECK(kit::read(local("Ann_1.ess")) == "old save");
+    CHECK(kit::read(local("Ann_1.skse")) == "old companion");
+    CHECK(kit::read(game("Ann_1.ess")) == "new save");
+    CHECK(kit::read(game("Ann_1.skse")) == "new companion");
+  }
+}
+
 // a failed transfer keeps the save that was there, and the user is told how many failed
 void testFailures()
 {
@@ -583,6 +673,8 @@ int main(int argc, char** argv)
   testLists();
   testCopyAndMove();
   testOverwrite();
+  testFolderSaves();
+  testCompanions();
   testFailures();
   testFilesInUse();
 

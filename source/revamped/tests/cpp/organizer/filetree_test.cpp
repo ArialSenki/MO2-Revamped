@@ -1246,9 +1246,20 @@ void testDataTab()
   r.ui.dataTabShowFromArchives->setChecked(false);
   CHECK(r.names().size() == 4);
 
+  // Clearing before the delay expires keeps unopened folders lazy.
+  auto* proxy = qobject_cast<QSortFilterProxyModel*>(r.ui.dataTree->model());
+  auto* source = proxy ? qobject_cast<FileTreeModel*>(proxy->sourceModel()) : nullptr;
+  CHECK(source && !source->fullyLoaded());
+  r.ui.dataTabFilter->setText("d");
+  r.ui.dataTabFilter->clear();
+  QTest::qWait(900);
+  CHECK(source && !source->fullyLoaded());
+  CHECK(r.names().size() == 4);
+
   // the filter finds files in folders that weren't opened
   r.ui.dataTabFilter->setText("deep");
   QTest::qWait(900);
+  CHECK(source && source->fullyLoaded());
   CHECK(r.names() == N{"textures"});
   r.tab->updateTree();
   CHECK(r.names() == N{"textures"});

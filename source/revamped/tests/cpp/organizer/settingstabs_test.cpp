@@ -429,7 +429,10 @@ void pathsBase(kit::DialogCloser& boxes)
   QDir(base).removeRecursively();
   i.edit("baseDirEdit")->setText(native(base));
   CHECK(tab.baseChanged());
-  CHECK(tab.validate());
+  QStringList moved;
+  CHECK(tab.validate(&moved));
+  CHECK(moved.size() == 4 && moved.contains(base + "/mods") &&
+        !moved.contains("C:/stays/cache"));
   tab.update();
   CHECK(i.stored("Settings/base_directory").toString() == base);
   // the folders under the base follow it and are made there; the explicit one stays
@@ -476,6 +479,17 @@ void pathsBrowse(kit::DialogCloser& boxes)
     CHECK(i.edit(b.edit)->text() == native(g_picked));
     i.edit(b.edit)->setText(before);
   }
+
+  // An empty base points to this instance. An empty field points to its
+  // default subfolder, just as when clicking OK.
+  i.edit("baseDirEdit")->clear();
+  i.edit("modDirEdit")->clear();
+  g_picked.clear();
+  g_pickedFrom.clear();
+  i.click("browseModDirBtn");
+  CHECK(g_pickedFrom.value(0) == i.dir + "/mods");
+  i.click("browseProfilesDirBtn");
+  CHECK(g_pickedFrom.value(1) == i.dir + "/profiles");
 
   // finishing a field drops trailing separators and shows it as Windows does
   const char* edits[] = {"baseDirEdit",     "downloadDirEdit",  "modDirEdit",

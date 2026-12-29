@@ -2079,7 +2079,12 @@ PathsPage::PathsPage(CreateInstanceDialog& dlg)
   });
 
   QObject::connect(ui->sharedDownloads, qOverload<int>(&QComboBox::currentIndexChanged),
-                   [&] {
+                   [this] {
+                     // The Downloads field is the same choice in advanced mode.
+                     const auto shared = ui->sharedDownloads->currentData().toString();
+                     ui->downloads->setText(shared.isEmpty()
+                                                ? makeDefaultPath(AppConfig::downloadPath())
+                                                : shared);
                      onChanged();
                    });
 
@@ -2121,6 +2126,10 @@ void PathsPage::doActivated(bool firstTime)
       }
     }
     const int index = ui->sharedDownloads->findData(kept);
+    if (index < 0 && !kept.isEmpty() && ui->downloads->text() == kept) {
+      // The selected game no longer offers the previous shared folder.
+      ui->downloads->clear();
+    }
     ui->sharedDownloads->setCurrentIndex(qMax(index, 0));
     ui->sharedDownloads->parentWidget()->setVisible(ui->sharedDownloads->count() > 1);
   }
@@ -2280,7 +2289,7 @@ bool PathsPage::checkAdvancedPath(const QString& path)
 
 QString PathsPage::resolve(const QString& path) const
 {
-  return PathSettings::resolve(path, ui->base->text());
+  return PathSettings::resolve(path.trimmed(), ui->base->text().trimmed());
 }
 
 void PathsPage::onAdvanced()
@@ -2293,6 +2302,11 @@ void PathsPage::onAdvanced()
     ui->pathPages->setCurrentIndex(1);
   } else {
     ui->location->setText(ui->base->text());
+    // If the user typed a custom path, keep it in the advanced field for
+    // the next visit. Simple mode can only represent a listed folder.
+    QSignalBlocker blocker(ui->sharedDownloads);
+    const auto path = QDir::toNativeSeparators(resolve(ui->downloads->text()));
+    ui->sharedDownloads->setCurrentIndex(qMax(0, ui->sharedDownloads->findData(path)));
     ui->pathPages->setCurrentIndex(0);
   }
 
@@ -2321,7 +2335,9 @@ void PathsPage::setPaths(const QString& name, bool force)
   setIfEmpty(ui->location, basePath, force);
   setIfEmpty(ui->base, basePath, force);
 
-  setIfEmpty(ui->downloads, makeDefaultPath(AppConfig::downloadPath()), force);
+  const auto shared = ui->sharedDownloads->currentData().toString();
+  setIfEmpty(ui->downloads, shared.isEmpty() ? makeDefaultPath(AppConfig::downloadPath())
+                                            : shared, force);
   setIfEmpty(ui->mods, makeDefaultPath(AppConfig::modsPath()), force);
   setIfEmpty(ui->profiles, makeDefaultPath(AppConfig::profilesPath()), force);
   setIfEmpty(ui->overwrite, makeDefaultPath(AppConfig::overwritePath()), force);
@@ -2348,15 +2364,18 @@ bool PathsPage::checkPath(QString path, PlaceholderLabel& existsLabel,
   if (path.isEmpty()) {
     empty = true;
   } else {
-    const QDir d(path);
-    // a relative path would resolve against MO2's working directory
+    // Check every component. A valid final folder used to hide a bad
+    // drive or an invalid parent until the user pressed Create.
     const QString clean = QDir::fromNativeSeparators(path);
-    const bool full     = (clean.size() >= 3 && clean[1] == QLatin1Char(':') &&
-                       clean[2] == QLatin1Char('/')) ||
-                      clean.startsWith(QLatin1String("//"));
-
-    if (full && MOBase::validFileName(d.dirName()) &&
-        !isReservedDeviceName(d.dirName())) {
+    const bool share = clean.startsWith(QLatin1String("//"));
+    const bool drive = clean.size() >= 3 && clean[0].toUpper() >= QLatin1Char('A') &&
+                       clean[0].toUpper() <= QLatin1Char('Z') &&
+                       clean[1] == QLatin1Char(':') && clean[2] == QLatin1Char('/');
+    const auto parts = clean.mid(share ? 2 : 3).split('/', Qt::SkipEmptyParts);
+    const bool full = (share && parts.size() >= 2) || (drive && !parts.isEmpty());
+    if (full && std::all_of(parts.cbegin(), parts.cend(), [](const QString& part) {
+          return MOBase::validFileName(part) && !isReservedDeviceName(part);
+        }) && !QFileInfo(path).isFile()) {
       if (m_dlg.rawCreationInfo().type == CreateInstanceDialog::Portable &&
           m_dlg.rawCreationInfo().instanceName.isEmpty()) {
         // An in-place setup of the legacy portable instance uses the existing

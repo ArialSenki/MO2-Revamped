@@ -1,9 +1,10 @@
 // MO2 Revamped: the installer's version comparison, which decides whether a setup
 // updates a folder or would put an older version over it (not shipped). The
-// installer's sources are compiled into a library beside this program; only that
-// pure function of it is called. Build and run: coverage.ps1 -Only own in ..\cpp.
+// installer's sources are compiled into a library beside this program; pure decisions are
+// checked without running setup. Build and run: coverage.ps1 -Only own in ..\cpp.
 using System;
 using System.Reflection;
+using System.Security.Principal;
 
 internal static class ReleaseVersionsTest
 {
@@ -39,6 +40,14 @@ internal static class ReleaseVersionsTest
     {
         Type engine = Assembly.LoadFrom(args[0]).GetType("Mo2RevampedSetup.SetupEngine", true);
         compare = engine.GetMethod("CompareReleaseVersions", BindingFlags.NonPublic | BindingFlags.Static);
+
+        MethodInfo same = engine.GetMethod("SameMigrationUser", BindingFlags.NonPublic | BindingFlags.Static);
+        var user = new SecurityIdentifier("S-1-5-21-1-2-3-1000");
+        var other = new SecurityIdentifier("S-1-5-21-1-2-3-1001");
+        Expect((bool)same.Invoke(null, new object[] { user, new SecurityIdentifier(user.Value) }), "same session user");
+        Expect(!(bool)same.Invoke(null, new object[] { user, other }), "different account");
+        Expect(!(bool)same.Invoke(null, new object[] { null, other }), "missing session account");
+        Expect(!(bool)same.Invoke(null, new object[] { user, null }), "missing token account");
 
         Check("1.0.0", "1.0.0", 0);
         Check("v1.0.0", " V1.0.0 ", 0);
